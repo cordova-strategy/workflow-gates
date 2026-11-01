@@ -26,7 +26,7 @@ from .test_bash_floor import SUB_FLOOR_BASH, requires_sub_floor_bash
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-branch-review-history.sh"
 REGISTERED_COMMAND = "~/.claude/hooks/announce-branch-review-history.sh"
-_SETTINGS_PATH = CLAUDE_DIR / "settings.json"
+_SETTINGS_PATH = CLAUDE_DIR / "settings.base.json"
 _PLAN_ARCHITECT_AGENT = CLAUDE_DIR / "agents" / "plan-architect.md"
 _PRODUCTION_REVIEW_LEDGER = SCRIPTS_DIR / "review-ledger.sh"
 

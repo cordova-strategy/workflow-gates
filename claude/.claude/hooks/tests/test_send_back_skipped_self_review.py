@@ -33,7 +33,7 @@ HOOK_PATH = HOOKS_DIR / "send-back-skipped-self-review.sh"
 EVALUATOR_PATH = HOOKS_DIR / "evaluate-code-writer-self-review.py"
 PARSE_GIT_COMMAND_PATH = HOOKS_DIR / "parse-git-command.py"
 CODE_WRITER_PATH = CLAUDE_DIR / "agents" / "code-writer.md"
-SETTINGS_PATH = CLAUDE_DIR / "settings.json"
+SETTINGS_PATH = CLAUDE_DIR / "settings.base.json"
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "code-writer-self-review" / "agent-transcript.jsonl"
 
 _evaluator_spec = importlib.util.spec_from_file_location("evaluate_code_writer_self_review", EVALUATOR_PATH)

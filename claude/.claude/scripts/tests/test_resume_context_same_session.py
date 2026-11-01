@@ -39,7 +39,7 @@ _FIND_CONSUMED_SCRIPT = SCRIPTS_DIR / "find-consumed-continuity-file.sh"
 _ANNOUNCE_HOOK = HOOKS_DIR / "announce-resume-command.sh"
 _CONSUME_HOOK = HOOKS_DIR / "consume-durable-continuity-file-on-read.sh"
 _LIB_SH = HOOKS_DIR / "_lib.sh"
-_SETTINGS_PATH = HOOKS_DIR.parent / "settings.json"
+_SETTINGS_PATH = HOOKS_DIR.parent / "settings.base.json"
 _SKILL_MD = SKILLS_DIR / "resume-context" / "SKILL.md"
 
 # The single list of stdout keys the script emits. This module ties it to the

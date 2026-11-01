@@ -9,7 +9,7 @@
 #
 # The history file's slug is derived the way findings-path-suffix.sh derives its suffix slug.
 #
-# The settings.json registration matches agent type `plan-architect`, and this hook re-checks
+# The settings.base.json registration matches agent type `plan-architect`, and this hook re-checks
 # hook_event_name and agent_type itself.
 #
 # Fail-open: once the script starts, every path exits 0.
