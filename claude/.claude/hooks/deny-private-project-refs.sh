@@ -36,13 +36,12 @@
 #   ~/.claude/private-projects.md: a literal, case-insensitive
 #   whole-word scan against entries in that user-local file. See the
 #   "Deliberate scope" section below for the full design.
-# - Catches six structural shapes, wherever its content scans run (not gated by
+# - Catches five structural shapes, wherever its content scans run (not gated by
 #   private-projects.md): an IPv4 literal, an SSH config-directory or
 #   id_<algorithm> key path reference, a /Users/ or /home/ home-rooted
-#   filesystem path, a 32+ hex-char or UUID-shaped identifier, an
-#   internal-TLD hostname, and a Slack-channel-shaped reference (excluding
-#   bare issue-number refs like issue #421). Regexes live in _lib.sh as
-#   _LIB_IPV4_LITERAL_REGEX and its five siblings; see that file for the
+#   filesystem path, a 32+ hex-char or UUID-shaped identifier, and an
+#   internal-TLD hostname. Regexes live in _lib.sh as
+#   _LIB_IPV4_LITERAL_REGEX and its four siblings; see that file for the
 #   exact TLD list and key-algorithm list.
 # - Does NOT catch internal tool names, a custom-named SSH key with
 #   neither shape above, an internal hostname on a TLD outside the list
@@ -93,6 +92,8 @@
 #   command, because an unsplittable value is unbounded.
 #
 # Known gaps (documented, not closed by this hook):
+# - A hash-prefixed Slack channel name has no structural detector. See
+#   docs/private-project-redaction.md for when the blocklist covers one.
 # - `gh pr create --fill|-f|--fill-first|--fill-verbose` sources the PR
 #   body from commit messages. Since the git-commit gate already scans
 #   each commit's message, this is safe ONLY if every commit went
@@ -159,14 +160,6 @@
 #   holds the example shape.
 # - The gate's scope comes from the hook process's cwd, so a chained `cd`
 #   or a `-R`/`--repo` aimed at the checkout from outside it escapes the scan.
-# - The Slack-channel shape accepts digits, `s`, then end of line or any
-#   non-name character (`#<n>s`, `#<n>s.`), because the quote-stripped
-#   copy cannot tell it from a possessive issue reference.
-# - Under a non-C collation locale, a digit-led name whose first non-digit
-#   collates between `r` and `t` also passes the Slack-channel shape.
-# - A possessive issue reference still denies when the quote-strip joins a
-#   name character onto its `s`, such as an escape like `\n` or a hyphen
-#   or underscore continuation.
 # - In a repo armed only by `.claude/private-projects-optin`, the gate is
 #   armed only while that file is present at that exact path in the current
 #   worktree's checked-out tree at hook time.
@@ -179,8 +172,11 @@
 #     - a miscased marker name on a case-sensitive filesystem
 # - A filesystem error on the marker's `-f` test reads as an absent marker,
 #   which fails open.
-# - The staged diff is read without a size cap, so a diff large enough to
-#   outrun the harness hook timeout commits unscanned.
+# - The staged diff is read without a size cap. `docs/hooks.md` § "Bash version"
+#   and `docs/hooks.md` § "Gate deadlock recovery" state what a gate timeout does.
+# - An unbroken run of letters, digits, `.` and `-` makes the combined
+#   structural pattern scan super-linearly, reaching tens of seconds at
+#   25 KB on GNU grep 3.11 (GH-1371).
 # - A file git classifies as binary, including one a `.gitattributes` rule
 #   marks `-diff` or `binary`, renders without added lines, so its content is
 #   never scanned.
@@ -213,6 +209,10 @@
 #   filter drops path headers.
 # - The hook never reads the current branch name, which `git push` and a
 #   `gh pr create` without `--head` publish.
+# - The hook never reads the `branch.<branch>.gh-merge-base` key, which a
+#   `gh pr create` without `--base` publishes as the PR's base when the key is
+#   set. GitHub accepts a PR only against a branch that already exists in the
+#   PR's base repository, so that base name is already visible there.
 # - Surfaces this hook never scans (such as `gh pr comment` and writing files)
 #   are listed in
 #   `docs/private-project-redaction.md` § "Opting in another repository".
@@ -224,6 +224,9 @@
 # - A referenced file that holds the list itself can therefore echo every entry.
 # - A match found only in the quote-stripped copy of the command echoes the
 #   joined form.
+# - A private tracker key equal to any OSS_ALLOWLIST prefix passes the tracker-ID
+#   scan, and the opt-in blocklist is its only backstop; see
+#   `docs/private-project-redaction.md` § "What to put in the file (and what NOT to)".
 #
 # Deliberate scope: user-local private-projects blocklist.
 # ---------------------------------------------------------
@@ -295,7 +298,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
   # after the call instead, but that defeats the bootstrap's job of
   # covering the case where sourcing _lib.sh itself fails.
   # shellcheck disable=SC2218
-  emit_deny "could not source _lib.sh (run ./install.sh to pick up hook files this update added) — hook cannot evaluate command detection safely."
+  emit_deny "could not source _lib.sh. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository; the user, not the agent, runs ./install.sh from the claude-config checkout in a separate terminal only if that runbook says so."
 fi
 emit_deny() { _lib_emit_deny "$1"; }
 
@@ -486,7 +489,7 @@ if [[ "$REMOTE_URL" != *claude-config* ]]; then
   STAGED_DIFF_PATHSPEC=':(top)'
 fi
 
-# Allowlist: prefixes that are NEVER private-project tracker IDs.
+# Allowlist: prefixes assumed not to be private-project tracker IDs.
 # Extend by prefix (no digits). Organized by category so it's obvious
 # what belongs here.
 #   OSS specs / standards bodies: CVE, CWE, RFC, PEP, ISO, IETF, IEEE, W3C,
@@ -497,15 +500,17 @@ fi
 #                                 a vendor brand, not a technical constant,
 #                                 so it accepts the same unbounded-digit
 #                                 tradeoff as GH/BUG rather than a fixed set)
-#   Technical constants that      SHA, MD, HTTP, HTTPS, TLS, SSL, UTF
+#   Technical constants that      SHA, MD, HTTP, HTTPS, TLS, SSL, UTF, UTC, GMT
 #   happen to match [A-Z]{2,}-\d+:
+#                                 UTC and GMT accept the same unbounded-digit
+#                                 tradeoff as GH/BUG/GPT above.
 #   Open-source license IDs:      AGPL, BSD — same unbounded-digit tradeoff
 #                                 as GH/BUG/GPT above rather than a fixed set.
 #   Designated placeholders:      PROJ, TICKET — reserved for examples
 #                                 and docs; see repo CLAUDE.md
 #                                 "Redact private-project-identifying
 #                                 content" for the rationale.
-OSS_ALLOWLIST='^(CVE|CWE|RFC|PEP|ISO|IETF|IEEE|W3C|NIST|ECMA|ANSI|OSC|AIP|GH|BUG|JEP|JDK|LLVM|GCC|GPT|SHA|MD|HTTP|HTTPS|TLS|SSL|UTF|AGPL|BSD|PROJ|TICKET)-'
+OSS_ALLOWLIST='^(CVE|CWE|RFC|PEP|ISO|IETF|IEEE|W3C|NIST|ECMA|ANSI|OSC|AIP|GH|BUG|JEP|JDK|LLVM|GCC|GPT|SHA|MD|HTTP|HTTPS|TLS|SSL|UTF|UTC|GMT|AGPL|BSD|PROJ|TICKET)-'
 
 # The gh-pr, gh-issue, and git-commit source-path extractors are
 # _lib_gh_body_source_paths and _lib_git_commit_message_source_paths in
@@ -862,13 +867,11 @@ if [ -n "$HITS" ]; then
   exit 0
 fi
 
-# Six structural-shape detectors: IPv4 literal, SSH key path reference,
-# home-rooted path, long hex identifier, internal hostname, Slack-channel
-# shape. Two-phase: a single combined-alternation pre-check below finds out
-# whether any detector matches at all, then (only on a match) the per-detector
-# loop is checked independently (not one alternation) so the deny message can
-# name which detector fired. Regex constants live in _lib.sh so this scan and
-# any future consumer share one definition.
+# Structural-shape detectors. Two-phase: a single combined-alternation
+# pre-check finds out whether any detector matches at all. Only on a match are
+# the detectors checked one at a time, in array order, so the deny message can
+# name the first one that matches. Regex constants live in _lib.sh so this
+# scan and any future consumer share one definition.
 #
 # Deny message names the detector label only — never the matched substring.
 # Deliberate divergence from the tracker-ID and blocklist branches above,
@@ -893,11 +896,10 @@ STRUCTURAL_DETECTORS=(
   "home-rooted path:${_LIB_HOME_ROOTED_PATH_REGEX}"
   "long hex identifier:${_LIB_LONG_HEX_IDENTIFIER_REGEX}"
   "internal hostname:${_LIB_INTERNAL_HOSTNAME_REGEX}"
-  "Slack-channel shape:${_LIB_SLACK_CHANNEL_SHAPE_REGEX}"
 )
 
-# Combined alternation of all six patterns above, derived here (not
-# hand-maintained as a second constant) so a future 7th detector added to
+# Combined alternation of all patterns above, derived here (not
+# hand-maintained as a second constant) so a future detector added to
 # STRUCTURAL_DETECTORS is automatically covered by the fast path below.
 structural_combined_pattern=""
 for detector_entry in "${STRUCTURAL_DETECTORS[@]}"; do
@@ -910,8 +912,9 @@ for detector_entry in "${STRUCTURAL_DETECTORS[@]}"; do
 done
 
 # Single fast-path grep across the combined pattern: on the common case (no
-# detector matches), this replaces 6 subprocess spawns with 1; on a match, it
-# falls through to the per-detector loop below unchanged to name the label.
+# detector matches), this replaces one subprocess spawn per detector with 1;
+# on a match, it falls through to the per-detector loop below unchanged to
+# name the label.
 structural_fastpath_rc=0
 grep -Eq -- "$structural_combined_pattern" <<< "$SCAN_TARGET_BOTH" || structural_fastpath_rc=$?
 if [ "$structural_fastpath_rc" -eq 0 ]; then

@@ -24,6 +24,7 @@
       "Bash(~/.claude/scripts/marker.sh check verification)",
       "Bash(~/.claude/scripts/review-pr-findings-path.sh)",
       "Bash(~/.claude/scripts/review-pr-finish.sh)",
+      "Bash(~/.claude/scripts/review-pr-reviewer-findings-dir.sh)",
       "Bash(~/.claude/scripts/findings-path-suffix.sh)",
       "Bash(~/.claude/scripts/cleanup-merged-branches.sh --dry-run)",
       "Bash(cleanup-merged-branches --dry-run)",
@@ -105,6 +106,8 @@
     "loop": "name-only",
     "simplify": "name-only",
     "review-pr": "name-only",
+    "period-cost-report": "name-only",
+    "resume-context": "name-only",
     "claude-api": "off",
     "fewer-permission-prompts": "off",
     "init": "off",
@@ -158,6 +161,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "~/.claude/hooks/bootstrap-project-plugins.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
             "command": "~/.claude/hooks/nudge-memory-store-audit.sh",
             "timeout": 10
           }
@@ -179,6 +191,28 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/capture-session-id.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "plan-architect",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/announce-branch-review-history.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "code-writer",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/send-back-skipped-self-review.sh",
+            "timeout": 20
           }
         ]
       }
@@ -394,6 +428,12 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/deny-plan-writer-off-plan-writes.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking plan-writer scope..."
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/enforce-marker-script-shape.sh",
             "onFailure": "block",
             "statusMessage": "Checking gate-release authority..."
@@ -475,6 +515,16 @@
             "command": "~/.claude/hooks/require-review-orchestrator-routing.sh",
             "onFailure": "block",
             "statusMessage": "Checking review-orchestrator-routing gate..."
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/send-back-skipped-self-review.sh",
+            "timeout": 20
           }
         ]
       }

@@ -15,12 +15,14 @@ import re
 import signal
 import subprocess
 import sys
+import warnings
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
 import run_review_bench
+from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from review_bench import defects, mine_pr_comments, mine_review_rounds, mine_szz
 from review_bench.defects import Candidate, ConfirmedDefect
 from transcript_analysis import corpus, review_rounds, reviewer_yield
@@ -215,6 +217,15 @@ def _agent_use(tool_id: str, subagent_type: str) -> dict:
         "type": "tool_use", "id": tool_id, "name": "Agent",
         "input": {"subagent_type": subagent_type, "description": "x", "prompt": "y"},
     }
+
+
+def _edit_use(tool_id: str, path: str) -> dict:
+    return {"type": "tool_use", "id": tool_id, "name": "Edit", "input": {"file_path": path}}
+
+
+def _task_notification_user(*, ts: str) -> dict:
+    """Mirrors `_task_notification_msg` in the scripts conftest: envelope text plus the harness's `origin` field."""
+    return {**_user(_TASK_NOTIFICATION_TEXT, ts=ts), "origin": {"kind": "task-notification"}}
 
 
 def _write_subagent_dispatch(proj: Path, session_stem: str, agent_id: str, tool_use_id: str, records: list[dict]) -> None:
@@ -617,6 +628,36 @@ class TestCommitSubjects:
 
         with pytest.raises(ValueError, match="40-hex"):
             defects.commit_subjects(tmp_path, [not_a_sha], run=fail_if_git_runs)
+
+
+class TestPathExistsAtCommit:
+    def test_a_successful_cat_file_means_the_path_exists_and_names_the_commit_and_path(self, tmp_path):
+        seen_calls = []
+
+        def cat_file_succeeds(argv, **kwargs):
+            seen_calls.append((argv, kwargs["cwd"]))
+            return subprocess.CompletedProcess(argv, 0)
+
+        assert defects.path_exists_at_commit(tmp_path, _SHA_A, "src/app.py", run=cat_file_succeeds, env=None) is True
+        assert seen_calls == [(["git", "cat-file", "-e", f"{_SHA_A}:src/app.py"], tmp_path)]
+
+    def test_a_failed_cat_file_means_the_path_is_absent(self, tmp_path):
+        def cat_file_fails(argv, **kwargs):
+            raise subprocess.CalledProcessError(128, argv)
+
+        assert defects.path_exists_at_commit(tmp_path, _SHA_A, "src/app.py", run=cat_file_fails, env=None) is False
+
+    @pytest.mark.parametrize(
+        "failure",
+        [subprocess.TimeoutExpired(["git"], 10.0), FileNotFoundError("git")],
+        ids=["timeout", "git-missing"],
+    )
+    def test_a_timeout_or_a_missing_git_raises_instead_of_reading_as_absent(self, tmp_path, failure):
+        def git_fails(argv, **kwargs):
+            raise failure
+
+        with pytest.raises(type(failure)):
+            defects.path_exists_at_commit(tmp_path, _SHA_A, "src/app.py", run=git_fails, env=None)
 
 
 class TestCheckDescriptionProvenance:
@@ -1105,6 +1146,445 @@ class TestMineSzz:
         captured = capsys.readouterr()
         assert "git_call_failures=1" in captured.err
 
+    def test_a_path_renamed_after_the_introducing_commit_is_dropped_and_counted_separately(self, tmp_path, capsys):
+        """The fix commit's parent names the file `renamed.py`; blame follows
+        the lines back to a commit where only `original.py` existed. A defect
+        path absent at head_commit would point the reviewer at no file."""
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "other.py", "x = 0\n")
+        _commit(repo, "seed")
+        _write(repo, "original.py", "def f():\n    return bad_value\n")
+        _commit(repo, "add f")
+        (repo / "original.py").rename(repo / "renamed.py")
+        _commit(repo, "rename f's module")
+        _write(repo, "renamed.py", "def f():\n    return good_value\n")
+        fix_sha = _commit(repo, "fix wrong return value")
+        _set_origin_main(repo, fix_sha)
+
+        candidates = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidates == []
+        err = capsys.readouterr().err
+        assert "path_absent_at_introducing_commit=1" in err
+        assert "git_call_failures=0" in err
+
+
+class TestPythonDocstringLines:
+    @pytest.mark.parametrize(
+        ("source", "expected_lines"),
+        [
+            pytest.param('"""Module."""\nx = 1\n', {1}, id="module docstring"),
+            pytest.param('class C:\n    """Class."""\n    x = 1\n', {2}, id="class docstring"),
+            pytest.param(
+                'class C:\n    def method(self):\n        """Method."""\n        return 1\n', {3},
+                id="method in a class",
+            ),
+            pytest.param(
+                'def outer():\n    def inner():\n        """Inner."""\n        return 1\n    return inner\n', {3},
+                id="nested function",
+            ),
+            pytest.param('async def f():\n    """Async."""\n    return 1\n', {2}, id="async def"),
+            pytest.param('def f():\n    """Only."""\n', {2}, id="docstring-only body"),
+            pytest.param('def f():\n    x = 1\n    """Not first."""\n', set(), id="string literal after code"),
+            pytest.param(
+                'def f():\n    """One.\n\n    Three.\n    """\n    return 1\n', {2, 3, 4, 5},
+                id="multi-line docstring",
+            ),
+            pytest.param('def f(:\n    """Broken."""\n', set(), id="unparseable source"),
+            pytest.param('class E(Exception): """Boom."""\n', set(), id="docstring after a class header"),
+            pytest.param('def g(): """d"""; return bad\n', set(), id="docstring before a statement"),
+            pytest.param('def g(): """one\n    two"""\n', {2}, id="multi-line docstring after a header"),
+            pytest.param('def g():\n    """one\n    two"""; x = 1\n', {2}, id="multi-line docstring before a statement"),
+            pytest.param('def g():\n    """d"""  # note\n', {2}, id="docstring before a trailing comment"),
+            pytest.param('VERSION = "1.0"\nx = 1\n', set(), id="module string assignment"),
+            pytest.param('def f():\n    ...\n', set(), id="ellipsis stub body"),
+            pytest.param('def f():\n    42\n    return 1\n', set(), id="non-string constant first statement"),
+            pytest.param('def f():\n    call()\n    return 1\n', set(), id="call first statement"),
+            pytest.param('def f():\n    f"{value}"\n    return 1\n', set(), id="f-string first statement"),
+            pytest.param('def f():\n    """éééééé"""; y\n', set(), id="multibyte docstring before a statement"),
+            pytest.param('def f():\n    """éééééé"""\n    return 1\n', {2}, id="multibyte docstring on its own line"),
+            pytest.param('\ufeff"""d"""\n', set(), id="UTF-8 BOM prefix is rejected by the parser"),
+            pytest.param(
+                'x = 1\n\x0c\ndef f():\n    """Doc."""\n    return 1\n', {4},
+                id="form-feed line above a docstring counts as one line",
+            ),
+            pytest.param(
+                '"""Module."""\n\nclass C:\n    """Class."""\n\n    def method(self):\n        """Method."""\n        return 1\n',
+                {1, 4, 7},
+                id="module, class and method docstrings in one file",
+            ),
+        ],
+    )
+    def test_returns_exactly_the_lines_that_hold_only_docstring_text(self, source, expected_lines):
+        assert mine_szz._python_docstring_lines(source) == frozenset(expected_lines)
+
+    def test_an_invalid_escape_sequence_in_a_docstring_emits_no_warning(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert mine_szz._python_docstring_lines('def f():\n    """Match \\d+."""\n') == frozenset({2})
+
+    @pytest.mark.parametrize("parse_error", [SyntaxError, ValueError, RecursionError, MemoryError])
+    def test_a_parse_failure_is_counted_and_leaves_the_file_without_docstring_filtering(self, monkeypatch, parse_error):
+        sentinel_source = '"""Module."""\n'
+        real_parse = mine_szz.ast.parse
+
+        # ast.parse is process-wide: pytest's own failure reporting calls it before teardown undoes the patch.
+        def failing_parse(source, *args, **kwargs):
+            if source == sentinel_source:
+                raise parse_error("boom")
+            return real_parse(source, *args, **kwargs)
+
+        monkeypatch.setattr(mine_szz.ast, "parse", failing_parse)
+        stats = mine_szz._MineStats()
+
+        assert mine_szz._python_docstring_lines(sentinel_source, stats=stats) == frozenset()
+        assert stats.python_docstring_parse_attempts == 1
+        assert stats.python_docstring_parse_failures == 1
+
+    # On CPython 3.12.3, about 10000 operands raise RecursionError and about 6000 unary operators
+    # exhaust the parser stack.
+    @pytest.mark.parametrize(
+        "pathological_source",
+        [
+            pytest.param("x = " + "+".join(["1"] * 20_000) + "\n", id="operator chain overflows the recursion limit"),
+            pytest.param("x = " + "-" * 20_000 + "1\n", id="unary operator chain overflows the parser stack"),
+            pytest.param("x = 1\0\n", id="NUL byte in the blob (ast.parse raises ValueError before 3.12, SyntaxError since)"),
+        ],
+    )
+    def test_a_source_the_interpreter_cannot_parse_is_counted_without_aborting(self, pathological_source):
+        stats = mine_szz._MineStats()
+
+        assert mine_szz._python_docstring_lines(pathological_source, stats=stats) == frozenset()
+        assert stats.python_docstring_parse_attempts == 1
+        assert stats.python_docstring_parse_failures == 1
+
+
+def _mine_szz_summary_counters(stderr: str) -> dict[str, int]:
+    (summary_line,) = (line for line in stderr.splitlines() if line.startswith("mine-szz:"))
+    fields = summary_line.removeprefix("mine-szz:").split(", ")
+    return {key: int(value) for key, _, value in (field.partition("=") for field in fields) if value}
+
+
+class TestMineSzzSkipsPythonDocstringLines:
+    def test_a_fix_that_only_rewrites_a_docstring_yields_no_candidate_and_is_counted(self, tmp_path, capsys):
+        source = 'def f():\n    """Return the old value."""\n    return bad_value\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        _commit(repo, "add f")
+        _write(repo, "app.py", source.replace("old", "new"))
+        fix_sha = _commit(repo, "fix wrong docstring")
+        _set_origin_main(repo, fix_sha)
+
+        candidates = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidates == []
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["python_docstring_line_skips"] == 1
+        assert counters["python_docstring_parse_attempts"] == 1
+        assert counters["python_docstring_parse_failures"] == 0
+
+    def test_a_docstring_line_after_a_removed_signature_line_is_skipped_and_the_signature_is_blamed(
+        self, tmp_path, capsys,
+    ):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", 'def f():\n    """Return the old value."""\n    return 1\n')
+        _commit(repo, "add f")
+        _write(repo, "app.py", 'def f(a):\n    """Return the old value."""\n    return 1\n')
+        signature_sha = _commit(repo, "add a parameter")
+        _write(repo, "app.py", 'def f(a, b):\n    """Return the new value."""\n    return 1\n')
+        fix_sha = _commit(repo, "fix wrong signature")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == signature_sha
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 1
+
+    def test_a_docstring_line_before_a_removed_code_line_in_one_hunk_is_skipped_and_the_code_line_is_blamed(
+        self, tmp_path, capsys,
+    ):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", 'def f():\n    """Return the old value."""\n    return 1\n')
+        _commit(repo, "add f")
+        _write(repo, "app.py", 'def f():\n    """Return the old value."""\n    return 2\n')
+        code_line_sha = _commit(repo, "change the return value")
+        _write(repo, "app.py", 'def f():\n    """Return the new value."""\n    return 3\n')
+        fix_sha = _commit(repo, "fix wrong return value")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == code_line_sha
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 1
+
+    def test_a_removed_line_that_shares_its_physical_line_with_code_is_still_mined(self, tmp_path, capsys):
+        source = 'class E(Exception): """Boom."""\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "errors.py", source)
+        introducing_sha = _commit(repo, "add error")
+        _write(repo, "errors.py", source.replace("Exception", "ValueError"))
+        fix_sha = _commit(repo, "fix wrong base class")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 0
+
+    def test_two_edited_lines_of_a_multi_line_docstring_in_two_hunks_are_each_skipped(self, tmp_path, capsys):
+        source = 'def f():\n    """Return the old value.\n\n    Longer text.\n    """\n    return 1\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        _commit(repo, "add f")
+        _write(repo, "app.py", source.replace("old value", "new value").replace("Longer text.", "Other text."))
+        fix_sha = _commit(repo, "fix wrong docstring")
+        _set_origin_main(repo, fix_sha)
+
+        assert mine_szz.mine(repo, base_ref="origin/main") == []
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 2
+
+    def test_a_fix_that_deletes_a_whole_docstring_yields_no_candidate(self, tmp_path, capsys):
+        source = 'def f():\n    """Return the old value.\n\n    Longer text.\n    """\n    return 1\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        _commit(repo, "add f")
+        _write(repo, "app.py", "def f():\n    return 1\n")
+        fix_sha = _commit(repo, "fix stale docstring")
+        _set_origin_main(repo, fix_sha)
+
+        assert mine_szz.mine(repo, base_ref="origin/main") == []
+        # Three of the four docstring lines: the blank one is skipped as blank, before the docstring check.
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 3
+
+    def test_a_fix_that_rewords_a_docstring_and_inserts_a_line_above_it_yields_no_candidate(
+        self, tmp_path, capsys,
+    ):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", 'def f():\n    """Return the old value."""\n    return 1\n')
+        _commit(repo, "add f")
+        _write(repo, "app.py", 'def f():\n    import os\n    """Return the new value."""\n    return 1\n')
+        fix_sha = _commit(repo, "fix wrong docstring")
+        _set_origin_main(repo, fix_sha)
+
+        assert mine_szz.mine(repo, base_ref="origin/main") == []
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 1
+
+    def test_a_string_literal_that_is_not_a_docstring_is_still_mined(self, tmp_path):
+        source = 'def f():\n    x = 1\n    """not a docstring"""\n    return x\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        introducing_sha = _commit(repo, "add f")
+        _write(repo, "app.py", source.replace("not a docstring", "still not"))
+        fix_sha = _commit(repo, "fix wrong literal")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+
+    def test_a_python_file_that_does_not_parse_stays_without_docstring_filtering(self, tmp_path, capsys):
+        source = 'def f(:\n    """Return the old value."""\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        introducing_sha = _commit(repo, "add f")
+        _write(repo, "app.py", source.replace("old", "new"))
+        fix_sha = _commit(repo, "fix wrong docstring")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["python_docstring_line_skips"] == 0
+        assert counters["python_docstring_parse_attempts"] == 1
+        assert counters["python_docstring_parse_failures"] == 1
+
+    def test_two_unparseable_python_files_count_one_parse_failure_each_however_many_hunks_a_file_has(
+        self, tmp_path, capsys,
+    ):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", "def f(:\n    a = 1\n    b = 2\n")
+        first_sha = _commit(repo, "add a and b")
+        _write(repo, "app.py", "def f(:\n    a = 1\n    b = 2\n    c = 3\n")
+        second_sha = _commit(repo, "add c")
+        _write(repo, "lib.py", "def g(:\n    x = 1\n")
+        lib_sha = _commit(repo, "add x")
+        _write(repo, "app.py", "def f(:\n    a = 9\n    b = 2\n    c = 9\n")
+        _write(repo, "lib.py", "def g(:\n    x = 9\n")
+        fix_sha = _commit(repo, "fix wrong values")
+        _set_origin_main(repo, fix_sha)
+
+        candidates = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert {(candidate.evidence["path"], candidate.head_commit) for candidate in candidates} == {
+            ("app.py", first_sha), ("app.py", second_sha), ("lib.py", lib_sha),
+        }
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["python_docstring_line_skips"] == 0
+        assert counters["python_docstring_parse_attempts"] == 2
+        assert counters["python_docstring_parse_failures"] == 2
+
+    def test_a_non_python_file_holding_a_docstring_shaped_line_is_still_mined(self, tmp_path, capsys):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "data.txt", '"""old"""\n')
+        introducing_sha = _commit(repo, "add data")
+        _write(repo, "data.txt", '"""new"""\n')
+        fix_sha = _commit(repo, "fix wrong data")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 0
+
+    def test_a_failed_git_show_leaves_every_hunk_of_the_file_without_docstring_filtering_and_counts_one_failure(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        source = 'def f():\n    """Old f."""\n    return 1\n\n\ndef g():\n    """Old g."""\n    return 2\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        introducing_sha = _commit(repo, "add functions")
+        _write(repo, "app.py", source.replace("Old", "New"))
+        fix_sha = _commit(repo, "fix wrong docstrings")
+        _set_origin_main(repo, fix_sha)
+        real_run_git = mine_szz._run_git
+
+        def run_git_failing_show(args, *, cwd):
+            if args[0] == "show":
+                raise subprocess.TimeoutExpired(cmd="git show", timeout=1.0)
+            return real_run_git(args, cwd=cwd)
+
+        monkeypatch.setattr(mine_szz, "_run_git", run_git_failing_show)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["git_call_failures"] == 1
+        assert counters["python_docstring_line_skips"] == 0
+        assert counters["python_docstring_parse_attempts"] == 0
+        assert counters["python_docstring_parse_failures"] == 0
+
+    def test_an_unparseable_python_file_whose_blame_fails_is_never_parsed(self, tmp_path, monkeypatch, capsys):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", "def f(:\n    a = 1\n")
+        _commit(repo, "add a")
+        _write(repo, "app.py", "def f(:\n    a = 9\n")
+        fix_sha = _commit(repo, "fix wrong value")
+        _set_origin_main(repo, fix_sha)
+        real_run_git = mine_szz._run_git
+
+        def run_git_failing_blame(args, *, cwd):
+            if args[0] == "blame":
+                raise subprocess.TimeoutExpired(cmd="git blame", timeout=1.0)
+            return real_run_git(args, cwd=cwd)
+
+        monkeypatch.setattr(mine_szz, "_run_git", run_git_failing_blame)
+
+        assert mine_szz.mine(repo, base_ref="origin/main") == []
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["git_call_failures"] == 1
+        assert counters["python_docstring_parse_attempts"] == 0
+        assert counters["python_docstring_parse_failures"] == 0
+
+    def test_an_addition_only_hunk_still_blames_the_docstring_line_it_follows(self, tmp_path, capsys):
+        """The def line and the docstring line come from different commits, so
+        dropping the docstring line from the context would leave only the def
+        line's commit."""
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", "def f():\n    return 1\n")
+        def_sha = _commit(repo, "add f")
+        _write(repo, "app.py", 'def f():\n    """Document f."""\n    return 1\n')
+        docstring_sha = _commit(repo, "document f")
+        _write(repo, "app.py", 'def f():\n    """Document f."""\n    check_input()\n    return 1\n')
+        fix_sha = _commit(repo, "fix: add missing validation")
+        _set_origin_main(repo, fix_sha)
+
+        candidates = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert {candidate.head_commit for candidate in candidates} == {def_sha, docstring_sha}
+        assert all(candidate.evidence["low_confidence"] for candidate in candidates)
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 0
+
+    def test_lines_inserted_strictly_inside_a_docstring_still_blame_the_docstring(self, tmp_path, capsys):
+        source = 'def f():\n    """Summary.\n\n    Details.\n    """\n    return 1\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        introducing_sha = _commit(repo, "add f")
+        _write(repo, "app.py", source.replace("    Details.\n", "    Details.\n    Raises ValueError.\n"))
+        fix_sha = _commit(repo, "fix: document the error")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+        assert candidate.evidence["low_confidence"]
+        assert _mine_szz_summary_counters(capsys.readouterr().err)["python_docstring_line_skips"] == 0
+
+    def test_a_python_file_whose_removed_lines_are_all_comments_is_never_parsed(self, tmp_path, capsys):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", "def f():\n    # old note\n\n    return 1\n")
+        _commit(repo, "add f")
+        _write(repo, "app.py", "def f():\n    # new note\n\n    return 1\n")
+        fix_sha = _commit(repo, "fix stale comment")
+        _set_origin_main(repo, fix_sha)
+
+        assert mine_szz.mine(repo, base_ref="origin/main") == []
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["python_docstring_parse_attempts"] == 0
+        assert counters["python_docstring_parse_failures"] == 0
+
+    def test_an_unparseable_python_file_touched_only_by_an_addition_only_hunk_is_never_parsed(self, tmp_path, capsys):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", "def f(:\n    a = 1\n")
+        introducing_sha = _commit(repo, "add a")
+        _write(repo, "app.py", "def f(:\n    a = 1\n    b = 2\n")
+        fix_sha = _commit(repo, "fix: add missing b")
+        _set_origin_main(repo, fix_sha)
+
+        (candidate,) = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidate.head_commit == introducing_sha
+        assert candidate.evidence["low_confidence"]
+        counters = _mine_szz_summary_counters(capsys.readouterr().err)
+        assert counters["python_docstring_line_skips"] == 0
+        assert counters["python_docstring_parse_attempts"] == 0
+        assert counters["python_docstring_parse_failures"] == 0
+
 
 class TestParseUnifiedDiff:
     def test_removed_lines_starting_with_dashes_stay_in_their_hunk(self):
@@ -1192,6 +1672,30 @@ class TestMineSzzDegradesInsteadOfRaising:
         ]
         assert "git_call_failures=1" in capsys.readouterr().err
 
+    def test_a_timeout_checking_the_path_at_the_introducing_commit_counts_as_a_git_failure_not_an_absent_path(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "a.py", "x = 0\n")
+        _commit(repo, "seed")
+        _write(repo, "a.py", "x = bad_value\n")
+        _commit(repo, "add value")
+        _write(repo, "a.py", "x = good_value\n")
+        fix_sha = _commit(repo, "fix wrong value")
+        _set_origin_main(repo, fix_sha)
+
+        def path_check_timing_out(repo_dir, commit, path, *, env):
+            raise subprocess.TimeoutExpired(cmd="git cat-file", timeout=1.0)
+
+        monkeypatch.setattr(mine_szz, "path_exists_at_commit", path_check_timing_out)
+
+        candidates = mine_szz.mine(repo, base_ref="origin/main")
+
+        assert candidates == []
+        err = capsys.readouterr().err
+        assert "git_call_failures=1" in err
+        assert "path_absent_at_introducing_commit=0" in err
+
 
 class TestRank:
     def test_orders_by_confidence_introducer_count_then_size(self, tmp_path):
@@ -1228,6 +1732,20 @@ class TestRank:
 
 
 class TestBlameFixCommit:
+    def test_keeps_a_docstring_line_in_a_file_a_review_round_cited(self, tmp_path):
+        source = 'def f():\n    """Return the old value."""\n    return 1\n'
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "notes.txt", "unrelated\n")
+        _commit(repo, "seed")
+        _write(repo, "app.py", source)
+        introducing_sha = _commit(repo, "add f")
+        _write(repo, "app.py", source.replace("old", "new"))
+        fix_sha = _commit(repo, "fix wrong docstring")
+
+        introducers, _is_low_confidence = mine_szz.blame_fix_commit(repo, fix_sha, "app.py")
+
+        assert introducers == frozenset({introducing_sha})
+
     def test_reused_directly_by_mine_review_rounds(self, tmp_path):
         repo = _init_repo(tmp_path / "repo")
         _write(repo, "app.py", "x = 1\n")
@@ -1529,7 +2047,108 @@ class TestResolveDefectCommits:
         # branch_commits; fix_commit is None too, not just head_commit.
         assert resolution.fix_commit is None  # len(introducers) != 1
         assert resolution.head_commit is None
+        assert resolution.path_absent_at_introducing_commit is False  # ambiguous blame is not an absent path
         assert fix_sha in [c["sha"] for c in resolution.branch_commits]  # the fix commit is among the recorded commits
+
+    def _repo_with_module_renamed_before_its_fix(self, tmp_path):
+        """`renamed.py` is fixed after a pure rename, so blame follows its fixed lines back to a
+        commit where only `original.py` existed. Returns the repo, the introducing commit, and the fix commit."""
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "other.py", "x = 0\n")
+        main_sha = _commit_at(repo, "seed", "2026-01-01T00:00:00+0000")
+        _set_origin_main(repo, main_sha)
+        _git(repo, "checkout", "-q", "-b", "feat")
+        _write(repo, "original.py", "def f():\n    return bad_value\n")
+        introducing_sha = _commit_at(repo, "add f", "2026-01-02T00:00:00+0000")
+        (repo / "original.py").rename(repo / "renamed.py")
+        _commit_at(repo, "rename f's module", "2026-01-03T00:00:00+0000")
+        _write(repo, "renamed.py", "def f():\n    return good_value\n")
+        fix_sha = _commit_at(repo, "fix wrong return value", "2026-01-05T00:00:00+0000")
+        return repo, introducing_sha, fix_sha
+
+    def test_a_path_renamed_after_the_introducing_commit_is_flagged_absent_with_no_head(self, tmp_path):
+        repo, _introducing_sha, fix_sha = self._repo_with_module_renamed_before_its_fix(tmp_path)
+
+        resolution = mine_review_rounds.resolve_defect_commits(
+            repo, path="renamed.py", after_ts=_ts("2026-01-04T00:00:00Z"), branch=_open_feat_branch(repo),
+        )
+
+        assert resolution.head_commit is None
+        assert resolution.path_absent_at_introducing_commit is True
+        assert fix_sha in [c["sha"] for c in resolution.branch_commits]
+
+    def test_a_second_lookup_selecting_the_same_fix_commit_reuses_the_memoized_absent_path_flag(
+        self, tmp_path, monkeypatch,
+    ):
+        repo, _introducing_sha, fix_sha = self._repo_with_module_renamed_before_its_fix(tmp_path)
+        blame_calls: list[str] = []
+        real_blame_fix_commit = mine_review_rounds.mine_szz.blame_fix_commit
+
+        def counting_blame_fix_commit(repo_dir, fix_commit, path, **kwargs):
+            blame_calls.append(fix_commit)
+            return real_blame_fix_commit(repo_dir, fix_commit, path, **kwargs)
+
+        monkeypatch.setattr(mine_review_rounds.mine_szz, "blame_fix_commit", counting_blame_fix_commit)
+        branch = _open_feat_branch(repo)
+        mine_review_rounds.resolve_defect_commits(
+            repo, path="renamed.py", after_ts=_ts("2026-01-04T00:00:00Z"), branch=branch,
+        )
+
+        # A later round time that selects the same fix commit reuses the memoized
+        # introduction and still reports why it is absent.
+        later_round_resolution = mine_review_rounds.resolve_defect_commits(
+            repo, path="renamed.py", after_ts=_ts("2026-01-04T12:00:00Z"), branch=branch,
+        )
+
+        assert blame_calls == [fix_sha]  # the second round time selected the same fix commit
+        assert later_round_resolution.head_commit is None
+        assert later_round_resolution.path_absent_at_introducing_commit is True
+
+    @pytest.mark.parametrize(
+        "path_check_error",
+        [subprocess.TimeoutExpired(cmd="git cat-file", timeout=1.0), OSError("git cat-file could not start")],
+        ids=["timeout", "os-error"],
+    )
+    def test_a_git_error_checking_the_path_at_the_introducing_commit_is_unresolved_not_absent(
+        self, tmp_path, monkeypatch, path_check_error,
+    ):
+        repo, introducing_sha, _fix_sha = self._repo_with_module_renamed_before_its_fix(tmp_path)
+        path_check_calls: list[tuple[str, str]] = []
+
+        def path_check_failing(repo_dir, commit, path, *, env):
+            path_check_calls.append((commit, path))
+            raise path_check_error
+
+        monkeypatch.setattr(mine_review_rounds, "path_exists_at_commit", path_check_failing)
+
+        resolution = mine_review_rounds.resolve_defect_commits(
+            repo, path="renamed.py", after_ts=_ts("2026-01-04T00:00:00Z"), branch=_open_feat_branch(repo),
+        )
+
+        assert path_check_calls == [(introducing_sha, "renamed.py")]
+        assert resolution.head_commit is None
+        assert resolution.path_absent_at_introducing_commit is False
+
+    def test_a_path_first_created_by_the_introducing_commit_resolves_with_its_parent_as_base(self, tmp_path):
+        repo = _init_repo(tmp_path / "repo")
+        _write(repo, "other.py", "x = 0\n")
+        main_sha = _commit_at(repo, "seed", "2026-01-01T00:00:00+0000")
+        _set_origin_main(repo, main_sha)
+        _git(repo, "checkout", "-q", "-b", "feat")
+        _write(repo, "created_by_introducing.py", "value = bad_value\n")
+        introducing_sha = _commit_at(repo, "add module with bad value", "2026-01-02T00:00:00+0000")
+        _write(repo, "created_by_introducing.py", "value = good_value\n")
+        fix_sha = _commit_at(repo, "fix wrong value", "2026-01-04T00:00:00+0000")
+
+        resolution = mine_review_rounds.resolve_defect_commits(
+            repo, path="created_by_introducing.py", after_ts=_ts("2026-01-03T00:00:00Z"),
+            branch=_open_feat_branch(repo),
+        )
+
+        assert resolution.head_commit == introducing_sha
+        assert resolution.base_commit == main_sha
+        assert resolution.fix_commit == fix_sha
+        assert resolution.path_absent_at_introducing_commit is False
 
     def test_clean_resolution_returns_expected_commit_values(self, tmp_path):
         repo, main_sha, introducing_sha, fix_sha = self._repo_with_branch_and_bug_fix(tmp_path)
@@ -1690,6 +2309,65 @@ class TestCollectRoundEntries:
 
         assert windows == [(0, 1, skill)]
         assert [entry.window for entry in entries] == windows
+
+
+class TestMinerFollowsTheSharedWindowAcrossATaskNotification:
+    """The miner keeps no reviewer-scoped boundary: it reads review_rounds.detect_round_windows as-is, so a
+    task notification does not end a round's window here any more than it does for review-round-cost (GH-1312)."""
+
+    def test_round_scope_covers_a_reviewer_dispatched_after_a_task_notification(self, tmp_path):
+        only_second_reviewer_read = "/repo/only_second_reviewer.py"
+        records = [
+            _assistant(ts="2026-01-01T00:00:00Z", content=[_skill_use("s1", "code-review")]),
+            _assistant(ts="2026-01-01T00:00:10Z", content=[_agent_use("a1", "staff-backend-engineer")]),
+            _task_notification_user(ts="2026-01-01T00:01:00Z"),
+            _assistant(ts="2026-01-01T00:01:30Z", content=[_agent_use("a2", "staff-sdet")]),
+            _user("done", ts="2026-01-01T00:03:00Z"),
+        ]
+        jsonl = tmp_path / "sess-1.jsonl"
+        _write_jsonl(jsonl, records)
+        _write_subagent_dispatch(
+            tmp_path, "sess-1", "agent-2", "a2",
+            [_assistant(ts="2026-01-01T00:02:00Z", content=[_read_use("r1", only_second_reviewer_read)])],
+        )
+
+        entries = mine_review_rounds._collect_round_entries([(jsonl, records)])
+
+        assert [entry.window for entry in entries] == [(0, 4, "code-review")]
+        scope_keys = mine_review_rounds._round_scope(records, entries[0].window, entries[0].dispatch_index)
+        assert reviewer_yield._normalize_cited_path(only_second_reviewer_read, "/repo") in scope_keys
+
+    def test_fix_edited_after_a_task_notification_and_before_the_next_round_is_not_counted_as_edited_between(
+        self, tmp_path,
+    ):
+        """Known false negative: the fix sits inside the earlier round's window, so the edit scan, which starts
+        at that window's end, never sees it. A review-end boundary would flip this to True.
+
+        The edit after the window's end is the positive control, so the False above proves the window and not a
+        path-key mismatch.
+        """
+        fix_inside_window = "/repo/app.py"
+        edit_after_window = "/repo/other.py"
+        records = [
+            _assistant(ts="2026-01-01T00:00:00Z", content=[_skill_use("s1", "code-review")]),
+            _assistant(ts="2026-01-01T00:00:10Z", content=[_agent_use("a1", "staff-backend-engineer")]),
+            _task_notification_user(ts="2026-01-01T00:01:00Z"),
+            _assistant(ts="2026-01-01T00:01:30Z", content=[_edit_use("e1", fix_inside_window)]),
+            _user("done", ts="2026-01-01T00:03:00Z"),
+            _assistant(ts="2026-01-01T00:04:00Z", content=[_edit_use("e2", edit_after_window)]),
+            _assistant(ts="2026-01-01T00:05:00Z", content=[_skill_use("s2", "code-review")]),
+        ]
+        jsonl = tmp_path / "sess-1.jsonl"
+        _write_jsonl(jsonl, records)
+
+        entries = mine_review_rounds._collect_round_entries([(jsonl, records)])
+
+        assert [entry.window for entry in entries] == [(0, 4, "code-review"), (6, 7, "code-review")]
+        earlier, later = entries
+        inside_key = reviewer_yield._normalize_cited_path(fix_inside_window, "/repo")
+        after_key = reviewer_yield._normalize_cited_path(edit_after_window, "/repo")
+        assert mine_review_rounds._main_thread_edited_between(earlier, later, inside_key) is False
+        assert mine_review_rounds._main_thread_edited_between(earlier, later, after_key) is True
 
 
 # --- mine_review_rounds: round-scope and citation matching -------------------
@@ -1872,6 +2550,21 @@ class TestMineReviewRoundsCandidates:
         assert candidates[0].evidence["path"] == "app.py"  # repo-relative, the only form git ever sees
         assert candidates[0].evidence["raw_citation"] == f"{self._CITED_PATH}:12"
         assert candidates[0].source == "review-round"
+
+    def test_citation_of_a_path_absent_at_the_introducing_commit_is_counted_apart_from_unresolved(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        self._build_session(tmp_path)
+        path_absent_resolution = mine_review_rounds._CommitResolution(
+            ref_status="local-branch", path_absent_at_introducing_commit=True,
+        )
+
+        candidates = self._mine(tmp_path, monkeypatch, resolution_for_after_ts=lambda after_ts: path_absent_resolution)
+
+        assert candidates == []
+        err = capsys.readouterr().err
+        assert "1 citation(s) skipped for a path absent at the introducing commit" in err
+        assert "0 citation(s) skipped for unresolved commits" in err
 
     def test_candidate_id_never_embeds_the_raw_branch_name(self, tmp_path, monkeypatch):
         """A branch name is this account's own text and can carry a private
@@ -3879,22 +4572,114 @@ class TestCommentedLineText:
 # --- confirm CLI --------------------------------------------------------------
 
 
-def _confirm_args(local_dir: Path, defects_path: Path):
+def _confirm_args(local_dir: Path, defects_path: Path, *extra_flags: str):
     return run_review_bench.build_parser().parse_args(
-        ["confirm", "--local-dir", str(local_dir), "--defects-path", str(defects_path)]
+        ["confirm", "--local-dir", str(local_dir), "--defects-path", str(defects_path), *extra_flags]
     )
 
 
+class _StdinThatFailsOnAReadPastEndOfInput:
+    """Reports end of input once, then fails the test on any further read, so a missing end-of-input
+    check fails instead of looping forever."""
+
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = iter(lines)
+        self._at_end = False
+
+    def readline(self) -> str:
+        assert not self._at_end, "read past end of input"
+        line = next(self._lines, "")
+        self._at_end = line == ""
+        return line
+
+    def read(self) -> str:
+        """The lines not yet consumed, so a test can assert what a prompt left unread."""
+        return "".join(self._lines)
+
+
 def _feed_answers(monkeypatch, *answers: str, terminal: bool = True) -> None:
-    """Makes `confirm` see `terminal` and read one line per answer from stdin. Once the answers run
-    out, stdin is at end of input. Every `confirm` test goes through this helper, so none reaches the
-    real stdin, which a `pytest -s` run can leave attached to a terminal."""
+    """Makes `confirm` see `terminal` and read one line per answer from stdin. An answer holding a newline is
+    rejected, because production strips line endings and would mask it as a different single-line answer.
+    Once the answers run out, stdin is at end of input, and a read past it fails the test. Every `confirm`
+    test goes through this helper, so none reaches the real stdin, which a `pytest -s` run can leave attached
+    to a terminal."""
+    for answer in answers:
+        assert "\n" not in answer, f"answer holds a newline, so it would be read as more than one line: {answer!r}"
     monkeypatch.setattr(run_review_bench, "_stdin_is_terminal", lambda: terminal)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("".join(f"{answer}\n" for answer in answers)))
+    monkeypatch.setattr(sys, "stdin", _StdinThatFailsOnAReadPastEndOfInput([f"{answer}\n" for answer in answers]))
+
+
+def _feed_answers_then_interrupt(monkeypatch, *answers: str) -> None:
+    """Like `_feed_answers`, but stdin raises KeyboardInterrupt, instead of reaching end of input, once the
+    answers run out."""
+    _feed_answers(monkeypatch, *answers)
+    remaining_answers = sys.stdin
+
+    class InterruptsOnceAnswersRunOut:
+        def readline(self):
+            line = remaining_answers.readline()
+            if not line:
+                raise KeyboardInterrupt
+            return line
+
+    monkeypatch.setattr(sys, "stdin", InterruptsOnceAnswersRunOut())
 
 
 def _pin_refs(repo: Path) -> list[str]:
     return _git(repo, "for-each-ref", "--format=%(refname)", "refs/review-bench/").split()
+
+
+def _is_plain_relative_path(path) -> bool:
+    return (
+        isinstance(path, str) and bool(path) and not path.startswith("/")
+        and ".." not in PurePosixPath(path).parts and not defects.has_disallowed_control_character(path)
+    )
+
+
+def _evidence_paths(candidate_overrides) -> list[str]:
+    """The evidence paths that `candidate_overrides` (one dict per candidate) name."""
+    return [
+        overrides["evidence"]["path"] for overrides in candidate_overrides
+        if isinstance(overrides.get("evidence"), dict) and "path" in overrides["evidence"]
+    ]
+
+
+def _repo_whose_head_holds(tmp_path: Path, named_paths=()) -> tuple[Path, str, str]:
+    """Returns (repo, introducing_sha, fix_sha) for `app.py` introduced as `x = 1` and fixed to `x = 2`, on top of
+    a seed commit that holds neither. The introducing commit also adds a file at each plain relative path in
+    `named_paths`, because `confirm` rejects a candidate whose path is absent at its head."""
+    repo = _init_repo(tmp_path / "repo")
+    _write(repo, "seed.txt", "seed\n")
+    _commit(repo, "seed the repository")
+    _write(repo, "app.py", "x = 1\n")
+    for named_path in named_paths:
+        if _is_plain_relative_path(named_path) and not (repo / named_path).exists():
+            _write(repo, named_path, f"# {named_path}\n")
+    introducing_sha = _commit(repo, "introduce x")
+    _write(repo, "app.py", "x = 2\n")
+    fix_sha = _commit(repo, "fix x value")
+    return repo, introducing_sha, fix_sha
+
+
+def _confirm_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *candidate_overrides: dict,
+) -> tuple[Path, Path, Path, str]:
+    """Returns (repo, local_dir, defects_path, fix_sha) for one `szz_candidates.json` holding a candidate per
+    override dict. Each is described, passes every check, and defaults to ID `c-<position>`. Its base is the
+    introducing commit's parent, as `mine-szz` records it."""
+    repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path, _evidence_paths(candidate_overrides))
+    base_sha = _git(repo, "rev-parse", f"{introducing_sha}^").strip()
+    monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
+    local_dir = tmp_path / "local"
+    defects.save_candidates(local_dir / "szz_candidates.json", [
+        Candidate(**_candidate_kwargs(**{
+            "id": f"c-{position}", "base_commit": base_sha, "head_commit": introducing_sha,
+            "fix_commit": fix_sha, "description": f"x {position} was left at its stale initial value.",
+            **overrides,
+        }))
+        for position, overrides in enumerate(candidate_overrides, start=1)
+    ])
+    return repo, local_dir, tmp_path / "defects.json", fix_sha
 
 
 class TestStdinIsTerminal:
@@ -3924,7 +4709,13 @@ class TestStdinIsTerminal:
 
     def test_no_command_line_flag_reaches_the_seam(self, capsys):
         parser = run_review_bench.build_parser()
-        assert set(vars(parser.parse_args(["confirm"]))) == {"subcommand", "local_dir", "defects_path", "func"}
+        default_args = parser.parse_args(["confirm"])
+        assert set(vars(default_args)) == {
+            "subcommand", "local_dir", "defects_path", "source", "include_declined", "ids_file", "answers_file",
+            "engineer_reviewed_answers", "func",
+        }
+        assert default_args.answers_file is None
+        assert default_args.engineer_reviewed_answers is False
         for flag in ("--yes", "--tty", "--terminal", "--assume-yes", "--non-interactive"):
             with pytest.raises(SystemExit) as exit_info:
                 parser.parse_args(["confirm", flag])
@@ -3953,30 +4744,8 @@ class TestMinePrCommentsParser:
 
 
 class TestConfirmCli:
-    def _repo_with_two_commits(self, tmp_path) -> tuple[Path, str, str]:
-        repo = _init_repo(tmp_path / "repo")
-        _write(repo, "app.py", "x = 1\n")
-        introducing_sha = _commit(repo, "introduce x")
-        _write(repo, "app.py", "x = 2\n")
-        fix_sha = _commit(repo, "fix x value")
-        return repo, introducing_sha, fix_sha
-
-    def _repo_with_a_passing_candidate(self, tmp_path, monkeypatch, **overrides) -> tuple[Path, Path, Path, str]:
-        """Returns (repo, local_dir, defects_path, fix_sha) for one candidate, `c-1`, that passes every check."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
-        monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
-        local_dir = tmp_path / "local"
-        kwargs = dict(
-            id="c-1", base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha,
-            description="x was left at its stale initial value.",
-        )
-        defects.save_candidates(
-            local_dir / "szz_candidates.json", [Candidate(**_candidate_kwargs(**{**kwargs, **overrides}))],
-        )
-        return repo, local_dir, tmp_path / "defects.json", fix_sha
-
     def test_rejection_prints_only_id_six_gram_and_source_candidate_id(self, tmp_path, monkeypatch, capsys):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         _feed_answers(monkeypatch)
 
@@ -4007,8 +4776,11 @@ class TestConfirmCli:
     ):
         """The prompt is the engineer's one look at a candidate before it lands in the committed
         defects.json. The four inclusion fields print last, beside the prompt."""
-        repo, local_dir, defects_path, fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, evidence={"path": "src/app.py"}, lines_exist_at_introducing_head=False,
+        repo, local_dir, defects_path, fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {
+                "evidence": {"path": "src/app.py"}, "lines_exist_at_introducing_head": False,
+                "description": "x was left at its stale initial value.",
+            },
         )
         introducing_sha = _git(repo, "rev-parse", f"{fix_sha}^").strip()
         _feed_answers(monkeypatch, "n")
@@ -4026,13 +4798,14 @@ class TestConfirmCli:
             assert shown in stderr
         assert fix_sha not in stderr  # 12-character SHAs only
         assert stderr.rindex("description:") < stderr.rindex("path:") < stderr.rindex("inclusion fields:")
-        assert stderr.rindex("inclusion fields:") < stderr.rindex("[y/N/q]")
+        assert stderr.rindex("inclusion fields:") < stderr.rindex("[y/n/q]")
 
     def test_a_pr_comment_candidate_is_not_labeled_unchecked_for_the_line_check_it_computed(
         self, tmp_path, monkeypatch, capsys,
     ):
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, source="pr-comment", id="pr-comment:1001", lines_exist_at_introducing_head=False,
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch,
+            {"source": "pr-comment", "id": "pr-comment:1001", "lines_exist_at_introducing_head": False},
         )
         _feed_answers(monkeypatch, "n")
 
@@ -4068,10 +4841,10 @@ class TestConfirmCli:
         assert "fix x" not in stderr and "add other" not in stderr  # past the count bound
 
     def test_confirm_appends_a_candidate_answered_y_and_is_idempotent_on_rerun(self, tmp_path, monkeypatch):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
         args = _confirm_args(local_dir, defects_path)
 
-        _feed_answers(monkeypatch, "y")
+        _feed_answers(monkeypatch, "y", "")
         assert run_review_bench.cmd_confirm(args) == 0
         assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-1"]
 
@@ -4084,11 +4857,13 @@ class TestConfirmCli:
     def test_confirm_writes_the_candidates_evidence_path_and_file_kind_for_every_source(
         self, tmp_path, monkeypatch, source, candidate_is_markdown,
     ):
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, source=source, file_is_markdown=candidate_is_markdown,
-            evidence={"path": "docs/guide.md" if candidate_is_markdown else "src/app.py"},
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {
+                "source": source, "file_is_markdown": candidate_is_markdown,
+                "evidence": {"path": "docs/guide.md" if candidate_is_markdown else "src/app.py"},
+            },
         )
-        _feed_answers(monkeypatch, "y")
+        _feed_answers(monkeypatch, "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4099,8 +4874,8 @@ class TestConfirmCli:
     def test_confirm_rejects_a_candidate_with_no_evidence_path_instead_of_writing_it(
         self, tmp_path, monkeypatch, capsys,
     ):
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, evidence={},
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"evidence": {}},
         )
         _feed_answers(monkeypatch, "y")
 
@@ -4109,11 +4884,79 @@ class TestConfirmCli:
         assert defects.load_confirmed_defects(defects_path) == []
         assert "rejected c-1 -- path must be a non-empty string" in capsys.readouterr().err
 
-    def test_confirm_pins_an_approved_defects_fix_commit_to_a_local_ref(self, tmp_path, monkeypatch):
-        repo, local_dir, defects_path, fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, id="review-round:abc:def:123",
+    @pytest.mark.parametrize("source", sorted(defects.KNOWN_SOURCES))
+    def test_confirm_rejects_a_candidate_whose_path_is_absent_at_its_head_before_any_prompt(
+        self, tmp_path, monkeypatch, capsys, source,
+    ):
+        """`added_by_the_fix.py` exists at the fix commit but not at the introducing commit."""
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
+        base_sha = _git(repo, "rev-parse", f"{introducing_sha}^").strip()
+        _write(repo, "added_by_the_fix.py", "y = 1\n")
+        fix_sha = _commit(repo, "add y")
+        monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
+        local_dir = tmp_path / "local"
+        defects.save_candidates(local_dir / "szz_candidates.json", [Candidate(**_candidate_kwargs(
+            id="c-1", source=source, base_commit=base_sha, head_commit=introducing_sha, fix_commit=fix_sha,
+            description="y was added late.", evidence={"path": "added_by_the_fix.py"},
+        ))])
+        defects_path = tmp_path / "defects.json"
+        _feed_answers(monkeypatch, "y", "")
+
+        exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
+
+        stderr = capsys.readouterr().err
+        assert exit_code == 0
+        assert "rejected c-1 -- added_by_the_fix.py does not exist at its introducing commit" in stderr
+        assert "[y/n/q]" not in stderr
+        assert "0 appended, 0 skipped, 1 rejected" in stderr
+        assert not defects_path.exists()
+        assert _pin_refs(repo) == []
+
+    def test_confirm_accepts_a_path_first_added_by_the_introducing_commit_when_base_differs_from_head(
+        self, tmp_path, monkeypatch,
+    ):
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"evidence": {"path": "added_by_introducing.py"}},
         )
-        _feed_answers(monkeypatch, "y")
+        (candidate,) = defects.load_candidates(local_dir / "szz_candidates.json")
+        assert candidate.base_commit != candidate.head_commit
+        assert not defects.path_exists_at_commit(repo, candidate.base_commit, "added_by_introducing.py", env=None)
+        _feed_answers(monkeypatch, "y", "")
+
+        assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
+
+        (confirmed,) = defects.load_confirmed_defects(defects_path)
+        assert (confirmed.id, confirmed.path) == ("c-1", "added_by_introducing.py")
+
+    def test_a_timeout_checking_one_candidates_path_rejects_only_that_candidate(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"evidence": {"path": "slow.py"}}, {},
+        )
+        path_exists_unpatched = defects.path_exists_at_commit
+
+        def path_check_timing_out_for_slow_py(repo_dir, commit, path, **kwargs):
+            if path == "slow.py":
+                raise subprocess.TimeoutExpired(["git", "cat-file"], 10.0)
+            return path_exists_unpatched(repo_dir, commit, path, **kwargs)
+
+        monkeypatch.setattr(defects, "path_exists_at_commit", path_check_timing_out_for_slow_py)
+        _feed_answers(monkeypatch, "y", "")
+
+        assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
+
+        stderr = capsys.readouterr().err
+        assert "rejected c-1 -- could not check whether its path exists at its introducing commit" in stderr
+        assert stderr.count("[y/n/q]") == 1
+        assert "candidate c-2" in stderr
+        assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-2"]
+
+    def test_confirm_pins_an_approved_defects_fix_commit_to_a_local_ref(self, tmp_path, monkeypatch):
+        repo, local_dir, defects_path, fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"id": "review-round:abc:def:123"},
+        )
+        _feed_answers(monkeypatch, "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4121,21 +4964,41 @@ class TestConfirmCli:
         assert _git(repo, "rev-parse", pin_ref).strip() == fix_sha
         assert _pin_refs(repo) == [pin_ref]
 
-    def test_confirm_rejects_an_approved_candidate_whose_fix_commit_cannot_be_pinned(
-        self, tmp_path, monkeypatch, capsys,
+    @pytest.mark.parametrize(
+        ("git_failure", "expected_detail"),
+        [
+            pytest.param(
+                subprocess.CalledProcessError(1, ["git", "update-ref"], stderr="cannot lock ref"),
+                "cannot lock ref)", id="called-process-error-keeps-its-stderr",
+            ),
+            pytest.param(
+                subprocess.TimeoutExpired(["git", "update-ref"], 10.0),
+                "timed out after 10.0 seconds)", id="timeout-that-captured-no-stderr",
+            ),
+        ],
+    )
+    def test_confirm_rejects_only_the_approved_candidate_whose_fix_commit_cannot_be_pinned(
+        self, git_failure, expected_detail, tmp_path, monkeypatch, capsys,
     ):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, "y")
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {}, {})
+        _feed_answers(monkeypatch, "y", "", "y", "")
+        pin_defect_commits_unpatched = defects.pin_defect_commits
 
         def failing_pin(repo_dir, defect):
-            raise subprocess.CalledProcessError(1, ["git", "update-ref"], stderr="cannot lock ref")
+            if defect.id == "c-1":
+                raise git_failure
+            return pin_defect_commits_unpatched(repo_dir, defect)
 
         monkeypatch.setattr(defects, "pin_defect_commits", failing_pin)
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
-        assert defects.load_confirmed_defects(defects_path) == []
-        assert "could not pin its fix commit" in capsys.readouterr().err
+        assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-2"]
+        assert _pin_refs(repo) == [defects.defect_pin_ref("c-2")]
+        stderr = capsys.readouterr().err
+        assert "rejected c-1 -- could not pin its fix commit" in stderr
+        assert expected_detail in stderr
+        assert "confirm: 1 appended, 0 skipped, 1 rejected" in stderr
 
     @pytest.mark.parametrize(
         "defect_id", ["szz:0123456789ab:cdef01234567:pkg/a~b.py", "review-round:abc:def:123", "c-1"],
@@ -4149,30 +5012,29 @@ class TestConfirmCli:
     def test_a_candidate_with_no_description_is_prompted_like_any_other_and_a_y_then_asks_for_a_description(
         self, tmp_path, monkeypatch, capsys,
     ):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, description="",
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"description": ""},
         )
-        _feed_answers(monkeypatch, "y", "x was left at its stale initial value.")
+        _feed_answers(monkeypatch, "y", "x was left at its stale initial value.", "")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
         stderr = capsys.readouterr().err
         assert exit_code == 0
-        assert stderr.count("[y/N/q]") == 1
+        assert stderr.count("[y/n/q]") == 1
         assert stderr.count("one-line description:") == 1
         assert "description: (none" in stderr
         (confirmed,) = defects.load_confirmed_defects(defects_path)
         assert confirmed.description == "x was left at its stale initial value."
         assert _pin_refs(repo) == [defects.defect_pin_ref("c-1")]
 
-    @pytest.mark.parametrize("answer", ["", "n", "N", "yes"])
-    def test_a_skipped_undescribed_candidate_never_shows_the_description_prompt(
-        self, tmp_path, monkeypatch, capsys, answer,
+    def test_a_declined_undescribed_candidate_never_shows_the_description_prompt(
+        self, tmp_path, monkeypatch, capsys,
     ):
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, description="",
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"description": ""},
         )
-        _feed_answers(monkeypatch, answer, "an unconsumed line")
+        _feed_answers(monkeypatch, "n", "an unconsumed line")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4183,8 +5045,8 @@ class TestConfirmCli:
     def test_a_y_on_a_candidate_that_already_has_a_description_shows_no_description_prompt(
         self, tmp_path, monkeypatch, capsys,
     ):
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, "y")
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
+        _feed_answers(monkeypatch, "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4196,7 +5058,7 @@ class TestConfirmCli:
         self, tmp_path, monkeypatch, typed_line,
     ):
         repo, local_dir, defects_path, _fix_sha = self._undescribed_then_described_candidates(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, "y", typed_line, "y")
+        _feed_answers(monkeypatch, "y", typed_line, "y", "")
 
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
 
@@ -4209,7 +5071,7 @@ class TestConfirmCli:
         repo, local_dir, defects_path, _fix_sha = self._undescribed_then_described_candidates(
             tmp_path, monkeypatch, undescribed_first=False,
         )
-        _feed_answers(monkeypatch, "y", "y")  # c-described accepted, then c-undescribed gets "y" and end of input
+        _feed_answers(monkeypatch, "y", "", "y")  # c-described accepted, then c-undescribed gets "y" and end of input
 
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
 
@@ -4220,19 +5082,7 @@ class TestConfirmCli:
         repo, local_dir, defects_path, _fix_sha = self._undescribed_then_described_candidates(
             tmp_path, monkeypatch, undescribed_first=False,
         )
-        _feed_answers(monkeypatch, "y", "y")
-
-        class InterruptedAtTheDescription:
-            def __init__(self, answers: io.StringIO):
-                self.answers = answers
-
-            def readline(self):
-                line = self.answers.readline()
-                if not line:
-                    raise KeyboardInterrupt
-                return line
-
-        monkeypatch.setattr(sys, "stdin", InterruptedAtTheDescription(sys.stdin))
+        _feed_answers_then_interrupt(monkeypatch, "y", "", "y")
 
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 130
 
@@ -4265,10 +5115,10 @@ class TestConfirmCli:
     def test_a_typed_description_holding_any_control_character_is_rejected_before_it_is_written(
         self, tmp_path, monkeypatch, capsys, typed_line, accepted,
     ):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, description="",
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"description": ""},
         )
-        _feed_answers(monkeypatch, "y", typed_line)
+        _feed_answers(monkeypatch, "y", typed_line, "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4290,8 +5140,8 @@ class TestConfirmCli:
     ):
         """An edit to a `.local/` shortlist reaches `confirm` as a described candidate, which is rejected
         before any prompt."""
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, description=f"x was left {character} stale.",
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"description": f"x was left {character} stale."},
         )
         _feed_answers(monkeypatch, "y")
 
@@ -4307,7 +5157,7 @@ class TestConfirmCli:
     def test_a_typed_description_that_fails_provenance_writes_and_pins_nothing_and_names_the_run_and_candidate(
         self, tmp_path, monkeypatch, capsys,
     ):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4333,7 +5183,7 @@ class TestConfirmCli:
     def test_a_rejected_typed_description_counts_one_rejection_and_the_loop_goes_on_to_the_next_candidate(
         self, tmp_path, monkeypatch, capsys,
     ):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4351,7 +5201,7 @@ class TestConfirmCli:
             monkeypatch, "n",
             "y", "The reviewer found that error handling silently swallows it.",  # provenance rejection
             "y", "escape \x1b[31m here",  # control-character rejection
-            "y", "x was left at its stale initial value.",
+            "y", "x was left at its stale initial value.", "",
         )
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
@@ -4367,7 +5217,7 @@ class TestConfirmCli:
     ) -> tuple[Path, Path, Path, str]:
         """Returns (repo, local_dir, defects_path, fix_sha) for `c-undescribed` and `c-described`, in the
         presented order the flag selects."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4378,12 +5228,14 @@ class TestConfirmCli:
         defects.save_candidates(local_dir / "szz_candidates.json", pair if undescribed_first else pair[::-1])
         return repo, local_dir, tmp_path / "defects.json", fix_sha
 
-    def test_confirm_skips_one_unresolvable_candidate_but_processes_the_rest(self, tmp_path, monkeypatch):
+    def test_confirm_skips_one_unresolvable_candidate_but_processes_the_rest(self, tmp_path, monkeypatch, capsys):
         """One candidate whose commits are unreachable (rewritten history, a stale
         .local/ shortlist) must not crash confirmation for every other candidate
         in the same run, since public_git_text's `git show` (check=True) can raise
-        at its cmd_confirm call site."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        at its cmd_confirm call site. The unreachable head is reported as an
+        unreadable public git text, not an absent path, because the public-text
+        read runs before the path check."""
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
 
         local_dir = tmp_path / "local"
@@ -4397,17 +5249,20 @@ class TestConfirmCli:
         ))
         defects.save_candidates(local_dir / "szz_candidates.json", [bad_candidate, good_candidate])
         defects_path = tmp_path / "defects.json"
-        _feed_answers(monkeypatch, "y")
+        _feed_answers(monkeypatch, "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
         assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-good"]
+        stderr = capsys.readouterr().err
+        assert "rejected c-bad -- could not read its public git text" in stderr
+        assert "does not exist at its introducing commit" not in stderr
 
     def test_confirm_aborts_without_overwriting_when_defects_file_changed_concurrently(self, tmp_path, monkeypatch):
         """cmd_confirm's read-modify-write of the committed defects.json must abort
         rather than overwrite when an overlapping confirm run's own append has
         already changed the file underneath its stale read."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
 
         local_dir = tmp_path / "local"
@@ -4435,7 +5290,7 @@ class TestConfirmCli:
             return result
 
         monkeypatch.setattr(defects, "load_confirmed_defects", load_then_mutate_once)
-        _feed_answers(monkeypatch, "y")
+        _feed_answers(monkeypatch, "y", "")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4446,7 +5301,7 @@ class TestConfirmCli:
     def test_confirm_aborts_when_the_defects_file_was_swapped_for_a_set_of_the_same_size(self, tmp_path, monkeypatch):
         """An add paired with a remove leaves the defect count unchanged, so the staleness guard
         compares the defects themselves."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         defects.save_candidates(local_dir / "szz_candidates.json", [Candidate(**_candidate_kwargs(
@@ -4474,47 +5329,50 @@ class TestConfirmCli:
             return result
 
         monkeypatch.setattr(defects, "load_confirmed_defects", load_then_swap_once)
-        _feed_answers(monkeypatch, "y")
+        _feed_answers(monkeypatch, "y", "")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
         assert exit_code == 1
         assert [d.id for d in original_load(defects_path)] == ["swapped-in"]
 
-    # --- the [y/N/q] prompt -------------------------------------------------
+    # --- the [y/n/q] prompt -------------------------------------------------
 
     def _two_passing_candidates(self, tmp_path, monkeypatch, count: int = 2) -> tuple[Path, Path, Path, str]:
         """Returns (repo, local_dir, defects_path, fix_sha) for candidates c-1 .. c-<count>, each of which passes every check."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
-        monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
-        local_dir = tmp_path / "local"
-        defects.save_candidates(local_dir / "szz_candidates.json", [
-            Candidate(**_candidate_kwargs(
-                id=f"c-{index}", base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha,
-                description=f"x {index} was left at its stale initial value.",
-            ))
-            for index in range(1, count + 1)
-        ])
-        return repo, local_dir, tmp_path / "defects.json", fix_sha
+        return _confirm_workspace(tmp_path, monkeypatch, *[{} for _ in range(count)])
 
-    @pytest.mark.parametrize("answer", ["", "n", "N", "Y", " y ", "yes", "y ", "ok", "1"])
-    def test_any_answer_but_exactly_y_or_q_skips_the_candidate_and_leaves_it_in_local(
-        self, tmp_path, monkeypatch, answer,
+    def test_an_unrecognized_answer_followed_by_end_of_input_asks_again_then_quits_with_nothing_recorded(
+        self, tmp_path, monkeypatch, capsys,
     ):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, answer)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
+        _feed_answers(monkeypatch, "yes")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
         assert exit_code == 0
-        assert defects.load_confirmed_defects(defects_path) == []
+        assert capsys.readouterr().err.count("promote this candidate? [y/n/q] ") == 2
         assert not defects_path.exists()
         assert _pin_refs(repo) == []
+        assert not (local_dir / run_review_bench._CONFIRM_DECLINED_IDS_FILENAME).exists()
+        assert [c.id for c in defects.load_candidates(local_dir / "szz_candidates.json")] == ["c-1"]
+
+    def test_an_n_records_the_candidate_as_declined_and_leaves_it_in_local(self, tmp_path, monkeypatch):
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
+        _feed_answers(monkeypatch, "n")
+
+        exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
+
+        assert exit_code == 0
+        assert not defects_path.exists()
+        assert _pin_refs(repo) == []
+        declined_ids_path = local_dir / run_review_bench._CONFIRM_DECLINED_IDS_FILENAME
+        assert json.loads(declined_ids_path.read_text()) == ["c-1"]
         assert [c.id for c in defects.load_candidates(local_dir / "szz_candidates.json")] == ["c-1"]
 
     def test_y_promotes_and_a_later_n_skips(self, tmp_path, monkeypatch, capsys):
         repo, local_dir, defects_path, fix_sha = self._two_passing_candidates(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, "y", "n")
+        _feed_answers(monkeypatch, "y", "", "n")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4527,31 +5385,31 @@ class TestConfirmCli:
         self, tmp_path, monkeypatch, capsys,
     ):
         repo, local_dir, defects_path, _fix_sha = self._two_passing_candidates(tmp_path, monkeypatch, count=3)
-        _feed_answers(monkeypatch, "y", "q", "y")
+        _feed_answers(monkeypatch, "y", "", "q", "y")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
         assert exit_code == 0
         assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-1"]
         assert _pin_refs(repo) == [defects.defect_pin_ref("c-1")]
-        assert capsys.readouterr().err.count("[y/N/q]") == 2
+        assert capsys.readouterr().err.count("[y/n/q]") == 2
         assert sys.stdin.read() == "y\n"  # c-3's answer was never consumed
 
     def test_end_of_input_stops_the_loop_and_writes_the_candidates_accepted_so_far(
         self, tmp_path, monkeypatch, capsys,
     ):
         repo, local_dir, defects_path, _fix_sha = self._two_passing_candidates(tmp_path, monkeypatch, count=3)
-        _feed_answers(monkeypatch, "y")
+        _feed_answers(monkeypatch, "y", "")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
         assert exit_code == 0
         assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-1"]
         assert _pin_refs(repo) == [defects.defect_pin_ref("c-1")]
-        assert capsys.readouterr().err.count("[y/N/q]") == 2  # c-2 hit end of input, so c-3 was never shown
+        assert capsys.readouterr().err.count("[y/n/q]") == 2  # c-2 hit end of input, so c-3 was never shown
 
     def test_end_of_input_at_the_first_prompt_writes_and_pins_nothing(self, tmp_path, monkeypatch):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
         _feed_answers(monkeypatch)
 
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
@@ -4561,19 +5419,7 @@ class TestConfirmCli:
 
     def test_ctrl_c_writes_and_pins_nothing_even_after_an_accepted_candidate(self, tmp_path, monkeypatch, capsys):
         repo, local_dir, defects_path, _fix_sha = self._two_passing_candidates(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, "y")
-
-        class InterruptedAfterFirstAnswer:
-            def __init__(self, first_answer: io.StringIO):
-                self.first_answer = first_answer
-
-            def readline(self):
-                line = self.first_answer.readline()
-                if not line:
-                    raise KeyboardInterrupt
-                return line
-
-        monkeypatch.setattr(sys, "stdin", InterruptedAfterFirstAnswer(sys.stdin))
+        _feed_answers_then_interrupt(monkeypatch, "y", "")
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4583,7 +5429,7 @@ class TestConfirmCli:
         assert "interrupted" in capsys.readouterr().err
 
     def test_sigterm_at_the_prompt_returns_128_plus_sigterm_and_writes_nothing(self, tmp_path, monkeypatch, capsys):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
         _feed_answers(monkeypatch)
 
         def terminated_at_the_prompt() -> str:
@@ -4601,25 +5447,28 @@ class TestConfirmCli:
     def test_no_pin_ref_exists_while_the_prompt_is_showing_and_one_exists_after_an_accepted_answer(
         self, tmp_path, monkeypatch,
     ):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
         refs_seen_at_prompt_time: list[list[str]] = []
 
-        class AnswerYAfterCheckingRefs:
+        class CheckRefsOnEveryRead:
+            def __init__(self):
+                self.answers = iter(["y\n", "\n"])  # the second line keeps the lens
+
             def readline(self):
                 refs_seen_at_prompt_time.append(_pin_refs(repo))
-                return "y\n"
+                return next(self.answers)
 
         monkeypatch.setattr(run_review_bench, "_stdin_is_terminal", lambda: True)
-        monkeypatch.setattr(sys, "stdin", AnswerYAfterCheckingRefs())
+        monkeypatch.setattr(sys, "stdin", CheckRefsOnEveryRead())
 
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
 
-        assert refs_seen_at_prompt_time == [[]]
+        assert refs_seen_at_prompt_time == [[], []]  # the promotion prompt, then the lens prompt
         assert _pin_refs(repo) == [defects.defect_pin_ref("c-1")]
 
     def test_a_skipped_candidate_is_never_pinned(self, tmp_path, monkeypatch):
         repo, local_dir, defects_path, _fix_sha = self._two_passing_candidates(tmp_path, monkeypatch)
-        _feed_answers(monkeypatch, "n", "y")
+        _feed_answers(monkeypatch, "n", "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -4632,7 +5481,7 @@ class TestConfirmCli:
     ):
         """The deny half of a pair with the next test: the same stdin content, and the same "y",
         promotes only once the seam reports a terminal."""
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
         monkeypatch.setattr(sys, "stdin", io.StringIO("y\n"))
 
         exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
@@ -4643,9 +5492,9 @@ class TestConfirmCli:
         assert "1 candidate(s) awaiting the engineer at a terminal" in capsys.readouterr().err
 
     def test_the_same_stdin_content_promotes_once_the_seam_reports_a_terminal(self, tmp_path, monkeypatch):
-        repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(tmp_path, monkeypatch)
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
         monkeypatch.setattr(run_review_bench, "_stdin_is_terminal", lambda: True)
-        monkeypatch.setattr(sys, "stdin", io.StringIO("y\n"))
+        monkeypatch.setattr(sys, "stdin", io.StringIO("y\n\n"))  # the empty line keeps the lens
 
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
 
@@ -4655,7 +5504,7 @@ class TestConfirmCli:
     def test_without_a_terminal_confirm_runs_every_check_prints_rejections_and_counts_the_candidates_awaiting(
         self, tmp_path, monkeypatch, capsys,
     ):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4678,7 +5527,7 @@ class TestConfirmCli:
         assert "rejected c-copied" in stderr  # the checks ran
         # src-1 and c-blank have no description yet, so they await beside the two described candidates.
         assert "4 candidate(s) awaiting the engineer at a terminal, 1 rejected" in stderr
-        assert "[y/N/q]" not in stderr
+        assert "[y/n/q]" not in stderr
         assert not defects_path.exists()
         assert _pin_refs(repo) == []
 
@@ -4689,7 +5538,7 @@ class TestConfirmCli:
     def test_without_a_terminal_confirm_exits_0_when_no_candidate_awaits(
         self, tmp_path, monkeypatch, capsys, descriptions,
     ):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4719,8 +5568,8 @@ class TestConfirmCli:
     def test_without_a_terminal_a_candidate_with_no_description_counts_as_awaiting_and_exits_2(
         self, tmp_path, monkeypatch, capsys,
     ):
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, description="",
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {"description": ""},
         )
         _feed_answers(monkeypatch, "y", terminal=False)
 
@@ -4729,6 +5578,45 @@ class TestConfirmCli:
         assert exit_code == 2
         assert "1 candidate(s) awaiting the engineer at a terminal, 0 rejected" in capsys.readouterr().err
         assert not defects_path.exists()
+
+    def test_without_a_terminal_an_inherited_git_dir_does_not_make_a_present_path_read_as_absent(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
+        decoy_repo = _init_repo(tmp_path / "decoy")
+        _write(decoy_repo, "unrelated.py", "z = 1\n")
+        _commit(decoy_repo, "decoy commit")
+        monkeypatch.setenv("GIT_DIR", str(decoy_repo / ".git"))
+        _feed_answers(monkeypatch, terminal=False)
+
+        exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
+
+        stderr = capsys.readouterr().err
+        assert exit_code == 2
+        assert "1 candidate(s) awaiting the engineer at a terminal, 0 rejected" in stderr
+        assert "does not exist at its introducing commit" not in stderr
+
+    def test_at_a_terminal_an_inherited_git_dir_does_not_redirect_the_subject_read_or_the_pin(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        repo, local_dir, defects_path, _fix_sha = _confirm_workspace(tmp_path, monkeypatch, {})
+        decoy_repo = _init_repo(tmp_path / "decoy")
+        _write(decoy_repo, "unrelated.py", "z = 1\n")
+        _commit(decoy_repo, "decoy commit")
+        monkeypatch.setenv("GIT_DIR", str(decoy_repo / ".git"))
+        _feed_answers(monkeypatch, "y", "")
+
+        exit_code = run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
+
+        # `_git` runs ambient, so the refs are read once GIT_DIR is gone.
+        monkeypatch.delenv("GIT_DIR")
+        stderr = capsys.readouterr().err
+        assert exit_code == 0
+        assert "could not read its commit subjects" not in stderr
+        assert "could not pin its fix commit" not in stderr
+        assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-1"]
+        assert _pin_refs(repo) == [defects.defect_pin_ref("c-1")]
+        assert _pin_refs(decoy_repo) == []
 
     # --- terminal-unsafe text -----------------------------------------------
 
@@ -4765,7 +5653,7 @@ class TestConfirmCli:
     def test_a_candidate_whose_id_or_path_holds_hostile_text_is_rejected_with_the_text_escaped(
         self, tmp_path, monkeypatch, capsys,
     ):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4791,14 +5679,14 @@ class TestConfirmCli:
         assert "candidate c-1" not in stderr
         assert "candidate c-2" not in stderr
         assert "inclusion fields:" not in stderr
-        assert "[y/N/q]" not in stderr
+        assert "[y/n/q]" not in stderr
         assert "confirm: 0 appended, 0 skipped, 2 rejected" in stderr
         assert not defects_path.exists()
 
     def test_hostile_text_in_a_rejected_candidates_id_and_word_run_is_escaped_in_the_rejection_line(
         self, tmp_path, monkeypatch, capsys,
     ):
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(tmp_path)
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4935,8 +5823,8 @@ class TestConfirmCli:
     ):
         """The flags are not type-checked on load, so a hand-edited or model-derived `.local/`
         value reaches the terminal beside the prompt."""
-        _repo, local_dir, defects_path, _fix_sha = self._repo_with_a_passing_candidate(
-            tmp_path, monkeypatch, **{field: self._HOSTILE},
+        _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
+            tmp_path, monkeypatch, {field: self._HOSTILE},
         )
         _feed_answers(monkeypatch, "n")
 
@@ -4944,9 +5832,16 @@ class TestConfirmCli:
 
         self._assert_hostile_text_only_escaped(capsys.readouterr().err)
 
-    def test_hostile_text_in_the_git_error_rejection_line_is_escaped(self, monkeypatch, capsys):
+    @pytest.mark.parametrize(
+        "git_failure_for_cmd",
+        [
+            pytest.param(lambda cmd: subprocess.CalledProcessError(128, cmd), id="called-process-error"),
+            pytest.param(lambda cmd: subprocess.TimeoutExpired(cmd, 10.0), id="timeout"),
+        ],
+    )
+    def test_hostile_text_in_the_git_error_rejection_line_is_escaped(self, git_failure_for_cmd, monkeypatch, capsys):
         def unreadable_git_text(*args):
-            raise subprocess.CalledProcessError(128, self._HOSTILE)  # a str cmd prints raw in str(exc)
+            raise git_failure_for_cmd(self._HOSTILE)  # a str cmd prints raw in str(exc)
 
         monkeypatch.setattr(defects, "public_git_text", unreadable_git_text)
         candidate = Candidate(**_candidate_kwargs(id=f"c-1{self._HOSTILE}"))
@@ -4972,7 +5867,9 @@ class TestConfirmCli:
     def _save_shortlists(self, tmp_path, monkeypatch, shortlists: dict[str, list[dict]]) -> tuple[Path, Path, Path]:
         """Saves one shortlist file per key, each candidate sharing one head, fix, and path. Returns (repo,
         local_dir, defects_path)."""
-        repo, introducing_sha, fix_sha = self._repo_with_two_commits(tmp_path)
+        repo, introducing_sha, fix_sha = _repo_whose_head_holds(
+            tmp_path, [path for overrides in shortlists.values() for path in _evidence_paths(overrides)],
+        )
         monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
         local_dir = tmp_path / "local"
         commits = dict(base_commit=introducing_sha, head_commit=introducing_sha, fix_commit=fix_sha)
@@ -4985,6 +5882,14 @@ class TestConfirmCli:
 
     def _presented_ids(self, stderr: str) -> list[str]:
         return re.findall(r"^candidate (\S+)$", stderr, flags=re.MULTILINE)
+
+    def _annotations_by_presented_id(self, stderr: str) -> dict[str, list[tuple[str, str, str]]]:
+        """Maps each presented candidate id to its (other id, source, status) cross-source annotation lines."""
+        prompts = stderr.split("\ncandidate ")[1:]
+        return {
+            prompt.split("\n", 1)[0]: re.findall(r"^    (\S+) \((\S+)\): (.+)$", prompt, flags=re.MULTILINE)
+            for prompt in prompts
+        }
 
     def test_candidates_come_out_review_round_then_pr_comment_then_szz_and_in_miner_order_within_a_source(
         self, tmp_path, monkeypatch, capsys,
@@ -5020,7 +5925,7 @@ class TestConfirmCli:
             "szz_candidates.json": [dict(id="sz-1", source="szz", description="szz first.")],
             "review_round_candidates.json": [dict(id="rr-1", source="review-round", description="review round.")],
         })
-        _feed_answers(monkeypatch, "y", "q", "y")
+        _feed_answers(monkeypatch, "y", "", "q", "y")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -5035,7 +5940,7 @@ class TestConfirmCli:
                 dict(id="sz-2", source="szz", description="another distinct comment."),
             ],
         })
-        _feed_answers(monkeypatch, "y", "y")
+        _feed_answers(monkeypatch, "y", "", "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
@@ -5061,15 +5966,11 @@ class TestConfirmCli:
             fix_commit=_SHA_C, fix_date="2026-01-01T00:00:00+00:00", description="confirmed earlier.",
             path="app.py", file_is_markdown=False,
         )])
-        _feed_answers(monkeypatch, "y", "n", "y")
+        _feed_answers(monkeypatch, "y", "", "n", "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
-        prompts = capsys.readouterr().err.split("\ncandidate ")[1:]
-        annotations = {
-            prompt.split("\n", 1)[0]: re.findall(r"^    (\S+) \((\S+)\): (.+)$", prompt, flags=re.MULTILINE)
-            for prompt in prompts
-        }
+        annotations = self._annotations_by_presented_id(capsys.readouterr().err)
         assert annotations["rr-1"] == [
             ("pc-1", "pr-comment", "pending"), ("pc-old", "pr-comment", "confirmed"), ("sz-1", "szz", "pending"),
         ]
@@ -5097,16 +5998,60 @@ class TestConfirmCli:
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
-        stderr = capsys.readouterr().err
-        prompts = stderr.split("\ncandidate ")[1:]
-        annotations = {
-            prompt.split("\n", 1)[0]: re.findall(r"^    (\S+) \((\S+)\): (.+)$", prompt, flags=re.MULTILINE)
-            for prompt in prompts
-        }
+        annotations = self._annotations_by_presented_id(capsys.readouterr().err)
         assert annotations["rr-1"] == [("pc-bad", "pr-comment", "rejected by checks"), ("sz-1", "szz", "pending")]
         assert annotations["sz-1"] == [
             ("rr-1", "review-round", "skipped this run"), ("pc-bad", "pr-comment", "rejected by checks"),
         ]
+
+    @pytest.mark.parametrize(
+        ("git_failure", "expected_detail"),
+        [
+            pytest.param(
+                subprocess.CalledProcessError(128, ["git", "log"], stderr=b"fatal: bad object"),
+                "fatal: bad object)", id="called-process-error-keeps-its-stderr",
+            ),
+            pytest.param(
+                subprocess.TimeoutExpired(["git", "log"], 10.0),
+                "timed out after 10.0 seconds)", id="timeout-that-captured-no-stderr",
+            ),
+        ],
+    )
+    def test_a_commit_subjects_failure_rejects_only_that_candidate_and_marks_its_sibling_rejected_by_checks(
+        self, git_failure, expected_detail, tmp_path, monkeypatch, capsys,
+    ):
+        """rr-1 is prompted first and its commit subjects cannot be read, so it is rejected before any prompt.
+        sz-1 shares its location and is still prompted."""
+        _repo, local_dir, defects_path = self._save_shortlists(tmp_path, monkeypatch, {
+            "all_candidates.json": [
+                dict(id="rr-1", source="review-round", description="review round comment."),
+                dict(id="sz-1", source="szz", description="szz comment."),
+            ],
+        })
+        commit_subjects_unpatched = defects.commit_subjects
+        commit_subjects_call_count = 0
+
+        def commit_subjects_failing_on_the_first_call(repo_dir, commits, **kwargs):
+            nonlocal commit_subjects_call_count
+            commit_subjects_call_count += 1
+            if commit_subjects_call_count == 1:
+                raise git_failure
+            return commit_subjects_unpatched(repo_dir, commits, **kwargs)
+
+        monkeypatch.setattr(defects, "commit_subjects", commit_subjects_failing_on_the_first_call)
+        _feed_answers(monkeypatch, "y", "")
+
+        assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
+
+        stderr = capsys.readouterr().err
+        assert "rejected rr-1 -- could not read its commit subjects (" in stderr
+        assert expected_detail in stderr
+        assert stderr.count("[y/n/q]") == 1
+        assert self._presented_ids(stderr) == ["sz-1"]
+        annotations = self._annotations_by_presented_id(stderr)
+        assert annotations["sz-1"] == [("rr-1", "review-round", "rejected by checks")]
+        assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["sz-1"]
+        assert "confirm: 1 appended, 0 skipped, 1 rejected" in stderr
 
     def test_hostile_text_in_a_cross_source_annotations_id_and_source_shows_escaped(self, capsys):
         shown = Candidate(**_candidate_kwargs(id="c-shown"))
@@ -5147,7 +6092,7 @@ class TestConfirmCli:
 
         assert "2 candidate(s) awaiting the engineer at a terminal" in capsys.readouterr().err
 
-    def test_the_header_names_the_candidate_count_ctrl_c_discarding_the_run_q_and_one_line_pastes(
+    def test_the_header_names_the_count_n_and_y_declining_asking_again_ctrl_c_discarding_the_run_q_and_one_line_pastes(
         self, tmp_path, monkeypatch, capsys,
     ):
         _repo, local_dir, defects_path, _fix_sha = self._two_passing_candidates(tmp_path, monkeypatch)
@@ -5157,8 +6102,25 @@ class TestConfirmCli:
 
         header = capsys.readouterr().err.split("\ncandidate ")[0]
         assert header.startswith("confirm: 2 candidate(s) to review.")
+        assert "n declines it (later runs skip it unless --include-declined)" in header
+        expected_lens_limit = run_review_bench._CONFIRM_MAX_INVALID_LENS_ENTRIES
+        assert (
+            f"A y followed by an empty description or by {expected_lens_limit} invalid lenses records the decline too."
+            in header
+        )
+        assert "any other answer asks again" in header
         assert "Ctrl-C discards every answer in this run, so q is the durable exit." in header
         assert "Paste one line at a time" in header
+
+    def test_the_header_reads_its_invalid_lens_limit_from_the_constant(self, tmp_path, monkeypatch, capsys):
+        _repo, local_dir, defects_path, _fix_sha = self._two_passing_candidates(tmp_path, monkeypatch)
+        monkeypatch.setattr(run_review_bench, "_CONFIRM_MAX_INVALID_LENS_ENTRIES", 5)
+        _feed_answers(monkeypatch)
+
+        run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
+
+        header = capsys.readouterr().err.split("\ncandidate ")[0]
+        assert "by 5 invalid lenses records the decline too." in header
 
     @pytest.mark.parametrize(
         ("source", "evidence_overrides", "expected_path_line"),
@@ -5214,7 +6176,7 @@ class TestConfirmCli:
         _repo, local_dir, defects_path = self._comment_and_excerpt_shortlists(
             tmp_path, monkeypatch, comment_source="pr-comment", description=self._COMMENT_TEXT,
         )
-        _feed_answers(monkeypatch, "n", "y")
+        _feed_answers(monkeypatch, "n", "y", "")
 
         run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path))
 
