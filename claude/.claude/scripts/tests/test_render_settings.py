@@ -14,18 +14,26 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shlex
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import link_bash_into, run_with_open_stdin
+from helpers import (
+    heading_texts,
+    link_bash_into,
+    normalize_heading,
+    path_with_failing_tool_shim,
+    run_with_open_stdin,
+    write_prelude_then_exec_real_shim,
+)
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "render-settings.sh"
 _SETTINGS_BASE_JSON = Path(__file__).resolve().parents[2] / "settings.base.json"
 _GUARD_HOOK = Path(__file__).resolve().parents[2] / "hooks" / "guard-settings-session-keys.sh"
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+_AUTO_MODE_DOC = _REPO_ROOT / "docs" / "auto-mode.md"
 
 # The overlay's closed top-level allowlist, excluding the conditionally
 # admissible `permissions` -- see TestBaseOverlayDisjointness, which mirrors
@@ -73,19 +81,6 @@ def _run_script(
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _write_path_shim(bin_dir: Path, command_name: str, shim_body: str) -> None:
-    """An executable `command_name` in a new `bin_dir` that runs `shim_body`,
-    then execs the real command with the original arguments.
-
-    `shim_body` must end in a newline."""
-    real_command = shutil.which(command_name)
-    assert real_command is not None, f"{command_name} must be installed to run this test"
-    bin_dir.mkdir()
-    shim = bin_dir / command_name
-    shim.write_text(f'#!/bin/bash\n{shim_body}exec {shlex.quote(real_command)} "$@"\n')
-    shim.chmod(0o755)
 
 
 def _path_with_shim_first(bin_dir: Path) -> str:
@@ -211,18 +206,6 @@ class TestJqCannotRun:
         _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
         return config_dir
 
-    @staticmethod
-    def _write_jq_shim(bin_dir: Path, failing_operand_suffix: str, exit_status: int) -> None:
-        """A jq that exits `exit_status` for any call naming a file ending in
-        `failing_operand_suffix` and otherwise runs the real jq."""
-        _write_path_shim(
-            bin_dir,
-            "jq",
-            'for arg in "$@"; do\n'
-            f'  case "$arg" in *{failing_operand_suffix}) exit {exit_status} ;; esac\n'
-            "done\n",
-        )
-
     def test_absent_jq_is_reported_as_jq_not_running_rather_than_invalid_json(
         self, tmp_path: Path
     ) -> None:
@@ -253,10 +236,11 @@ class TestJqCannotRun:
     ) -> None:
         config_dir = self._make_configs(tmp_path)
         _write_json(config_dir / "settings.overlay.json", {"autoMode": {"environment": ["$defaults"]}})
-        bin_dir = tmp_path / "jq-shim-bin"
-        self._write_jq_shim(bin_dir, failing_operand_suffix, jq_exit_status)
+        shim_path = path_with_failing_tool_shim(
+            tmp_path / "jq-shim-bin", "jq", f"*{failing_operand_suffix}", jq_exit_status
+        )
 
-        result = _run_script(config_dir=config_dir, extra_env={"PATH": _path_with_shim_first(bin_dir)})
+        result = _run_script(config_dir=config_dir, extra_env={"PATH": shim_path})
 
         assert result.returncode != 0
         assert f"jq could not run (exit {jq_exit_status}" in result.stderr
@@ -294,6 +278,27 @@ class TestOverlayValidation:
         assert "leakedToken" in result.stderr
         assert "sk-should-never-appear" not in result.stderr
         assert not (config_dir / "settings.json").exists()
+
+    def test_rejected_key_hint_separates_carried_forward_keys_from_reverted_ones(self, tmp_path: Path) -> None:
+        """The render reverts hooks, statusLine, and skillOverrides, so the hint
+        must not say a rejected key carries forward without that distinction."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        _write_json(config_dir / "settings.overlay.json", {"hooks": {}})
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode != 0
+        assert "that settings.base.json does not define, such as model or enabledPlugins" in result.stderr
+        assert "reverts a key that settings.base.json defines, such as hooks, statusLine, or skillOverrides" in result.stderr
+        assert 'docs/auto-mode.md\'s "What to put in settings.overlay.json" section' in result.stderr
+        cited = re.search(r'docs/auto-mode\.md\'s "([^"]+)" section', result.stderr)
+        assert cited, f"hint does not cite a docs/auto-mode.md section: {result.stderr!r}"
+        assert normalize_heading(cited.group(1)) in heading_texts(_AUTO_MODE_DOC.read_text()), (
+            f"hint cites {cited.group(1)!r}, which is not a heading in docs/auto-mode.md"
+        )
+        assert "which carries it forward" not in result.stderr
 
 
 class TestOverlayAllowlist:
@@ -666,12 +671,11 @@ class TestDefaultModeNestedException:
         assert rendered["permissions"]["deny"] == ["a"]
 
     @pytest.mark.parametrize("refused_mode", ["bypassPermissions", "acceptEdits", "auto", "dontAsk"])
-    def test_refusal_points_at_project_scope_settings_local_json_not_the_tracked_file(
+    def test_refusal_names_accepted_set_and_points_at_activating_section_without_claiming_a_route(
         self, tmp_path: Path, refused_mode: str
     ) -> None:
-        """The pointer must name the gitignored per-project file: the tracked
-        .claude/settings.json would steer a consumer toward a committed,
-        team-wide default mode."""
+        """docs/auto-mode.md documents no route for dontAsk, so the hint must
+        not promise a flag or file that works for every refused value."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
@@ -681,9 +685,15 @@ class TestDefaultModeNestedException:
 
         assert result.returncode != 0
         assert f'sets permissions.defaultMode="{refused_mode}"' in result.stderr
-        assert "--permission-mode" in result.stderr
-        assert "project-scope .claude/settings.local.json" in result.stderr
-        assert ".claude/settings.json" not in result.stderr
+        assert "the accepted values are {default, plan}" in result.stderr
+        assert 'docs/auto-mode.md\'s "Activating" section' in result.stderr
+        cited = re.search(r'docs/auto-mode\.md\'s "([^"]+)" section', result.stderr)
+        assert cited, f"hint does not cite a docs/auto-mode.md section: {result.stderr!r}"
+        assert normalize_heading(cited.group(1)) in heading_texts(_AUTO_MODE_DOC.read_text()), (
+            f"hint cites {cited.group(1)!r}, which is not a heading in docs/auto-mode.md"
+        )
+        assert "--permission-mode" not in result.stderr
+        assert "settings.local.json" not in result.stderr
 
     @pytest.mark.parametrize(
         "non_string_mode",
@@ -836,9 +846,9 @@ _BASE_LEAK_REFUSAL_FIXTURES = {
 
 class TestRefusalPreservesPriorRender:
     """An overlay or base validation failure must not touch the pre-existing
-    $target -- the property the whole plan exists to protect. A write placed
-    after a late validation, or a check added after the merge, fails the arm
-    it precedes."""
+    $target, so the live settings.json keeps its deny rules and hooks. A write
+    placed after a late validation, or a check added after the merge, fails the
+    arm it precedes."""
 
     _PRIOR_RENDER = {"permissions": {"deny": ["Bash(sudo *)"]}, "hooks": {"PreToolUse": []}}
 
@@ -1063,7 +1073,7 @@ class TestChmodPortability:
     def _write_bsd_style_chmod_shim(bin_dir: Path) -> None:
         """A chmod that rejects a literal `--` argument, as BSD chmod does, and
         otherwise runs the real chmod."""
-        _write_path_shim(
+        write_prelude_then_exec_real_shim(
             bin_dir,
             "chmod",
             'for arg in "$@"; do\n'
@@ -1827,9 +1837,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
 class TestBaseFileShape:
     def test_base_file_has_no_duplicate_keys_at_any_depth(self) -> None:
         """json.load keeps only the last of two same-named keys, so a duplicate
-        silently drops the first block's entries from the rendered file (a
-        duplicated `permissions.ask` once dropped a settings-file-edit ask
-        rule this way)."""
+        silently drops the first block's entries from the rendered file."""
         json.loads(_SETTINGS_BASE_JSON.read_text(), object_pairs_hook=_reject_duplicate_keys)
 
     @pytest.mark.parametrize(
@@ -1887,6 +1895,13 @@ class TestBaseOwnedKeysBinding:
         base_keys = set(json.loads(_SETTINGS_BASE_JSON.read_text()))
         base_owned = set(_print_mode_json_from_render_settings("--print-base-owned-keys"))
         assert base_keys - base_owned == BASE_KEYS_DELIBERATELY_NOT_BASE_OWNED
+
+    def test_real_bases_default_mode_is_absent_or_one_the_overlay_may_set(self) -> None:
+        """The render checks `permissions.defaultMode` against the accepted set
+        for the overlay only, so a base value passes through unvalidated and
+        reaches every stow consumer. Written out independently of the script."""
+        base_permissions = json.loads(_SETTINGS_BASE_JSON.read_text()).get("permissions", {})
+        assert base_permissions.get("defaultMode", "default") in {"default", "plan"}
 
     def test_real_base_renders_to_itself_with_no_overlay_and_no_prior_file(self, tmp_path: Path) -> None:
         config_dir = tmp_path / "cfg"
@@ -2277,7 +2292,7 @@ class TestBaseLeakGuardFailsClosed:
             if also_fail_diagnostic_call
             else '[ "$null_input" = 1 ] && [ "$exit_status" = 1 ]'
         )
-        _write_path_shim(
+        write_prelude_then_exec_real_shim(
             bin_dir,
             "jq",
             "null_input=0\n"
@@ -2364,7 +2379,8 @@ class TestStderrDisclosure:
         assert second.returncode == 0, second.stderr
         assert "this render changed settings.json" not in second.stderr
 
-    def test_category_a_names_carried_forward_top_level_keys(self, tmp_path: Path) -> None:
+    def test_disclosure_names_carried_forward_top_level_keys(self, tmp_path: Path) -> None:
+        """A prior top-level key that neither base nor the overlay defines is named."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v1"})
@@ -2376,9 +2392,10 @@ class TestStderrDisclosure:
         assert "this render changed settings.json" in result.stderr
         assert "carried forward top-level keys: theme" in result.stderr
 
-    def test_category_b_names_newly_applied_overlay_env_keys_by_dotted_path(
+    def test_disclosure_names_newly_applied_overlay_env_keys_by_dotted_path(
         self, tmp_path: Path
     ) -> None:
+        """An overlay env key new to the render is named as `env.<NAME>`."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
@@ -2389,7 +2406,8 @@ class TestStderrDisclosure:
         assert result.returncode == 0, result.stderr
         assert "env.DISABLE_TELEMETRY" in result.stderr
 
-    def test_category_c_names_overlay_set_default_mode(self, tmp_path: Path) -> None:
+    def test_disclosure_names_overlay_set_default_mode(self, tmp_path: Path) -> None:
+        """An overlay-set `permissions.defaultMode` is named with its value."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
@@ -2428,10 +2446,11 @@ class TestStderrDisclosure:
         assert "overlay keys applied or changed: autoMode" in result.stderr
         assert "internal-host-marker" not in result.stderr
 
-    def test_combined_categories_a_and_b_both_named_in_one_render(self, tmp_path: Path) -> None:
-        """Closes the early-return-after-first-match gap: a newly-added
-        overlay env key must not hide behind an unrelated, simultaneous,
-        legitimate top-level carry-forward."""
+    def test_disclosure_names_a_carried_forward_key_and_a_new_overlay_env_key_together(
+        self, tmp_path: Path
+    ) -> None:
+        """A newly added overlay env key is named even when a top-level key is
+        carried forward in the same render."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})

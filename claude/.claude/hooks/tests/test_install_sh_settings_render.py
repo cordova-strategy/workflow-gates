@@ -99,18 +99,16 @@ def _write_stow_packages_stub(scripts_dir: Path) -> None:
 def _make_package(pkg_root: Path, base_content: dict) -> None:
     """A throwaway stow package mirroring this repo's real shape closely
     enough to exercise the stow + render sequence: a tracked
-    settings.base.json plus the real _stow_migration_lib.sh, render-settings.sh,
-    and _capped-for-lib.sh (symlinked, not reimplemented, so the test exercises
+    settings.base.json plus the real _stow_migration_lib.sh and
+    render-settings.sh (symlinked, not reimplemented, so the test exercises
     the actual scripts under review, not a copy of them), plus a stub
-    stow-packages.sh (see _write_stow_packages_stub). _capped-for-lib.sh
-    sources hooks/_lib.sh (BASH_SOURCE-relative to its own package-root
-    location, not the real repo's), so the hooks/_lib.sh chain must be
-    present in the package too -- see symlink_hooks_lib_chain."""
+    stow-packages.sh (see _write_stow_packages_stub). install.sh sources
+    hooks/_lib.sh from $REPO_DIR, so the hooks/_lib.sh chain must be present
+    in the package too -- see symlink_hooks_lib_chain."""
     scripts_dir = pkg_root / "claude" / ".claude" / "scripts"
     scripts_dir.mkdir(parents=True)
     (scripts_dir / "_stow_migration_lib.sh").symlink_to(SCRIPTS_DIR / "_stow_migration_lib.sh")
     (scripts_dir / "render-settings.sh").symlink_to(SCRIPTS_DIR / "render-settings.sh")
-    (scripts_dir / "_capped-for-lib.sh").symlink_to(SCRIPTS_DIR / "_capped-for-lib.sh")
     symlink_hooks_lib_chain(pkg_root / "claude" / ".claude" / "hooks")
     _write_stow_packages_stub(scripts_dir)
     (pkg_root / "claude" / ".claude" / "settings.base.json").write_text(json.dumps(base_content))
@@ -132,15 +130,13 @@ def _make_package(pkg_root: Path, base_content: dict) -> None:
 
 def _make_render_repo(repo_dir: Path) -> Path:
     """A $REPO_DIR holding only what the render-settings-invoke block and the
-    blocks around it source: render-settings.sh, _capped-for-lib.sh, the
-    hooks/_lib.sh chain that _capped-for-lib.sh needs, and a stub
-    relocate-claude-config.sh. settings.base.json is not here: the render
+    blocks around it source: render-settings.sh, the hooks/_lib.sh chain, and
+    a stub relocate-claude-config.sh. settings.base.json is not here: the render
     reads it from $HOME/.claude, where stow places it (see _make_home)."""
     claude_dir = repo_dir / "claude" / ".claude"
     scripts_dir = claude_dir / "scripts"
     scripts_dir.mkdir(parents=True)
     (scripts_dir / "render-settings.sh").symlink_to(SCRIPTS_DIR / "render-settings.sh")
-    (scripts_dir / "_capped-for-lib.sh").symlink_to(SCRIPTS_DIR / "_capped-for-lib.sh")
     (scripts_dir / "relocate-claude-config.sh").write_text("#!/bin/bash\nexit 0\n")
     symlink_hooks_lib_chain(claude_dir / "hooks")
     return repo_dir

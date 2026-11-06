@@ -13,15 +13,13 @@ this script special-cased.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from helpers import CI_SHELL_TOOLS_INSTALL_STEP, SCRIPTS_DIR, require_real_binary
 
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
-_STOW = shutil.which("stow")
 
 _FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
 _FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
@@ -119,8 +117,11 @@ def _run_stow_adopt_block(pkg_root: Path, home: Path) -> subprocess.CompletedPro
     )
 
 
-@pytest.mark.skipif(_STOW is None, reason="stow binary not on PATH")
 class TestStowAdoptIgnorePattern:
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_SHELL_TOOLS_INSTALL_STEP)
+
     def test_stow_invocation_does_not_use_adopt(self, tmp_path: Path) -> None:
         """A source-scan tripwire, not behavioral proof: this only confirms
         the wiring (no --adopt flag on the actual invocation line, as
@@ -236,7 +237,9 @@ class TestStowAdoptIgnorePattern:
             f"under-escaped pattern; stow output: {result.stderr!r}"
         )
 
-    @pytest.mark.parametrize("stray_name", ["settings.json", "settings.overlay.json"])
+    @pytest.mark.parametrize(
+        "stray_name", ["settings.json", "settings.json.Ab3dEf", "settings.overlay.json"]
+    )
     def test_stray_profile_file_is_left_in_place_and_does_not_abort_stow(
         self, tmp_path: Path, stray_name: str
     ) -> None:

@@ -17,20 +17,21 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
     SCRIPTS_DIR,
     assert_cap_engaged,
+    require_real_binary,
     run_with_open_stdin,
     scaled_shim_sleep,
-    symlink_hooks_lib_chain,
     write_scaled_timeout_shim,
 )
 
-from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS
+from ._lib_sh_helpers import _run_lib_call
+from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS, _real_timeout_is_gnu_coreutils
 
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _ENSURE_SCRIPT = SCRIPTS_DIR / "ensure-settings-render.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
-
 
 _RC_HELPERS_START = "# INSTALL_TEST_FIXTURE: rc-block-helpers — start\n"
 _RC_HELPERS_END = "# INSTALL_TEST_FIXTURE: rc-block-helpers — end"
@@ -353,15 +354,38 @@ class TestEnsureSettingsRenderTimeoutGuard:
             "succeed silently after sleeping the full duration"
         )
 
+    # A plain `sleep` stub dies to the cap's SIGTERM whether or not `-k` is present, so it cannot pin `-k`.
+    # A SIGTERM-immune stub ends only through the grace-expiry SIGKILL; without `-k` it outlives
+    # _run_ensure_script's own subprocess timeout.
+    def test_sigterm_immune_render_is_killed_through_the_grace(self, tmp_path: Path) -> None:
+        if not _real_timeout_is_gnu_coreutils():
+            pytest.skip("the scaled grace needs GNU timeout(1)")
+        home = tmp_path / "home"
+        scripts_dir = home / ".claude" / "scripts"
+        scripts_dir.mkdir(parents=True)
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        write_scaled_timeout_shim(bin_dir)
+        stub = scripts_dir / "render-settings.sh"
+        stub.write_text("#!/bin/bash\ntrap '' TERM; exec sleep 30\n")
+        stub.chmod(0o755)
+        (home / ".claude" / "settings.base.json").write_text(json.dumps({"otherKey": "v"}))
+
+        with assert_cap_engaged(bin_dir, production_cap=5, command="render-settings.sh"):
+            result = _run_ensure_script(home, extra_path_dir=bin_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "did not finish within its 5s cap (exit 137)" in result.stderr
+
 
 class TestEnsureSettingsRenderWithoutTimeoutBinary:
     """Neither timeout(1) nor gtimeout(1) on PATH: the render still runs, and
     a healthy shell start prints nothing, since a note repeated in every new
     shell would drown the render-failure hint on the same stderr channel."""
 
-    # Everything ensure-settings-render.sh, _lib.sh's source-time code, and
-    # render-settings.sh invoke by name, minus timeout and gtimeout.
-    _TOOLS = ("bash", "cat", "chmod", "dirname", "jq", "mktemp", "mv", "rm")
+    # Everything ensure-settings-render.sh and render-settings.sh invoke by
+    # name, minus timeout and gtimeout.
+    _TOOLS = ("bash", "cat", "chmod", "jq", "mktemp", "mv", "rm")
 
     def _path_without_timeout(self, tmp_path: Path) -> str:
         bin_dir = tmp_path / "bin-no-timeout"
@@ -422,33 +446,44 @@ class TestEnsureSettingsRenderWithGtimeoutOnly:
     """gtimeout(1) on PATH with no timeout(1), as under Homebrew coreutils on
     macOS: the render must still run capped, not take the uncapped branch."""
 
-    def test_hung_render_is_bounded_by_gtimeout(self, tmp_path: Path) -> None:
-        real_timeout = shutil.which("timeout") or shutil.which("gtimeout")
-        if real_timeout is None:
-            pytest.skip("neither timeout(1) nor gtimeout(1) available")
+    def _run_with_gtimeout_shim(
+        self, tmp_path: Path, real_timeout: str, shim_prelude: str, stub_body: str
+    ) -> subprocess.CompletedProcess:
+        """Run the script on a closed PATH whose only timeout binary is a
+        `gtimeout` shim. The shim runs `shim_prelude`, then shrinks the 5s
+        production cap and 2s grace to sub-second values for the real binary.
+        The shim is named gtimeout, so a probe that ignores gtimeout never
+        reaches it."""
         bin_dir = tmp_path / "bin-gtimeout-only"
         bin_dir.mkdir()
         for tool in (*TestEnsureSettingsRenderWithoutTimeoutBinary._TOOLS, "sleep"):
             tool_path = shutil.which(tool)
             assert tool_path is not None, f"{tool} must be installed to run this test"
             (bin_dir / tool).symlink_to(tool_path)
-        # Shrinks the 5s production cap so the test waits about a second; the
-        # shim itself is named gtimeout, so a probe that ignores gtimeout
-        # never reaches it.
         gtimeout_shim = bin_dir / "gtimeout"
-        gtimeout_shim.write_text(f'#!/bin/bash\nexec {shlex.quote(real_timeout)} -k 0.5 1 "${{@:4}}"\n')
+        gtimeout_shim.write_text(
+            f'#!/bin/bash\n{shim_prelude}exec {shlex.quote(real_timeout)} -k 0.5 1 "${{@:4}}"\n'
+        )
         gtimeout_shim.chmod(0o755)
         home = tmp_path / "home"
         scripts_dir = home / ".claude" / "scripts"
         scripts_dir.mkdir(parents=True)
         stub = scripts_dir / "render-settings.sh"
-        stub.write_text(f"#!/bin/bash\nsleep {TIMEOUT_SHIM_SLEEP_SECONDS}\n")
+        stub.write_text(f"#!/bin/bash\n{stub_body}\n")
         stub.chmod(0o755)
         env = {**os.environ, "HOME": str(home), "PATH": str(bin_dir)}
         env.pop("CLAUDE_CONFIG_DIR", None)
-
-        result = subprocess.run(
+        return subprocess.run(
             [str(_ENSURE_SCRIPT)], capture_output=True, text=True, check=False, env=env, timeout=30
+        )
+
+    def test_hung_render_is_bounded_by_gtimeout(self, tmp_path: Path) -> None:
+        real_timeout = shutil.which("timeout") or shutil.which("gtimeout")
+        if real_timeout is None:
+            pytest.skip("neither timeout(1) nor gtimeout(1) available")
+
+        result = self._run_with_gtimeout_shim(
+            tmp_path, real_timeout, "", f"sleep {TIMEOUT_SHIM_SLEEP_SECONDS}"
         )
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
@@ -457,6 +492,68 @@ class TestEnsureSettingsRenderWithGtimeoutOnly:
             "uncapped render would instead succeed silently after sleeping "
             "the full duration"
         )
+
+    def test_gtimeout_receives_the_grace_and_kills_a_sigterm_immune_render(self, tmp_path: Path) -> None:
+        """The shim exits 99 unless it is called with the production
+        `-k 2 5`, so a dropped grace shows as a non-cap failure instead of
+        depending on where the arguments land."""
+        real_timeout = shutil.which("timeout") or shutil.which("gtimeout")
+        if real_timeout is None:
+            pytest.skip("neither timeout(1) nor gtimeout(1) available")
+        if not _real_timeout_is_gnu_coreutils():
+            pytest.skip("the sub-second grace needs GNU timeout(1)")
+
+        result = self._run_with_gtimeout_shim(
+            tmp_path, real_timeout, '[ "$1 $2 $3" = "-k 2 5" ] || exit 99\n', "trap '' TERM; exec sleep 30"
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "did not finish within its 5s cap (exit 137)" in result.stderr
+
+
+class TestEnsureSettingsRenderProbeOrder:
+    """The script caps the render with the first of timeout, gtimeout it finds,
+    and runs it uncapped when neither exists. Each shim logs its own name and
+    runs the render without enforcing a cap, so the log shows which binary the
+    probe chose."""
+
+    @pytest.mark.parametrize(
+        ("shims_on_path", "expected_log"),
+        [
+            pytest.param(("timeout", "gtimeout"), ["timeout", "render"], id="timeout_wins_over_gtimeout"),
+            pytest.param(("gtimeout",), ["gtimeout", "render"], id="gtimeout_when_timeout_absent"),
+            pytest.param((), ["render"], id="uncapped_when_neither_present"),
+        ],
+    )
+    def test_probe_picks_first_available_cap_binary(
+        self, tmp_path: Path, shims_on_path: tuple[str, ...], expected_log: list[str]
+    ) -> None:
+        bin_dir = tmp_path / "bin-probe-order"
+        bin_dir.mkdir()
+        for tool in TestEnsureSettingsRenderWithoutTimeoutBinary._TOOLS:
+            tool_path = shutil.which(tool)
+            assert tool_path is not None, f"{tool} must be installed to run this test"
+            (bin_dir / tool).symlink_to(tool_path)
+        call_log = tmp_path / "calls.log"
+        for shim_name in shims_on_path:
+            shim = bin_dir / shim_name
+            shim.write_text(f'#!/bin/bash\necho {shim_name} >> {shlex.quote(str(call_log))}\nexec "${{@:4}}"\n')
+            shim.chmod(0o755)
+        home = tmp_path / "home"
+        scripts_dir = home / ".claude" / "scripts"
+        scripts_dir.mkdir(parents=True)
+        stub = scripts_dir / "render-settings.sh"
+        stub.write_text(f"#!/bin/bash\necho render >> {shlex.quote(str(call_log))}\n")
+        stub.chmod(0o755)
+        env = {**os.environ, "HOME": str(home), "PATH": str(bin_dir)}
+        env.pop("CLAUDE_CONFIG_DIR", None)
+
+        result = subprocess.run(
+            [str(_ENSURE_SCRIPT)], capture_output=True, text=True, check=False, env=env, timeout=15
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert call_log.read_text().splitlines() == expected_log
 
 
 class TestEnsureSettingsRenderRepeatRuns:
@@ -742,6 +839,27 @@ class TestEnsureSettingsRenderFailureStatus:
         assert f"render of {home}/.claude/settings.json failed -- see the error above" in result.stderr
         assert "5s cap" not in result.stderr
 
+    # Boundary statuses around each member of the library's cap-kill set, plus ordinary failures.
+    @pytest.mark.parametrize("status", [1, 2, 123, 124, 125, 136, 137, 138, 142, 143, 144, 255])
+    def test_cap_hint_classification_matches_the_library(self, tmp_path: Path, status: int) -> None:
+        """The script inlines the cap-kill status set instead of sourcing
+        _lib.sh, so it can drift from _lib_status_consistent_with_cap_kill.
+        Only the sampled statuses are compared, so a status added to the
+        library fails here only if the sample reaches it."""
+        library_result = _run_lib_call(
+            f"_lib_status_consistent_with_cap_kill {status}; echo $?", env=dict(os.environ)
+        )
+        assert library_result.returncode == 0, repr(library_result)
+        library_says_cap_kill = library_result.stdout == "0\n"
+        home = self._make_home_with_stub_render(tmp_path, status)
+
+        result = _run_ensure_script(home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert ("5s cap" in result.stderr) is library_says_cap_kill, (
+            f"exit {status}: library cap-kill={library_says_cap_kill}, script stderr={result.stderr!r}"
+        )
+
     # One per printf arm in ensure-settings-render.sh's failure hint.
     _HINT_ARMS = ("default-profile-without-manifest", "default-profile-with-manifest", "non-default-profile")
 
@@ -815,22 +933,30 @@ class TestEnsureSettingsRenderFailureStatus:
         assert self._arm_recovery_command(tmp_path, arm) in result.stderr
 
 
+def _rc_sourcing_env(home: Path, **overrides: str) -> dict[str, str]:
+    """The inherited environment with HOME set to `home` and every variable that
+    changes which startup file or sentinel a sourced rc block sees removed first."""
+    env = {**os.environ, "HOME": str(home)}
+    for inherited_name in ("ZDOTDIR", "BASH_ENV", "ENV", "CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE"):
+        env.pop(inherited_name, None)
+    return {**env, **overrides}
+
+
 class TestRcBlockExecution:
     """The block install.sh writes into an rc file must work when a new shell
     sources it, not only contain the script's name."""
 
     def _make_stowed_home(self, tmp_path: Path) -> Path:
-        """An isolated $HOME shaped like a stowed install: scripts and the
-        hooks/_lib.sh chain symlinked in, plus a settings.base.json."""
+        """An isolated $HOME shaped like a stowed install: the two scripts
+        the rc block reaches, symlinked in, plus a settings.base.json. No
+        hooks/ directory, because ensure-settings-render.sh sources no
+        library."""
         home = tmp_path / "home"
         claude_dir = home / ".claude"
         scripts_dir = claude_dir / "scripts"
         scripts_dir.mkdir(parents=True)
-        for script_name in ("ensure-settings-render.sh", "render-settings.sh", "_capped-for-lib.sh"):
+        for script_name in ("ensure-settings-render.sh", "render-settings.sh"):
             (scripts_dir / script_name).symlink_to(SCRIPTS_DIR / script_name)
-        hooks_dir = claude_dir / "hooks"
-        hooks_dir.mkdir()
-        symlink_hooks_lib_chain(hooks_dir)
         (claude_dir / "settings.base.json").write_text(json.dumps({"otherKey": "base-value"}))
         return home
 
@@ -841,17 +967,13 @@ class TestRcBlockExecution:
         """install.sh appends the identical block to both rc files, so each
         shell's startup file is sourced by its own shell.
 
-        The zsh case skips when zsh is absent, and tests.yml does not install
-        it, so CI executes the rc block under bash only unless the runner
-        image ships zsh. The stub-zsh test above proves that .zshrc receives
-        the text, not that zsh runs it."""
-        shell_path = shutil.which(shell_name)
-        if shell_path is None:
-            pytest.skip(f"{shell_name} not installed")
+        The stub-zsh test above proves that .zshrc receives the text, not
+        that zsh runs it, so this case needs a real zsh."""
+        shell_path = require_real_binary(shell_name, CI_SHELL_TOOLS_INSTALL_STEP)
         home = self._make_stowed_home(tmp_path)
         written = _run_settings_render_rc_block(home)
         assert written.returncode == 0, f"stderr={written.stderr!r}"
-        env = {**os.environ, "HOME": str(home)}
+        env = _rc_sourcing_env(home)
         env.pop("CLAUDE_CONFIG_DIR", None)
 
         result = subprocess.run(
@@ -865,3 +987,131 @@ class TestRcBlockExecution:
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert json.loads((home / ".claude" / "settings.json").read_text()) == {"otherKey": "base-value"}
+
+
+class TestRcBlockReentryAndStatus:
+    """The rc block's own text must neither re-enter through a child bash nor
+    fail the rc file that carries it. These run the block, so a regression in
+    its guard or its trailing status shows up as a changed count or status."""
+
+    def _written_home(self, tmp_path: Path, shell_name: str) -> Path:
+        require_real_binary(shell_name, CI_SHELL_TOOLS_INSTALL_STEP)
+        home = tmp_path / "home"
+        home.mkdir()
+        written = _run_settings_render_rc_block(home)
+        assert written.returncode == 0, f"stderr={written.stderr!r}"
+        return home
+
+    def _install_stub_script(self, home: Path, body: str) -> None:
+        scripts_dir = home / ".claude" / "scripts"
+        scripts_dir.mkdir(parents=True)
+        stub = scripts_dir / "ensure-settings-render.sh"
+        stub.write_text(f"#!/usr/bin/env bash\n{body}\n")
+        stub.chmod(0o755)
+
+    def _install_counting_stub(self, home: Path, *, exit_status: int = 0) -> Path:
+        """A stand-in ensure-settings-render.sh that records each run, then exits `exit_status`."""
+        counter = home / "stub-runs"
+        self._install_stub_script(home, f"echo run >> {shlex.quote(str(counter))}\nexit {exit_status}")
+        return counter
+
+    def _source_rc_and_report_status(self, home: Path, shell_name: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(shutil.which(shell_name)), "-c", f'. "$HOME/.{shell_name}rc"; echo "status=$?"'],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_rc_sourcing_env(home),
+            timeout=15,
+        )
+
+    @pytest.mark.parametrize("shell_name", ["bash", "zsh"])
+    def test_absent_script_leaves_the_sourcing_shell_with_status_zero(
+        self, tmp_path: Path, shell_name: str
+    ) -> None:
+        """A mid-install checkout has no script yet; an rc file that returned
+        1 there would fail every `set -e` caller that sources it."""
+        home = self._written_home(tmp_path, shell_name)
+
+        result = self._source_rc_and_report_status(home, shell_name)
+
+        assert result.stdout == "status=0\n", f"stderr={result.stderr!r}"
+        assert result.stderr == ""
+
+    @pytest.mark.parametrize("shell_name", ["bash", "zsh"])
+    def test_failing_script_leaves_the_sourcing_shell_with_status_zero(
+        self, tmp_path: Path, shell_name: str
+    ) -> None:
+        home = self._written_home(tmp_path, shell_name)
+        counter = self._install_counting_stub(home, exit_status=3)
+
+        result = self._source_rc_and_report_status(home, shell_name)
+
+        assert counter.read_text() == "run\n", "the failing stub never ran"
+        assert result.stdout == "status=0\n", f"stderr={result.stderr!r}"
+
+    def test_sentinel_does_not_leak_into_the_sourcing_shell(self, tmp_path: Path) -> None:
+        """The sentinel must live only in the script's environment, or every
+        later bash started from this shell would skip the render."""
+        home = self._written_home(tmp_path, "bash")
+        counter = self._install_counting_stub(home)
+
+        result = subprocess.run(
+            [_BASH, "-c", '. "$HOME/.bashrc"; echo "${CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE-unset}"'],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_rc_sourcing_env(home),
+            timeout=15,
+        )
+
+        assert result.stdout == "unset\n", f"stderr={result.stderr!r}"
+        assert counter.read_text() == "run\n"
+
+    def test_inherited_sentinel_skips_the_script(self, tmp_path: Path) -> None:
+        home = self._written_home(tmp_path, "bash")
+        counter = self._install_counting_stub(home)
+
+        result = subprocess.run(
+            [_BASH, "-c", '. "$HOME/.bashrc"'],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_rc_sourcing_env(home, CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE="1"),
+            timeout=15,
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert not counter.exists()
+
+    def test_bash_env_naming_the_rc_file_runs_the_script_once(self, tmp_path: Path) -> None:
+        """The script is a bash child that sources BASH_ENV before its body, so
+        with BASH_ENV naming an rc file that carries the block, only the
+        block's own guard stops the re-entry. BASH_ENV names a wrapper that
+        sources the rc file and caps the depth at 5, so an unguarded block
+        fails the count assertions instead of looping until fork fails."""
+        home = self._written_home(tmp_path, "bash")
+        stub_run_counter = self._install_counting_stub(home)
+        wrapper_entry_counter = home / "wrapper-entries"
+        bash_env_wrapper = home / "bash-env-wrapper.sh"
+        quoted_entry_counter = shlex.quote(str(wrapper_entry_counter))
+        bash_env_wrapper.write_text(
+            f"echo entry >> {quoted_entry_counter}\n"
+            f'[ "$(wc -l < {quoted_entry_counter})" -gt 5 ] && exit 0\n'
+            '. "$HOME/.bashrc"\n'
+        )
+
+        result = subprocess.run(
+            [_BASH, "-c", ":"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_rc_sourcing_env(home, BASH_ENV=str(bash_env_wrapper)),
+            timeout=30,
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert stub_run_counter.read_text() == "run\n"
+        assert wrapper_entry_counter.read_text() == "entry\nentry\n", (
+            "one entry for the invoking shell and one for the script's own bash"
+        )

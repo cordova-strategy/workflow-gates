@@ -69,15 +69,21 @@ auto` also works directly once your default is already a single eligible
 model.
 
 Where auto mode isn't the built-in default — Enterprise, a Claude Console API
-key account, an older Claude Code version, or another provider — this repo's
-render refuses `"auto"` for `permissions.defaultMode` in
-`<config-dir>/settings.overlay.json` (`<config-dir>` means
-`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`; see "What to put in
-`settings.overlay.json`" below), so the overlay cannot make auto mode your
-default. Start auto mode per session with `claude --permission-mode auto` (see
-"Activating" above) or `claude-auto`.
+key account, an older Claude Code version, or another provider — the overlay
+cannot make auto mode your default. Start auto mode per session with
+`claude --permission-mode auto` (see "Activating" above) or `claude-auto`.
 
-The render accepts only `default` and `plan` for `defaultMode` in the overlay:
+The render checks `permissions.defaultMode` in `<config-dir>/settings.overlay.json`
+against a fixed set. `<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else
+`~/.claude`; see "What to put in `settings.overlay.json`" below. The
+`ACCEPTED_DEFAULT_MODES_JSON` comment in `render-settings.sh` is the code-side
+home for this set.
+
+- Accepted: `default` and `plan`.
+- Refused:
+  - `auto`, because the shipped `ask-review-permissions.sh`'s reason text is untested under it.
+  - `dontAsk`, because no live session has exercised it.
+  - `acceptEdits` and `bypassPermissions`, outright.
 
 ```json
 {
@@ -87,22 +93,20 @@ The render accepts only `default` and `plan` for `defaultMode` in the overlay:
 }
 ```
 
+For `acceptEdits` and `bypassPermissions`, use per-session
+`claude --permission-mode <mode>` or project-scope `.claude/settings.local.json`.
+`docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records the `acceptEdits`, `bypassPermissions`, and `auto` results.
+
 `defaultMode` sets the *mode*, not the *model* — the session-model requirement
 above still applies regardless of how auto mode is activated.
 
-The render refuses `"auto"` in the overlay until the shipped `ask-review-permissions.sh`'s
-reason text is verified under `--permission-mode auto`. A throwaway hook's
-`ask` prompted a human there, but the shipped hook's reason text was not
-tested. It also refuses `"dontAsk"` in the overlay, which no live session has exercised.
-`docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records the `acceptEdits`, `bypassPermissions`, and `auto` results.
-`bypassPermissions` and `acceptEdits` are refused outright for
-`permissions.defaultMode` in the overlay — use per-session `claude
---permission-mode <mode>` or project-scope `.claude/settings.local.json` for
-those.
-
 A `permissions.defaultMode` in the live `settings.json` is not carried forward.
-Set `default` or `plan` in the overlay, and use the alternatives above for any
-other mode.
+Route by mode:
+
+- `default` and `plan`: set in the overlay.
+- `auto`: start a session with `claude --permission-mode auto` or `claude-auto`.
+- `acceptEdits` and `bypassPermissions`: use the per-session or project-scope routes above.
+- `dontAsk`: no route is documented, because no live session has exercised it.
 
 ## Hard-floor deny rules
 
@@ -154,8 +158,14 @@ The overlay's top-level keys are a closed set: `autoMode`, `env`,
 `skillListingBudgetFraction`, and a `permissions` object carrying only
 `defaultMode` (see "Activating" above). Any other top-level key, or a
 `permissions` object carrying any other key, is refused outright rather than
-silently dropped. Set another key such as `model` or `enabledPlugins` with
-`/config` or by editing `<config-dir>/settings.json`, where it carries forward.
+silently dropped. Set a key outside that closed set that `settings.base.json`
+does not define, such as `model` or `enabledPlugins`, with `/config` or by
+editing `<config-dir>/settings.json`, where it carries forward. A key that
+`settings.base.json` defines, such as `hooks`, `statusLine`, or
+`skillOverrides`, is reverted on the next render (see "What a render does with
+each key" below). A personal hook can live in a project's
+`.claude/settings.local.json` or in a plugin's `hooks/hooks.json`, while
+`statusLine` and `skillOverrides` have no user-scope home.
 The render replaces a `settings.json` it cannot read as one JSON object, so
 after a hand edit, and before the next render (`docs/scripts.md`'s
 `ensure-settings-render.sh` entry says when one runs), confirm that
@@ -192,10 +202,10 @@ What a render does with each key:
   documented above, replaces base's. With no overlay value, the render keeps
   whatever `settings.base.json` sets.
 - The render refuses when `settings.base.json` sets `autoMode`, `env`, or
-  `skillListingBudgetFraction` and the overlay does not set the same key. Any
-  previous `settings.json` stays in place. A profile with none stays without
-  one. No base change reaches that profile until base drops the key or the
-  overlay sets it. For what that costs, see
+  `skillListingBudgetFraction` and the overlay does not set the same
+  top-level key. Any previous `settings.json` stays in place. A profile with
+  none stays without one. No base change reaches that profile until base
+  drops the key or the overlay sets it. For what that costs, see
   `docs/security-hardening.md` § "Limitations".
 - Every other top-level key that neither file defines carries forward from the
   live `settings.json` unchanged, so a Claude Code write such as `/config` or

@@ -111,14 +111,16 @@ jobs:
       # targeting pass silently, which is exactly what that script's
       # correctness depends on. Likewise, test_ci_watch.py's real-direnv
       # tests exercise actual direnv hook output, not a stub, so direnv
-      # must be a real binary too.
-      - name: Install stow and direnv
-        # This step's `if:` must keep matching both "Run tests" steps' `if:` below — conftest.py's require_direnv() hard-fail guarantee depends on all three staying in sync.
+      # must be a real binary too. test_install_sh_ensure_settings_render_rc.py
+      # sources the written rc block under a real zsh, so zsh must be installed.
+      - name: Install stow, direnv, and zsh
+        # This step's `if:` must keep matching both "Run tests" steps' `if:` below — the CI hard-fail guards (`helpers.require_real_binary`, which `require_direnv()` wraps) for the binaries this step installs depend on all three staying in sync.
         if: steps.detect.outputs.changed == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y stow direnv
+          sudo apt-get install -y stow direnv zsh
           direnv --version
+          zsh --version
 
       # The pin is one Ubuntu 24.04 (noble) build version of git and git-man, installed by name from the runner's apt sources, which apt verifies against the signed index.
       # When Ubuntu supersedes the build, the install fails with a "Version ... was not found" error, and that failure is the signal to bump.
@@ -171,13 +173,13 @@ jobs:
         run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
 
       - name: Run tests (parallel)
-        # This step's `if:` must keep matching "Install stow and direnv" above and "Run tests (timing, serial)" below — see that step's own comment.
+        # This step's `if:` must keep matching "Install stow, direnv, and zsh" above and "Run tests (timing, serial)" below — see that step's own comment.
         if: steps.detect.outputs.changed == 'true'
         run: pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m "not timing"
 
       # !cancelled() (not bare `if:`) so a parallel-pass failure above doesn't
       # suppress this step's own report in the same run.
-      # This step's `if:` must keep matching "Install stow and direnv" and "Run tests (parallel)" above — see that step's own comment.
+      # This step's `if:` must keep matching "Install stow, direnv, and zsh" and "Run tests (parallel)" above — see that step's own comment.
       - name: Run tests (timing, serial)
         if: ${{ !cancelled() && steps.detect.outputs.changed == 'true' }}
         run: pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m timing -n0

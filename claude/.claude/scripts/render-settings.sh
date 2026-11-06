@@ -65,20 +65,14 @@ fi
 # The overlay is settings.overlay.json in the same directory. No overlay means
 # settings.json is base only.
 #
-# Overlay top-level keys are restricted to {autoMode, env,
-# skillListingBudgetFraction}, plus a conditionally-admissible `permissions`
-# carrying only `defaultMode` -- any other key or shape is rejected outright,
-# not merged. See docs/auto-mode.md for the full contract.
+# The overlay may hold only the OVERLAY_ALLOWED_KEYS_JSON keys, plus
+# `permissions` holding only a `defaultMode` in ACCEPTED_DEFAULT_MODES_JSON.
+# Anything else is rejected outright, not merged. The merge rules are below,
+# and docs/auto-mode.md has the full contract.
 #
 # Refuses to render when base sets an overlay-allowed key that the overlay does
 # not set. Overlay-allowed keys are overlay-owned, so a base value would reach
 # every account unchanged.
-#
-# Every top-level key base and the overlay don't claim carries forward from
-# the prior settings.json (theme/model/effortLevel and friends), since
-# Claude Code writes those directly into the live file rather than into
-# base or overlay. Only top-level keys absent from the merged result carry
-# forward, so base and overlay stay authoritative for every key they set.
 #
 # Replaces settings.json via mktemp+mv (never cp/redirect) so a symlinked
 # target is replaced, not written through. Exits without writing when the
@@ -164,7 +158,7 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
     bad_keys="$(jq -r --argjson allowed "$OVERLAY_ALLOWED_KEYS_JSON" '(keys - $allowed - ["permissions"]) | join(", ")' -- "$overlay_file")"
     allowed_keys="$(jq -r '. + ["permissions"] | sort | join(", ")' <<<"$OVERLAY_ALLOWED_KEYS_JSON")"
     refuse_overlay "$overlay_file has top-level keys outside {$allowed_keys}: $bad_keys" \
-      "set another key such as model or enabledPlugins with /config or by editing $target, which carries it forward"
+      "set a key that settings.base.json does not define, such as model or enabledPlugins, with /config or by editing $target, where it carries forward; the render reverts a key that settings.base.json defines, such as hooks, statusLine, or skillOverrides; see docs/auto-mode.md's \"What to put in settings.overlay.json\" section"
   fi
 
   # permissions is conditionally admissible: only {defaultMode}, nothing else.
@@ -187,8 +181,9 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
     fi
     if ! jq -e --argjson accepted "$ACCEPTED_DEFAULT_MODES_JSON" '.permissions.defaultMode as $m | ($accepted | index($m)) != null' -- "$overlay_file" >/dev/null 2>&1; then
       bad_mode="$(jq -r '.permissions.defaultMode' -- "$overlay_file")"
+      accepted_modes="$(jq -r 'join(", ")' <<<"$ACCEPTED_DEFAULT_MODES_JSON")"
       refuse_overlay "$overlay_file sets permissions.defaultMode=\"$bad_mode\", which is not accepted" \
-        "use per-session \`claude --permission-mode $bad_mode\` or project-scope .claude/settings.local.json instead"
+        "the accepted values are {$accepted_modes}; see docs/auto-mode.md's \"Activating\" section for the other modes"
     fi
   fi
 
@@ -256,7 +251,8 @@ fi
 # Rule 2: overlay-allowed keys never carry forward at the top level, so
 #   deleting one from the overlay takes effect.
 # Rule 3: every other top-level key absent from the merged result carries
-#   forward from the prior render.
+#   forward from the prior render, because Claude Code writes keys such as
+#   theme, model, and effortLevel directly into the live file.
 # Rule 4: the dotted env paths Claude Code may write directly are
 #   re-applied afterward wherever base/overlay didn't already set them.
 # A prior-file value of literal null is treated as absent for rule 3's

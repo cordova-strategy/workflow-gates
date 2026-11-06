@@ -1239,7 +1239,7 @@ def test_direnv_export_wall_clock_cap_interrupts_stalled_envrc(fake_gh, tmp_path
 # The two real-direnv end-to-end tests below both gate on require_direnv(),
 # but neither one can exercise its hard-fail branch (GITHUB_ACTIONS set,
 # direnv absent) — that combination never occurs on a real CI runner once
-# .github/workflows/tests.yml's "Install stow and direnv" step has run.
+# .github/workflows/tests.yml's "Install stow, direnv, and zsh" step has run.
 # These tests drive require_direnv() directly, stubbing shutil.which so
 # neither branch depends on whether direnv actually happens to be
 # installed on the machine running the suite.
@@ -1248,14 +1248,14 @@ def test_direnv_export_wall_clock_cap_interrupts_stalled_envrc(fake_gh, tmp_path
 def test_require_direnv_raises_when_github_actions_set_and_direnv_absent(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    with pytest.raises(pytest.fail.Exception):
+    with pytest.raises(pytest.fail.Exception, match="direnv missing in CI"):
         require_direnv()
 
 
 def test_require_direnv_skips_when_github_actions_unset_and_direnv_absent(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    with pytest.raises(pytest.skip.Exception):
+    with pytest.raises(pytest.skip.Exception, match="direnv"):
         require_direnv()
 
 
@@ -1267,9 +1267,8 @@ def test_resolve_ci_checks_gh_token_against_real_direnv_end_to_end(tmp_path):
     # config. `HOME` must be included: real direnv's stdlib falls back to
     # sourcing `$HOME/.direnvrc` when `$DIRENV_CONFIG/direnvrc` doesn't
     # exist, which it never does here.
-    # Runs in CI too: .github/workflows/tests.yml's "Install stow and
-    # direnv" step installs whatever direnv version Ubuntu 24.04's apt
-    # repo carries.
+    # Runs in CI too: .github/workflows/tests.yml's "Install stow, direnv, and zsh" step
+    # installs whatever direnv version Ubuntu 24.04's apt repo carries.
     require_direnv()
     repo_dir = tmp_path / "repo"
     repo_dir.mkdir()
@@ -1344,7 +1343,7 @@ def test_real_direnv_cd_between_directories_clears_stale_token(tmp_path):
     # dir_b's own `direnv export bash` payload then contains an explicit
     # `unset CI_CHECKS_GH_TOKEN;`. Runs in CI too, like
     # test_resolve_ci_checks_gh_token_against_real_direnv_end_to_end above:
-    # .github/workflows/tests.yml's "Install stow and direnv" step installs
+    # .github/workflows/tests.yml's "Install stow, direnv, and zsh" step installs
     # direnv there as well.
     require_direnv()
     dir_a = tmp_path / "dir_a"

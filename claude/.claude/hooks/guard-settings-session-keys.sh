@@ -41,6 +41,13 @@
 #   branch's file carries a guarded key.
 # - _lib_command_concludes_commit returning status 2 (could not determine the
 #   command's shape) allows silently, the same as status 1 (no match).
+# - A base permissions.defaultMode outside the overlay's accepted modes is not
+#   guarded here. test_real_bases_default_mode_is_absent_or_one_the_overlay_may_set
+#   in claude/.claude/scripts/tests/test_render_settings.py catches it in CI.
+# - A hostile or hand-edited change to this hook, its test, and settings.base.json
+#   together is not caught.
+#   A base key missing from GUARDED_KEYS_JSON is not guarded until it is added.
+#   The deny reason echoes each changed env key name.
 #
 # Exit codes:
 #   0      — allow (no opinion)
@@ -51,8 +58,10 @@
 set -uo pipefail
 
 # The keys holding one machine's own state, which must never ship as the
-# config every stow user receives. A dotted key (e.g. "env.FOO") is guarded
-# via path traversal, not a literal top-level match — see guarded_value below.
+# config every stow user receives. The overlay-owned keys (autoMode,
+# skillListingBudgetFraction, env) belong in settings.overlay.json, not base.
+# A dotted key (e.g. "env.FOO") is guarded via path traversal, not a literal
+# top-level match — see guarded_value below.
 # The env.* entries below are exact paths:
 # - --print-guarded-keys uses them for the dotted-subset cross-check against
 #   render-settings.sh's RULE4_DOTTED_PATHS_JSON.
@@ -72,6 +81,10 @@ GUARDED_KEYS_JSON='[
   "theme",
   "tui",
   "agentPushNotifEnabled",
+  "autoMode",
+  "skillListingBudgetFraction",
+  "enabledPlugins",
+  "extraKnownMarketplaces",
   "env.CLAUDE_CODE_EFFORT_LEVEL",
   "env.ANTHROPIC_MODEL"
 ]'
@@ -231,6 +244,6 @@ if [ -z "$CHANGED_KEYS" ]; then
   exit 0
 fi
 
-emit_deny "settings.base.json has machine-local or session-scoped keys changed — commit these only if intentional. The staged settings.base.json differs from ${DEFAULT_BRANCH:-the default branch} on: ${CHANGED_KEYS}. These keys hold one machine's own state, and several are written by Claude Code rather than by hand (model and effortLevel from /config, skipAutoPermissionPrompt when it records the permission-prompt preference), so committing them ships your local state as the shipped config for every user. Unstage the file (git restore --staged claude/.claude/settings.base.json) to allow the commit, or proceed only if this is a deliberate update."
+emit_deny "settings.base.json has machine-local or session-scoped keys changed. The staged settings.base.json differs from ${DEFAULT_BRANCH:-the default branch} on: ${CHANGED_KEYS}. These keys hold one machine's own state, and several are written by Claude Code rather than by hand (model and effortLevel from /config, skipAutoPermissionPrompt when it records the permission-prompt preference), so committing them ships your local state as the shipped config for every user. autoMode, skillListingBudgetFraction, and allowlisted env names belong in settings.overlay.json, which is never committed. Unstage the file (git restore --staged claude/.claude/settings.base.json) to allow the commit. Never commit autoMode, skillListingBudgetFraction, or any env key in base: render-settings.sh refuses to render on every machine whose settings.overlay.json does not set the same top-level key."
 
 exit 0

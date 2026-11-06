@@ -11,6 +11,7 @@ import pytest
 from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
+    SCRIPTS_DIR,
     bash_input,
     build_path_without,
     edit_input,
@@ -18,6 +19,7 @@ from helpers import (
     run_hook,
     run_hook_reason,
     stage_settings,
+    write_prelude_then_exec_real_shim,
 )
 
 GUARD_SETTINGS_SESSION_KEYS_HOOK = HOOKS_DIR / "guard-settings-session-keys.sh"
@@ -414,6 +416,16 @@ class TestGuardSettingsSessionKeys:
         )
         assert names_changed_keys(reason) == {"model", "effortLevel"}
 
+    def test_unguarded_keys_allow_when_file_absent_from_default_branch_entirely(
+        self, settings_repo_file_absent_from_default_branch
+    ):
+        """The first commit that introduces settings.base.json has no baseline
+        on the default branch. A staged file holding no guarded key must still
+        allow, or that commit would be blocked for every contributor."""
+        repo, settings_file = settings_repo_file_absent_from_default_branch
+        stage_settings(repo, settings_file, '{"unrelatedTestKey": "value"}\n')
+        _assert_evaluated_allow(repo, "git commit -m 'add settings.base.json'")
+
     def test_guarded_key_set_to_false_against_absent_denies(self, settings_repo):
         """An explicit false must not read as equal to the key being absent.
 
@@ -541,6 +553,24 @@ class TestGuardSettingsSessionKeys:
         assert reason is not None
         assert "git restore --staged claude/.claude/settings.base.json" in reason
         assert names_changed_keys(reason) == {"model"}
+
+    def test_deny_message_scopes_never_commit_to_any_base_env_key_without_proceed_clause(
+        self, settings_repo
+    ):
+        """The gate has no proceed path, so the reason must not tell the engineer to commit the changed keys if intended."""
+        repo, settings_file = settings_repo
+        stage_settings(repo, settings_file, '{"model": "opus"}\n')
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'update settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert "only if intentional" not in reason
+        assert "proceed" not in reason
+        assert "deliberate update" not in reason
+        assert "Never commit autoMode, skillListingBudgetFraction, or any env key in base" in reason
+        assert "render-settings.sh refuses to render" in reason
 
     def test_deny_message_names_multiple_changed_keys(self, settings_repo):
         """Every guarded key that differs is named, and no key that does not."""
@@ -677,17 +707,9 @@ class TestGuardSettingsSessionKeys:
         )
 
     def test_non_string_payload_cwd_allows_rather_than_erroring(self, settings_repo):
-        """Pins current behavior for a malformed `.cwd` payload (not the
-        normal harness shape, which always sends a string): a non-string
-        `.cwd` stringifies via jq's \\(...) interpolation into a value that
-        fails the `git -C "$CWD" rev-parse --is-inside-work-tree` check, so
-        the gate allows rather than denying -- the same
-        stringify-rather-than-error precedent as test_lib.py's
-        test_non_string_agent_type_stringifies_rather_than_erroring, but
-        here the effect is fail-open on a security-relevant gate rather than
-        a denylist non-match. `.cwd` is harness-populated, not attacker-text-
-        controlled, so this documents an accepted robustness gap rather than
-        a live exploit."""
+        """A non-string `.cwd` stringifies, fails the git work-tree check, and
+        the gate allows. The harness populates `.cwd` as a string, so the gap
+        is accepted."""
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "opus", "effortLevel": "normal"}\n')
         payload = {
@@ -697,8 +719,10 @@ class TestGuardSettingsSessionKeys:
         }
         assert run_hook(GUARD_SETTINGS_SESSION_KEYS_HOOK, payload, cwd=repo) == "allow"
 
-    def test_chained_add_commit_with_model_change_denies(self, settings_repo):
-        """Chained `git add ... && git commit` is still gated."""
+    def test_chained_add_commit_with_already_staged_model_change_denies(self, settings_repo):
+        """The file is already in the index, so the chain's `git add` changes
+        nothing the gate reads. This pins the pre-staged form only; the next
+        test pins the chain with an unstaged edit."""
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "haiku", "effortLevel": "normal"}\n')
         assert (
@@ -708,6 +732,22 @@ class TestGuardSettingsSessionKeys:
                 cwd=repo,
             )
             == "deny"
+        )
+
+    def test_chained_add_of_an_unstaged_guarded_edit_bypasses_the_gate(self, settings_repo):
+        """Known, accepted gap: the gate reads the index before the chain's
+        `git add` runs, so a guarded-key edit that is modified but not staged
+        goes unseen. deny-invisible-commit-content.sh denies the chain itself;
+        see test_deny_invisible_commit_content.py::test_chained_add_then_commit_denied."""
+        repo, settings_file = settings_repo
+        settings_file.write_text('{"model": "haiku", "effortLevel": "normal"}\n')
+        assert (
+            run_hook(
+                GUARD_SETTINGS_SESSION_KEYS_HOOK,
+                bash_input("git add . && git commit -m update"),
+                cwd=repo,
+            )
+            == "allow"
         )
 
     def test_empty_staged_diff_allows(self, settings_repo):
@@ -840,6 +880,16 @@ class TestGuardSettingsSessionKeys:
         assert "differs from main on:" in reason
         assert names_changed_keys(reason) == {"model", "effortLevel"}
 
+    def test_dangling_symref_candidate_missing_settings_allows_unguarded_keys(
+        self, settings_repo_dangling_symref_candidate_probe_file_absent
+    ):
+        """Allow companion of the candidate-missing-settings deny above: the
+        guessed branch has no settings.base.json, and the staged file holds no
+        guarded key."""
+        repo, settings_file = settings_repo_dangling_symref_candidate_probe_file_absent
+        stage_settings(repo, settings_file, '{"unrelatedTestKey": "value"}\n')
+        _assert_evaluated_allow(repo, "git commit -m 'add settings.base.json'")
+
     def test_dangling_symref_wrong_guess_matching_staged_value_allows(
         self, settings_repo_dangling_default_branch_symref_live_main
     ):
@@ -866,14 +916,13 @@ class TestGuardSettingsSessionKeys:
         (GH-783), `grep` for the staged-file match, `git` for the
         _lib_capped-wrapped diff/show calls), omitting both timeout(1) and
         gtimeout(1). Mirrors test_require_worktree_for_git_writes.py's
-        test_python3_absent_denies shape; skips (does not silently
+        test_python3_absent_denies shape; asserts (does not silently
         under-symlink) when a needed real binary is itself absent."""
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
         for tool in ("cat", "dirname", "git", "grep", "jq", "sed", "tr"):
             real_path = shutil.which(tool)
-            if not real_path:
-                pytest.skip(f"{tool} not found in PATH")
+            assert real_path is not None, f"{tool} must be installed to run this test"
             (stub_bin / tool).symlink_to(real_path)
         link_bash_into(stub_bin)
         return stub_bin
@@ -1391,6 +1440,25 @@ class TestGuardSettingsSessionKeys:
             == "deny"
         )
 
+    def test_credential_shaped_env_deny_reason_never_echoes_the_staged_value(self, settings_repo):
+        """A value-interpolating edit to the deny text would put a staged
+        secret into the transcript, so the reason may name the key only."""
+        repo, settings_file = settings_repo
+        stage_settings(
+            repo,
+            settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            ' "env": {"ANTHROPIC_AUTH_TOKEN": "sk-ant-example"}}\n',
+        )
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'add credential-shaped env var'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert "env.ANTHROPIC_AUTH_TOKEN" in reason
+        assert "sk-ant-example" not in reason
+
     def test_unchanged_env_object_allows(self, settings_repo):
         """Allow-path companion to the denies above: the namespace-wide
         env guard must not spuriously deny when the staged env object is
@@ -1427,6 +1495,10 @@ EXPECTED_GUARDED_KEYS = (
     "theme",
     "tui",
     "agentPushNotifEnabled",
+    "autoMode",
+    "skillListingBudgetFraction",
+    "enabledPlugins",
+    "extraKnownMarketplaces",
     "env.CLAUDE_CODE_EFFORT_LEVEL",
     "env.ANTHROPIC_MODEL",
 )
@@ -1538,6 +1610,45 @@ class TestEveryGuardedKeyDenies:
         )
 
 
+class TestRealBaseShape:
+    """The changed-keys program on the shipped settings.base.json, which the
+    two-to-four-key documents above do not resemble. A jq runtime error on
+    real content takes the warn-and-allow branch, so these assert an
+    evaluated allow, not just a missing deny."""
+
+    @pytest.fixture
+    def repo_with_real_base_on_default_branch(self, settings_repo):
+        repo, settings_file = settings_repo
+        real_base_text = SETTINGS_BASE_JSON.read_text()
+        stage_settings(repo, settings_file, real_base_text)
+        subprocess.run(
+            ["git", "commit", "-q", "-m", "baseline carrying the real settings.base.json"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        return repo, settings_file, json.loads(real_base_text)
+
+    def test_unrelated_key_added_to_the_real_base_allows(self, repo_with_real_base_on_default_branch):
+        repo, settings_file, real_base = repo_with_real_base_on_default_branch
+        stage_settings(repo, settings_file, json.dumps({**real_base, "unrelatedTestKey": "added"}) + "\n")
+
+        _assert_evaluated_allow(repo, "git commit -m 'unrelated change'")
+
+    def test_theme_added_to_the_real_base_denies_naming_only_theme(
+        self, repo_with_real_base_on_default_branch
+    ):
+        repo, settings_file, real_base = repo_with_real_base_on_default_branch
+        stage_settings(repo, settings_file, json.dumps({**real_base, "theme": "dark"}) + "\n")
+
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'add theme'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == {"theme"}
+
+
 class TestHookFailurePosture:
     """PATH stubs that make one external command misbehave while every other
     call reaches the real binary, so each test reaches a single branch of the
@@ -1547,16 +1658,6 @@ class TestHookFailurePosture:
         stub_dir = tmp_path / "_failure_stub_bin"
         stub_dir.mkdir()
         return stub_dir
-
-    def _write_stub(self, stub_dir, tool, body):
-        """Executable `tool` shim whose fall-through branch execs the real
-        binary resolved now, so the shim never recurses into itself."""
-        real_path = shutil.which(tool)
-        if not real_path:
-            pytest.skip(f"{tool} not found in PATH")
-        shim = stub_dir / tool
-        shim.write_text(f"#!/bin/sh\n{body}\nexec {real_path} \"$@\"\n")
-        shim.chmod(0o755)
 
     def _run_hook_with_stub_first_on_path(self, repo, stub_dir):
         env = dict(os.environ)
@@ -1575,21 +1676,17 @@ class TestHookFailurePosture:
     def test_a_staged_name_list_past_the_pipe_buffer_still_denies_a_guarded_key(
         self, settings_repo, tmp_path
     ):
-        """The settings path is the first name of a staged list far larger
-        than a 64 KiB pipe buffer. Matching that list through a pipe lets grep
-        exit on the first match while the producer is still writing, so the
-        producer dies of SIGPIPE and pipefail reports the pipeline as failed,
-        which a negated test reads as "not staged" and so allows the commit.
-        A shim `git` makes the producer's write size deterministic; real git's
-        own write pattern does not reliably trigger the SIGPIPE. The shim also
-        records that it served the call, so a hook whose git argv no longer
-        matches fails the test instead of passing against a short real list."""
+        """With the settings path first in a staged list over a 64 KiB pipe
+        buffer, grep exits on the first match while the producer still writes,
+        so SIGPIPE plus pipefail would read as "not staged" and allow. The shim
+        fixes the write size and records that it served the call, so a drifted
+        git argv fails the test instead of passing against a short real list."""
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "opus", "effortLevel": "normal"}\n')
         stub_dir = self._stub_bin_dir(tmp_path)
         names_over_pipe_buffer_bytes = 300_000
         served_sentinel = stub_dir / "staged_names_call_served"
-        self._write_stub(
+        write_prelude_then_exec_real_shim(
             stub_dir,
             "git",
             'case " $* " in\n'
@@ -1617,7 +1714,7 @@ class TestHookFailurePosture:
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "opus", "effortLevel": "normal"}\n')
         stub_dir = self._stub_bin_dir(tmp_path)
-        self._write_stub(
+        write_prelude_then_exec_real_shim(
             stub_dir,
             "jq",
             'case " $* " in *" --argjson guarded "*) exit 3 ;; esac',
@@ -1678,6 +1775,24 @@ class TestBaseKeyPlacementDisjointness:
                 return False
             current = current[segment]
         return True
+
+    def test_every_overlay_allowed_key_is_guarded_as_a_top_level_key_or_as_the_env_namespace(self):
+        """The overlay owns these keys, so base must never carry them: the
+        commit gate guards each one, with `env` covered as a whole namespace
+        by the hook's changed-keys program rather than by a list entry."""
+        overlay_allowed_keys = json.loads(
+            subprocess.run(
+                [str(SCRIPTS_DIR / "render-settings.sh"), "--print-overlay-allowed-keys"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=15,
+            ).stdout
+        )
+        guarded_keys = set(_guarded_keys_from_hook())
+
+        unguarded = {key for key in overlay_allowed_keys if key != "env" and key not in guarded_keys}
+        assert unguarded == set(), f"overlay-allowed key(s) the commit gate does not guard: {unguarded}"
 
     def test_path_present_finds_top_level_and_nested_keys_and_rejects_absent_ones(self):
         settings = {"model": "opus", "env": {"ANTHROPIC_MODEL": "x"}, "tui": None}

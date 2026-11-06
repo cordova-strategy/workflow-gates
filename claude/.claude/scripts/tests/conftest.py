@@ -30,7 +30,16 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, SKILLS_DIR, head_sha, init_git_repo, install_shell_exec_guard
+from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
+    HOOKS_DIR,
+    SCRIPTS_DIR,
+    SKILLS_DIR,
+    head_sha,
+    init_git_repo,
+    install_shell_exec_guard,
+    require_real_binary,
+)
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, scope
 from transcript_analysis.corpus import SUBAGENT_SUBDIR
@@ -115,19 +124,8 @@ _TOOLS_NEEDED_WITHOUT_DIRENV = (
 
 
 def require_direnv() -> None:
-    """Guard for a test that needs a real direnv binary, not a shim: skip
-    locally when direnv isn't installed, but hard-fail in this repo's own
-    CI.
-
-    Checks GITHUB_ACTIONS rather than the generic CI var because it's this
-    workflow's own install step being asserted. The hard-fail guarantee
-    depends on .github/workflows/tests.yml's "Install stow and direnv"
-    step, which installs direnv before tests run.
-    """
-    if not shutil.which("direnv"):
-        if os.environ.get("GITHUB_ACTIONS"):
-            pytest.fail("direnv missing in CI — .github/workflows/tests.yml must install it")
-        pytest.skip("direnv not installed")
+    """Guard for a test that needs a real direnv binary, not a shim."""
+    require_real_binary("direnv", CI_SHELL_TOOLS_INSTALL_STEP)
 
 
 def _curated_path_without_direnv(tmp_path: Path) -> str:

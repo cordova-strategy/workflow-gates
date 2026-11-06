@@ -1,11 +1,12 @@
 """Parity test for .github/workflows/tests.yml's triplicated `if:` gate.
 
-Three steps in the `tests` job — "Install stow and direnv", "Run tests
+Three steps in the `tests` job — "Install stow, direnv, and zsh", "Run tests
 (parallel)", "Run tests (timing, serial)" — must all gate on the same
-`steps.detect.outputs.changed == 'true'` condition for
-conftest.py's require_direnv() hard-fail guarantee to hold: direnv is
-installed only when that condition is true, so a test reachable whenever
-it's true must run in exactly the steps that condition also gates.
+`steps.detect.outputs.changed == 'true'` condition for the hard-fail guards
+of the tests that need a binary the install step provides
+(helpers.require_real_binary, which require_direnv() wraps) to hold: those
+binaries are installed only when that condition is true, so a test reachable
+whenever it's true must run in exactly the steps that condition also gates.
 Currently only cross-reference comments on each step enforce this; this
 test makes the invariant machine-checked.
 
@@ -19,12 +20,12 @@ three, rather than asserting whole-string equality across all three
 from __future__ import annotations
 
 import yaml
-from helpers import REPO_ROOT
+from helpers import CI_SHELL_TOOLS_INSTALL_STEP, REPO_ROOT
 
 _WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "tests.yml"
 
-_DIRENV_GATED_STEP_NAMES = (
-    "Install stow and direnv",
+_BINARY_INSTALL_GATED_STEP_NAMES = (
+    CI_SHELL_TOOLS_INSTALL_STEP,
     "Run tests (parallel)",
     "Run tests (timing, serial)",
 )
@@ -48,24 +49,24 @@ def _if_values_by_name(step_names: tuple[str, ...]) -> dict[str, str]:
     return by_name
 
 
-def test_direnv_gated_steps_all_carry_the_shared_gate_condition():
-    if_values = _if_values_by_name(_DIRENV_GATED_STEP_NAMES)
+def test_binary_install_gated_steps_all_carry_the_shared_gate_condition():
+    if_values = _if_values_by_name(_BINARY_INSTALL_GATED_STEP_NAMES)
     for name, if_value in if_values.items():
         assert _SHARED_GATE_CONDITION in if_value, (
             f"{name!r}'s if: ({if_value!r}) is missing the shared gate condition "
-            f"{_SHARED_GATE_CONDITION!r} — the three direnv-dependent steps must "
-            "stay in sync for require_direnv()'s CI hard-fail guarantee to hold"
+            f"{_SHARED_GATE_CONDITION!r} — the three steps must stay in sync "
+            "for the CI hard-fail guards of the tests that need the installed binaries to hold"
         )
 
 
 def test_install_and_parallel_steps_are_gated_by_nothing_else():
-    # "Install stow and direnv" and "Run tests (parallel)" carry no extra
+    # The install step and "Run tests (parallel)" carry no extra
     # conjunct today (unlike the timing step's documented !cancelled()
     # addition) -- pins that the two stay byte-identical to each other, so a
     # future edit adding an extra condition to only one of them is caught
     # here rather than only via the substring check above.
-    if_values = _if_values_by_name(("Install stow and direnv", "Run tests (parallel)"))
-    assert if_values["Install stow and direnv"] == if_values["Run tests (parallel)"] == _SHARED_GATE_CONDITION
+    if_values = _if_values_by_name((CI_SHELL_TOOLS_INSTALL_STEP, "Run tests (parallel)"))
+    assert if_values[CI_SHELL_TOOLS_INSTALL_STEP] == if_values["Run tests (parallel)"] == _SHARED_GATE_CONDITION
 
 
 def test_timing_step_is_gated_by_nothing_else_but_the_documented_cancelled_check():

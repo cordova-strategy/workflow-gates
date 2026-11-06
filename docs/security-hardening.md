@@ -586,8 +586,10 @@ an `env` value hand-edited into the generated `~/.claude/settings.json`; see
 its entry in [`docs/scripts.md`](scripts.md). `env.CLAUDE_CODE_EFFORT_LEVEL`
 and `env.ANTHROPIC_MODEL` are the exceptions, which a render keeps.
 
-**`permissions.allow` review.** Audit the allow rules in every
-`settings.json` / `settings.local.json` in scope. Each rule widens what
+**`permissions.allow` review.** Audit the allow rules and `permissions.defaultMode` in every
+`settings.base.json`, `settings.json`, and `settings.local.json` in scope.
+`settings.overlay.json` holds `autoMode` and `permissions.defaultMode` but no
+allow rules, and `review-permissions` covers its `autoMode`. Each allow rule widens what
 Claude can do without a prompt. The `review-permissions` skill in this repo
 covers the checklist — over-broad globs, command chaining, and shell-
 expansion surface.

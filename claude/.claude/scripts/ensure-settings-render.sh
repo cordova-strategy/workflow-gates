@@ -33,20 +33,20 @@ if [[ "$is_default_profile" == "false" && ! -f "$config_dir/settings.base.json" 
   exit 0
 fi
 
-# Portable timeout wrapper, shared with install.sh's render-settings-invoke
-# marker block -- see _capped-for-lib.sh for the probe order, -k escalation,
-# and D-state/no-binary caveats. 5s cap matches _lib_capped_for's own default
-# per-call cap.
-. "$(dirname "${BASH_SOURCE[0]}")/_capped-for-lib.sh"
-
 # render-settings.sh resolves the same profile from the inherited CLAUDE_CONFIG_DIR.
-# Without a timeout binary the render runs uncapped and silent, since the note
-# _lib_capped_for prints for that case would repeat in every new shell.
-# The probe below must list the same binaries as _lib_capped_for's own probe
-# (hooks/_lib.sh), or a binary added there leaves this branch uncapped.
+# This probe sources no library, so shell startup parses nothing extra. Its
+# order and the -k 2 spelling mirror _lib_capped_for in hooks/_lib.sh, which
+# documents both. With neither binary the render runs uncapped and silent,
+# since a note printed there would repeat in every new shell.
+# The 124|137|143 set below mirrors _lib_status_consistent_with_cap_kill in
+# hooks/_lib.sh. A test samples statuses on both sides of each member.
+# The cap matches the default cap of _lib_capped in hooks/_lib.sh.
+render_cap_seconds=5
 render_status=0
-if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
-  _capped_for 5 "$render_script" || render_status=$?
+if command -v timeout >/dev/null 2>&1; then
+  timeout -k 2 "$render_cap_seconds" "$render_script" || render_status=$?
+elif command -v gtimeout >/dev/null 2>&1; then
+  gtimeout -k 2 "$render_cap_seconds" "$render_script" || render_status=$?
 else
   "$render_script" || render_status=$?
 fi
@@ -56,11 +56,10 @@ fi
 
 # A cap-kill leaves no error output from the render, so the hint must not
 # point at one.
-if _lib_status_consistent_with_cap_kill "$render_status"; then
-  failure_detail="most likely did not finish within its 5s cap (exit $render_status)"
-else
-  failure_detail="failed -- see the error above"
-fi
+case "$render_status" in
+  124 | 137 | 143) failure_detail="most likely did not finish within its ${render_cap_seconds}s cap (exit $render_status)" ;;
+  *) failure_detail="failed -- see the error above" ;;
+esac
 
 # -f matches install.sh's notice: a missing or dangling settings.json holds no
 # rules, so reassuring the user about "previous" ones would be false.

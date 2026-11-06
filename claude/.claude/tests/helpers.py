@@ -2534,21 +2534,36 @@ def _make_blocking_diff_git(bin_dir: Path, stdout_before_block: str = "partialli
     return _make_git_blocking_on_arg(bin_dir, "diff", stdout_before_block)
 
 
-def path_with_failing_tool_shim(bin_dir: Path, tool: str, arg_pattern: str | None = None) -> str:
+def path_with_failing_tool_shim(
+    bin_dir: Path, tool: str, arg_pattern: str | None = None, exit_status: int = 1
+) -> str:
     """PATH value that puts a `tool` shim in `bin_dir` ahead of `os.environ["PATH"]`. With no
-    `arg_pattern` the shim exits 1 on every call. With one, it exits 1 only when an argument matches
-    the shell `case` pattern (e.g. `-s`, `*sort_by*`) and proxies every other call to the real tool,
-    which isolates the failure to one call shape. The caller skips a test that needs a tool the host lacks."""
+    `arg_pattern` the shim exits `exit_status` on every call. With one, it exits `exit_status` only when
+    an argument matches the shell `case` pattern (e.g. `-s`, `*sort_by*`) and proxies every other call to
+    the real tool, which isolates the failure to one call shape. With an `arg_pattern`, asserts the real
+    tool exists on the host."""
     shim = bin_dir / tool
     if arg_pattern is None:
         bin_dir.mkdir(parents=True, exist_ok=True)
-        shim.write_text("#!/bin/bash\nexit 1\n")
+        shim.write_text(f"#!/bin/bash\nexit {exit_status}\n")
         shim.chmod(0o755)
     else:
         real_tool = shutil.which(tool)
         assert real_tool is not None, f"{tool} not found in PATH"
-        _write_arg_matching_exit_shim(shim, shlex.quote(real_tool), arg_pattern, 1)
+        _write_arg_matching_exit_shim(shim, shlex.quote(real_tool), arg_pattern, exit_status)
     return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
+def write_prelude_then_exec_real_shim(bin_dir: Path, tool: str, prelude_body: str) -> None:
+    """The real `tool` is resolved at write time, so the shim never recurses into itself. The prelude
+    may `exit` to stand in for the tool. Asserts the tool exists on the host rather than skipping."""
+    real_tool = shutil.which(tool)
+    assert real_tool is not None, f"{tool} must be installed to run this test"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    shim = bin_dir / tool
+    prelude_terminator = "" if prelude_body.endswith("\n") else "\n"
+    shim.write_text(f'#!/bin/bash\n{prelude_body}{prelude_terminator}exec {shlex.quote(real_tool)} "$@"\n')
+    shim.chmod(0o755)
 
 
 def _make_git_recording_argv(bin_dir: Path, log_file: Path, action: str = "") -> Path:
@@ -2912,6 +2927,23 @@ def installed_locale_where(bash_condition: str, probe_argument: str, *, absent_m
     if os.environ.get("CI"):
         pytest.fail(f"{absent_message}; CI must provide one")
     pytest.skip(absent_message)
+
+
+# Must equal the name of the step in .github/workflows/tests.yml that installs stow, direnv, and zsh.
+CI_SHELL_TOOLS_INSTALL_STEP = "Install stow, direnv, and zsh"
+
+
+def require_real_binary(name: str, install_step: str) -> str:
+    """Path of the real `name` binary; skips when absent locally.
+    Fails under GITHUB_ACTIONS, not the generic CI var, because the assertion is about this workflow's own `install_step`."""
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    binary_path = shutil.which(name)
+    if binary_path is None:
+        if os.environ.get("GITHUB_ACTIONS"):
+            pytest.fail(f'{name} missing in CI — .github/workflows/tests.yml step "{install_step}" must install it')
+        pytest.skip(f"{name} not installed")
+    return binary_path
 
 
 def locale_that_widens_ascii_ranges() -> str:

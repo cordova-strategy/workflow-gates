@@ -378,8 +378,8 @@ fi
 # skipping the stow call outright: at worst stow then refuses (a loud, safe
 # failure), never a silent one.
 #
-# plans/handoffs/briefs/settings.json/settings.overlay.json are seeded explicitly; see the exclusion in stow_untracked_package_entries (_stow_migration_lib.sh).
-stow_ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$' --ignore='^\.claude/settings\.json$' --ignore='^\.claude/settings\.overlay\.json$')
+# plans/handoffs/briefs/settings.json/settings.json.*/settings.overlay.json are seeded explicitly; see the exclusion in stow_untracked_package_entries (_stow_migration_lib.sh).
+stow_ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$' --ignore='^\.claude/settings\.json$' --ignore='^\.claude/settings\.json\.[^/]*$' --ignore='^\.claude/settings\.overlay\.json$')
 if untracked_entries_file="$(mktemp)" && stow_untracked_package_entries "$REPO_DIR" > "$untracked_entries_file"; then
   while IFS= read -r -d '' name; do
     [ -n "$name" ] || continue
@@ -509,11 +509,9 @@ install -m 755 -- "$REPO_DIR/claude/.claude/scripts/relocate-claude-config.sh" "
 # markers below and runs them under an isolated $HOME. Keep both markers on
 # their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: rc-block-helpers — start
-# Defined here, ahead of the render call below, rather than down with
-# ensure_local_bin_on_path: ensure_settings_render (next block) must call
-# _ensure_rc_block before render-settings-invoke runs, and bash does not
-# hoist function definitions -- a function must already be defined by the
-# time execution reaches its call.
+# Bash does not hoist function definitions, and ensure_settings_render (next
+# block) must call _ensure_rc_block before render-settings-invoke runs, so
+# these helpers must be defined above that call.
 #
 # Whether $1 already has a non-comment line mentioning $2 — excludes
 # comment-only lines (same reason check_private_projects_file above excludes
@@ -632,10 +630,17 @@ _ensure_rc_block() {
 # ensure-settings-render.sh) -- see ensure-settings-render.sh's own header
 # comment.
 ensure_settings_render() {
+  # The sentinel is set in the script's environment only. The script is itself
+  # a bash that sources BASH_ENV before its body, so a BASH_ENV naming an rc
+  # file that carries this block would otherwise re-enter it without bound.
+  # The trailing `|| :` keeps the rc file's status 0 when the script is absent.
+  # A changed text here never reaches an rc file that already carries this
+  # block, because `_ensure_rc_block` matches on the script name alone, so a
+  # text change must ship its own replacement of the old block.
   # shellcheck disable=SC2016 # single-quoted deliberately — $HOME must stay
   # unexpanded here so it resolves at each new shell's own startup, not once
   # at install time.
-  local render_invocation='[ -x "$HOME/.claude/scripts/ensure-settings-render.sh" ] && "$HOME/.claude/scripts/ensure-settings-render.sh"'
+  local render_invocation='[ -z "${CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE:-}" ] && [ -x "$HOME/.claude/scripts/ensure-settings-render.sh" ] && CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE=1 "$HOME/.claude/scripts/ensure-settings-render.sh" || :'
   local block_content shell_name
 
   printf -v block_content '\n# BEGIN claude-config: ensure settings.json render\n%s\n# END claude-config: ensure settings.json render\n' "$render_invocation"
@@ -646,11 +651,9 @@ ensure_settings_render() {
 }
 # INSTALL_TEST_FIXTURE: settings-render-rc — end
 
-# Placed immediately above render-settings-invoke, not down with the other
-# top-level calls near the end of this script: the rc block must be
-# installed before a render failure can abort the rest of install.sh under
-# set -e, or a fresh install that fails its first render would never get the
-# rc line that repairs it on the next new shell.
+# The rc block must be installed before a render failure can abort the rest of
+# install.sh under set -e, or a fresh install that fails its first render would
+# never get the rc line that repairs it on the next new shell.
 ensure_settings_render
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
@@ -668,19 +671,20 @@ ensure_settings_render
 # carries the security hard-floor deny rules and hook registrations, so a
 # broken render must abort rather than leave those silently unenforced.
 #
-# Same portable timeout/gtimeout wrapper as ensure-settings-render.sh, shared
-# via _capped-for-lib.sh -- see that file for the probe order, -k escalation,
-# and D-state/no-binary caveats. Bounds only a CPU-bound hang or a child that
-# honors SIGTERM: a genuine render failure, including a timeout kill, still
-# exits non-zero and aborts.
-. "$REPO_DIR/claude/.claude/scripts/_capped-for-lib.sh"
+# Capped through _lib_capped_for in hooks/_lib.sh, which documents the probe
+# order, -k escalation, and D-state/no-binary caveats. Bounds only a CPU-bound
+# hang or a child that honors SIGTERM: a genuine render failure, including a
+# timeout kill, still exits non-zero and aborts.
+# shellcheck source=claude/.claude/hooks/_lib.sh
+. "$REPO_DIR/claude/.claude/hooks/_lib.sh"
+render_cap_seconds=5
 render_status=0
-_capped_for 5 env CLAUDE_CONFIG_DIR="$HOME/.claude" "$REPO_DIR/claude/.claude/scripts/render-settings.sh" || render_status=$?
+_lib_capped_for "$render_cap_seconds" env CLAUDE_CONFIG_DIR="$HOME/.claude" "$REPO_DIR/claude/.claude/scripts/render-settings.sh" || render_status=$?
 if [ "$render_status" -ne 0 ]; then
   # A cap-kill leaves no error output from the render, so the retry advice
   # must not point at one.
   if _lib_status_consistent_with_cap_kill "$render_status"; then
-    echo "[install] error: render-settings.sh most likely did not finish within its 5s cap (exit $render_status) -- $HOME/.claude/settings.json was not rendered" >&2
+    echo "[install] error: render-settings.sh most likely did not finish within its ${render_cap_seconds}s cap (exit $render_status) -- $HOME/.claude/settings.json was not rendered" >&2
     retry_advice="Re-run ./install.sh"
   else
     echo "[install] error: render-settings.sh failed (exit $render_status) -- $HOME/.claude/settings.json was not rendered" >&2

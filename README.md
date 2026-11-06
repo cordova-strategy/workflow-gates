@@ -94,6 +94,8 @@ This links the entries of `claude/.claude/` one by one into a real `$HOME/.claud
 
 Edits to existing files, and new files nested under a directory `~/.claude` already links into this checkout, are on disk after `git pull`. A running session may need a restart to read them.
 
+`settings.json` is generated, so a change to `settings.base.json` takes effect at the next new bash or zsh shell, or the next `./install.sh` or `render-settings.sh` run, not on pull plus a restart of `claude`. [`docs/scripts.md`](docs/scripts.md)'s `ensure-settings-render.sh` entry lists the cases that never render, and a case it does not list, such as zsh with `ZDOTDIR` set or an IDE or desktop launch, may not render either.
+
 A new entry directly under `claude/.claude/` and any new wrapper under `claude/.local/bin/` need `./install.sh`, because `~/.claude` and `~/.local/bin` are real directories.
 
 What only the installer produces needs it too: the `~/.local/bin` copy of `relocate-claude-config`, plugin registrations, migrations, the stow package list in `claude/.claude/scripts/stow-packages.sh`, and any change to `install.sh` itself.
@@ -118,12 +120,15 @@ To check a new file, run `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/<path under cl
 
 - **bash / zsh (any platform):** `install.sh` adds `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` and `~/.zshrc` itself, idempotently, on every run. If either file is a symlink (e.g. into another dotfiles-management repo), `install.sh` won't write through it — it either finds a `.local`-suffixed companion file that rc file already sources and manages the PATH block there instead, or prints a warning telling you the exact line to add and where. Restart your shell (or `source ~/.zshrc` / `source ~/.bashrc`) after the first run.
 - **fish (any platform):** not automated. Add once: `fish_add_path ~/.local/bin`
+- **Settings render block:** `install.sh` also appends a second marked block, between `# BEGIN claude-config: ensure settings.json render` and `# END claude-config: ensure settings.json render`, to the same files. It runs `ensure-settings-render.sh` in every new shell that reads them, which re-renders `settings.json`. Deleting those two lines and everything between them removes it until the next `./install.sh` run re-adds it. [`docs/scripts.md`](docs/scripts.md)'s `ensure-settings-render.sh` entry covers which non-interactive shells run it.
 
 Verify: `command -v cleanup-merged-branches` should print the wrapper path.
 
 **Existing users:** `git pull` does not apply the owner-only permissions on `~/.claude` and `~/.claude.json`; only `./install.sh` does. "Updating after git pull" above says when new wrappers need it too. Re-run it once to apply the permissions. After re-stowing, run `git status` in the repo: if any file under `claude/.local/bin/` shows as modified, stow's `--adopt` flag adopted a same-named local file. Revert with `git checkout claude/.local/bin/<name>` and rename the conflicting local script.
 
-`settings.json` is generated from `settings.base.json` by `render-settings.sh`. [`docs/scripts.md`](docs/scripts.md) describes the render and the shell-startup repair, and [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states which keys the optional `settings.overlay.json` owns. A machine that still has the tracked `claude/.claude/settings.json`, including a dirty copy that blocks `git pull`, follows the Migration steps in [`CHANGELOG.md`](CHANGELOG.md) before pulling. If a later commit renames `settings.base.json` back to a tracked `settings.json`, roll back in this order: copy any value you want to keep out of `~/.claude/settings.json`, `~/.claude/settings.overlay.json`, and any `claude/.claude/settings.json` in the checkout, because the pull overwrites a gitignored one without error. Then pull. Just before `./install.sh`, move `~/.claude/settings.json` aside, and do not start Claude Code until the install finishes, because no deny rules or hooks apply without a `settings.json`. Stow refuses to link the restored file over a regular file, so an `install.sh` that lacks the `--ignore='^\.claude/settings\.json$'` seed stops there. An `install.sh` that keeps the seed skips the file and leaves a regular `settings.json` in place. Re-apply the copied values after the install. `install.sh` renders only the default `~/.claude` profile; [`docs/security-hardening.md`](docs/security-hardening.md#limitations) covers any other profile.
+`settings.json` is generated from `settings.base.json` by `render-settings.sh`. [`docs/scripts.md`](docs/scripts.md) describes the render and the shell-startup repair, and [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states which keys the optional `settings.overlay.json` owns. A machine that still has the tracked `claude/.claude/settings.json`, including a dirty copy that blocks `git pull`, follows the Migration steps in [`CHANGELOG.md`](CHANGELOG.md) before pulling. A blocked pull cannot deliver them, so read them first with `git fetch origin && git show origin/main:CHANGELOG.md`.
+
+`install.sh` renders only the default `~/.claude` profile; [`docs/security-hardening.md`](docs/security-hardening.md#limitations) covers any other profile.
 
 Before pulling a change that raises the bash or Claude Code floor, update both from a terminal, restart any running Claude Code session, and pull from a separate terminal. `docs/hooks.md` § "Gate deadlock recovery" gives the full procedure, including what to do if gates deny after a pull.
 
@@ -214,7 +219,7 @@ See [`docs/walkthrough.md`](docs/walkthrough.md) for a concrete example of one f
 Opus 4.7 [###-------] 32% • 5h:7% • 7d:24% • $1.24 • ~/MyCode/proj • (main)
 ```
 
-`statusline-command.sh` renders model, context usage percentage, 5-hour and 7-day capacity used percentages (for subscription plans), session cost (for API-based plans), working directory, git branch, and a clickable link to the current branch's open PR (colored by review state) in the status bar. Configured in `settings.json` via the `statusline` key.
+`statusline-command.sh` renders model, context usage percentage, 5-hour and 7-day capacity used percentages (for subscription plans), session cost (for API-based plans), working directory, git branch, and a clickable link to the current branch's open PR (colored by review state) in the status bar. Configured in `settings.base.json` via the `statusLine` key, which the render owns, so an edit to it in `settings.json` is reverted.
 
 The account segment (email / plan) reads `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`, so it follows whichever account the running session authenticated as. `CLAUDE_CONFIG_DIR` is a first-party Claude Code env var that relocates `~/.claude` paths (see the [`.claude` directory reference](https://code.claude.com/docs/en/claude-directory)) — any account-switching setup that sets it before launching Claude Code gets a matching statusline for free.
 
