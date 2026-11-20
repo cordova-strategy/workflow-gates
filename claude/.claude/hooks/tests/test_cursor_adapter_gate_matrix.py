@@ -546,7 +546,6 @@ DELIVERED_INFORMATIONAL_ARMS = frozenset(
         "SessionStart|startup|set-session-title-from-branch.sh",
         "SessionStart|startup|bootstrap-project-plugins.sh",
         "SessionStart|startup|nudge-memory-store-audit.sh",
-        "SessionStart|startup|resume|clear|announce-autonomous-shipping.sh",
         "SessionStart|*|record-session-config-keys.sh",
         "SubagentStart|plan-architect|announce-branch-review-history.sh",
         "UserPromptSubmit|*|nudge-error-mode-analysis.sh",
@@ -1102,7 +1101,6 @@ NO_WRITE_TRIGGER_YET = {
     "set-session-title-from-branch.sh": "none found in the hook's source",
     "bootstrap-project-plugins.sh": "an audit log line, reached by TestBootstrapProjectPluginsRow and by no trigger row",
     "nudge-memory-store-audit.sh": "a nudge log line under the config dir",
-    "announce-autonomous-shipping.sh": "none found in the hook's source",
     "announce-branch-review-history.sh": "none found in the hook's source",
     "nudge-error-mode-analysis.sh": "a checkpoint directory, a fired marker and a nudge log line",
     "nudge-worktree-anchor.sh": "a per-session anchor state file",
@@ -1131,7 +1129,10 @@ DECLINED_SESSION_WRITES: dict[str, tuple[str, ...]] = {
 LISTED_NETWORK: frozenset[str] = frozenset()
 
 
-# Events with no tool name. Cursor has no Notification or PostToolBatch event, so those two borrow the closest payload.
+# Events with no tool name. Cursor has no Notification or PostToolBatch event, so those borrow the closest payload.
+# The `trigger` field of `preCompact` is `doc-only` in field-table.json (documented, not seen in a recorded payload), so
+# PreCompact borrows a payload too.
+# The borrowed payload twins to Stop and the steering hook's self-filter silences it, so the import arm proves silence only.
 EVENT_SPEC_IDS = {
     "SessionStart": "session_start",
     "SubagentStart": "subagent_start",
@@ -1141,6 +1142,7 @@ EVENT_SPEC_IDS = {
     "SessionEnd": "after_agent_response",
     "Notification": "after_agent_response",
     "PostToolBatch": "after_agent_response",
+    "PreCompact": "after_agent_response",
 }
 
 
@@ -1323,6 +1325,11 @@ class TestGateMatrix:
         keys = {r.key for r in INFORMATIONAL_REGISTRATIONS}
         assert DELIVERED_INFORMATIONAL_ARMS | (set(EXCEPTIONS) & keys) == keys
         assert keys >= DELIVERED_INFORMATIONAL_ARMS
+
+    def test_every_registration_parity_exception_names_a_current_registration(self) -> None:
+        current_keys = {r.key for r in ALL_REGISTRATIONS}
+        assert EXCEPTIONS and current_keys
+        assert sorted(set(EXCEPTIONS) - current_keys) == []
 
     def test_every_pending_phase_entry_names_a_phase_after_the_delivered_ones(self) -> None:
         for key, entry in EXCEPTIONS.items():
