@@ -17,12 +17,14 @@ a worktree is identical regardless of which script is under test.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import uuid
@@ -32,17 +34,23 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_SHELL_TOOLS_INSTALL_STEP,
+    CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
     SKILLS_DIR,
     head_sha,
     init_git_repo,
     install_shell_exec_guard,
+    install_unwarmed_stub_guard,
     require_real_binary,
 )
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
-from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, scope
+from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, redaction, scope
 from transcript_analysis.corpus import SUBAGENT_SUBDIR
+
+# claude/.claude/ itself, so `hooks.tests...` below resolves, as in test_cursor_adapter_shim.py.
+sys.path.insert(0, str(CLAUDE_DIR))
+from hooks.tests._cursor_identity_fixtures import clear_adapter_environment  # noqa: E402
 
 
 def _write_jsonl(path: Path, records: list[dict]) -> None:
@@ -126,6 +134,19 @@ _TOOLS_NEEDED_WITHOUT_DIRENV = (
 def require_direnv() -> None:
     """Guard for a test that needs a real direnv binary, not a shim."""
     require_real_binary("direnv", CI_SHELL_TOOLS_INSTALL_STEP)
+
+
+def require_zsh() -> None:
+    """Guard for a test that needs a real zsh: skip locally when zsh isn't
+    installed, but hard-fail in this repo's own CI.
+
+    Checks only that a zsh is on PATH. It does not show that the workflow's
+    pinned-zsh step ran, which a runner image that ships zsh would hide.
+    """
+    if not shutil.which("zsh"):
+        if os.environ.get("GITHUB_ACTIONS"):
+            pytest.fail("zsh missing in CI — .github/workflows/tests.yml must install it")
+        pytest.skip("zsh not installed")
 
 
 def _curated_path_without_direnv(tmp_path: Path) -> str:
@@ -471,8 +492,8 @@ def _install_audit_script_that_runs(home: Path, script_body: str) -> None:
     target.write_text(script_body)
 
 
-def _seed_session(home: Path, session_id: str, pid: int | None = None) -> None:
-    """Write $HOME/.claude/sessions/<pid> in the two-line format
+def _seed_session(home: Path, session_id: str, pid: int | None = None, *, config_dir: Path | None = None) -> None:
+    """Write $HOME/.claude/sessions/<pid> (or <config_dir>/sessions/<pid>) in the two-line format
     capture-session-id.sh writes -- every review-pr script under test here
     resolves its own session id (and, for the provenance-writing scripts,
     its own Claude PID) by walking process ancestors via
@@ -485,7 +506,7 @@ def _seed_session(home: Path, session_id: str, pid: int | None = None) -> None:
     reaches the pytest process itself.
     """
     target_pid = os.getpid() if pid is None else pid
-    sessions_dir = home / ".claude" / "sessions"
+    sessions_dir = (home / ".claude" if config_dir is None else config_dir) / "sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
     start_time = subprocess.run(
         ["ps", "-o", "lstart=", "-p", str(target_pid)],
@@ -878,6 +899,43 @@ def _tool_result(tool_id: str, text: str) -> dict:
 
 def _compact_boundary_rec() -> dict:
     return {"type": "system", "subtype": "compact_boundary"}
+
+
+def _non_boundary_system_rec() -> dict:
+    return {"type": "system", "subtype": "turn_duration"}
+
+
+# Non-conversation record types the record-type filters must skip.
+# attachment stands in for any such type that carries message.content,
+# so a filter that skips only api-request-blob fails the parametrized tests.
+_NON_CONVERSATION_CONTENT_RECORD_TYPES = ("api-request-blob", "attachment")
+
+
+def _api_request_blob_rec(
+    content: list, *, agent_id: str | None = None, ts: str | None = None, record_type: str = "api-request-blob",
+) -> dict:
+    """A request-content copy record: carries message.content blocks but, unlike a real
+    assistant/user record, has no isSidechain key. `record_type` is one of
+    `_NON_CONVERSATION_CONTENT_RECORD_TYPES`.
+
+    An observed blob record has the top-level keys hash and sessionId.
+    Its message has a role.
+    It has no timestamp or agentId key.
+    The `agent_id` and `ts` parameters add keys the observed blob record lacked.
+    """
+    rec: dict = {"type": record_type, "message": {"content": content}}
+    if agent_id is not None:
+        rec["agentId"] = agent_id
+    if ts:
+        rec["timestamp"] = ts
+    return rec
+
+
+def _read_result(tool_id: str, content, *, is_error: bool = False) -> dict:
+    """A user-record tool_result for a Read call, shared by the read-scope and read-cost tests. `content` is
+    either a plain string (a real Read's text output) or a content-block list (e.g. an image result); the
+    string-versus-list split is how an image result is told apart from text."""
+    return _user_msg([{"type": "tool_result", "tool_use_id": tool_id, "content": content, "is_error": is_error}])
 
 
 def _agent_use(tool_id: str, subagent_type: str, *, tool_name: str = "Agent", prompt: str = "y") -> dict:
@@ -1397,6 +1455,22 @@ def _hook_deny_current(
     return rec
 
 
+_DENY_GATE_LABEL_DECLARATION_RE = re.compile(r'^DENY_GATE_LABEL="([^"]*)"', re.MULTILINE)
+
+
+def _deny_gate_label_declarations(hook_name: str) -> list[str]:
+    text = (HOOKS_DIR / hook_name).read_text()
+    return _DENY_GATE_LABEL_DECLARATION_RE.findall(text)
+
+
+def _declared_deny_gate_label(hook_name: str) -> str:
+    declarations = _deny_gate_label_declarations(hook_name)
+    assert len(declarations) == 1, (
+        f"{hook_name}: expected exactly one DENY_GATE_LABEL declaration, found {len(declarations)}"
+    )
+    return declarations[0]
+
+
 def _review_trace_args(
     *,
     projects: str = "*",
@@ -1407,6 +1481,7 @@ def _review_trace_args(
     deny_only: bool = False,
     deny_summary: bool = False,
     skill: str | None = None,
+    omit_plan_review_spawns: bool = False,
 ) -> object:
     return type("A", (), {
         "projects": projects,
@@ -1417,6 +1492,7 @@ def _review_trace_args(
         "deny_only": deny_only,
         "deny_summary": deny_summary,
         "skill": skill,
+        "omit_plan_review_spawns": omit_plan_review_spawns,
     })()
 
 
@@ -1424,13 +1500,14 @@ def _skill_use(tool_id: str, skill: str) -> dict:
     return {"type": "tool_use", "id": tool_id, "name": "Skill", "input": {"skill": skill}}
 
 
-def _skill_use_rec(skill: str, ts: str, branch: str = "main", tool_id: str = "s1") -> dict:
+def _skill_use_rec(skill: str, ts: str, branch: str = "main", tool_id: str = "s1", **asst_kwargs) -> dict:
     """Main-thread assistant record containing a Skill tool_use.
 
     Pass distinct tool_id values when two invocations appear in the same session
     to match production transcript invariants (tool_use ids are unique per block).
+    Extra keyword arguments (e.g. request_id, sidechain) forward to _asst.
     """
-    return _asst("claude-sonnet-4-6", branch=branch, ts=ts, content=[_skill_use(tool_id, skill)])
+    return _asst("claude-sonnet-4-6", branch=branch, ts=ts, content=[_skill_use(tool_id, skill)], **asst_kwargs)
 
 
 def _attr_ts(minute: int) -> str:
@@ -1439,9 +1516,19 @@ def _attr_ts(minute: int) -> str:
     return f"2026-05-12T12:{minute:02d}:00.000Z"
 
 
-def _read_use(tool_id: str, file_path: str) -> dict:
+def _read_use(tool_id: str, file_path: str, *, offset: int | None = None, limit: int | None = None) -> dict:
     """Build a Read tool_use block with the given file_path."""
-    return {"type": "tool_use", "id": tool_id, "name": "Read", "input": {"file_path": file_path}}
+    tool_input: dict = {"file_path": file_path}
+    if offset is not None:
+        tool_input["offset"] = offset
+    if limit is not None:
+        tool_input["limit"] = limit
+    return {"type": "tool_use", "id": tool_id, "name": "Read", "input": tool_input}
+
+
+def _worktree_porcelain(*paths: str) -> str:
+    """`git worktree list --porcelain` output naming each of `paths` as a worktree, for tests that stub subprocess.run."""
+    return "\n".join(f"worktree {p}\nHEAD 0000\nbranch refs/heads/x\n" for p in paths)
 
 
 def _exit_plan_mode(tool_id: str = "epm1") -> dict:
@@ -1476,6 +1563,17 @@ def fake_projects(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger_common, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(pr_cost_ledger, "config_dir", lambda: tmp_path)
     return proj
+
+
+@pytest.fixture()
+def stub_repo_tracked_agent_types(monkeypatch):
+    """Opt-in factory: calling it with agent type names makes redaction treat exactly those, plus the built-in
+    types, as this repo's tracked agent types, so a test needs no git repo or cache_clear to isolate the
+    allowlist."""
+    def _stub(*extra_names: str) -> None:
+        tracked = redaction._BUILT_IN_AGENT_TYPES | frozenset(extra_names)
+        monkeypatch.setattr(redaction, "_repo_tracked_agent_type_names", lambda: tracked)
+    return _stub
 
 
 @pytest.fixture()
@@ -1540,11 +1638,24 @@ def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
 
 
 @pytest.fixture(autouse=True)
-def _guard_shell_exec(monkeypatch):
+def _guard_shell_exec(monkeypatch, tmp_path_factory):
     """Fail a test that execs a shell file in a way that can pass without the file running.
     The wrapper lives in helpers.install_shell_exec_guard; each test tree defines its own
-    fixture because importing one into a conftest trips ruff F401."""
+    fixture because importing one into a conftest trips ruff F401.
+    It also fails a launch under the scaled timeout shim whose PATH holds a stub write_prewarmed_stub did not write."""
     install_shell_exec_guard(monkeypatch)
+    install_unwarmed_stub_guard(monkeypatch, tmp_path_factory.getbasetemp())
+
+
+@pytest.fixture(autouse=True)
+def _clear_adapter_env(monkeypatch):
+    """_lib_adapter_session_pair reads CLAUDE_CONFIG_ADAPTER_SESSION_ID and
+    CLAUDE_CONFIG_ADAPTER_HOST_PID from its own environment. A suite run from a
+    Cursor agent's Shell call inherits both, and the builders that copy the
+    parent environment would pass a real value to the scripts under test.
+    test_cursor_adapter_scripts_env_scrub.py runs this fixture's own test.
+    """
+    clear_adapter_environment(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -1582,7 +1693,7 @@ def _reset_pricing_format_drift_flags(monkeypatch):
 
     pytest-xdist's default --dist=load doesn't group by file, so a test that
     trips _warn_if_run_usage_drift or _warn_if_subagent_format_drift (e.g.
-    test_transcript_analysis.py's and test_transcript_reviewer_yield.py's own
+    test_transcript_subagents_format_drift.py's and test_transcript_reviewer_yield.py's own
     drift-canary tests) would otherwise leak a fired flag into a later
     _cost_report test sharing the same worker, intermittently tripping its
     PRICING INTEGRITY banner for an unrelated reason. monkeypatch.setattr
@@ -1709,6 +1820,127 @@ def _make_worktree(repo: Path, branch_name: str, wt_path: Path) -> None:
         cwd=repo,
         check=True,
     )
+
+
+def _make_submodule_worktree(
+    tmp_path: Path, branch: str, wt_path: Path, *, populate: bool
+) -> tuple[Path, Path]:
+    """Return (local_repo, bare_remote) where `branch` is checked out in a
+    linked worktree at wt_path whose tree carries one submodule, `sm`.
+    With populate=True the submodule is initialized in the worktree, so
+    `git worktree remove` refuses it; otherwise it stays uninitialized."""
+    submodule_remote = tmp_path / "submodule-remote.git"
+    submodule_remote.mkdir()
+    subprocess.run(["git", "init", "--bare", "-q", "--initial-branch=main"], cwd=submodule_remote, check=True)
+    submodule_seed = tmp_path / "submodule-seed"
+    _init_repo(submodule_seed)
+    _commit(submodule_seed, "submodule content")
+    subprocess.run(["git", "push", "-q", str(submodule_remote), "main"], cwd=submodule_seed, check=True)
+
+    local, bare = _make_repo_with_remote(tmp_path)
+    allow_file_protocol = ["git", "-c", "protocol.file.allow=always"]
+    subprocess.run(
+        [*allow_file_protocol, "submodule", "add", "-q", str(submodule_remote), "sm"], cwd=local, check=True,
+    )
+    subprocess.run(["git", "commit", "-q", "-m", "add submodule"], cwd=local, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=local, check=True)
+    _make_feature_branch(local, branch)
+    subprocess.run(["git", "branch", "-D", branch], cwd=bare, check=True)
+    _make_worktree(local, branch, wt_path)
+    if populate:
+        subprocess.run([*allow_file_protocol, "submodule", "update", "--init", "-q"], cwd=wt_path, check=True)
+    return local, bare
+
+
+def _lock_worktree(repo: Path, wt_path: Path, reason: str | None) -> None:
+    """`git worktree lock` wt_path, with `--reason` when reason is not None."""
+    command = ["git", "worktree", "lock", str(wt_path)]
+    if reason is not None:
+        command += ["--reason", reason]
+    subprocess.run(command, cwd=repo, check=True, capture_output=True)
+
+
+def _break_worktree_git_link(wt_path: Path) -> None:
+    """Point wt_path's `.git` file at a git dir that does not exist, so every git
+    command run inside the worktree fails."""
+    (wt_path / ".git").write_text("gitdir: /nonexistent/gitdir\n")
+
+
+def _make_runner_worktree_with_main_on(repo: Path, runner_path: Path, branch_in_main_checkout: str) -> None:
+    """Add a linked worktree at runner_path on a new branch `feat/runner`, then check
+    out branch_in_main_checkout in repo. A script run from runner_path is in a
+    linked worktree while the main checkout holds branch_in_main_checkout."""
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "-b", "feat/runner", str(runner_path), "main"],
+        cwd=repo, check=True,
+    )
+    subprocess.run(["git", "checkout", "-q", branch_in_main_checkout], cwd=repo, check=True)
+
+
+def _worktree_lock_states(repo: Path) -> dict[Path, bool]:
+    """Map each worktree `git worktree list --porcelain` registers for repo, by
+    resolved path, to whether its record carries a `locked` line."""
+    listing = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True,
+    ).stdout
+    lock_states: dict[Path, bool] = {}
+    for record in listing.strip().split("\n\n"):
+        lines = record.splitlines()
+        worktree_path = Path(lines[0].removeprefix("worktree ")).resolve()
+        lock_states[worktree_path] = any(line == "locked" or line.startswith("locked ") for line in lines[1:])
+    return lock_states
+
+
+def _leave_modules_directory_in_worktree_git_dir(wt_path: Path) -> None:
+    """Create an empty `modules` directory in the linked worktree's own git dir,
+    the leftover that makes `git worktree remove` refuse the worktree."""
+    worktree_git_dir = subprocess.run(
+        ["git", "rev-parse", "--absolute-git-dir"], cwd=wt_path, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    (Path(worktree_git_dir) / "modules").mkdir()
+
+
+def _make_worktree_without_git_entry(tmp_path: Path, *, locked: bool = False) -> tuple[Path, Path]:
+    """Return (local_repo, wt_path): a clean linked worktree for `feat/no-dot-git`,
+    nested in the main checkout the way this repo lays them out, with its `.git`
+    file removed. The main checkout excludes the nested directory from its status,
+    so a status run that walks up from the worktree reports a clean repo. The
+    worktree is locked first when `locked` is set."""
+    local, _ = _make_repo_with_remote(tmp_path)
+    _make_feature_branch(local, "feat/no-dot-git")
+    wt_path = local / ".claude" / "worktrees" / "no-dot-git-tree"
+    _make_worktree(local, "feat/no-dot-git", wt_path)
+    if locked:
+        _lock_worktree(local, wt_path, None)
+    with (local / ".git" / "info" / "exclude").open("a") as exclude_file:
+        exclude_file.write(".claude/\n")
+    (wt_path / ".git").unlink()
+    return local, wt_path
+
+
+def _failing_tool_shims(tmp_path: Path, dir_name: str, *tools: str) -> Path:
+    """Return a new PATH-prepend directory under tmp_path, named from `dir_name` plus a
+    unique suffix, whose shim for each of `tools` exits 1 with no output, as if the
+    tool were present but broken."""
+    shim_dir = tmp_path / f"{dir_name}_{uuid.uuid4().hex}"
+    shim_dir.mkdir()
+    for tool in tools:
+        shim = shim_dir / tool
+        shim.write_text("#!/bin/sh\nexit 1\n")
+        shim.chmod(0o755)
+    return shim_dir
+
+
+@contextlib.contextmanager
+def _live_process_in(cwd: Path) -> Iterator[subprocess.Popen]:
+    """Run a sleeping process with working directory `cwd`, so the worktree-in-use
+    check sees a live process there; terminate and reap it on exit."""
+    holder = subprocess.Popen(["sleep", "120"], cwd=str(cwd))
+    try:
+        yield holder
+    finally:
+        holder.terminate()
+        holder.wait()
 
 
 def _dead_pid() -> int:

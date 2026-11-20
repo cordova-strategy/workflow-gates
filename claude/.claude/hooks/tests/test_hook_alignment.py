@@ -14,7 +14,7 @@ tiers` table gives that hook. Layer 1 also pins each gate-backed review skill to
 hook that gates it — both files present, and the hook still wired into a
 PreToolUse matcher group — asserts that same PreToolUse wiring for every
 hook-class: gate hook regardless of skill pairing, and pins standalone
-config-value invariants in settings.json unrelated to gate/skill pairing
+config-value invariants in settings.base.json unrelated to gate/skill pairing
 (e.g. the plan-mode-entry deny/defaultMode declarations). Further static
 shape checks:
 - Every `jq` invocation in claude/.claude/hooks/*.sh goes through a
@@ -83,9 +83,11 @@ from helpers import (
     run_hook,
     scaled_shim_sleep,
     write_input,
+    write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
 
+from ._lib_sh_helpers import DIFF_SIZE_ACK_COMMAND
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 # ------------------------------------------------------------------ #
@@ -233,7 +235,7 @@ _ATTRIBUTION_SETTINGS_PATHS = (_SETTINGS_PATH, _REPO_LOCAL_SETTINGS_PATH)
 _GENERATED_SETTINGS_NAMES = frozenset({"settings.json", "settings.overlay.json"})
 
 
-def _tree_settings_paths() -> list[Path]:
+def _tree_settings_paths(repo_root: Path = _REPO_ROOT) -> list[Path]:
     """Return the tracked `settings*.json` files directly under `claude/.claude/` and `.claude/`.
 
     Reads the working tree. Excludes `*.local.json` and, under `claude/.claude/`,
@@ -243,10 +245,10 @@ def _tree_settings_paths() -> list[Path]:
     candidates = [
         *(
             path
-            for path in (_REPO_ROOT / "claude" / ".claude").glob("settings*.json")
+            for path in (repo_root / "claude" / ".claude").glob("settings*.json")
             if path.name not in _GENERATED_SETTINGS_NAMES
         ),
-        *(_REPO_ROOT / ".claude").glob("settings*.json"),
+        *(repo_root / ".claude").glob("settings*.json"),
     ]
     return sorted(path for path in candidates if not path.name.endswith(".local.json"))
 
@@ -397,7 +399,7 @@ def test_gate_backed_skill_has_a_live_gate(skill_name: str, hook_name: str) -> N
     `git commit`", "gates Write/Edit/MultiEdit/ExitPlanMode until this runs").
     That wording is a promise about whether an operation will be allowed, so
     it goes stale if the hook is renamed, deleted, or quietly unwired from
-    settings.json while the skill keeps advertising the gate.
+    settings.base.json while the skill keeps advertising the gate.
 
     Checking the hook file exists is not enough on its own: a require-*.sh
     left on disk but absent from every PreToolUse matcher group never fires,
@@ -518,7 +520,7 @@ def _matchers_spanning_edit_write_multiedit(matchers: list[str]) -> list[str]:
 @pytest.mark.parametrize("hook_name", _DUAL_SURFACE_WRITE_GATE_HOOKS)
 def test_write_gate_hook_wired_on_both_bash_and_edit_write_multiedit(hook_name: str) -> None:
     """Both dual-surface write-gate hooks must carry a bare `Bash` PreToolUse
-    entry AND an Edit|Write|MultiEdit-shaped one -- a settings.json edit
+    entry AND an Edit|Write|MultiEdit-shaped one -- a settings.base.json edit
     that drops either surface would still pass
     test_gate_hook_registered_in_pretooluse_matcher (which only checks "at
     least one") while silently reopening the direct-file-write or
@@ -536,7 +538,7 @@ def test_write_gate_hook_wired_on_both_bash_and_edit_write_multiedit(hook_name: 
 
 
 def test_ask_review_permissions_wired_on_edit_write_multiedit() -> None:
-    """settings.json must register ask-review-permissions.sh on a PreToolUse
+    """settings.base.json must register ask-review-permissions.sh on a PreToolUse
     matcher spanning Edit, Write and MultiEdit -- the hook is `informational`,
     so the gate-only registration check does not cover it. The hook and the
     `permissions.ask` entry (pinned by
@@ -546,12 +548,12 @@ def test_ask_review_permissions_wired_on_edit_write_multiedit() -> None:
     matchers = pretooluse_matcher_groups_for(_MAIN_HOOKS_DIR / "ask-review-permissions.sh")
     assert _matchers_spanning_edit_write_multiedit(matchers), (
         f"ask-review-permissions.sh: no PreToolUse matcher spanning "
-        f"Edit|Write|MultiEdit in settings.json (found {matchers!r})"
+        f"Edit|Write|MultiEdit in settings.base.json (found {matchers!r})"
     )
 
 
 def test_plan_writer_gate_wired_on_edit_write_multiedit() -> None:
-    """settings.json must register deny-plan-writer-off-plan-writes.sh on a
+    """settings.base.json must register deny-plan-writer-off-plan-writes.sh on a
     PreToolUse matcher spanning Edit, Write and MultiEdit. A matcher naming
     only some of the three leaves the rest unscoped for the plan-writer
     agent, whose only write tool is Edit.
@@ -559,7 +561,7 @@ def test_plan_writer_gate_wired_on_edit_write_multiedit() -> None:
     matchers = pretooluse_matcher_groups_for(_MAIN_HOOKS_DIR / "deny-plan-writer-off-plan-writes.sh")
     assert _matchers_spanning_edit_write_multiedit(matchers), (
         f"deny-plan-writer-off-plan-writes.sh: no PreToolUse matcher spanning "
-        f"Edit|Write|MultiEdit in settings.json (found {matchers!r}) -- Edit is "
+        f"Edit|Write|MultiEdit in settings.base.json (found {matchers!r}) -- Edit is "
         f"the confined agent's only write tool"
     )
 
@@ -639,16 +641,47 @@ def test_hard_floor_deny_rules_stay_declared_in_stow_source_settings() -> None:
     )
 
 
+_DIFF_SIZE_ACK_ASK_RULE = f"Bash({DIFF_SIZE_ACK_COMMAND})"
+
+
+def test_diff_size_ack_ask_rule_stays_declared_in_stow_source_settings() -> None:
+    """The declared `permissions.ask` entry backing the diff-size ack's forced prompt.
+
+    This proves the *declared* config state, not that the harness prompts at
+    runtime: the ask rule's behavior in auto mode and `bypassPermissions` is
+    documented in `docs/security-hardening.md`, not observed here.
+    """
+    settings = json.loads(_SETTINGS_PATH.read_text())
+    ask_rules = settings.get("permissions", {}).get("ask", [])
+    assert isinstance(ask_rules, list) and _DIFF_SIZE_ACK_ASK_RULE in ask_rules, (
+        f"'{_DIFF_SIZE_ACK_ASK_RULE}' missing from permissions.ask in "
+        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the ack would no longer force a prompt"
+    )
+
+
+@pytest.mark.parametrize("settings_path", _TREE_SETTINGS_PATHS, ids=lambda path: str(path.relative_to(_REPO_ROOT)))
+def test_no_permissions_allow_entry_names_the_diff_size_ack(settings_path: Path) -> None:
+    """No `permissions.allow` entry, in any spelling, pre-authorizes the diff-size ack.
+
+    This proves the *declared* config state, not that the harness prompts at
+    runtime. An allow entry would release the gate with no engineer approval.
+    """
+    allow_rules = json.loads(settings_path.read_text()).get("permissions", {}).get("allow", [])
+    offending = [rule for rule in allow_rules if "diff-size-ack.sh" in rule]
+    assert not offending, (
+        f"{settings_path.relative_to(_REPO_ROOT)}: permissions.allow names the diff-size ack: {offending!r}"
+    )
+
+
 def test_plan_mode_entry_paths_stay_closed_in_settings() -> None:
     """The two config-value declarations backing plan-mode-entry discipline.
 
     This proves the *declared* config state — `"EnterPlanMode"` is present
     in `permissions.deny`, and `permissions.defaultMode` is not `"plan"` —
     not that the harness actually honors either at runtime. That live-session
-    verification lives outside pytest (see
-    `.claude/plans/plan-mode-workflow-discipline.md`'s Pre-implementation
-    gate); this test only pins the declaration so a future edit can't drop it
-    silently.
+    verification lives outside pytest, recorded as prose only; no transcript
+    or log of it is committed. This test only pins the declaration so a
+    future edit can't drop it silently.
     """
     settings = json.loads(_SETTINGS_PATH.read_text())
     assert "EnterPlanMode" in settings.get("permissions", {}).get("deny", []), (
@@ -741,6 +774,24 @@ def test_tree_settings_paths_include_the_known_settings_files() -> None:
     )
 
 
+def test_tree_settings_paths_skip_generated_and_local_names_but_keep_repo_root_settings_json(tmp_path: Path) -> None:
+    """The render's output and overlay under `claude/.claude/` and any `*.local.json` are skipped.
+    The tracked repo-root `.claude/settings.json` shares the generated name but is kept.
+    """
+    stow_dir = tmp_path / "claude" / ".claude"
+    repo_local_dir = tmp_path / ".claude"
+    stow_dir.mkdir(parents=True)
+    repo_local_dir.mkdir()
+    for name in ("settings.base.json", "settings.json", "settings.overlay.json", "settings.local.json"):
+        (stow_dir / name).write_text("{}")
+    for name in ("settings.json", "settings.local.json"):
+        (repo_local_dir / name).write_text("{}")
+
+    found = _tree_settings_paths(tmp_path)
+
+    assert found == [repo_local_dir / "settings.json", stow_dir / "settings.base.json"]
+
+
 @pytest.mark.parametrize(
     "path",
     _TREE_SETTINGS_PATHS,
@@ -784,10 +835,12 @@ def test_schedulewakeup_stays_denied_in_settings() -> None:
     This proves the *declared* config state — `"ScheduleWakeup"` is present
     in `permissions.deny` — not that the harness actually removes the tool
     from context at runtime. That live-session verification lives outside
-    pytest (see `.claude/plans/prevent-non-loop-schedulewakeup-calls.md`'s
-    pre-implementation gate); this test only pins the declaration so a
-    future edit can't drop it silently. A membership check on the exact
-    bare string also catches a later weakening into the parenthesized
+    pytest, recorded as prose in the "Blast radius" section of
+    `docs/design-decisions/schedulewakeup-denied-by-bare-tool-name.md`. Its
+    "Accepted residual risk" section notes that no transcript, log or
+    fixture of it is committed. This test only pins the
+    declaration so a future edit can't drop it silently. A membership check
+    on the exact bare string also catches a later weakening into the parenthesized
     `"ScheduleWakeup(*)"` form, which leaves the tool visible in context.
     """
     settings = json.loads(_SETTINGS_PATH.read_text())
@@ -802,20 +855,16 @@ def test_schedulewakeup_adjacent_tools_stay_allowed_in_settings() -> None:
     """The allow-path sibling to `test_schedulewakeup_stays_denied_in_settings`.
 
     Guards against a future edit silently widening `permissions.deny` to
-    swallow tools `.claude/plans/prevent-non-loop-schedulewakeup-calls.md`'s
-    Context section requires to stay available, each on its own basis:
+    swallow tools that must stay available, each on its own basis:
 
     - `CronCreate` is named in `docs/design-decisions.md` §49's
       Blast-radius section as unaffected by the deny.
     - `ListAgents` and `TaskOutput` are not argued there — they're guarded
-      because the plan's pre-implementation gate (Verification step 1
-      check 5) required them to remain available, and §49's Revisit list
-      separately names them as a substitution-risk channel to watch, not
-      as confirmed-unaffected.
-    - `Agent` is guarded because the plan's Context section names it as
-      the dispatch the misfire follows, and it's also one of the three
-      tools the plan's pre-implementation gate (Verification step 1
-      check 5) required to remain available.
+      because the live-session check of the deny required them to remain
+      available, and §49's Revisit list separately names them as a
+      substitution-risk channel to watch, not as confirmed-unaffected.
+    - `Agent` is guarded because the same live-session check required it to
+      remain available.
 
     `CronCreate`'s presence in this list tracks §49's current
     Accepted-residual-risk stance (the substitution channel is unguarded,
@@ -829,21 +878,20 @@ def test_schedulewakeup_adjacent_tools_stay_allowed_in_settings() -> None:
         "design-decisions.md §49's Blast-radius section claims this tool "
         "stays unaffected by the ScheduleWakeup deny"
     )
-    gate_required_available = (
-        "the plan's pre-implementation gate (Verification step 1 check 5) "
-        "requires this tool to remain available, and design-decisions.md "
+    live_check_requires_available = (
+        "the live-session check of the deny requires this tool to remain "
+        "available"
+    )
+    live_check_and_revisit_listed = (
+        f"{live_check_requires_available}, and design-decisions.md "
         "§49's Revisit list separately names it as a substitution-risk "
         "channel to watch, not as confirmed-unaffected"
     )
-    dispatch_trigger = (
-        "the plan's Context section names it as the dispatch the "
-        "ScheduleWakeup misfire follows"
-    )
     rationale = {
         "CronCreate": documented_unaffected,
-        "ListAgents": gate_required_available,
-        "TaskOutput": gate_required_available,
-        "Agent": dispatch_trigger,
+        "ListAgents": live_check_and_revisit_listed,
+        "TaskOutput": live_check_and_revisit_listed,
+        "Agent": live_check_requires_available,
     }
     for tool_name, why in rationale.items():
         assert tool_name not in deny, (
@@ -928,7 +976,7 @@ def test_promptcachettl_stays_unset_in_repo_local_settings() -> None:
 
 # Gates whose headers declare intentional unconditional (no-`if`) PreToolUse
 # dispatch: each self-filters on its own tool_input rather than relying on
-# a settings.json `if`-condition glob for coverage. Unlike _EXPLICIT_GATES
+# a settings.base.json `if`-condition glob for coverage. Unlike _EXPLICIT_GATES
 # above (a static naming exception), this set is expected to grow — the
 # cross-hook `if`-dispatch audit tracked in
 # https://github.com/jcdendrite/claude-config/issues/774 is expected to add
@@ -939,8 +987,10 @@ _SELF_FILTERING_BASH_GATES: tuple[str, ...] = (
     "deny-private-project-refs.sh",
     "deny-pii-in-commits.sh",
     "require-ready-for-review.sh",
+    "deny-default-branch-push.sh",
     "enforce-marker-script-shape.sh",
     "deny-invisible-commit-content.sh",
+    "require-diff-size-prompt.sh",
     # Carry no "Bash(git commit *)" `if`; each self-filters on its own
     # in-body commit-shape matcher.
     "require-code-review.sh",
@@ -956,7 +1006,7 @@ _SELF_FILTERING_BASH_GATES: tuple[str, ...] = (
 def test_self_filtering_bash_gate_has_no_if_matcher(hook_name: str) -> None:
     """Each self-filtering gate's PreToolUse entries carry no `if` key.
 
-    This proves the *declared* config state: settings.json wires the hook
+    This proves the *declared* config state: settings.base.json wires the hook
     with no `if`-condition. It does not prove the harness actually invokes
     the hook for every wrapped/indirected shape at runtime. A post-merge
     smoke check (attempt a gated command from a fresh session and confirm
@@ -2246,7 +2296,7 @@ def test_gate_header_tier_matches_table_row(hook: Path) -> None:
     )
 
 
-# The pinned floor from docs/hooks.md § "Threat-model tiers": the eight
+# The pinned floor from docs/hooks.md § "Threat-model tiers": the nine
 # gates that carry `untrusted-input`. One-sided by design: it fails loudly
 # if a pinned name stops being a hook-class: gate hook, is renamed, or
 # drops `untrusted-input` from its header, a security-class relaxation
@@ -2263,6 +2313,7 @@ _UNTRUSTED_INPUT_FLOOR: frozenset[str] = frozenset(
         "deny-credential-file-reads.sh",
         "deny-network-installs.sh",
         "deny-plan-writer-off-plan-writes.sh",
+        "deny-default-branch-push.sh",
     }
 )
 
@@ -2291,7 +2342,7 @@ def test_untrusted_input_floor_pinned(hook_name: str) -> None:
     )
 
 
-# The pinned floor from docs/hooks.md § "Threat-model tiers": the 15 gates
+# The pinned floor from docs/hooks.md § "Threat-model tiers": the 16 gates
 # that carry `irreversible`. One-sided by design: it fails loudly if a
 # pinned name stops being a hook-class: gate hook, is renamed, or drops
 # `irreversible` from its header, a security-class relaxation needing a
@@ -2304,6 +2355,7 @@ _IRREVERSIBLE_FLOOR: frozenset[str] = frozenset(
         "deny-credential-bash-reads.sh",
         "deny-credential-file-reads.sh",
         "deny-data-file-reads.sh",
+        "deny-default-branch-push.sh",
         "deny-env-reads.sh",
         "deny-invisible-commit-content.sh",
         "deny-network-installs.sh",
@@ -2366,6 +2418,12 @@ _TIER_RATIONALE_HOOK_SENTENCES: dict[str, tuple[str, ...]] = {
         (
             "This zero-allowlist, no-bypass-valve design is deliberate against "
             "a steered agent, not only an accidental Read."
+        ),
+    ),
+    "deny-default-branch-push.sh": (
+        (
+            "Text from a PR or a tool result can steer an agent into this push, "
+            "so steered input is in scope."
         ),
     ),
     "deny-network-installs.sh": (
@@ -3335,7 +3393,7 @@ _SHA256SUM_MARKER_GATE_CASES = [
     ids=[fn.__name__ for fn in _SHA256SUM_MARKER_GATE_CASES],
 )
 def test_marker_gate_blocks_without_sha256sum(build_case, tmp_path: Path, _path_without) -> None:
-    """GH-480 ledger row 4a: the marker-check gates that shell out to
+    """The marker-check gates that shell out to
     sha256sum (require-code-review.sh, require-plan-review.sh,
     plugins/skill-management/hooks/require-skill-review.sh) must still deny
     when it is absent from PATH — an unhashable diff/plan must never read as
@@ -3349,20 +3407,15 @@ def test_marker_gate_blocks_without_sha256sum(build_case, tmp_path: Path, _path_
 
 
 def test_ready_for_review_allows_when_gh_absent(tmp_path: Path, _path_without) -> None:
-    """GH-480 ledger row 4b, corrected against measurement.
+    """require-ready-for-review.sh allows a push when `gh` is absent from PATH.
 
-    require-ready-for-review.sh is the one gate that shells out to `gh`
-    (`gh pr view`, guarding the PR-existence check at line ~183). The plan
-    this test was specified from assumed gh's absence "fails closed"
-    (ledger row 4b), by analogy with sha256sum. Measured directly — a valid
-    `git push` payload, `gh` removed from PATH, jq present — it does not:
-    PR_NUMBER comes back empty exactly as it would for "no open PR" or "gh
-    not configured", both of which this hook already documents as fail-open
-    ("gh pr view fails ... fail-open to keep the user unblocked"). This test
-    pins that actual, deliberate behavior rather than force a "blocks"
-    assertion the hook was never designed to satisfy; flagged to the
-    dispatching session rather than resolved by changing the hook's fail
-    posture, which is outside GH-480's jq-encoding scope.
+    It is the one gate that shells out to `gh` (`gh pr view`, guarding the
+    PR-existence check). With `gh` removed from PATH, PR_NUMBER
+    comes back empty exactly as it would for "no open PR" or "gh not
+    configured", both of which this hook documents as fail-open ("gh pr view
+    fails ... fail-open to keep the user unblocked"). So it does not fail
+    closed the way the sha256sum gates do, and this test pins that deliberate
+    behavior.
     """
     repo = tmp_path / "ready-for-review-repo"
     repo.mkdir()
@@ -3445,8 +3498,7 @@ def test_blocks_when_jq_hangs(tmp_path: Path) -> None:
     stub_bin = tmp_path / "stub_bin"
     stub_bin.mkdir()
     fake_jq = stub_bin / "jq"
-    fake_jq.write_text(f"#!/bin/bash\nsleep {scaled_shim_sleep(10)}\n")
-    fake_jq.chmod(0o755)
+    write_prewarmed_stub(fake_jq, f"#!/bin/bash\nsleep {scaled_shim_sleep(10)}\n")
     (stub_bin / "timeout").symlink_to(timeout_path)
     (stub_bin / "bash").symlink_to(bash_path)
     for cmd in ("head", "tail", "cat", "cut", "printf", "sleep", "grep", "dirname", "git"):
@@ -3523,10 +3575,10 @@ def test_blocks_when_timeout_rejects_dash_k_flag(tmp_path: Path) -> None:
 # ------------------------------------------------------------------ #
 
 # Gate hooks (both stow and plugin) discovered by an independent header regex.
-_GATE_HOOK_COUNT = 33
+_GATE_HOOK_COUNT = 35
 # Gate handlers registered in claude/.claude/settings.base.json (a gate under two
 # matchers or `if` filters registers once per handler) and across plugins/*/hooks/hooks.json.
-_SETTINGS_GATE_HANDLER_COUNT = 34
+_SETTINGS_GATE_HANDLER_COUNT = 36
 _PLUGIN_GATE_HANDLER_COUNT = 4
 
 _ON_FAILURE_BLOCK = "block"
@@ -3758,7 +3810,7 @@ def test_gate_ends_with_column_zero_exit_0(hook: Path) -> None:
 
 
 def _hook_config_files() -> list[tuple[Path, frozenset[str]]]:
-    """(config file, script names its commands may resolve to) for settings.json and each plugin hooks.json."""
+    """(config file, script names its commands may resolve to) for settings.base.json and each plugin hooks.json."""
     configs = [(_SETTINGS_PATH, frozenset(p.name for p in _MAIN_HOOKS_DIR.glob("*.sh")))]
     for hooks_dir in _PLUGIN_HOOKS_DIRS:
         configs.append((hooks_dir / "hooks.json", frozenset(p.name for p in hooks_dir.glob("*.sh"))))

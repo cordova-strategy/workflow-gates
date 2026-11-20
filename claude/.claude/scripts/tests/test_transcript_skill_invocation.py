@@ -6,7 +6,7 @@ import os
 import subprocess
 
 import pytest
-from transcript_analysis import scope, skill_invocation
+from transcript_analysis import cli, scope, skill_invocation
 
 from ._skill_helpers import _skill_inv_args
 from .conftest import (
@@ -16,6 +16,7 @@ from .conftest import (
     _skill_use,
     _table_cols,
     _user_msg,
+    _worktree_porcelain,
     _write_jsonl,
     _write_subagent_jsonl,
 )
@@ -495,9 +496,6 @@ class TestSkillInvocationRepoScope:
     slugs via git and fails closed. subprocess.run is stubbed at the module seam
     used by TestPrLink, so no real git repo is needed."""
 
-    def _worktree_porcelain(self, *paths):
-        return "\n".join(f"worktree {p}\nHEAD 0000\nbranch refs/heads/x\n" for p in paths)
-
     def test_scoped_default_reads_only_this_repos_dirs(self, tmp_path, monkeypatch, capsys):
         projects = tmp_path / "projects"
         mine = projects / "-repo-main"
@@ -518,7 +516,7 @@ class TestSkillInvocationRepoScope:
 
         def fake_run(cmd, *a, **k):
             if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, self._worktree_porcelain("/repo/main"), "")
+                return subprocess.CompletedProcess(cmd, 0, _worktree_porcelain("/repo/main"), "")
             assert cmd == ["git", "rev-parse", "--show-toplevel"]
             return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -545,7 +543,7 @@ class TestSkillInvocationRepoScope:
         monkeypatch.setattr(os, "getcwd", lambda: "/somewhere/else")
 
         def fake_run(cmd, *a, **k):
-            return subprocess.CompletedProcess(cmd, 0, self._worktree_porcelain("/a/foreign/repo"), "")
+            return subprocess.CompletedProcess(cmd, 0, _worktree_porcelain("/a/foreign/repo"), "")
         monkeypatch.setattr(subprocess, "run", fake_run)
         with pytest.raises(SystemExit):
             skill_invocation.cmd_skill_invocation(argparse.Namespace(projects=None, branches=None, include_subagents=False))
@@ -588,7 +586,7 @@ class TestSkillInvocationRepoScope:
 
         def fake_run(cmd, *a, **k):
             if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, self._worktree_porcelain("/r*/main"), "")
+                return subprocess.CompletedProcess(cmd, 0, _worktree_porcelain("/r*/main"), "")
             assert cmd == ["git", "rev-parse", "--show-toplevel"]
             return subprocess.CompletedProcess(cmd, 0, "/r*/main\n", "")
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -622,7 +620,7 @@ class TestSkillInvocationRepoScope:
             if cmd[:3] == ["git", "worktree", "list"]:
                 return subprocess.CompletedProcess(
                     cmd, 0,
-                    self._worktree_porcelain("/repo", "/repo/.claude/worktrees/feat"), "",
+                    _worktree_porcelain("/repo", "/repo/.claude/worktrees/feat"), "",
                 )
             assert cmd == ["git", "rev-parse", "--show-toplevel"]
             return subprocess.CompletedProcess(cmd, 0, "/repo/.claude/worktrees/feat\n", "")
@@ -650,3 +648,15 @@ def test_slash_invocation_counts_the_command_name_and_never_its_command_args(fak
         assert "/abs" not in stream_text, "no fragment of command-args may reach output"
     cols = _table_cols(captured.out, header_contains="user-slash", row_contains="x", row_startswith=True)
     assert int(cols["user-slash"]) == 1, f"expected the x row to show one /slash invocation: {cols}"
+
+
+class TestSkillInvocationArgparseWiring:
+    def test_this_repo_and_projects_mutually_exclusive_on_skill_invocation(self):
+        parser = cli.build_parser()
+        with pytest.raises(SystemExit):
+            parser.parse_args(["skill-invocation", "--this-repo", "--projects", "x"])
+
+    def test_bare_skill_invocation_leaves_projects_unset(self):
+        """None, not "*", is what makes skill-invocation default to this repo's worktrees."""
+        parsed = cli.build_parser().parse_args(["skill-invocation"])
+        assert parsed.projects is None

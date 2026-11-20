@@ -16,7 +16,9 @@ Reuses from evals/run_skill_evals.py rather than re-deriving: the
 subprocess.Popen(["claude", "-p", ...]) launch shape, SAMPLE_TIMEOUT_S,
 config_dir(), compute_session_store_dir() (transcripts live outside the
 launched project dir; shutil.rmtree(project_dir) alone does not remove
-them), and detect_dispatch_in_lines() for the attempted-dispatch signal.
+them), detect_dispatch_in_lines() for the attempted-dispatch signal, and the
+frontmatter reader (split_agent_frontmatter(), parse_frontmatter_block(),
+declared_tool_names()).
 The meta.json/jsonl join mirrors (does not import) _index_subagent_dispatches
 in claude/.claude/scripts/transcript_analysis/corpus.py and
 _dispatch_usage_summary's observed-model walk in
@@ -35,7 +37,6 @@ import argparse
 import contextlib
 import json
 import os
-import re
 import select
 import shutil
 import signal
@@ -299,39 +300,28 @@ def build_run_command(run: MatrixRun, *, session_id: str, budget_cap_usd: float)
 
 
 # --- Agent frontmatter reading ----------------------------------------------
-# Mirrors _agent_frontmatter_model's leading-YAML-block scoping in
-# claude/.claude/scripts/transcript_analysis/subagent_mix.py (never matches a
-# "model:"/"tools:" mention inside the agent's prose body).
-
-_AGENT_FRONTMATTER_MODEL_RE = re.compile(r"(?m)^model:\s*(\S+)\s*$")
-_AGENT_FRONTMATTER_TOOLS_RE = re.compile(r"(?m)^tools:\s*(.+?)\s*$")
 
 
-def _frontmatter_block(agent_file_text: str) -> str | None:
-    if not agent_file_text.startswith("---"):
+def _agent_frontmatter(agent_file_text: str) -> dict | None:
+    try:
+        return run_skill_evals.parse_frontmatter_block(run_skill_evals.split_agent_frontmatter(agent_file_text)[0])
+    except ValueError:
         return None
-    end = agent_file_text.find("\n---", 3)
-    if end == -1:
-        return None
-    return agent_file_text[3:end]
 
 
 def agent_frontmatter_model(agent_file_text: str) -> str | None:
-    block = _frontmatter_block(agent_file_text)
-    if block is None:
+    frontmatter = _agent_frontmatter(agent_file_text)
+    if frontmatter is None:
         return None
-    match = _AGENT_FRONTMATTER_MODEL_RE.search(block)
-    return match.group(1) if match else None
+    model = frontmatter.get("model")
+    return (model.strip() or None) if isinstance(model, str) else None
 
 
 def agent_frontmatter_tools(agent_file_text: str) -> frozenset[str] | None:
-    block = _frontmatter_block(agent_file_text)
-    if block is None:
+    frontmatter = _agent_frontmatter(agent_file_text)
+    if frontmatter is None:
         return None
-    match = _AGENT_FRONTMATTER_TOOLS_RE.search(block)
-    if not match:
-        return None
-    return frozenset(t.strip() for t in match.group(1).split(",") if t.strip())
+    return run_skill_evals.declared_tool_names(frontmatter.get("tools"))
 
 
 def _read_staff_backend_engineer_agent_text() -> str | None:
@@ -695,12 +685,37 @@ def abort_launches() -> None:
 
 def _kill_process_group(proc: subprocess.Popen) -> None:
     """The child leads its own session (start_new_session), so its pid is its
-    process group ID and this reaches every descendant it spawned."""
-    with contextlib.suppress(ProcessLookupError):
+    process group ID and this reaches every descendant it spawned.
+
+    A group that is already gone counts as killed: ProcessLookupError and
+    PermissionError from the group kill are both treated as gone."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, signal.SIGKILL)
 
 
-def _run_claude_to_completion(cmd: list[str], cwd: Path, timeout_s: int) -> tuple[list[bytes], bool]:
+@dataclass
+class LaunchOutcome:
+    """What _run_claude_to_completion learned about the child beyond its stdout:
+    the exit status (negative when a signal ended it) and a bounded stderr tail."""
+
+    exit_status: int | None = None
+    stderr_tail: str = ""
+
+
+# Bounds the stderr text a LaunchOutcome keeps, so one chatty child cannot bloat a caller's log.
+_STDERR_TAIL_BYTES = 4096
+
+
+def _read_stderr_tail(stderr_file) -> str:
+    stderr_file.seek(0, os.SEEK_END)
+    size = stderr_file.tell()
+    stderr_file.seek(max(0, size - _STDERR_TAIL_BYTES))
+    return stderr_file.read().decode("utf-8", errors="replace")
+
+
+def _run_claude_to_completion(
+    cmd: list[str], cwd: Path, timeout_s: int, *, outcome: LaunchOutcome | None = None,
+) -> tuple[list[bytes], bool]:
     """Run cmd to completion (or timeout_s), returning (raw stdout lines,
     timed_out).
 
@@ -714,52 +729,68 @@ def _run_claude_to_completion(cmd: list[str], cwd: Path, timeout_s: int) -> tupl
     child's whole process group is killed on timeout or on any exception,
     including KeyboardInterrupt. abort_launches() ends it the same way from
     another thread.
+
+    With outcome=None the child's stderr is discarded. With an outcome, stderr
+    goes to an owner-only temp file, so no pipe can fill and block the child,
+    and the outcome receives the exit status and the file's tail after exit.
     """
     if _launches_aborted.is_set():
         raise LaunchAbortedError("launch aborted before spawning")
     env = environment_without_git_local_vars()
     env.pop("CLAUDECODE", None)
-    proc = subprocess.Popen(
-        cmd, cwd=str(cwd), env=env,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    stdout_fd = proc.stdout.fileno()
-    buf = b""
-    all_lines: list[bytes] = []
-    deadline = time.monotonic() + timeout_s
-    timed_out = False
-    reached_eof = False
-    try:
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                timed_out = True
-                break
-            rlist, _, _ = select.select([stdout_fd], [], [], min(remaining, _ABORT_POLL_INTERVAL_S))
-            if _launches_aborted.is_set():
-                raise LaunchAbortedError("launch aborted while the child was running")
-            if not rlist:
-                continue
-            # os.read returns what is available; a buffered read(n) would
-            # block until n bytes or EOF and never reach the deadline check.
-            chunk = os.read(stdout_fd, 4096)
-            if not chunk:
-                reached_eof = True
-                break
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                all_lines.append(line)
-    finally:
-        if timed_out or not reached_eof:
-            _kill_process_group(proc)
+    # tempfile.TemporaryFile creates its file with mode 0600.
+    with tempfile.TemporaryFile() if outcome is not None else contextlib.nullcontext() as stderr_file:
+        proc = subprocess.Popen(
+            cmd, cwd=str(cwd), env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=stderr_file if stderr_file is not None else subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        stdout_fd = proc.stdout.fileno()
+        buf = b""
+        all_lines: list[bytes] = []
+        deadline = time.monotonic() + timeout_s
+        timed_out = False
+        reached_eof = False
         try:
-            proc.wait(timeout=_CHILD_EXIT_WAIT_S)
-        except subprocess.TimeoutExpired:
-            _kill_process_group(proc)
-            proc.wait()
-        proc.stdout.close()
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                rlist, _, _ = select.select([stdout_fd], [], [], min(remaining, _ABORT_POLL_INTERVAL_S))
+                if _launches_aborted.is_set():
+                    raise LaunchAbortedError("launch aborted while the child was running")
+                if not rlist:
+                    continue
+                # os.read returns what is available; a buffered read(n) would
+                # block until n bytes or EOF and never reach the deadline check.
+                chunk = os.read(stdout_fd, 4096)
+                if not chunk:
+                    reached_eof = True
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    all_lines.append(line)
+        finally:
+            try:
+                if timed_out or not reached_eof:
+                    _kill_process_group(proc)
+                try:
+                    proc.wait(timeout=_CHILD_EXIT_WAIT_S)
+                except subprocess.TimeoutExpired:
+                    _kill_process_group(proc)
+                    proc.wait()
+            finally:
+                if outcome is not None and proc.returncode is not None:
+                    # Recorded as soon as the child is reaped, even when the kill or wait raised: a caller treats a None
+                    # status as "the child never ran".
+                    outcome.exit_status = proc.returncode
+                    # The tail is diagnostic only, so a failed read must not discard stdout or replace an in-flight exception.
+                    with contextlib.suppress(OSError):
+                        outcome.stderr_tail = _read_stderr_tail(stderr_file)
+                proc.stdout.close()
     return all_lines, timed_out
 
 

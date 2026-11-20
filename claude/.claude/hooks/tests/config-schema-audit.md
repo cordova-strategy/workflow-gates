@@ -1,6 +1,6 @@
 # config-keys.psv schema provenance
 
-For every one of the 21 keys in `config-keys.psv`, this table traces the
+For every one of the 22 keys in `config-keys.psv`, this table traces the
 actual current call site(s), derives the `resolution`,
 `legacy-probe-on-resolution-failure`, and `legacy-import-locations` column
 values from that code, and records the current fail-direction on a
@@ -62,11 +62,14 @@ Column legend:
 ### `autonomous_shipping`
 
 - Call site: `_lib.sh`'s `_lib_autonomous_shipping_active` /
-  `_lib_autonomous_shipping_sentinel_present` (delegated to by
-  `autonomous-shipping-active.sh` and `advance-past-commit-stall.sh:67`'s
-  fast path). `_lib_autonomous_shipping_sentinel_present` is a thin
+  `_lib_autonomous_shipping_sentinel_present`. `autonomous-shipping-active.sh`
+  delegates to them, and so does the sentinel fast path of
+  `advance-past-commit-stall.sh`, `announce-autonomous-shipping.sh` and
+  `restore-authorization-boundary-on-compact.sh`.
+  `_lib_autonomous_shipping_sentinel_present` is a thin
   zero-arity wrapper over `_config_enabled autonomous_shipping`, with no
   raw-path probe of its own.
+  `_lib_autonomous_shipping_statement` is called by those same three hooks.
 - Resolution: **config-dir-or-home**. `_config_enabled` reads this from
   `autonomous_shipping`'s `resolution` column and unions the resolved
   config dir with the literal `$HOME/.claude`, the same generic union
@@ -88,7 +91,7 @@ Column legend:
 ### `round_consult_gate`
 
 - Call site: `_lib.sh`'s `_lib_round_consult_gate_disabled` (delegated to by
-  `require-architect-consult.sh:67`). `_config_enabled round_consult_gate`,
+  `require-architect-consult.sh`). `_config_enabled round_consult_gate`,
   with an explicit `case "$?"` distinguishing exit 1 (disabled) from every
   other exit (armed) — no `$HOME` fallback arm exists.
 - Resolution: **config-dir**. No `$HOME` union arm — `_lib_config_dir`
@@ -148,24 +151,28 @@ Column legend:
 
 ### `authorization_boundary_restore`
 
-- Call site: `restore-authorization-boundary-on-compact.sh:43`:
-  `_config_enabled authorization_boundary_restore || exit 0` — no raw
-  `[ -f ]` probe at the call site itself.
+- Call site: `restore-authorization-boundary-on-compact.sh`: a bare
+  `_config_enabled authorization_boundary_restore` whose status selects a
+  `case`, with no raw `[ -f ]` probe at the call site itself.
 - Resolution: **config-dir**. `authorization_boundary_restore`'s schema row
   carries `config-dir`, so `_config_value` reads only the resolved config
   dir — no `$HOME` union arm.
 - Legacy-probe-on-resolution-failure: **false**. No raw-path probe exists;
   `_config_enabled`'s underlying `_lib_config_dir` failure propagates as
-  exit 2, which this hook's own `|| exit 0` treats as "not active."
+  exit 2, which this hook's `case` treats as "skip the boundary text."
 - Legacy-import-locations: **config-dir**. Never inventoried in
   `SENTINEL_INVENTORY` at all pre-migration (Context section: "missing from
   `SENTINEL_INVENTORY` today") — a user hand-toggles it directly, so there
   is no install.sh writer bug to recover from.
-- Fail direction on resolution failure: `exit 0` (advisory hook; an
-  unresolvable config dir leaves nothing to restate, so it no-ops rather
-  than guessing).
+- Fail direction on resolution failure: the boundary text is skipped
+  (advisory hook; an unresolvable config dir leaves no kill-switch location
+  to check, so it omits the text rather than guessing). The message has a
+  second part, the autonomous-shipping statement, which follows
+  `autonomous_shipping` and not this key, so this key's kill switch silences
+  only the boundary text. An unresolvable config dir also yields no
+  statement, because `autonomous_shipping` fails toward not shipping.
 
-## Remaining sixteen keys
+## Remaining seventeen keys
 
 ### `permission_prompt_tracking`
 
@@ -237,6 +244,13 @@ Column legend:
   sixth of the six rows affected.
 - Fail direction on resolution failure: exits with a diagnostic; recording
   is refused (matches `cost_ledger_recording`'s direction).
+- Second call site: `claude/.claude/scripts/transcript_analysis/routing_guard.py` (`routing_guard._read_opt_in`,
+  the `routing-guard` subcommand's one read of this key, for both its capture and compute modes).
+  - Resolution: **config-dir**. It always passes an explicit `config_dir_override`, so `config_value`
+    reads that one directory with no `$HOME` union.
+  - Legacy-probe-on-resolution-failure: **false**. The fallback probe runs only without an override.
+  - Fail direction: **refused**. Either mode proceeds only when the read resolves opted in; any other
+    outcome stops it.
 
 ### `pr_cost_disclosure`
 
@@ -370,10 +384,8 @@ Column legend:
 
 ### `round_consult_round2_pilot`
 
-- Call site: `_lib.sh`'s `_lib_reviewer_round_state_cap` (delegated to by
-  `require-architect-consult.sh` and `log-reviewer-round.sh`, both reading
-  the cap it returns). A single `_config_enabled round_consult_round2_pilot`
-  call with no raw probe.
+- Call site: `_lib.sh`'s `_lib_reviewer_round_state_cap`. A single
+  `_config_enabled round_consult_round2_pilot` call with no raw probe.
 - Resolution: **config-dir**. No `$HOME` union arm — `_lib_config_dir`
   alone.
 - Legacy-probe-on-resolution-failure: **false**. No raw-path fallback probe
@@ -467,3 +479,29 @@ Column legend:
   `config-keys.psv` or an absent `plugin_bootstrap` row exits the hook (the
   `_config_enabled` statuses 3 and 4). A malformed or wrong-type value in
   `claude-config.toml` falls back to the schema default `true`.
+
+### `agent_branch_records`
+
+- Call site: `branch_records_status` in `_branch-records-lib.sh`, a single
+  `_config_enabled agent_branch_records` ahead of any archive-root read. Both
+  cleanup scripts call it.
+- Resolution: **config-dir**. `_config_enabled` reads only the resolved
+  config dir — no `$HOME` union arm.
+- Legacy-probe-on-resolution-failure: **false**. No raw-path probe exists.
+- Legacy-import-locations: **config-dir**. This key has no legacy
+  predecessor at all, so there is no legacy file for
+  `migrate-legacy-config.sh` to import from either location.
+- Fail direction on resolution failure: **keep every item**. The
+  `_config_enabled` statuses 2, 3 and 4 make the archive `unavailable`, so a
+  cleanup script removes no worktree and exits 1.
+- Fail direction on a malformed or unreadable enabling line: **keep every
+  item**. When `_config_enabled` reads the key as off, `branch_records_status`
+  makes the archive `unavailable` unless `claude-config.toml` provably does not
+  exist or was read and holds no offending line.
+  `docs/agent-branch-records.md` § "Fail direction" holds the residuals, and
+  the reason table's last row holds the condition list.
+- Check scope: the check does not run when `_config_enabled` reads the key as
+  on, so a `= true` line followed by a malformed duplicate still archives.
+- Fail direction on an internal resolver failure of `_config.sh`:
+  **remove unarchived**. `_config_resolve_fail_safe` substitutes the schema
+  default, false, so `_config_enabled` returns 1 and the key reads as off.

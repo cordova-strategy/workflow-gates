@@ -3,7 +3,7 @@ failure classification, governance-hook re-bucketing, not_found cause attributio
 old_string/new_string/Write token overhead, with a per-account breakdown above one root, and its
 subparser registration.
 
-Imports pricing, render, and scope by module (attribute access, not by name) -- see scope.py's own
+Imports corpus, pricing, render, and scope by module (attribute access, not by name) -- see scope.py's own
 top-of-file comment for why.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import pricing, render, scope
+from transcript_analysis import corpus, pricing, render, scope
 
 # Edit/Write/MultiEdit are the only tools whose call/failure counts
 # edit-format tracks; MultiEdit is kept as a member even though the tool no
@@ -82,8 +82,7 @@ _EDIT_OLD_STRING_SIZE_BUCKETS: tuple[tuple[int, str], ...] = (
 _EDIT_OLD_STRING_SIZE_OVERFLOW_LABEL = "1500+"
 
 # ~4 chars/token, a standard rough estimate (not a per-tokenizer
-# measurement) for English/code text — the same ratio measure_overhead.py
-# used to produce this plan's headline token figures.
+# measurement) for English/code text.
 _EDIT_FORMAT_CHARS_PER_TOKEN = 4
 
 
@@ -194,6 +193,8 @@ def _scan_edit_format_session(records: list[dict]) -> dict:
     records = pricing.dedup_turns_by_request_id(records)
 
     for rec in records:
+        if rec.get("type") not in corpus.CONVERSATION_RECORD_TYPES:
+            continue
         msg = rec.get("message") or {}
         usage = msg.get("usage") or {}
         if isinstance(usage.get("output_tokens"), int):
@@ -432,15 +433,11 @@ def _add_edit_format_subparser(subparsers: argparse._SubParsersAction) -> None:
         ),
     )
     scope._add_project_scope_args(p_edit_format)
-    p_edit_format.add_argument(
-        "--config-dir", action="append", dest="extra_config_dirs", metavar="DIR",
-        help=(
-            "Additional Claude Code config directory to scan (repeatable). The default resolved"
-            " config dir is always scanned first. Each supplied directory must contain a projects/"
-            " subdirectory, or it is rejected. Composes with --this-repo, scoping to this repo"
-            " across every resulting root; --no-redact is refused once this puts more than one"
-            " root in scope."
-        ),
+    scope._add_extra_config_dirs_arg(
+        p_edit_format,
+        f"{scope._EXTRA_CONFIG_DIRS_HELP_PREAMBLE} Composes with --this-repo, scoping to this repo"
+        " across every resulting root; --no-redact is refused once this puts more than one"
+        " root in scope.",
     )
     p_edit_format.add_argument(
         "--no-redact", action="store_true",

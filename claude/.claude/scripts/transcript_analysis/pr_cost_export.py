@@ -4,18 +4,16 @@ corpus."""
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import os
 import sys
-import tempfile
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 import _config
 from _config_dir import declared_roots_file_is_overridden
-from transcript_analysis import ledger_common, pr_cost_ledger, redaction, scope
+from transcript_analysis import ledger_common, pr_cost_ledger, pricing, redaction, review_rounds, scope
 
 # pr_cost_ledger._PR_COST_LEDGER_COLUMNS with a leading account column.
 # head_branch is renamed head_branch_label: a stored label is per-run, not a
@@ -60,6 +58,60 @@ def _collapse_pr_cost_rows_to_current(rows: Sequence[dict]) -> list[tuple[dict, 
     return collapsed
 
 
+def _tokens_for_export(token_object: dict) -> tuple[dict, int]:
+    """A model or variant object that removal empties is dropped without its own count, because the keys that emptied
+    it were counted."""
+    kept_models: dict = {}
+    dropped = 0
+    for model, variants in token_object.items():
+        if model not in pricing._MODEL_BASE_INPUT_RATES:
+            dropped += 1
+            continue
+        kept_variants: dict = {}
+        for variant, classes in variants.items():
+            if variant not in pricing._PRICING_VARIANTS:
+                dropped += 1
+                continue
+            kept_classes = {token_class: count for token_class, count in classes.items() if token_class in pricing._TOKEN_CLASSES}
+            dropped += len(classes) - len(kept_classes)
+            if kept_classes:
+                kept_variants[variant] = kept_classes
+        if kept_variants:
+            kept_models[model] = kept_variants
+    return kept_models, dropped
+
+
+def _review_rounds_cell_for_export(cell: dict | None) -> tuple[dict | None, int]:
+    """The cell with every key this checkout's vocabulary does not know removed, and the count removed; see
+    docs/pr-cost.md for how the count is taken."""
+    if cell is None:
+        return None, 0
+    known_round_keys = {
+        *pr_cost_ledger._REVIEW_ROUND_COUNT_FIELDS, *pr_cost_ledger._REVIEW_ROUND_TOKEN_FIELDS,
+        *pr_cost_ledger._REVIEW_ROUND_FLAG_FIELDS,
+    }
+    kept_rounds_by_skill: dict = {}
+    dropped = 0
+    for skill, rounds in cell["rounds"].items():
+        if skill not in review_rounds.REVIEW_SKILLS:
+            dropped += 1
+            continue
+        kept_rounds = []
+        for review_round in rounds:
+            kept_round = {}
+            for key, value in review_round.items():
+                if key not in known_round_keys:
+                    dropped += 1
+                elif key in pr_cost_ledger._REVIEW_ROUND_TOKEN_FIELDS:
+                    kept_round[key], dropped_in_tokens = _tokens_for_export(value)
+                    dropped += dropped_in_tokens
+                else:
+                    kept_round[key] = value
+            kept_rounds.append(kept_round)
+        kept_rounds_by_skill[skill] = kept_rounds
+    return {"rule": cell["rule"], "rounds": kept_rounds_by_skill}, dropped
+
+
 def _redact_pr_cost_row_for_export(
     row: dict, ordinal: int, correction_count: int,
     host_map: dict, repo_map: dict, pr_map: dict, branch_map: dict, machine_map: dict,
@@ -99,10 +151,11 @@ def _redact_pr_cost_row_for_export(
     return exported
 
 
-def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, int, int, int, list[str]]:
+def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, int, int, int, int, list[str]]:
     """Read every resolved root's own pr-cost ledger. Returns
     (formatted_rows, declared, opted_in, skipped_not_opted_in,
-    legacy_header_accounts, legacy_machine_value_rows, corpus_identities),
+    legacy_header_accounts, legacy_machine_value_rows,
+    review_rounds_dropped_keys, corpus_identities),
     fully materialized, with no filesystem writes of its own. See
     docs/pr-cost.md's "Redacted cross-account export" section for account
     iteration order and corpus_identities' construction.
@@ -111,6 +164,7 @@ def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, in
     root_by_resolved = {root.resolve(): root for root in roots}
     declared = len(roots)
     opted_in = skipped_not_opted_in = legacy_header_accounts = legacy_machine_value_rows = 0
+    review_rounds_dropped_keys = 0
     formatted_rows: list[str] = []
     corpus_identities: list[str] = []
     host_map: dict[tuple[int, str], str] = {}
@@ -224,8 +278,11 @@ def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, in
             # one legacy machine value is counted once here, not once per raw capture.
             if not ledger_common._MACHINE_IDENTITY_RE.match(row["machine"]):
                 legacy_machine_value_rows += 1
+            filtered_review_rounds, dropped_in_row = _review_rounds_cell_for_export(row["review_rounds"])
+            review_rounds_dropped_keys += dropped_in_row
             exported = _redact_pr_cost_row_for_export(
-                row, ordinal, correction_count, host_map, repo_map, pr_map, branch_map, machine_map
+                {**row, "review_rounds": filtered_review_rounds}, ordinal, correction_count,
+                host_map, repo_map, pr_map, branch_map, machine_map,
             )
             try:
                 formatted_rows.append(pr_cost_ledger._format_pr_cost_ledger_row(exported, columns=_PR_COST_EXPORT_COLUMNS))
@@ -235,14 +292,14 @@ def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, in
 
     return (
         formatted_rows, declared, opted_in, skipped_not_opted_in,
-        legacy_header_accounts, legacy_machine_value_rows, corpus_identities,
+        legacy_header_accounts, legacy_machine_value_rows, review_rounds_dropped_keys, corpus_identities,
     )
 
 
 def _pr_cost_export_provenance_line(
     *, exported_at: datetime, declared: int, opted_in: int, skipped_not_opted_in: int,
-    legacy_header_accounts: int, legacy_machine_value_rows: int, corpus_identities: Sequence[str],
-    corpus_override: bool,
+    legacy_header_accounts: int, legacy_machine_value_rows: int, review_rounds_dropped_keys: int,
+    corpus_identities: Sequence[str], corpus_override: bool,
 ) -> str:
     """Builds the provenance line. corpus= is a same-corpus indicator only,
     never a security boundary -- see docs/pr-cost.md's "Redacted
@@ -256,6 +313,7 @@ def _pr_cost_export_provenance_line(
         f" exported_at={exported_at_str} declared={declared} opted_in={opted_in}"
         f" skipped_not_opted_in={skipped_not_opted_in} legacy_header_accounts={legacy_header_accounts}"
         f" legacy_machine_value_rows={legacy_machine_value_rows}"
+        f" review_rounds_dropped_keys={review_rounds_dropped_keys}"
         f" corpus={digest} corpus_override={int(corpus_override)}"
     )
 
@@ -277,39 +335,7 @@ def cmd_pr_cost_export(args: argparse.Namespace) -> None:
         )
         sys.exit(2)
 
-    # Resolved (following any symlink at --out itself) so the git-tree check
-    # below sees where the path really points.
-    # For a dangling symlink, resolve() still reports that the target
-    # doesn't exist.
-    # This resolved path is never echoed to a diagnostic, since it can embed
-    # a home-rooted engagement directory -- see _config_dir.py's own "the
-    # path identifies an engagement" discipline.
-    # Only the operator's own literal `out` string is echoed below.
-    resolved_out = Path(out).resolve()
-    # lexists() here buys nothing over exists(), since resolve() above
-    # already followed every symlink. This check is therefore a UX-only
-    # fast path that fails fast on the common case. The actual symlink
-    # defense is below, at the unresolved open_path + os.link publish step.
-    # That step raises FileExistsError on an existing destination rather
-    # than dereferencing it.
-    if os.path.lexists(str(resolved_out)):
-        print(
-            f"pr-cost-export: --out {out!r} already exists -- refusing to overwrite; pass a new path",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-    # resolved_out is re-resolved a second, independent time at the terminal
-    # os.open call below (open_path). A symlink retargeted between these two
-    # checks is a known, accepted TOCTOU window for this tool's
-    # single-operator threat model, not one this check closes.
-    if ledger_common._ledger_path_is_git_tracked(resolved_out, "pr-cost-export"):
-        print(
-            f"pr-cost-export: --out {out!r} is inside a git working tree -- this repo (and every"
-            " repo this subcommand might be run from) is potentially public; write outside any"
-            " git working tree",
-            file=sys.stderr,
-        )
-        sys.exit(2)
+    ledger_common._refuse_unusable_out_path(out, "pr-cost-export")
 
     roots = scope._resolve_cost_roots(args, "pr-cost-export")
     if len(roots) > 1 and os.environ.get("PR_COST_LEDGER_PATH"):
@@ -334,73 +360,30 @@ def cmd_pr_cost_export(args: argparse.Namespace) -> None:
 
     (
         formatted_rows, declared, opted_in, skipped_not_opted_in, legacy_header_accounts,
-        legacy_machine_value_rows, corpus_identities,
+        legacy_machine_value_rows, review_rounds_dropped_keys, corpus_identities,
     ) = _pr_cost_export_rows(roots)
 
     provenance_line = _pr_cost_export_provenance_line(
         exported_at=datetime.now(UTC), declared=declared, opted_in=opted_in,
         skipped_not_opted_in=skipped_not_opted_in, legacy_header_accounts=legacy_header_accounts,
-        legacy_machine_value_rows=legacy_machine_value_rows, corpus_identities=corpus_identities,
-        corpus_override=declared_roots_file_is_overridden(),
+        legacy_machine_value_rows=legacy_machine_value_rows, review_rounds_dropped_keys=review_rounds_dropped_keys,
+        corpus_identities=corpus_identities, corpus_override=declared_roots_file_is_overridden(),
     )
     file_text = "\n".join([provenance_line, _PR_COST_EXPORT_HEADER_LINE, *formatted_rows]) + "\n"
 
-    # The final path component is left exactly as named, unlike resolved_out
-    # above, so the publish step's own symlink refusal (below) actually
-    # fires instead of silently following the link to wherever it points.
-    # The parent is still resolved, so a symlinked parent directory lands
-    # inside the same target the git-tree check above already validated.
-    open_path = Path(out).parent.resolve() / Path(out).name
-
-    # Materialized into a same-directory temp file first, then published into
-    # --out via a hard link, so a mid-write crash never leaves a truncated,
-    # non-empty file stuck at the operator-named path with no sign it's crash
-    # debris. Same mkstemp+os.link idiom as _resolve_machine_identity's own
-    # publish step.
-    #
-    # `mkstemp` creates the temp file `0600`, and `os.link`'s new name shares
-    # that same inode's mode. `--out` therefore ends up `0600` with no
-    # separate `chmod` needed.
-    tmp_name: str | None = None
-    try:
-        tmp_fd, tmp_name = tempfile.mkstemp(dir=str(open_path.parent), prefix=".pr-cost-export-", suffix=".tmp")
-        with os.fdopen(tmp_fd, "w") as f:
-            f.write(file_text)
-    except OSError:
-        if tmp_name is not None:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_name)
-        print(
-            f"pr-cost-export: --out {out!r} could not be written -- pass a new path",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-    try:
-        try:
-            os.link(tmp_name, open_path)
-        except FileExistsError:
-            print(
-                f"pr-cost-export: --out {out!r} already exists -- refusing to overwrite; pass a new path",
-                file=sys.stderr,
-            )
-            sys.exit(2)
-        except OSError:
-            # Not over-specified to "parent directory missing or
-            # unwritable": os.link can also fail this way on EXDEV (--out on
-            # a different filesystem than the temp file) or ENOSPC.
-            print(
-                f"pr-cost-export: --out {out!r} could not be published; pass a new path",
-                file=sys.stderr,
-            )
-            sys.exit(2)
-    finally:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
+    ledger_common._publish_new_owner_file(out, file_text, "pr-cost-export")
 
     print(
         f"pr-cost-export: wrote {len(formatted_rows)} row(s) from {opted_in} of {declared} declared"
         f" account(s) to {out}"
     )
+    if review_rounds_dropped_keys:
+        print(
+            f"pr-cost-export: dropped {review_rounds_dropped_keys} review_rounds key(s) this checkout does not know --"
+            " some rows lack fields, skills or models a newer checkout recorded, so their token splits can under-sum"
+            " their dollars; re-export from an updated checkout before summing rounds (see docs/pr-cost.md)",
+            file=sys.stderr,
+        )
     print(
         "pr-cost-export: inspect this file outside a Claude Code session (e.g. in a separate"
         " terminal) -- reading it back with the Read tool, or catting it in-session, copies its"
@@ -408,3 +391,27 @@ def cmd_pr_cost_export(args: argparse.Namespace) -> None:
         " publishing anything derived from it.",
         file=sys.stderr,
     )
+
+
+def _add_pr_cost_export_subparser(subparsers: argparse._SubParsersAction) -> None:
+    p_pr_cost_export = subparsers.add_parser(
+        "pr-cost-export",
+        help=(
+            "Export every declared account's current pr-cost ledger rows -- redacted,"
+            " collapsed to one row per PR -- to a single operator-named TSV. Never writes to"
+            " stdout. Makes no gh call and scans no transcript corpus. See docs/pr-cost.md."
+        ),
+    )
+    p_pr_cost_export.add_argument(
+        "--out", metavar="PATH",
+        help=(
+            "Required: destination TSV path, refused if it already exists (never"
+            " overwritten). No stdout fallback -- stdout inside a Claude Code session is"
+            " captured into that session's own transcript."
+        ),
+    )
+    scope._add_extra_config_dirs_arg(
+        p_pr_cost_export,
+        "Additional Claude Code config directory to scan (repeatable).",
+    )
+    p_pr_cost_export.set_defaults(func=cmd_pr_cost_export)

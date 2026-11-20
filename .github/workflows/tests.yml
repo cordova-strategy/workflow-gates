@@ -3,8 +3,9 @@
 # the required-check match. If you rename the job, also update the
 # required_status_checks.contexts list via:
 #   gh api -X PUT repos/jcdendrite/claude-config/branches/main/protection
-# (The workflow-level "name:" does NOT affect the context string for GitHub
-# Actions checks — only the job id does.)
+# A job-level "name:", when set, replaces the id as the context string, so the "tests" job carries none.
+# The workflow-level "name:" does not affect the context string.
+# The "tests" job is the aggregate at the end of this file, and passes only when every test-slice leg succeeds.
 
 name: Tests
 
@@ -18,20 +19,28 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # A push-to-main run that has started is not cancelled by a newer push, because the `tests` aggregate would report a cancelled run as failed.
+  # A run still waiting in the group can be replaced by a newer push, and a replaced run never runs the `tests` aggregate.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  tests:
+  test-slice:
     runs-on: ubuntu-24.04
-    # pytest runs as two passes (see the "Run tests" steps below): a
-    # parallel pass under -n auto covering everything not marked `timing`,
-    # and a serial (-n0) pass covering only the wall-clock-sensitive `timing`
-    # tests, which would flake under sibling-worker load. Those two passes
-    # dominate the job. The parallel pass includes the repo-wide lint in
-    # claude/.claude/hooks/tests/test_shellcheck.py, which runs one shellcheck
-    # process over every discovered file, so more xdist workers cannot shorten
-    # it. Re-derive this cap whenever either pass grows.
-    timeout-minutes: 25
+    strategy:
+      # A failing leg must not cancel the other, so both passes report.
+      fail-fast: false
+      matrix:
+        slice: [parallel, timing]
+    # Each leg runs one pytest pass (see the "Run tests" steps below): the
+    # parallel leg runs a pass under -n auto covering everything not marked
+    # `timing`, and the timing leg runs a serial (-n0) pass covering only the
+    # wall-clock-sensitive `timing` tests, which would flake under
+    # sibling-worker load. The parallel leg dominates. It includes the
+    # repo-wide lint in claude/.claude/hooks/tests/test_shellcheck.py, which
+    # runs one shellcheck process over every discovered file, so more xdist
+    # workers cannot shorten it. Re-derive this cap whenever the parallel
+    # pass grows.
+    timeout-minutes: 30
     env:
       # Dial CI parallelism from the repo Variables settings page (e.g.
       # during a flake incident) without a PR. Unset/empty falls through to
@@ -100,7 +109,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.detect.outputs.changed == 'true'
         with:
-          python-version: '3.12'
+          # This pin sets the Python minor.
+          # install-dev.sh, test_ci_python_matches_dev_interpreter.py and test_python_floor.py read it.
+          # test_python_floor.py fails when _config.sh's floor, README.md's floor or ruff's target-version differs from it.
+          python-version: '3.14'
 
       - name: Install dependencies
         if: steps.detect.outputs.changed == 'true'
@@ -111,16 +123,14 @@ jobs:
       # targeting pass silently, which is exactly what that script's
       # correctness depends on. Likewise, test_ci_watch.py's real-direnv
       # tests exercise actual direnv hook output, not a stub, so direnv
-      # must be a real binary too. test_install_sh_ensure_settings_render_rc.py
-      # sources the written rc block under a real zsh, so zsh must be installed.
-      - name: Install stow, direnv, and zsh
-        # This step's `if:` must keep matching both "Run tests" steps' `if:` below — the CI hard-fail guards (`helpers.require_real_binary`, which `require_direnv()` wraps) for the binaries this step installs depend on all three staying in sync.
+      # must be a real binary too.
+      - name: Install stow and direnv
+        # Each "Run tests" step's `if:` below must stay this condition plus its own `matrix.slice` test, because the CI hard-fail guards (`helpers.require_real_binary`, which `require_direnv()` wraps) for the binaries this step installs depend on it.
         if: steps.detect.outputs.changed == 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y stow direnv zsh
+          sudo apt-get install -y stow direnv
           direnv --version
-          zsh --version
 
       # The pin is one Ubuntu 24.04 (noble) build version of git and git-man, installed by name from the runner's apt sources, which apt verifies against the signed index.
       # When Ubuntu supersedes the build, the install fails with a "Version ... was not found" error, and that failure is the signal to bump.
@@ -154,6 +164,38 @@ jobs:
           sudo apt-mark hold git git-man
           git --version
 
+      # The pin is one Ubuntu 24.04 (noble) release-pocket build of zsh and zsh-common, installed by name from the runner's apt sources, which apt verifies against the signed index.
+      # The tests need a real zsh, and the pin buys a reproducible build and nothing the tests check.
+      # A release-pocket pin takes no later security build.
+      # To bump, take the build from the apt-cache policy table a failing run prints. packages.ubuntu.com can list a build the runner's mirror does not carry yet.
+      # require_zsh() fails CI only where no zsh is on the runner, so it does not show whether this step ran.
+      # The step runs in the parallel leg only, because the timing leg runs no row that needs zsh.
+      - name: Install the pinned zsh package
+        id: pin-zsh
+        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel'
+        env:
+          CI_ZSH_PACKAGE_VERSION: "5.9-6ubuntu2"
+        run: |
+          set -euo pipefail
+          : "${CI_ZSH_PACKAGE_VERSION:?}"
+
+          # This step runs its own update, so it stays correct if the pin-git step moves or goes.
+          # --error-on=any fails this step on a transient fetch error instead of letting a stale list show up as a false "not found".
+          sudo apt-get update --error-on=any
+
+          echo "The apt sources and candidates for zsh and zsh-common:"
+          apt-cache policy zsh zsh-common
+
+          if ! sudo apt-get install -y --no-remove --allow-downgrades "zsh=$CI_ZSH_PACKAGE_VERSION" "zsh-common=$CI_ZSH_PACKAGE_VERSION"; then
+            {
+              echo "apt could not install zsh and zsh-common $CI_ZSH_PACKAGE_VERSION."
+              echo "Read apt's error above and the apt-cache policy table printed earlier. If the error is a fetch error, re-run the job first; if it is a 'Version ... was not found' one, bump the pin as the comment above this step says."
+            } >&2
+            exit 1
+          fi
+          sudo apt-mark hold zsh zsh-common
+          zsh --version
+
       - name: Report runner core count
         if: steps.detect.outputs.changed == 'true'
         run: nproc
@@ -173,17 +215,36 @@ jobs:
         run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
 
       - name: Run tests (parallel)
-        # This step's `if:` must keep matching "Install stow, direnv, and zsh" above and "Run tests (timing, serial)" below — see that step's own comment.
-        if: steps.detect.outputs.changed == 'true'
+        # This step's `if:` must keep the condition described in the "Install stow and direnv" step's comment.
+        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel'
         run: pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m "not timing"
 
-      # !cancelled() (not bare `if:`) so a parallel-pass failure above doesn't
-      # suppress this step's own report in the same run.
-      # This step's `if:` must keep matching "Install stow, direnv, and zsh" and "Run tests (parallel)" above — see that step's own comment.
+      # This step's `if:` must keep the condition described in the "Install stow and direnv" step's comment.
       - name: Run tests (timing, serial)
-        if: ${{ !cancelled() && steps.detect.outputs.changed == 'true' }}
+        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'timing'
         run: pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m timing -n0
 
+      # Runs in the timing leg only, so it reports once.
       - name: Lint
-        if: steps.detect.outputs.changed == 'true'
+        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'timing'
         run: ruff check claude/.claude/ claude-skills/ plugins/ evals/
+
+  tests:
+    needs: test-slice
+    # always(), not !cancelled(): a cancelled run must fail this required check, not skip it.
+    if: always()
+    runs-on: ubuntu-24.04
+    # Bounds a stuck runner for one shell comparison; no vendor value applies.
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every test-slice leg to succeed
+        env:
+          SLICE_RESULT: ${{ needs.test-slice.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$SLICE_RESULT" == "success" ]]; then
+            exit 0
+          fi
+          echo "test-slice finished as '$SLICE_RESULT'; tests passes only when every leg succeeds." >&2
+          exit 1

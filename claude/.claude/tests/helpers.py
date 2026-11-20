@@ -51,7 +51,7 @@ TASK_NOTIFICATION_TEXT = (
     "</task-notification>"
 )
 
-_CI_DETECT_STEP_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+_CI_TESTS_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "tests.yml"
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
@@ -189,6 +189,129 @@ def heading_texts(markdown_text: str) -> set[str]:
         if _HEADING_LINE_RE.match(line):
             headings.add(normalize_heading(line))
     return headings
+
+
+def markdown_table_rows(markdown_path: Path, header_line: str) -> list[str]:
+    """Raw lines of a Markdown table's data rows, found by its exact header line."""
+    lines = markdown_path.read_text().splitlines()
+    header_index = next((i for i, line in enumerate(lines) if line.strip() == header_line), None)
+    assert header_index is not None, f"{markdown_path}: table header {header_line!r} not found."
+
+    rows = []
+    for line in lines[header_index + 2 :]:  # skip header row and the "|---|---|" separator
+        if not line.startswith("|"):
+            break
+        rows.append(line)
+    return rows
+
+
+def change_type_table_rows(skill_md_path: Path) -> list[str]:
+    """Raw lines of every data row in a SKILL.md's Change-type table."""
+    return markdown_table_rows(skill_md_path, "| Change type | Spawn / invoke |")
+
+
+def _nonempty_shell_lines(shell_body: str, what: str) -> list[str]:
+    """Non-empty stdout lines of `bash -c shell_body`, asserting a zero exit and at least one line.
+
+    The emptiness assertion stops a renamed or emptied shell value from reading as an empty list,
+    which would leave every test iterating it passing with zero iterations or skipped.
+    """
+    result = subprocess.run(["bash", "-c", shell_body], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, f"reading {what} exited {result.returncode}: {result.stderr}"
+    lines = [line for line in result.stdout.splitlines() if line]
+    assert lines, f"reading {what} printed nothing: a renamed or emptied shell value"
+    return lines
+
+
+def reviewer_persona_agents() -> list[str]:
+    """`_LIB_REVIEWER_PERSONA_AGENTS` from _lib.sh -- the lanes review-ledger.sh accepts by agent name."""
+    return _nonempty_shell_lines(f". {_LIB_SH}; _lib_reviewer_persona_agents", "_lib_reviewer_persona_agents")
+
+
+def review_only_agents() -> list[str]:
+    """`_LIB_REVIEW_ONLY_AGENTS` from _lib.sh -- the reviewer agents deny-reviewer-tree-mutation.sh covers."""
+    return _nonempty_shell_lines(f". {_LIB_SH}; _lib_review_only_agents", "_lib_review_only_agents")
+
+
+def no_gate_release_agents() -> list[str]:
+    """`_LIB_NO_GATE_RELEASE_AGENTS` from _lib.sh -- the agent identities barred from releasing a gate."""
+    return _nonempty_shell_lines(f". {_LIB_SH}; _lib_no_gate_release_agents", "_lib_no_gate_release_agents")
+
+
+def plan_writer_agents() -> list[str]:
+    """`_LIB_PLAN_WRITER_AGENTS` from _lib.sh -- the agents confined to writing plan files."""
+    return _nonempty_shell_lines(f". {_LIB_SH}; _lib_plan_writer_agents", "_lib_plan_writer_agents")
+
+
+def review_ledger_non_agent_lanes() -> list[str]:
+    """`_REVIEW_LEDGER_NON_AGENT_LANES`, sourcing _lib.sh then the library as review-ledger.sh does."""
+    ledger_lib = SCRIPTS_DIR / "_review-ledger-lib.sh"
+    return _nonempty_shell_lines(
+        f'. {_LIB_SH}; . {ledger_lib}; printf "%s\\n" "${{_REVIEW_LEDGER_NON_AGENT_LANES[@]}}"',
+        "_REVIEW_LEDGER_NON_AGENT_LANES",
+    )
+
+
+# A dispatch-prompt field token: a lowercase name with underscores, ending in a colon (`plan_path:`).
+_INPUT_CONTRACT_FIELD_TOKEN = r"[a-z][a-z0-9_]*:"
+# Only the exact bullet shape "- `token:`" enrolls an agent; a near-miss shape does not.
+_INPUT_CONTRACT_FIELD_BULLET_RE = re.compile(
+    rf"^- `({_INPUT_CONTRACT_FIELD_TOKEN})`", re.MULTILINE
+)
+_BACKTICKED_FIELD_TOKEN_RE = re.compile(rf"`({_INPUT_CONTRACT_FIELD_TOKEN})`")
+
+
+def heading_section_bounds(lines: list[str], heading: str) -> tuple[int, int] | None:
+    """`lines` must keep its newlines (`splitlines(keepends=True)`). Returns None when the heading is absent."""
+    start_index = next(
+        (index for index, line in enumerate(lines) if line.rstrip("\n") == heading),
+        None,
+    )
+    if start_index is None:
+        return None
+    end_index = next(
+        (
+            index
+            for index in range(start_index + 1, len(lines))
+            if lines[index].startswith("## ")
+        ),
+        len(lines),
+    )
+    return start_index, end_index
+
+
+def input_contract_section(agent_path: Path) -> str:
+    """The '## Input contract' section of an agent file, or '' when it has none.
+
+    A near-miss heading deliberately yields no section, so it enrolls no agent.
+    """
+    lines = agent_path.read_text().splitlines(keepends=True)
+    bounds = heading_section_bounds(lines, "## Input contract")
+    if bounds is None:
+        return ""
+    start_index, end_index = bounds
+    return "".join(lines[start_index:end_index])
+
+
+def input_contract_field_tokens(section_text: str) -> set[str]:
+    """Tokens that lead a top-level bullet of an Input contract section.
+
+    Anchored at line start, so an indented sub-bullet and a bullet led by a
+    bold name do not count.
+    """
+    return set(_INPUT_CONTRACT_FIELD_BULLET_RE.findall(section_text))
+
+
+def backticked_field_tokens(text: str) -> set[str]:
+    return set(_BACKTICKED_FIELD_TOKEN_RE.findall(text))
+
+
+def prompt_contract_agent_names(agents_dir: Path) -> set[str]:
+    return {
+        agent_path.name
+        for agent_path in agents_dir.glob("*.md")
+        if input_contract_field_tokens(input_contract_section(agent_path))
+    }
 
 
 def _build_subprocess_env(
@@ -847,6 +970,116 @@ def run_hook_session_start(
     return hook_specific_output["sessionTitle"]
 
 
+def run_additional_context_session_start_hook(
+    hook: Path,
+    payload: dict | None,
+    home: Path,
+    *,
+    process_cwd: Path | None = None,
+    extra_env: dict | None = None,
+    raw_stdin: bytes | None = None,
+) -> subprocess.CompletedProcess:
+    """Runs a SessionStart hook that emits advisory `additionalContext`, which run_hook_session_start cannot parse.
+
+    `raw_stdin` replaces the JSON-encoded payload, for malformed and empty stdin.
+    `extra_env` is applied after the HOME override, so it can also override HOME.
+    """
+    stdin = raw_stdin if raw_stdin is not None else json.dumps(payload).encode()
+    return subprocess.run(
+        [str(hook)],
+        input=stdin,
+        capture_output=True,
+        cwd=process_cwd,
+        env=_build_subprocess_env(home, extra_env),
+        check=False,
+    )
+
+
+def session_start_additional_context(result: subprocess.CompletedProcess) -> str:
+    """Returns the `additionalContext` of a SessionStart hook's output, asserting its event name."""
+    hook_specific_output = json.loads(result.stdout)["hookSpecificOutput"]
+    assert hook_specific_output["hookEventName"] == "SessionStart"
+    return hook_specific_output["additionalContext"]
+
+
+def session_start_registrations() -> list[tuple[str, dict]]:
+    """Returns (matcher, hook entry) for every settings.base.json SessionStart hook, with "" for a matcher-less group."""
+    groups = json.loads((CLAUDE_DIR / "settings.base.json").read_text())["hooks"]["SessionStart"]
+    return [(group.get("matcher", ""), hook) for group in groups for hook in group["hooks"]]
+
+
+def session_start_registered_timeouts(script_name: str) -> list[int | None]:
+    """Returns the `timeout` of every settings.json SessionStart entry whose command ends in `/script_name`."""
+    return [
+        hook.get("timeout")
+        for _, hook in session_start_registrations()
+        if hook.get("command", "").endswith(f"/{script_name}")
+    ]
+
+
+def session_start_matchers_registering(script_name: str) -> list[str]:
+    """Returns the matcher of every settings.json SessionStart entry whose command ends in `/script_name`."""
+    return [
+        matcher
+        for matcher, hook in session_start_registrations()
+        if hook.get("command", "").endswith(f"/{script_name}")
+    ]
+
+
+# The opening words of _lib_autonomous_shipping_statement's text.
+AUTONOMOUS_SHIPPING_STATEMENT_LEAD = "Autonomous shipping is active for this repository"
+
+
+def run_autonomous_shipping_statement(home: Path, *args: str) -> subprocess.CompletedProcess:
+    """Runs `_lib_autonomous_shipping_statement ARGS` with HOME set to `home` and nothing else inherited but PATH."""
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'. {_LIB_SH}; _lib_autonomous_shipping_statement "$@"',
+            "bash",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(home), "PATH": os.environ["PATH"]},
+        check=False,
+    )
+
+
+def run_autonomous_shipping_root_for_cwd(
+    home: Path | str | None, *args: str, process_cwd: Path | None = None
+) -> subprocess.CompletedProcess:
+    """Runs `_lib_autonomous_shipping_root_for_cwd ARGS` with nothing inherited but PATH, plus HOME unless `home` is None."""
+    env = {"PATH": os.environ["PATH"]}
+    if home is not None:
+        env["HOME"] = str(home)
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'. {_LIB_SH}; _lib_autonomous_shipping_root_for_cwd "$@"',
+            "bash",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=process_cwd,
+        env=env,
+        check=False,
+    )
+
+
+def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature") -> Path:
+    """Adds `destination` as a linked worktree of `repo` on a new `branch`."""
+    subprocess.run(
+        ["git", "worktree", "add", "-q", "-b", branch, str(destination)],
+        cwd=repo,
+        check=True,
+    )
+    return destination
+
+
 def posttooluse_input(file_path: str) -> dict:
     """Build a PostToolUse Write event payload for consume-migration-token tests.
 
@@ -1300,6 +1533,20 @@ def init_git_repo_with_commit(
     return path
 
 
+def set_origin_head(repo: Path, default_branch: str, remote_name: str = "origin") -> None:
+    """Point refs/remotes/<remote_name>/HEAD at <remote_name>/<default_branch> without a real remote."""
+    subprocess.run(
+        ["git", "update-ref", f"refs/remotes/{remote_name}/{default_branch}", "HEAD"], cwd=repo, check=True
+    )
+    subprocess.run(
+        [
+            "git", "symbolic-ref", f"refs/remotes/{remote_name}/HEAD",
+            f"refs/remotes/{remote_name}/{default_branch}",
+        ],
+        cwd=repo, check=True,
+    )
+
+
 GITLINK_BEFORE = "1" * 40
 GITLINK_AFTER = "2" * 40
 
@@ -1332,6 +1579,75 @@ def write_continuity_body(path: Path, body: str) -> Path:
 def write_continuity_file(path: Path, resume_cwd: Path | str | None, *, kind: str = "handoff") -> Path:
     """A continuity file at `path` holding only the resume section `continuity_resume_section` builds."""
     return write_continuity_body(path, continuity_resume_section(kind, path, resume_cwd))
+
+
+def write_continuity_named_file(config_dir: Path, relative_path: str, *, symlink_leaf: bool = False) -> Path:
+    """A file at `relative_path` under `config_dir`, creating parent directories. With `symlink_leaf`
+    the leaf is a symlink to a regular file outside `config_dir`, in a sibling directory unique to it.
+    The file body is a fixed one-line `body` with no resume command, which the leading-`@` test relies on."""
+    path = config_dir / relative_path
+    if not symlink_leaf:
+        return write_continuity_body(path, "body\n")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    real = write_continuity_body(config_dir.with_name(f"{config_dir.name}-elsewhere") / "real-handoff.md", "body\n")
+    path.symlink_to(real)
+    return path
+
+
+def code_span_command(message: str) -> str:
+    """The command of a two-line hook `systemMessage`: a one-line lead, a newline, then the
+    command alone in single backticks. Each clause fails with its own message, because
+    pytest does not rewrite asserts in this module."""
+    lines = message.split("\n")
+    assert len(lines) == 2, f"code_span_command line count: expected exactly two lines, got {len(lines)}: {message!r}"
+    lead, command_line = lines
+    assert lead, f"code_span_command non-empty LEAD: the first line is empty: {message!r}"
+    assert lead.count("`") % 2 == 0, (
+        f"code_span_command even LEAD backticks: the LEAD holds an odd number, so a span it opens "
+        f"could close on the command line: {message!r}"
+    )
+    assert command_line.startswith("`"), (
+        f"code_span_command opening backtick: the second line does not start with one: {message!r}"
+    )
+    assert command_line.endswith("`"), (
+        f"code_span_command closing backtick: the second line does not end with one: {message!r}"
+    )
+    command = command_line[1:-1]
+    assert command, f"code_span_command non-empty command: nothing sits between the backticks: {message!r}"
+    assert "`" not in command, f"code_span_command no backtick in the command: the command holds one: {message!r}"
+    assert command not in lead, f"code_span_command command absent from the LEAD: the LEAD repeats the command: {message!r}"
+    return command
+
+
+SLASH_COMMAND_PREFIX = "/resume-context "
+SHELL_COMMAND_PREFIX = "resume-context "
+
+
+def announced_route(command: str) -> str:
+    """`load` for an announced slash command and `shell` for an announced shell command."""
+    if command.startswith(SLASH_COMMAND_PREFIX):
+        return "load"
+    assert command.startswith(SHELL_COMMAND_PREFIX), f"announced command is neither route: {command!r}"
+    return "shell"
+
+
+def install_resume_context_stub(home: Path) -> Path:
+    """A `resume-context` that only records its argv. Returns the directory to put first on the
+    PATH of an announce-hook run, so a dropped backtick escape in the hook's message assembly
+    cannot run a real launcher."""
+    stub_bin = home / ".resume-context-stub-bin"
+    stub_bin.mkdir(exist_ok=True)
+    write_prewarmed_stub(
+        stub_bin / "resume-context",
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$*\" >> {shlex.quote(str(stub_bin / 'invocations.log'))}\n",
+    )
+    return stub_bin
+
+
+def resume_context_stub_invocations(home: Path) -> str:
+    log = home / ".resume-context-stub-bin" / "invocations.log"
+    return log.read_text() if log.exists() else ""
 
 
 def _current_branch(repo: Path) -> str:
@@ -2285,6 +2601,25 @@ def architect_consult_latch_path(config_dir: Path, repo: Path) -> Path:
     return config_dir / ".architect-consult-latch.d" / reviewer_round_state_key(repo)
 
 
+def write_architect_consult_latch(config_dir: Path, repo: Path) -> Path:
+    """Create only the branch's consult latch, bypassing the recorder.
+    Unlike a real consult, which deletes the state file first, this leaves the
+    branch's state file untouched."""
+    latch = architect_consult_latch_path(config_dir, repo)
+    latch.parent.mkdir(parents=True, exist_ok=True)
+    latch.touch()
+    return latch
+
+
+def enable_round2_pilot(config_dir: Path) -> Path:
+    """Create the round-2 pilot sentinel, which lowers the no-latch round-state
+    cap from 2 to 1."""
+    sentinel = config_dir / ".round-consult-round2-pilot"
+    sentinel.parent.mkdir(parents=True, exist_ok=True)
+    sentinel.touch()
+    return sentinel
+
+
 def write_reviewer_round_state(config_dir: Path, repo: Path, values: list[str]) -> Path:
     """Seed the round-state file directly with `values` (each already a
     "<head-sha> <staged-diff-sha256>" line), bypassing log-reviewer-round.sh
@@ -2335,6 +2670,32 @@ def symlink_hooks_lib_chain(hooks_dir: Path) -> None:
     _symlink_if_absent(hooks_dir / "config-keys.psv", HOOKS_DIR / "config-keys.psv")
 
 
+def config_schema_text_without_key(key: str) -> str:
+    """Returns the real config-keys.psv text with `key`'s row removed.
+    Raises when `key` has no row, so a renamed key cannot leave the schema intact."""
+    all_rows = (HOOKS_DIR / "config-keys.psv").read_text().splitlines()
+    kept_rows = [line for line in all_rows if not line.startswith(f"{key}|")]
+    assert len(kept_rows) < len(all_rows), f"config-keys.psv has no row for {key}"
+    return "\n".join(kept_rows) + "\n"
+
+
+def hook_beside_degraded_schema(tmp_path: Path, hook: Path, *, schema_without_key: str | None = None) -> Path:
+    """Returns a symlink to `hook` in a fresh dir whose sibling config-keys.psv is degraded.
+    That is the interrupted stow-relink or git-pull shape.
+    With `schema_without_key` None the schema file is absent, so it reads as unreadable.
+    Otherwise the real schema is copied with that key's row removed.
+    Removing a key the hook never reads gives a positive control for the same directory shape."""
+    degraded_hooks_dir = tmp_path / "degraded-schema-hooks"
+    degraded_hooks_dir.mkdir()
+    (degraded_hooks_dir / hook.name).symlink_to(hook)
+    symlink_hooks_lib_chain(degraded_hooks_dir)
+    degraded_schema = degraded_hooks_dir / "config-keys.psv"
+    degraded_schema.unlink()
+    if schema_without_key is not None:
+        degraded_schema.write_text(config_schema_text_without_key(schema_without_key))
+    return degraded_hooks_dir / hook.name
+
+
 def install_marker_script(isolated_home: Path) -> Path:
     """Symlink the real marker.sh, and the hooks/_lib.sh chain it sources,
     into an isolated $HOME/.claude/ -- so a hook or skill recipe invoking
@@ -2375,17 +2736,41 @@ def run_skill_command(command: str, cwd: Path, isolated_home: Path) -> None:
     )
 
 
+CI_TEST_SLICE_JOB_ID = "test-slice"
+
+
+def ci_tests_workflow_jobs() -> dict:
+    return yaml.safe_load(_CI_TESTS_WORKFLOW_PATH.read_text())["jobs"]
+
+
+def ci_test_slice_job() -> dict:
+    """The parsed `test-slice` job of tests.yml, the job whose matrix legs run the pytest passes."""
+    return ci_tests_workflow_jobs()[CI_TEST_SLICE_JOB_ID]
+
+
 def extract_ci_detect_step_run_block() -> str:
     """Pull the `run:` script for tests.yml's step with `id: detect` via
     pyyaml, locating the step by id rather than regexing the YAML."""
-    workflow = yaml.safe_load(_CI_DETECT_STEP_WORKFLOW.read_text())
-    steps = workflow["jobs"]["tests"]["steps"]
+    steps = ci_test_slice_job()["steps"]
     detect_steps = [step for step in steps if step.get("id") == "detect"]
     assert len(detect_steps) == 1, (
         "Expected exactly one step with id: detect in tests.yml — did "
         "the step move or get renamed?"
     )
     return detect_steps[0]["run"]
+
+
+SETUP_PYTHON_ACTION = "actions/setup-python"
+
+
+def setup_python_steps(workflow: dict) -> list[tuple[str, dict]]:
+    """Return each `actions/setup-python` step of a parsed workflow with a label naming its job and position."""
+    labelled_steps = []
+    for job_id, job in (workflow.get("jobs") or {}).items():
+        for position, step in enumerate(job.get("steps") or [], start=1):
+            if isinstance(step, dict) and str(step.get("uses", "")).split("@")[0] == SETUP_PYTHON_ACTION:
+                labelled_steps.append((f"job {job_id!r} step {position} ({step['uses']})", step))
+    return labelled_steps
 
 
 def substitute_ci_detect_step_expressions(script: str, base_sha: str, head_sha: str) -> str:
@@ -2538,10 +2923,11 @@ def path_with_failing_tool_shim(
     bin_dir: Path, tool: str, arg_pattern: str | None = None, exit_status: int = 1
 ) -> str:
     """PATH value that puts a `tool` shim in `bin_dir` ahead of `os.environ["PATH"]`. With no
-    `arg_pattern` the shim exits `exit_status` on every call. With one, it exits `exit_status` only when
-    an argument matches the shell `case` pattern (e.g. `-s`, `*sort_by*`) and proxies every other call to
-    the real tool, which isolates the failure to one call shape. With an `arg_pattern`, asserts the real
-    tool exists on the host."""
+    `arg_pattern` the shim exits `exit_status` on every call. With one, it exits `exit_status` only when an
+    argument matches the shell `case` pattern (e.g. `-s`, `*sort_by*`) and proxies every other call to the
+    real tool, which isolates the failure to one call shape. `exit_status` defaults to 1, which `grep` reads
+    as "no match"; pass 2 to fake a `grep` engine error. With an `arg_pattern`, asserts the real tool exists
+    on the host."""
     shim = bin_dir / tool
     if arg_pattern is None:
         bin_dir.mkdir(parents=True, exist_ok=True)
@@ -2644,6 +3030,54 @@ def build_path_with_silent_python3(shim_dir: Path) -> str:
     return f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
+def fake_bin_dir(tmp_path: Path, name: str) -> Path:
+    """Creates (or reuses) `tmp_path/fakebin-<name>` for PATH shims."""
+    fake_bin = tmp_path / f"fakebin-{name}"
+    fake_bin.mkdir(exist_ok=True)
+    return fake_bin
+
+
+def fake_python3(fake_bin: Path, script_body: str) -> str:
+    """Writes a `python3` shim into fake_bin and returns a PATH that finds it ahead of the real one."""
+    write_prewarmed_stub(fake_bin / "python3", script_body)
+    return f"{fake_bin}{os.pathsep}{os.environ['PATH']}"
+
+
+def _awk_implementations_on_this_machine() -> dict[str, str]:
+    """Real path of each awk the matrix knows how to find, keyed by the real file's name."""
+    implementations: dict[str, str] = {}
+    for candidate in ("/usr/bin/awk", "mawk", "gawk", "original-awk", "nawk"):
+        resolved = shutil.which(candidate)
+        if resolved is None:
+            continue
+        real_path = os.path.realpath(resolved)
+        implementations.setdefault(os.path.basename(real_path), real_path)
+    return implementations
+
+
+AWK_IMPLEMENTATIONS = _awk_implementations_on_this_machine()
+# Parametrize ids for an every-installed-awk matrix; `None` (no known awk found) makes `awk_first_on_path_env` skip.
+AWK_MATRIX_NAMES: list[str | None] = list(AWK_IMPLEMENTATIONS) or [None]
+# Key of `/usr/bin/awk` in `AWK_IMPLEMENTATIONS` (BSD awk on Darwin), or `None` where the matrix has no such awk.
+SYSTEM_AWK_NAME: str | None = next(
+    (name for name, path in AWK_IMPLEMENTATIONS.items() if path == os.path.realpath("/usr/bin/awk")), None
+)
+
+
+def awk_first_on_path_env(shim_dir: Path, awk_name: str | None) -> dict[str, str]:
+    """`PATH` override that makes the `awk_name` entry of `AWK_IMPLEMENTATIONS` the awk a script resolves.
+
+    Creates `shim_dir` for the `awk` symlink. Skips the calling test when `awk_name` is `None`.
+    """
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if awk_name is None:
+        pytest.skip("no known awk implementation found on PATH")
+    shim_dir.mkdir(parents=True, exist_ok=True)
+    (shim_dir / "awk").symlink_to(AWK_IMPLEMENTATIONS[awk_name])
+    return {"PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}"}
+
+
 # -- Forced-fallback realpath shim -------------------------------------------
 #
 # Forces _lib_realpath_m's native `-m` fast path to fail (so a call falls
@@ -2673,9 +3107,7 @@ def _forced_fallback_path_env(tmp_path: Path) -> str:
     both of which force the same fast-path failure for the same reason."""
     shim_dir = tmp_path / "realpath_shim"
     shim_dir.mkdir(exist_ok=True)
-    shim = shim_dir / "realpath"
-    shim.write_text(_FORCED_FALLBACK_REALPATH_SHIM)
-    shim.chmod(0o755)
+    write_prewarmed_stub(shim_dir / "realpath", _FORCED_FALLBACK_REALPATH_SHIM)
     link_bash_into(shim_dir)
     return f"{shim_dir}:/usr/bin:/bin"
 
@@ -2700,6 +3132,186 @@ TIMEOUT_SCALE_DIVISOR = 3
 
 _SCALED_TIMEOUT_MARKER_DIRNAME = "scaled-timeout-markers"
 
+_PREWARM_GUARD_VARIABLE = "CLAUDE_CONFIG_TEST_PREWARM"
+
+# Each accepted interpreter runs the POSIX guard line below.
+_PREWARM_SHEBANGS = frozenset({"#!/usr/bin/env bash", "#!/usr/bin/env sh", "#!/bin/bash", "#!/bin/sh"})
+
+# Prints the variable's value and exits when it is set, even to an empty value. POSIX syntax only, since a stub may run under sh.
+_PREWARM_GUARD_LINE = (
+    f'[ -z "${{{_PREWARM_GUARD_VARIABLE}+set}}" ] || {{ printf \'%s\' "${_PREWARM_GUARD_VARIABLE}"; exit 0; }}'
+)
+
+
+def _prewarm_exec_path() -> str:
+    session_bash = shutil.which("bash")
+    if session_bash is None:
+        return os.defpath
+    return os.pathsep.join([os.path.dirname(os.path.abspath(session_bash)), os.defpath])
+
+
+# Fixed at import so a test that later narrows or empties PATH cannot hide `bash` from the warm exec.
+_PREWARM_EXEC_PATH = _prewarm_exec_path()
+
+
+def write_prewarmed_stub(path: Path, script: str) -> Path:
+    """Write `script` as an executable at `path`, exec it once, and return `path`.
+
+    A newly written executable's first exec can outlast a scaled cap, so this pays that cost at write time.
+    A guard line after the shebang ends that exec before any body line runs.
+    The exec's environment holds only PATH and the guard's variable, so no shell startup file or exported function runs first.
+    The exec's PATH resolves `bash` the way `link_bash_into` does,
+    so an `env bash` stub warms under the interpreter its test runs.
+    An existing entry at `path` is removed first, because writing through a symlink would rewrite its target.
+    A relative `path` or a first line outside `_PREWARM_SHEBANGS` raises ValueError before the filesystem is touched.
+    An exec that exits nonzero, prints other than `path`, or cannot start raises AssertionError with `path` and the exec's PATH.
+    """
+    if not path.is_absolute():
+        raise ValueError(f"write_prewarmed_stub needs an absolute path, since a bare name would resolve through PATH: {path}")
+    shebang, _, body = script.partition("\n")
+    if shebang not in _PREWARM_SHEBANGS:
+        raise ValueError(
+            f"write_prewarmed_stub takes only these shebangs: {sorted(_PREWARM_SHEBANGS)}; first line of {path} is {shebang!r}"
+        )
+    path.unlink(missing_ok=True)
+    path.write_text(f"{shebang}\n{_PREWARM_GUARD_LINE}\n{body}")
+    path.chmod(0o755)
+    exec_path = _PREWARM_EXEC_PATH
+    try:
+        # No timeout argument: the guard ends the exec at line 2, and a timeout literal would need a cited bound.
+        completed = subprocess.run(
+            [str(path)],
+            env={"PATH": exec_path, _PREWARM_GUARD_VARIABLE: str(path)},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as launch_error:
+        raise AssertionError(
+            f"warm exec of {path.name} could not start: path={path} PATH={exec_path} shebang={shebang!r} error={launch_error!r}"
+        ) from launch_error
+    if completed.returncode != 0 or completed.stdout != str(path):
+        raise AssertionError(
+            f"warm exec of {path.name} did not exit 0 printing its own path: "
+            f"path={path} PATH={exec_path} returncode={completed.returncode} "
+            f"stdout={completed.stdout!r} stderr={completed.stderr!r}"
+        )
+    return path
+
+
+class UnwarmedStubError(AssertionError):
+    """A launch under the scaled timeout shim could exec an sh-family stub that write_prewarmed_stub did not write."""
+
+
+def _launch_path_entries(env, cwd) -> list[str]:
+    """The launch's PATH entries, with each relative or empty one joined to where the child resolves it.
+
+    Returns [] when the launch's environment has no PATH key.
+    """
+    if env is None:
+        path_value = os.environ.get("PATH")
+    else:
+        path_value = next((os.fsdecode(value) for key, value in env.items() if os.fsdecode(key) == "PATH"), None)
+    if path_value is None:
+        return []
+    relative_base = os.fsdecode(os.fspath(cwd)) if cwd is not None else os.curdir
+    return [entry if os.path.isabs(entry) else os.path.join(relative_base, entry) for entry in path_value.split(os.pathsep)]
+
+
+def _unwarmed_stub_paths(scanned_entry: str) -> list[str]:
+    """The sh-family executables directly in `scanned_entry` whose second line is not the prewarm guard line."""
+    try:
+        children = list(os.scandir(scanned_entry))
+    except OSError:
+        return []
+    guard_line = _PREWARM_GUARD_LINE.encode()
+    shebang_lines = {shebang.encode() for shebang in _PREWARM_SHEBANGS}
+    unwarmed: list[str] = []
+    for child in children:
+        try:
+            if child.is_symlink() or not child.is_file(follow_symlinks=False):
+                continue
+            if not child.stat(follow_symlinks=False).st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH):
+                continue
+            with open(child.path, "rb") as handle:
+                head = handle.read(_SHEBANG_READ_BYTE_LIMIT)
+        except OSError:
+            continue
+        first_line, _, remainder = head.partition(b"\n")
+        second_line = remainder.partition(b"\n")[0] if remainder else None
+        if first_line in shebang_lines and second_line != guard_line:
+            unwarmed.append(child.path)
+    return unwarmed
+
+
+def check_scaled_path_stubs_warm(env, cwd, basetemp: Path) -> None:
+    """Raise UnwarmedStubError when the launch's PATH reaches the scaled timeout shim
+    and an sh-family executable in a scanned entry lacks the prewarm guard line.
+
+    Symlinks and files with another shebang are not flagged because `write_prewarmed_stub` cannot write them.
+    Entries outside `basetemp` that hold no marker are never listed, because the run does not own them.
+    """
+    entries = _launch_path_entries(env, cwd)
+    marker_entries = dict.fromkeys(
+        entry for entry in entries if os.path.isdir(os.path.join(entry, _SCALED_TIMEOUT_MARKER_DIRNAME))
+    )
+    if not marker_entries:
+        return
+    owned_root = os.path.realpath(basetemp)
+    scanned_entries = [
+        entry for entry in entries if entry in marker_entries or Path(os.path.realpath(entry)).is_relative_to(owned_root)
+    ]
+    unwarmed_paths = [
+        stub_path for scanned_entry in dict.fromkeys(scanned_entries) for stub_path in _unwarmed_stub_paths(scanned_entry)
+    ]
+    if unwarmed_paths:
+        raise UnwarmedStubError(
+            f"This launch's PATH reaches the scaled timeout shim (marker directory in {', '.join(marker_entries)}), "
+            f"and these sh-family files lack the prewarm guard line: {', '.join(unwarmed_paths)}. "
+            "Write each with helpers.write_prewarmed_stub. "
+            "A file that cannot carry the guard line, because it copies a tracked file or a test reads its text back, "
+            "belongs in a directory that is not on this launch's PATH."
+        )
+
+
+def install_unwarmed_stub_guard(monkeypatch: pytest.MonkeyPatch, basetemp: Path) -> None:
+    """Wrap `subprocess.Popen.__init__` for the test so each launch runs `check_scaled_path_stubs_warm` before its child starts.
+
+    Every launch through `subprocess` or asyncio is checked, `shell=True` included.
+    `os.system`, `os.posix_spawn`, `os.exec*` and `pty` launches, and an `env` or `cwd` passed positionally, are not checked.
+    """
+    real_init = subprocess.Popen.__init__
+
+    @functools.wraps(real_init)
+    def guarded_init(self, *args, **kwargs):
+        check_scaled_path_stubs_warm(kwargs.get("env"), kwargs.get("cwd"), basetemp)
+        return real_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_init)
+
+
+def record_subprocess_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple, dict]]:
+    """Wrap `subprocess.run` for the test and return the list it fills with each call's `(args, kwargs)`.
+
+    Every call still runs for real, through whatever `subprocess.run` was when this was called.
+    """
+    recorded_calls: list[tuple[tuple, dict]] = []
+    wrapped_run = subprocess.run
+
+    def recording_run(*args, **kwargs):
+        recorded_calls.append((args, kwargs))
+        return wrapped_run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    return recorded_calls
+
+
+def assert_each_stub_warm_exec_ed_once(recorded_calls: list[tuple[tuple, dict]], stub_paths: list[Path]) -> None:
+    assert sorted(args[0] for args, _ in recorded_calls) == sorted([str(stub_path)] for stub_path in stub_paths)
+    for args, kwargs in recorded_calls:
+        assert kwargs["env"][_PREWARM_GUARD_VARIABLE] == args[0][0]
+
 
 def write_scaled_timeout_shim(bin_dir: Path) -> bool:
     """Write a `timeout` shim into `bin_dir` that divides an integer
@@ -2712,6 +3324,8 @@ def write_scaled_timeout_shim(bin_dir: Path) -> bool:
     Only a `timeout` fake is written, never a `gtimeout` one:
     _lib_capped_for probes `timeout` first, so a `gtimeout` fake would be
     unreachable on every host.
+
+    Write each sh-family stub a capped call can reach with `write_prewarmed_stub`.
     """
     real_timeout = shutil.which("timeout") or shutil.which("gtimeout")
     if real_timeout is None:
@@ -2721,11 +3335,8 @@ def write_scaled_timeout_shim(bin_dir: Path) -> bool:
     started_log = marker_dir / "started"
     completed_log = marker_dir / "completed"
     shim_path = bin_dir / "timeout"
-    # A surviving symlink (the two closed-PATH sites that symlink the real
-    # timeout binary into place) would send write_text through to the real
-    # binary rather than replacing it.
-    shim_path.unlink(missing_ok=True)
-    shim_path.write_text(
+    write_prewarmed_stub(
+        shim_path,
         "#!/bin/bash\n"
         "# Test-only: scales an integer timeout(1) duration down so a cap-boundary test waits a fraction of the production cap.\n"
         "# Only a 1-9-leading integer scales: bash arithmetic reads a leading zero as an octal prefix,\n"
@@ -2759,9 +3370,8 @@ def write_scaled_timeout_shim(bin_dir: Path) -> bool:
         f"    printf '%s %s\\n' \"$requested\" \"${{1##*/}}\" >> {shlex.quote(str(completed_log))}\n"
         '  exit "$status"\n'
         "fi\n"
-        f'exec {shlex.quote(str(real_timeout))} "${{grace[@]}}" "$@"\n'
+        f'exec {shlex.quote(str(real_timeout))} "${{grace[@]}}" "$@"\n',
     )
-    shim_path.chmod(0o755)
     return True
 
 
@@ -2929,8 +3539,10 @@ def installed_locale_where(bash_condition: str, probe_argument: str, *, absent_m
     pytest.skip(absent_message)
 
 
-# Must equal the name of the step in .github/workflows/tests.yml that installs stow, direnv, and zsh.
-CI_SHELL_TOOLS_INSTALL_STEP = "Install stow, direnv, and zsh"
+# Must equal the name of the step in .github/workflows/tests.yml that installs stow and direnv.
+CI_SHELL_TOOLS_INSTALL_STEP = "Install stow and direnv"
+# Must equal the name of the step in .github/workflows/tests.yml that installs the pinned zsh.
+CI_ZSH_INSTALL_STEP = "Install the pinned zsh package"
 
 
 def require_real_binary(name: str, install_step: str) -> str:
@@ -3306,7 +3918,7 @@ def install_log_entries(install_log: Path) -> list[dict]:
 
 @contextmanager
 def ambient_umask(mask: int):
-    """Run subprocesses under a known umask, restoring the process's own on exit."""
+    """Set the process-wide umask for the with body, so in-process code and child processes both inherit it."""
     previous_mask = os.umask(mask)
     try:
         yield
@@ -3320,11 +3932,11 @@ def file_mode(path: Path) -> int:
 
 # (first_line, expect_consult, id) rows behind plan-architect consult
 # classification, reused by test_log_reviewer_round.py's bash-latch test and
-# test_transcript_review_trace.py's Python-classifier test. Proves the two
+# test_transcript_review_trace_detection.py's Python-classifier test. Proves the two
 # runtimes agree on classification behaviorally, not that their source text
 # matches byte-for-byte -- a byte-equality assertion across the literal sites
 # would still pass with the Python classifier's membership test inverted. A third
-# consumer, test_skills.py's TestCodeReviewDispositionChallengeRegionPin, reads
+# consumer, test_code_review_challenge_and_round_cap.py's TestCodeReviewDispositionChallengeRegionPin, reads
 # the rows without parametrizing them. No pytest import here (see module
 # docstring), so each parametrizing test file wraps these rows in
 # pytest.param(...) at its own @pytest.mark.parametrize call site.

@@ -93,7 +93,7 @@ Markers of over-elaboration:
 - Captured outputs / fields with no downstream reader.
 - "Could be done in N lines" stays valid even after personas shaped the plan.
 
-**Measure against the ask.** Size the plan against the Context's `Ask:` line, not the plan's account of itself. A plan without one goes back to the author. List each deliverable or Critical file the Ask does not call for. Tests and docs a called-for deliverable needs count as called for, and an item you are unsure of goes on the list. Also list every Critical file added since the plan's last commit on this branch, once it has one. Also list every change to what the plan delivers since that commit. Leave off an item an `[engineer-verified: "<quote>"]` row already covers. An item on the list is the engineer's call, not a finding for the author. Once question 3 is clean, put the list to the engineer before spawning any reviewer. Ask it as one `AskUserQuestion`. Record each answer on its own ledger row quoting it. An unanswered or declined item makes the verdict **Request changes**.
+**Measure against the ask.** Size the plan against the Context's `Ask:` line, not the plan's account of itself. A plan without one goes back to the author. List each deliverable or Critical file the Ask does not call for. Tests and docs a called-for deliverable needs count as called for, and an item you are unsure of goes on the list. Also list every Critical file added since the plan's last commit on this branch, once it has one. Also list every change to what the plan delivers since that commit. Leave off an item an `[engineer-verified: "<quote>"]` row already covers. An item on the list is the engineer's call, not a finding for the author. Once question 3 is clean, put the list to the engineer before spawning any reviewer. Ask it as one `AskUserQuestion`. Record each answer on its own ledger row quoting it. An unanswered or declined item makes the verdict **Request changes**. When the plan's `Projected diff:` line states 400 or more changed lines, ask a separate question in that same `AskUserQuestion`, or alone when the list is empty, with exactly the options `Split now` and `Proceed anyway`. Word it "This plan projects about <N> changed lines (an estimate; threshold 400). Split into smaller PRs now, or proceed?". Ask it once per plan, since a ledger row recording either answer covers it on later rounds. Record `Split now` as the row "This plan is cut to a `Projected diff:` below 400 changed lines", tagged `[engineer-verified: "Split now"]`, and make the verdict **Request changes**. A plan whose Critical files names a file but carries no `Projected diff:` line makes the verdict **Request changes**.
 
 3. **Are foundation-correctness tripwires clean?** These fire on observable plan text, not on judgment calls. If any fire, stop — output "Foundation concern: [one sentence]" + "Lighter alternative: [one sentence pointing to source]" as the primary output; do not spawn specialists until the foundation question is resolved.
 
@@ -115,7 +115,7 @@ If the plan carries an assumption ledger and this is a re-review round, note it 
 
 ## Step 5 — Evaluate
 
-Evaluate the plan against the **Base checklist** first, then each detected **Domain checklist**. For multi-phase plans, evaluate each phase against the relevant checklists. Reference the specific phase/section when reporting findings. When the plan carries an assumption ledger, every spawned reviewer also gets the ledger cross-check instruction from `ROUTING.md` — diffing the revision against every `[verified]`/`[engineer-verified]` row for continued consistency.
+Evaluate the plan against the **Base checklist** first, then each detected **Domain checklist**. For multi-phase plans, evaluate each phase against the relevant checklists. Reference the specific phase/section when reporting findings. When the plan carries an assumption ledger, every spawned domain reviewer also gets the ledger cross-check instruction from `ROUTING.md` — diffing the revision against every `[verified]`/`[engineer-verified]` row for continued consistency.
 
 ## Base checklist
 
@@ -269,6 +269,15 @@ For each finding, state:
 If any items were flagged by B7 (scope creep), include an **Out of Scope** section listing them. The reviewer can decide whether to bring them into scope or create follow-up tickets.
 
 If any spawned reviewer's ledger cross-check finds the revision touching a row already confirmed in a prior round, include a **Previously-settled, now reopened** section naming the row and what changed — this surfaces the human's own version of the failure (re-litigating something already decided), not just the agent's.
+
+**Plan prose findings.** Handle `comment-discipline-reviewer`'s findings as follows:
+
+- A plan prose finding never makes the verdict **Request changes**, whatever severity the reviewer gave it, so plan prose alone never adds a review round.
+- A round whose only findings are plan prose ends **Approve with changes** when you accept any of them. It ends **Approve** otherwise. The completion marker follows once the accepted edits are applied.
+- Put them in their own **Plan prose** section, each naming its angle in place of a checklist item.
+- List the reviewer among the spawned ones as `comment-discipline-reviewer: Plan prose`.
+- The Exclusions list does not apply to these findings.
+- Apply each one you accept in the same edit pass as the round's other changes, and name any you decline with the reason.
 
 <!-- DISPOSITION_RULE:plan-review-fix-or-ask start -->
 **Enforcement-invariant findings are fix-or-ask.** When a finding is that the plan opens a path around an enforcement invariant — a gate, hook, permission check, required-approval, or marker guarantee that some mechanism currently makes unbypassable — the verdict may not be "Approve with changes: disclose in PR body." This finding class has exactly two dispositions: **Request changes** until the plan closes the hole, or a blocking one-line decision point via `AskUserQuestion` (e.g., "this design lets a UI flip bypass the full gate — accept?") before the verdict is finalized. Disclosure without a fix or explicit user acceptance is not informed consent — approval of a plan does not surface a hole buried mid-document to the human reading it.

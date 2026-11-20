@@ -436,12 +436,11 @@ while IFS= read -r fragment; do
       # endpoint path — endpoint allowlisting is fragile, and the next
       # leak path could be a new endpoint. The flag check is global to the
       # command string, not scoped to the gh-api fragment — intentionally
-      # fail-toward-scan: a false positive costs one redundant scan, a
-      # false negative ships a leak. `[^A-Za-z]` is the trailing method
-      # boundary (grep-portable substitute for `\b`).
-      if grep -qiE '((-X|--method)(=|[[:space:]]+)|-X)(POST|PATCH|PUT|DELETE)([^A-Za-z]|$)' <<< "$COMMAND_UNQUOTED"; then
-        IS_GH_API=1
-      elif grep -qE '(^|[[:space:]])(-f|-F|--field|--raw-field|--input)(=|[[:space:]]+)' <<< "$COMMAND_UNQUOTED"; then
+      # fail-toward-scan, so a false positive here costs one redundant scan
+      # and a false negative ships a leak.
+      # The regexes and the rationale live in _lib_gh_api_call_is_mutating
+      # (_lib.sh).
+      if _lib_gh_api_call_is_mutating "$COMMAND_UNQUOTED"; then
         IS_GH_API=1
       fi
       ;;
@@ -615,6 +614,7 @@ if [ "$IS_GIT_COMMIT" -eq 1 ]; then
   # `-U0` drops context lines, which the `^\+` filter below discards anyway.
   # An inherited pathspec variable such as GIT_LITERAL_PATHSPECS reads `:(top)` as a literal name and empties the diff at exit 0.
   # The unset runs inside the command substitution's subshell, so the parent environment is unchanged.
+  # _lib_diff_size_measure in _lib.sh unsets the same four names before its count, so edit both together.
   STAGED_DIFF=$(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
     git -c diff.relative=false diff --cached -U0 --no-color --no-ext-diff --no-textconv -- "$STAGED_DIFF_PATHSPEC" 2>/dev/null)
   STAGED_DIFF_STATUS=$?

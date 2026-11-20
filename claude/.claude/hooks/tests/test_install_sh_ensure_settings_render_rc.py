@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_ZSH_INSTALL_STEP,
     SCRIPTS_DIR,
     assert_cap_engaged,
     require_real_binary,
@@ -969,7 +969,7 @@ class TestRcBlockExecution:
 
         The stub-zsh test above proves that .zshrc receives the text, not
         that zsh runs it, so this case needs a real zsh."""
-        shell_path = require_real_binary(shell_name, CI_SHELL_TOOLS_INSTALL_STEP)
+        shell_path = require_real_binary(shell_name, CI_ZSH_INSTALL_STEP)
         home = self._make_stowed_home(tmp_path)
         written = _run_settings_render_rc_block(home)
         assert written.returncode == 0, f"stderr={written.stderr!r}"
@@ -995,7 +995,7 @@ class TestRcBlockReentryAndStatus:
     its guard or its trailing status shows up as a changed count or status."""
 
     def _written_home(self, tmp_path: Path, shell_name: str) -> Path:
-        require_real_binary(shell_name, CI_SHELL_TOOLS_INSTALL_STEP)
+        require_real_binary(shell_name, CI_ZSH_INSTALL_STEP)
         home = tmp_path / "home"
         home.mkdir()
         written = _run_settings_render_rc_block(home)

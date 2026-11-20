@@ -35,36 +35,41 @@ _LEDGER_ROUND_MAX_DIGITS=4
 # In either case the append lock is the only other protection.
 # That lock fails open after _LIB_APPEND_LOCK_RETRIES failed acquisitions.
 _LEDGER_LINE_MAX_BYTES=4095
-# Ledger row schema version -- unread today, lets a future migration
-# distinguish row shapes without re-deriving them from optional-key presence.
-_LEDGER_SCHEMA_VERSION=4
+# Ledger row schema version. The reader rule in docs/scripts.md reads it to
+# take a round's state only from rows with schema_version 6 or more.
+_LEDGER_SCHEMA_VERSION=6
 
 usage() {
   cat >&2 <<'EOF'
 Usage: ~/.claude/scripts/review-ledger.sh <subcommand> [args]
 
 Subcommands:
-  append code-review --disposition ADDRESS|DEFER|SETTLED|CLEAN --round <N> \
+  append code-review --disposition ADDRESS|DEFER|SETTLED|CLEAN|CONSULT --round <N> \
       [--finding <text> --rationale <text>] [--source <path>[:<start>[-<end>]]] \
       [--decided-by engineer|plan-architect|carry] [--engineer-quote <text>] \
       [--enforcement-invariant] [--carry-forward] [--defer-criterion <name>] \
       [--ref <id>] [--cited-line <path>:<line>[-<line>]] \
       [--authoring-agent code-writer|inline|mixed|unknown] \
-      [--authoring-effort low|medium|high|xhigh]
+      [--authoring-effort low|medium|high|xhigh] \
+      [--reviewer <lane>]... [--relog]
              Append one finding-disposition event to this branch's ledger
              (this session's ledger on a detached HEAD or the default branch).
              --finding/--rationale are required for ADDRESS|DEFER|SETTLED;
-             --finding/--rationale/--source must be omitted for CLEAN.
+             --finding/--rationale/--source/--reviewer/--relog must be omitted
+             for CLEAN. CONSULT records the round-cap consult's verdict in
+             --rationale, one of: re-plan, noise, one-defect. --finding,
+             --source, --reviewer and --relog must be omitted.
              --round is the 1-based review round number for this
              /code-review run on this branch.
-             DEFER and SETTLED require --source as <repo-relative path> with an
+             ADDRESS, DEFER and SETTLED require --source as <repo-relative path> with an
              optional :<start>[-<end>] line range (1 to 9 digits, no leading
              zero, start <= end). A path-only source never carries. An
              absolute path under the repo is stored repo-relative, and a
              leading './' is dropped. Any other absolute path, and a '..',
-             '.' or empty segment, is rejected. A range is hashed
+             '.' or empty segment, is rejected. A DEFER or SETTLED range is hashed
              from the working tree (site_hash), and a missing file, a range
-             past the end of file, or blank-only text is rejected.
+             past the end of file, or blank-only text is rejected. An ADDRESS
+             source is never hashed, so its file need not exist.
              DEFER requires --defer-criterion, one of:
              orthogonal-scope, coordinated-multi-pr-effort,
              gold-plating-beyond-declared-user-surface,
@@ -80,7 +85,7 @@ Subcommands:
              SETTLED row that is not a carry). ADDRESS closes it. A DEFER or
              SETTLED supersedes it. An engineer decision is superseded only by
              ADDRESS or an engineer SETTLED, which keeps the label of an
-             invariant decision. CLEAN takes no --ref.
+             invariant decision. CLEAN and CONSULT take no --ref.
              A carry is --decided-by carry (on DEFER or SETTLED) with --ref, a
              range-form --source, --cited-line and --rationale, and never a
              quote, label or --carry-forward. It is accepted only for a live
@@ -97,12 +102,26 @@ Subcommands:
              characters (zero-width, bidi, line separators) shown as spaces.
              A --ref is checked against this branch's ledger file only (this
              session's file in session scope).
+             Lanes: --reviewer names a lane that raised the finding, and repeats
+             once per lane. A lane is a reviewer persona from
+             _LIB_REVIEWER_PERSONA_AGENTS in hooks/_lib.sh, or orchestrator (a
+             finding no reviewer agent or Skill-tool review raised), skill-tool
+             (a Skill-tool review's finding) or unrostered-agent (a spawned
+             reviewer agent outside the roster). CLEAN and CONSULT take no lanes;
+             ADDRESS, DEFER and SETTLED take at least one lane (--reviewer) or --relog,
+             never both. Use --relog only when this row records no raise of its
+             own and only re-logs its --ref decision, whose raise an earlier row
+             records. A reopen, a gate-denial recovery and a --carry-forward
+             withdrawal are such rows. --relog copies the --ref decision's lanes. It
+             needs --ref and is rejected on a carry. The row stores its lanes
+             sorted and duplicate-free as reviewers.
              No-ops (exit 0) if the identical line (by round, finding,
              disposition, rationale, source, authoring_agent,
-             authoring_effort, session_id and every field above) already exists.
+             authoring_effort, reviewers, session_id and every field above)
+             already exists.
              --authoring-agent and --authoring-effort are optional; an
              absent flag never aborts the append, but an invalid value does.
-  show [--out <path>]
+  show [--out <path> [--trend]]
              Print this branch's ledger rows (this session's rows on a
              detached HEAD or the default branch) sorted by event_time, each
              tagged with its own source_repo_hash, or an absence message. A
@@ -126,6 +145,17 @@ Subcommands:
              --out, which includes a <path> git does not confirm is ignored.
              After the delete, a read, sort, summary or write failure exits 1
              (see "What a failure under --out leaves at <path>").
+             --trend (accepted once, and only with --out) prints a second
+             stdout line after `changed: <path>`: `trend: <series>`. The series
+             is comma-separated `round <N>: <count>` entries in round order,
+             one for each round that has a row other than a CONSULT row, for example
+             `round 1: clean, round 2: 9, round 7: 11`. <count> is the number
+             of ADDRESS, DEFER and SETTLED rows logged in that round, carries
+             and rows a later --ref retired included. A round with none reads
+             `clean`. Only integer rounds 1 to 9999 count, and a stored 1.0
+             joins round 1. With no counted round, or when the computation
+             fails, no `trend:` line is printed and the exit status is the one
+             without the flag.
   render [--pr-json <file|->] [--out <path>]
              Print the PR-body block built from the live decisions in the
              resolved ledger file (this branch's, or this session's in session
@@ -165,8 +195,9 @@ both sides of the delete:
     subcommand.
   - No non-zero exit writes a new file. A killed write can leave a
     <path>.XXXXXX temporary beside <path>.
-A consumer acts on the stdout line, never on the exit status or on whether
-<path> exists.
+A consumer acts on the `changed: <path>` or `unchanged` stdout line, never on
+the exit status or on whether <path> exists. A `trend:` line is an additional
+line after `changed:`, never a replacement for it.
 
 Exit status: append exits 2 on every refusal, a rejected call and an
 environment failure alike, so its message carries the distinction. show and
@@ -185,7 +216,7 @@ EOF
 _resolve_session_id() {
   local out sid
   out=$(_lib_resolve_claude_pid) || {
-    printf 'review-ledger.sh: SESSION_ID empty — capture-session-id.sh SessionStart hook did not run. Abort without writing.\n' >&2
+    printf 'review-ledger.sh: SESSION_ID empty — no live session file found for this process or its ancestors (usual causes: the capture-session-id.sh SessionStart hook did not run, its file is stale, or ps could not read the process table). Abort without writing.\n' >&2
     return 2
   }
   sid="${out%% *}"
@@ -339,6 +370,8 @@ case "$SUBCOMMAND" in
     # "1" when the boolean flag was given, "" otherwise.
     ENFORCEMENT_INVARIANT=""
     CARRY_FORWARD=""
+    REVIEWERS=()
+    RELOG=""
     DEFER_CRITERION=""
     REF=""
     CITED_LINE=""
@@ -347,7 +380,7 @@ case "$SUBCOMMAND" in
     EMPTY_VALUE_FLAGS=""
     while [ $# -gt 0 ]; do
       case "$1" in
-        --finding|--disposition|--rationale|--source|--round|--authoring-agent|--authoring-effort|--decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line)
+        --finding|--disposition|--rationale|--source|--round|--authoring-agent|--authoring-effort|--decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line|--reviewer)
           if [ $# -lt 2 ]; then
             printf "review-ledger.sh: %s requires a value\n" "$1" >&2
             exit 2
@@ -355,7 +388,7 @@ case "$SUBCOMMAND" in
           ;;
       esac
       case "$1" in
-        --decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line)
+        --decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line|--reviewer)
           [ -n "$2" ] || EMPTY_VALUE_FLAGS="${EMPTY_VALUE_FLAGS:+$EMPTY_VALUE_FLAGS }$1"
           ;;
       esac
@@ -367,16 +400,18 @@ case "$SUBCOMMAND" in
         --round) ROUND="$2"; shift 2 ;;
         --authoring-agent) AUTHORING_AGENT="$2"; shift 2 ;;
         --authoring-effort) AUTHORING_EFFORT="$2"; shift 2 ;;
+        --reviewer) REVIEWERS+=("$2"); shift 2 ;;
         --decided-by) DECIDED_BY="$2"; shift 2 ;;
         --engineer-quote) ENGINEER_QUOTE="$2"; shift 2 ;;
         --enforcement-invariant) ENFORCEMENT_INVARIANT=1; shift ;;
         --carry-forward) CARRY_FORWARD=1; shift ;;
+        --relog) RELOG=1; shift ;;
         --defer-criterion) DEFER_CRITERION="$2"; shift 2 ;;
         --ref) REF="$2"; shift 2 ;;
         --cited-line) CITED_LINE="$2"; shift 2 ;;
-        # Unrecognized flags hard-reject (exit 2): this repo's stow model
-        # keeps SKILL.md and this script co-committed, so cross-version
-        # skew doesn't arise in practice.
+        # Unrecognized flags hard-reject (exit 2). Co-committing SKILL.md and this
+        # script keeps a checkout consistent, but not a running session that loaded
+        # the skill before a pull.
         *)
           printf "review-ledger.sh: unknown argument '%s'\n" "$1" >&2
           usage
@@ -417,8 +452,11 @@ case "$SUBCOMMAND" in
         [ -z "$RATIONALE" ] || { printf 'review-ledger.sh: --rationale must be omitted for --disposition CLEAN\n' >&2; exit 2; }
         [ "$SOURCE" = "n/a" ] || { printf 'review-ledger.sh: --source must be omitted for --disposition CLEAN\n' >&2; exit 2; }
         ;;
+      CONSULT)
+        _review_ledger_validate_consult "$FINDING" "$RATIONALE" "$SOURCE" || exit 2
+        ;;
       *)
-        printf "review-ledger.sh: --disposition must be ADDRESS, DEFER, SETTLED, or CLEAN, got '%s'\n" "$DISPOSITION" >&2
+        printf "review-ledger.sh: --disposition must be ADDRESS, DEFER, SETTLED, CLEAN, or CONSULT, got '%s'\n" "$DISPOSITION" >&2
         exit 2
         ;;
     esac
@@ -455,6 +493,7 @@ case "$SUBCOMMAND" in
     fi
     _review_ledger_validate_flags "$DISPOSITION" "$DECIDED_BY" "$ENGINEER_QUOTE" "$ENFORCEMENT_INVARIANT" \
       "$CARRY_FORWARD" "$DEFER_CRITERION" "$REF" "$CITED_LINE" "$SOURCE" "$EMPTY_VALUE_FLAGS" || exit 2
+    _review_ledger_validate_lanes "$DISPOSITION" "$DECIDED_BY" "$REF" "$RELOG" "${REVIEWERS[@]}" || exit 2
 
     SESSION_ID=$(_resolve_session_id) || exit 2
     REPO_ROOT=$(_resolve_repo_root) || exit 2
@@ -463,11 +502,13 @@ case "$SUBCOMMAND" in
     # Checked before the first read of the ledger.
     _review_ledger_check_regular_file "$LEDGER_FILE" && _review_ledger_check_regular_file "$LOCK_FILE" || exit 2
 
-    # A decision's source is normalized to a repo-relative path. A range-form
-    # source gets a site hash, and a carry must reproduce its decision's hash.
+    # Every finding's source is normalized to a repo-relative path.
+    # Only a DEFER or SETTLED range-form source gets a site hash, because only a decision is matched by a carry.
     SITE_HASH=""
-    if [ "$DISPOSITION" = DEFER ] || [ "$DISPOSITION" = SETTLED ]; then
+    if [ "$DISPOSITION" = ADDRESS ] || [ "$DISPOSITION" = DEFER ] || [ "$DISPOSITION" = SETTLED ]; then
       SOURCE=$(_review_ledger_normalize_location "$REPO_ROOT" "$SOURCE") || exit 2
+    fi
+    if [ "$DISPOSITION" = DEFER ] || [ "$DISPOSITION" = SETTLED ]; then
       SOURCE_PARTS=$(_review_ledger_location_parts "$SOURCE")
       if [ -z "$SOURCE_PARTS" ] && { [ "$DECIDED_BY" = carry ] || [ -n "$CARRY_FORWARD" ]; }; then
         printf 'review-ledger.sh: a carry, and a --carry-forward decision, need a range-form --source (<path>:<start>[-<end>]), got %s\n' "$SOURCE" >&2
@@ -481,11 +522,38 @@ case "$SUBCOMMAND" in
       # The trailing 1 defers a retired --ref to _review_ledger_check_not_retired below, which needs the built row.
       _review_ledger_check_ref "$LEDGER_SCOPE" "$LEDGER_FILE" "$DISPOSITION" "$DECIDED_BY" "$ENFORCEMENT_INVARIANT" "$REF" 1 || exit 2
     fi
+    # The literal null selects the --reviewer values in the build below. --relog
+    # replaces them with the --ref decision's lanes.
+    COPIED_REVIEWERS_JSON=null
+    if [ -n "$RELOG" ]; then
+      COPIED_REVIEWERS_JSON=$(_review_ledger_ref_reviewers "$LEDGER_FILE" "$REF") || exit 2
+    fi
     if [ "$DECIDED_BY" = carry ]; then
       SITE_HASH=$(_review_ledger_check_carry "$REPO_ROOT" "$DISPOSITION" "$DEFER_CRITERION" "$SOURCE" "$CITED_LINE" "$_REVIEW_LEDGER_REF_INFO") || exit 2
     elif [ -n "${SOURCE_PARTS:-}" ]; then
       IFS=$'\t' read -r SITE_PATH SITE_START SITE_END <<<"$SOURCE_PARTS"
       SITE_HASH=$(_review_ledger_site_hash "$REPO_ROOT" "$SITE_PATH" "$SITE_START" "$SITE_END") || exit 2
+    fi
+
+    # Captured once here, before the dedup check inside
+    # _lib_append_json_line_locked, and never recomputed on a lock retry.
+    # event_time varies on every call, so it is excluded from the dedup key
+    # filter below rather than baked into LINE per attempt.
+    # event_time is for a human reading `review-ledger.sh show` to
+    # reconstruct the review's own narrative timeline. `show` also sorts on
+    # it, to interleave rows from the branch and session files chronologically.
+    # The reviewed-tree pin below names its ref by this value's month.
+    EVENT_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+    # Best-effort: an empty value means git could not report that state, and the append goes on.
+    # Captured and pinned before the umask below, so git writes its objects and the pin's ref under the invoking shell's umask.
+    # A HEAD look-up that timed out skips the tree capture, so a hung HEAD look-up costs one cap.
+    REVIEWED_TREE=""
+    if REVIEWED_HEAD=$(_review_ledger_reviewed_head "$REPO_ROOT"); then
+      REVIEWED_TREE=$(_review_ledger_reviewed_tree "$REPO_ROOT")
+    fi
+    if [ -n "$REVIEWED_TREE" ]; then
+      _review_ledger_pin_tree "$REPO_ROOT" "$REVIEWED_TREE" "${EVENT_TIME:0:7}"
     fi
 
     # Ledger rows hold verbatim engineer quotes, so the directory is created 0700 and each new file 0600.
@@ -498,15 +566,6 @@ case "$SUBCOMMAND" in
       printf 'review-ledger.sh: row is session-scoped (HEAD is detached or is the default branch), not shared with the branch ledger: %s\n' "$LEDGER_FILE" >&2
     fi
 
-    # Captured once here, before the dedup check inside
-    # _lib_append_json_line_locked, and never recomputed on a lock retry.
-    # event_time varies on every call, so it is excluded from the dedup key
-    # filter below rather than baked into LINE per attempt.
-    # event_time is for a human reading `review-ledger.sh show` to
-    # reconstruct the review's own narrative timeline. `show` also sorts on
-    # it, to interleave rows from the branch and session files chronologically.
-    EVENT_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-
     # jq -nc avoids hand-escaping free text -- this repo's convention for
     # untrusted/free-form strings. -c keeps each record on one line. The
     # byte-length check after the build keeps the line plus newline within
@@ -516,23 +575,31 @@ case "$SUBCOMMAND" in
     [ -n "$ENFORCEMENT_INVARIANT" ] && INVARIANT_JSON=true
     CARRY_FORWARD_JSON=false
     [ -n "$CARRY_FORWARD" ] && CARRY_FORWARD_JSON=true
-    # shellcheck disable=SC2016 # single-quoted on purpose: $finding etc. are
-    # jq's own --arg-bound variables, and double-quoting would expand them in
-    # the shell before jq sees them.
+    # The newline join is safe because the lane check admits no name holding a newline.
+    REVIEWERS_TEXT=$(printf '%s\n' "${REVIEWERS[@]}")
+    # shellcheck disable=SC2016 # single-quoted on purpose: $finding,
+    # $reviewers_text, $copied_reviewers etc. are jq's own --arg-bound variables,
+    # and double-quoting would expand them in the shell before jq sees them.
     LINE=$(_lib_jq -nc --arg finding "$FINDING" --arg disposition "$DISPOSITION" \
       --arg rationale "$RATIONALE" --arg source "$SOURCE" \
       --arg authoring_agent "$AUTHORING_AGENT" --arg authoring_effort "$AUTHORING_EFFORT" \
       --arg session_id "$SESSION_ID" --arg decided_by "$DECIDED_BY" --arg engineer_quote "$ENGINEER_QUOTE" \
       --argjson enforcement_invariant "$INVARIANT_JSON" --argjson carry_forward "$CARRY_FORWARD_JSON" \
       --arg defer_criterion "$DEFER_CRITERION" --arg ref "$REF" --arg cited_line "$CITED_LINE" \
-      --arg site_hash "$SITE_HASH" \
+      --arg site_hash "$SITE_HASH" --arg reviewed_head "$REVIEWED_HEAD" --arg reviewed_tree "$REVIEWED_TREE" \
+      --arg reviewers_text "$REVIEWERS_TEXT" \
+      --argjson copied_reviewers "$COPIED_REVIEWERS_JSON" \
       --argjson round "$ROUND" --argjson schema_version "$_LEDGER_SCHEMA_VERSION" --arg event_time "$EVENT_TIME" \
       '{schema_version: $schema_version, round: $round, finding: $finding, disposition: $disposition,
         rationale: $rationale, source: $source, authoring_agent: $authoring_agent,
-        authoring_effort: $authoring_effort, session_id: $session_id, decided_by: $decided_by,
+        authoring_effort: $authoring_effort,
+        reviewers: (if $copied_reviewers != null then $copied_reviewers
+                    else ($reviewers_text | split("\n") | map(select(. != ""))) end | unique),
+        session_id: $session_id, decided_by: $decided_by,
         engineer_quote: $engineer_quote, enforcement_invariant: $enforcement_invariant,
         carry_forward: $carry_forward, defer_criterion: $defer_criterion, ref: $ref,
-        cited_line: $cited_line, site_hash: $site_hash, event_time: $event_time}')
+        cited_line: $cited_line, site_hash: $site_hash,
+        reviewed_head: $reviewed_head, reviewed_tree: $reviewed_tree, event_time: $event_time}')
     if [ -z "$LINE" ]; then
       printf 'review-ledger.sh: could not build the ledger line (jq missing, failed, or timed out). Abort without writing.\n' >&2
       exit 2
@@ -554,13 +621,14 @@ case "$SUBCOMMAND" in
     # wc -c counts bytes in any locale, unlike ${#LINE}. jq escapes a control
     # character with no two-character form as six bytes (\u0001), so the
     # per-field character caps above do not bound the built line.
+    # The two reviewed-state fields add 38 bytes when empty and 166 with SHA-256 ids, so a row's size varies with the capture's outcome.
     LINE_BYTES=$(printf '%s' "$LINE" | wc -c | tr -d '[:space:]')
     if ! _is_uint "$LINE_BYTES"; then
       printf 'review-ledger.sh: could not measure the ledger line length (wc missing or failed). Abort without writing.\n' >&2
       exit 2
     fi
     if [ "$LINE_BYTES" -gt "$_LEDGER_LINE_MAX_BYTES" ]; then
-      printf 'review-ledger.sh: the ledger line is %d bytes, over the %d-byte limit — shorten --finding, --rationale, --source, --cited-line, and --engineer-quote (control and non-ASCII characters take more bytes than they count as characters). Abort without writing.\n' "$LINE_BYTES" "$_LEDGER_LINE_MAX_BYTES" >&2
+      printf 'review-ledger.sh: the ledger line is %d bytes, over the %d-byte limit — shorten --finding, --rationale, --source, --cited-line, and --engineer-quote (control and non-ASCII characters take more bytes than they count as characters). The row'\''s lane list (the --reviewer values, or the lanes --relog copies) counts toward the bytes but must not be trimmed to fit, and shortening those free-text fields always clears the overflow. Abort without writing.\n' "$LINE_BYTES" "$_LEDGER_LINE_MAX_BYTES" >&2
       exit 2
     fi
 
@@ -568,12 +636,15 @@ case "$SUBCOMMAND" in
     # retirer's own write, which the append below then dedups.
     _review_ledger_check_not_retired "$LEDGER_FILE" "$LINE" "$REF" || exit 2
 
-    # The dedup key excludes schema_version, event_time and id, so two rounds
+    # The dedup key excludes schema_version, event_time, id, reviewed_head and reviewed_tree, so two rounds
     # raising an identical finding both land as separate rows.
+    # A retry after HEAD or the index moved is therefore still a no-op, and the landed row keeps the first attempt's state.
     # The dedup key includes session_id, so two sessions on one branch file each
     # keep their own copy.
+    # A row written before schema 5 has no reviewers key, so it never dedups
+    # against a schema-5 row.
 
-    # Call tally: the jq, awk and git calls that can run without a timeout,
+    # Call tally: the jq, awk, git and cp calls that can run without a timeout,
     # which are the points where an append can hang.
     # Hashing is an in-memory pipe that cannot hang, so the sha256sum and awk
     # pairs that only hash are left out.
@@ -585,17 +656,19 @@ case "$SUBCOMMAND" in
     # A --ref adds capped _lib_jq passes over the resolved file (read, then look
     # up), and a retired --ref adds a read and a compare. A --ref naming a carry
     # repeats the read and look-up once for its rejection advice.
-    # A range-form source adds one capped awk read for the site hash.
+    # A --relog repeats the read and look-up once to copy the --ref row's lanes.
+    # A range-form DEFER or SETTLED source adds one capped awk read for the site hash.
     # _resolve_ledger_location adds capped git calls: symbolic-ref HEAD, the
     # origin/HEAD resolution, and the candidate rev-parse probes.
-    # The bare git rev-parse --show-toplevel and the sweep's find are uncapped.
+    # The reviewed state adds capped git calls (the HEAD look-up, the index path look-up, write-tree, ls-files -u after a failed write-tree, the pin's update-ref, and rev-parse after a failed update-ref) and a capped cp of the index.
+    # The bare git rev-parse --show-toplevel, the sweep's find, and the reviewed-tree capture's index test, mktemp, rm and rmdir are uncapped.
     # With neither timeout nor gtimeout on PATH, each capped call above is an
     # uncapped-hang point.
 
     # The primitive returns nonzero only when the row was neither written nor
     # deduplicated, so the row is lost unless the caller retries.
     _lib_append_json_line_locked "$LEDGER_FILE" "$LOCK_FILE" "$LINE" \
-      '{round, finding, disposition, rationale, source, authoring_agent, authoring_effort, session_id, decided_by, engineer_quote, enforcement_invariant, carry_forward, defer_criterion, ref, cited_line, site_hash}'
+      '{round, finding, disposition, rationale, source, authoring_agent, authoring_effort, reviewers, session_id, decided_by, engineer_quote, enforcement_invariant, carry_forward, defer_criterion, ref, cited_line, site_hash}'
     APPEND_STATUS=$?
     if [ "$APPEND_STATUS" -ne 0 ]; then
       printf 'review-ledger.sh: could not write the ledger row to %s. The row was not recorded.\n' "$LEDGER_FILE" >&2
@@ -624,6 +697,7 @@ case "$SUBCOMMAND" in
     ;;
   show)
     SHOW_OUT=""
+    SHOW_TREND=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --out)
@@ -634,12 +708,24 @@ case "$SUBCOMMAND" in
           SHOW_OUT="$2"
           shift 2
           ;;
+        --trend)
+          if [ -n "$SHOW_TREND" ]; then
+            usage
+            exit 2
+          fi
+          SHOW_TREND=1
+          shift
+          ;;
         *)
           usage
           exit 2
           ;;
       esac
     done
+    if [ -n "$SHOW_TREND" ] && [ -z "$SHOW_OUT" ]; then
+      usage
+      exit 2
+    fi
     if [ -n "$SHOW_OUT" ]; then
       # A stale --out is deleted, and its directory created, before any later step that can exit.
       # render also deletes before resolving the session, but creates the directory only after the ledger resolves.
@@ -734,6 +820,9 @@ case "$SUBCOMMAND" in
       printf 'unchanged\n'
     else
       printf '%s\n' "$SHOW_OUTPUT" | _review_ledger_write_out "$SHOW_OUT" show || exit 1
+      if [ -n "$SHOW_TREND" ] && SHOW_TREND_SERIES=$(printf '%s\n' "$SHOW_OUTPUT" | _review_ledger_trend) && [ -n "$SHOW_TREND_SERIES" ]; then
+        printf 'trend: %s\n' "$SHOW_TREND_SERIES"
+      fi
     fi
     ;;
   render)

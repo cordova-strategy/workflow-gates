@@ -2,7 +2,8 @@
 # _review-ledger-lib.sh — validation, site hash, row reader and render for review-ledger.sh.
 #
 # Sourced by review-ledger.sh after hooks/_lib.sh, whose _lib_jq, _lib_capped,
-# _lib_hash_diff_text and _lib_status_consistent_with_cap_kill it calls. Not executable
+# _lib_hash_diff_text, _lib_status_consistent_with_cap_kill, _lib_is_reviewer_persona,
+# _lib_list_contains and _lib_reviewer_persona_agents it calls. Not executable
 # on its own; source it, do not invoke it.
 # It sets no EXIT trap, because _lib_acquire_append_lock owns the sourcing script's one.
 
@@ -17,6 +18,13 @@ _REVIEW_LEDGER_DEFER_CRITERIA=(
   contract-pinned-at-another-layer
   edge-case-below-current-scale
 )
+
+# The three round-cap consult verdicts, named after the verdict words in code-review/SKILL.md's round-cap section.
+_REVIEW_LEDGER_CONSULT_VERDICTS=(re-plan noise one-defect)
+
+# The lanes that name a source of findings with no roster agent. No entry may
+# be an agent name or an --authoring-agent value.
+_REVIEW_LEDGER_NON_AGENT_LANES=(orchestrator skill-tool unrostered-agent)
 
 # Length of a row's id and of a site hash, in hex digits. 12 digits stay below
 # the PR-body redaction gate's 32-digit hex-run detector.
@@ -48,12 +56,60 @@ _review_ledger_defer_hint() {
   printf 'DEFER needs --source <repo-relative path>[:<start>[-<end>]] and --defer-criterion, one of: %s' "${names//,/, }"
 }
 
+# Appended to a CONSULT rationale rejection, so the message alone tells a caller how to correct its call.
+_review_ledger_consult_hint() {
+  local names
+  names=$(IFS=,; printf '%s' "${_REVIEW_LEDGER_CONSULT_VERDICTS[*]}")
+  printf 'Pass one of: %s' "${names//,/, }"
+}
+
+# Appended to every lane rejection, so the message alone tells a caller how to
+# correct its call.
+_review_ledger_lane_hint() {
+  local personas_list accepted_lanes lane gloss
+  mapfile -t personas_list < <(_lib_reviewer_persona_agents)
+  accepted_lanes=$(printf '%s, ' "${personas_list[@]}")
+  for lane in "${_REVIEW_LEDGER_NON_AGENT_LANES[@]}"; do
+    case "$lane" in
+      orchestrator) gloss=' (a finding no reviewer agent or Skill-tool review raised)' ;;
+      skill-tool) gloss=" (a Skill-tool review's finding)" ;;
+      unrostered-agent) gloss=' (a spawned reviewer agent outside the roster)' ;;
+      *) gloss='' ;;
+    esac
+    accepted_lanes+="$lane$gloss, "
+  done
+  accepted_lanes=${accepted_lanes%, }
+  printf 'Pass --reviewer <lane> once for each lane that raised the finding. Accepted lanes: %s. CLEAN and CONSULT take neither --reviewer nor --relog. Pass --relog instead only when this row records no raise of its own and only re-logs its --ref decision, whose raise an earlier row records, as a reopen, a gate-denial recovery or a --carry-forward withdrawal does.' "$accepted_lanes"
+}
+
 _review_ledger_is_criterion() {
   local candidate="$1" known
   for known in "${_REVIEW_LEDGER_DEFER_CRITERIA[@]}"; do
     [ "$candidate" = "$known" ] && return 0
   done
   return 1
+}
+
+_review_ledger_is_consult_verdict() {
+  local candidate="$1" known
+  for known in "${_REVIEW_LEDGER_CONSULT_VERDICTS[@]}"; do
+    [ "$candidate" = "$known" ] && return 0
+  done
+  return 1
+}
+
+# _review_ledger_validate_consult FINDING RATIONALE SOURCE
+# The round-cap verdict rules of a CONSULT row, with no I/O. An absent SOURCE is "n/a".
+# Prints the reason to stderr and returns 1 on the first violation.
+_review_ledger_validate_consult() {
+  local finding="$1" rationale="$2" source="$3"
+  [ -z "$finding" ] || { _review_ledger_reject "--finding must be omitted for --disposition CONSULT"; return 1; }
+  [ "$source" = "n/a" ] || { _review_ledger_reject "--source must be omitted for --disposition CONSULT"; return 1; }
+  if ! _review_ledger_is_consult_verdict "$rationale"; then
+    _review_ledger_reject "--rationale '$rationale' is missing or not a round-cap verdict for --disposition CONSULT. $(_review_ledger_consult_hint)"
+    return 1
+  fi
+  return 0
 }
 
 # _review_ledger_is_row_id VALUE: true iff VALUE is exactly _REVIEW_LEDGER_HEX_LENGTH lowercase hex digits.
@@ -64,6 +120,15 @@ _review_ledger_is_row_id() {
     *[!0123456789abcdef]*) return 1 ;;
   esac
   [ "${#1}" -eq "$_REVIEW_LEDGER_HEX_LENGTH" ]
+}
+
+# _review_ledger_is_object_id VALUE: true iff VALUE is a 40- or 64-digit lowercase hex git object id.
+# The class lists its digits for the reason _review_ledger_is_row_id gives.
+_review_ledger_is_object_id() {
+  case "$1" in
+    *[!0123456789abcdef]*) return 1 ;;
+  esac
+  [ "${#1}" -eq 40 ] || [ "${#1}" -eq 64 ]
 }
 
 # _review_ledger_validate_flags DISPOSITION DECIDED_BY QUOTE INVARIANT CARRY_FORWARD CRITERION REF CITED_LINE SOURCE [EMPTY_VALUE_FLAGS]
@@ -85,7 +150,7 @@ _review_ledger_validate_flags() {
   fi
 
   case "$disposition" in
-    ADDRESS|CLEAN)
+    ADDRESS|CLEAN|CONSULT)
       [ -z "$decided_by" ] || { _review_ledger_reject "--decided-by is only accepted on SETTLED, or as carry on DEFER (got it on $disposition)"; return 1; }
       ;;
     DEFER)
@@ -102,7 +167,7 @@ _review_ledger_validate_flags() {
       esac
       ;;
     *)
-      _review_ledger_reject "--disposition must be ADDRESS, DEFER, SETTLED, or CLEAN, got '$disposition'"
+      _review_ledger_reject "--disposition must be ADDRESS, DEFER, SETTLED, CLEAN, or CONSULT, got '$disposition'"
       return 1
       ;;
   esac
@@ -146,8 +211,8 @@ _review_ledger_validate_flags() {
     return 1
   fi
 
-  if [ "$disposition" = CLEAN ] && [ -n "$ref" ]; then
-    _review_ledger_reject "--ref must be omitted for --disposition CLEAN"
+  if { [ "$disposition" = CLEAN ] || [ "$disposition" = CONSULT ]; } && [ -n "$ref" ]; then
+    _review_ledger_reject "--ref must be omitted for --disposition $disposition"
     return 1
   fi
   if [ -n "$ref" ] && ! _review_ledger_is_row_id "$ref"; then
@@ -163,17 +228,63 @@ _review_ledger_validate_flags() {
   fi
 
   case "$disposition" in
-    DEFER|SETTLED)
+    ADDRESS|DEFER|SETTLED)
       if [ -z "$source" ] || [ "$source" = "n/a" ]; then
         if [ "$disposition" = DEFER ]; then
           _review_ledger_reject "--source is required for --disposition DEFER. $(_review_ledger_defer_hint)"
         else
-          _review_ledger_reject "--source <repo-relative path>[:<start>[-<end>]] is required for --disposition SETTLED"
+          _review_ledger_reject "--source <repo-relative path>[:<start>[-<end>]] is required for --disposition $disposition"
         fi
         return 1
       fi
       ;;
   esac
+  return 0
+}
+
+# _review_ledger_validate_lanes DISPOSITION DECIDED_BY REF RELOG [LANE...]
+# Lane rules only, with no I/O. RELOG is "1" when --relog was given. Every LANE
+# must be a roster persona or one of _REVIEW_LEDGER_NON_AGENT_LANES. Prints the
+# reason, then the lane hint, to stderr and returns 1 on the first violation.
+_review_ledger_validate_lanes() {
+  local disposition="$1" decided_by="$2" ref="$3" relog="$4"
+  shift 4
+  local lane
+  for lane in "$@"; do
+    if ! _lib_is_reviewer_persona "$lane" && ! _lib_list_contains "$lane" "${_REVIEW_LEDGER_NON_AGENT_LANES[@]}"; then
+      _review_ledger_reject "--reviewer '$lane' is not an accepted lane. $(_review_ledger_lane_hint)"
+      return 1
+    fi
+  done
+
+  if [ "$disposition" = CLEAN ] || [ "$disposition" = CONSULT ]; then
+    if [ "$#" -gt 0 ]; then
+      _review_ledger_reject "--reviewer is not accepted with --disposition $disposition, which takes no lanes. $(_review_ledger_lane_hint)"
+      return 1
+    fi
+    if [ "$relog" = 1 ]; then
+      _review_ledger_reject "--relog is not accepted with --disposition $disposition, which takes no lanes. $(_review_ledger_lane_hint)"
+      return 1
+    fi
+    return 0
+  fi
+
+  if [ "$relog" = 1 ] && [ -z "$ref" ]; then
+    _review_ledger_reject "--relog needs --ref, because it copies the --ref decision's lanes. $(_review_ledger_lane_hint)"
+    return 1
+  fi
+  if [ "$relog" = 1 ] && [ "$decided_by" = carry ]; then
+    _review_ledger_reject "--relog is not accepted on a carry (--decided-by carry), which records a repeat raised this round. $(_review_ledger_lane_hint)"
+    return 1
+  fi
+  if [ "$relog" = 1 ] && [ "$#" -gt 0 ]; then
+    _review_ledger_reject "--reviewer and --relog cannot be combined: --relog copies the --ref decision's lanes. $(_review_ledger_lane_hint)"
+    return 1
+  fi
+  if [ "$relog" != 1 ] && [ "$#" -eq 0 ]; then
+    _review_ledger_reject "--disposition $disposition needs at least one lane (--reviewer) or --relog. $(_review_ledger_lane_hint)"
+    return 1
+  fi
   return 0
 }
 
@@ -343,6 +454,153 @@ _review_ledger_site_hash() {
   printf '%s' "${digest:0:$_REVIEW_LEDGER_HEX_LENGTH}"
 }
 
+# _review_ledger_repo_git REPO_ROOT INDEX_FILE GIT_ARGS...
+# Runs a capped `git -C REPO_ROOT GIT_ARGS...` with its stderr discarded, and returns git's status or the cap's.
+# The subshell unsets the variables that redirect git to another repository or object store, so write-tree and update-ref act on REPO_ROOT alone.
+# A non-empty INDEX_FILE becomes that call's GIT_INDEX_FILE.
+_review_ledger_repo_git() {
+  local repo_root="$1" index_file="$2"
+  shift 2
+  (
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+    if [ -n "$index_file" ]; then
+      export GIT_INDEX_FILE="$index_file"
+    fi
+    _lib_capped git -C "$repo_root" "$@" 2>/dev/null
+  )
+}
+
+# _review_ledger_capture_note STEP CAUSE
+# Prints the one stderr line an append gives for an empty reviewed-state field that git did not report as an expected state.
+_review_ledger_capture_note() {
+  printf 'review-ledger.sh: the reviewed state was not fully recorded (%s: %s). Any row this append writes has an empty reviewed-state field.\n' "$1" "$2" >&2
+}
+
+# _review_ledger_reviewed_head REPO_ROOT
+# Prints HEAD's commit id, or nothing when git reports none, as on an unborn branch.
+# A timeout, or output that is not an object id, also prints nothing, after one stderr note.
+# Returns 1 only after a timeout, so the caller can skip the tree capture.
+_review_ledger_reviewed_head() {
+  local repo_root="$1" head_id head_status=0
+  head_id=$(_review_ledger_repo_git "$repo_root" "" rev-parse --verify -q 'HEAD^{commit}') || head_status=$?
+  if [ "$head_status" -ne 0 ]; then
+    if _lib_status_consistent_with_cap_kill "$head_status"; then
+      _review_ledger_capture_note "HEAD look-up" "timed out, exit $head_status"
+      return 1
+    fi
+    return 0
+  fi
+  if ! _review_ledger_is_object_id "$head_id"; then
+    _review_ledger_capture_note "HEAD look-up" "no object id in the output"
+    return 0
+  fi
+  printf '%s' "$head_id"
+}
+
+# _review_ledger_reviewed_tree REPO_ROOT
+# Prints the id of the index written as a tree object.
+# With no index file, or on an unmerged index, it prints nothing and no note.
+# Any other failure prints nothing after one stderr note.
+# It writes from a copy of the index, so it never takes the repository's index lock.
+# A signal that kills the append mid-capture leaves the work directory behind, as it does for render.
+# Returns 1 only after a timeout.
+_review_ledger_reviewed_tree() {
+  local repo_root="$1" index_path path_status=0 work tree_status=0
+  index_path=$(_review_ledger_repo_git "$repo_root" "" rev-parse --path-format=absolute --git-path index) || path_status=$?
+  if [ "$path_status" -ne 0 ] || [ -z "$index_path" ]; then
+    if _lib_status_consistent_with_cap_kill "$path_status"; then
+      _review_ledger_capture_note "index path look-up" "timed out, exit $path_status"
+      return 1
+    fi
+    if [ "$path_status" -ne 0 ]; then
+      _review_ledger_capture_note "index path look-up" "exit $path_status"
+    else
+      _review_ledger_capture_note "index path look-up" "empty path"
+    fi
+    return 0
+  fi
+  [ -e "$index_path" ] || return 0
+  work=$(mktemp -d "${TMPDIR:-/tmp}/review-ledger-index.XXXXXX" 2>/dev/null) || {
+    _review_ledger_capture_note "temporary directory" "mktemp failed"
+    return 0
+  }
+  case "$work" in
+    /*) ;;
+    *) work="$PWD/$work" ;;
+  esac
+  _review_ledger_reviewed_tree_in "$repo_root" "$index_path" "$work" || tree_status=$?
+  rm -f -- "$work/index" "$work/index.lock"
+  rmdir -- "$work" 2>/dev/null
+  return "$tree_status"
+}
+
+# _review_ledger_reviewed_tree_in REPO_ROOT INDEX_PATH WORK_DIR
+# The body of _review_ledger_reviewed_tree, with WORK_DIR for the index copy.
+# A failed write-tree stays silent only when ls-files lists unmerged entries, because write-tree's exit status does not tell them from an object it could not write.
+# write-tree runs with core.splitIndex off as a precaution against a split index writing a shared index into the git directory.
+_review_ledger_reviewed_tree_in() {
+  local repo_root="$1" index_path="$2" work="$3"
+  local copy_status=0 tree_id tree_status=0 unmerged_entries unmerged_status=0
+  _lib_capped cp -- "$index_path" "$work/index" 2>/dev/null || copy_status=$?
+  if [ "$copy_status" -ne 0 ]; then
+    if _lib_status_consistent_with_cap_kill "$copy_status"; then
+      _review_ledger_capture_note "index copy" "timed out, exit $copy_status"
+      return 1
+    fi
+    _review_ledger_capture_note "index copy" "exit $copy_status"
+    return 0
+  fi
+  tree_id=$(_review_ledger_repo_git "$repo_root" "$work/index" -c core.splitIndex=false write-tree --missing-ok) || tree_status=$?
+  if [ "$tree_status" -ne 0 ]; then
+    if _lib_status_consistent_with_cap_kill "$tree_status"; then
+      _review_ledger_capture_note "write-tree" "timed out, exit $tree_status"
+      return 1
+    fi
+    unmerged_entries=$(_review_ledger_repo_git "$repo_root" "$work/index" ls-files -u) || unmerged_status=$?
+    if [ "$unmerged_status" -eq 0 ] && [ -n "$unmerged_entries" ]; then
+      return 0
+    fi
+    if _lib_status_consistent_with_cap_kill "$unmerged_status"; then
+      _review_ledger_capture_note "write-tree" "exit $tree_status, then ls-files -u timed out, exit $unmerged_status"
+      return 1
+    fi
+    _review_ledger_capture_note "write-tree" "exit $tree_status"
+    return 0
+  fi
+  if ! _review_ledger_is_object_id "$tree_id"; then
+    _review_ledger_capture_note "write-tree" "no object id in the output"
+    return 0
+  fi
+  printf '%s' "$tree_id"
+}
+
+# _review_ledger_pin_tree REPO_ROOT TREE_ID MONTH
+# Points refs/review-ledger/MONTH/TREE_ID at TREE_ID, so git gc keeps the tree and everything under it.
+# The ref's name is its value, so concurrent appenders write one ref with one value.
+# A failed write stays silent when the ref already names the tree, as after another appender won the ref's lock, and otherwise prints one stderr note.
+# Returns 0.
+_review_ledger_pin_tree() {
+  local repo_root="$1" tree_id="$2" month="$3"
+  local pin_ref="refs/review-ledger/$month/$tree_id" pin_status=0 pinned_id pinned_status=0 cause
+  _review_ledger_repo_git "$repo_root" "" update-ref "$pin_ref" "$tree_id" || pin_status=$?
+  [ "$pin_status" -ne 0 ] || return 0
+  if _lib_status_consistent_with_cap_kill "$pin_status"; then
+    cause="timed out, exit $pin_status"
+  else
+    pinned_id=$(_review_ledger_repo_git "$repo_root" "" rev-parse --verify -q "$pin_ref") || pinned_status=$?
+    if [ "$pinned_status" -eq 0 ] && [ "$pinned_id" = "$tree_id" ]; then
+      return 0
+    fi
+    if _lib_status_consistent_with_cap_kill "$pinned_status"; then
+      cause="exit $pin_status, then rev-parse timed out, exit $pinned_status"
+    else
+      cause="exit $pin_status"
+    fi
+  fi
+  printf 'review-ledger.sh: the reviewed tree was recorded but not pinned (update-ref: %s). git gc can delete it once nothing else reaches it.\n' "$cause" >&2
+  return 0
+}
+
 # _review_ledger_row_id LINE
 # Prints the first _REVIEW_LEDGER_HEX_LENGTH hex digits of LINE's sha256.
 _review_ledger_row_id() {
@@ -457,6 +715,38 @@ _review_ledger_lookup_ref() {
   '
 }
 
+# _review_ledger_ref_reviewers LEDGER_FILE REF
+# Prints, as one compact JSON array, the string entries of the `reviewers` array
+# on the first row whose id is REF, or [] when that row holds no array there.
+# Returns 1 with the reason on stderr when the read or the look-up jq fails, or
+# when no row has that id, so each differs from a legitimate [].
+_review_ledger_ref_reviewers() {
+  local ledger_file="$1" ref="$2" rows reviewers
+  rows=$(_review_ledger_read_rows "$ledger_file") || {
+    _review_ledger_reject "could not read the ledger to copy the --ref decision's lanes (jq missing, failed, or timed out). Abort without writing."
+    return 1
+  }
+  # shellcheck disable=SC2016 # single-quoted on purpose: $ref and $row are jq's own variables, and double-quoting would expand them in the shell before jq sees them.
+  reviewers=$(printf '%s\n' "$rows" | _lib_jq -n -c --arg ref "$ref" "$_REVIEW_LEDGER_JQ_COMMON"'
+    [inputs | select((.id | s) == $ref)] | .[0] as $row
+    | if $row == null then null
+      else ($row.reviewers) as $lanes
+        | if ($lanes | type) == "array" then [$lanes[] | select(type == "string")] else [] end
+      end
+  ') || reviewers=""
+  case "$reviewers" in
+    '')
+      _review_ledger_reject "could not read the ledger to copy the --ref decision's lanes (jq missing, failed, or timed out). Abort without writing."
+      return 1
+      ;;
+    null)
+      _review_ledger_reject "--ref $ref is no longer in the ledger, so its lanes cannot be copied for --relog. Run 'review-ledger.sh show' to list the ids."
+      return 1
+      ;;
+  esac
+  printf '%s' "$reviewers"
+}
+
 # _review_ledger_retirer_pointer RETIRER_ID RETIRER_DISP
 # Prints the clause that points a rejected --ref at the row that retired it, and
 # nothing otherwise. A DEFER or SETTLED retirer is itself a --ref target, so it
@@ -485,7 +775,7 @@ _review_ledger_carry_ref_advice() {
     <<<"$decision_info"
   [ "$decision_is_decision" = 1 ] || return 0
   if [ -z "$decision_retired_by" ]; then
-    printf '; its decision is %s. ADDRESS --ref %s reopens that decision and retires its carries from the PR block too' \
+    printf '; its decision is %s. ADDRESS --ref %s --relog with the decision'"'"'s --source reopens that decision and retires its carries from the PR block too' \
       "$decision_id" "$decision_id"
   elif _review_ledger_is_row_id "$decision_retired_by"; then
     printf '; its decision is %s, which row %s already retired, so it cannot be reopened' "$decision_id" "$decision_retired_by"
@@ -581,16 +871,17 @@ _review_ledger_check_ref() {
 # Rejects the --ref a non-carry row names when _review_ledger_check_ref found it
 # retired, unless a non-carry row that names REF holds the same fields as LINE.
 # That is a retry of a write that already landed, and the append then dedups it.
-# The fields compared are every one except id, schema_version and event_time,
-# which is the append's dedup key. Returns 1 with the reason on stderr, and also
-# when the ledger cannot be read.
+# The fields compared are every one except id, schema_version, event_time, reviewed_head and reviewed_tree,
+# which is the append's dedup key. A retry whose lane set differs from the landed
+# row's is therefore rejected as retired, not deduped. Returns 1 with the reason
+# on stderr, and also when the ledger cannot be read.
 _review_ledger_check_not_retired() {
   local ledger_file="$1" line="$2" ref="$3" is_retry
   [ -n "$_REVIEW_LEDGER_REF_RETIRED_BY" ] || return 0
   # shellcheck disable=SC2016 # single-quoted on purpose: $candidate and $ref are jq's own variables, and double-quoting would expand them in the shell before jq sees them.
   is_retry=$(_review_ledger_read_rows "$ledger_file" | _lib_jq -n -r --argjson candidate "$line" --arg ref "$ref" \
     "$_REVIEW_LEDGER_JQ_COMMON"'
-    def dedup_fields: del(.id, .schema_version, .event_time, .source_repo_hash);
+    def dedup_fields: del(.id, .schema_version, .event_time, .source_repo_hash, .reviewed_head, .reviewed_tree);
     ($candidate | dedup_fields) as $key
     | any(inputs | select((is_carry | not) and ((.ref | s) == $ref)); dedup_fields == $key)
   ') || is_retry=""
@@ -651,7 +942,7 @@ _review_ledger_carry_line() {
   else
     shown_finding="a finding (not shown: jq could not clean it)"
   fi
-  printf 'review-ledger.sh: carry of decision %s (decided %s, round %s; %s): the orchestrator matched %s to it and the engineer did not see this finding; reopen %s by logging ADDRESS --ref %s, which retires that decision and its carries from the PR block.\n' \
+  printf 'review-ledger.sh: carry of decision %s (decided %s, round %s; %s): the orchestrator matched %s to it and the engineer did not see this finding; reopen %s by logging ADDRESS --ref %s --relog with the decision'"'"'s --source, which retires that decision and its carries from the PR block.\n' \
     "$ref" "${ref_event_date:-unknown}" "$ref_round" "$basis" "$shown_finding" "$ref" "$ref"
 }
 
@@ -780,19 +1071,37 @@ def last_cell:
   end
 '
 
+# Only rows with an integer round from 1 to 9999 count, the range append accepts.
+# `floor` joins a stored `1.0` to round 1 and prints it as `1`, which jq 1.7 would otherwise print as written.
+# shellcheck disable=SC2016 # single-quoted on purpose: $disposition and $count are jq's own variables, and double-quoting would expand them in the shell before jq sees them.
+_REVIEW_LEDGER_JQ_TREND='
+def counted_round: type == "number" and . == floor and . >= 1 and . <= 9999;
+def raised: (.disposition | s) as $disposition
+  | $disposition == "ADDRESS" or $disposition == "DEFER" or $disposition == "SETTLED";
+def round_entry:
+  ([.[] | select(raised)] | length) as $count
+  | "round \(.[0].round): \(if $count == 0 then "clean" else $count end)";
+
+[inputs | select(type == "object" and (.round | counted_round) and ((.disposition | s) != "CONSULT")) | .round |= floor]
+| if length == 0 then empty
+  else group_by(.round) | map(round_entry) | join(", ")
+  end
+'
+
+# _review_ledger_trend
+# Reads ledger rows on stdin, one JSON object per line, and prints nothing when no row has a counted round.
+_review_ledger_trend() {
+  _lib_jq -n -r "$_REVIEW_LEDGER_JQ_COMMON$_REVIEW_LEDGER_JQ_TREND"
+}
+
 # _review_ledger_confirm_ignored REAL_ROOT NAME SUBCOMMAND TARGET
 # Succeeds only when git confirms agent-reviews/NAME is ignored in REAL_ROOT.
 # Exit 1 from `git check-ignore` (not ignored, negated, or tracked) and every
 # status other than 0 and 1 (a fatal error, a timeout, a missing git) both
-# refuse. The subshell scrubs the variables that redirect git to another
-# repository, as worktree-ensure.sh and deny-reviewer-tree-mutation.sh do.
-# Returns 1 with the reason on stderr.
+# refuse. Returns 1 with the reason on stderr.
 _review_ledger_confirm_ignored() {
   local real_root="$1" name="$2" subcommand="$3" target="$4" ignore_status
-  (
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-    _lib_capped git -C "$real_root" check-ignore -q -- "agent-reviews/$name" 2>/dev/null
-  )
+  _review_ledger_repo_git "$real_root" "" check-ignore -q -- "agent-reviews/$name"
   ignore_status=$?
   case "$ignore_status" in
     0) return 0 ;;

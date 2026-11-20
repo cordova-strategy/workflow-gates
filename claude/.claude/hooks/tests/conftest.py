@@ -22,11 +22,16 @@ from helpers import (
     git_toplevel,
     init_git_repo_with_commit,
     install_shell_exec_guard,
+    install_unwarmed_stub_guard,
     live_process,
+    run_autonomous_shipping_statement,
     scaled_shim_sleep,
     symlink_hooks_lib_chain,
+    write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
+
+from ._cursor_identity_fixtures import clear_adapter_environment
 
 # Shim sleep duration for the git/gh-timeout regression tests below: long
 # enough that a broken (uncapped) call site never returns before the
@@ -249,16 +254,15 @@ def _write_conditional_sleep_shim(
     post_sleep = (
         f"  echo {shlex.quote(fake_output)}\n  exit 0\n" if fake_output is not None else ""
     )
-    fake_binary = bin_dir / binary_name
-    fake_binary.write_text(
+    write_prewarmed_stub(
+        bin_dir / binary_name,
         f"#!/bin/bash\n"
         f"if {match_condition}; then\n"
         f"{sleep_line}"
         f"{post_sleep}"
         f"fi\n"
-        f'exec {real_binary} "$@"\n'
+        f'exec {real_binary} "$@"\n',
     )
-    fake_binary.chmod(0o755)
 
 
 @pytest.fixture
@@ -274,9 +278,10 @@ def git_timeout_shim(tmp_path):
     (e.g. a `-C <dir>` prefix shifts every position) and must be re-audited
     whenever that call site's argv shape changes.
 
-    Skips when `git` is absent, or when neither `timeout(1)` nor
-    `gtimeout(1)` is available (stock macOS ships neither without Homebrew
-    coreutils).
+    Skips when `git` is absent. `install` also skips when neither
+    `timeout(1)` nor `gtimeout(1)` is available (stock macOS ships neither
+    without Homebrew coreutils), except with `exit_status`, which never
+    engages the cap.
 
     The PATH dict is built inside `install`, not at fixture setup, so it
     reads `os.environ["PATH"]` at the test's own call time. A caller that
@@ -307,8 +312,6 @@ def git_timeout_shim(tmp_path):
     real_git = shutil.which("git")
     if not real_git:
         pytest.skip("git not found in PATH")
-    if not shutil.which("timeout") and not shutil.which("gtimeout"):
-        pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
 
     def install(
         match_condition: str,
@@ -317,6 +320,8 @@ def git_timeout_shim(tmp_path):
         sigterm_immune: bool = False,
         exit_status: int | None = None,
     ) -> dict[str, str]:
+        if exit_status is None and not shutil.which("timeout") and not shutil.which("gtimeout"):
+            pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
         if sigterm_immune and not _real_timeout_is_gnu_coreutils():
             pytest.skip("scaled sub-second -k grace is truncated to 0 by a non-GNU timeout, so SIGKILL never fires")
         _write_conditional_sleep_shim(
@@ -451,11 +456,13 @@ def gh_timeout_shim(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _guard_shell_exec(monkeypatch):
+def _guard_shell_exec(monkeypatch, tmp_path_factory):
     """Fail a test that execs a shell file in a way that can pass without the file running.
     The wrapper lives in helpers.install_shell_exec_guard; each test tree defines its own
-    fixture because importing one into a conftest trips ruff F401."""
+    fixture because importing one into a conftest trips ruff F401.
+    It also fails a launch under the scaled timeout shim whose PATH holds a stub write_prewarmed_stub did not write."""
     install_shell_exec_guard(monkeypatch)
+    install_unwarmed_stub_guard(monkeypatch, tmp_path_factory.getbasetemp())
 
 
 @pytest.fixture(autouse=True)
@@ -470,6 +477,18 @@ def _clear_claude_pid_env(monkeypatch):
     monkeypatch.delenv("CLAUDE_PID", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _clear_adapter_env(monkeypatch):
+    """_lib_adapter_session_pair reads CLAUDE_CONFIG_ADAPTER_SESSION_ID and
+    CLAUDE_CONFIG_ADAPTER_HOST_PID from its own environment. A suite run from a
+    Cursor agent's Shell call inherits both, and the test runners below copy
+    the parent environment wholesale, so a real value would resolve an identity
+    the test never set. test_cursor_adapter_hooks_env_scrub.py runs this
+    fixture's own test.
+    """
+    clear_adapter_environment(monkeypatch)
+
+
 @pytest.fixture
 def isolated_home(monkeypatch, tmp_path):
     """Sandbox $HOME so the hooks' marker files don't collide with real state."""
@@ -481,6 +500,41 @@ def isolated_home(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     return home
+
+
+@pytest.fixture
+def armed_home(isolated_home):
+    """isolated_home plus the machine-level autonomous-shipping sentinel."""
+    marker = isolated_home / ".claude" / "autonomous-shipping-required"
+    marker.write_text("# machine sentinel\n")
+    return isolated_home
+
+
+@pytest.fixture
+def shipping_repo(tmp_path):
+    """A committed git repo for tests of hooks that resolve a repo from a payload `.cwd`."""
+    return init_git_repo_with_commit(tmp_path / "shipping-repo", branch="main")
+
+
+@pytest.fixture
+def non_repo_dir(tmp_path):
+    """An existing directory outside any git repo, for a process cwd or payload `.cwd` that resolves to no repo."""
+    directory = tmp_path / "not-a-repo"
+    directory.mkdir()
+    return directory
+
+
+@pytest.fixture
+def shipping_statement(armed_home):
+    """Returns a callable that returns the text _lib_autonomous_shipping_statement emits for a repo root.
+    Hook tests compare emitted text against it, so a hook whose text drifts from the helper's fails."""
+
+    def statement_for(repo_root: Path) -> str:
+        result = run_autonomous_shipping_statement(armed_home, str(repo_root))
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    return statement_for
 
 
 @pytest.fixture

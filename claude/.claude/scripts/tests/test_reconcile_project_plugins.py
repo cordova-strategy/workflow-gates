@@ -44,6 +44,7 @@ from helpers import (
     scaled_shim_sleep,
     v2_registry_entry,
     write_plugin_registry,
+    write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
 
@@ -138,15 +139,14 @@ def _write_python3_wrapper_for_dash_c_calls(bin_dir: Path, *, on_dash_c: str) ->
     real python3. The reconciler's lock probe is its only `-c` call, so the snippet targets that probe alone."""
     real_python3 = shutil.which("python3")
     assert real_python3, "python3 not found on this machine's PATH"
-    wrapper = bin_dir / "python3"
-    wrapper.write_text(
+    write_prewarmed_stub(
+        bin_dir / "python3",
         "#!/bin/sh\n"
         'for arg in "$@"; do\n'
         f'  if [ "$arg" = "-c" ]; then {on_dash_c}; break; fi\n'
         "done\n"
-        f'exec {shlex.quote(real_python3)} "$@"\n'
+        f'exec {shlex.quote(real_python3)} "$@"\n',
     )
-    wrapper.chmod(0o755)
 
 
 @contextlib.contextmanager
@@ -1504,8 +1504,7 @@ class TestLock:
         The probe runs from the bootstrap directory, so the cwd half of the plant is also kept out by the `cd`.
         `fcntl` is a builtin on some Python builds and cannot be shadowed, so `sitecustomize` (which `site` imports
         from PYTHONPATH at startup) carries the `-I` check on those builds. It fires only for a `python3 -c`
-        invocation, because the `claude` shim is also a python3 script and inherits the same PYTHONPATH.
-        It reads `sys.orig_argv`, which needs Python 3.10 or newer; the repo floor is 3.11."""
+        invocation, because the `claude` shim is also a python3 script and inherits the same PYTHONPATH."""
         repo = tmp_path / "repo"
         init_reconciler_repo(repo, enabled_plugins={"foo@bar": True})
         config_dir = tmp_path / "cfg"

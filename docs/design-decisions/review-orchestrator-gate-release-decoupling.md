@@ -4,6 +4,8 @@
 
 **Partially superseded by [review-orchestrator-routing-gate.md](review-orchestrator-routing-gate.md) (2026-10-17):** a `PreToolUse` `Skill` gate replaces the SessionStart hook that "Staged rollout" names as the key's delivery, and a round that gate routes counts toward the dogfood, with its deny text added to the last criterion's sources. The gate names the agent only in that text and constrains nothing the agent does. Everything else here stands, including the held-back `TRIGGER` widening and the dogfood that gates flipping the key's default.
 
+**Partially superseded by [One consult process re-arms every three reviewed states](round-cap-consult-rearm.md) (2026-10-29):** the round-cap consult no longer fires once per branch. It re-arms after every consult.
+
 The decision is a minimal dedicated `review-orchestrator` agent. It runs one `/code-review` round per dispatch in its own context, so a dirty round's skill body, findings read-back, and fix churn stay out of the main session. The bar for its guardrails is that it must be no weaker than an unconstrained `general-purpose` dispatch, not that it be airtight. Its tree and marker rules are therefore a prose contract, backed only by hooks that already fail loudly. The cost premise is that a subagent-wrapped round saves main-session context, so the agent pays for itself on rounds that end without a `HALT:` entry and costs one extra round on a halted one, because that review then continues inline. The premise is unmeasured, and the post-merge dogfood does not measure it.
 
 **The agent is a Sonnet agent with `Skill`, `Agent`, `Read`, `Grep`, `Glob` and `Bash`, and no `Edit` or `Write`.** It pins `model: sonnet` and `effort: high`. Leaving out `Edit` and `Write` steers every fix to `code-writer`. `Bash` can still write, which the accepted residuals below record. Body item 2 points the agent only at the `Agent Briefing` and `Model & Effort Routing` sections of CLAUDE.md's Main session, so its charter excludes a commit and a `/code-review` re-run after its own fix.
@@ -29,7 +31,14 @@ Every stop in the protocol fails closed. The parent runs no `check` before the f
 
 **The protocol lives in the skill, and the agent description stays a thin shell.** The description says what the agent does, when it fires, and where the dispatching session's protocol lives. It carries no protocol. The `subagent-delegation` skill's own `TRIGGER` already covers delegating a multi-step gate/review loop, and its exception section already prescribes separate bounded per-step dispatches that the orchestrator sequences between. Two tripwires pin the contract's ends and nothing else:
 - `test_agent_roster.py` pins the description's explicit-request `TRIGGER`, its `subagent-delegation` pointer, and that no second `TRIGGER` clause stands outside `DO NOT TRIGGER`.
-- `test_skills.py` pins that the protocol section carries the exact allowlisted marker-check command as a whole code span, `:(top,literal)`, `no single or double quote`, `Review-findings persistence` and `only when the user explicitly asks`, that the section and the agent body both name `Fix paths:`, `Marker:` and `HALT:`, and that the `code-review` headings and `Spawn decisions:` line the agent body relies on still exist.
+- `test_review_orchestrator_and_review_pr.py` pins these properties:
+  - The protocol section carries the exact allowlisted marker-check command as a whole code span.
+  - The protocol section carries `:(top,literal)`.
+  - The protocol section carries `no single or double quote`.
+  - The protocol section carries `Review-findings persistence`.
+  - The protocol section carries `only when the user explicitly asks`.
+  - The section and the agent body both name `Fix paths:`, `Marker:`, `Not addressed:` and `HALT:`.
+  - The `code-review` headings, the `subagent-delegation` gate/review-loop heading and the `Spawn decisions:` line the agent body relies on still exist.
 
 Every other rule in the protocol is deliberately unpinned. Under the bar above, a dropped rule surfaces in dogfood or review, not in a test.
 
@@ -89,4 +98,4 @@ If the dogfood fails, a forward change removes the agent, the test entries that 
 - `claude/.claude/agents/review-orchestrator.md`, the agent this decision describes.
 - `claude-skills/skills/subagent-delegation/SKILL.md`, whose gate/review-loop exception holds the dispatching session's protocol.
 - `claude/.claude/hooks/_lib.sh` and `claude/.claude/hooks/enforce-marker-script-shape.sh`, for `_LIB_NO_GATE_RELEASE_AGENTS` and the hook whose roster this decision deliberately does not add the agent to.
-- `claude/.claude/hooks/tests/test_agent_roster.py` and `claude-skills/skills/tests/test_skills.py`, for the two contract-end tripwires.
+- `claude/.claude/hooks/tests/test_agent_roster.py` and `claude-skills/skills/tests/test_review_orchestrator_and_review_pr.py`, for the two contract-end tripwires.

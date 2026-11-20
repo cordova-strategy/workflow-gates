@@ -24,7 +24,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, NoReturn
 
-from transcript_analysis import corpus, cost, gh_cli, pr_cost_ledger, pricing, render, review_rounds, scope
+from transcript_analysis import corpus, cost, gh_cli, pr_cost_ledger, pricing, render, review_rounds, scope, session_pricing
 
 _SECONDS_PER_DAY = 86400
 
@@ -536,7 +536,7 @@ def _accumulate_session(
         usage = _record_usage(rec)
         if usage is None:
             continue
-        if cost._usage_is_invalid(usage):
+        if session_pricing._usage_is_invalid(usage):
             totals.invalid_usage_records += 1
             continue
         ts = corpus._parse_ts(rec.get("timestamp"))
@@ -1842,3 +1842,27 @@ def cmd_period_cost(args: argparse.Namespace) -> None:
     sys.stderr.flush()
     sys.stdout.write(report + "\n")
     sys.stdout.flush()
+
+
+def _add_period_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
+    p_period_cost = subparsers.add_parser(
+        "period-cost",
+        help=(
+            "Per-PR and per-review Claude Code spend for an inclusive UTC date range, grouped by repository, as"
+            " Slack mrkdwn. The scope is fixed to the active account's whole projects directory, for an account"
+            " that works for one project owner; no scope flags. Calls gh. --sample prints a synthetic report."
+        ),
+    )
+    p_period_cost.add_argument(
+        "--since", metavar="DATE", type=scope._iso_date,
+        help="Inclusive start date, zero-padded YYYY-MM-DD; required unless --sample",
+    )
+    p_period_cost.add_argument(
+        "--until", metavar="DATE", type=scope._iso_date,
+        help="Inclusive end date, zero-padded YYYY-MM-DD; required unless --sample",
+    )
+    p_period_cost.add_argument(
+        "--sample", action="store_true",
+        help="Print the synthetic sample report; reads no transcript and runs no git or gh. Refuses --since and --until.",
+    )
+    p_period_cost.set_defaults(func=cmd_period_cost)

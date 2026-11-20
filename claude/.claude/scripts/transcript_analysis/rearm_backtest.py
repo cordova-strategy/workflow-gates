@@ -18,6 +18,7 @@ from pathlib import Path
 from transcript_analysis import handoff_nudge, render, scope
 
 _REARM_BACKTEST_DEFAULT_SPACINGS: tuple[int, ...] = (40_000, 80_000, 120_000)
+_REARM_BACKTEST_DEFAULT_SPACINGS_ARG: str = ",".join(str(spacing) for spacing in _REARM_BACKTEST_DEFAULT_SPACINGS)
 
 
 def _hook_observable_boundaries(records: Sequence[dict]) -> list[int]:
@@ -253,7 +254,7 @@ def _parse_rearm_spacings_arg(args: argparse.Namespace) -> list[int]:
     """Parse --spacings' comma-separated token list into a list of positive
     ints, defaulting to _REARM_BACKTEST_DEFAULT_SPACINGS. Exits 2 on a
     non-integer or non-positive value."""
-    raw: str = getattr(args, "spacings", None) or ",".join(str(s) for s in _REARM_BACKTEST_DEFAULT_SPACINGS)
+    raw: str = getattr(args, "spacings", None) or _REARM_BACKTEST_DEFAULT_SPACINGS_ARG
     spacings: list[int] = []
     for token in raw.split(","):
         token = token.strip()
@@ -556,3 +557,46 @@ def _rearm_backtest_report(args: argparse.Namespace, today: date, roots: Sequenc
             "Re-arms tolerated at voluntary compliance: no voluntary session(s) with ignored="
             f" present ({conversion['no_ignored_field']:,} voluntary session(s) missing ignored=)"
         )
+
+
+def _add_rearm_backtest_subparser(subparsers: argparse._SubParsersAction) -> None:
+    p_rearm_backtest = subparsers.add_parser(
+        "rearm-backtest",
+        help=(
+            "Backtest candidate re-arm band spacings for the handoff nudge's one-shot fire"
+            " against the recorded corpus: predicted total $ and C_bar per spacing, under both"
+            " perfect-compliance and compliance-realistic operator-response models."
+            " Redacted by default."
+        ),
+    )
+    scope._add_project_scope_args(p_rearm_backtest)
+    scope._add_extra_config_dirs_arg(
+        p_rearm_backtest,
+        f"{scope._EXTRA_CONFIG_DIRS_HELP_PREAMBLE} Composes with --this-repo, scoping to this repo"
+        " across every resulting root; --no-redact is refused once this puts more than one"
+        " root in scope.",
+    )
+    p_rearm_backtest.add_argument(
+        "--since", metavar="Nd",
+        help="Limit to sessions with a first timestamp in the last N days (e.g. 35d); whole-session scope.",
+    )
+    p_rearm_backtest.add_argument(
+        "--branches", metavar="B1,B2,...",
+        help="Whole-session branch filter: a session with no matching main-thread turn is excluded (default: all).",
+    )
+    p_rearm_backtest.add_argument(
+        "--no-redact", action="store_true",
+        help=(
+            "This report's output is aggregate-only (no project names or session IDs), so"
+            " --no-redact has no effect on most of its content, but at single-root scope it"
+            " prints the literal .handoff-nudge.log path (instead of an account-N label) in the"
+            " per-root log-size line. It still prints the DO NOT PUBLISH banner and enforces the"
+            " same multi-root refusal as cost, for CLI parity. Refused when --config-dir puts"
+            " more than one root in scope."
+        ),
+    )
+    p_rearm_backtest.add_argument(
+        "--spacings", metavar="N1,N2,...", default=_REARM_BACKTEST_DEFAULT_SPACINGS_ARG,
+        help="Comma-separated candidate re-arm spacings in tokens past the first fire (default: %(default)s).",
+    )
+    p_rearm_backtest.set_defaults(func=cmd_rearm_backtest)

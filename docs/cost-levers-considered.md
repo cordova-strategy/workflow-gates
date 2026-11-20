@@ -113,6 +113,8 @@ Full empirical record: [`case-studies/hashline-edit-format.md`](case-studies/has
 | Extending `read-scope` to cover non-tool categories | Rejected | Its cohort model is `Read`-call-specific; every non-tool category (conversation-history replay, assistant text/thinking, the static system prefix) falls outside its frame. |
 | `context-distribution` as the host subcommand | Rejected | Buckets sessions by peak context without decomposing what filled it — a different question. Its redaction pattern (no redact map, no per-project label) was adopted anyway; see `docs/transcript-analysis.md`'s "Corpus scope" section. |
 
+The `read-scope` figures in the table above predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis.md` § "read-cost").
+
 ## From `pin-explore-to-sonnet.md` (this plan) — Step 1's superseded earlier draft
 
 | Lever | Verdict | Measured reason |
@@ -281,6 +283,9 @@ before citing them forward.
 | Symbol-level navigation as a token-reduction lever | Rejected, below the double-digit bar | Upper bound ≈3.8% of billed input tokens on the most code-dense account, ≈1.7% on the other measured. `Read` output is ≈11.7% of billed input tokens, and only the whole-file-indexable-code slice — 32.6% of all read volume — is addressable at all. Markdown is the largest read bucket at 42.6% and LSP does not touch it. Both bounds carry an unverified read-to-billed conversion that could move in either direction, and no discount for comprehension reads a symbol lookup cannot replace. The 11.7% is against billed input tokens; the `context-composition-analyzer.md` entry above measures the same content against cumulative prompt-token growth, which counts a chunk once on entry rather than on every subsequent turn — different denominators, not conflicting figures. |
 | Code-dense repositories as a proxy for code-dense reading | Refuted | The account with by far the most statically-analyzable source still read 42.6% Markdown against 40.8% code. Portfolio composition does not predict read composition; measure the transcripts, not the tree. |
 | Enabling the native code-intelligence plugins | Adopted for diagnostics, not for tokens | Post-edit type errors without a compiler or linter run (vendor-documented, unmeasured here). Installed at user scope per account, so `claude/.claude/settings.json` is untouched and adoption is deliberately unrecorded in-repo. Carries a documented memory cost on large projects and false-positive import diagnostics in misconfigured monorepos. |
+
+The read-volume figures in the symbol-navigation rows above (11.7%, 32.6%, 40.8%, 42.6%) predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis.md` § "read-cost").
+
 ## From `background-slow-bash-calls.md` — "Default slow/network-bound Bash calls to `run_in_background`"
 
 | Lever | Verdict | Measured reason |
@@ -750,6 +755,10 @@ No code, skill, hook, or test change ships from this investigation.
 
 **2026-10-24 follow-up:** the suggested-fix-wording form of the lever above is adopted by judgment, not by measurement; the rule lives in `code-review/SKILL.md` § "Output format". The `code-writer` form stays deferred.
 
+**2026-11-17 follow-up:** review-ledger rows from schema 6 on store `reviewed_head` and `reviewed_tree` (see `docs/scripts.md`'s `review-ledger.sh` entry), so each round logged from then on records the commit and index it was appended against. `reviewed_tree` is the index at append time, so a staged round's state is recorded too. The record is per round, while "Reopening would need" asks for one per cumulative pass, and no row field marks a pass kind. The pass kind stays in `/ready-for-review`'s disposition record, not in the ledger, so a measurement of cumulative passes takes them from that record, and a pair whose `reviewed_head` values differ is a stratum, not a cumulative-pass label. Each recorded tree is pinned under a local ref, best-effort, so it resolves until that ref is deleted unless its pin failed, and that entry gives the audit command that finds a failed pin. A measurement read from these rows keeps `comment-discipline-reviewer` outside the comparison, for the reason the scan's limits give, and can place `skill-fidelity-reviewer`'s findings by each row's `source`, as it places any lane's. Nothing records which finding's suggested fix wrote a line, and the lever stays deferred.
+
+**2026-11-19 follow-up:** no staged-round measurement is scheduled, so the `code-writer` form stays deferred. The record of which finding's suggested fix wrote each line is not built ahead of that measurement, because the measurement is its only consumer.
+
 ## From `haiku-routing-surfaces.md` — "Haiku routing surfaces: measure Haiku's locate recall, then pin and route the locate lane"
 
 | Lever | Verdict | Measured reason |
@@ -766,8 +775,14 @@ No code, skill, hook, or test change ships from this investigation.
 **Re-run recipe**, against a separate clean checkout at the fixture's pinned commit — the checkout holding the scorer differs from that commit, so pointing the scorer at itself would turn its own files into false positives:
 
 ```bash
-evals/measure_explore_recall.py --fixtures evals/fixtures/explore-recall-cases.json \
+scripts/venv-run.sh python3 evals/measure_explore_recall.py --fixtures evals/fixtures/explore-recall-cases.json \
   --repo-dir <clean-checkout-at-pinned-commit> --timeout-s 300
 ```
 
 The fixture's own `pinned_commit` field names the exact commit to check out; the checkout must be clean (`git status --porcelain` empty) at that commit before any run.
+
+## From a 2026-11-01 measurement — "Gate large reads and redirect them to a cheaper worker"
+
+| Lever | Verdict | Measured reason |
+|---|---|---|
+| Hook-deny large whole-file reads and redirect them to a worker model | Rejected (measured) | Never-edited main-thread whole-file reads over 350 lines are about 0.0% of total spend in cache-read-token equivalents, not dollars. See [`design-decisions/large-read-gate-declined.md`](design-decisions/large-read-gate-declined.md). |

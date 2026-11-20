@@ -6,12 +6,9 @@ One layer per part of the contract, so a failure is localized:
 - The git-backed layer runs `main` against a scratch repository.
 - The subprocess layer covers exit status, stderr and the `&&` chain at the process boundary.
 TestSkillContract ties the keys and command lines the skill names to the script's.
-
-Python-floor tests hold the script to 3.11 grammar. They do not cover stdlib APIs added after 3.11.
 """
 from __future__ import annotations
 
-import ast
 import importlib.util
 import os
 import re
@@ -27,7 +24,6 @@ import pytest
 from helpers import SKILLS_DIR, init_git_repo_with_commit
 
 from .conftest import _INHERITED_GIT_VARIABLES
-from .test_plan_push_preflight import _fstring_offenders
 
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "pr-create-preflight.py"
 _SKILL_MD = SKILLS_DIR / "ready-for-review" / "SKILL.md"
@@ -804,19 +800,6 @@ class TestDocstringContract:
         assert _docstring_reason_codes(preflight) == preflight._REASON_CODES
 
 
-class TestPythonFloor:
-    def test_script_parses_under_python_311_grammar(self) -> None:
-        """Covers 3.11 grammar except PEP 701 f-strings, which parse accepts."""
-        ast.parse(_SCRIPT_PATH.read_text(), feature_version=(3, 11))
-
-    @pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 701 f-strings only parse on 3.12+")
-    def test_script_has_no_fstring_that_only_python_312_accepts(self) -> None:
-        """Covers the PEP 701 f-string forms that feature_version=(3, 11) accepts."""
-        assert _fstring_offenders('f"{d["k"]}"') != [], "the check must flag a nested string literal"
-
-        assert _fstring_offenders(_SCRIPT_PATH.read_text()) == []
-
-
 _STEP1_START = "\n## 1. Preconditions (halt on fail)\n"
 _STEP2_START = "\n## 2."
 _STEP8_START = "\n## 8. Create PR if missing (skip if PR already exists)\n"
@@ -831,7 +814,7 @@ def _skill_section(start: str, end: str) -> str:
     return after_heading.split(end, 1)[0]
 
 
-# test_skills.py pins the full clauses around these commands.
+# test_ready_for_review_skill.py pins the full clauses around these commands.
 class TestSkillContract:
     def test_step1_runs_ticket_mode_and_names_its_key_and_the_none_value(self, preflight) -> None:
         section = _skill_section(_STEP1_START, _STEP2_START)

@@ -75,7 +75,11 @@ def _classify_content_item(record_type: str, item, *, is_compact_summary: bool =
 
 
 def _split_context_sequences(records: list[dict]) -> list[list[dict]]:
-    """Splits at a compact_boundary record or an isSidechain toggle between consecutive records."""
+    """Splits at a compact_boundary record or an isSidechain toggle between consecutive conversation records.
+
+    Records outside corpus.CONVERSATION_RECORD_TYPES are skipped: an api-request-blob record has no isSidechain
+    key and would read as a toggle.
+    """
     sequences: list[list[dict]] = []
     current: list[dict] = []
     current_sidechain: bool | None = None
@@ -85,6 +89,8 @@ def _split_context_sequences(records: list[dict]) -> list[list[dict]]:
                 sequences.append(current)
             current = []
             current_sidechain = None
+            continue
+        if rec.get("type") not in corpus.CONVERSATION_RECORD_TYPES:
             continue
         rec_sidechain = bool(rec.get("isSidechain"))
         if current and rec_sidechain != current_sidechain:
@@ -465,15 +471,11 @@ def _add_context_composition_subparser(subparsers: argparse._SubParsersAction) -
         ),
     )
     scope._add_project_scope_args(p_context_comp)
-    p_context_comp.add_argument(
-        "--config-dir", action="append", dest="extra_config_dirs", metavar="DIR",
-        help=(
-            "Additional Claude Code config directory to scan (repeatable). The default resolved"
-            " config dir is always scanned first. Each supplied directory must contain a projects/"
-            " subdirectory, or it is rejected. Composes with --this-repo, scoping to this repo"
-            " across every resulting root; --no-redact is refused once this puts more than one"
-            " root in scope."
-        ),
+    scope._add_extra_config_dirs_arg(
+        p_context_comp,
+        f"{scope._EXTRA_CONFIG_DIRS_HELP_PREAMBLE} Composes with --this-repo, scoping to this repo"
+        " across every resulting root; --no-redact is refused once this puts more than one"
+        " root in scope.",
     )
     p_context_comp.add_argument(
         "--since", metavar="Nd",

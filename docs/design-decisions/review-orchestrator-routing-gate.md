@@ -2,6 +2,8 @@
 
 *2026-10-17.*
 
+**Superseded in part (2026-11-01):** Dogfood recipe step 1's reason, "no transcript records the key's state", no longer holds for a session with rows in the log that `docs/session-config-keys-log.md` describes. When a log row records the routing key as on, the escape audit reads an un-denied block with no leading `unrouted` under it as "the gate did not run". Such a block can instead come from a routing-key flip after that row. That doc says when a row shows a flip. Every other clause here stands, including the Dogfood section's sample definition.
+
 The decision is a per-account config key, `review_orchestrator_routing`, off by default, and a gate, `require-review-orchestrator-routing.sh`, on `PreToolUse` matcher `Skill`. While the key is on, the gate denies a main-session `Skill(code-review)` call unless the call's args begin with the word `unrouted`. The deny text sends the session through the `review-orchestrator` protocol in `claude-skills/skills/subagent-delegation/SKILL.md` § "Exception: gate/review loops stay orchestrator-driven" for that round. The protocol stays in that one home. The deny text carries only the routing instruction.
 
 The problem it solves: the agent's `TRIGGER` and the `subagent-delegation` protocol both require an explicit request, and an engineer who wants every round routed has to remember to ask each time. [review-orchestrator-gate-release-decoupling.md](review-orchestrator-gate-release-decoupling.md) planned a SessionStart hook for the key's delivery. That delivery point was set aside, because the reminder would reach every main session, including ones that never run a review. Delivering at invocation time reaches only the session that is about to run a round.
@@ -87,7 +89,7 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 3. `transcript-analysis.py review-trace --this-repo --branches <list> --deny-summary` gives the denies under the `review-orchestrator routing` label.
 4. Any excess of step 2's count over step 3's is the un-denied blocks. First subtract every deny that fell inside a `/ready-for-review` cumulative pass or a `/review-pr` pass: it is a lost escape, not a routed round, and a local read of the denied block's parent skill identifies it when `--deny-summary` cannot join a deny to its block's bucket. Read only the un-denied blocks' args, locally, for whether each begins with `unrouted` (the args sense) and follows one of the four inline cases.
 
-No shipped subcommand computes the guard. A follow-up builds one that captures each sampled branch per account and computes the net and its interval by the definitions above, and its section in `docs/transcript-analysis.md` states how it reads each figure.
+`transcript-analysis.py routing-guard --capture` captures each sampled branch per account, and `transcript-analysis.py routing-guard` computes the net and its interval by the definitions above, except the sample and the loop-end reading. Both arms fill only from branches worked while the session config-keys recorder (`record-session-config-keys.sh`; see `docs/session-config-keys-log.md`) was running on their account. The key-off sample differs from the one stated above. `docs/transcript-analysis.md` § "routing-guard" states how to run it and, under Known gaps, how the sample differs.
 
 ## Withdrawal form
 
@@ -96,7 +98,7 @@ Withdrawing the agent after a failed dogfood touches every surface this change a
 - `denials.py`: move the `review-orchestrator routing` label into `_DENIAL_HOOK_LABELS`' legacy-only block, so older transcripts still attribute their denies.
 - `test_transcript_denials.py`: remove the `_BOOTSTRAP_FALLBACK_HOOKS` row and the behavioral-deny case, which fail once the hook is gone.
 - `select-tests.py` and `test_select_tests.py`: remove both `subagent-delegation` declarations.
-- The skill sentences that pass `unrouted` or name the routing gate (including the request parenthetical), and their `test_skills.py` pins, including the span-coupling assertion in the gate's test.
+- The skill sentences that pass `unrouted` or name the routing gate (including the request parenthetical), and their `test_review_orchestrator_and_review_pr.py` pins, including the span-coupling assertion in the gate's test.
 - `_lib_args_lead_word_is` and its tests in `test_lib_payload_matchers.py` go with the gate, because the gate is its only caller. `_lib_skill_basename` and its test stay, because `activate-handoff-bypass.sh` still calls the helper.
 - The `config-keys.psv` row and its count sites stay, with the docs marking the key retired. Removing the row would leave each account's scaffolded `review_orchestrator_routing = false` row printing "skipping line for unrecognized key" on every config read, and nothing prunes those rows. A later change may prune them and then drop the schema row.
 - This record, the partial-supersession line on the old record, and the CHANGELOG entry stay as history, and the withdrawal adds its own record line and CHANGELOG entry.

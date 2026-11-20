@@ -1126,7 +1126,7 @@ class TestEvaluateGate:
     def test_per_case_cliff_check_runs_before_the_wilson_lower_bound_check(self) -> None:
         """Term ordering: when term 2's cliff guard and term 3's Wilson
         lower bound would independently disagree (FAIL vs UNCALLABLE), term
-        2 is checked first per the plan's exact ordering (1, 2, then 3), so
+        2 is checked first (the order is 1, 2, then 3), so
         the verdict is FAIL."""
         verdict = m.evaluate_gate(
             stratum_recall_gaps={"A": 0.0, "B": 0.0}, min_per_case_recall_gap=-0.5,
@@ -1137,7 +1137,7 @@ class TestEvaluateGate:
     def test_stratum_gap_check_runs_before_the_precision_terms(self) -> None:
         """Term ordering: a term-1 failure is reported even though term 3's
         inputs here would otherwise drive an UNCALLABLE verdict -- pins that
-        term 1 is checked first, per the plan's exact ordering."""
+        term 1 is checked first."""
         verdict = m.evaluate_gate(
             stratum_recall_gaps={"A": 0.5}, min_per_case_recall_gap=-0.5,
             haiku_precision_point_estimate=0.1, haiku_precision_wilson_lower_bound=0.1,
@@ -1322,6 +1322,36 @@ class TestExecuteOneSampleAttempt:
         assert not msmr.run_skill_evals.compute_session_store_dir(launched_cwd).exists(), (
             "cleanup must remove the session store keyed on the same resolved path used for launch"
         )
+
+    def test_a_blocked_prompt_raises_and_still_cleans_up_its_launch_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+        case = m.RecallCase(id="c1", stratum=m.STRATUM_A, question="Where is X?", key=frozenset({"a.py"}))
+        seen_cwd: list[Path] = []
+
+        def fake_run_claude(cmd: list[str], cwd: Path, timeout_s: int) -> tuple[list[bytes], bool]:
+            seen_cwd.append(cwd)
+            session_id = cmd[cmd.index("--session-id") + 1]
+            (msmr.run_skill_evals.compute_session_store_dir(cwd) / session_id).mkdir(parents=True)
+            blocked_event = {
+                "type": "system", "subtype": "informational",
+                "prompt_submit_outcome": {
+                    "kind": "blocked_by_hook", "prompt_kept": False, "reason": "synthetic block reason",
+                },
+            }
+            return [json.dumps(blocked_event).encode()], False
+
+        monkeypatch.setattr(msmr, "_run_claude_to_completion", fake_run_claude)
+
+        with pytest.raises(msmr.run_skill_evals.BlockedPromptError, match="synthetic block reason"):
+            m.execute_one_sample_attempt(
+                case, msmr.DISPATCH_EXPLORE_HAIKU, budget_cap_usd=11.5, timeout_s=90, repo_dir=Path("/repo"),
+            )
+
+        launched_cwd = seen_cwd[0]
+        assert not launched_cwd.exists(), "cleanup must remove the tmp_project even when the prompt was blocked"
+        assert not msmr.run_skill_evals.compute_session_store_dir(launched_cwd).exists()
 
     def test_keep_artifacts_dir_copies_the_session_and_subagents_before_cleanup(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -1803,7 +1833,7 @@ class TestRunRecallGate:
 
     def test_uncallable_a_second_time_stays_uncallable(self) -> None:
         """A single-site case never pools enough n to clear the Wilson
-        floor even after the +3 retry -- the plan's "not decidable within
+        floor even after the +3 retry -- a "not decidable within
         budget" outcome, distinct from a FAIL."""
         case = m.RecallCase(id="c1", stratum=m.STRATUM_A, question="q", key=frozenset({"x.py"}))
 

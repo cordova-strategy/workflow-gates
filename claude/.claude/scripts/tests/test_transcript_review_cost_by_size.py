@@ -1,9 +1,4 @@
-"""Tests for transcript_analysis/review_cost_by_size.py (review-cost-by-size).
-
-Aggregates and the PR join are tested over literal records and round dicts. The scan is tested on
-transcript files, and the command with `gh` faked.
-"""
-import math
+"""Tests for review_cost_by_size.py's PR join, code-review round scan, command, and CLI wiring."""
 import os
 import re
 import subprocess
@@ -13,9 +8,9 @@ from pathlib import Path
 
 import pytest
 from helpers import REPO_ROOT, heading_texts, normalize_heading
-from transcript_analysis import gh_cli, review_cost_by_size, scope
+from transcript_analysis import cli, gh_cli, review_cost_by_size, scope
 
-from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _merged_pr
+from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _merged_pr, _round_dict
 from .conftest import (
     _agent_use,
     _priced,
@@ -77,22 +72,6 @@ def _merged_pr_sized(number: int, branch: str, *, additions: int, deletions: int
     return {**_merged_pr(number, branch), "additions": additions, "deletions": deletions}
 
 
-def _round_entry(
-    branch: str, *, main_dollars: float, agent_dollars: float = 0.0, sort_ts: float,
-    unpriced_turns: int = 0, dangling: int = 0,
-) -> dict:
-    """A round dict as compute_review_round_costs returns it, with only the fields the join reads."""
-    return {
-        "branch_key": (None, branch), "skill": "code-review", "ts": None,
-        "main_dollars": main_dollars, "agent_dollars": agent_dollars, "agents": 0,
-        "unpriced_turns": unpriced_turns, "dangling": dangling, "sort_key": (sort_ts, "session.jsonl", 0),
-    }
-
-
-def _record(number: int, lines: int, *round_dollars: float) -> review_cost_by_size._PrRecord:
-    return review_cost_by_size._PrRecord(number=number, lines=lines, round_dollars=tuple(round_dollars))
-
-
 def _write_code_review_session(session_path, branch: str, round_count: int) -> None:
     """One session of `round_count` code-review rounds on `branch`, each priced at
     _ROUND_OPENING_TURN_DOLLARS and closed by a fresh user prompt."""
@@ -147,294 +126,36 @@ def _label_lines_with_figures_masked(report_lines: list[str]) -> list[str]:
     ]
 
 
-class TestComputeAggregates:
-    def test_each_size_bucket_holds_two_prs_and_reports_the_midpoint_medians(self):
-        """Lines 0, 149, 150, 399, 400, 799, 800 and 10000 put two PRs in each half-open bucket.
-        Each bucket's two PRs differ on every measure, so the median is the midpoint, which neither
-        median_low nor median_high returns."""
-        records = [
-            _record(1, 0, 1.0),
-            _record(2, 149, 2.0, 4.0),
-            _record(3, 150, 1.0, 1.0, 1.0),
-            _record(4, 399, 2.0, 2.0, 2.0, 2.0, 2.0),
-            _record(5, 400, 4.0, 4.0),
-            _record(6, 799, 1.0),
-            _record(7, 800, 6.0),
-            _record(8, 10000, 8.0, 4.0, 4.0, 4.0),
-        ]
-        buckets = review_cost_by_size._compute_aggregates(records)["buckets"]
-        assert [(bucket["lower"], bucket["upper"], bucket["pr_count"]) for bucket in buckets] == [
-            (0, 150, 2), (150, 400, 2), (400, 800, 2), (800, None, 2),
-        ]
-        assert [bucket["medians"] for bucket in buckets] == [
-            {"round_count": 1.5, "total_dollars": 3.5, "mean_dollars": 2.0},
-            {"round_count": 4.0, "total_dollars": 6.5, "mean_dollars": 1.5},
-            {"round_count": 1.5, "total_dollars": 4.5, "mean_dollars": 2.5},
-            {"round_count": 2.5, "total_dollars": 13.0, "mean_dollars": 5.5},
-        ]
-
-    def test_tied_series_use_average_ranks_and_each_measure_has_its_own_rho(self):
-        """Lines 10, 20, 20, 30, 40 tie two PRs. Round counts 2, 1, 3, 3, 1, totals 4, 5, 3, 6, 3 and means
-        2, 5, 1, 2, 3 each order the PRs differently. Average ranks give line ranks 1, 2.5, 2.5, 4, 5.
-        The rhos below are Pearson's r over those and each measure's average ranks, worked by hand. Min ranks,
-        ordinal ranks and raw Pearson each give a different value for every measure."""
-        records = [
-            _record(1, 10, 2.0, 2.0),
-            _record(2, 20, 5.0),
-            _record(3, 20, 1.0, 1.0, 1.0),
-            _record(4, 30, 1.0, 2.0, 3.0),
-            _record(5, 40, 3.0),
-        ]
-        spearman = review_cost_by_size._compute_aggregates(records)["spearman"]
-        assert spearman["round_count"] == (pytest.approx(-1.5 / math.sqrt(85.5)), 5)
-        assert spearman["total_dollars"] == (pytest.approx(-0.75 / 9.5), 5)
-        assert spearman["mean_dollars"] == (pytest.approx(2.5 / 9.5), 5)
-
-    def test_elasticities_are_half_one_and_a_half_one_for_the_three_measures(self):
-        """PRs of 1, 4, 9 and 16 lines with 1, 2, 3 and 4 rounds, each round costing the PR's line count:
-        rounds scale as lines^0.5, total dollars as lines^1.5 and mean dollars as lines^1."""
-        records = [_record(number, lines, *([float(lines)] * rounds))
-                   for number, (lines, rounds) in enumerate([(1, 1), (4, 2), (9, 3), (16, 4)], start=1)]
-        elasticity = review_cost_by_size._compute_aggregates(records)["elasticity"]
-        assert elasticity["round_count"][0] == pytest.approx(0.5)
-        assert elasticity["total_dollars"][0] == pytest.approx(1.5)
-        assert elasticity["mean_dollars"][0] == pytest.approx(1.0)
-        assert [elasticity[measure][1] for measure in review_cost_by_size._MEASURES] == [4, 4, 4]
-
-    def test_zero_line_pr_drops_out_of_every_elasticity(self):
-        records = [_record(number, lines, *([float(lines)] * rounds))
-                   for number, (lines, rounds) in enumerate([(1, 1), (4, 2), (9, 3), (16, 4)], start=1)]
-        records.append(_record(5, 0, 3.0, 3.0))
-        aggregates = review_cost_by_size._compute_aggregates(records)
-        assert [aggregates["elasticity"][measure][1] for measure in review_cost_by_size._MEASURES] == [4, 4, 4]
-        assert [aggregates["spearman"][measure][1] for measure in review_cost_by_size._MEASURES] == [5, 5, 5]
-        assert aggregates["elasticity"]["total_dollars"][0] == pytest.approx(1.5)
-
-    def test_zero_dollar_pr_drops_out_of_the_two_dollar_elasticities_only(self):
-        """A 25-line PR with five zero-dollar rounds sits on the rounds line (ln 5 / ln 25 = 0.5), so the
-        rounds slope is unchanged while the rounds count rises to 5 and the dollar counts stay at 4."""
-        records = [_record(number, lines, *([float(lines)] * rounds))
-                   for number, (lines, rounds) in enumerate([(1, 1), (4, 2), (9, 3), (16, 4)], start=1)]
-        records.append(_record(5, 25, *([0.0] * 5)))
-        aggregates = review_cost_by_size._compute_aggregates(records)
-        elasticity = aggregates["elasticity"]
-        assert elasticity["round_count"] == (pytest.approx(0.5), 5)
-        assert elasticity["total_dollars"] == (pytest.approx(1.5), 4)
-        assert elasticity["mean_dollars"] == (pytest.approx(1.0), 4)
-        assert [aggregates["spearman"][measure][1] for measure in review_cost_by_size._MEASURES] == [5, 5, 5]
-
-    def test_constant_dollars_among_the_surviving_prs_give_slope_zero_despite_a_zero_dollar_pr(self):
-        """The constant-value check runs on the pairs that survive the positivity filter. Run on the unfiltered
-        values, the zero-dollar PR would make them unequal and the regression would return a tiny nonzero
-        slope for these sizes (about -7e-32 after the logs)."""
-        constant_dollars = 5.901146528953873
-        records = [_record(number, lines, constant_dollars)
-                   for number, lines in enumerate([1847, 147, 3255], start=1)]
-        records.append(_record(4, 25, 0.0))
-        elasticity = review_cost_by_size._compute_aggregates(records)["elasticity"]
-        assert elasticity["total_dollars"] == (0.0, 3)
-
-    def test_identical_line_counts_among_the_surviving_prs_give_no_slope_despite_a_zero_line_pr(self):
-        """The same-size check runs on the pairs that survive the positivity filter. Run on the unfiltered
-        line counts, the zero-line PR would hide the five equal sizes, and the constant mean-dollar series
-        would return 0.0 instead of None."""
-        records = [_record(number, 7, *([1.0] * number)) for number in range(1, 6)]
-        records.append(_record(6, 0, 1.0))
-        elasticity = review_cost_by_size._compute_aggregates(records)["elasticity"]
-        assert elasticity == {measure: (None, 5) for measure in review_cost_by_size._MEASURES}
-
-    def test_constant_round_count_gives_slope_zero_and_no_rho(self):
-        """A constant series has slope 0.0 by this module's definition (_log_log_slope), not by the regression
-        library; statistics.correlation raises on it, so the rho is None."""
-        records = [_record(1, 10, 1.0), _record(2, 100, 2.0), _record(3, 1000, 3.0)]
-        aggregates = review_cost_by_size._compute_aggregates(records)
-        assert aggregates["elasticity"]["round_count"] == (0.0, 3)
-        assert aggregates["spearman"]["round_count"] == (None, 3)
-
-    def test_constant_round_count_above_one_gives_exactly_positive_zero(self):
-        """Three 6-round PRs: the regression's slope on a constant y can come out as a tiny nonzero (even
-        negative) float, which would print as -0.00. A constant value is exactly 0.0."""
-        records = [_record(number, lines, *([1.0] * 6)) for number, lines in enumerate([7, 130, 2900], start=1)]
-        slope, pr_count = review_cost_by_size._compute_aggregates(records)["elasticity"]["round_count"]
-        assert (slope, pr_count) == (0.0, 3)
-        assert math.copysign(1.0, slope) > 0
-
-    def test_distinct_line_counts_whose_logs_are_equal_give_no_slope(self):
-        """ln(10**16) and ln(10**16 + 1) are the same float, so the logged x series is constant although the
-        raw line counts differ. The pre-log check passes and statistics.linear_regression raises, which the
-        slope turns into None."""
-        assert review_cost_by_size._log_log_slope([10**16, 10**16 + 1], [1.0, 2.0]) == (None, 2)
-
-    def test_identical_line_counts_give_no_slope_even_when_values_vary(self):
-        """Five PRs of the same size have a constant x. The slope is undefined however the logs sum, and each
-        measure still reports the five PRs it saw."""
-        records = [_record(number, 7, float(number)) for number in range(1, 6)]
-        elasticity = review_cost_by_size._compute_aggregates(records)["elasticity"]
-        assert elasticity == {measure: (None, 5) for measure in review_cost_by_size._MEASURES}
-
-    def test_identical_line_counts_with_identical_values_give_no_slope_rather_than_zero(self):
-        """When both series are constant the slope is undefined, not 0.0: the equal-sizes check takes
-        precedence over the equal-values check."""
-        assert review_cost_by_size._log_log_slope([7, 7, 7], [2.0, 2.0, 2.0]) == (None, 3)
-
-    def test_within_pr_trend_counts_only_prs_with_four_rounds_and_a_defined_rho(self):
-        """Four 4-round PRs have rhos 1.0, -1.0, 0.8 and 0.0. A 3-round falling PR is under the round
-        floor and a 4-round constant PR has no rho, so neither counts."""
-        records = [
-            _record(1, 10, 1.0, 2.0, 3.0, 4.0),
-            _record(2, 20, 4.0, 3.0, 2.0, 1.0),
-            _record(3, 30, 1.0, 3.0, 2.0, 4.0),
-            _record(4, 40, 3.0, 1.0, 4.0, 2.0),
-            _record(5, 50, 3.0, 2.0, 1.0),
-            _record(6, 60, 2.0, 2.0, 2.0, 2.0),
-        ]
-        trend = review_cost_by_size._compute_aggregates(records)["trend"]
-        assert trend["pr_count"] == 4
-        assert trend["median_rho"] == pytest.approx(0.4)
-        assert trend["share_positive"] == pytest.approx(0.5)
-
-    def test_trend_is_undefined_when_every_pr_has_fewer_than_four_rounds(self):
-        records = [_record(1, 10, 1.0, 2.0, 3.0), _record(2, 20, 5.0)]
-        trend = review_cost_by_size._compute_aggregates(records)["trend"]
-        assert trend == {"pr_count": 0, "median_rho": None, "share_positive": None}
-
-    def test_empty_corpus_gives_none_for_every_value_and_zero_for_every_count(self):
-        aggregates = review_cost_by_size._compute_aggregates([])
-        assert aggregates["spearman"] == {measure: (None, 0) for measure in review_cost_by_size._MEASURES}
-        assert aggregates["elasticity"] == {measure: (None, 0) for measure in review_cost_by_size._MEASURES}
-        assert all(
-            bucket["pr_count"] == 0 and set(bucket["medians"].values()) == {None} for bucket in aggregates["buckets"]
-        )
-        assert aggregates["trend"] == {"pr_count": 0, "median_rho": None, "share_positive": None}
-
-    def test_one_pr_corpus_has_no_rho_slope_or_trend_and_its_bucket_reports_its_own_values(self):
-        aggregates = review_cost_by_size._compute_aggregates([_record(1, 150, 1.0, 3.0)])
-        assert aggregates["spearman"] == {measure: (None, 1) for measure in review_cost_by_size._MEASURES}
-        assert aggregates["elasticity"] == {measure: (None, 1) for measure in review_cost_by_size._MEASURES}
-        assert aggregates["trend"]["pr_count"] == 0
-        populated = next(bucket for bucket in aggregates["buckets"] if bucket["lower"] == 150)
-        assert populated["pr_count"] == 1
-        assert populated["medians"] == {"round_count": 2, "total_dollars": 4.0, "mean_dollars": 2.0}
-        assert [(bucket["pr_count"], set(bucket["medians"].values())) for bucket in aggregates["buckets"]
-                if bucket["lower"] != 150] == [(0, {None})] * 3
-
-
-class TestPrintedReport:
-    """The stdout lines _print_aggregates and _print_join_diagnostics render from hand-computed fixtures."""
-
-    @staticmethod
-    def _aggregate_lines(capsys, records) -> list[str]:
-        review_cost_by_size._print_aggregates(review_cost_by_size._compute_aggregates(records))
-        return capsys.readouterr().out.splitlines()
-
-    @staticmethod
-    def _block_after(lines: list[str], header: str) -> list[str]:
-        start = lines.index(header) + 1
-        end = start
-        while end < len(lines) and lines[end].startswith("  "):
-            end += 1
-        return lines[start:end]
-
-    @classmethod
-    def _spearman_block(cls, lines: list[str]) -> list[str]:
-        return cls._block_after(lines, "Spearman rho of lines against (rho; PRs used):")
-
-    @classmethod
-    def _elasticity_block(cls, lines: list[str]) -> list[str]:
-        return cls._block_after(lines, "Log-log elasticity against lines (slope; PRs used):")
-
-    def test_elasticity_lines_show_slope_and_pr_count_per_measure(self, capsys):
-        records = [_record(number, lines, *([float(lines)] * rounds))
-                   for number, (lines, rounds) in enumerate([(1, 1), (4, 2), (9, 3), (16, 4)], start=1)]
-        lines = self._aggregate_lines(capsys, records)
-        assert "  rounds per PR: 0.50 (n=4)" in lines
-        assert "  total dollars per PR: 1.50 (n=4)" in lines
-        assert "  mean dollars per round: 1.00 (n=4)" in lines
-
-    def test_spearman_lines_count_every_pr_while_elasticity_lines_drop_the_zero_line_pr(self, capsys):
-        """The zero-line PR is ranked by Spearman but has no log, so each Spearman line reads n=5 and each
-        elasticity line n=4; a Spearman count copied from the elasticity pairs fails."""
-        records = [_record(number, lines, *([float(lines)] * rounds))
-                   for number, (lines, rounds) in enumerate([(1, 1), (4, 2), (9, 3), (16, 4)], start=1)]
-        records.append(_record(5, 0, 3.0, 3.0))
-        lines = self._aggregate_lines(capsys, records)
-        assert self._spearman_block(lines) == [
-            "  rounds per PR: 0.82 (n=5)",
-            "  total dollars per PR: 0.90 (n=5)",
-            "  mean dollars per round: 0.90 (n=5)",
-        ]
-        assert self._elasticity_block(lines) == [
-            "  rounds per PR: 0.50 (n=4)",
-            "  total dollars per PR: 1.50 (n=4)",
-            "  mean dollars per round: 1.00 (n=4)",
-        ]
-
-    def test_constant_round_count_prints_slope_zero_beside_an_undefined_rho(self, capsys):
-        records = [_record(1, 10, 1.0), _record(2, 100, 2.0), _record(3, 1000, 3.0)]
-        lines = self._aggregate_lines(capsys, records)
-        assert "  rounds per PR: n/a (n=3)" in self._spearman_block(lines)
-        assert "  rounds per PR: 0.00 (n=3)" in self._elasticity_block(lines)
-
-    def test_empty_corpus_prints_every_spearman_line_as_undefined_over_zero_prs(self, capsys):
-        lines = self._aggregate_lines(capsys, [])
-        assert self._spearman_block(lines) == [
-            "  rounds per PR: n/a (n=0)",
-            "  total dollars per PR: n/a (n=0)",
-            "  mean dollars per round: n/a (n=0)",
-        ]
-
-    def test_populated_bucket_line_shows_its_label_dollar_medians_and_one_decimal_rounds_median(self, capsys):
-        """Rounds medians 1 and 2 give 1.5, total medians 1.00 and 6.00 give $3.50, mean medians 1.00 and
-        3.00 give $2.00. The empty 800+ bucket prints n=0 and n/a."""
-        records = [_record(1, 10, 1.0), _record(2, 20, 2.0, 4.0)]
-        lines = self._aggregate_lines(capsys, records)
-        assert (
-            "  0-149 lines: n=2; rounds per PR 1.5; total dollars per PR $3.50; mean dollars per round $2.00"
-        ) in lines
-        assert (
-            "  800+ lines: n=0; rounds per PR n/a; total dollars per PR n/a; mean dollars per round n/a"
-        ) in lines
-
-    def test_trend_line_prints_the_share_above_zero_as_a_one_decimal_percentage(self, capsys):
-        records = [
-            _record(1, 10, 1.0, 2.0, 3.0, 4.0),
-            _record(2, 20, 4.0, 3.0, 2.0, 1.0),
-            _record(3, 30, 1.0, 3.0, 2.0, 4.0),
-            _record(4, 40, 3.0, 1.0, 4.0, 2.0),
-        ]
-        lines = self._aggregate_lines(capsys, records)
-        assert "  PRs with a rho: 4; median rho 0.40; share above zero 50.0%" in lines
-
-    def test_join_diagnostics_print_each_count_under_its_own_label(self, capsys):
-        counts = review_cost_by_size._JoinCounts(
-            merged_pr_count=11, unmatched_branch_count=22, ambiguous_branch_count=33,
-            unpriced_turns=44, dangling_dispatches=55,
-        )
-        review_cost_by_size._print_join_diagnostics(66, counts, 77)
-        assert capsys.readouterr().out.splitlines() == [
-            "",
-            "Join diagnostics",
-            "  Merged PRs listed: 11",
-            "  PRs joined: 66",
-            "  Unmatched branches: 22",
-            "  Ambiguous branches (excluded): 33",
-            "  Unpriced turns inside joined rounds: 44",
-            "  Dangling dispatches inside joined rounds: 55",
-            "  Unreadable sources skipped: 77",
-        ]
-
-
 class TestJoinRoundsToPrs:
     def test_every_join_outcome(self):
         rounds = [
             # Arrive out of sort_key order: sorted order is the second, third, first.
-            _round_entry("feat-joined", main_dollars=1.0, agent_dollars=0.5, sort_ts=3.0, unpriced_turns=1, dangling=0),
-            _round_entry("feat-joined", main_dollars=2.0, agent_dollars=0.25, sort_ts=1.0, unpriced_turns=2, dangling=1),
-            _round_entry("feat-joined", main_dollars=4.0, agent_dollars=0.0, sort_ts=2.0, unpriced_turns=0, dangling=3),
-            _round_entry("feat-unmerged", main_dollars=9.0, sort_ts=1.0, unpriced_turns=5, dangling=7),
-            _round_entry("feat-reused", main_dollars=1.0, sort_ts=1.0, unpriced_turns=11, dangling=13),
-            _round_entry("main", main_dollars=1.0, sort_ts=1.0, unpriced_turns=17, dangling=19),
-            _round_entry("worktree-agent-abc", main_dollars=1.0, sort_ts=1.0, unpriced_turns=23, dangling=29),
+            _round_dict(
+                branch="feat-joined", main_dollars=1.0, agent_dollars=0.5, sort_ts=3.0,
+                unpriced_turns=1, dangling=0, invalid_usage_records=31,
+            ),
+            _round_dict(
+                branch="feat-joined", main_dollars=2.0, agent_dollars=0.25, sort_ts=1.0,
+                unpriced_turns=2, dangling=1, invalid_usage_records=37,
+            ),
+            _round_dict(
+                branch="feat-joined", main_dollars=4.0, agent_dollars=0.0, sort_ts=2.0,
+                unpriced_turns=0, dangling=3, invalid_usage_records=41,
+            ),
+            _round_dict(
+                branch="feat-unmerged", main_dollars=9.0, sort_ts=1.0,
+                unpriced_turns=5, dangling=7, invalid_usage_records=43,
+            ),
+            _round_dict(
+                branch="feat-reused", main_dollars=1.0, sort_ts=1.0,
+                unpriced_turns=11, dangling=13, invalid_usage_records=47,
+            ),
+            _round_dict(
+                branch="main", main_dollars=1.0, sort_ts=1.0, unpriced_turns=17, dangling=19, invalid_usage_records=53),
+            _round_dict(
+                branch="worktree-agent-abc", main_dollars=1.0, sort_ts=1.0,
+                unpriced_turns=23, dangling=29, invalid_usage_records=59,
+            ),
         ]
         merged_prs = [
             _merged_pr_sized(101, "feat-joined", additions=100, deletions=49),
@@ -462,20 +183,47 @@ class TestJoinRoundsToPrs:
             ambiguous_branch_count=1,  # feat-reused
             unpriced_turns=3,
             dangling_dispatches=4,
+            invalid_usage_records=109,  # 31 + 37 + 41, joined rounds only
         )
 
     def test_a_multi_round_unmatched_or_ambiguous_branch_counts_once_and_adds_no_unpriced_or_dangling(self):
         rounds = [
-            _round_entry("feat-joined", main_dollars=1.0, sort_ts=1.0, unpriced_turns=1, dangling=2),
-            _round_entry("feat-unmerged", main_dollars=1.0, sort_ts=1.0, unpriced_turns=5, dangling=13),
-            _round_entry("feat-unmerged", main_dollars=1.0, sort_ts=2.0, unpriced_turns=7, dangling=17),
-            _round_entry("feat-unmerged", main_dollars=1.0, sort_ts=3.0, unpriced_turns=11, dangling=19),
-            _round_entry("feat-reused", main_dollars=1.0, sort_ts=1.0, unpriced_turns=23, dangling=31),
-            _round_entry("feat-reused", main_dollars=1.0, sort_ts=2.0, unpriced_turns=29, dangling=37),
-            _round_entry("main", main_dollars=1.0, sort_ts=1.0, unpriced_turns=41, dangling=43),
-            _round_entry("main", main_dollars=1.0, sort_ts=2.0, unpriced_turns=47, dangling=53),
-            _round_entry("worktree-agent-abc", main_dollars=1.0, sort_ts=1.0, unpriced_turns=59, dangling=61),
-            _round_entry("worktree-agent-abc", main_dollars=1.0, sort_ts=2.0, unpriced_turns=67, dangling=71),
+            _round_dict(
+                branch="feat-joined", main_dollars=1.0, sort_ts=1.0,
+                unpriced_turns=1, dangling=2, invalid_usage_records=73,
+            ),
+            _round_dict(
+                branch="feat-unmerged", main_dollars=1.0, sort_ts=1.0,
+                unpriced_turns=5, dangling=13, invalid_usage_records=79,
+            ),
+            _round_dict(
+                branch="feat-unmerged", main_dollars=1.0, sort_ts=2.0,
+                unpriced_turns=7, dangling=17, invalid_usage_records=83,
+            ),
+            _round_dict(
+                branch="feat-unmerged", main_dollars=1.0, sort_ts=3.0,
+                unpriced_turns=11, dangling=19, invalid_usage_records=89,
+            ),
+            _round_dict(
+                branch="feat-reused", main_dollars=1.0, sort_ts=1.0,
+                unpriced_turns=23, dangling=31, invalid_usage_records=97,
+            ),
+            _round_dict(
+                branch="feat-reused", main_dollars=1.0, sort_ts=2.0,
+                unpriced_turns=29, dangling=37, invalid_usage_records=101,
+            ),
+            _round_dict(
+                branch="main", main_dollars=1.0, sort_ts=1.0, unpriced_turns=41, dangling=43, invalid_usage_records=103),
+            _round_dict(
+                branch="main", main_dollars=1.0, sort_ts=2.0, unpriced_turns=47, dangling=53, invalid_usage_records=107),
+            _round_dict(
+                branch="worktree-agent-abc", main_dollars=1.0, sort_ts=1.0,
+                unpriced_turns=59, dangling=61, invalid_usage_records=109,
+            ),
+            _round_dict(
+                branch="worktree-agent-abc", main_dollars=1.0, sort_ts=2.0,
+                unpriced_turns=67, dangling=71, invalid_usage_records=113,
+            ),
         ]
         merged_prs = [
             _merged_pr_sized(101, "feat-joined", additions=1, deletions=1),
@@ -491,6 +239,7 @@ class TestJoinRoundsToPrs:
             ambiguous_branch_count=1,
             unpriced_turns=1,
             dangling_dispatches=2,
+            invalid_usage_records=73,
         )
 
     def test_a_branch_joins_only_the_pr_whose_head_name_equals_it_exactly(self):
@@ -499,8 +248,10 @@ class TestJoinRoundsToPrs:
         head `feat-2` and does not join it either."""
         records, counts = review_cost_by_size._join_rounds_to_prs(
             [
-                _round_entry("feat", main_dollars=1.0, sort_ts=1.0),
-                _round_entry("feat-2-fix", main_dollars=1.0, sort_ts=2.0),
+                _round_dict(
+                    branch="feat", main_dollars=1.0, sort_ts=1.0),
+                _round_dict(
+                    branch="feat-2-fix", main_dollars=1.0, sort_ts=2.0),
             ],
             [
                 _merged_pr_sized(1, "feat-2", additions=1, deletions=1),
@@ -514,7 +265,7 @@ class TestJoinRoundsToPrs:
     @pytest.mark.parametrize("default_branch", ["main", "master", "develop"])
     def test_a_default_branch_round_stays_unmatched_beside_a_merged_pr_headed_by_that_name(self, default_branch):
         records, counts = review_cost_by_size._join_rounds_to_prs(
-            [_round_entry(default_branch, main_dollars=1.0, sort_ts=1.0)],
+            [_round_dict(branch=default_branch, main_dollars=1.0, sort_ts=1.0)],
             [_merged_pr_sized(1, default_branch, additions=1, deletions=1)],
         )
         assert records == []
@@ -522,7 +273,7 @@ class TestJoinRoundsToPrs:
 
     def test_a_detached_head_round_stays_unmatched_beside_a_merged_pr_headed_head(self):
         records, counts = review_cost_by_size._join_rounds_to_prs(
-            [_round_entry(scope._DETACHED_HEAD_BRANCH, main_dollars=1.0, sort_ts=1.0)],
+            [_round_dict(branch=scope._DETACHED_HEAD_BRANCH, main_dollars=1.0, sort_ts=1.0)],
             [_merged_pr_sized(1, scope._DETACHED_HEAD_BRANCH, additions=1, deletions=1)],
         )
         assert records == []
@@ -532,9 +283,12 @@ class TestJoinRoundsToPrs:
         """A round with no attributable gitBranch carries the empty string, so rounds from separate sessions
         share one unmatched branch."""
         rounds = [
-            _round_entry("", main_dollars=1.0, sort_ts=1.0, unpriced_turns=3, dangling=5),
-            _round_entry("", main_dollars=1.0, sort_ts=2.0, unpriced_turns=7, dangling=11),
-            _round_entry("", main_dollars=1.0, sort_ts=3.0, unpriced_turns=13, dangling=17),
+            _round_dict(
+                branch="", main_dollars=1.0, sort_ts=1.0, unpriced_turns=3, dangling=5, invalid_usage_records=19),
+            _round_dict(
+                branch="", main_dollars=1.0, sort_ts=2.0, unpriced_turns=7, dangling=11, invalid_usage_records=23),
+            _round_dict(
+                branch="", main_dollars=1.0, sort_ts=3.0, unpriced_turns=13, dangling=17, invalid_usage_records=29),
         ]
         records, counts = review_cost_by_size._join_rounds_to_prs(
             rounds, [_merged_pr_sized(101, "feat-other", additions=1, deletions=1)],
@@ -542,7 +296,7 @@ class TestJoinRoundsToPrs:
         assert records == []
         assert counts == review_cost_by_size._JoinCounts(
             merged_pr_count=1, unmatched_branch_count=1, ambiguous_branch_count=0, unpriced_turns=0,
-            dangling_dispatches=0,
+            dangling_dispatches=0, invalid_usage_records=0,
         )
 
     @pytest.mark.parametrize("missing_field", ["additions", "deletions", "number", "headRefName"])
@@ -551,7 +305,7 @@ class TestJoinRoundsToPrs:
         del merged_pr[missing_field]
         with pytest.raises(KeyError, match=missing_field):
             review_cost_by_size._join_rounds_to_prs(
-                [_round_entry("feat-joined", main_dollars=1.0, sort_ts=1.0)], [merged_pr],
+                [_round_dict(branch="feat-joined", main_dollars=1.0, sort_ts=1.0)], [merged_pr],
             )
 
 
@@ -1055,3 +809,14 @@ class TestCmdReviewCostBySize:
         assert _label_lines_with_figures_masked(_docs_sample_lines()) == _label_lines_with_figures_masked(
             out.splitlines()
         )
+
+
+class TestReviewCostBySizeArgparseWiring:
+    def test_review_cost_by_size_all_accounts_flag_wires_to_all_accounts(self):
+        parser = cli.build_parser()
+        with_flag = parser.parse_args(["review-cost-by-size", "--this-repo", "--all-accounts"])
+        without_flag = parser.parse_args(["review-cost-by-size", "--this-repo"])
+        assert with_flag.func is review_cost_by_size.cmd_review_cost_by_size
+        assert with_flag.all_accounts is True
+        assert without_flag.func is review_cost_by_size.cmd_review_cost_by_size
+        assert without_flag.all_accounts is False

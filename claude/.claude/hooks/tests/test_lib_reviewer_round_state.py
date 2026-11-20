@@ -1,5 +1,5 @@
-"""Tests for _lib.sh's _lib_reviewer_round_state_key and
-_lib_reviewer_round_state_value (round3-review-consult-trigger plan).
+"""Tests for _lib.sh's _lib_reviewer_round_state_key,
+_lib_reviewer_round_state_value, and the branch state path helpers.
 Relational assertions only -- never a golden sha256 literal -- mirroring
 test_marker_lib.py's TestLibActivePlanHash precedent for
 _lib_active_plan_hash: the exact digest recipe is free to evolve as long as
@@ -20,8 +20,10 @@ from helpers import (
     HOOKS_DIR,
     bare_remote_with_default_branch,
     build_conflicted_rebase,
+    enable_round2_pilot,
     init_git_repo_with_commit,
     push_conflicting_edit_to_origin,
+    set_origin_head,
     staged_diff_hash_at_base,
 )
 
@@ -90,6 +92,177 @@ def _state_cap(config_dir: str | None) -> subprocess.CompletedProcess:
         check=False,
         env=env,
     )
+
+
+def _architect_consult_threshold(
+    config_dir_arg: str, state_key_arg: str, env_config_dir: str | None, hooks_dir: Path = HOOKS_DIR
+) -> subprocess.CompletedProcess:
+    """Shell out to the real _lib_architect_consult_threshold with the given
+    positional arguments. env_config_dir is the CLAUDE_CONFIG_DIR the nested
+    _lib_reviewer_round_state_cap resolves the pilot key from (unset when
+    None), kept separate from the argument so a case can pass an empty or
+    unresolvable argument while the pilot key stays readable."""
+    env = dict(os.environ)
+    if env_config_dir is None:
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        env["CLAUDE_CONFIG_DIR"] = env_config_dir
+    return subprocess.run(
+        ["bash", "-c", f'. "{hooks_dir / "_lib.sh"}"; _lib_architect_consult_threshold "$1" "$2"',
+         "_", config_dir_arg, state_key_arg],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+def _path_helper(function_name: str, config_dir_arg: str, state_key_arg: str) -> subprocess.CompletedProcess:
+    """Shell out to a real _lib.sh path helper with the given positional
+    arguments."""
+    return subprocess.run(
+        ["bash", "-c", f'. "{LIB_SH}"; {function_name} "$1" "$2"', "_", config_dir_arg, state_key_arg],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+class TestLibBranchStatePathHelpers:
+    """Contract for the path helpers the gates and the recorder share. The
+    expected paths are literals, so a renamed directory fails here."""
+
+    @pytest.mark.parametrize(
+        ("function_name", "expected_path"),
+        [
+            pytest.param(
+                "_lib_reviewer_round_state_file",
+                "/cfg/.reviewer-round-state.d/repohash.branchhash",
+                id="state file",
+            ),
+            pytest.param(
+                "_lib_architect_consult_latch_file",
+                "/cfg/.architect-consult-latch.d/repohash.branchhash",
+                id="latch file",
+            ),
+            pytest.param(
+                "_lib_diff_size_latch_file",
+                "/cfg/.diff-size-prompt-latch.d/repohash.branchhash",
+                id="diff-size latch file",
+            ),
+        ],
+    )
+    def test_prints_the_path_under_the_config_dir(self, function_name, expected_path):
+        result = _path_helper(function_name, "/cfg", "repohash.branchhash")
+        assert result.returncode == 0
+        assert result.stdout == f"{expected_path}\n"
+
+    @pytest.mark.parametrize(
+        "function_name",
+        ["_lib_reviewer_round_state_file", "_lib_architect_consult_latch_file", "_lib_diff_size_latch_file"],
+    )
+    @pytest.mark.parametrize(
+        ("config_dir_arg", "state_key_arg"),
+        [
+            pytest.param("", "repohash.branchhash", id="empty config dir"),
+            pytest.param("/cfg", "", id="empty state key"),
+        ],
+    )
+    def test_an_empty_argument_returns_1_with_no_stdout(self, function_name, config_dir_arg, state_key_arg):
+        result = _path_helper(function_name, config_dir_arg, state_key_arg)
+        assert result.returncode == 1
+        assert result.stdout == ""
+
+
+class TestLibArchitectConsultThreshold:
+    """Contract for _lib_architect_consult_threshold. Each case asserts a
+    literal integer, never the _lib.sh constants, so a changed interval
+    fails here."""
+
+    STATE_KEY = "repohash.branchhash"
+
+    def _config_dir(self, tmp_path: Path) -> Path:
+        config_dir = tmp_path / "config-dir"
+        config_dir.mkdir()
+        return config_dir
+
+    def _write_latch(self, config_dir: Path) -> Path:
+        latch = config_dir / ".architect-consult-latch.d" / self.STATE_KEY
+        latch.parent.mkdir(parents=True)
+        latch.touch()
+        return latch
+
+    def test_no_latch_prints_the_default_cap(self, tmp_path):
+        config_dir = self._config_dir(tmp_path)
+        result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "2"
+
+    def test_zero_byte_latch_prints_the_rearm_interval(self, tmp_path):
+        config_dir = self._config_dir(tmp_path)
+        self._write_latch(config_dir)
+        result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "3"
+
+    def test_latch_under_pilot_prints_the_rearm_interval(self, tmp_path):
+        config_dir = self._config_dir(tmp_path)
+        enable_round2_pilot(config_dir)
+        self._write_latch(config_dir)
+        result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "3"
+
+    def test_no_latch_under_pilot_prints_the_pilot_cap(self, tmp_path):
+        config_dir = self._config_dir(tmp_path)
+        enable_round2_pilot(config_dir)
+        result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "1"
+
+    def test_directory_at_the_latch_path_reads_as_no_latch(self, tmp_path):
+        config_dir = self._config_dir(tmp_path)
+        (config_dir / ".architect-consult-latch.d" / self.STATE_KEY).mkdir(parents=True)
+        result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "2"
+
+    def test_empty_config_dir_argument_prints_the_default_cap(self, tmp_path):
+        """An empty argument does not fall back to CLAUDE_CONFIG_DIR, so the
+        latch under that directory is not read."""
+        config_dir = self._config_dir(tmp_path)
+        self._write_latch(config_dir)
+        result = _architect_consult_threshold("", self.STATE_KEY, str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "2"
+
+    def test_relative_unresolvable_config_dir_leaves_the_nested_cap_on_its_default(self):
+        """A relative CLAUDE_CONFIG_DIR cannot resolve, so the pilot lookup
+        inside the cap helper falls through to the default of 2."""
+        result = _architect_consult_threshold("relative/config/dir", self.STATE_KEY, "relative/config/dir")
+        assert result.returncode == 0
+        assert result.stdout.strip() == "2"
+
+    def test_empty_state_key_argument_prints_the_no_latch_value(self, tmp_path):
+        """An empty key, as on detached HEAD, prints the no-latch value even
+        when another key's latch exists in the config dir."""
+        config_dir = self._config_dir(tmp_path)
+        self._write_latch(config_dir)
+        result = _architect_consult_threshold(str(config_dir), "", str(config_dir))
+        assert result.returncode == 0
+        assert result.stdout.strip() == "2"
+
+    def test_config_keys_psv_missing_prints_the_default_cap(self, tmp_path):
+        """A missing schema is not read around through the legacy pilot
+        sentinel, so the pilot sentinel present still prints the default."""
+        config_dir = self._config_dir(tmp_path)
+        enable_round2_pilot(config_dir)
+        isolated_hooks_dir = _isolated_hooks_dir_missing_config_keys_psv(tmp_path)
+        result = _architect_consult_threshold(
+            str(config_dir), self.STATE_KEY, str(config_dir), hooks_dir=isolated_hooks_dir
+        )
+        assert result.returncode == 0
+        assert result.stdout.strip() == "2"
 
 
 class TestLibReviewerRoundStateKey:
@@ -254,8 +427,7 @@ class TestLibReviewerRoundStateKeyValueIndependence:
 
 
 class TestLibReviewerRoundStateCap:
-    """Contract for _lib_reviewer_round_state_cap, consumed by both hooks
-    via `$(...)` into an integer comparison. Must always print a valid
+    """Contract for _lib_reviewer_round_state_cap. Must always print a valid
     integer to stdout and never fail silently."""
 
     def test_default_cap_without_pilot_sentinel(self, tmp_path):
@@ -536,17 +708,6 @@ def _ledger_path_resolution(config_dir: Path, repo: Path | str, session_id: str)
     )
 
 
-def _set_origin_head(repo: Path, default_branch: str) -> None:
-    """Point refs/remotes/origin/HEAD at origin/<default_branch> without a
-    real remote, the same local-refs-only setup test_lib_git_refs.py's default-branch
-    tests use."""
-    subprocess.run(["git", "update-ref", f"refs/remotes/origin/{default_branch}", "HEAD"], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{default_branch}"],
-        cwd=repo, check=True,
-    )
-
-
 class TestLibReviewLedgerPath:
     """The scope matrix for _lib_review_ledger_path, tested once here. The
     expected path comes from conftest's independent oracle, and each case
@@ -569,7 +730,7 @@ class TestLibReviewLedgerPath:
     def test_feature_branch_with_origin_head_set_is_branch_scope(self, tmp_path):
         repo = tmp_path / "repo"
         _init_repo(repo, branch="main")
-        _set_origin_head(repo, "main")
+        set_origin_head(repo, "main")
         subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=repo, check=True)
 
         scope, path = self._resolve(tmp_path, repo)
@@ -581,7 +742,7 @@ class TestLibReviewLedgerPath:
     def test_default_branch_named_by_origin_head_is_session_scope(self, tmp_path):
         repo = tmp_path / "repo"
         _init_repo(repo, branch="trunk")
-        _set_origin_head(repo, "trunk")
+        set_origin_head(repo, "trunk")
 
         scope, path = self._resolve(tmp_path, repo)
 
@@ -625,7 +786,7 @@ class TestLibReviewLedgerPath:
         when the remote's default is `trunk`."""
         repo = tmp_path / "repo"
         _init_repo(repo, branch="main")
-        _set_origin_head(repo, "trunk")
+        set_origin_head(repo, "trunk")
 
         scope, path = self._resolve(tmp_path, repo)
 
@@ -649,12 +810,13 @@ class TestLibReviewLedgerPath:
         assert result.stdout == ""
 
     def test_default_branch_names_are_exactly_the_candidates_default_branch_probing_resolves(self, tmp_path):
-        """The resolver's fallback name list is a copy of the one
+        """_lib_head_detached_or_default's fallback name list, which the
+        resolver's scope matrix rests on, is a copy of the one
         _lib_default_branch_or_guess probes. Probing a universe of names
         with only origin/<name> present checks both directions: every name
         in the list resolves, and no other name in the universe does."""
         names = subprocess.run(
-            ["bash", "-c", f'. "{LIB_SH}"; printf "%s\\n" "${{_LIB_REVIEW_LEDGER_DEFAULT_BRANCH_NAMES[@]}}"'],
+            ["bash", "-c", f'. "{LIB_SH}"; printf "%s\\n" "${{_LIB_DEFAULT_BRANCH_FALLBACK_NAMES[@]}}"'],
             capture_output=True, text=True, check=True,
         ).stdout.split()
         decoy_names = ["trunk", "dev", "development", "release", "production", "stable", "next", "default"]

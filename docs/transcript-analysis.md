@@ -20,6 +20,8 @@ Subcommands that write to disk:
 - `friction-count --checkpoint` writes the checkpoint file it names. It is not gated on a config key.
 - `cost-ledger --record` writes to `$CLAUDE_CONFIG_DIR/cost-ledger.md` by default, overridable via `COST_LEDGER_PATH`. It is gated on the `cost_ledger_recording` config key; see the `cost-ledger` section below.
 - `pr-cost --record` appends to `$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`. It is gated on the `pr_cost_recording` config key; see the `pr-cost` section below.
+- `routing-guard --capture` publishes one write-once file for each captured branch into `<config-dir>/routing-guard-captures/`. It is gated on the `pr_cost_recording` config key of the account it writes to; see the `routing-guard` section below.
+- `routing-guard --out` writes the one file it names and never overwrites it. It is not gated on a config key of its own, and each listed account's `pr_cost_recording` key still decides whether compute reads that account's files; see the `routing-guard` section below.
 
 No other subcommand writes to disk.
 
@@ -31,8 +33,8 @@ For question-driven routing ("which subcommand answers X?"), use the `/transcrip
 - **transcripts scanned** — files matched by the run's `--projects`/`--this-repo` scope, counted before any `--branches`/`--since` record filter narrows what is priced. It is legitimately far larger than the priced counts.
 - **unreadable** — the subset of scanned transcripts that failed an open probe. A subset, never an addition.
 - **project directory that fails to resolve** (an unreadable ancestor on an existing entry) — how a scan treats it depends on the scan path:
-  - `--this-repo` and multi-root scans of every subcommand except `review-round-cost --pooled` and `review-cost-by-size` abort the whole invocation with an uncaught error, with the path stripped from the message.
-  - `review-round-cost --pooled` and `review-cost-by-size` record it as a scan gap instead.
+  - `--this-repo` and multi-root scans of every subcommand except `review-round-cost --pooled`, `review-cost-by-size`, `read-cost` and `routing-guard --capture` abort the whole invocation with an uncaught error, with the path stripped from the message.
+  - `review-round-cost --pooled`, `review-cost-by-size`, `read-cost` and `routing-guard --capture` record it as a scan gap instead. `routing-guard --capture` then refuses with exit 2 (see the exit-code table under "routing-guard").
   - A single-root glob scan (any `--projects` value, including the default, on a one-root scan) skips it silently, because `Path.glob` swallows the error.
   - `cost`'s per-root scan diagnostic also skips it silently.
   - A project directory or transcript that is a symlink loop reads as absent and is skipped without aborting.
@@ -45,7 +47,7 @@ For question-driven routing ("which subcommand answers X?"), use the `/transcrip
 
 ## Scoping to this repo: `--this-repo`
 
-Every subcommand except four accepts `--this-repo` as a mutually exclusive alternative to `--projects GLOB`: `user-input` takes `--projects` only, and `friction-count`, `pr-cost-export`, and `period-cost` take neither. It resolves *this checkout's* worktrees by identity — `git worktree list`, matched as exact project-directory names — the same minimization control `skill-invocation` has used by default since it shipped. Every subcommand that accepts it prints a one-line resolved-scope header (`<NAME> SOURCES (...)`) before its output, so a run is never ambiguous about whether it read one repo or the whole machine.
+Every subcommand except five accepts `--this-repo` as a mutually exclusive alternative to `--projects GLOB`: `user-input` takes `--projects` only, and `friction-count`, `pr-cost-export`, `period-cost`, and `routing-guard` take neither. It resolves *this checkout's* worktrees by identity — `git worktree list`, matched as exact project-directory names — the same minimization control `skill-invocation` has used by default since it shipped. Every subcommand that accepts it prints a one-line resolved-scope header (`<NAME> SOURCES (...)`) before its output, so a run is never ambiguous about whether it read one repo or the whole machine.
 
 **`--projects` under more than one root.** When the invocation resolves more than one root (a populated `~/.claude/transcript-config-dirs`, or an explicit `--config-dir` extra), `--projects` must match one project-directory name: a value containing `/` or `**`, or equal to `.` or `..`, exits 2. A single-root invocation has no such restriction — `--projects` there supports `Path.glob`'s full nested-directory syntax, except that a `..` component reads nothing. A single-root invocation keeps a project directory or transcript symlinked outside the scan root in scope. Under more than one root, one symlinked outside every declared root makes any run that attributes sessions to a root abort. Under `review-round-cost --pooled`, that surfaces as the generic unexpected-error refusal.
 
@@ -63,7 +65,7 @@ The default differs by subcommand: `skill-invocation` defaults to repo-scoped (s
   ```
 
   The trailing `*` picks up both per-worktree project dirs and sessions started in a subdirectory. A stricter `<slug>-*` prefix match is not used because it still collides with a sibling clone like `<repo>-fork`. Because it is a prefix, it also over-includes rows for any other sibling sharing that prefix; for `buckets` that shows up as extra rows in the output, visibly, rather than silently returning nothing.
-- **An orphaned project directory.** If a worktree is removed, its project directory under `<config-dir>/projects/` is not cleaned up automatically, and its slug no longer matches any live `git worktree list` entry — it is silently excluded from `--this-repo`. This is the same behavior `skill-invocation`'s default scope has always had.
+- **An orphaned project directory.** If a worktree is removed, its project directory under `<config-dir>/projects/` is not cleaned up automatically, and its slug no longer matches any live `git worktree list` entry — it is silently excluded from `--this-repo`. This is the same behavior `skill-invocation`'s default scope has always had. For a `routing-guard` deny on an unlisted branch, see "Deny reconciliation" under `routing-guard` for the lookup that reads these directories.
 - **A subagent dispatched from another repo's session.** With `--include-subagents`, `--this-repo` does read every subagent file whose *parent* session ran in this repo — that path works. The gap is the inverse: a parent session anchored in a different repo that dispatches a subagent whose own cwd is inside this repo. That subagent's transcript still lives under the *parent's* project directory, so no scope resolved by directory identity — `--this-repo` or otherwise — ever reaches it. More generally, most subagent cwds have no project directory of their own at all, so a name-based match has nothing to find regardless of scope. The fallback is content-based, not directory-based: content-grep across `*/subagents/*.jsonl`, or traverse those files and read each one's own `cwd` field directly. Note that `--include-subagents` is off by default on every subcommand that offers it, so even a correctly-scoped run under-reports subagent work unless it's passed explicitly. For enumerating sessions after a crash rather than analyzing scoped history, see `post-crash-sessions` ([`docs/scripts.md`](scripts.md)). That fallback recovers *scope*, not *branch attribution*: a subagent that worked in this repo from another repo's session counts under that session's branch, per "Subagent attribution" and the consumer list under `cost`. An all-zero result for this repo's branch is therefore expected there, and it is still not proof of zero spend. The same holds for the consumers that detect rounds or count spawns from main-thread records only.
 
 The four gaps are silent under-coverage, not an error: a narrower-than-expected corpus reads identically to "no evidence exists" unless you notice the resolved-scope header's project-dir count is lower than expected. The slug-collision exception in the first gap is the reverse case, silent over-inclusion: the resolved-scope header's project-dir count comes from `git worktree list`, so it does not change, and `cost --summary` prints no such header.
@@ -74,7 +76,25 @@ The four gaps are silent under-coverage, not an error: a narrower-than-expected 
 
 ## Corpus scope: the declared-roots file
 
-Most subcommands' default scan corpus is a **union**, not a single account. The active-account-only exceptions are `cost --summary`, which resolves to this repository within the active account's config dir only (see the `cost` section's `--summary` entry below); `period-cost`, which reads the active account's whole projects directory only (see its section below); `cost-counts`, which reads the active account's `projects` directory only (see its section below); `review-cost-by-size` without `--all-accounts`, which reads the active account's `projects` directory only, scoped to this repository (see its section below); and `user-input`, which reads the active account's `projects` directory only, narrowed by `--projects GLOB`. List additional Claude Code config directories, one absolute path per line, in `~/.claude/transcript-config-dirs` (blank lines and `#`-comments ignored, a leading `~`/`~/` expands to `$HOME`) — a machine running several accounts to keep engagements apart (`~/.config/claude-accounts/<account>/`, for example) declares each one here. The active profile's own config dir is always scanned first regardless of this file; every declared entry is added to it, deduped by resolved path. `post-crash-sessions.py` reads this same file but with a looser `sessions/`-or-`projects/` validity predicate than the `projects/`-only predicate `declared_transcript_roots()` applies here — its scanned-root count can legitimately differ from this toolkit's. The resolved-scope header (`<NAME> SOURCES (...)`) states the root count unconditionally on every funnel site that prints it, even at one root with nothing declared — that line is what makes a scan self-disclosing about whether it covered one account or several, including on a zero-match run, where it is the only thing separating a wrongly-scoped scan from a correctly-scoped empty one — except `cost --summary`, which prints no header at all and states its repository-and-account scope on its own `Scope:` line instead. `review-cost-by-size` is also an exception: its header names the scope label and whether it read the active account or every declared account, with no root count. `review-trace` additionally prints `No sessions matched in scope.` under the header when nothing matched, on both its default timeline and `--deny-summary`. Populating this file also changes `cost --no-redact`'s behavior even with no `--config-dir` flag involved: it now exits 2 once more than one root is in scope, where it previously always worked with zero declared roots (see the `cost` section's `--no-redact` entry below).
+Most subcommands' default scan corpus is a **union**, not a single account. The active-account-only exceptions are:
+
+- `cost --summary`: resolves to this repository within the active account's config dir only (see the `cost` section's `--summary` entry below).
+- `period-cost`: reads the active account's whole projects directory only (see its section below).
+- `cost-counts`: reads the active account's `projects` directory only (see its section below).
+- `review-cost-by-size` without `--all-accounts`: reads the active account's `projects` directory only, scoped to this repository (see its section below).
+- `read-cost`: reads the active account's `projects` directory only, scoped to this repository (see its section below).
+- `routing-guard`: under `--capture` reads only the one root the top-level `--config-dir` names, and otherwise reads no transcripts (see its section below).
+- `user-input`: reads the active account's `projects` directory only, narrowed by `--projects GLOB`.
+
+List additional Claude Code config directories, one absolute path per line, in `~/.claude/transcript-config-dirs` (blank lines and `#`-comments ignored, a leading `~`/`~/` expands to `$HOME`) — a machine running several accounts to keep engagements apart (`~/.config/claude-accounts/<account>/`, for example) declares each one here. The active profile's own config dir is always scanned first regardless of this file; every declared entry is added to it, deduped by resolved path. `post-crash-sessions.py` reads this same file but with a looser `sessions/`-or-`projects/` validity predicate than the `projects/`-only predicate `declared_transcript_roots()` applies here — its scanned-root count can legitimately differ from this toolkit's.
+
+The resolved-scope header (`<NAME> SOURCES (...)`) states the root count unconditionally on every funnel site that prints it, even at one root with nothing declared — that line is what makes a scan self-disclosing about whether it covered one account or several, including on a zero-match run, where it is the only thing separating a wrongly-scoped scan from a correctly-scoped empty one — except these three, which print no root count:
+
+- `cost --summary`: prints no header at all and states its repository-and-account scope on its own `Scope:` line instead.
+- `review-cost-by-size`: its header names the scope label and whether it read the active account or every declared account.
+- `read-cost`: its header names the scope label, the active account and this repository, and states that the declared-roots file was not consulted.
+
+`review-trace` additionally prints `No sessions matched in scope.` under the header when nothing matched, on both its default timeline and `--deny-summary`. Populating this file also changes `cost --no-redact`'s behavior even with no `--config-dir` flag involved: it now exits 2 once more than one root is in scope, where it previously always worked with zero declared roots (see the `cost` section's `--no-redact` entry below).
 
 This union amplifies two costs, both linearly in the number of declared roots:
 
@@ -296,7 +316,7 @@ Columns: `CR` = `/code-review` spawns, `PR` = `/plan-review` spawns, `RR` = `/re
 
 ## reviewer-yield
 
-**Purpose.** Per-reviewer-agent-type dispatch-to-verdict yield: for each main-thread reviewer-agent dispatch (`staff-*`, `ciso-reviewer`, `comment-discipline-reviewer`, `skill-fidelity-reviewer`), joins it to its own subagent transcript via `subagents/<id>.meta.json`'s `toolUseId` field, then classifies the transcript's last assistant text block as findings-found, zero-finding, or unclassified — answering "are reviewer-agent dispatches producing real findings, or mostly zero-finding passes" (the efficiency-audit tracking issue's F4). A second table reports, per (agent type, verdict bucket), whether the paths a reviewer cited were later edited — answering "did the session subsequently act on what was cited," not only whether the reviewer spoke (GH-558). A reviewer that `review-orchestrator` dispatches is not a main-thread dispatch, so it never appears here.
+**Purpose.** Per-reviewer-agent-type dispatch-to-verdict yield: for each main-thread reviewer-agent dispatch (`staff-*`, `ciso-reviewer`, `comment-discipline-reviewer`, `skill-fidelity-reviewer`), joins it to its own subagent transcript via `subagents/<id>.meta.json`'s `toolUseId` field, then classifies the transcript's last assistant text (a text block, or a `SubagentHandback` tool call's message) as findings-found, zero-finding, or unclassified — answering "are reviewer-agent dispatches producing real findings, or mostly zero-finding passes" (the efficiency-audit tracking issue's F4). A second table reports, per (agent type, verdict bucket), whether the paths a reviewer cited were later edited — answering "did the session subsequently act on what was cited," not only whether the reviewer spoke (GH-558). A reviewer that `review-orchestrator` dispatches is not a main-thread dispatch, so it never appears here.
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
@@ -480,11 +500,16 @@ CLASSIFICATION SUMMARY
 - `--deny-only` — restrict to sessions containing at least one hook denial
 - `--deny-summary` — replace the per-session event listing with corpus-wide denial-count tables and a friction-kind breakout (see "`--deny-summary`" below)
 - `--skill NAME` — restrict skill-invocation matching to one skill name
+- `--omit-plan-review-spawns` — leave out reviewer rows whose `round=` reads `plan-review`, and print the rest without `round=`. `/ready-for-review`'s fidelity check reads this view through `skill-fidelity-report.sh`, because a spawn `/plan-review` made never satisfies a `/code-review` dispatch row. A run without the flag shows what the view left out.
 - Scope is always the main thread plus every dispatched subagent's own transcript file, merged into one chronological stream — unlike `skill-invocation`, there is no flag to narrow this to main-thread-only. Each event's `thread` field (`main` or `sidechain`) marks which thread it came from.
 
 Branch and model are resolved *per event*, from the record that produced it — not from the session's first record — so a session that moves from one branch or model to another attributes each event correctly, and `--branches` filters by that per-event value. A carried default-branch value recorded before the session's first real branch is credited to that branch, per the "Pre-branch default-branch attribution" block under `cost`. An event whose branch or model cannot be resolved renders `?`.
 
 `line_no` carries two meanings depending on the event's `thread`. For `thread=main` it is the real 1-based line of the main transcript file, accurate only when every earlier line in the file parsed as valid JSON — a malformed earlier line is silently skipped during parsing, shifting every later line's number down by one. For `thread=sidechain` it is only a position in the merged main+subagent stream, indexing no single file — those rows print `line n/a` instead of a number.
+
+Each reviewer row prints `round=<skill>` between the subagent type and the parenthetical, naming the review skill whose round window holds the spawn; the `review-round-cost` section below defines the window. A `plan-review` window here also ends at that run's own `marker.sh deactivate plan-review` call, so a spawn after the call reads `round=?`. `review-round-cost`'s window does not end there, so it charges that spawn to the `plan-review` round. Only a main-thread spawn takes a label, and a nested invocation takes over the window. A `thread=sidechain` spawn, or a spawn outside every window, prints `round=?`.
+
+For a session holding a reviewer spawn, `review-trace` can print pricing's `WARNING:` and `NOTICE:` lines on stderr. These are tooling diagnostics, not timeline rows.
 
 **Sample output.**
 ```
@@ -494,14 +519,14 @@ REVIEW TRACE SOURCES (this repo (6 project dirs); 1 root (no ~/.claude/transcrip
 branches=my-feature  models=opus,sonnet  skills=3  denials=1  reviewer-spawns=5  architect-consults=1
   [2026-05-20T10:15:00.000Z] line   45  skill        plan-review  (branch=my-feature model=opus)
   [2026-05-20T10:16:00.000Z] line   50  consult      plan-architect  (branch=my-feature model=opus)
-  [2026-05-20T10:17:30.000Z] line   62  reviewer     staff-backend-engineer  (branch=my-feature model=sonnet)
-  [2026-05-20T10:17:31.000Z] line   63  reviewer     staff-sdet  (branch=my-feature model=sonnet)
-  [2026-05-20T10:17:45.000Z] line   n/a  reviewer     staff-sdet  (branch=my-feature model=sonnet thread=sidechain)
+  [2026-05-20T10:17:30.000Z] line   62  reviewer     staff-backend-engineer  round=plan-review  (branch=my-feature model=sonnet)
+  [2026-05-20T10:17:31.000Z] line   63  reviewer     staff-sdet  round=plan-review  (branch=my-feature model=sonnet)
+  [2026-05-20T10:17:45.000Z] line   n/a  reviewer     staff-sdet  round=?  (branch=my-feature model=sonnet thread=sidechain)
   [2026-05-20T10:45:00.000Z] line  120  denial       hook=  cause=behavioral  id=toolu_abc  msg='marker.sh invocation denied...'  (branch=my-feature model=sonnet)
   [2026-05-20T11:02:00.000Z] line  145  skill        code-review  (branch=my-feature model=sonnet)
 ```
 
-The session above opened on `main`, then moved to `my-feature` partway through. The "Pre-branch default-branch attribution" block under `cost` credits its opening events to `my-feature`, so the header's `branches=` lists that one branch. `models=` still shows per-event model attribution, here opus for the opening events and sonnet for the later ones. The `thread=sidechain` row is a reviewer spawned from inside the `staff-sdet` dispatch above it — its `line` prints `n/a` rather than a number, and its timestamp still sorts chronologically alongside the main-thread rows around it.
+The session above opened on `main`, then moved to `my-feature` partway through. The "Pre-branch default-branch attribution" block under `cost` credits its opening events to `my-feature`, so the header's `branches=` lists that one branch. `models=` still shows per-event model attribution, here opus for the opening events and sonnet for the later ones. The `thread=sidechain` row is a reviewer spawned from inside a dispatched subagent, which is why it reads `round=?`. Its `line` prints `n/a` rather than a number. Its timestamp still sorts chronologically alongside the main-thread rows around it.
 
 **When to reach for it.** Audit which sessions hit hook denials (`--deny-only`), or compare review-skill activity before vs. after a convention landed using `--since`/`--until`. The timeline locates sessions; judging whether a review caught a material issue is a qualitative read. A `consult` row has two limits:
 
@@ -655,7 +680,7 @@ An Opus turn whose model ID has no pricing-table entry is excluded from the doll
 
 **Purpose.** Price-weighted dollar cost by token class (cache read, cache write 5m/1h, output, input), model ID, context-at-turn bucket, and main-thread-vs-subagent thread, plus a top-N-sessions-by-dollars breakdown and an optional `--by-project` per-project breakdown. Every other subcommand in this toolkit is denominated in raw token counts; `cost` is the one that answers "which lever actually moves the bill," since cache-read is 0.1× base input while output is 5× — a 50× spread raw token counts erase. **Context-at-turn** is defined as `input_tokens + cache_read_input_tokens + ephemeral_1h + ephemeral_5m` tokens for a turn — the sum of everything read into context for that turn, excluding output.
 
-Pricing is looked up per exact model ID (Sonnet 5 and Sonnet 4.6 price differently), derived from one base input rate per model plus the pricing page's stated multipliers (output 5×, 5m cache write 1.25×, 1h cache write 2×, cache read 0.1× — 0.025× for Claude Fable 5.1, the one model ID the pricing page states a reduced cache-hit rate for). Each model ID carries a re-verify-by date; when the current date is past it, a `STALE PRICING` banner prints inside the same output block as the dollar tables — never a separate log line a copy-paste of the tables could drop. An unrecognized model ID is never silently priced at $0: the full report gives it its own row and counts its tokens in the "Unpriced tokens" total, excluded from every dollar figure, and both render paths also print a loud `EXCLUDED SPEND` banner naming (full report) or counting (`--summary`) every such ID — except `<synthetic>` at exactly zero tokens, which has nothing real to report. A usage-bearing turn whose token fields are non-numeric or negative is excluded from pricing entirely rather than reaching `_price_turn`'s arithmetic, and counted in a `MALFORMED USAGE` banner (both render paths print the same counted wording, including `--summary`). Sidechain (subagent-dispatched) turns are priced — `cost` reads with `include_subagents=True`, unlike `audit-routing`'s main-thread-only scope, since subagent spend is real spend.
+Pricing is looked up per exact model ID (Sonnet 5 and Sonnet 4.6 price differently), derived from one base input rate per model plus the pricing page's stated multipliers (output 5×, 5m cache write 1.25×, 1h cache write 2×, cache read 0.1× — 0.025× for Claude Fable 5.1 and 5.2, 0.05× for Claude Opus 5.5, the model IDs the pricing page states a reduced cache-hit rate for). Each model ID carries a re-verify-by date; when the current date is past it, a `STALE PRICING` banner prints inside the same output block as the dollar tables — never a separate log line a copy-paste of the tables could drop. An unrecognized model ID is never silently priced at $0: the full report gives it its own row and counts its tokens in the "Unpriced tokens" total, excluded from every dollar figure, and both render paths also print a loud `EXCLUDED SPEND` banner naming (full report) or counting (`--summary`) every such ID — except `<synthetic>` at exactly zero tokens, which has nothing real to report. A usage-bearing turn whose token fields are non-numeric or negative is excluded from pricing entirely rather than reaching `_price_turn`'s arithmetic, and counted in a `MALFORMED USAGE` banner (both render paths print the same counted wording, including `--summary`). Sidechain (subagent-dispatched) turns are priced — `cost` reads with `include_subagents=True`, unlike `audit-routing`'s main-thread-only scope, since subagent spend is real spend.
 
 Two further multipliers apply on top of the per-model rate, read from the usage record itself rather than a per-model eligibility list: `usage.speed == "fast"` doubles every class's dollars (2×, the vendor's fast-mode rate), and `usage.inference_geo == "us"` multiplies every class's dollars by 1.1× (the vendor's data-residency surcharge). Both compose multiplicatively when present on the same turn (2.2× total) and apply regardless of whether the turn's model is actually eligible for fast mode or data residency — `speed`/`inference_geo` report the API's own settled outcome, not an echo of the request, so a turn that carries either field is trusted as-is.
 
@@ -712,11 +737,11 @@ Redacted project labels (`private-project-N`, `account-N`) and the printed corpu
 - **Window.** The leading run is found from the session's full records, before any `--since`/`--until` filter.
 
 These subcommands apply this block, except where the last bullet says otherwise, and this is the only list. Those in the first two bullets also apply "Subagent attribution":
-- `cost`, `pr-cost`, `workstream-cost` and the startup-burn benchmark of `handoff-signal-response` apply both blocks. `pr-cost` and `workstream-cost` share `cost`'s per-branch totals pass, and the benchmark comes from `workstream-cost`'s computation.
+- `cost`, `pr-cost`, `workstream-cost` and the startup-burn benchmark of `handoff-signal-response` apply both blocks. `pr-cost` and `workstream-cost` share `cost`'s per-branch totals pass, and the benchmark comes from `workstream-cost`'s computation. The `pr-cost` `review_rounds` column is the exception: it applies only this block, and "Subagent attribution" does not reach it.
 - `subagents`, `skill-invocation --include-subagents`, `skill-pair` and `cost-counts` spawn counts apply both blocks. The `cost-counts` spawn counts read sidechain records. `cost-counts` reads the direct `subagents/*.jsonl` files of the sessions it scopes, with no flag to turn that off. `buckets` and `duration` apply both for a sidechain record that sits inline in a main transcript file.
 - `fail-seq`, `struggle`, `user-input`, `judgment-pair`, `pr-link` and `skill-invocation` without `--include-subagents` exclude sidechain records, so only this block reaches them.
 - `review-round-cost` detects rounds and `subagent-mix` counts spawns from main-thread records only, so only this block reaches them, and "Subagent attribution" does not. `review-cost-by-size` reuses `review-round-cost`'s round detection, so the same applies. Review-bench mining (`evals/review_bench`, not a subcommand) joins them through the same round attribution, so a round held before the branch exists joins the branch's group.
-- Round attribution (`review-round-cost`, `review-cost-by-size`, `cost-counts` round counts, review-bench mining) and `review-trace` are positional: they carry the last main-thread branch forward to every record, sidechain records included, and apply only this block to that carried value, using the record's own timestamp (`scope._attribute_carried_branch`).
+- Round attribution (`review-round-cost`, `review-cost-by-size`, `cost-counts` round counts, the `pr-cost` `review_rounds` column, `routing-guard --capture`, review-bench mining) and `review-trace` are positional: they carry the last main-thread branch forward to every record, sidechain records included, and apply only this block to that carried value, using the record's own timestamp (`scope._attribute_carried_branch`).
 - Raw-tag exceptions: `commit-gate` and `rearm-backtest` select whole sessions by the literal tag, `turn-shape` ends a streak on a literal tag change, and `fail-seq` resets its pending test-run pairing on one. `subagents` also reads the literal tag of a main-thread `assistant` or `user` record to decide which branches print raw.
 
 The full `cost` report under `--branches` prints one extra line, `Pre-branch default-branch records credited to this --branches filter: <N> turns, $<X>`. It counts only the turns this block moved into the filter set from outside it, so a filter that holds both the default branch and its successor prints nothing for that session. Unpriced turns count toward the turns but not the dollars. It never prints under `--summary` or `--share-only`. The shift from "Subagent attribution" has no audit line.
@@ -1170,10 +1195,15 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 **Flags.**
 - `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above)
 - `--config-dir DIR` — additional Claude Code config directory to scan (repeatable). Refuses (exit 2) whenever more than one root resolves, since this subcommand durably writes.
-- `--record` — capture ledger rows for eligible merged PRs instead of reading. Requires the `pr_cost_recording` config key to resolve true (legacy-fallback mechanics: `docs/config-file.md`). It can exit 1 after a completed run when a row was recorded without its per-model breakdown, per `docs/pr-cost.md` § "Write-time check failures".
+- `--record` — capture ledger rows for eligible merged PRs instead of reading. Requires the `pr_cost_recording` config key to resolve true (legacy-fallback mechanics: `docs/config-file.md`). The run reads the transcripts a second time to capture each PR's `review_rounds` cell. See `docs/pr-cost.md` § "`--record`'s capture" for when. A completed run exits 1 when any of these holds:
+  - a row was recorded without its per-model breakdown;
+  - the review-round pass or a cell's write-time check failed;
+  - a `--force` re-capture was refused because it would lose captured review rounds.
+
+  See `docs/pr-cost.md` § "Write-time check failures" and § "The re-record contract".
 - `--pr N` — target exactly one PR number instead of every branch with local corpus activity.
 - `--machine-label LABEL` — narrows read mode's uncaptured-PR listing to one machine: an opaque token matching `^[a-z0-9]{1,8}$`. Refused (exit 1) together with `--record` — machine identity is generated and persisted automatically there (see `docs/pr-cost.md`'s "Machine identity").
-- `--force` — with `--record` and `--pr`, append a correcting row for an already-captured PR instead of refusing.
+- `--force` — with `--record` and `--pr`, append a correcting row for an already-captured PR instead of refusing, unless the guard detects a loss of captured review rounds (see `docs/pr-cost.md` § "The re-record contract").
 - `--asof-window-days DAYS` — close-out window a merged PR must clear before it's eligible for capture (default `3`, a provisional placeholder — see `docs/pr-cost.md`).
 - `--plan-file-glob GLOB` — glob checked against a PR's added files for the plan-slug join cross-check (default `.claude/plans/*.md`).
 - `--risk-surface-glob GLOB` — glob pattern considered risk surface for the `risk_surface_flag` proxy (repeatable; replaces the claude-config defaults entirely when given).
@@ -1223,7 +1253,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 ## review-round-cost
 
-**Purpose.** Per-branch dollar cost of the `plan-review`/`code-review`/`ready-for-review` review loop: opens a round at every invocation of one of the three skills (the `Skill` tool_use path and the `/slash` path) and at every main-thread `Agent`/`Task` dispatch of a `review-orchestrator` (which runs `code-review` in its own transcript). It closes each round at the next round-open or the next fresh user prompt (see Terms). It prices every main-thread turn in that window plus every subagent transcript dispatched inside it (recursive `toolUseId` join, following a reviewer spawned from inside another subagent too). Every invocation is its own round -- no dedup by diff-state, since token cost is incurred whether or not the round produced findings. Read-only, corpus-wide, no `gh` calls.
+**Purpose.** Per-branch dollar cost of the `plan-review`/`code-review`/`ready-for-review` review loop: opens a round at every invocation of one of the three skills (the `Skill` tool_use path and the `/slash` path, which opens a round only on a fresh user prompt) and at every main-thread `Agent`/`Task` dispatch of a `review-orchestrator` (which runs `code-review` in its own transcript). It closes each round at the next round-open or the next fresh user prompt (see Terms). It prices every main-thread turn in that window plus every subagent transcript dispatched inside it (recursive `toolUseId` join, following a reviewer spawned from inside another subagent too). Every invocation is its own round -- no dedup by diff-state, since token cost is incurred whether or not the round produced findings. Read-only, corpus-wide, no `gh` calls.
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` -- project directory scope (see "Scoping to this repo" above)
@@ -1236,15 +1266,27 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 **Round detection caveats.**
 - **A dispatch spawned from inside another subagent prices into its round.** The session's one flat `subagents/` index resolves it.
 - **Main-thread only.** A review skill invoked *inside* a dispatched subagent is already priced as that dispatch's own cost; counting it as its own round would double-count its dollars. That subagent's own review-skill spend, if reached from outside any round window, lands in the branch's non-round remainder below -- visible, not silently dropped.
+- **A review `/slash` tag opens a round only in a fresh human prompt.** "Fresh user prompt" is defined in Terms. The check is heuristic, so a tag carried as text inside a fresh prompt can still open a round.
+- **A malformed `Skill` block opens no round and does not abort detection.** A `Skill` tool_use whose `input` is not an object, or whose `skill` is not a string, is skipped, as a malformed spawn block is.
 - **A main-thread `review-orchestrator` dispatch is a round.** `review-orchestrator` is the only agent type the code recognizes as running a review inside a subagent, and the dispatch itself opens a `code-review` round. Its reviewers and `code-writer` dispatches are priced into that round. Its own `Skill` call is never a second round. The dispatch counts as a round whether or not it invoked a review skill; see "Orchestrator rounds" under `author-outcome` for the halted and never-ran cases.
 - **A round's dollars are attributed to its own opening branch across its whole window.** Every dollar inside a round's window -- not only the opening record's own turn -- is attributed to the branch the round opened on, even when the session's own `gitBranch` changes partway through the window (e.g. a worktree switch mid-review). A record outside every window carries forward the last main-thread branch, unaffected by any window.
 - **A mid-review user interjection closes the window early.** The window closes at the first fresh user prompt *or* the next round-open, whichever comes first -- a user message sent partway through a review (before the reviewer's own output lands) ends the round there, and everything after it belongs to whatever comes next, not to the interrupted round.
 - **A task notification does not close the window.** A round keeps pricing the main thread's response to a background reviewer or CI watch, and any dispatch after it. The window runs to the next human prompt, the next round-open or the end of the session, so it can include unrelated main-thread work, and `main $` is an upper bound on what the review itself cost the main thread.
 - **A round open at session end is priced through the last record.** No closing fresh user prompt and no next invocation before EOF still prices every turn and dispatch through the transcript's end -- never dropped or thrown on.
+- **A malformed-usage turn is excluded, not priced.** A usage-bearing turn whose usage is not an object, or whose token fields are not non-negative integers, is excluded from the round's dollars, tokens and unpriced counts and from the branch totals, and its spawn blocks are still followed. The exclusion applies inside round windows and inside dispatches alike. Inside a round window it is counted and shown on the `MALFORMED USAGE` footer line below.
+- **One malformed-usage shape crashes the command.** A truthy non-object `usage` in a run of records sharing one `requestId` raises `AttributeError` in the dedup step, before the exclusion runs. The dedup-step limit is stated once, in `docs/pr-cost.md` § "The `review_rounds` cell".
 
 **Reconciliation line.** `round $ X of Y branch $ (Z%)`, printed per branch: `X` is that branch's own rounds' summed dollars (main + subagent), `Y` is the branch's full corpus total (main + subagent, round or not). The gap between them is real work the review loop's own windows don't capture -- everything from ordinary implementation turns to a review-skill dispatch reached only from inside a subagent (see above). The "Non-round dollars" footer is the same ratio summed across every branch with at least one round in scope; a branch with zero rounds is not reported at all, so it never enters either sum. The "Subagent-dispatch dollars" footer is the subagent-only component of round dollars (`agent $`, summed across every round in scope), expressed as a share of that same branch-dollars denominator. It counts every Agent/Task dispatch spawned in a round window, nested dispatches included, whatever the agent type. It is narrower than "round $" above, which also includes each round's own main-thread turns. Under more than one scan root the footer prints one `account-<K>`-prefixed block per root, summed only from that root's own branches, never blended across roots. Under a single root it prints one unprefixed block, as shown below. "Dangling dispatches"/"Unpriced turns" sum, across every round, a dispatch with no readable `meta.json`/`.jsonl` pair and a turn on an unrecognized model ID, respectively -- both are counted inside round windows only. What falls outside them is listed under "Coverage the scan-gap refusal does not give" in "Pooled mode" below.
 
-**PR numbers.** This subcommand prints branch names only, never a PR number -- compose with `pr-link --branches B1,B2,...` (against this command's own `--this-repo` output) to map a reported branch to its GitHub PR, rather than embedding a `gh` join here (see the architecture doc's package/shim import-direction note for why).
+**`MALFORMED USAGE` line.** When any usage-bearing turn inside a round window was excluded as malformed (see "Round detection caveats"), the footer prints one more line after the unpriced-turns line, once per root block under more than one root:
+
+```
+MALFORMED USAGE — <n> usage-bearing turns inside round windows had non-numeric or negative token fields and were excluded from this report's dollars
+```
+
+It counts inside round windows only, as the unpriced and dangling lines do, and prints nothing when the count is zero. A malformed turn outside every round window is excluded from the branch figures and from the "Non-round dollars" line without being counted, so branch totals omit such turns even when no `MALFORMED USAGE` line prints. `--pooled` prints no such line.
+
+**PR numbers.** This subcommand prints branch names only, never a PR number -- compose with `pr-link --branches B1,B2,...` (against this command's own `--this-repo` output) to map a reported branch to its GitHub PR, rather than embedding a `gh` join here.
 
 **Redaction.** Follows `subagent-mix`'s own contract exactly (see its section above) for per-branch rows: under more than one scan root, a branch name prints raw only under `--this-repo` (`account-<K>/<branch>`), else opaque (`account-<K>/branch-<N>`), with `DO NOT PUBLISH` on stdout and stderr; under a single root there is nothing to redact, so branch names print raw unconditionally. `subagent-mix` has no cross-branch footer to compare against. This command's own footer is root-partitioned the same way its per-branch rows are, so it never blends two roots' dollars into one recoverable figure. This is a stronger de-anonymization/correlation key than any prior redacted subcommand's aggregate-only output: `subagent-mix`'s own `CR`/`PR`/`RR` columns disclose per-skill *counts* per branch today, but never a dated dollar series the way this table's per-round `date`/`main $`/`agent $` columns do -- the same acknowledgment `redaction.py`'s docstring already makes for an exact-cent dollar column, extended here to a per-branch, per-round, dated one.
 
@@ -1331,6 +1373,7 @@ Unpriced turns inside round windows: 0
 - An unreadable `subagents/` directory, `*.meta.json`, or dispatch transcript counts as a dangling dispatch instead of refusing.
 - Inside a round window, that shows in the dangling-dispatch share, which prints only under `--show-withheld`.
 - Outside every round window, those dollars drop out of the branch-spend denominator. Dollars of turns on an unpriced model drop out the same way. Both inflate the inside-round share.
+- Turns excluded as malformed usage (see "Round detection caveats") are excluded from the pooled shares' dollars, inside a round window and outside every window alike, and have no share of their own.
 - A declared account skipped as invalid or unreadable is a stderr-only notice, not a refusal. This fail-open behavior is deliberate: `declared_roots_matching`'s own docstring makes a stale `~/.claude/transcript-config-dirs` line non-fatal, since a config-file problem must never break every invocation. The notice names neither the entry nor a count. A pool missing an account still prints, and the missing account changes the dominance weights.
 - Lines that fail UTF-8 or JSON decoding are dropped individually. A transcript with no decodable line reads as empty, and a dispatch transcript with none prices as a resolved $0 dispatch rather than a dangling one. A dropped record can move spend between rounds and branches, so the skew has no fixed direction.
 - A dangling symlink at the project-directory or transcript level reads as absent, not as a gap. The same holds under the invoking profile's own `projects/` root, where it also prints no skipped-account notice.
@@ -1394,7 +1437,7 @@ coverage is lower when few branches are in scope.
 
 A withheld block prints `(95% CI not computed — too few branches in scope)` for every share. A share with a zero-dollar denominator (a branch with a round but no priced spend) prints `(95% CI not computed — no priced branch spend)` for that share alone. Neither wording's own reason clause contains a digit. Under `--show-withheld`, a "Rounds affected by a data-quality gap" section with `dangling dispatch` and `unpriced turn` lines follows the last section above.
 
-**When to reach for it.** Answer "what did the review loop on this branch actually cost, and how many rounds did it take" -- `reviewer-yield` has no dollar column or per-branch axis, `review-trace` numbers and prices nothing, and `pr-cost` collapses a whole branch to one figure with no round-level breakdown. Compose with `pr-link --branches` for PR numbers, and with `pr-cost`/`workstream-cost` for the branch's other cost angles.
+**When to reach for it.** Answer "what did the review loop on this branch actually cost, and how many rounds did it take" -- `reviewer-yield` has no dollar column or per-branch axis, `review-trace` numbers and prices nothing, and `pr-cost` records one figure per branch, plus a round-level `review_rounds` cell in rows recorded after that column was added, which read mode does not print. `review-round-cost` stays the way to read rounds from live transcripts. Compose with `pr-link --branches` for PR numbers, and with `pr-cost`/`workstream-cost` for the branch's other cost angles.
 
 ---
 
@@ -1439,6 +1482,7 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 **Diagnostics.** Counts only, never a branch name.
 - Merged PRs listed, PRs joined, and unmatched and ambiguous branches count the join's outcome.
 - Unpriced turns and dangling dispatches inside the joined rounds are spend missing from the dollar figures, so nonzero counts mean those figures read low. The **Reconciliation line.** paragraph under `review-round-cost` defines both.
+- A `MALFORMED USAGE` line prints after the dangling-dispatches line, only when nonzero: `MALFORMED USAGE — <n> usage-bearing turns inside joined rounds had non-numeric or negative token fields and were excluded from this report's dollars`. Those turns are missing from the dollar figures too. The **Round detection caveats.** list under `review-round-cost` defines the exclusion.
 - Unreadable sources skipped counts the session files, project directories and roots the scan could not read. A nonzero count means the rounds and dollars those sources held are missing.
 - When the merged-PR list reaches the `gh pr list` limit, a note says older merged PRs may count as unmatched branches, and that a branch name reused by a PR beyond the limit can join the wrong PR. That wrong join is possible because the ambiguity check sees only the listed PRs.
 
@@ -1456,7 +1500,7 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 **Publication.**
 - Default mode publishes under `docs/private-project-redaction.md` § "This repository, one account".
   - Publish only from this repository's own checkout, because `--this-repo` takes its worktrees from the working directory's checkout, so a run from another checkout reports that checkout's repository instead.
-  - It reads the active config directory's `projects/` alone, and a project directory symlinked from there is read wherever it points.
+  - It reads the active config directory's `projects/` alone, and any symlink under that directory is followed.
   - A new figure from it still takes the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".
 - `--all-accounts` is a private view. It prints a DO NOT PUBLISH line on stdout and stderr, and its output is never proposed for publication. Under it stderr also carries a `scanning root K/N` line per root, printed only when more than one root resolves.
 
@@ -1504,6 +1548,61 @@ Per-PR rows, sorted by lines then PR number
 
 ---
 
+## read-cost
+
+**Purpose.** What share of spend whole-file `Read` results account for, split by main thread and subagent agent type, and how much of that a hook denying large whole-file reads could reach (see `docs/design-decisions/large-read-gate-declined.md`). It is a measurement of where read tokens sit in the cache, not of what any one read cost to produce.
+
+**Flags.**
+- `--this-repo` -- required. The command exits 2 without it and refuses any `--projects` scope.
+
+The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir` flag of its own and ignores `~/.claude/transcript-config-dirs`. It reads the active config dir's `projects/` directory (`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`).
+
+**Unit.** Cache-read-token equivalents. A read's weight is its estimated tokens (result characters // 4) times one 5-minute cache write plus one cache read per remaining turn in its context window. The class weights are `pricing.py`'s base multipliers divided by its cache-read multiplier (cache write 5m 12.5, cache write 1h 20, input 10, output 50), printed in the report header. One ratio applies to every model: `pricing.py`'s per-model cache-read exceptions, fast-mode multiplier and inference-geo multiplier are not applied, and there is no per-model price level. Billed spend uses the same weights on each turn's usage fields. Every share the command prints is therefore a share of token equivalents, not of dollars, so the main/subagent split moves with model mix.
+
+**Windows and turns.**
+- A context window is one transcript file: the main thread, or one `subagents/*.jsonl`.
+- A turn whose usage has a token field that is not a non-negative integer is excluded from billing and counted as an invalid-usage turn. A later invalid record never replaces valid usage for the same `message.id`, so a turn whose last streaming record is invalid keeps the earlier record's usage, understates its output weight and is not counted as invalid. The invalid-usage count covers the turns billed in no window, whichever window is scanned first.
+- A turn is one distinct assistant `message.id`. A subagent transcript counts as an agent, with its turns, only for turns the main window and no earlier subagent file counted, so a transcript repeated in a second file adds neither. A read's remaining turns run from its own turn to the end of the window, or to the first `system`/`compact_boundary` record at or after its turn.
+- A read is edited later when an `Edit`, `Write`, `MultiEdit` or `NotebookEdit` names its path in the same turn or any later turn of its window.
+- Tool ids and `message.id` usage are counted once across all files, so a resumed or forked session that repeats earlier records does not count twice. A tool id counts as seen only once its result is kept.
+
+**Output.** Aggregates only: no path, session id or project name prints.
+- A scope header naming the scope label, the active account and the working directory's repository, and stating that `~/.claude/transcript-config-dirs` was not consulted.
+- Sessions, API calls, and the billed share of main thread versus subagents.
+- A `skipped input:` line with the count of each unreadable input and of invalid-usage turns. A missing sidecar is not counted.
+- The count of main-thread whole-file reads scanned.
+- `repeated_reads_skipped`, on the `sessions=` line: Read calls skipped because their tool id was already seen. A re-read of a path is a new call, so it never counts here.
+- Main-thread whole-file reads over 350 and over 800 lines, counted as numbered lines in the Read result text, not the file's own line count. A read of exactly 351 or 801 numbered lines is inside the 350-line or 800-line cohort. Each cohort is split by edited later or not: count, estimated tokens, median remaining turns, and share of total and of main-thread billed spend.
+- Whole-file read calls and estimated tokens by size bucket (under 2000, 2000-4999, 5000 or more), main thread versus subagent.
+- One row per tracked subagent agent type that has at least one scanned subagent transcript, read from the transcript's sibling `.meta.json` `agentType`, plus a `TOTAL` row. The first line of each row gives agent count, mean turns, share of total spend, whole-file read count and estimated tokens, `whole_file_weight_share`, and `all_read_weight_share`, which counts every kept Read result in the agent type's windows, partial reads included. A second line gives shares of the whole-file weight: reads of 2000 tokens or more (large), large reads never edited later, repeats of a path the same agent already read whole-file, paths the main thread read whole-file at any point in the session or a subagent window scanned before this one read whole-file (seen elsewhere), and the file kind (`instruction` for `skills/`, `agents/`, `rules/` paths and `CLAUDE.md`; `other_prose` for `.md`, `.mdx`, `.txt`; `code/other` otherwise).
+- An agent type prints by name only when this repo's `agents/` directory tracks it or it is a built-in agent type. Every other type, and a transcript with no readable `agentType`, folds into one `(withheld — untracked agent type)` row. The `TOTAL` row includes the folded types.
+- The `(withheld — untracked agent type)` row also holds agents whose `.meta.json` is missing, unreadable or has no `agentType`. It is followed by a line counting the unreadable ones.
+- Subagent windows scan in file-name order, so when two subagent types read a path the main thread did not, file names, not which ran first, decide which one is credited `seen_elsewhere`. A read counted in `repeat_in_agent` is never also counted in `seen_elsewhere`.
+- The `TOTAL` row sums subagent windows only, so its share of total spend is below 100%. The remainder is the main thread.
+
+**Known limits.**
+- Every read is weighted as one 5-minute cache write followed by cache reads, whatever tier or hit rate the turns actually had, so a read written to the 1-hour tier or written again after a cache miss is understated.
+- A read first reaches the API on the turn after it is issued, as a cache write, and is a cache read only from the turn after that. The weight charges one cache read for the write turn as well, so it overstates each read with a remaining turn by one cache-read token per token. A read with no remaining turn is never sent in its window and is still charged a full cache write.
+- Whole-file means no `offset` and no `limit`. `read-scope` also files a read with no `file_path` and a `pages` read in their own cohorts. `read-cost` drops a read with no path and judges a `pages` read by `offset` and `limit` alone, so the two commands can disagree on the whole-file count.
+- `read-scope` and `read-cost` both skip `api-request-blob` records, which carry copies of request content. `read-scope`'s prompt-token growth never counted them, while every other `read-scope` figure did before the filter.
+- A main transcript with no records is skipped without being counted, and its `subagents/` directory is not read, which understates the session count and every subagent figure under it.
+- A subagent's partial read (with `offset` or `limit`) counts toward `all_read_weight_share` only, and a main-thread partial read counts toward no printed figure.
+- A Read whose result is not plain text, such as an image, is left out of every figure, which understates read weight.
+- A subagent file that repeats only some of an earlier subagent file's turns still counts as an agent, so the agent count and mean turns depend on file order in that case.
+- When files repeat records, the first-visited copy (files visit in sorted path order) sets a read's remaining turns and edited-later, and, when its usage is valid, a turn's billed usage. A shorter copy understates read weight and can mark a later-edited read as never edited. A copy cut mid-turn understates that turn's billed weight. `repeated_reads_skipped` bounds how many reads are exposed, not how much weight is understated. A `seen_elsewhere` credit omits main-thread reads that a repeated copy skipped, so it is a floor.
+- Edited-later counts an edit tool call whether or not it succeeded, so failed edits understate never-edited reads. It cannot see edits made through Bash or by another window, which overstates them.
+- Main-file records flagged `isSidechain` are dropped from the main window, and no other window receives them. Their reads and billed spend appear in no figure. Because these are subagent records, the drop understates the subagent figures and the total-spend denominator but not the main-thread counts.
+- Repeats and edited-later span the whole transcript file, while remaining turns stop at a compaction.
+  - An edit after a compaction marks an earlier read as edited later, which understates never-edited reads.
+  - A re-read after a compaction counts as a repeat.
+  - A re-read after an edit of the same path counts as a repeat, and the re-read itself reads as never edited.
+
+**Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Publish only from this repository's own checkout, because `--this-repo` takes its worktrees from the working directory's checkout. It reads the active config directory's `projects/` alone, and any symlink under that directory is followed. Cite the command beside any figure. A new figure from it still takes the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".
+
+**When to reach for it.** Answer "how much of spend sits in large whole-file reads, and in which agent types", for example to re-check whether the cost reopens `docs/design-decisions/large-read-gate-declined.md`'s decision. A run that reports `sessions=0` measured nothing and does not count toward that re-check, for example when the run was under an account that does not hold this repository's transcripts. `read-cost` has no date filter. Its figures cover every in-scope transcript Claude Code still retains. Claude Code deletes transcripts after `cleanupPeriodDays`, default 30 days, so the reopen check's 1% test is evaluated on the corpus retained when the command runs. The section "Scoping to this repo: `--this-repo`" states what that scope leaves out. It scans every retained transcript for this repository's worktrees, prints nothing between the header and the report, and can take several minutes. Reach for `read-scope` instead for the Read-call census by `offset`/`limit` shape.
+
+---
+
 ## author-outcome
 
 **Purpose.** For each `--agent`-typed dispatch (default `code-writer`), did the `code-review` round that judged its diff record a must-fix (`ADDRESS`) finding -- the numerator GitHub issue #800 asks for, so a later measurement can compute what share of `code-writer` dispatches fail their own downstream `/code-review` check. Reads the transcript for round/dispatch structure and the review-narrative-ledger rows each session wrote for disposition; no `gh` calls.
@@ -1526,7 +1625,7 @@ A session with no attributed rows reads as zero rows, and every round in that se
 - every ledger file holding its rows was already swept
 - every append for its rounds failed
 
-**Failure definition.** A dispatch's completion index is the position of its paired `tool_result` record, not its `Agent`/`Task` tool_use's own start position. This is because the `code-writer` dispatch being classified can legitimately still be running when a round opens. A round that opened before the dispatch's own output existed cannot have reviewed that output, so only the completion-keyed attribution can be correct. A dispatch's **attributed round** is the `code-review` round with the smallest `open_idx` strictly greater than that completion index. That round's own **round ordinal** is its 1-indexed position in the transcript's own code-review-open sequence for that session. A session's ledger rows that carry an integer `round` (not a JSON boolean) group into **blocks**: each maximal run of one (file, round) pair is one block. The round's **matching rows** are the block at its own rank: the k-th round-open takes the k-th block. Rounds are branch-scoped, so a later session on a branch starts above round 1, and the mapping is by rank rather than by `round` value. A row with no `round` key -- one predating this field -- belongs to no block.
+**Failure definition.** A dispatch's completion index is the position of its paired `tool_result` record, not its `Agent`/`Task` tool_use's own start position. This is because the `code-writer` dispatch being classified can legitimately still be running when a round opens. A round that opened before the dispatch's own output existed cannot have reviewed that output, so only the completion-keyed attribution can be correct. A dispatch's **attributed round** is the `code-review` round with the smallest `open_idx` strictly greater than that completion index. That round's own **round ordinal** is its 1-indexed position in the transcript's own code-review-open sequence for that session. A session's ledger rows that carry an integer `round` (not a JSON boolean) group into **blocks**: each maximal run of one (file, round) pair is one block. The round's **matching rows** are the block at its own rank: the k-th round-open takes the k-th block. Rounds are branch-scoped, so a later session on a branch starts above round 1, and the mapping is by rank rather than by `round` value. A row with no `round` key -- one predating this field -- belongs to no block. A `CONSULT` row, which records a round-cap consult's verdict rather than a review outcome, belongs to no block either.
 
 Each dispatch classifies by walking three tests against its attributed round, in order:
 
@@ -1544,7 +1643,7 @@ A round with zero matching ledger rows but a marker-write call is inferred clean
 | `DEFER` alone, only `DEFER` carries, or `CLEAN` alone | PASS | no |
 | Any `ADDRESS` row, an `ADDRESS --ref` that reopens a decision included | FAILURE | no |
 
-The classification rule is unchanged, and an `ADDRESS` row still makes a round a `FAILURE`. The review skill now logs a consult's keep as `SETTLED`, which counts as a PASS, and rows from this schema onward carry `schema_version` 4. A failure share can therefore step down at the first corpus session holding a `SETTLED` row, because of how the keep is logged and not a change in `code-writer` quality. Re-running the analysis over a window before that row shows no step.
+The classification rule is unchanged, and an `ADDRESS` row still makes a round a `FAILURE`. The review skill now logs a consult's keep as `SETTLED`, which counts as a PASS, and rows from this schema onward carry a `schema_version` of at least 4. A failure share can therefore step down at the first corpus session holding a `SETTLED` row, because of how the keep is logged and not a change in `code-writer` quality. Re-running the analysis over a window before that row shows no step.
 
 A reopen is a `FAILURE` on purpose, because the engineer now requires the fix. An `ADDRESS --ref` that retracts published text (see the ledger runbook in `docs/scripts.md`'s `review-ledger.sh` entry) also classifies as `FAILURE`. That rare over-count is accepted.
 
@@ -1568,7 +1667,7 @@ Two non-failure buckets, each of which would bias the share if collapsed into PA
 - **Nested dispatches.** A dispatch of the `--agent` type inside the orchestrator's transcript takes the orchestrator's spawn position as its completion index, so it attributes to the first round-open after the orchestrator's round. Its `--since` check uses its own start timestamp. It is UNDECIDABLE when the orchestrator's transcript holds no `tool_result` for it.
 - **Launch-position limitation.** Completion at the spawn position is the same limitation the main thread has, where a dispatch whose `tool_result` is a launch acknowledgement completes at its launch position, and an acknowledgement satisfies the result check. Two residuals follow. A main-thread round that opens while the orchestrator is running is credited with its fix. An orchestrator can return while a nested `code-writer` is still in flight, so the next round is credited with that fix.
 - **Unreadable transcripts.** An orchestrator whose transcript is dangling, unreadable or empty, or whose spawn block has no usable `id` (absent or not a string), contributes no marker and no nested dispatches, and counts under "orchestrator dispatches with no readable transcript records". A non-zero value can explain a rise in the `authoring_agent inconsistent` count, because the unreadable orchestrator's nested `code-writer` is missing and the round's transcript side reads `inline`. The counter also counts dispatches that never ran, which lose no nested `code-writer`, so a non-zero value alone does not establish such a rise.
-- **Rounds that end before a ledger append.** All three round-consuming subcommands count a halted or never-run orchestrator dispatch as a round, whether or not it invoked a review skill. The "Round-number-sequence check" below decides when a round-open with no ledger block makes the session a mismatch. Three cases differ in what author-outcome does with a round that ends early:
+- **Rounds that end before a ledger append.** Every round-consuming subcommand counts a halted or never-run orchestrator dispatch as a round, whether or not it invoked a review skill. The "Round-number-sequence check" below decides when a round-open with no ledger block makes the session a mismatch. Three cases differ in what author-outcome does with a round that ends early:
   - **Cannot start (it lacks the `Skill` or `Agent` tool), or returns a round-ending `HALT:` before its first ledger append.** The round-open has no ledger block. In a session with no round-keyed ledger rows, the round reads as UNATTRIBUTED and the round-number-mismatch counter does not move. A session flagged by the "Ledger-possibly-swept check" below instead has its dispatches leave the headline under that counter.
   - **Halts after its first ledger append.** The round-open has a ledger block, so the session is no mismatch.
   - **Halts and another round appends a block.** An inline `/code-review` after a round-ending `HALT:` is the designed path. The session holds a round-open with no ledger block and another round-keyed block, so the mismatch rule in the "Round-number-sequence check" below applies.
@@ -1650,6 +1749,206 @@ Data quality
 **Do not publish a failure-share figure computed before the corpus has accumulated.** No historical ledger row carries a `round` field or `authoring_agent` -- the measurement starts only once `review-ledger.sh`'s schema v2 and this subcommand are both live. A number computed over a near-empty numerator is statistically unreliable, not just premature -- wait for the corpus to accumulate before citing a rate. Old (schema v1) ledger rows are never backfilled with a `round` value; they simply never match a round and fall through to the marker-write fallback or UNATTRIBUTED. A round whose `append` calls straddle the schema v2 rollout mid-session can also misclassify as PASS, if a pre-flip `ADDRESS` row lacks a `round` key while a post-flip `DEFER` row in the same round has one -- a one-time artifact bounded by this same sweep window, which is the other reason the accumulation wait matters.
 
 **When to reach for it.** Answer "what share of `code-writer`'s own diffs failed their own downstream review" -- no other subcommand joins the review's own structured disposition back to the dispatch that authored the reviewed diff. `reviewer-yield` classifies a *reviewer's* own verdict shape (findings-found/zero-finding/unclassified), not whether the diff under review passed; `review-round-cost` prices a round's dollars with no pass/fail axis at all.
+
+---
+
+## routing-guard
+
+**Purpose.** Capture each sampled branch's review loops per account, then compute the cost guard of the review-orchestrator routing gate: the net cost per review loop, key-on minus key-off, with its 95% bootstrap interval. The guard's definitions are fixed in `docs/design-decisions/review-orchestrator-routing-gate.md`. The code reads "writes the code-review marker" as a write whose Bash call has a paired non-error result, so a write that returns exit 0 with nothing to review ends a loop too. The guard counts as failed until a compute run reaches PASSED.
+
+Capture and compute are two modes of one subcommand, like `pr-cost` and `pr-cost --record`:
+
+- `--capture` reads one account's transcripts of this repo and that account's session config-keys log, and publishes one write-once file for each captured branch into that account's captures directory. A file holds token counts, not dollars, so compute prices them at the rate table current when it runs. It also holds the branch's routing key and pilot states, which the log supplies.
+- Without `--capture`, it reads no transcripts and no log. It opens the note and each `merged` branch's capture file and prices every loop. It prints a status line (PASSED, FAILED, or NOT RUN with each reason) and owner-only notices, never a figure. The figures go only to an `--out` file.
+
+**Flags.**
+- `--note PATH` -- required, an absolute path outside any git work tree. The note has three columns (config dir, branch and `merged` or `excluded`), and only `merged` rows are sampled. See "The note" below.
+- `--capture` -- publish capture files instead of computing. Needs the top-level `--config-dir` (placed before the subcommand name) naming the one account to capture, and that account's `pr_cost_recording` key to resolve true.
+- `--out PATH` -- compute only: write the figures to this new file.
+- A top-level `--config-dir` is refused in compute mode, because the note names each config directory.
+
+The subcommand takes neither `--projects` nor `--this-repo`.
+
+**Run both modes from a terminal outside any agent session.** A `--config-dir` or `--note` path on a command line, and any output the run prints, land in that session's transcript.
+
+### The note
+
+The note says which branches are in the sample. Capture derives each branch's arm and pilot states from the session config-keys log (`docs/session-config-keys-log.md` § "State at a transcript record" and `docs/session-config-keys-log.md` § "Coverage" state how the key states are read). The subcommand makes no `gh` call, so it cannot tell which branches merged. The owner writes the note, one tab-separated row per branch:
+
+```text
+<config-dir> <TAB> <branch> <TAB> <merged|excluded>
+```
+
+- `merged` is a branch in the sample: a merged key-on branch, or a merged key-off branch. Each account lists as many `merged` key-off branches as `merged` key-on ones.
+- `excluded` is a branch not in the sample: one that has not merged, or one that merged but cannot be sampled. It is never captured, and a routing deny on it passes deny reconciliation.
+- `#` lines and blank lines are skipped. A leading `~/` in the config directory expands to `$HOME`. Any other config directory must be absolute.
+
+Keeping the note:
+
+- Keep the note as an owner-only file outside any git work tree and any cloud-sync folder.
+- Add a branch's row once its sessions end.
+- List a branch still in progress as `excluded`.
+
+Listing a branch `excluded` to clear a NOT RUN reason shrinks the sample, and the guard cannot tell that from a correction.
+
+### Run order
+
+1. Write the note, as under "The note".
+2. First run only:
+   - Check the recorder is installed: run the `ls` check in `README.md` § "Updating after git pull" on `~/.claude/hooks/record-session-config-keys.sh`, and check that the log holds a row for a session started after the install.
+   - Check that each listed account's `pr_cost_recording` key is opted in.
+   - Run the two deny lookups under "Deny reconciliation", and list every denied branch the note omits as `excluded` or `merged`.
+   - Capture one post-recorder merged branch, and read its per-row line against what you know of that branch, because a file is never rebuilt.
+3. Run capture for each account after each sampled PR merges, key-off PRs included.
+   - Capture each branch while its sessions are still inside `cleanupPeriodDays`, the Claude Code setting after which it deletes session transcripts. `docs/pr-cost.md` states its default as 30 days, so check the effective value in your own settings.
+   - Capture publishes only absent rows, so a run is safe to repeat.
+   - Run capture only when the checkout whose script is running (the stowed checkout, for the `~/.claude/scripts` copy) has this subcommand merged, never from a branch whose capture logic may still change.
+   - Run it with its cwd in a worktree of that checkout.
+
+   This bash loop runs one capture per config directory in the note. It prints each run's exit code and nothing that names an account. It continues past exit 3 and stops on any other nonzero exit. The loop's own exit status is the gate for step 4.
+
+   ```bash
+   awk -F '\t' '{ sub(/\r$/, "") } !/^#/ && NF { print $1 }' <note-path> | sort -u | (
+     loop_exit_code=0
+     capture_count=0
+     while IFS= read -r config_dir; do
+       capture_count=$((capture_count + 1))
+       python3 ~/.claude/scripts/transcript-analysis.py --config-dir "${config_dir/#\~/$HOME}" routing-guard --note <note-path> --capture < /dev/null
+       capture_exit_code=$?
+       echo "capture exit: $capture_exit_code"
+       if [ "$capture_exit_code" -ne 0 ] && [ "$capture_exit_code" -ne 3 ]; then loop_exit_code=$capture_exit_code; break; fi
+       if [ "$capture_exit_code" -eq 3 ]; then loop_exit_code=3; fi
+     done
+     if [ "$capture_count" -eq 0 ]; then echo "no capture ran" >&2; exit 2; fi
+     exit "$loop_exit_code"
+   )
+   ```
+4. Run capture again on every listed account, as under "Deny reconciliation". Run compute, with no `--config-dir`, only when every one of those captures exits 0:
+
+   ```bash
+   python3 ~/.claude/scripts/transcript-analysis.py routing-guard --note <note-path> --out <new-file-path>
+   ```
+
+5. Read the `--out` file, then delete it.
+
+### Deny reconciliation
+
+Before any publish, capture checks the routing gate's denies on the account's root against the note, so a branch with a routing deny that the note omits cannot silently shrink an arm. Capture refuses the run for such a branch until the note lists it.
+
+**The deny lookups.** Run both in the owner's terminal outside any agent session, with the same top-level `--config-dir` given to capture. Each timeline prints a denial with its UTC timestamp and `branch=`. List every denial row whose `branch=` the note omits.
+
+```bash
+python3 ~/.claude/scripts/transcript-analysis.py --config-dir <config-dir> review-trace --this-repo --deny-only
+python3 ~/.claude/scripts/transcript-analysis.py --config-dir <config-dir> review-trace --deny-only --projects='<main-project-slug>--claude-worktrees-*'
+```
+
+`--this-repo` skips a removed worktree's project directory, which capture reads, so the second lookup covers it. `<main-project-slug>` is the main checkout's project slug, its path with `/` and `.` replaced by `-`. Attach the `--projects` value with `=`, because the slug starts with `-` and the parser reads a separate argument starting with `-` as an option.
+
+When capture's dropped-deny notice prints, run both lookups and list any routing-gate branch the note omits before running compute.
+
+Reconciliation runs only in capture, because compute reads no transcript. Re-run capture last on every listed account, even when every row reads `already captured`, after the last sampled branch's sessions have ended.
+
+### The captures directory
+
+Each account's store is `<config-dir>/routing-guard-captures/`, holding one file per captured branch, named `<digest>.r<rev>.json`. `<digest>` is the SHA-256 hex digest of the branch name's UTF-8 bytes, which is unsalted, so treat the file name as sensitive.
+
+The store follows the pr-cost ledger rules: it is local, untracked, per account, and opt-in per account through the same `pr_cost_recording` key. See `docs/pr-cost.md` § "Data" and `docs/pr-cost.md` § "Residual replication paths the git-tree check doesn't close". Capture refuses to use the directory when it sits inside a git work tree or is a symlink. Keep it at `0700`, and delete the whole directory when the guard concludes.
+
+A file is never rebuilt once it exists. To **re-capture** a branch, delete that branch's file, then run capture again while every session of the branch is still inside `cleanupPeriodDays`. One `hashlib` command, run in a terminal outside any agent session, prints the branch's digest. The branch's capture file is the one in the captures directory whose name begins with that digest. The command prompts for the branch name, so the shell never parses it and shell history never records it:
+
+```bash
+python3 -c 'import hashlib; print(hashlib.sha256(input("branch: ").encode("utf-8")).hexdigest())'
+```
+
+### Output
+
+- Capture prints one line per `merged` row of the `--config-dir` account, then a summary line and a fixed next action. A `captured` row ends with the date of the earliest surviving record. That is the earliest timestamped main-thread record of the branch that still exists among the scanned sessions. A date near the `cleanupPeriodDays` limit means older sessions may already be gone and the write-once file will read low. A recent date does not show that none were lost.
+- Compute prints one status line, or one NOT RUN line per reason and note line. FAILED means the interval's lower bound is above zero, PASSED means it is not, and NOT RUN means the guard could not be computed. How a loop end is read is in the Purpose sentence above. A negative net in the `--out` file means key-on costs less per loop than key-off.
+- `--out PATH` writes the figures to a new owner-only file outside any git work tree, which opens with the `DO NOT PUBLISH` banner. The file's directory must be on a filesystem that supports hard links and has free space. A NOT RUN run writes no file. Delete the file once its figures are read. The git-tree check does not cover a cloud-sync folder or a bare-repo dotfile manager; see `docs/pr-cost.md` § "Residual replication paths the git-tree check doesn't close".
+
+Exit codes:
+
+| Code | Capture | Compute |
+|---|---|---|
+| 0 | every row `captured` or `already captured`, and no `PRICING INTEGRITY` line printed | PASSED |
+| 1 | the account is not opted in, its key read hit a config fault, or the cwd is not in a worktree of the running checkout | FAILED |
+| 2 | a refusal of a flag, the note, a scan gap, a deny or the captures directory | a refusal of a flag, the note or the `--out` path |
+| 3 | a row is `missing` or `invalid`, or the `PRICING INTEGRITY` line printed | NOT RUN |
+| 4 | an unexpected `OSError`, a failed publish, a built row that failed validation, or any other unexpected exception | an unexpected `OSError` or other unexpected exception |
+
+Files published in a capture run that exits 3 or 4 stay, and a re-run reports each of them `already captured`.
+
+### Publication
+
+No quantity the guard computes is published. `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact" governs it. A public artifact states only whether the guard passed and whether the default flipped. It never states an account count. The banner says that PASSED and FAILED rest on inputs the account can write.
+
+### Known gaps
+
+- To fill the key-off arm, list the most recent merged branches every one of whose sessions started with the key already off, as many as under "The note", each worked under the same two pilot states as the account's key-on branches. The design record's key-off sample, each key-on account's most recent branches from before its key went on, cannot be met on an account whose key predates its log. Both arms fill only from branches worked while the recorder was running, key-on branches included.
+- A log row is a SessionStart snapshot, so a mid-session flip is invisible.
+- An excluded branch is a selection effect on the arm.
+- A marker write with no result, or whose call was interrupted, does not end its loop. The loop then absorbs the next round, and a branch whose only write is unpaired has no complete loop.
+- The loop-end recognizer is shape-based and reads only the Bash call's result status, so it can over-confirm or under-confirm a write. It over-confirms matching text that never ran in a call that exits 0, such as `true || marker.sh write code-review` or heredoc body text, and a failed write whose status a later chain segment or a pipe masks. It under-confirms a stored write in a call that exits non-zero, such as one chained before a failing commit, and a write spelled through a variable or wrapper. The "Marker fallback" list under "Orchestrator rounds" in the author-outcome section names three shapes the matcher counts although the command never ran.
+- A round replayed into a second session file may form a second loop with the same overhead. Capture deduplicates denies across session files but not rounds, and whether a replay occurs is unverified.
+- Negative growth after a compaction is averaged at face value, and a loop's later turns run to the end of the session, across any compaction.
+- List every merged key-on branch in the note. Deny reconciliation sees only routing denies, so an unlisted key-on branch that left none shrinks its arm undetected.
+- Capture admits an orphaned project directory by the main checkout's name prefix plus the worktrees infix, so a foreign clone under the worktrees directory is read as this repo's.
+
+### Retirement
+
+Records stay as history, and the retirement adds its own, as `docs/design-decisions/review-orchestrator-routing-gate.md` § "Withdrawal form" does for the gate. To retire the subcommand:
+
+- Delete `routing_guard.py` and every other site the verification `git grep` below finds, except the kept sites it lists.
+- Keep the `pr_cost_recording` key, which `pr-cost --record` also reads. Remove only the routing-guard sentences about it in `docs/pr-cost.md` and `config-keys.psv`.
+- Remove `ROUTING_GUARD_CAPTURE_TEST_PATH` and `SESSION_CONFIG_KEYS_LOG_DOC_MD`. The capture test is the only `SCRIPTS_TESTS_DIR` test that reads `docs/session-config-keys-log.md`.
+- At retirement time, not before, edit the paragraph in `docs/design-decisions/review-orchestrator-routing-gate.md` that begins "`transcript-analysis.py routing-guard --capture`" and cites this section. Replace it with the retirement record, so the record does not point at a removed section.
+- Keep the shared helpers: the `ledger_common` publish core, the `pr-cost-export` use of it and the review-round fixtures in `_review_round_helpers.py`.
+- Remove the token-sink plumbing in `review_rounds.py`. The public round dict's keys must stay as they are; `TestComputeReviewRoundCostsRoundKeys` guards them.
+- Remove the author-outcome plumbing behind this subcommand's "confirmed" reading: `has_confirmed_marker_write`, `succeeded_tool_use_ids`, and the `is_error` clause in the `author_outcome.py` module docstring's field list. Keep `_is_clean_marker_write` and the "attempted" reading, which author-outcome uses.
+- Keep the `CHANGELOG.md` entry for the subcommand and add a `Removed` entry. The `routing-guard-captures/` directories remain on disk, and that entry is the only notice that they exist.
+
+Each account's captures directory is removed by hand. A code revert leaves those directories inert.
+
+To verify the retirement, run this from the repository root. It should print only the kept sites: the `CHANGELOG.md` entries, the plans under `.claude/plans/`, the design record, and the `_OUT_COMMAND` label in `test_transcript_ledger_common.py`.
+
+```bash
+git grep -nE 'routing[-_]guard|token_sink|collect_tokens'
+```
+
+The grep does not match the upper-case constants or the author-outcome plumbing above, so grep for their names too, and for `_record_turn_tokens`. These pieces of the `review_rounds.py` plumbing carry none of those names:
+
+- `_resample_percentile`'s `level` parameter and `TestResamplePercentileLevel`.
+- The round entry's `window_end` key, with the `del entry["window_end"]` in `compute_review_round_costs`.
+- The helper `_class_tokens` and constant `_UNPRICED_MODEL` in `test_transcript_review_rounds.py`. Ruff does not flag them once their tests go.
+
+### Sample output
+
+Each fence is a placeholder line, because the code owns the wording. `<DO NOT PUBLISH banner>` stands for `routing_guard._DO_NOT_PUBLISH_BANNER`, which opens capture's stdout and the `--out` file.
+
+Capture, stdout. Per-row lines name a note line only (`routing_guard._captured_line`, `routing_guard._standing_line`). The next-step and account-level lines follow only when they apply, then the summary line and the next action:
+
+```text
+<DO NOT PUBLISH banner>
+routing-guard: note line <n>: <per-row outcome>
+routing-guard: next step, <cause>: <fixed next step>
+routing-guard: summary: <n> captured, <n> already captured, <n> missing, <n> invalid, <n> excluded; key-on files: <n>, key-off files: <n>
+routing-guard: next: <fixed next action>
+```
+
+Compute, stdout. A run prints one status line (`routing_guard._STATUS_PASSED`, `routing_guard._STATUS_FAILED`), or one NOT RUN line per reason and note line (`routing_guard._NOT_RUN_REASONS`):
+
+```text
+routing-guard: <status, or NOT RUN: reason (note line <n>)>
+```
+
+Compute, the `--out` file (`routing_guard._out_file_text`):
+
+```text
+<DO NOT PUBLISH banner>
+<figure label>: <figure>
+```
+
+---
 
 ## cost-counts
 

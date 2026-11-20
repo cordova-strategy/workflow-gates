@@ -88,19 +88,19 @@ Steps from §6 that require explicit in-session confirmation from the engineer b
 - External communications on the user's behalf (Slack, email, GitHub issue/PR comments)
 - `rm -rf` or bulk deletes
 
-**Underlying principle:** if the action mutates shared state irreversibly — state that cannot be put back by running a different command, or has externally-observable side effects outside the repo (writes to production data, package publications, infra mutations, public release artifacts) — it belongs in §6.5.
+**Underlying principle:** if the action mutates shared state irreversibly — state that cannot be put back by running a different command, or has externally-observable side effects outside the repo (writes to production data, package publications, infra mutations, public release artifacts) — it belongs in §6.5. Exception: a commit, a plain `git push`, and `gh pr create` belong in §6, not here, only when the filed step names the resumer's own `~/.claude/scripts/autonomous-shipping-active.sh` exit 0 as its precondition and the engineer stated no hold on them. A push is always of the current branch, never `--force` and never to the default branch. A hold the engineer stated goes in §6.5 as a quote of the engineer's words.
 
 ## §7 Out of scope
 Adjacent work that must NOT be bundled into this change. Name the temptation explicitly — refactors in the same area, parallel cleanups, "while we're here" additions — so the reader knows what to leave alone.
 
 ## §7.5 Resume command
-If §3 named a worktree, `resume-context --cwd <worktree path> <config-dir>/briefs/<slug>-task.md`; otherwise (work happened in the main checkout) `resume-context <config-dir>/briefs/<slug>-task.md` alone. `--cwd` makes the launched
-session start in that directory regardless of where the resume command is
-actually run from — do not use a `cd <path> &&` prefix instead, which only
-works if the invoker happens to already be positioned to run it. Moves the
-file to a fresh temp path and launches a new session with it loaded, so
-picking up the brief doesn't depend on the fresh session remembering to read
-or delete the file. Can be aliased for convenience.
+Name the directory the session picking up this brief starts in, then write the command for it:
+
+- The directory is the root of the worktree or checkout where §6's first step runs, or that directory itself outside any repository. For a step that creates a worktree it is the existing directory the step runs from. For a first step that names no directory or is only a decision it is the worktree §3 names, else this session's own directory.
+- Write `resume-context --cwd <worktree path> <config-dir>/briefs/<slug>-task.md`.
+- Write the bare form `resume-context <config-dir>/briefs/<slug>-task.md` instead only when that directory is the one this session runs in outside any linked worktree and §3 names no other directory. In every other case write the first form alone.
+
+Relay the resume route the announce hook names after the write to the engineer. `--cwd` makes the launched session start in that directory regardless of where the resume command is actually run from — do not use a `cd <path> &&` prefix instead, which only works if the invoker happens to already be positioned to run it. The command moves the file to a fresh temp path and launches a new session with it loaded, so picking up the brief doesn't depend on the fresh session remembering to read or delete the file.
 
 ## Cold-start readability rules
 

@@ -5,8 +5,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from transcript_analysis import cache_rebuild, cache_rebuild_rules
+from transcript_analysis import cache_efficiency, cache_rebuild, cache_rebuild_rules
 
+from ._cache_efficiency_helpers import _cache_efficiency_args
 from ._cache_rebuild_helpers import (
     _cache_rebuild_args,
     _extract_cache_rebuild_row,
@@ -78,8 +79,7 @@ class TestCacheRebuildExcessPricing:
 class TestCacheRebuildClassification:
     """Direct coverage for _cache_rebuild_report's per-call cause
     classification and priced excess, against a single hand-built
-    transcript exercising every case Verification item 1 in
-    .claude/plans/context-cost-root-cause.md names."""
+    transcript exercising every classification case the test below lists."""
 
     def test_dedup_synthetic_exclusion_cause_classification_and_priced_excess(
         self, fake_projects, capsys
@@ -187,8 +187,7 @@ class TestCacheRebuildClassification:
 
 
 class TestCacheRebuildGroupBoundary:
-    """Verification item 1 (.claude/plans/context-cost-root-cause.md):
-    is_first_call/gap_seconds/model_changed must reset at every
+    """is_first_call/gap_seconds/model_changed must reset at every
     _read_session_file_partitioned group boundary, not just once at the top
     of the whole flattened (main thread + subagent files) session."""
 
@@ -228,8 +227,7 @@ class TestCacheRebuildGroupBoundary:
 
 
 class TestCacheRebuildOriginSplit:
-    """Verification items 1-2 (.claude/plans/subagent-idle-gap-cache-rebuild-split.md):
-    origin classification must be per-record via isSidechain, not by which
+    """Origin classification must be per-record via isSidechain, not by which
     source file (group) a record came from, and the sequential gap-chain
     used for cause classification must be keyed per (group, origin), not
     per group alone."""
@@ -326,7 +324,7 @@ class TestCacheRebuildOriginSplit:
 
 
 class TestCacheRebuildCacheTierGapMismatch:
-    """Verification item 4: a call's cache-write tier, not just its elapsed
+    """A call's cache-write tier, not just its elapsed
     gap, gates the idle-5m-1h cause -- a purely ephemeral_1h-tier write
     inside a <1h gap cannot have been forced by that gap's TTL expiry, since
     the 1h-tier cache would still be warm."""
@@ -384,7 +382,7 @@ class TestCacheRebuildConcurrencySplit:
     def test_own_subagent_activity_never_self_matches_and_cross_root_activity_flags_concurrent(
         self, tmp_path, capsys
     ):
-        """Three-root fixture (Verification item 3): root A's own session
+        """Three-root fixture: root A's own session
         has two idle-gap tail calls, and between them a subagent record
         whose own timestamp falls INSIDE the first gap despite being
         processed after both main-thread calls (subagent files are appended
@@ -441,7 +439,7 @@ class TestCacheRebuildMultiRootRegression:
     def test_hand_computed_rebuild_count_and_dollar_total_match_the_union_across_two_roots(
         self, tmp_path, capsys
     ):
-        """Verification item 4: a generated corpus of known composition
+        """A generated corpus of known composition
         (150 calls per root, 300 total), split across two synthetic roots.
         Every 5th call after the first is a large (150,000-token, 5m-tier)
         idle-gap rebuild, reached by a 400-second gap (inside the 5m-1h
@@ -553,3 +551,38 @@ class TestCacheRebuildArgparseWiring:
         assert args.extra_config_dirs == ["/tmp/acct-b"]
 
 
+class TestCacheRebuildCrossInstrumentReconciliation:
+    """cache-rebuild's sidechain W5m accumulator
+    must agree exactly with cache-efficiency's own sidechain Write5m column
+    on an identical fixture -- both dedup by requestId per group and
+    classify origin off the identical isSidechain expression, so a
+    disagreement means the accumulator has a bug, not that the corpus
+    is odd."""
+
+    def test_sidechain_w5m_matches_cache_efficiency_sidechain_write5m_on_identical_fixture(
+        self, fake_projects, capsys
+    ):
+        session_id = "sess-reconcile"
+        _write_jsonl(fake_projects / f"{session_id}.jsonl", [
+            _priced("claude-sonnet-5", ephemeral_5m=100, ts="2026-08-01T10:00:00.000Z", request_id="main-1"),
+        ])
+        subagent_records = [
+            _priced("claude-sonnet-5", ephemeral_5m=75_000, ts="2026-08-01T10:00:00.000Z", request_id="sub-1"),
+            _priced(
+                "claude-sonnet-5", ephemeral_5m=125_000,
+                ts="2026-08-01T10:06:00.000Z", request_id="sub-2",
+            ),
+        ]
+        for rec in subagent_records:
+            rec["isSidechain"] = True
+        _write_subagent_jsonl(fake_projects, session_id, "agent-1", subagent_records)
+
+        cache_rebuild._cache_rebuild_report(_cache_rebuild_args(), roots=[fake_projects.parent])
+        rebuild_out = capsys.readouterr().out
+        rebuild_row = _table_cols(rebuild_out, header_contains="Ratio", row_contains="subagent")
+
+        cache_efficiency._cache_efficiency_report(_cache_efficiency_args(), roots=[fake_projects.parent])
+        efficiency_out = capsys.readouterr().out
+        efficiency_row = _table_cols(efficiency_out, header_contains="Write5m", row_contains="sidechain")
+
+        assert rebuild_row["W5m"] == efficiency_row["Write5m"]

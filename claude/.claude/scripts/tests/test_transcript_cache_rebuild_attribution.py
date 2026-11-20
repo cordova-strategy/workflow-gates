@@ -14,6 +14,8 @@ from ._cache_rebuild_helpers import (
     _extract_cache_rebuild_row,
 )
 from .conftest import (
+    _NON_CONVERSATION_CONTENT_RECORD_TYPES,
+    _api_request_blob_rec,
     _asst,
     _bash_use,
     _edit_use,
@@ -48,8 +50,7 @@ class TestAttributeIdleGapCause:
     prior_turn/window dicts, no fixture transcript and no
     _cache_rebuild_report run, so a marker-shape bug is pinned without
     needing a full transcript fixture. Covers
-    .claude/plans/subagent-idle-gap-cause-attribution.md's Verification
-    section's precedence, self-scoping, and clock-skew cases, plus the
+    precedence, self-scoping, and clock-skew cases, plus the
     bash_shape/no-command/other-command split. Sleep-poll wait follows the
     winning Bash marker, not window order."""
 
@@ -62,6 +63,37 @@ class TestAttributeIdleGapCause:
         )
         assert cause == cache_rebuild_rules._ATTR_OWN_BASH
         assert covered_share == pytest.approx(350 / 360)
+
+    @pytest.mark.parametrize("record_type", _NON_CONVERSATION_CONTENT_RECORD_TYPES)
+    def test_api_request_blob_copy_of_bash_result_does_not_move_the_own_bash_marker(self, record_type):
+        """A later request-content copy of the Bash tool_result must not displace the real result
+        record as the last marker. Displaced, a timestamped copy inflates the covered share."""
+        prior_turn = _asst("claude-sonnet-5", content=[_bash_use("tool-1", "pytest -k foo")])
+        window = [
+            _tool_result_record("tool-1", ts="2026-08-01T10:01:00.000Z"),
+            _api_request_blob_rec([_tool_result("tool-1", "ok")], ts="2026-08-01T10:05:00.000Z", record_type=record_type),
+        ]
+        gap_start_ts = corpus._parse_ts("2026-08-01T10:00:00.000Z")
+        cause, covered_share, _bash_shape = cache_rebuild_rules._attribute_idle_gap_cause(
+            prior_turn, window, gap_start_ts=gap_start_ts, gap_seconds=360.0
+        )
+        assert cause == cache_rebuild_rules._ATTR_OWN_BASH
+        assert covered_share == pytest.approx(60 / 360)
+
+    @pytest.mark.parametrize("record_type", _NON_CONVERSATION_CONTENT_RECORD_TYPES)
+    def test_api_request_blob_copy_without_a_timestamp_does_not_move_the_own_bash_marker(self, record_type):
+        """Displaced, a timestamp-less copy would leave the covered share None, not merely wrong."""
+        prior_turn = _asst("claude-sonnet-5", content=[_bash_use("tool-1", "pytest -k foo")])
+        window = [
+            _tool_result_record("tool-1", ts="2026-08-01T10:01:00.000Z"),
+            _api_request_blob_rec([_tool_result("tool-1", "ok")], record_type=record_type),
+        ]
+        gap_start_ts = corpus._parse_ts("2026-08-01T10:00:00.000Z")
+        cause, covered_share, _bash_shape = cache_rebuild_rules._attribute_idle_gap_cause(
+            prior_turn, window, gap_start_ts=gap_start_ts, gap_seconds=360.0
+        )
+        assert cause == cache_rebuild_rules._ATTR_OWN_BASH
+        assert covered_share == pytest.approx(60 / 360)
 
     def test_background_task_marker_attributes_to_waiting_on_background_task(self):
         prior_turn = _asst("claude-sonnet-5", content=[])
@@ -192,8 +224,7 @@ class TestAttributeIdleGapCause:
 
     def test_two_bash_pairs_poll_loop_last_marker_wins_the_later_tool_result(self):
         """Two Bash tool_use/tool_result pairs in one window (the poll-loop
-        shape .claude/plans/subagent-idle-gap-cause-attribution.md's
-        Context section hand-sampled) -- last-marker-wins must pick the
+        shape) -- last-marker-wins must pick the
         LATER tool_result's timestamp, not the first."""
         prior_turn = _asst(
             "claude-sonnet-5", content=[_bash_use("tool-1", "sleep 30"), _bash_use("tool-2", "sleep 30")]
@@ -394,8 +425,7 @@ class TestClassifyBashWaitShape:
 
 
 class TestCacheRebuildIdleGapAttribution:
-    """.claude/plans/subagent-idle-gap-cause-attribution.md's Verification
-    section's report-level cases for the subagent idle-gap cause-attribution
+    """Report-level cases for the subagent idle-gap cause-attribution
     table, modeled on TestCacheRebuildOriginSplit's own fixture-per-case
     style. Precedence/self-scoping/clock-skew are covered directly against
     _attribute_idle_gap_cause in TestAttributeIdleGapCause above; these

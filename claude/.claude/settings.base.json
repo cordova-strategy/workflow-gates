@@ -76,6 +76,7 @@
       "Bash(cleanup-merged-branches --all-projects --dry-run)",
       "Bash(~/.claude/scripts/cleanup-idle-open-pr-worktrees.sh)",
       "Bash(cleanup-idle-open-pr-worktrees)",
+      "Bash(~/.claude/scripts/diff-size-ack.sh)",
       "Edit(//**/.claude/settings*.json)"
     ]
   },
@@ -176,11 +177,50 @@
         ]
       },
       {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/announce-autonomous-shipping.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "compact",
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/restore-authorization-boundary-on-compact.sh"
+            "command": "~/.claude/hooks/restore-authorization-boundary-on-compact.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/restore-session-state-on-compact.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/record-session-config-keys.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/check-python-floor.sh",
+            "timeout": 10
           }
         ]
       }
@@ -276,6 +316,12 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/require-diff-size-prompt.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking diff size..."
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/guard-settings-session-keys.sh",
             "onFailure": "block",
             "statusMessage": "Checking settings.base.json session keys..."
@@ -343,6 +389,12 @@
             "command": "~/.claude/hooks/require-ready-for-review.sh",
             "onFailure": "block",
             "statusMessage": "Checking ready-for-review gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-default-branch-push.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking push destination..."
           },
           {
             "type": "command",
