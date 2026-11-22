@@ -557,6 +557,12 @@ ROOT_SETTINGS_JSON = ".claude/settings.json"
 # docs/design-decisions link to this file resolves.
 RGIGNORE = ".rgignore"
 
+# test_deny_private_project_refs.py (HOOKS_TESTS_DIR) asserts this file exists.
+ROOT_PRIVATE_PROJECTS_OPTIN = ".claude/private-projects-optin"
+
+# test_require_stow_reminder.py (HOOKS_TESTS_DIR) asserts this file exists.
+ROOT_CLAUDE_CONFIG_IDENTITY = ".claude/claude-config-identity"
+
 # test_statusline_command.py (CLAUDE_TESTS_DIR) reads this file by path.
 # test_shellcheck.py (HOOKS_TESTS_DIR) also lints it as part of its
 # tracked-shell-script sweep. test_default_branch_resolution_is_shared.py
@@ -939,8 +945,9 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # AGENT_BRANCH_RECORDS_DOC_MD and PR_COST_DOC_MD: see their own comment above for citation.
 # DOCS_DIR, README_MD, INSTALL_SH, INSTALL_DEV_SH, ROOT_SCRIPTS_DIR, and CLAUDE_SETTINGS_JSON:
 # see each constant's own comment above for its citation.
-# GLOBAL_CLAUDE_MD, ROOT_CLAUDE_MD, ROOT_RULES_DIR, ROOT_SKILLS_DIR, and
-# ROOT_SETTINGS_JSON: see each constant's own comment above for its citation.
+# GLOBAL_CLAUDE_MD, ROOT_CLAUDE_MD, ROOT_RULES_DIR, ROOT_SKILLS_DIR,
+# ROOT_SETTINGS_JSON, ROOT_PRIVATE_PROJECTS_OPTIN, and ROOT_CLAUDE_CONFIG_IDENTITY:
+# see each constant's own comment above for its citation.
 # STATUSLINE_COMMAND_SH: see its own comment above for citation.
 # CONFIG_KEYS_PSV: see its own comment above for citation.
 # RGIGNORE: see its own comment above for citation.
@@ -1106,6 +1113,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: _is_under(p, ROOT_SKILLS_DIR), (SKILLS_TESTS_DIR,)),
     (lambda p: p == ROOT_SETTINGS_JSON, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: p == RGIGNORE, (HOOKS_TESTS_DIR,)),
+    (lambda p: p in (ROOT_PRIVATE_PROJECTS_OPTIN, ROOT_CLAUDE_CONFIG_IDENTITY), (HOOKS_TESTS_DIR,)),
     (lambda p: p == STATUSLINE_COMMAND_SH, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR, CLAUDE_TESTS_DIR)),
     (lambda p: p == CONFIG_KEYS_PSV, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR, SKILLS_TESTS_DIR)),
     (_is_py_source_under_claude_or_plugins, (TICKET_REFERENCE_DISCIPLINE_TEST_PATH,)),

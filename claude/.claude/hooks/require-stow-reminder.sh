@@ -22,9 +22,9 @@
 # surfaces when extending coverage.
 #
 # Scope:
-# - Fires only when `_lib_origin_names_claude_config` in _lib.sh accepts the
-#   origin, the same test deny-private-project-refs.sh applies without its
-#   .claude/private-projects-optin marker arm.
+# - Fires only where the checked-out tree holds `.claude/claude-config-identity`
+#   at the toplevel. claude-config commits that file and its forks inherit it.
+# - Any repo can add that file, so no hook may relax a scan on its presence.
 # - Detects a path added under `claude/.claude/` between `main` and `HEAD`
 #   (`git diff --diff-filter=A`) whose first path component does not exist
 #   on `main` (`git cat-file -e`).
@@ -85,9 +85,9 @@
 #   and `claude/.claude/scripts/relocate-claude-config.sh`.
 #   A PR making such an edit gets no reminder.
 #   The only modified path the gate checks is `install.sh`.
-# - A status other than 0 or 1 from `_lib_origin_names_claude_config` fails open: the hook exits 0.
-# - The origin test's own gaps are listed in _lib_origin_names_claude_config's
-#   header in _lib.sh.
+# - An absent marker exits 0 (fail-open). That covers a branch cut before the
+#   marker commit or one that deletes it, a sparse checkout without `.claude/`,
+#   and a filesystem error on the `-f` test.
 
 # grep -q reads a here-string, never a pipe: see test_no_pipe_into_early_exit_grep in hooks/tests/test_hook_alignment.py.
 set -uo pipefail
@@ -132,10 +132,8 @@ if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi
 
-# Scope: claude-config only. Other repos don't use stow this way.
-if ! _lib_origin_names_claude_config "$REPO_ROOT"; then
-  exit 0
-fi
+# Scope: a repo that commits the identity marker. Other repos don't use stow this way.
+[[ -f "$REPO_ROOT/.claude/claude-config-identity" ]] || exit 0
 
 # Need a `main` ref to compute the new-top-level diff. If absent, fail
 # open — see "Known gaps" in the header.

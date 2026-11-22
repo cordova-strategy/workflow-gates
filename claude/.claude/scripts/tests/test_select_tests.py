@@ -1633,6 +1633,22 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR}
 
+    @pytest.mark.parametrize(
+        "marker_path",
+        [
+            pytest.param(".claude/private-projects-optin", id="private_projects_optin"),
+            pytest.param(".claude/claude-config-identity", id="claude_config_identity"),
+        ],
+    )
+    def test_root_hook_arming_marker_change_selects_only_hooks_tests(self, marker_path):
+        """test_deny_private_project_refs.py and test_require_stow_reminder.py
+        (HOOKS_TESTS_DIR) assert that the repo-root marker that arms their hook
+        exists. A marker with no rule is an unmapped path, which selects the
+        full suite."""
+        result = _mod.select_pytest_targets([marker_path])
+        assert result.is_full_suite is False
+        assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
+
     def test_review_pr_skill_md_change_also_selects_scripts_tests(self):
         """test_review_pr_post.py (SCRIPTS_TESTS_DIR) reads review-pr/SKILL.md
         by path. Without this cross-domain exception, a SKILL.md change
@@ -2605,6 +2621,8 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.ROOT_CLAUDE_MD,
     _mod.ROOT_SETTINGS_JSON,
     _mod.RGIGNORE,
+    _mod.ROOT_PRIVATE_PROJECTS_OPTIN,
+    _mod.ROOT_CLAUDE_CONFIG_IDENTITY,
     _mod.STATUSLINE_COMMAND_SH,
     _mod.CONFIG_KEYS_PSV,
     _mod.CHANGELOG_MD,
