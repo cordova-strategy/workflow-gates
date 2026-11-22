@@ -650,10 +650,12 @@ credential helper that reads from a secret store over any file, because the
 credential read gates cover no shell profile, overlay, or rendered
 `settings.json`. A credential exported into the shell environment is readable
 by any Bash call (`printenv`, `env`, `/proc/self/environ`).
-`ensure-settings-render.sh` re-renders on every new shell, which overwrites
-an `env` value hand-edited into the generated `~/.claude/settings.json`; see
-its entry in [`docs/scripts.md`](scripts.md). `env.CLAUDE_CODE_EFFORT_LEVEL`
-and `env.ANTHROPIC_MODEL` are the exceptions, which a render keeps.
+`ensure-settings-render.sh` re-renders on every new bash or zsh shell that
+reads an rc file with the render block installed, which overwrites an `env`
+value hand-edited into the generated `~/.claude/settings.json`; see its
+entry in [`docs/scripts.md`](scripts.md). `env.CLAUDE_CODE_EFFORT_LEVEL`
+and `env.ANTHROPIC_MODEL` are the exceptions: a render keeps their prior value
+unless the overlay sets that path.
 
 **`permissions.allow` review.** Audit the allow rules and `permissions.defaultMode` in every
 `settings.base.json`, `settings.json`, and `settings.local.json` in scope.
@@ -750,9 +752,10 @@ to hold PII/PHI or live credentials:
     is the one documented mechanism that applies to a bare `claude`. This
     repo documents managed settings but does not deploy it; see "Enterprise
     rollout: managed settings".
-- Every new bash and zsh shell runs `ensure-settings-render.sh` from this
+- Every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc` with the
+  render block installed runs `ensure-settings-render.sh` from this
   repo's checkout through the stow symlink, so a commit pulled into the
-  checkout executes at the next shell start, with no Claude Code session or
+  checkout executes at the next such shell start, with no Claude Code session or
   `install.sh` run involved.
 - The data-file read hook only intercepts the `Read` tool. `Bash`-based
   reads (`cat`, `head`, `grep`), text a subagent returns to the session

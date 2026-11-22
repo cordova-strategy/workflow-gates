@@ -1067,12 +1067,13 @@ class TestOverlayChmodHardening:
 
 
 class TestChmodPortability:
-    """The overlay chmod must pass no `--`, which BSD chmod rejects."""
+    """The overlay chmod passes no `--`, so a chmod that rejects every `--` is not tripped."""
 
     @staticmethod
     def _write_bsd_style_chmod_shim(bin_dir: Path) -> None:
-        """A chmod that rejects a literal `--` argument, as BSD chmod does, and
-        otherwise runs the real chmod."""
+        """A chmod that rejects any literal `--` argument, stricter than BSD
+        chmod (which rejects only one after the mode), and otherwise runs the
+        real chmod."""
         write_prelude_then_exec_real_shim(
             bin_dir,
             "chmod",

@@ -180,6 +180,8 @@ def _make_home_with_base(tmp_path: Path, base_content: dict) -> Path:
     return home
 
 
+# If ensure-settings-render.sh's render cap ever flakes a test that calls this
+# helper, give that test the timing marker.
 def _run_ensure_script(
     test_home: Path, extra_path_dir: Path | None = None
 ) -> subprocess.CompletedProcess:

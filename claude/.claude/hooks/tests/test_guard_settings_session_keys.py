@@ -1222,12 +1222,8 @@ class TestGuardSettingsSessionKeys:
         )
 
     def test_env_staged_as_array_against_absent_main_env_denies(self, settings_repo):
-        """Array-type mirror of test_env_staged_as_non_object_against_absent_main_env_denies:
-        the existing array-type coverage
-        (test_env_absent_in_staged_against_non_object_main_env_denies) only
-        pairs a non-object main env against an absent staged one -- this
-        pairs the other direction with a different non-object type than the
-        existing string-type test."""
+        """A staged `env` array against an absent main `env` denies, because
+        normalizing both sides to `{}` would hide the corruption."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,

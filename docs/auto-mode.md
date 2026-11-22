@@ -218,6 +218,9 @@ What a render does with each key:
 - A top-level key that `settings.base.json` defines, today `attribution`,
   `disableArtifact`, `disableWorkflows`, and `syncClaudeAiSkills`, takes
   base's value, so a live edit to it is reverted without a message.
+  Removing one of those keys from `settings.base.json` does not clear it from
+  a profile that already rendered, because the next render carries the last
+  rendered value forward.
 - An edit under `hooks`, `statusLine`, or `skillOverrides` is reverted without
   a message, because the disclosure does not look inside those keys. Whether
   `/statusline` writes `statusLine` at user scope is unverified. If it does,
@@ -237,20 +240,19 @@ What a render does with each key:
   it, so a drop has no record when nobody reads that render's stderr.
 
 Removing `env.CLAUDE_CODE_EFFORT_LEVEL` or `env.ANTHROPIC_MODEL` from the
-overlay does not remove either from the rendered `settings.json`:
+overlay does not remove either from the rendered `settings.json`.
 `render-settings.sh` re-applies whichever of those paths the prior render
-already carried, unless the overlay or base sets that path, since `/effort`
-and `/config` are assumed to write them directly into the live file
-(unverified). Edit or delete the value directly in
-`~/.claude/settings.json` (or re-run `/effort`) and re-render to actually
-clear it.
+already carried, unless the overlay sets that path. The reason is that
+`/effort` and `/config` are assumed to write them directly into the live file
+(unverified). To clear one, edit or delete the value directly in
+`~/.claude/settings.json` (or re-run `/effort`) and re-render.
 
-A freshly created `settings.overlay.json` is only as private as the
-permissions your editor or shell redirect left it with until the next
-render — `render-settings.sh` tightens it (or the file it links to) to mode 600, but only at render
-time. Create it with `umask 077` in effect, or run `chmod 600` on it
-immediately after creation, rather than relying on your editor's or shell's
-default permissions.
+Create `settings.overlay.json` with `umask 077` in effect, or run `chmod 600`
+on it immediately after creation, rather than relying on your editor's or
+shell's default permissions. A freshly created overlay is only as private as
+the permissions your editor or shell redirect left it with until the next
+render. `render-settings.sh` tightens the overlay, or the file it links to, to
+mode 600, but only at render time.
 
 ```json
 {

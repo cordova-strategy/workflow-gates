@@ -145,7 +145,6 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
   fi
 
   # Tighten the overlay to mode 600 so other local accounts can't read it.
-  # No `--` here, because BSD chmod rejects it.
   chmod 600 "$overlay_file" 2>/dev/null || echo "render-settings.sh: warning: could not chmod 600 $overlay_file" >&2
 
   if ! require_json_object "$overlay_file"; then
@@ -266,6 +265,9 @@ fi
 # functionality mechanism rather than an integrity control.
 # Anything able to plant a key in settings.json can equally rewrite the rc
 # block that invokes this script, so no rule here bounds such a writer.
+# The inputs reach jq as single --argjson arguments, so on Linux a prior
+# settings.json whose compact JSON reaches MAX_ARG_STRLEN (32 pages, 128 KiB
+# at a 4 KiB page size) fails the merge with the generic merge-failure message.
 if ! render_output="$(jq -n \
     --argjson base "$base_json" \
     --argjson overlay "$overlay_json" \

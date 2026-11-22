@@ -23,6 +23,7 @@ def test_child_that_reads_stdin_raises_timeout_expired() -> None:
         run_with_open_stdin(["cat"], env=dict(os.environ), timeout=0.5)
 
 
+@pytest.mark.timing
 def test_timeout_kills_the_child_instead_of_waiting_for_it_to_exit() -> None:
     started = time.monotonic()
 
