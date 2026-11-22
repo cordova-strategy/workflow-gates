@@ -3579,6 +3579,30 @@ def live_process():
         proc.wait()
 
 
+INSTALL_SH = REPO_ROOT / "install.sh"
+
+# Markers around install.sh's shared rc-file helpers (_ensure_rc_block and its siblings).
+RC_HELPERS_START = "# INSTALL_TEST_FIXTURE: rc-block-helpers — start\n"
+RC_HELPERS_END = "# INSTALL_TEST_FIXTURE: rc-block-helpers — end"
+
+
+def extract_install_sh_block(start_marker: str, end_marker: str, required_substring: str) -> str:
+    """The text of install.sh between a start and end INSTALL_TEST_FIXTURE marker, exclusive of both.
+    Markers rather than syntax matching, so a reordered or edited invocation cannot be silently picked up or missed.
+    Fails when a marker is absent or the block lacks `required_substring`, which means the markers are misplaced."""
+    install_text = INSTALL_SH.read_text()
+    start = install_text.find(start_marker)
+    assert start != -1, f"{start_marker!r} not found in {INSTALL_SH}"
+    end = install_text.find(end_marker, start)
+    assert end != -1, f"{end_marker!r} not found after start marker in {INSTALL_SH}"
+    block = install_text[start + len(start_marker) : end]
+    assert required_substring in block, (
+        f"extracted block is missing {required_substring!r}; markers in "
+        f"{INSTALL_SH} are probably misplaced. Got: {block!r}"
+    )
+    return block
+
+
 # ---------------------------------------------------------------------------
 # Plugin-bootstrap scaffolding shared by the reconciler's and the hook's tests
 # ---------------------------------------------------------------------------

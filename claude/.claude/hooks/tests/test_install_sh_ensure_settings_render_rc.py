@@ -18,8 +18,11 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_ZSH_INSTALL_STEP,
+    RC_HELPERS_END,
+    RC_HELPERS_START,
     SCRIPTS_DIR,
     assert_cap_engaged,
+    extract_install_sh_block,
     require_real_binary,
     run_with_open_stdin,
     scaled_shim_sleep,
@@ -29,36 +32,11 @@ from helpers import (
 from ._lib_sh_helpers import _run_lib_call
 from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS, _real_timeout_is_gnu_coreutils
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _ENSURE_SCRIPT = SCRIPTS_DIR / "ensure-settings-render.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
 
-_RC_HELPERS_START = "# INSTALL_TEST_FIXTURE: rc-block-helpers — start\n"
-_RC_HELPERS_END = "# INSTALL_TEST_FIXTURE: rc-block-helpers — end"
-
 _FIXTURE_START = "# INSTALL_TEST_FIXTURE: settings-render-rc — start\n"
 _FIXTURE_END = "# INSTALL_TEST_FIXTURE: settings-render-rc — end"
-
-
-def _extract_block(start_marker: str, end_marker: str, required_substring: str) -> str:
-    """Return the text between a start/end INSTALL_TEST_FIXTURE marker pair.
-
-    Delimited by explicit marker comments rather than shell-syntax matching,
-    same rationale as test_install_sh_local_bin_path.py's own extraction --
-    a future reorder can't silently pick up the wrong text while the test
-    keeps passing.
-    """
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(start_marker)
-    assert start != -1, f"{start_marker!r} not found in {_INSTALL_SH}"
-    end = install_text.find(end_marker, start)
-    assert end != -1, f"{end_marker!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(start_marker) : end]
-    assert required_substring in block, (
-        f"extracted block is missing {required_substring!r}; markers in "
-        f"{_INSTALL_SH} are probably misplaced. Got: {block!r}"
-    )
-    return block
 
 
 def _run_settings_render_rc_block(
@@ -72,8 +50,8 @@ def _run_settings_render_rc_block(
     the same pairing install.sh itself relies on at runtime, just extracted
     instead of stubbed.
     """
-    rc_helpers_block = _extract_block(_RC_HELPERS_START, _RC_HELPERS_END, "_ensure_rc_block")
-    render_rc_block = _extract_block(_FIXTURE_START, _FIXTURE_END, "ensure_settings_render")
+    rc_helpers_block = extract_install_sh_block(RC_HELPERS_START, RC_HELPERS_END, "_ensure_rc_block")
+    render_rc_block = extract_install_sh_block(_FIXTURE_START, _FIXTURE_END, "ensure_settings_render")
     env = dict(os.environ)
     env["HOME"] = str(test_home)
     if path_prefix is not None:

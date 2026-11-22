@@ -674,9 +674,9 @@ class TestGuardSettingsSessionKeys:
     def test_allows_using_payload_cwd_even_when_ambient_cwd_has_a_guarded_diff(
         self, settings_repo, tmp_path
     ):
-        """Mirror of the case above: ambient cwd sits in a repo WITH a
-        guarded-key diff staged, payload cwd points outside any repo.
-        Keying off ambient state would deny; keying off the payload allows."""
+        """The ambient cwd sits in a repo WITH a guarded-key diff staged, while
+        the payload cwd points outside any repo. Keying off ambient state
+        would deny; keying off the payload allows."""
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "opus", "effortLevel": "normal"}\n')
         non_repo = tmp_path / "not-a-repo"
@@ -828,10 +828,9 @@ class TestGuardSettingsSessionKeys:
     def test_unrelated_settings_change_allows_when_default_branch_unresolvable(
         self, settings_repo_unresolvable_default_branch
     ):
-        """Companion to the fail-closed case above. With no default branch
-        resolvable, the empty-baseline comparison reads as unchanged, so a
-        settings.json holding only a non-guarded key still allows -- the
-        fallback denies on content, not unconditionally."""
+        """With no default branch resolvable, the empty-baseline comparison
+        reads as unchanged, so a settings.base.json holding only a non-guarded
+        key still allows. The fallback denies on content, not unconditionally."""
         repo, settings_file = settings_repo_unresolvable_default_branch
         stage_settings(repo, settings_file, '{"unrelatedTestKey": "value"}\n')
         _assert_evaluated_allow(repo, "git commit -m 'add unrelated key'")
@@ -883,9 +882,8 @@ class TestGuardSettingsSessionKeys:
     def test_dangling_symref_candidate_missing_settings_allows_unguarded_keys(
         self, settings_repo_dangling_symref_candidate_probe_file_absent
     ):
-        """Allow companion of the candidate-missing-settings deny above: the
-        guessed branch has no settings.base.json, and the staged file holds no
-        guarded key."""
+        """The guessed default branch has no settings.base.json and the staged
+        file holds no guarded key, so the commit allows."""
         repo, settings_file = settings_repo_dangling_symref_candidate_probe_file_absent
         stage_settings(repo, settings_file, '{"unrelatedTestKey": "value"}\n')
         _assert_evaluated_allow(repo, "git commit -m 'add settings.base.json'")
@@ -949,9 +947,9 @@ class TestGuardSettingsSessionKeys:
     def test_unrelated_settings_change_allows_when_neither_timeout_nor_gtimeout_present(
         self, settings_repo, tmp_path
     ):
-        """Companion allow case for the deny above: under the same PATH, a
-        non-guarded change must still pass — without this, a fallback branch
-        that always returns nonzero would masquerade as a working gate."""
+        """With neither timeout(1) nor gtimeout(1) on PATH, a non-guarded
+        change must still pass. The test fails if the fallback makes the hook
+        deny a change that touches no guarded key."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -965,11 +963,10 @@ class TestGuardSettingsSessionKeys:
         )
 
     def test_sed_absent_from_path_still_allows(self, settings_repo, tmp_path):
-        """Mirror-image of the checked hooks' status-2 deny tests: this
-        hook calls _lib_command_concludes_commit (the broad predicate,
-        same as the two length gates and the two content scanners) and is
-        deliberately, correctly unchecked on its status (see its header's
-        fail-open posture), so a guarded-key change under a sed-absent PATH
+        """Hooks that check _lib_command_concludes_commit's status deny on
+        status 2 when sed is absent. This hook calls the same broad predicate
+        and is deliberately, correctly unchecked on its status (see its
+        header's fail-open posture), so a guarded-key change under a sed-absent PATH
         must still ALLOW -- the fast-reject can't determine a match,
         treats that the same as "no match", and the guarded-key check
         below never runs. Pins the accepted fail-open posture as an
@@ -1171,10 +1168,9 @@ class TestGuardSettingsSessionKeys:
         )
 
     def test_env_on_main_as_non_object_against_real_staged_value_denies(self, settings_repo):
-        """Mirror of the above with the sides swapped: a corrupted `env` on
-        main must also fall through to "leaf absent" rather than erroring —
-        and must still deny here, since the staged side has a real guarded
-        value."""
+        """A corrupted `env` on main falls through to "leaf absent" rather
+        than erroring, and still denies because the staged side has a real
+        guarded value."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -1284,9 +1280,8 @@ class TestGuardSettingsSessionKeys:
         _assert_evaluated_allow(repo, "git commit -m 'stage env as false'")
 
     def test_env_absent_against_main_env_false_allows(self, settings_repo):
-        """Mirror of the above with sides swapped: main's `env` is `false`
-        and staged drops the key entirely -- both sides still collapse to
-        "no env" via the same `//` fallback, so this must allow too."""
+        """Main's `env` is `false` and staged drops the key entirely. Both
+        sides collapse to "no env" via jq's `//` fallback, so it allows."""
         repo, settings_file = settings_repo
         stage_settings(
             repo, settings_file,
@@ -1304,9 +1299,8 @@ class TestGuardSettingsSessionKeys:
         _assert_evaluated_allow(repo, "git commit -m 'drop env key'")
 
     def test_env_absent_in_staged_against_non_object_main_env_denies(self, settings_repo):
-        """Mirror of the above with sides swapped: main's `env` is corrupted
-        as a non-object and staged drops the key entirely -- must still
-        deny, not collapse both sides to {}."""
+        """Main's `env` is corrupted as a non-object and staged drops the key
+        entirely. It denies rather than collapsing both sides to {}."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -1418,8 +1412,8 @@ class TestGuardSettingsSessionKeys:
         )
 
     def test_new_nested_env_key_denies_against_fresh_env_object(self, settings_repo):
-        """Companion to the above: `env` does not exist on main at all, and
-        the staged commit creates it solely for a credential-shaped var."""
+        """`env` does not exist on main at all, and the staged commit creates
+        it solely for a credential-shaped var, so it denies."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -1456,9 +1450,8 @@ class TestGuardSettingsSessionKeys:
         assert "sk-ant-example" not in reason
 
     def test_unchanged_env_object_allows(self, settings_repo):
-        """Allow-path companion to the denies above: the namespace-wide
-        env guard must not spuriously deny when the staged env object is
-        byte-for-byte the same as main's."""
+        """The namespace-wide env guard must not spuriously deny when the
+        staged env object is byte-for-byte the same as main's."""
         repo, settings_file = settings_repo
         stage_settings(
             repo, settings_file,

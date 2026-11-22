@@ -14,22 +14,15 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR, symlink_hooks_lib_chain
-
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
-_STOW = shutil.which("stow")
-
-
-@pytest.fixture
-def require_stow() -> None:
-    """Skip locally when stow is absent, but fail under CI, where
-    .github/workflows/tests.yml installs it: a silent skip there would drop the
-    only test that runs real stow over the stale dangling symlink."""
-    if _STOW is None:
-        if os.environ.get("CI"):
-            pytest.fail("stow missing in CI -- .github/workflows/tests.yml must install it")
-        pytest.skip("stow binary not on PATH")
-
+from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
+    INSTALL_SH,
+    RC_HELPERS_START,
+    SCRIPTS_DIR,
+    extract_install_sh_block,
+    require_real_binary,
+    symlink_hooks_lib_chain,
+)
 
 _STOW_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
 _STOW_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
@@ -39,50 +32,30 @@ _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
 
 _HARDENING_START = "# INSTALL_TEST_FIXTURE: continuity-hardening — start\n"
 
-_RC_HELPERS_START = "# INSTALL_TEST_FIXTURE: rc-block-helpers — start\n"
-_RC_HELPERS_END = "# INSTALL_TEST_FIXTURE: rc-block-helpers — end"
-
 _MANIFEST_START = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start\n"
 
 _REAL_SETTINGS_BASE = Path(__file__).resolve().parents[2] / "settings.base.json"
 
 
-def _extract_block(start_marker: str, end_marker: str, required_substring: str) -> str:
-    """Same marker-delimited extraction strategy as the other
-    test_install_sh_*.py files -- syntax-matching would silently pick up an
-    edited invocation, or miss one, on reordering."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(start_marker)
-    assert start != -1, f"{start_marker!r} not found in {_INSTALL_SH}"
-    end = install_text.find(end_marker, start)
-    assert end != -1, f"{end_marker!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(start_marker) : end]
-    assert required_substring in block, (
-        f"extracted block is missing {required_substring!r}; markers in "
-        f"{_INSTALL_SH} are probably misplaced. Got: {block!r}"
-    )
-    return block
-
-
 def _render_block() -> str:
-    return _extract_block(_RENDER_START, _RENDER_END, "render-settings.sh")
+    return extract_install_sh_block(_RENDER_START, _RENDER_END, "render-settings.sh")
 
 
 def _extract_span(start_marker: str, end_marker: str) -> str:
     """Return install.sh's raw text from start_marker's own line through the
     end of end_marker's line, inclusive of both markers and everything
-    between them. Unlike _extract_block, which returns only the content
-    *between* one marker pair, this spans across several fixture blocks plus
-    whatever bare statements sit between them (e.g. the ensure_settings_render
-    call site, deliberately left unwrapped by any fixture marker -- see
-    TestRcInvocationPrecedesRenderCall below), preserving their
-    original relative order rather than concatenating separately-extracted
-    strings that would drop it."""
-    install_text = _INSTALL_SH.read_text()
+    between them. Unlike helpers.extract_install_sh_block, which returns only
+    the content *between* one marker pair, this spans across several fixture
+    blocks plus whatever bare statements sit between them (e.g. the
+    ensure_settings_render call site, deliberately left unwrapped by any
+    fixture marker -- see TestRcInvocationPrecedesRenderCall below),
+    preserving their original relative order rather than concatenating
+    separately-extracted strings that would drop it."""
+    install_text = INSTALL_SH.read_text()
     start = install_text.find(start_marker)
-    assert start != -1, f"{start_marker!r} not found in {_INSTALL_SH}"
+    assert start != -1, f"{start_marker!r} not found in {INSTALL_SH}"
     end = install_text.find(end_marker, start)
-    assert end != -1, f"{end_marker!r} not found after start marker in {_INSTALL_SH}"
+    assert end != -1, f"{end_marker!r} not found after start marker in {INSTALL_SH}"
     return install_text[start : end + len(end_marker)]
 
 
@@ -176,7 +149,7 @@ def _run_stow_and_render(pkg_root: Path, home: Path) -> subprocess.CompletedProc
         f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
         "set -e\n"
         'cd "$1"\n'
-        + _extract_block(_STOW_START, _STOW_END, 'stow -v "${stow_ignore_args[@]}"')
+        + extract_install_sh_block(_STOW_START, _STOW_END, 'stow -v "${stow_ignore_args[@]}"')
         + _render_block()
     )
     return subprocess.run(
@@ -194,8 +167,11 @@ def _run_stow_and_render(pkg_root: Path, home: Path) -> subprocess.CompletedProc
     )
 
 
-@pytest.mark.usefixtures("require_stow")
 class TestDanglingSymlinkedSettingsUpgrade:
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_SHELL_TOOLS_INSTALL_STEP)
+
     def test_dangling_symlink_is_replaced_by_a_fresh_render(
         self, tmp_path: Path
     ) -> None:
@@ -574,7 +550,7 @@ class TestRcInvocationPrecedesRenderCall:
         # check fails the render.
         repo_dir = _make_render_repo(tmp_path / "repo")
 
-        result = _run_blocks(_extract_span(_RC_HELPERS_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(_extract_span(RC_HELPERS_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode != 0, "the render step must still abort"
         assert "settings.base.json not found" in result.stderr

@@ -287,9 +287,9 @@ if ! render_output="$(jq -n \
     def path_get($obj; $path): $obj | getpath($path | split("."));
     def path_set($obj; $path; $val): $obj | setpath($path | split("."); $val);
 
-    # $overlay comes from a later read of the file than the validation checks,
-    # so no check except this strip applies to it: the strip drops any base-owned
-    # key a rewrite in between added, and every other key passes unchecked.
+    # $overlay comes from a later read of the file than the validation checks, which do not re-run on it.
+    # This strip keeps base-owned keys from that read out of the merge if the file changed between the reads.
+    # permissions.defaultMode is still applied from that read without the accepted-mode check.
     ($overlay | del(.permissions) | with_entries(select(.key as $k | ($baseOwned | index($k)) == null))) as $overlayNonPerm
     | ($base + $overlayNonPerm) as $m12
     | ($m12 | keys) as $m12Keys
