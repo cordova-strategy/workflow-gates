@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The four constants below are defined ahead of the direct-invocation modes so
+# that those modes never depend on code that runs later in the script.
+
 # The dotted env paths Claude Code may write into the live file that an
 # overlay env object, which never carries forward, would otherwise silently
 # drop. Kept in sync with guard-settings-session-keys.sh's GUARDED_KEYS_JSON
@@ -9,30 +12,25 @@ set -euo pipefail
 # env.ANTHROPIC_MODEL directly into the live settings.json.
 # That assumption is unverified against a live Claude Code session, so the
 # script re-applies those paths defensively regardless.
-# Defined here, ahead of the direct-invocation mode below, so that mode
-# never depends on code that runs later in the script.
 RULE4_DOTTED_PATHS_JSON='["env.CLAUDE_CODE_EFFORT_LEVEL", "env.ANTHROPIC_MODEL"]'
 
 # Base-owned top-level keys: base always wins and the prior file never
 # contributes them. Only keys settings.base.json itself defines belong here,
 # since a base-owned key that base does not define is deleted on every render.
-# Declared ahead of the direct-invocation modes below for the same reason as
-# RULE4_DOTTED_PATHS_JSON.
 BASE_OWNED_KEYS_JSON='["permissions", "hooks", "statusLine", "skillOverrides"]'
 
 # An overlay env key must be one of these exact names: the telemetry variables
-# listed in docs/security-hardening.md, plus the variables Claude Code writes into the
-# live settings.json (see RULE4_DOTTED_PATHS_JSON).
+# listed in docs/security-hardening.md, plus the variables that /effort and
+# /config are assumed, unverified, to write into the live settings.json (see
+# RULE4_DOTTED_PATHS_JSON).
 # A name pattern would also admit variables that run commands, redirect
 # requests, or carry credentials.
-# Declared ahead of the direct-invocation modes below for the same reason as
-# RULE4_DOTTED_PATHS_JSON.
 OVERLAY_ENV_ALLOWED_NAMES_JSON='["ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_ENABLE_TELEMETRY", "DISABLE_BUG_COMMAND", "DISABLE_FEEDBACK_COMMAND", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY"]'
 
-# Overlay-allowed top-level keys: never carried forward, so deleting one
-# from the overlay actually takes effect on the next render.
-# Declared ahead of the direct-invocation modes below for the same reason as
-# RULE4_DOTTED_PATHS_JSON.
+# Overlay-allowed top-level keys: never carried forward at the top level, so
+# deleting one from the overlay actually takes effect on the next render.
+# Rule 4 below still re-applies env.CLAUDE_CODE_EFFORT_LEVEL and
+# env.ANTHROPIC_MODEL from the prior file; docs/auto-mode.md describes that.
 OVERLAY_ALLOWED_KEYS_JSON='["autoMode", "env", "skillListingBudgetFraction"]'
 
 # Direct-invocation modes for tests: each prints one constant as JSON and exits
@@ -299,8 +297,8 @@ if ! render_output="$(jq -n \
     | ($m12 + $rule3Contribution) as $m123
     | (if ($overlay | has("permissions")) and ($overlay.permissions | has("defaultMode"))
        then ($m123 | .permissions.defaultMode = $overlay.permissions.defaultMode)
-       else $m123 end) as $mAfter11
-    | (reduce $rule4Paths[] as $p ($mAfter11;
+       else $m123 end) as $mWithOverlayDefaultMode
+    | (reduce $rule4Paths[] as $p ($mWithOverlayDefaultMode;
          if path_present(.; $p) then .
          elif path_present($prev; $p) then path_set(.; $p; path_get($prev; $p))
          else . end)) as $final

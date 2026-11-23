@@ -5,9 +5,11 @@ set -uo pipefail
 # ($CLAUDE_CONFIG_DIR, else $HOME/.claude) by running render-settings.sh on
 # every new shell. render-settings.sh skips the write when the render changes
 # nothing, so an up-to-date profile costs one render pass and no file rewrite.
-# Deliberately no -e: this script's only contract is to repair-or-warn and
-# exit 0, so a failing render is handled inline rather than aborting the
-# invoking shell's startup.
+# Deliberately no -e: a failing render is handled inline, as a warning and exit
+# 0, rather than aborting the script.
+# Exit 0 is not guaranteed: an unset HOME aborts under -u, and a closed stderr
+# pipe kills the warning's printf with SIGPIPE. The rc block's `|| :` is what
+# keeps a failure from failing a shell start.
 
 render_script="$HOME/.claude/scripts/render-settings.sh"
 

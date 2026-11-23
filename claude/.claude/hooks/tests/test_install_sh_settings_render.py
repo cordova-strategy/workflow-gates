@@ -436,6 +436,27 @@ class TestRelocateWrapperCopyFailureDoesNotBlockTheRender:
         assert json.loads((home / ".claude" / "settings.json").read_text()) == {"otherKey": "base-value"}
 
 
+class TestRelocationManifestWriteFailureDoesNotBlockTheRender:
+    """The manifest is recovery tooling like the wrapper: a failed write warns,
+    and the render that delivers permissions.deny still runs."""
+
+    def test_unwritable_manifest_path_warns_and_the_render_still_runs(
+        self, tmp_path: Path
+    ) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
+        (home / ".local" / "bin").mkdir(parents=True)
+        # A directory at the manifest path fails the write even when the suite runs as root.
+        (home / ".claude-config-source").mkdir()
+
+        result = _run_blocks(_extract_span(_MANIFEST_START, _RENDER_END), home, repo_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "warning: could not write" in result.stderr
+        assert json.loads((home / ".claude" / "settings.json").read_text()) == {"otherKey": "base-value"}
+        assert os.access(home / ".local" / "bin" / "relocate-claude-config", os.X_OK)
+
+
 class TestStraySettingsJsonIsLeftInPlace:
     """A regular claude/.claude/settings.json in the checkout is gitignored
     and left where it is; install.sh never moves or deletes it."""

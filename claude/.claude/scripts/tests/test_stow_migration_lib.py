@@ -975,10 +975,11 @@ class TestStowUntrackedPackageEntries:
     def test_render_output_names_are_never_reported_even_when_untracked(
         self, tmp_path: Path
     ) -> None:
-        """settings.json, its mktemp leftover settings.json.*, and
-        settings.overlay.json are render-settings.sh's generated output, not
-        stow --adopt leftovers -- reporting them would make install.sh's
-        un-adopt loop `mv` a generated file out of the checkout."""
+        """settings.json and its mktemp leftover settings.json.* are render
+        output, and settings.overlay.json is a gitignored hand-written
+        per-machine input that must stay in the checkout. None are stow
+        --adopt leftovers -- reporting them would make install.sh's un-adopt
+        loop `mv` them out of the checkout."""
         home = tmp_path / "home"
         repo = tmp_path / "repo"
         package_dir = repo / "claude" / ".claude"

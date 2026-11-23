@@ -504,13 +504,14 @@ fi
 # Record this checkout's location so relocate-claude-config can find it
 # later without depending on a live ~/.claude symlink (which its own repair
 # mode may need to work around). Single-line, idempotent overwrite.
-printf '%s\n' "$REPO_DIR" > "$HOME/.claude-config-source"
+# Both writes warn instead of aborting: this is recovery tooling, and a failed
+# write must not stop the render that delivers permissions.deny.
+printf '%s\n' "$REPO_DIR" > "$HOME/.claude-config-source" \
+  || echo "[install] warning: could not write $HOME/.claude-config-source -- re-run ./install.sh after fixing that path" >&2
 
 # Real file copy (not stow) — relocate-claude-config's whole purpose is to
 # keep working when the exact symlink chain it repairs has already failed,
 # so it cannot itself be a stow-managed symlink into this checkout.
-# Warns instead of aborting: this wrapper is recovery tooling, and a failed copy
-# must not stop the render that delivers permissions.deny.
 install -m 755 -- "$REPO_DIR/claude/.claude/scripts/relocate-claude-config.sh" "$HOME/.local/bin/relocate-claude-config" \
   || echo "[install] warning: could not install relocate-claude-config into $HOME/.local/bin -- re-run ./install.sh after fixing that directory" >&2
 # INSTALL_TEST_FIXTURE: repo-relocation-manifest — end
@@ -552,8 +553,7 @@ _undo_rc_append() {
 # $3=description (used only in log/warning text), $4=hint_line (the single
 # line shown when a symlinked rc file can't be written through), $5=
 # block_content (the full BEGIN/END-wrapped text to append, including its
-# own leading/trailing newlines). Currently called by ensure_local_bin_on_path
-# and ensure_settings_render.
+# own leading/trailing newlines).
 #
 # A symlinked rc file is managed via its .local-suffixed companion when that
 # companion is already sourced, or left untouched with a warning otherwise.
@@ -643,7 +643,9 @@ ensure_settings_render() {
   # The sentinel is set in the script's environment only. The script is itself
   # a bash that sources BASH_ENV before its body, so a BASH_ENV naming an rc
   # file that carries this block would otherwise re-enter it without bound.
-  # The trailing `|| :` keeps the rc file's status 0 when the script is absent.
+  # The trailing `|| :` ends the block with status 0 whatever the `&&` chain in
+  # render_invocation returns, including when the script is absent or exits
+  # non-zero.
   # A changed text here never reaches an rc file that already carries this
   # block, because `_ensure_rc_block` matches on the script name alone, so a
   # text change must ship its own replacement of the old block.
@@ -682,8 +684,9 @@ ensure_settings_render
 # broken render must abort rather than leave those silently unenforced.
 #
 # Capped through _lib_capped_for in hooks/_lib.sh, which documents the probe
-# order, -k escalation, and D-state/no-binary caveats. Bounds only a CPU-bound
-# hang or a child that honors SIGTERM: a genuine render failure, including a
+# order and -k escalation. The cap does not bound a call blocked in
+# uninterruptible kernel I/O, or a run with neither timeout nor gtimeout on
+# PATH; see the "Bound" bullets there. A genuine render failure, including a
 # timeout kill, still exits non-zero and aborts.
 # shellcheck source=claude/.claude/hooks/_lib.sh
 . "$REPO_DIR/claude/.claude/hooks/_lib.sh"

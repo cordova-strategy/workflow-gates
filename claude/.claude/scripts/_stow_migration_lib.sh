@@ -489,8 +489,9 @@ stow_untracked_package_entries() {
     # separately in install.sh) -- excluded here so a failure in that path
     # before it unlinks the symlink can't fall through to this function's
     # callers, which un-adopt via a bare `mv` with no such backup.
-    # settings.json, settings.json.* (render-settings.sh's mktemp leftover),
-    # and settings.overlay.json are render-settings.sh's generated output.
+    # settings.json and settings.json.* (render-settings.sh's mktemp leftover)
+    # are render output. settings.overlay.json is a gitignored, hand-written
+    # per-machine input to the render and must stay in the checkout.
     # Un-adopting a stray package-side copy would move it out of the checkout,
     # where install.sh leaves it in place. install.sh seeds their --ignore
     # args directly, the same split plans/handoffs/briefs use.

@@ -244,7 +244,7 @@ class TestEnsureSettingsRenderScript:
 
         result = _run_ensure_script(home)
 
-        assert result.returncode == 0, f"must always exit 0; stderr={result.stderr!r}"
+        assert result.returncode == 0, f"must exit 0 on a failing render; stderr={result.stderr!r}"
         assert f"render of {home}/.claude/settings.json failed" in result.stderr
         assert not (home / ".claude" / "settings.json").exists()
 
@@ -260,7 +260,7 @@ class TestEnsureSettingsRenderScript:
 
         result = _run_ensure_script(home)
 
-        assert result.returncode == 0, f"must always exit 0; stderr={result.stderr!r}"
+        assert result.returncode == 0, f"must exit 0 on a failing render; stderr={result.stderr!r}"
         assert shlex.split(result.stderr.rsplit("run: ", 1)[1]) == ["cd", str(repo_dir), "&&", "./install.sh"]
 
     def test_missing_render_script_is_silent(self, tmp_path: Path) -> None:

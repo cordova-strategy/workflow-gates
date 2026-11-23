@@ -640,11 +640,12 @@ variables include:
 Verify exact names against the docs before relying on them — the set
 evolves. Set the chosen values under `env` in
 `<config-dir>/settings.overlay.json` (gitignored), not the tracked
-`settings.base.json`. `render-settings.sh` merges the overlay into the live
-`settings.json`. The overlay accepts only the variables above plus
-`ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL` — see
-[`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) for
-the allowlist — or enforce the values via managed settings, below.
+`settings.base.json`, or enforce them via managed settings, below.
+`render-settings.sh` merges the overlay into the live `settings.json`. The
+overlay accepts only the variables above plus `ANTHROPIC_MODEL` and
+`CLAUDE_CODE_EFFORT_LEVEL`;
+[`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists
+the allowlist.
 Export any other variable from a shell profile. For a credential, prefer a
 credential helper that reads from a secret store over any file, because the
 credential read gates cover no shell profile, overlay, or rendered
