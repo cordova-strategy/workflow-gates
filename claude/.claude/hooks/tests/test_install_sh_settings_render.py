@@ -30,6 +30,8 @@ _STOW_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
 _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
 
+_SKILLS_BLOCKED_EXIT_END = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end"
+
 _HARDENING_START = "# INSTALL_TEST_FIXTURE: continuity-hardening — start\n"
 
 _MANIFEST_START = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start\n"
@@ -548,6 +550,31 @@ class TestAbortsOnRenderFailure:
         assert "settings.base.json not found" in result.stderr
         assert oct((home / ".claude").stat().st_mode)[-3:] == "700"
         assert oct(claude_json.stat().st_mode)[-3:] == "600"
+
+
+class TestUnstowedClaudeSkillsExitFollowsTheRender:
+    def test_dangling_settings_symlink_is_rendered_before_the_claude_skills_exit(
+        self, tmp_path: Path
+    ) -> None:
+        """A blocked claude-skills stow must not leave ~/.claude/settings.json
+        a dangling symlink with no deny rules or hooks: the render needs only
+        the claude package, so it runs before install.sh exits non-zero."""
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
+        settings_path = home / ".claude" / "settings.json"
+        settings_path.symlink_to(tmp_path / "missing-tracked-settings.json")
+
+        result = _run_blocks(
+            _extract_span(_STOW_END, _SKILLS_BLOCKED_EXIT_END),
+            home,
+            repo_dir,
+            extra_env={"skills_migration_blocks_adopt": "1"},
+        )
+
+        assert result.returncode != 0, f"stderr={result.stderr!r}"
+        assert "claude-skills was not stowed" in result.stderr
+        assert settings_path.is_file() and not settings_path.is_symlink()
+        assert json.loads(settings_path.read_text()) == {"otherKey": "base-value"}
 
 
 class TestRcInvocationPrecedesRenderCall:

@@ -229,9 +229,11 @@ What a render does with each key:
   reverted on the next render whether or not the overlay carries `autoMode`.
 - A render that changes the file names on stderr each key it carried forward
   and each top-level key, `permissions` entry, and `env` key it dropped.
-  It also names each overlay `env` key and each other overlay key it applied
-  or changed, and the `permissions.defaultMode` value when the overlay sets
-  one. The line names its config directory when that directory is not `~/.claude`.
+  When the whole `env` object is dropped, the line names `env` once, not each
+  key in it. It also names each overlay `env` key and each other overlay key
+  it applied or changed, and the `permissions.defaultMode` value when the
+  overlay sets one. The line names its config directory when that directory
+  is not `~/.claude`.
 - Top-level keys and `env` keys are named by key only, never by value. A
   dropped `permissions` entry prints its rule text, which lets you recover a
   dropped rule.

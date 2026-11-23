@@ -149,7 +149,6 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
     refuse_overlay "$overlay_file is not valid JSON or not a JSON object"
   fi
 
-  # Overlay keys outside the closed set are rejected, not merged.
   # `permissions` is conditionally admissible, so it joins the set here.
   if ! jq -e --argjson allowed "$OVERLAY_ALLOWED_KEYS_JSON" '(keys - $allowed - ["permissions"]) == []' -- "$overlay_file" >/dev/null 2>&1; then
     bad_keys="$(jq -r --argjson allowed "$OVERLAY_ALLOWED_KEYS_JSON" '(keys - $allowed - ["permissions"]) | join(", ")' -- "$overlay_file")"
@@ -158,7 +157,6 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
       "set a key that settings.base.json does not define, such as model or enabledPlugins, with /config or by editing $target, where it carries forward; the render reverts a key that settings.base.json defines, such as hooks, statusLine, or skillOverrides; see docs/auto-mode.md's \"What to put in settings.overlay.json\" section"
   fi
 
-  # permissions is conditionally admissible: only {defaultMode}, nothing else.
   if jq -e 'has("permissions")' -- "$overlay_file" >/dev/null 2>&1; then
     if ! jq -e '.permissions | type == "object"' -- "$overlay_file" >/dev/null 2>&1; then
       refuse_overlay "$overlay_file has a non-object permissions value"
@@ -184,7 +182,6 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
     fi
   fi
 
-  # env keys must be on the exact-name allowlist and their values strings.
   if jq -e 'has("env")' -- "$overlay_file" >/dev/null 2>&1; then
     if ! jq -e '.env | type == "object"' -- "$overlay_file" >/dev/null 2>&1; then
       refuse_overlay "$overlay_file has a non-object env value"
@@ -264,8 +261,9 @@ fi
 # Anything able to plant a key in settings.json can equally rewrite the rc
 # block that invokes this script, so no rule here bounds such a writer.
 # The inputs reach jq as single --argjson arguments, so on Linux a prior
-# settings.json whose compact JSON reaches MAX_ARG_STRLEN (32 pages, 128 KiB
-# at a 4 KiB page size) fails the merge with the generic merge-failure message.
+# settings.json whose compact JSON reaches MAX_ARG_STRLEN (PAGE_SIZE * 32 in
+# linux/binfmts.h, 128 KiB at a 4 KiB page size) fails the merge with the
+# generic merge-failure message.
 if ! render_output="$(jq -n \
     --argjson base "$base_json" \
     --argjson overlay "$overlay_json" \
@@ -346,20 +344,12 @@ fi
 
 merged_json="$(jq -c '.result' <<<"$render_output")"
 
-# Disclosure on stderr, printed after the replace and only when this render's
-# output differs from the prior one. It names:
-# - the top-level keys that carried forward
-# - the prior top-level keys, permissions entries, and env keys the render
-#   dropped; a wholly dropped env or permissions object is named once, as a
-#   top-level key, and an empty env object counts as nothing dropped
-# - the overlay env keys newly applied or changed
-# - the other overlay keys newly applied or changed, by name only
-# - an overlay-set permissions.defaultMode
-# The line names its config dir when that dir is not ~/.claude, so a log that
-# collects several profiles' renders stays attributable per line.
-# It lists env keys by name only, never by value, since an env value can be a
-# credential. Dropped permissions entries print their rule text, which is what
-# lets a user recover a dropped rule.
+# Disclosure on stderr, only when this render's output differs from the prior
+# one. docs/auto-mode.md § "What to put in `settings.overlay.json`" states what it names.
+# - Env keys are named only, because a value can be a credential.
+# - A dropped permissions entry prints its rule text, so a user can recover the rule.
+# - The line names its config dir when that dir is not ~/.claude, so a log that
+#   collects several profiles stays attributable per line.
 render_changed="$(jq -r '.changed' <<<"$render_output")"
 disclosure_line=""
 if [[ "$render_changed" == "true" ]]; then
@@ -438,8 +428,8 @@ trap 'rm -f -- "$tmp_target"' EXIT
 printf '%s\n' "$merged_json" > "$tmp_target"
 
 # Re-parses the temp file's own written content, not the $merged_json shell
-# variable, so a bad render never goes live. There is nothing to restore on
-# failure since settings.json is fully regenerable.
+# variable, so a bad render never goes live. A failure before the mv leaves the
+# prior settings.json untouched, so there is nothing to restore.
 if ! jq -e 'type == "object"' -- "$tmp_target" >/dev/null 2>&1; then
   echo "render-settings.sh: rendered output at $tmp_target failed re-validation -- refusing to replace $target" >&2
   exit 1

@@ -31,6 +31,8 @@ _FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
 _FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
 _SKILLS_MIGRATION_FIXTURE_START = "# INSTALL_TEST_FIXTURE: skills-package-migration — start\n"
 _SKILLS_MIGRATION_FIXTURE_END = "# INSTALL_TEST_FIXTURE: skills-package-migration — end"
+_SKILLS_BLOCKED_EXIT_FIXTURE_START = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — start\n"
+_SKILLS_BLOCKED_EXIT_FIXTURE_END = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end"
 
 
 def _extract_marked_block(start_marker: str, end_marker: str) -> str:
@@ -51,13 +53,24 @@ def _extract_stow_adopt_block() -> str:
 
 def _extract_skills_migration_and_stow_adopt_block() -> str:
     """The skills-package-migration block followed by the stow-adopt-ignore
-    block, in that order, extracted for a single subprocess run -- so
-    skills_migration_blocks_adopt, set by the first block, is visible to
-    the manifest loop in the second."""
+    block, extracted for a single subprocess run -- so
+    skills_migration_blocks_adopt, set by the first block, is visible to the
+    manifest loop in the second."""
     return (
         _extract_marked_block(_SKILLS_MIGRATION_FIXTURE_START, _SKILLS_MIGRATION_FIXTURE_END)
         + "\n"
         + _extract_stow_adopt_block()
+    )
+
+
+def _extract_skills_migration_stow_adopt_and_blocked_exit_blocks() -> str:
+    """The skills-package-migration and stow-adopt-ignore blocks followed by
+    the claude-skills-blocked-exit block, which owns the hard exit when
+    skills_migration_blocks_adopt is set."""
+    return (
+        _extract_skills_migration_and_stow_adopt_block()
+        + "\n"
+        + _extract_marked_block(_SKILLS_BLOCKED_EXIT_FIXTURE_START, _SKILLS_BLOCKED_EXIT_FIXTURE_END)
     )
 
 
@@ -212,18 +225,7 @@ class TestInstallShStowsEveryManifestRow:
         (home / ".claude").mkdir(parents=True)
         pkg_root = _make_two_package_repo(tmp_path)
 
-        script = (
-            f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-            "set -e\n"
-            'cd "$1"\n' + _extract_stow_adopt_block()
-        )
-        result = subprocess.run(
-            ["bash", "-c", script, "run_stow", str(pkg_root)],
-            capture_output=True,
-            text=True,
-            check=False,
-            env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-        )
+        result = _run_stow_adopt_block_only(pkg_root, home)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert (home / ".claude" / "skills").is_symlink(), (
@@ -252,18 +254,7 @@ class TestInstallShStowsEveryManifestRow:
         (home / ".claude").mkdir(parents=True)
         pkg_root = _make_two_package_repo(tmp_path)
 
-        script = (
-            f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-            "set -e\n"
-            'cd "$1"\n' + _extract_stow_adopt_block()
-        )
-        result = subprocess.run(
-            ["bash", "-c", script, "run_stow", str(pkg_root)],
-            capture_output=True,
-            text=True,
-            check=False,
-            env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-        )
+        result = _run_stow_adopt_block_only(pkg_root, home)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert (home / ".claude" / "plans").is_symlink(), (
@@ -309,13 +300,13 @@ def _make_claude_and_claude_skills_repo(tmp_path: Path) -> Path:
     return pkg_root
 
 
-def _run_skills_migration_and_stow_adopt_block(
-    pkg_root: Path, home: Path
+def _run_extracted_install_blocks(
+    block_script_body: str, pkg_root: Path, home: Path
 ) -> subprocess.CompletedProcess:
     script = (
         f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
         "set -e\n"
-        'cd "$1"\n' + _extract_skills_migration_and_stow_adopt_block()
+        'cd "$1"\n' + block_script_body
     )
     return subprocess.run(
         ["bash", "-c", script, "run_stow", str(pkg_root)],
@@ -324,6 +315,26 @@ def _run_skills_migration_and_stow_adopt_block(
         check=False,
         env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
     )
+
+
+def _run_skills_migration_and_stow_adopt_block(
+    pkg_root: Path, home: Path
+) -> subprocess.CompletedProcess:
+    return _run_extracted_install_blocks(
+        _extract_skills_migration_and_stow_adopt_block(), pkg_root, home
+    )
+
+
+def _run_skills_migration_stow_adopt_and_blocked_exit_blocks(
+    pkg_root: Path, home: Path
+) -> subprocess.CompletedProcess:
+    return _run_extracted_install_blocks(
+        _extract_skills_migration_stow_adopt_and_blocked_exit_blocks(), pkg_root, home
+    )
+
+
+def _run_stow_adopt_block_only(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
+    return _run_extracted_install_blocks(_extract_stow_adopt_block(), pkg_root, home)
 
 
 @pytest.mark.skipif(_STOW is None, reason="stow binary not on PATH")
@@ -336,18 +347,18 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         silently unfolded and merged into by stow (no --ignore args are
         attached to the claude-skills row) -- that would reintroduce the
         exact "ghost skill" duplication class GH-849 exists to fix. Runs the
-        skills-package-migration block and the stow-adopt-ignore block
-        together in one subprocess, so the flag the first block sets is
-        visible to the second's manifest loop. The install must hard-fail
-        (non-zero exit) rather than silently continue with claude-skills
-        unstowed."""
+        skills-package-migration, stow-adopt-ignore and
+        claude-skills-blocked-exit blocks together in one subprocess, so the
+        flag the first block sets is visible to the manifest loop and to the
+        exit check. The install must hard-fail (non-zero exit) rather than
+        silently continue with claude-skills unstowed."""
         home = tmp_path / "home"
         skills_dir = home / ".claude" / "skills"
         skills_dir.mkdir(parents=True)
         (skills_dir / "existing.md").write_text("# pre-existing, real content\n")
         pkg_root = _make_claude_and_claude_skills_repo(tmp_path)
 
-        result = _run_skills_migration_and_stow_adopt_block(pkg_root, home)
+        result = _run_skills_migration_stow_adopt_and_blocked_exit_blocks(pkg_root, home)
 
         assert result.returncode != 0, f"stderr={result.stderr!r}"
         assert "skipping stow of claude-skills" in result.stderr
@@ -361,7 +372,30 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         assert (home / "marker.txt").is_symlink(), (
             "the unrelated 'claude' row is stowed before the manifest loop "
             "reaches claude-skills, so it must still succeed even though "
-            "the script hard-fails once the loop finishes"
+            "the claude-skills-blocked-exit block then fails the run"
+        )
+
+    def test_stow_adopt_ignore_block_alone_does_not_exit_for_a_blocked_claude_skills(
+        self, tmp_path: Path
+    ) -> None:
+        """Runs only the skills-package-migration and stow-adopt-ignore blocks
+        against a real ~/.claude/skills directory. It fails if an exit is
+        re-added inside the stow-adopt-ignore block, which would fire before
+        install.sh renders settings.json."""
+        home = tmp_path / "home"
+        skills_dir = home / ".claude" / "skills"
+        skills_dir.mkdir(parents=True)
+        (skills_dir / "existing.md").write_text("# pre-existing, real content\n")
+        pkg_root = _make_claude_and_claude_skills_repo(tmp_path)
+
+        result = _run_skills_migration_and_stow_adopt_block(pkg_root, home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "skipping stow of claude-skills" in result.stderr
+        assert "claude-skills was not stowed" not in result.stderr
+        assert (home / "marker.txt").is_symlink(), (
+            "the unrelated 'claude' row must still be stowed when the "
+            "claude-skills row is skipped"
         )
 
     def test_regular_file_at_skills_target_skips_the_stow_call_and_hard_fails(
@@ -377,7 +411,7 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         skills_path.write_text("not a directory, not a symlink\n")
         pkg_root = _make_claude_and_claude_skills_repo(tmp_path)
 
-        result = _run_skills_migration_and_stow_adopt_block(pkg_root, home)
+        result = _run_skills_migration_stow_adopt_and_blocked_exit_blocks(pkg_root, home)
 
         assert result.returncode != 0, f"stderr={result.stderr!r}"
         assert "skipping stow of claude-skills" in result.stderr
@@ -386,7 +420,7 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         assert (home / "marker.txt").is_symlink(), (
             "the unrelated 'claude' row is stowed before the manifest loop "
             "reaches claude-skills, so it must still succeed even though "
-            "the script hard-fails once the loop finishes"
+            "the claude-skills-blocked-exit block then fails the run"
         )
 
     def test_symlink_pointing_elsewhere_at_skills_target_skips_the_stow_call_and_hard_fails(
@@ -406,7 +440,7 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         skills_link = home_claude_dir / "skills"
         skills_link.symlink_to(unrelated_target)
 
-        result = _run_skills_migration_and_stow_adopt_block(pkg_root, home)
+        result = _run_skills_migration_stow_adopt_and_blocked_exit_blocks(pkg_root, home)
 
         assert result.returncode != 0, f"stderr={result.stderr!r}"
         assert "skipping stow of claude-skills" in result.stderr
@@ -417,7 +451,7 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         assert (home / "marker.txt").is_symlink(), (
             "the unrelated 'claude' row is stowed before the manifest loop "
             "reaches claude-skills, so it must still succeed even though "
-            "the script hard-fails once the loop finishes"
+            "the claude-skills-blocked-exit block then fails the run"
         )
 
     def test_orphaned_content_at_old_package_path_does_not_block_the_stow(
@@ -439,7 +473,7 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
         (orphaned_dir / "leftover.md").write_text("# orphaned content\n")
         (home_claude_dir / "skills").symlink_to(orphaned_dir)
 
-        result = _run_skills_migration_and_stow_adopt_block(pkg_root, home)
+        result = _run_skills_migration_stow_adopt_and_blocked_exit_blocks(pkg_root, home)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "removed" in result.stderr and "stale symlink" in result.stderr
@@ -479,21 +513,6 @@ def _make_repo_with_stub_manifest(tmp_path: Path, manifest_script: str) -> Path:
     subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True)
     subprocess.run(["git", "add", "claude/.claude/scripts"], cwd=pkg_root, check=True)
     return pkg_root
-
-
-def _run_stow_adopt_block_only(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
-    script = (
-        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-        "set -e\n"
-        'cd "$1"\n' + _extract_stow_adopt_block()
-    )
-    return subprocess.run(
-        ["bash", "-c", script, "run_stow", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-    )
 
 
 class TestManifestEnumerationDenyPaths:

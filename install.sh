@@ -388,7 +388,7 @@ fi
 # skipping the stow call outright: at worst stow then refuses (a loud, safe
 # failure), never a silent one.
 #
-# plans/handoffs/briefs/settings.json/settings.json.*/settings.overlay.json are seeded explicitly; see the exclusion in stow_untracked_package_entries (_stow_migration_lib.sh).
+# Seeded explicitly, because stow_untracked_package_entries (_stow_migration_lib.sh) never reports these names.
 stow_ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$' --ignore='^\.claude/settings\.json$' --ignore='^\.claude/settings\.json\.[^/]*$' --ignore='^\.claude/settings\.overlay\.json$')
 if untracked_entries_file="$(mktemp)" && stow_untracked_package_entries "$REPO_DIR" > "$untracked_entries_file"; then
   while IFS= read -r -d '' name; do
@@ -451,10 +451,6 @@ while IFS=$'\t' read -r package_dir stow_target_rel; do
 done < "$stow_packages_file"
 if [ -z "$claude_package_seen" ]; then
   echo "[install] error: stow-packages.sh's manifest has no row named 'claude' -- refusing to continue without stowing the mandatory package" >&2
-  exit 1
-fi
-if [ -n "$skills_migration_blocks_adopt" ]; then
-  echo "[install] error: claude-skills was not stowed -- ~/.claude/skills is real, non-stow-managed content (see the warning printed above); move or remove it, then re-run install.sh" >&2
   exit 1
 fi
 # INSTALL_TEST_FIXTURE: stow-adopt-ignore — end
@@ -717,6 +713,17 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claud
   printf '[install] warning: CLAUDE_CONFIG_DIR=%s holds a settings.base.json, but install.sh rendered only %s/.claude -- that profile gets no permissions.deny or hooks until a new shell that inherits it renders it (ensure-settings-render.sh) or you run: CLAUDE_CONFIG_DIR=%q ~/.claude/scripts/render-settings.sh\n' "$CLAUDE_CONFIG_DIR" "$HOME" "$CLAUDE_CONFIG_DIR" >&2
 fi
 # INSTALL_TEST_FIXTURE: render-settings-invoke — end
+
+# The hard exit for an unstowed claude-skills waits until after the render,
+# because the render needs only the claude package. An earlier exit would leave
+# a settings.json symlink dangling with no deny rules or hooks and no message
+# saying so.
+# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — start
+if [ -n "$skills_migration_blocks_adopt" ]; then
+  echo "[install] error: claude-skills was not stowed -- ~/.claude/skills is real, non-stow-managed content (see the warning printed above); move or remove it, then re-run install.sh" >&2
+  exit 1
+fi
+# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them under an isolated $HOME. Keep both markers on
