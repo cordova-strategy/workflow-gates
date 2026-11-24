@@ -22,6 +22,7 @@ import pytest
 from helpers import assert_cap_engaged, scaled_shim_sleep, write_prewarmed_stub, write_scaled_timeout_shim
 
 from ._branch_records_helpers import (
+    FIND_FAILS_AFTER_LISTING_BODY,
     REVIEW_FILES,
     SENTINEL_NAME,
     account_directory,
@@ -31,13 +32,19 @@ from ._branch_records_helpers import (
     assert_script_env_confined,
     build_archive_env,
     complete_snapshots,
+    env_with_process_scan_failing_after_listing,
+    env_with_shims,
     expected_ledger_key,
+    find_body_opening_a_session_in,
     list_tree,
     make_fifo_in_agent_reviews,
     pinned_script_env_base,  # noqa: F401 -- an autouse fixture that applies to every test here
     porcelain_paths,
+    project_slug,
     read_tree,
     reason_variables,
+    seed_transcripts,
+    stop_recorded_process,
     worktree_holding_reviews,
 )
 from .conftest import (
@@ -4724,6 +4731,129 @@ class TestBranchRecordsArchive:
         assert not _local_branch_exists(local, "feat/no-tree")
         assert not _remote_branch_exists(local, "feat/no-tree")
         assert [path.name for path in (account_dir / "branches").iterdir()] == [ledger_key]
+
+    def test_ready_real_run_copies_transcripts_before_removal_and_prints_one_line_for_the_seeded_worktree_only(
+        self, tmp_path, fake_gh
+    ):
+        """Branches are walked in refname order, so the seeded worktree comes first and the unseeded one after it."""
+        local, _ = _make_repo_with_remote(tmp_path)
+        seeded_path = tmp_path / "seeded-tree"
+        unseeded_path = tmp_path / "unseeded-tree"
+        worktree_holding_reviews(local, "feat/a-seeded", seeded_path)
+        worktree_holding_reviews(local, "feat/b-unseeded", unseeded_path)
+        _, seeded_porcelain_path = porcelain_paths(local, "feat/a-seeded")
+        env = build_archive_env(tmp_path, fake_gh({
+            "feat/a-seeded": _MERGED_PR,
+            "feat/b-unseeded": {"number": 901, "mergedAt": "2026-05-01"},
+        }))
+        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), seeded_porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+
+        result = _run_script(local, env)
+
+        destination = account_directory(env) / "projects" / project_slug(seeded_porcelain_path)
+        transcripts_line = f"    transcripts:    {destination} (persists regardless of cleanupPeriodDays)"
+        lines = result.stdout.splitlines()
+        assert result.returncode == 0, result.stderr
+        assert lines.count(transcripts_line) == 1
+        assert [line for line in lines if line.startswith("    transcripts:")] == [transcripts_line]
+        first_removal_index = next(index for index, line in enumerate(lines) if line.startswith("    worktree:       removed:"))
+        assert lines.index(transcripts_line) < first_removal_index
+        assert (destination / "session.jsonl").read_bytes() == b'{"turn":1}\n'
+        assert not seeded_path.exists()
+        assert not unseeded_path.exists()
+
+    def test_failed_transcript_copy_keeps_the_worktree_and_both_branches_until_a_rerun_copies_and_removes_it(
+        self, tmp_path, fake_gh
+    ):
+        local, _ = _make_repo_with_remote(tmp_path)
+        wt_path = tmp_path / "reviewed-tree"
+        worktree_holding_reviews(local, "feat/reviewed", wt_path)
+        _, porcelain_path = porcelain_paths(local, "feat/reviewed")
+        env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
+        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+
+        first = _run_script(local, env_with_shims(env, tmp_path / "failing_find", {"find": FIND_FAILS_AFTER_LISTING_BODY}))
+
+        refusal = reason_variables()["TRANSCRIPT_COPY_FAILED"]
+        assert first.returncode == 1, first.stderr
+        assert f"    worktree:       kept (archive failed: {refusal})" in first.stdout
+        assert "Skipped (archive failed): feat/reviewed" in first.stdout
+        assert wt_path.exists()
+        assert _local_branch_exists(local, "feat/reviewed")
+        assert _remote_branch_exists(local, "feat/reviewed")
+        assert complete_snapshots(env, expected_ledger_key(porcelain_path, "feat/reviewed")) == []
+
+        second = _run_script(local, env)
+
+        assert second.returncode == 0, second.stderr
+        assert "    transcripts:    " in second.stdout
+        assert not wt_path.exists()
+        assert len(complete_snapshots(env, expected_ledger_key(porcelain_path, "feat/reviewed"))) == 1
+
+    def test_worktree_that_turns_in_use_during_its_copy_is_skipped_with_both_branches_until_a_rerun_removes_it(
+        self, tmp_path, fake_gh
+    ):
+        local, _ = _make_repo_with_remote(tmp_path)
+        wt_path = tmp_path / "reviewed-tree"
+        worktree_holding_reviews(local, "feat/reviewed", wt_path)
+        _, porcelain_path = porcelain_paths(local, "feat/reviewed")
+        env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
+        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+        pid_file = tmp_path / "session.pid"
+        session_env = env_with_shims(
+            env, tmp_path / "session_find", {"find": find_body_opening_a_session_in(Path(porcelain_path), pid_file)}
+        )
+
+        try:
+            first = _run_script(local, session_env)
+        finally:
+            stop_recorded_process(pid_file)
+
+        assert first.returncode == 0, first.stderr
+        assert "    transcripts:    " in first.stdout
+        assert "    worktree:       skipped (in use by a live process)" in first.stdout
+        assert "Skipped (worktree in use by a live process): feat/reviewed" in first.stdout
+        assert "    worktree:       removed:" not in first.stdout
+        assert wt_path.exists()
+        assert _local_branch_exists(local, "feat/reviewed")
+        assert _remote_branch_exists(local, "feat/reviewed")
+
+        second = _run_script(local, env)
+
+        assert second.returncode == 0, second.stderr
+        assert not wt_path.exists()
+        assert not _local_branch_exists(local, "feat/reviewed")
+
+    def test_worktree_whose_idle_state_cannot_be_verified_after_its_copy_is_skipped_with_both_branches_until_a_rerun_removes_it(
+        self, tmp_path, fake_gh
+    ):
+        local, _ = _make_repo_with_remote(tmp_path)
+        wt_path = tmp_path / "reviewed-tree"
+        worktree_holding_reviews(local, "feat/reviewed", wt_path)
+        _, porcelain_path = porcelain_paths(local, "feat/reviewed")
+        env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
+        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+        scan_fails_after_copy_env = env_with_process_scan_failing_after_listing(
+            env, tmp_path / "scan_shims", tmp_path / "listing-ran"
+        )
+
+        first = _run_script(local, scan_fails_after_copy_env)
+
+        assert first.returncode == 0, first.stderr
+        assert "    transcripts:    " in first.stdout
+        assert "    worktree:       skipped (cannot verify it is idle)" in first.stdout
+        assert "Skipped (worktree idle state unverifiable): feat/reviewed" in first.stdout
+        assert "    worktree:       removed:" not in first.stdout
+        assert wt_path.exists()
+        assert _local_branch_exists(local, "feat/reviewed")
+        assert _remote_branch_exists(local, "feat/reviewed")
+
+        second = _run_script(local, env)
+
+        assert second.returncode == 0, second.stderr
+        assert not wt_path.exists()
+        assert not _local_branch_exists(local, "feat/reviewed")
+        assert not _remote_branch_exists(local, "feat/reviewed")
 
     def test_worktree_whose_archive_fails_is_kept_while_the_next_one_is_archived_and_removed(
         self, tmp_path, fake_gh

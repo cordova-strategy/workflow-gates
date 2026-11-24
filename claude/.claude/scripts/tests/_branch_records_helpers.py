@@ -5,21 +5,25 @@
 """
 from __future__ import annotations
 
+import calendar
 import contextlib
 import functools
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, write_prewarmed_stub
+from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, real_binary_shim_env, write_prewarmed_stub
 
 from .conftest import (
     _INHERITED_GIT_VARIABLES,
@@ -38,6 +42,10 @@ STRICT_SHELL_OPTIONS = "set -euo pipefail"
 STATUS_SHELL_OPTIONS = ("set -u", STRICT_SHELL_OPTIONS)
 STATUS_SHELL_OPTION_IDS = ("set-u", "strict")
 ARCHIVE_ARGUMENT_NAMES = ["worktree", "branch", "main_worktree", "trigger"]
+STAMP_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
+# A seeded transcript's mtime and the UTC stamp the lib derives from it for a beside copy.
+TRANSCRIPT_MTIME_SECONDS = calendar.timegm((2024, 3, 1, 23, 30, 0))
+TRANSCRIPT_STAMP = "20240301T233000Z"
 
 LIB = SCRIPTS_DIR / "_branch-records-lib.sh"
 HOOKS_LIB = HOOKS_DIR / "_lib.sh"
@@ -45,6 +53,9 @@ CALLER_UMASK = "0022"
 _REPORT_DELIMITER = "@@CALL@@"
 # Only has to exceed a call's normal latency under the parallel pass; no external document specifies it.
 _SUBPROCESS_TIMEOUT_SECONDS = 60
+# A zombie in a container with no init never leaves the process table, so the wait for exit must end.
+_PROCESS_EXIT_WAIT_SECONDS = 5
+_PROCESS_EXIT_POLL_SECONDS = 0.01
 
 # Each call runs with its stdout sent to a file, so the report can assert the call printed nothing.
 _DRIVER = f"""
@@ -59,6 +70,8 @@ report_call() {{
   printf 'reason=%s\\n' "$BRANCH_RECORDS_REASON"
   printf 'snapshot=%s\\n' "$BRANCH_RECORDS_SNAPSHOT"
   printf 'account_dir=%s\\n' "$BRANCH_RECORDS_ACCOUNT_DIR"
+  printf 'transcripts=%s\\n' "$BRANCH_RECORDS_TRANSCRIPTS"
+  printf 'config_dir=%s\\n' "$BRANCH_RECORDS_CONFIG_DIR"
 }}
 call_status() {{
   branch_records_status >"$CALL_STDOUT_FILE"
@@ -77,6 +90,13 @@ call_archive_ledger() {{
 call_archive_ledger_in_ready_account() {{
   branch_records_status
   call_archive_ledger "$BRANCH_RECORDS_ACCOUNT_DIR" "$@"
+}}
+call_archive_transcripts() {{
+  local rc=0
+  BRANCH_RECORDS_REASON=''
+  BRANCH_RECORDS_TRANSCRIPTS=''
+  if _branch_records_archive_transcripts "$@" >"$CALL_STDOUT_FILE"; then rc=0; else rc=$?; fi
+  report_call "$rc"
 }}
 """
 
@@ -181,6 +201,9 @@ class CallReport:
     # None when the call produced no snapshot, so the report cannot be mistaken for a path (Path("") is the cwd).
     snapshot: Path | None
     account_dir: str
+    # None when the call named no transcript destination, for the same reason as `snapshot`.
+    transcripts: Path | None = None
+    config_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -297,6 +320,8 @@ def run_lib(
             reason=fields["reason"],
             snapshot=Path(fields["snapshot"]) if fields["snapshot"] else None,
             account_dir=fields["account_dir"],
+            transcripts=Path(fields["transcripts"]) if fields["transcripts"] else None,
+            config_dir=fields["config_dir"],
         ))
     assert calls, f"no call reported (returncode {result.returncode}): {result.stderr}"
     return LibRun(calls=calls, stderr=result.stderr)
@@ -399,6 +424,16 @@ def read_tree(directory: Path) -> tuple[dict[str, str], set[str]]:
     return files, directories
 
 
+def archived_files(destination: Path) -> dict[str, bytes]:
+    """Every regular file below `destination`, by relative name, read as bytes.
+
+    A FIFO entry is skipped, because reading it would block.
+    """
+    return {
+        str(path.relative_to(destination)): path.read_bytes() for path in sorted(destination.rglob("*")) if path.is_file()
+    }
+
+
 def read_manifest(snapshot: str | Path) -> dict:
     return json.loads((Path(snapshot) / "manifest.json").read_text())
 
@@ -432,6 +467,15 @@ def shim_path_env(env: dict[str, str], shim_dir: Path) -> dict[str, str]:
 def write_shim(shim_dir: Path, tool: str, body: str) -> None:
     shim_dir.mkdir(exist_ok=True)
     write_prewarmed_stub(shim_dir / tool, f"#!/bin/bash\n{body}\n")
+
+
+def env_with_shims(env: dict[str, str], shim_dir: Path, bodies: dict[str, str]) -> dict[str, str]:
+    """`env` with `shim_dir` put before the PATH `env` already carries, holding one shim per tool in `bodies`.
+
+    Each body runs with `$REAL` bound to the binary the test process's own PATH resolves for that tool.
+    """
+    real_binary_shim_env(shim_dir, bodies)
+    return shim_path_env(env, shim_dir)
 
 
 def write_cp_shim(shim_dir: Path, body: str) -> None:
@@ -517,3 +561,218 @@ def assert_output_never_mentions_the_archive(output: str, tmp_path: Path) -> Non
     for prefix in sorted({str(tmp_path), str(tmp_path.resolve())}, key=len, reverse=True):
         output = output.replace(prefix, "")
     assert "archive" not in output.lower(), output
+
+
+def date_shim_body(failing_format: str | None = None, fixed_stamp: str | None = None) -> str:
+    """A `date` shim that fails or prints a fixed stamp for one `+FORMAT` and runs the real binary otherwise."""
+    real_date = shlex.quote(shutil.which("date"))
+    if failing_format is not None:
+        return f'case "$*" in *"+{failing_format}"*) echo "date: shim failure" >&2; exit 1;; esac\nexec {real_date} "$@"'
+    return f'case "$*" in *"+{STAMP_DATE_FORMAT}"*) echo {fixed_stamp}; exit 0;; esac\nexec {real_date} "$@"'
+
+
+def assert_no_group_or_other_permission_bits(directory: Path, *, must_exist: bool = True) -> None:
+    """Fails when `directory` or anything below it has a group or other mode bit, reading each entry by `lstat`.
+
+    `must_exist=False` lets an absent directory pass, for a call that may legitimately create none.
+    A link is skipped, because its own mode is 0777 on Linux and no call sets it.
+    """
+    if not must_exist and not os.path.lexists(directory):
+        return
+    for path in [directory, *directory.rglob("*")]:
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            continue
+        mode = stat.S_IMODE(info.st_mode)
+        assert mode & 0o077 == 0, f"{path} has mode {oct(mode)}"
+
+
+def project_slug(worktree: str | Path) -> str:
+    """The directory name Claude Code gives a session started in `worktree`: every non-alphanumeric character becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
+
+
+def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, bytes]) -> Path:
+    """Writes `files` under `<config_dir>/projects/<slug>/` at mode 0644 with the fixed past mtime, and returns that directory."""
+    slug_directory = config_dir / "projects" / project_slug(worktree)
+    slug_directory.mkdir(parents=True, exist_ok=True)
+    mtime_ns = TRANSCRIPT_MTIME_SECONDS * 1_000_000_000
+    for relative_name, content in files.items():
+        path = slug_directory / relative_name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        path.chmod(0o644)
+        os.utime(path, ns=(mtime_ns, mtime_ns))
+    return slug_directory
+
+
+def plant_archive_directory(path: Path) -> Path:
+    """Makes `path` and its missing parents owner-only, because the post-conditions ban group and other bits below `projects/`."""
+    previous_umask = os.umask(0o077)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    finally:
+        os.umask(previous_umask)
+    return path
+
+
+def plant_archive_file(path: Path, content: bytes) -> Path:
+    """Writes an archive file at owner-only mode, under owner-only parents."""
+    plant_archive_directory(path.parent)
+    path.write_bytes(content)
+    path.chmod(0o600)
+    return path
+
+
+@dataclass(frozen=True)
+class ArchiveState:
+    files: dict[Path, tuple[bytes, int, int]]
+    top_level_names: frozenset[str]
+
+
+def capture_source_state(source_dir: Path) -> dict[str, tuple]:
+    """Every entry under `source_dir`, itself included, by relative name.
+
+    A regular file records its bytes and mtime, a directory its mtime and a link its target.
+    A write, a removal or a touch therefore shows.
+    Nothing is followed or opened except regular files, and a directory that cannot be listed is recorded as it is.
+    """
+    state: dict[str, tuple] = {}
+    pending = [source_dir]
+    while pending:
+        path = pending.pop()
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        name = str(path.relative_to(source_dir))
+        if stat.S_ISREG(info.st_mode):
+            state[name] = ("file", path.read_bytes(), info.st_mtime_ns)
+        elif stat.S_ISLNK(info.st_mode):
+            state[name] = ("link", os.readlink(path))
+        elif stat.S_ISDIR(info.st_mode):
+            state[name] = ("directory", info.st_mtime_ns)
+            with contextlib.suppress(PermissionError):
+                pending.extend(path / entry for entry in os.listdir(path))
+        else:
+            state[name] = ("other", stat.S_IFMT(info.st_mode))
+    return state
+
+
+def capture_archive_state(account_dir: Path) -> ArchiveState:
+    """Every regular file under `account_dir` with its bytes, inode and mtime, tolerating a missing directory."""
+    if not account_dir.is_dir():
+        return ArchiveState(files={}, top_level_names=frozenset())
+    files = {}
+    for path in account_dir.rglob("*"):
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode):
+            files[path] = (path.read_bytes(), info.st_ino, info.st_mtime_ns)
+    return ArchiveState(files=files, top_level_names=frozenset(entry.name for entry in account_dir.iterdir()))
+
+
+def assert_archive_postconditions(account_dir: Path, before: ArchiveState, run: LibRun, replaced: frozenset[Path]) -> None:
+    """What every call must leave true: no output, no new staging directory, earlier archive files intact, owner-only `projects/`.
+
+    A file in `replaced` is exempt from the intact check, since the case expects its bytes or inode to change.
+    """
+    assert run.stderr == "", run.stderr
+    if not account_dir.is_dir():
+        return
+    new_staging_names = [
+        entry.name for entry in account_dir.iterdir()
+        if entry.name.startswith(".archiving.") and entry.name not in before.top_level_names
+    ]
+    assert new_staging_names == [], f"a staging directory outlived the call: {new_staging_names}"
+    for path, (content, inode, mtime_ns) in before.files.items():
+        if path in replaced:
+            continue
+        info = path.lstat()
+        assert stat.S_ISREG(info.st_mode), f"{path} is no longer a regular file"
+        assert path.read_bytes() == content, f"{path} changed bytes"
+        assert (info.st_ino, info.st_mtime_ns) == (inode, mtime_ns), f"{path} was rewritten"
+    assert_no_group_or_other_permission_bits(account_dir / "projects", must_exist=False)
+
+
+def run_lib_checked(
+    tmp_path: Path,
+    env: dict[str, str],
+    body: str,
+    shell_options: str = STRICT_SHELL_OPTIONS,
+    *,
+    account_dir: Path | None = None,
+    source_dir: Path | None = None,
+    replaced: frozenset[Path] = frozenset(),
+) -> LibRun:
+    """`run_lib`, then `assert_archive_postconditions` against the archive state captured just before the call.
+
+    A `source_dir` must come out of the call exactly as it went in, because the copy never writes under the config directory.
+    """
+    watched_account_dir = account_directory(env) if account_dir is None else account_dir
+    before = capture_archive_state(watched_account_dir)
+    source_before = None if source_dir is None else capture_source_state(source_dir)
+    run = run_lib(tmp_path, env, body, shell_options)
+    assert_archive_postconditions(watched_account_dir, before, run, replaced)
+    if source_dir is not None:
+        assert capture_source_state(source_dir) == source_before, f"{source_dir} changed during the call"
+    return run
+
+
+# A `find` shim body for `real_binary_shim_env`: a `-print0` call lists for real and then fails.
+# The files it listed are copied before the step reads that status.
+FIND_FAILS_AFTER_LISTING_BODY = (
+    'case "$*" in *-print0*) "$REAL" "$@"; echo "find: shim failure" >&2; exit 1;; esac\nexec "$REAL" "$@"'
+)
+
+
+def ordered_find_listing_body(listing: list[Path]) -> str:
+    """A `find` shim body for `real_binary_shim_env` whose `-print0` call emits exactly `listing`, in that order."""
+    quoted_paths = " ".join(shlex.quote(str(path)) for path in listing)
+    return f'case "$*" in *-print0*) printf \'%s\\0\' {quoted_paths}; exit 0;; esac\nexec "$REAL" "$@"'
+
+
+def find_body_opening_a_session_in(worktree: Path, pid_file: Path) -> str:
+    """A `find` shim body for `env_with_shims`: its first `-print0` call starts a sleeping process with cwd `worktree`.
+
+    The process stands for a session that opens in the worktree while its transcripts are being copied.
+    Its pid goes to `pid_file`, which `stop_recorded_process` reads.
+    """
+    return (
+        'case "$*" in *-print0*)\n'
+        f'  if [ ! -e {shlex.quote(str(pid_file))} ]; then\n'
+        f'    ( cd {shlex.quote(str(worktree))} && exec sleep 120 ) </dev/null >/dev/null 2>&1 &\n'
+        f'    echo $! > {shlex.quote(str(pid_file))}\n'
+        '  fi;;\nesac\nexec "$REAL" "$@"'
+    )
+
+
+def env_with_process_scan_failing_after_listing(env: dict[str, str], shim_dir: Path, flag_file: Path) -> dict[str, str]:
+    """`env` whose process scan works until the transcript listing has run and cannot read any process afterward.
+
+    The `find` shim writes `flag_file` at the listing, and the `readlink` and `lsof` shims fail once it exists.
+    A scan before the archive therefore succeeds and the scan after it reports that idleness cannot be verified.
+    """
+    flag = shlex.quote(str(flag_file))
+    fail_once_flagged = f'if [ -e {flag} ]; then exit 1; fi\nexec "$REAL" "$@"'
+    bodies = {
+        "find": f'case "$*" in *-print0*) : > {flag};; esac\nexec "$REAL" "$@"',
+        "readlink": fail_once_flagged,
+        "lsof": fail_once_flagged if shutil.which("lsof") else "exit 1",
+    }
+    return env_with_shims(env, shim_dir, bodies)
+
+
+def stop_recorded_process(pid_file: Path) -> None:
+    """Terminates the process whose pid `find_body_opening_a_session_in` recorded, if the shim ran, and waits for it to exit."""
+    if not pid_file.exists():
+        return
+    pid = int(pid_file.read_text())
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + _PROCESS_EXIT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(_PROCESS_EXIT_POLL_SECONDS)

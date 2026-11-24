@@ -45,13 +45,15 @@
 # for every candidate run afterward, in their own loop. A process that starts
 # working inside a candidate's worktree after the snapshot but before that
 # candidate's removal is not seen as in-use. Accepted as a known limitation
-# rather than re-checked immediately before each removal: this is a
-# manually-invoked, single-operator tool, and the next paragraph's "cost of a
-# wrong call" argument for skipping an interactive prompt applies here too.
-# With the `agent_branch_records` key on, each earlier candidate's archive runs
-# between the process snapshot and a later candidate's removal, which lengthens
-# that window.
+# rather than re-checked immediately before each removal that follows no
+# archive: this is a manually-invoked, single-operator tool, and the next
+# paragraph's "cost of a wrong call" argument for skipping an interactive
+# prompt applies here too.
+# With the `agent_branch_records` key on, each candidate is checked again after
+# each successful archive and before its removal, so the in-use verdict is no
+# older than its copy. A candidate in use or that cannot be verified idle is skipped.
 # agent-reviews/ data written after a candidate's copy is lost with its worktree.
+# Transcript writes made during the run may not be copied; see docs/agent-branch-records.md.
 #
 # No interactive prompt (unlike cleanup-merged-branches.sh's Tier B): once a
 # worktree passes every check above, there's no comparable judgment call to
@@ -59,10 +61,12 @@
 # reinstall, not lost committed work. `--dry-run` covers "review before acting".
 #
 # Branch-records archive: with the `agent_branch_records` key on, each
-# candidate's agent-reviews/ is copied into a snapshot before its removal, and
-# a candidate whose archive fails is kept. The gitignored agent-reviews/
-# directory survives a removal only as that snapshot, and a recreated worktree
-# does not get it back. See docs/agent-branch-records.md.
+# candidate's session transcripts and agent-reviews/ are copied into the
+# archive before its removal, and a candidate whose archive fails is kept. The
+# gitignored agent-reviews/ directory survives a removal only as that snapshot,
+# and a recreated worktree does not get it back. A first run can outlast a Bash
+# tool call, so start it in the background or from a terminal. An interrupted
+# run is safe to rerun. See docs/agent-branch-records.md.
 #
 # Usage:
 #   cleanup-idle-open-pr-worktrees.sh
@@ -408,6 +412,20 @@ if [ "${#CANDIDATE_BRANCHES[@]}" -gt 0 ]; then
     fi
     if [ -n "$BRANCH_RECORDS_SNAPSHOT" ]; then
       echo "  ${BRANCH}: archived to ${BRANCH_RECORDS_SNAPSHOT}"
+    fi
+    if [ -n "$BRANCH_RECORDS_TRANSCRIPTS" ]; then
+      echo "  ${BRANCH}: transcripts archived to ${BRANCH_RECORDS_TRANSCRIPTS} ${BRANCH_RECORDS_TRANSCRIPTS_SUFFIX}"
+    fi
+    if [ -n "$BRANCH_RECORDS_SNAPSHOT" ] || [ -n "$BRANCH_RECORDS_TRANSCRIPTS" ]; then
+      # The copy can run long, so the snapshot taken at classification may predate a session that opened in the worktree since.
+      collect_process_cwds
+      WORKTREE_IN_USE=0
+      worktree_in_use "$WORKTREE_TO_REMOVE" || WORKTREE_IN_USE=$?
+      if [ "$WORKTREE_IN_USE" -ne 1 ]; then
+        echo "  ${BRANCH}: skipped (in use or cannot be verified idle)"
+        SKIPPED_IN_USE_BRANCHES+=("$BRANCH")
+        continue
+      fi
     fi
     # Captured rather than called bare: an unguarded `git worktree remove`
     # that exits non-zero on one candidate (e.g. uncommitted/untracked
