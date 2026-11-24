@@ -12,8 +12,11 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    IDENTITY_MARKER_RELATIVE_PATH,
     LARGE_MULTILINE_TAIL,
+    REDACTION_OPTIN_MARKER_RELATIVE_PATH,
     REPO_ROOT,
+    add_linked_worktree,
     assert_cap_engaged,
     bash_input,
     build_path_without,
@@ -22,6 +25,7 @@ from helpers import (
     run_hook,
     run_hook_reason,
     scaled_shim_sleep,
+    write_arming_marker,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
@@ -29,11 +33,7 @@ from helpers import (
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 STOW_REMINDER_HOOK = HOOKS_DIR / "require-stow-reminder.sh"
-# The identity marker's path relative to a toplevel, which arms the hook where it is present.
-IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
 REPOSITORY_IDENTITY_MARKER = REPO_ROOT / IDENTITY_MARKER_RELATIVE_PATH
-# The redaction hook's opt-in marker, which this hook ignores.
-REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
 README_UPDATING_AFTER_GIT_PULL = "Updating after git pull"
 # The example PR-body line the deny message offers. It must stay free of the
 # phrases "adds new files" and "changes install.sh".
@@ -41,13 +41,6 @@ EXAMPLE_BODY_LINE = (
     "Post-merge: after git pull, re-run ./install.sh if install.sh itself was modified "
     f"or a new file is missing from your config dir (see README, {README_UPDATING_AFTER_GIT_PULL})."
 )
-
-
-def write_identity_marker(repo: Path) -> None:
-    """Write an empty identity marker at `repo`'s toplevel, which arms the hook there."""
-    marker = repo / IDENTITY_MARKER_RELATIVE_PATH
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("")
 
 
 @pytest.fixture
@@ -75,18 +68,11 @@ def stow_repo(tmp_path):
     hooks.mkdir(parents=True)
     (hooks / "foo.md").write_text("# existing hook doc\n")
     (repo / "install.sh").write_text("#!/bin/bash\necho installer\n")
-    write_identity_marker(repo)
+    write_arming_marker(repo, IDENTITY_MARKER_RELATIVE_PATH)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
     subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=repo, check=True)
     return repo
-
-
-def add_linked_worktree(repo: Path, worktree: Path) -> None:
-    """Add `worktree` on a new `linked-branch` cut from `feature`, so it shares `repo`'s `main` and config."""
-    subprocess.run(
-        ["git", "worktree", "add", "-q", "-b", "linked-branch", str(worktree), "feature"], cwd=repo, check=True
-    )
 
 
 def commit_new_toplevel_dir(repo: Path, name: str) -> None:
@@ -224,8 +210,8 @@ class TestRequireStowReminder:
         assert run_hook(STOW_REMINDER_HOOK, bash_input("git status"), cwd=stow_repo) == "allow"
 
     def test_origin_without_identity_marker_allows_and_restoring_the_marker_denies(self, stow_repo):
-        """The origin URL does not arm the hook: a `workflow-gates` origin and a trigger commit allow once the
-        identity marker is gone from the working tree, and restoring the marker makes the hook deny."""
+        """A `workflow-gates` origin and a trigger commit allow once the identity marker is gone from the working
+        tree, and restoring the marker makes the hook deny."""
         subprocess.run(
             ["git", "remote", "add", "origin", "git@github.com:someone/workflow-gates.git"],
             cwd=stow_repo,
@@ -242,18 +228,18 @@ class TestRequireStowReminder:
         """The redaction hook's `.claude/private-projects-optin` marker arms nothing here: with it present and the
         identity marker gone, a trigger commit allows, and restoring the identity marker makes the hook deny."""
         (stow_repo / IDENTITY_MARKER_RELATIVE_PATH).unlink()
-        (stow_repo / REDACTION_OPTIN_MARKER_RELATIVE_PATH).write_text("")
+        write_arming_marker(stow_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         commit_new_toplevel_dir(stow_repo, "agents")
         cmd = "gh pr create --title T --body 'no marker here'"
         assert run_hook(STOW_REMINDER_HOOK, bash_input(cmd), cwd=stow_repo) == "allow"
-        write_identity_marker(stow_repo)
+        write_arming_marker(stow_repo, IDENTITY_MARKER_RELATIVE_PATH)
         assert_live_deny_control(stow_repo)
 
     def test_marker_read_from_linked_worktree_toplevel_when_main_checkout_lacks_it(self, stow_repo, tmp_path):
         """A linked worktree reads its own tree, so a marker removed from the main checkout's working tree
         does not disarm the hook for a branch that carries the marker. The hook runs from a subdirectory."""
         worktree = tmp_path / "linked-worktree"
-        add_linked_worktree(stow_repo, worktree)
+        add_linked_worktree(stow_repo, worktree, branch="linked-branch")
         (stow_repo / IDENTITY_MARKER_RELATIVE_PATH).unlink()
         commit_new_toplevel_dir(worktree, "agents")
         cmd = "gh pr create --title T --body 'no marker here'"
@@ -267,7 +253,7 @@ class TestRequireStowReminder:
         """A linked worktree reads its own tree, so a branch that commits the marker's deletion is unarmed even
         though the main checkout keeps the marker. Writing the marker back in the worktree arms the hook again."""
         worktree = tmp_path / "linked-worktree"
-        add_linked_worktree(stow_repo, worktree)
+        add_linked_worktree(stow_repo, worktree, branch="linked-branch")
         subprocess.run(["git", "rm", "-q", IDENTITY_MARKER_RELATIVE_PATH], cwd=worktree, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "drop identity marker"], cwd=worktree, check=True)
         commit_new_toplevel_dir(worktree, "agents")
@@ -275,7 +261,7 @@ class TestRequireStowReminder:
         cmd = "gh pr create --title T --body 'no marker here'"
         subdirectory = worktree / "claude" / ".claude" / "hooks"
         assert run_hook(STOW_REMINDER_HOOK, bash_input(cmd), cwd=subdirectory) == "allow"
-        write_identity_marker(worktree)
+        write_arming_marker(worktree, IDENTITY_MARKER_RELATIVE_PATH)
         reason = run_hook_reason(STOW_REMINDER_HOOK, bash_input(cmd), cwd=subdirectory)
         assert reason is not None
         assert "`claude/.claude/agents`" in reason
@@ -883,7 +869,7 @@ class TestRequireStowReminder:
         subprocess.run(["git", "init", "-q", "-b", "trunk"], cwd=repo, check=True)
         subprocess.run(["git", "config", "user.email", "t@example.invalid"], cwd=repo, check=True)
         subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
-        write_identity_marker(repo)
+        write_arming_marker(repo, IDENTITY_MARKER_RELATIVE_PATH)
         (repo / "README.md").write_text("x")
         subprocess.run(["git", "add", "."], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)

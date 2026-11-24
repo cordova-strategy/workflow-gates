@@ -606,13 +606,16 @@ switch.
   [The five structural detectors](#the-five-structural-detectors).
 - Every entry in `<config-dir>/private-projects.md`.
 
-The hook has no per-repo exclusion and no bypass. Its one path exclusion is
-`claude/.claude/hooks/tests/`, where claude-config's hook fixtures live, and it
-applies in every armed repo. It covers staged content only, and the commit
-message is still scanned. For content that cannot be reworded, such as a
-lockfile, the agent stops and asks the human. Removing the marker disarms every
-scan, so it is the human's decision, never an agent's remedy, in any armed repo,
-claude-config included.
+The hook has two limits:
+
+- No per-repo exclusion and no bypass.
+- One path exclusion, `claude/.claude/hooks/tests/`, where claude-config's hook
+  fixtures live. It applies in every armed repo and covers staged content only,
+  so the commit message is still scanned.
+
+For content that cannot be reworded, such as a lockfile, the agent stops and
+asks the human. The agent never removes the marker to get past a deny; see
+[Opt out](#opting-in-another-repository) below.
 
 **Suitability.** Opt in only a repo whose commits and PRs don't cite its own
 tracker IDs or carry hex digests, unless you accept rewording them. The tracker
@@ -703,12 +706,16 @@ repo controls activation. Activation can only add denies. Activation also
 exposes blocklist entries through the deny echo, and the hook header's
 Known-gaps bullet on the blocklist echo states its scope.
 
-**Opt out.** Opting out is the human's decision, never an agent's remedy for a
-deny. `git rm` the marker and commit. The change reaches each checkout
+**Opt out.** Removing the marker disarms every scan, so opting out is the
+human's decision, never an agent's remedy for a deny, in any armed repo,
+claude-config included. `git rm` the marker and commit. The change reaches each checkout
 when it pulls or rebases. A local-only delete disarms that checkout too.
 It is an unsupported shape, not a per-user disable.
 The hook header's Known-gaps bullet on the marker needing to be present at that
 exact path covers it.
+Removing `.claude/claude-config-identity` likewise disarms the stow reminder
+(`require-stow-reminder.sh`).
+That removal is also the human's decision, never an agent's remedy for a deny.
 
 **Deny pointer.** The deny messages cite the repo's CLAUDE.md section
 "Redact private-project-identifying content". Add a section with exactly that
@@ -721,9 +728,8 @@ Forks of `claude-config` inherit its committed `.claude/private-projects-optin`
 and `.claude/claude-config-identity` markers, so both hooks run in a fork
 whatever its name, with the same `claude/.claude/hooks/tests/` exclusion. A
 checkout of a commit that predates the markers is unscanned until it is
-rebased. Removing a marker is the fork owner's decision, never an agent's, and
-a fork that contributes back keeps it. This matches the deny note, which tells
-the agent not to delete the marker.
+rebased. A fork that contributes back keeps the markers; removing one is
+covered by [Opt out](#opting-in-another-repository).
 A fork user can drop their own `<config-dir>/private-projects.md` and
 contribute back without their project names ever ending up in a PR they open
 against the upstream. `install-dev.sh` requires that file to exist before it

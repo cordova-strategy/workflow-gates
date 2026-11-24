@@ -41,13 +41,24 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 - **`deny-private-project-refs.sh` and `require-stow-reminder.sh` are armed by files claude-config commits, not by the origin URL.**
   - The redaction hook runs where `.claude/private-projects-optin` is at the toplevel, and the stow reminder runs where `.claude/claude-config-identity` is. claude-config commits both, and its forks inherit them.
   - The origin-URL test in `_lib.sh` is gone, and so is the redaction hook's deny on a failed origin read.
+  - The "match either name" line in the repository-move entry below records the origin-URL arming this entry replaces.
   - Every armed repo excludes content under `claude/.claude/hooks/tests/` from all three scans. The commit message is still scanned, so in claude-config a commit that stages only files there now has its message scanned.
   - Every armed repo gets the same deny text. The agent's only remedies are to reword the content or to stop and ask the human, and only the human extends `OSS_ALLOWLIST`.
-  - Each marker arms only its own hook: `.claude/private-projects-optin` the redaction hook, `.claude/claude-config-identity` the stow reminder. A checkout whose tree lacks a marker does not get that marker's hook, and keeps the other hook if the other marker is present. The shapes are a branch or worktree cut before the marker commit, an old-commit checkout, a sparse checkout without `.claude/`, and a deleted marker.
+  - A checkout whose tree lacks a marker does not get that marker's hook but keeps the other hook if the other marker is present. The shapes are:
+    - a branch or worktree cut before the marker commit,
+    - an old-commit checkout,
+    - a sparse checkout without `.claude/`,
+    - a deleted marker.
   - **Migration:** no `./install.sh` re-run is needed.
   - **Migration:** run `git fetch`, then rebase or merge each in-flight branch onto `origin/main`, then pull the main checkout, because a worktree whose tree lacks the markers gets neither hook once the main checkout pulls.
     - Before pulling the main checkout, list the worktrees whose tree still lacks the redaction marker with `git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r worktree_path; do [ -f "$worktree_path/.claude/private-projects-optin" ] || printf '%s\n' "$worktree_path"; done`. The main checkout stays on the list until it pulls.
-  - **Migration:** a fork whose origin URL names neither `claude-config` nor `workflow-gates` gets neither hook before its next sync and both after it.
+    - Run the listing from inside a claude-config checkout, because elsewhere it lists another repository's worktrees.
+    - The same listing is valid after the pull. The main checkout leaves the list once it pulls.
+    - The listing prints a worktree whose tree lacks the marker, and a worktree whose path contains a space and whose tree lacks it, the latter intact on one line.
+    - It also prints a registered worktree whose directory was deleted, which `git worktree list --porcelain` marks `prunable` unless the worktree is locked. The listing prints it either way, because the marker file test fails on the missing directory.
+    - It does not print a worktree whose tree has the marker.
+  - **Migration:** a fork whose origin URL names neither `claude-config` nor `workflow-gates` gets neither hook before its next sync and both after it. A fork owner whose own tracker IDs then deny removes the marker as the [Opt out](docs/private-project-redaction.md#opting-in-another-repository) paragraph in `docs/private-project-redaction.md` describes. That removal is the human's decision, never an agent's.
+  - **Migration:** a repository the old origin-URL substring match armed, and that carries no marker, is no longer covered by the redaction hook or the stow reminder. Committing `.claude/private-projects-optin` there re-arms the redaction hook, per [Opting in another repository](docs/private-project-redaction.md#opting-in-another-repository). Committing `.claude/claude-config-identity` re-arms the stow reminder.
 - **The repository moved to `cordova-strategy/workflow-gates`.**
   - A clone whose origin still names the old owner and repo needs the origin repointed.
   - The old URL redirects only until a repository is created at that name ([GitHub's transfer documentation](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)).

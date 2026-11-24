@@ -23,8 +23,11 @@ import pytest
 from helpers import (
     HEREDOC_BODY_WITH_GAP_APOSTROPHE,
     HOOKS_DIR,
+    IDENTITY_MARKER_RELATIVE_PATH,
     LARGE_MULTILINE_TAIL,
+    REDACTION_OPTIN_MARKER_RELATIVE_PATH,
     REPO_ROOT,
+    add_linked_worktree,
     assert_brought_in_file_hidden_from_gate_base,
     assert_cap_engaged,
     bash_input,
@@ -36,13 +39,14 @@ from helpers import (
     init_git_repo,
     run_hook,
     run_hook_reason,
+    write_arming_marker,
 )
 
 from .conftest import _write_conditional_sleep_shim
 
 DENY_PRIVATE_PROJECT_REFS_HOOK = HOOKS_DIR / "deny-private-project-refs.sh"
 # The repository's own opt-in marker, which arms this hook in claude-config.
-REPOSITORY_OPTIN_MARKER = REPO_ROOT / ".claude" / "private-projects-optin"
+REPOSITORY_OPTIN_MARKER = REPO_ROOT / REDACTION_OPTIN_MARKER_RELATIVE_PATH
 
 
 # A double-quoted value spanning a newline: xargs fails on it, bash accepts it.
@@ -54,14 +58,6 @@ READ_ONLY_GH_XARGS_FAILING_COMMANDS = [
     'gh pr view 12 --json title --jq ".title\n| ascii_downcase"',
     'gh pr list --json title --jq ".[]\n| .title"',
 ]
-
-
-def _write_optin_marker(repo: Path) -> Path:
-    """Write an empty, untracked, unstaged `.claude/private-projects-optin` at `repo`'s toplevel and return its path."""
-    marker = repo / ".claude" / "private-projects-optin"
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("")
-    return marker
 
 
 def _stage_clean_file(repo: Path) -> None:
@@ -77,7 +73,7 @@ def claude_config_repo(git_repo):
     The marker is left untracked and unstaged. The hook short-circuits in a
     repo without the marker, so a test that expects deny behavior needs this
     fixture or `private_projects_optin_repo`."""
-    _write_optin_marker(git_repo)
+    write_arming_marker(git_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
     return git_repo
 
 
@@ -104,7 +100,7 @@ def private_projects_optin_repo(unrelated_remote_repo):
     Built on `git_repo` because the commit scan needs an index that differs
     from HEAD. The marker is left untracked and unstaged so these tests pin the
     working-tree read; a read of a committed ref would fail them."""
-    _write_optin_marker(unrelated_remote_repo)
+    write_arming_marker(unrelated_remote_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
     return unrelated_remote_repo
 
 
@@ -658,8 +654,8 @@ class TestDenyPrivateProjectRefs:
         )
 
     def test_claude_config_origin_without_marker_allows_and_marker_arms_the_same_command(self, git_repo):
-        """The origin URL does not arm the gate: a `workflow-gates` origin with no marker allows a tracker commit,
-        and writing the marker makes the same command deny, naming the token and the marker path."""
+        """A `workflow-gates` origin with no marker allows a tracker commit, and writing the marker makes the same
+        command deny, naming the token and the marker path."""
         subprocess.run(
             ["git", "remote", "add", "origin", "git@github.com:forker/workflow-gates.git"],
             cwd=git_repo,
@@ -667,32 +663,29 @@ class TestDenyPrivateProjectRefs:
         )
         command = bash_input("git commit -m 'Fix WIDGET-123 regression'")
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, command, cwd=git_repo) == "allow"
-        _write_optin_marker(git_repo)
+        write_arming_marker(git_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, command, cwd=git_repo)
         assert reason is not None
         assert "WIDGET-123" in reason
-        assert self._OPTIN_MARKER_PATH in reason
+        assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def test_identity_marker_alone_does_not_arm_gate_and_optin_marker_does(self, git_repo):
         """The stow reminder's `.claude/claude-config-identity` marker arms nothing here: with only it present, a
         tracker commit allows, and writing the opt-in marker makes the same command deny."""
-        identity_marker = git_repo / ".claude" / "claude-config-identity"
-        identity_marker.parent.mkdir(parents=True, exist_ok=True)
-        identity_marker.write_text("")
+        write_arming_marker(git_repo, IDENTITY_MARKER_RELATIVE_PATH)
         command = bash_input(self._TRACKER_COMMIT_COMMAND)
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, command, cwd=git_repo) == "allow"
-        _write_optin_marker(git_repo)
+        write_arming_marker(git_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, command, cwd=git_repo)
         assert reason is not None
         assert "WIDGET-123" in reason
 
     # -- Opt-in marker ------------------------------------------------------
     # A repo is gated when its checked-out tree holds `.claude/private-projects-optin`
-    # at the toplevel, whatever its origin URL. The marker is read from the
+    # at the toplevel. The marker is read from the
     # working tree, so the accepted activation window (pre-marker checkouts,
     # unreadable `.claude/`) is pinned as allow cases.
 
-    _OPTIN_MARKER_PATH = ".claude/private-projects-optin"
     _OPTIN_NOTE_PHRASE = "stop and ask the human"
     # Phrases that occur only in the opt-in note, so each pins one clause of it.
     _OPTIN_NOTE_MISROUTE_PHRASE = "Do not delete or edit the marker"
@@ -735,7 +728,7 @@ class TestDenyPrivateProjectRefs:
         )
         assert reason is not None
         assert expected_scan_text in reason
-        assert self._OPTIN_MARKER_PATH in reason
+        assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
         assert self._OPTIN_NOTE_PHRASE in reason
         assert self._OPTIN_NOTE_MISROUTE_PHRASE in reason
         assert self._OPTIN_NOTE_BLOCKLIST_PHRASE in reason
@@ -772,7 +765,7 @@ class TestDenyPrivateProjectRefs:
         )
         assert reason is not None
         assert "WIDGET-123" in reason
-        assert self._OPTIN_MARKER_PATH in reason
+        assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def test_tracker_deny_text_tells_the_agent_to_reword_or_ask_the_human(self, claude_config_repo):
         """The tracker deny's remedies are to reword or to stop and ask the human, in every armed repo.
@@ -784,7 +777,7 @@ class TestDenyPrivateProjectRefs:
         )
         assert reason is not None
         assert "WIDGET-123" in reason
-        assert self._OPTIN_MARKER_PATH in reason
+        assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
         assert self._TRACKER_REWRITE_SENTENCE in reason
         for note_phrase in (
             self._OPTIN_NOTE_PHRASE,
@@ -848,7 +841,7 @@ class TestDenyPrivateProjectRefs:
         )
 
     def test_optin_marker_arms_repo_with_no_remote(self, git_repo):
-        _write_optin_marker(git_repo)
+        write_arming_marker(git_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         assert (
             run_hook(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
@@ -861,7 +854,7 @@ class TestDenyPrivateProjectRefs:
     def _unborn_marker_repo_with_staged_file(self, tmp_path, staged_content):
         """A remote-less repo with no commits, the marker written but uncommitted, and one file staged."""
         repo = init_git_repo(tmp_path / "unborn-repo")
-        _write_optin_marker(repo)
+        write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         (repo / "file.txt").write_text(staged_content)
         subprocess.run(["git", "add", "file.txt"], cwd=repo, check=True)
         return repo
@@ -891,13 +884,13 @@ class TestDenyPrivateProjectRefs:
         )
         assert reason is not None
         assert "WIDGET-123" in reason
-        assert self._OPTIN_MARKER_PATH in reason
+        assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def _unborn_marker_repo_with_only_test_dir_file_staged(self, tmp_path):
         """A remote-less repo with no commits, the marker written but uncommitted, and only a file under
         `claude/.claude/hooks/tests/` staged, so the excluded diff is empty."""
         repo = init_git_repo(tmp_path / "unborn-repo")
-        _write_optin_marker(repo)
+        write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         test_dir = repo / "claude" / ".claude" / "hooks" / "tests"
         test_dir.mkdir(parents=True)
         (test_dir / "test_new_case.py").write_text("# synthetic token for testing: FAKEPROJ-42\n")
@@ -945,17 +938,12 @@ class TestDenyPrivateProjectRefs:
     ):
         """The marker is read from the current worktree, so a branch whose
         commit carries it is gated even when the main checkout lacks it."""
-        worktree = tmp_path / "marked-branch-worktree"
-        subprocess.run(
-            ["git", "worktree", "add", "-b", "marked-branch", str(worktree)],
-            cwd=unrelated_remote_repo,
-            check=True,
-        )
-        _write_optin_marker(worktree)
-        subprocess.run(["git", "add", "-f", ".claude/private-projects-optin"], cwd=worktree, check=True)
+        worktree = add_linked_worktree(unrelated_remote_repo, tmp_path / "marked-branch-worktree", branch="marked-branch")
+        write_arming_marker(worktree, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+        subprocess.run(["git", "add", "-f", REDACTION_OPTIN_MARKER_RELATIVE_PATH], cwd=worktree, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "add marker"], cwd=worktree, check=True)
         _stage_extra_line(worktree)
-        assert not (unrelated_remote_repo / ".claude" / "private-projects-optin").exists()
+        assert not (unrelated_remote_repo / REDACTION_OPTIN_MARKER_RELATIVE_PATH).exists()
         assert (
             run_hook(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
@@ -970,17 +958,15 @@ class TestDenyPrivateProjectRefs:
     ):
         """Pins the accepted activation window: the marker is committed on
         main, but a linked worktree on a branch cut before that commit has no
-        marker in its checked-out tree, so the gate stays silent there."""
-        pre_marker_worktree = tmp_path / "pre-marker-worktree"
-        subprocess.run(
-            ["git", "worktree", "add", "-b", "pre-marker-branch", str(pre_marker_worktree)],
-            cwd=unrelated_remote_repo,
-            check=True,
+        marker in its checked-out tree, so the gate stays silent there. Writing
+        the marker into that worktree makes the same command deny."""
+        pre_marker_worktree = add_linked_worktree(
+            unrelated_remote_repo, tmp_path / "pre-marker-worktree", branch="pre-marker-branch"
         )
-        _write_optin_marker(unrelated_remote_repo)
-        subprocess.run(["git", "add", "-f", ".claude/private-projects-optin"], cwd=unrelated_remote_repo, check=True)
+        write_arming_marker(unrelated_remote_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+        subprocess.run(["git", "add", "-f", REDACTION_OPTIN_MARKER_RELATIVE_PATH], cwd=unrelated_remote_repo, check=True)
         subprocess.run(
-            ["git", "commit", "-q", "-m", "add marker", "--", ".claude/private-projects-optin"],
+            ["git", "commit", "-q", "-m", "add marker", "--", REDACTION_OPTIN_MARKER_RELATIVE_PATH],
             cwd=unrelated_remote_repo,
             check=True,
         )
@@ -993,6 +979,15 @@ class TestDenyPrivateProjectRefs:
             )
             == "allow"
         )
+        write_arming_marker(pre_marker_worktree, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+        assert (
+            run_hook(
+                DENY_PRIVATE_PROJECT_REFS_HOOK,
+                bash_input(self._TRACKER_COMMIT_COMMAND),
+                cwd=pre_marker_worktree,
+            )
+            == "deny"
+        )
 
     def test_optin_marker_deleted_on_linked_worktree_branch_allows_and_writing_it_back_denies(
         self, unrelated_remote_repo, tmp_path
@@ -1001,36 +996,34 @@ class TestDenyPrivateProjectRefs:
         marker's deletion is unarmed even though the main checkout keeps the marker. Writing the marker back in the
         worktree arms the gate again."""
         subprocess.run(["git", "reset", "-q"], cwd=unrelated_remote_repo, check=True)
-        _write_optin_marker(unrelated_remote_repo)
-        subprocess.run(["git", "add", "-f", ".claude/private-projects-optin"], cwd=unrelated_remote_repo, check=True)
+        write_arming_marker(unrelated_remote_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+        subprocess.run(["git", "add", "-f", REDACTION_OPTIN_MARKER_RELATIVE_PATH], cwd=unrelated_remote_repo, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "add marker"], cwd=unrelated_remote_repo, check=True)
-        worktree = tmp_path / "marker-deleted-worktree"
-        subprocess.run(
-            ["git", "worktree", "add", "-b", "marker-deleted-branch", str(worktree)],
-            cwd=unrelated_remote_repo,
-            check=True,
+        worktree = add_linked_worktree(
+            unrelated_remote_repo, tmp_path / "marker-deleted-worktree", branch="marker-deleted-branch"
         )
-        subprocess.run(["git", "rm", "-q", ".claude/private-projects-optin"], cwd=worktree, check=True)
+        subprocess.run(["git", "rm", "-q", REDACTION_OPTIN_MARKER_RELATIVE_PATH], cwd=worktree, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "drop marker"], cwd=worktree, check=True)
         _stage_extra_line(worktree)
-        assert (unrelated_remote_repo / ".claude" / "private-projects-optin").is_file()
+        assert (unrelated_remote_repo / REDACTION_OPTIN_MARKER_RELATIVE_PATH).is_file()
         assert (
             run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(self._TRACKER_COMMIT_COMMAND), cwd=worktree)
             == "allow"
         )
-        _write_optin_marker(worktree)
+        write_arming_marker(worktree, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         assert (
             run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(self._TRACKER_COMMIT_COMMAND), cwd=worktree)
             == "deny"
         )
 
     @pytest.mark.parametrize("hook_cwd_relative", [".", "sub"], ids=["from_toplevel", "from_marker_subdirectory"])
-    def test_optin_marker_below_toplevel_does_not_arm_gate(self, unrelated_remote_repo, hook_cwd_relative):
-        """Only the toplevel marker arms the gate. Running from the directory
-        that holds the nested marker rejects a lookup that walks up from cwd."""
-        nested_marker = unrelated_remote_repo / "sub" / ".claude" / "private-projects-optin"
-        nested_marker.parent.mkdir(parents=True)
-        nested_marker.write_text("")
+    def test_optin_marker_below_toplevel_allows_and_toplevel_marker_denies(
+        self, unrelated_remote_repo, hook_cwd_relative
+    ):
+        """A marker below the toplevel leaves the gate silent. A marker at the toplevel then denies the same
+        command. Running from the directory that holds the nested marker rejects a lookup that walks up from cwd."""
+        # Deliberately non-arming: the marker lands below the toplevel, where the hook never looks.
+        write_arming_marker(unrelated_remote_repo / "sub", REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         assert (
             run_hook(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
@@ -1039,13 +1032,22 @@ class TestDenyPrivateProjectRefs:
             )
             == "allow"
         )
+        write_arming_marker(unrelated_remote_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+        assert (
+            run_hook(
+                DENY_PRIVATE_PROJECT_REFS_HOOK,
+                bash_input(self._TRACKER_COMMIT_COMMAND),
+                cwd=unrelated_remote_repo / hook_cwd_relative,
+            )
+            == "deny"
+        )
 
     def test_optin_marker_that_is_a_symlink_to_a_file_arms_gate(self, unrelated_remote_repo):
         """A symlink to a regular file counts as the marker, as the docs state."""
         marker_target = unrelated_remote_repo / ".claude" / "marker-target"
         marker_target.parent.mkdir(parents=True)
         marker_target.write_text("")
-        (unrelated_remote_repo / ".claude" / "private-projects-optin").symlink_to(marker_target.name)
+        (unrelated_remote_repo / REDACTION_OPTIN_MARKER_RELATIVE_PATH).symlink_to(marker_target.name)
         assert (
             run_hook(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
@@ -1056,7 +1058,9 @@ class TestDenyPrivateProjectRefs:
         )
 
     def test_optin_marker_that_is_a_directory_does_not_arm_gate(self, unrelated_remote_repo):
-        (unrelated_remote_repo / ".claude" / "private-projects-optin").mkdir(parents=True)
+        """A directory at the marker path leaves the gate silent. Replacing it with a regular file denies."""
+        marker_directory = unrelated_remote_repo / REDACTION_OPTIN_MARKER_RELATIVE_PATH
+        marker_directory.mkdir(parents=True)
         assert (
             run_hook(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
@@ -1064,6 +1068,16 @@ class TestDenyPrivateProjectRefs:
                 cwd=unrelated_remote_repo,
             )
             == "allow"
+        )
+        marker_directory.rmdir()
+        write_arming_marker(unrelated_remote_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+        assert (
+            run_hook(
+                DENY_PRIVATE_PROJECT_REFS_HOOK,
+                bash_input(self._TRACKER_COMMIT_COMMAND),
+                cwd=unrelated_remote_repo,
+            )
+            == "deny"
         )
 
     def test_optin_marker_that_cannot_be_stat_fails_open(self, private_projects_optin_repo):
@@ -1082,7 +1096,7 @@ class TestDenyPrivateProjectRefs:
         )
         claude_dir.unlink()
         claude_dir.mkdir()
-        (claude_dir / "private-projects-optin").write_text("")
+        write_arming_marker(private_projects_optin_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         decision_with_marker_restored = run_hook(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input(self._TRACKER_COMMIT_COMMAND),
@@ -1363,7 +1377,7 @@ class TestDenyPrivateProjectRefs:
         reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=private_projects_optin_repo)
         assert reason is not None
         assert "WIDGET-123" in reason
-        assert self._OPTIN_MARKER_PATH in reason
+        assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     @pytest.mark.parametrize("command", _OPTIN_MARKER_ARMED_COMMANDS)
     def test_unrelated_remote_without_marker_allows_continue_and_gh_write_surfaces(
@@ -1575,10 +1589,10 @@ class TestDenyPrivateProjectRefs:
     def test_commit_with_index_matching_head_scans_message_when_whole_index_read_fails(
         self, private_projects_optin_repo, git_timeout_shim
     ):
-        """With nothing staged the whole-index `--quiet` read exits 0 and the message is left unscanned, so a tracker
-        token in it allows. A git shim that fails only that read with exit 128 makes the same message deny, and a clean
-        message still allows, so the deny is the message scan and not a blanket fail-closed. The unshimmed allow is
-        the control that shows the shim fired: only the injected failure flips the verdict."""
+        """With nothing staged, the whole-index `--quiet` read exits 0 and a tracker token in the message allows.
+        A git shim that fails only that read with exit 128 makes the same message deny.
+        A clean message still allows under the shim, so the deny is the message scan and not a blanket fail-closed.
+        The unshimmed allow is the control that shows the shim fired."""
         repo = private_projects_optin_repo
         subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
         tracker_commit = bash_input("git commit -m 'Add new test case for WIDGET-123'")
@@ -1633,6 +1647,28 @@ class TestDenyPrivateProjectRefs:
         assert decision_for_test_dir_content == "allow"
         assert reason_for_non_test_content is not None
         assert expected_reason_text in reason_for_non_test_content
+
+    def test_test_dir_exclusion_covers_nested_non_python_fixture(self, private_projects_optin_repo):
+        """The tests-directory exclusion reaches a non-`.py` file below a subdirectory, such as
+        `claude/.claude/hooks/tests/fixtures/case.json`: staged alone with a clean message, a tracker token in it
+        allows. The same content at a non-test path denies, so the allow is caused by the path."""
+        repo = private_projects_optin_repo
+        subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
+        fixture_dir = repo / "claude" / ".claude" / "hooks" / "tests" / "fixtures"
+        fixture_dir.mkdir(parents=True)
+        (fixture_dir / "case.json").write_text('{"note": "synthetic token FAKEPROJ-42"}\n')
+        subprocess.run(["git", "add", "claude/.claude/hooks/tests/fixtures/case.json"], cwd=repo, check=True)
+        commit_command = bash_input("git commit -m 'Add new fixture'")
+        decision_for_nested_fixture = run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, commit_command, cwd=repo)
+
+        subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
+        (repo / "case.json").write_text('{"note": "synthetic token FAKEPROJ-42"}\n')
+        subprocess.run(["git", "add", "case.json"], cwd=repo, check=True)
+        reason_for_non_test_content = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, commit_command, cwd=repo)
+
+        assert decision_for_nested_fixture == "allow"
+        assert reason_for_non_test_content is not None
+        assert "FAKEPROJ-42" in reason_for_non_test_content
 
     def test_scoping_reason_message_still_present_when_blocked(self, claude_config_repo):
         """The deny reason shown to the user must still reference the
@@ -1974,7 +2010,7 @@ class TestDenyPrivateProjectRefs:
         subprocess.run(["git", "add", "f"], cwd=repo, check=True)
         assert_brought_in_file_hidden_from_gate_base(repo, "brought-in.txt")
         # The marker arms the gate and is untracked, so the staged diff is unchanged.
-        _write_optin_marker(repo)
+        write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
 
         reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input("git merge --continue"), cwd=repo)
         # The reason names the matched token, so a fail-closed deny cannot satisfy the case.
