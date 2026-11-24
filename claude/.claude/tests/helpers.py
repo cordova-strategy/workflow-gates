@@ -1089,13 +1089,10 @@ IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
 def write_arming_marker(repo: Path, marker_relative_path: str) -> Path:
     """Write an empty file at `marker_relative_path` under the directory `repo` and return its path.
 
-    Creates any missing parent directories.
-    Replaces a file already at that path.
     Does not stage the file or check whether it is tracked.
     `repo` need not be a toplevel or exist.
     Raises ValueError when the resolved destination is at or under the checkout running the tests (`REPO_ROOT`).
     That guard does not cover sibling worktrees of that checkout.
-    Raises ValueError when the resolved destination lies outside `repo`.
     """
     marker = repo / marker_relative_path
     resolved_marker = marker.resolve()
