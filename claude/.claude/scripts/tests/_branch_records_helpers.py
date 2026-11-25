@@ -46,6 +46,13 @@ STAMP_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
 # A seeded transcript's mtime and the UTC stamp the lib derives from it for a beside copy.
 TRANSCRIPT_MTIME_SECONDS = calendar.timegm((2024, 3, 1, 23, 30, 0))
 TRANSCRIPT_STAMP = "20240301T233000Z"
+# The notice that ends each cleanup script's transcripts line, spelled out here so a change to the lib's text fails the tests.
+TRANSCRIPTS_SUFFIX = "(persists regardless of cleanupPeriodDays)"
+# The name prefix of the directory a copy is staged in under the account directory.
+STAGING_DIRECTORY_PREFIX = ".archiving."
+# The one session the cleanup-script cases seed, and the bytes they assert the archive then holds.
+SEEDED_SESSION_FILE = "session.jsonl"
+SEEDED_SESSION_BYTES = b'{"turn":1}\n'
 
 LIB = SCRIPTS_DIR / "_branch-records-lib.sh"
 HOOKS_LIB = HOOKS_DIR / "_lib.sh"
@@ -606,6 +613,11 @@ def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, by
     return slug_directory
 
 
+def seed_session_transcript(env: dict[str, str], worktree: str | Path) -> Path:
+    """`seed_transcripts` under `env`'s config directory, with the one session file the cleanup-script cases share."""
+    return seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), worktree, {SEEDED_SESSION_FILE: SEEDED_SESSION_BYTES})
+
+
 def plant_archive_directory(path: Path) -> Path:
     """Makes `path` and its missing parents owner-only, because the post-conditions ban group and other bits below `projects/`."""
     previous_umask = os.umask(0o077)
@@ -681,7 +693,7 @@ def assert_archive_postconditions(account_dir: Path, before: ArchiveState, run: 
         return
     new_staging_names = [
         entry.name for entry in account_dir.iterdir()
-        if entry.name.startswith(".archiving.") and entry.name not in before.top_level_names
+        if entry.name.startswith(STAGING_DIRECTORY_PREFIX) and entry.name not in before.top_level_names
     ]
     assert new_staging_names == [], f"a staging directory outlived the call: {new_staging_names}"
     for path, (content, inode, mtime_ns) in before.files.items():
@@ -731,19 +743,56 @@ def ordered_find_listing_body(listing: list[Path]) -> str:
     return f'case "$*" in *-print0*) printf \'%s\\0\' {quoted_paths}; exit 0;; esac\nexec "$REAL" "$@"'
 
 
+def session_ready_file(pid_file: Path) -> Path:
+    return Path(f"{pid_file}.ready")
+
+
 def find_body_opening_a_session_in(worktree: Path, pid_file: Path) -> str:
     """A `find` shim body for `env_with_shims`: its first `-print0` call starts a sleeping process with cwd `worktree`.
 
     The process stands for a session that opens in the worktree while its transcripts are being copied.
     Its pid goes to `pid_file`, which `stop_recorded_process` reads.
+    The shim returns only once the process has entered `worktree`, so the scan after the copy always sees it.
+    It writes a ready file beside `pid_file` after the `cd` and before the `exec`, and `exec` keeps the working directory.
     """
+    ready_file = shlex.quote(str(session_ready_file(pid_file)))
+    poll_limit = int(_PROCESS_EXIT_WAIT_SECONDS / _PROCESS_EXIT_POLL_SECONDS)
     return (
         'case "$*" in *-print0*)\n'
         f'  if [ ! -e {shlex.quote(str(pid_file))} ]; then\n'
-        f'    ( cd {shlex.quote(str(worktree))} && exec sleep 120 ) </dev/null >/dev/null 2>&1 &\n'
+        f'    ( cd {shlex.quote(str(worktree))} && : > {ready_file} && exec sleep 120 ) </dev/null >/dev/null 2>&1 &\n'
         f'    echo $! > {shlex.quote(str(pid_file))}\n'
+        '    polls=0\n'
+        f'    while [ ! -e {ready_file} ] && [ "$polls" -lt {poll_limit} ]; do\n'
+        f'      sleep {_PROCESS_EXIT_POLL_SECONDS}; polls=$((polls + 1))\n'
+        '    done\n'
+        f'    [ -e {ready_file} ] || exit 1\n'
         '  fi;;\nesac\nexec "$REAL" "$@"'
     )
+
+
+@contextlib.contextmanager
+def session_opening_in_worktree_during_copy(
+    env: dict[str, str], tmp_path: Path, worktree: str | Path
+) -> Iterator[dict[str, str]]:
+    """Yields `env` with a `find` shim that starts a live session in `worktree` at the transcript listing.
+
+    The session is stopped on exit.
+    A normal exit fails when the shim ran but its session never entered `worktree`,
+    because the lib discards the shim's stderr and the failure would otherwise surface as a generic copy failure.
+    """
+    pid_file = tmp_path / "session.pid"
+    shimmed_env = env_with_shims(
+        env, tmp_path / "session_find", {"find": find_body_opening_a_session_in(Path(worktree), pid_file)}
+    )
+    try:
+        yield shimmed_env
+        if pid_file.exists():
+            assert session_ready_file(pid_file).exists(), (
+                f"the find shim started a session that never entered {worktree}, so the transcript copy failed"
+            )
+    finally:
+        stop_recorded_process(pid_file)
 
 
 def env_with_process_scan_failing_after_listing(env: dict[str, str], shim_dir: Path, flag_file: Path) -> dict[str, str]:

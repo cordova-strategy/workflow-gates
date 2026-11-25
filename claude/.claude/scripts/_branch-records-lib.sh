@@ -299,10 +299,11 @@ _branch_records_set_failure_reason() {
 }
 
 # _branch_records_place_transcript_copy NAME
-# Moves the verified "$staging/copy" to NAME, where `staging` is the calling transcript step's own local.
+# Moves the verified "$staging/copy" to NAME.
 # Judges the outcome by what is on disk, because GNU and BSD `mv -n` report a refusal differently.
 # Returns 0 when NAME ends as a regular file holding the copy's bytes, 2 when NAME holds other bytes, and 1 with BRANCH_RECORDS_REASON set otherwise.
 _branch_records_place_transcript_copy() {
+  # Reads `staging`, which _branch_records_archive_transcripts declares local and removes, by bash dynamic scope.
   local name="$1" copy="$staging/copy" judged_after_move=0 move_status
   while :; do
     if [ ! -e "$name" ] && [ "$judged_after_move" -eq 0 ]; then
@@ -371,6 +372,7 @@ _branch_records_archive_transcript_file() {
     fi
   fi
 
+  # Reads and sets `staging`, which _branch_records_archive_transcripts declares local and removes, by bash dynamic scope.
   if [ -z "$staging" ]; then
     # `staging` is assigned only once mktemp -d exits 0 with a path, so the caller's cleanup never acts on a failed call's output.
     made=$(_lib_capped mktemp -d "$account_dir/.archiving.XXXXXXXXXX" 2>/dev/null) || mktemp_status=$?
@@ -455,6 +457,8 @@ _branch_records_archive_transcripts() {
     failed=1
   elif [ "$failed" -eq 0 ]; then
     # Only a fully read listing carries find's status. After a failed file `find` can still be writing into the closed pipe and exit 141.
+    # Reading find's status through `wait "$!"` on the process substitution was verified on bash 5.2 only.
+    # No background job may start in the loop body or its callees, because `wait "$!"` reads the process substitution's pid.
     wait "$!" || find_status=$?
     if [ "$find_status" -ne 0 ]; then
       BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
@@ -476,10 +480,10 @@ _branch_records_archive_transcripts() {
 # branch_records_archive_worktree WORKTREE BRANCH MAIN_WORKTREE TRIGGER
 # BRANCH is the name that refs/heads/<BRANCH> resolves, with neither a refs/heads/ nor a heads/ prefix, because the ledger key hashes it verbatim.
 # Returns 0 with BRANCH_RECORDS_SNAPSHOT and BRANCH_RECORDS_TRANSCRIPTS empty when the archive is disabled, which means nothing was archived.
-# Otherwise copies the worktree's session transcripts first, so a reused snapshot never skips the copy and a failed copy leaves no new snapshot.
-# BRANCH_RECORDS_TRANSCRIPTS then names the transcripts' destination directory, and stays empty when no transcript file was found.
-# Then returns 0 with BRANCH_RECORDS_SNAPSHOT naming a complete snapshot of the worktree's current state.
-# Otherwise returns 1 and sets BRANCH_RECORDS_REASON.
+# Returns 0 with BRANCH_RECORDS_SNAPSHOT naming a complete snapshot of the worktree's current state when the archive is ready.
+# Returns 1 with BRANCH_RECORDS_REASON set otherwise.
+# BRANCH_RECORDS_TRANSCRIPTS names the transcripts' destination directory, and stays empty when no transcript file was found.
+# The transcripts are copied first, so a reused snapshot never skips the copy and a failed copy leaves no new snapshot.
 # A snapshot is complete once its manifest.json exists, which is written last.
 # shellcheck disable=SC2034 # BRANCH_RECORDS_REASON, BRANCH_RECORDS_SNAPSHOT and BRANCH_RECORDS_TRANSCRIPTS are read by the sourcing scripts, not by this lib.
 branch_records_archive_worktree() {

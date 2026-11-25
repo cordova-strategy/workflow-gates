@@ -24,7 +24,10 @@ from helpers import assert_cap_engaged, scaled_shim_sleep, write_prewarmed_stub,
 from ._branch_records_helpers import (
     FIND_FAILS_AFTER_LISTING_BODY,
     REVIEW_FILES,
+    SEEDED_SESSION_BYTES,
+    SEEDED_SESSION_FILE,
     SENTINEL_NAME,
+    TRANSCRIPTS_SUFFIX,
     account_directory,
     archive_root,
     assert_cleanup_manifest,
@@ -35,7 +38,6 @@ from ._branch_records_helpers import (
     env_with_process_scan_failing_after_listing,
     env_with_shims,
     expected_ledger_key,
-    find_body_opening_a_session_in,
     list_tree,
     make_fifo_in_agent_reviews,
     pinned_script_env_base,  # noqa: F401 -- an autouse fixture that applies to every test here
@@ -43,8 +45,8 @@ from ._branch_records_helpers import (
     project_slug,
     read_tree,
     reason_variables,
-    seed_transcripts,
-    stop_recorded_process,
+    seed_session_transcript,
+    session_opening_in_worktree_during_copy,
     worktree_holding_reviews,
 )
 from .conftest import (
@@ -4746,19 +4748,19 @@ class TestBranchRecordsArchive:
             "feat/a-seeded": _MERGED_PR,
             "feat/b-unseeded": {"number": 901, "mergedAt": "2026-05-01"},
         }))
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), seeded_porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+        seed_session_transcript(env, seeded_porcelain_path)
 
         result = _run_script(local, env)
 
         destination = account_directory(env) / "projects" / project_slug(seeded_porcelain_path)
-        transcripts_line = f"    transcripts:    {destination} (persists regardless of cleanupPeriodDays)"
+        transcripts_line = f"    transcripts:    {destination} {TRANSCRIPTS_SUFFIX}"
         lines = result.stdout.splitlines()
         assert result.returncode == 0, result.stderr
         assert lines.count(transcripts_line) == 1
         assert [line for line in lines if line.startswith("    transcripts:")] == [transcripts_line]
         first_removal_index = next(index for index, line in enumerate(lines) if line.startswith("    worktree:       removed:"))
         assert lines.index(transcripts_line) < first_removal_index
-        assert (destination / "session.jsonl").read_bytes() == b'{"turn":1}\n'
+        assert (destination / SEEDED_SESSION_FILE).read_bytes() == SEEDED_SESSION_BYTES
         assert not seeded_path.exists()
         assert not unseeded_path.exists()
 
@@ -4770,7 +4772,7 @@ class TestBranchRecordsArchive:
         worktree_holding_reviews(local, "feat/reviewed", wt_path)
         _, porcelain_path = porcelain_paths(local, "feat/reviewed")
         env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+        seed_session_transcript(env, porcelain_path)
 
         first = _run_script(local, env_with_shims(env, tmp_path / "failing_find", {"find": FIND_FAILS_AFTER_LISTING_BODY}))
 
@@ -4798,16 +4800,10 @@ class TestBranchRecordsArchive:
         worktree_holding_reviews(local, "feat/reviewed", wt_path)
         _, porcelain_path = porcelain_paths(local, "feat/reviewed")
         env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
-        pid_file = tmp_path / "session.pid"
-        session_env = env_with_shims(
-            env, tmp_path / "session_find", {"find": find_body_opening_a_session_in(Path(porcelain_path), pid_file)}
-        )
+        seed_session_transcript(env, porcelain_path)
 
-        try:
+        with session_opening_in_worktree_during_copy(env, tmp_path, porcelain_path) as session_env:
             first = _run_script(local, session_env)
-        finally:
-            stop_recorded_process(pid_file)
 
         assert first.returncode == 0, first.stderr
         assert "    transcripts:    " in first.stdout
@@ -4832,7 +4828,7 @@ class TestBranchRecordsArchive:
         worktree_holding_reviews(local, "feat/reviewed", wt_path)
         _, porcelain_path = porcelain_paths(local, "feat/reviewed")
         env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), porcelain_path, {"session.jsonl": b'{"turn":1}\n'})
+        seed_session_transcript(env, porcelain_path)
         scan_fails_after_copy_env = env_with_process_scan_failing_after_listing(
             env, tmp_path / "scan_shims", tmp_path / "listing-ran"
         )
@@ -4994,6 +4990,19 @@ class TestBranchRecordsArchive:
         assert "Archive:" not in result.stderr
         assert list_tree(archive_root(env)) == root_before
 
+    def test_list_removable_with_a_seeded_transcript_source_copies_nothing(self, tmp_path, fake_gh):
+        local, _ = _make_repo_with_remote(tmp_path)
+        worktree_holding_reviews(local, "feat/reviewed", tmp_path / "reviewed-tree")
+        _, porcelain_path = porcelain_paths(local, "feat/reviewed")
+        env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
+        seed_session_transcript(env, porcelain_path)
+        root_before = list_tree(archive_root(env))
+
+        result = _list_removable(local, env)
+
+        assert result.returncode == 0, result.stderr
+        assert list_tree(archive_root(env)) == root_before
+
     def test_dry_run_with_a_ready_archive_prints_the_ready_line_and_writes_nothing(self, tmp_path, fake_gh):
         local, _ = _make_repo_with_remote(tmp_path)
         wt_path = tmp_path / "reviewed-tree"
@@ -5007,6 +5016,35 @@ class TestBranchRecordsArchive:
         assert "Archive: ready (" in result.stdout
         assert wt_path.exists()
         assert list_tree(archive_root(env)) == root_before
+
+    def test_dry_run_with_a_seeded_transcript_source_copies_nothing(self, tmp_path, fake_gh):
+        local, _ = _make_repo_with_remote(tmp_path)
+        wt_path = tmp_path / "reviewed-tree"
+        worktree_holding_reviews(local, "feat/reviewed", wt_path)
+        _, porcelain_path = porcelain_paths(local, "feat/reviewed")
+        env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}))
+        seed_session_transcript(env, porcelain_path)
+        root_before = list_tree(archive_root(env))
+
+        result = _run_script(local, env, args=["--dry-run"])
+
+        assert result.returncode == 0, result.stderr
+        assert wt_path.exists()
+        assert list_tree(archive_root(env)) == root_before
+
+    def test_dry_run_with_the_key_off_and_a_seeded_transcript_source_creates_no_archive_root(self, tmp_path, fake_gh):
+        local, _ = _make_repo_with_remote(tmp_path)
+        wt_path = tmp_path / "reviewed-tree"
+        worktree_holding_reviews(local, "feat/reviewed", wt_path)
+        _, porcelain_path = porcelain_paths(local, "feat/reviewed")
+        env = build_archive_env(tmp_path, fake_gh({"feat/reviewed": _MERGED_PR}), key_line=None, create_root=False)
+        seed_session_transcript(env, porcelain_path)
+
+        result = _run_script(local, env, args=["--dry-run"])
+
+        assert result.returncode == 0, result.stderr
+        assert wt_path.exists()
+        assert not archive_root(env).exists()
 
     def test_key_off_removes_the_worktree_and_branches_without_touching_the_archive_root(self, tmp_path, fake_gh):
         local, _ = _make_repo_with_remote(tmp_path)

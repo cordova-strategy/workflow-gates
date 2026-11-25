@@ -66,7 +66,7 @@ A cleanup script that cannot archive a worktree keeps it and exits 1. The review
 | `the snapshot manifest could not be written` | Check the volume's space and permissions, then rerun. |
 | `copying a review ledger file failed` | Free space, or fix ownership or permissions so the running user can read the ledger file and write and search the account directory's `review-narrative-ledger/` subdirectory. Do not widen group or other permission bits. The next sweep retries. |
 | `the archived copy of a review ledger file differs from the original` | The volume returned different bytes than were written: run the step 4 smoke test. The next sweep retries. |
-| `copying a session transcript into the archive failed` | Fix the cause, then rerun. The causes include a full or dropped volume, an unreadable source file or unsearchable subdirectory under `<config dir>/projects/<slug>/`, an archive `<name>` that is not a regular file, and other bytes at both `<name>` and `<name>.<stamp>`.<br>Inspect `<account directory>/projects/<slug>/` by hand. Move a differing archive copy aside and never delete it, because it can hold bytes the original no longer has. |
+| `copying a session transcript into the archive failed` | Fix the cause, then rerun. A source file removed while the copy ran clears on rerun.<br>Inspect `<account directory>/projects/<slug>/` by hand. Never delete an archive file that differs from its original, because it can hold bytes the original no longer has. |
 | `the archived copy of a session transcript differs from the original` | A session wrote during the copy, possibly through a path that shares the slug: rerun once none is running.<br>A repeat with none running means the volume returned other bytes: run the step 4 smoke test. |
 | `the archive setting in claude-config.toml could not be read as true or false` | A `_config.sh: warning: skipping malformed line` on stderr names the line.<br>A line that mentions the key but does not parse, or whose value is not bare `true` or `false`: fix that line and restore the value you set.<br>`claude-config.toml` is unreadable: restore read permission.<br>A directory on its path is not searchable: restore search permission.<br>A regular file sits where a directory belongs on its path: replace it with a directory.<br>A dangling or looping link sits on its path: repair the link or fix `CLAUDE_CONFIG_DIR`.<br>A directory or FIFO sits at its path: replace it with a regular file. |
 
@@ -82,7 +82,8 @@ A cleanup script that cannot archive a worktree keeps it and exits 1. The review
   - The `append` sweep prints no `Archive:` line, so for the misspelled key only `_config.sh`'s stderr warning marks it.
   - `review-ledger.sh clear-stale --dry-run` detects only a persistent cause, such as the misspelled key.
   - A transient config-reader or stat failure leaves no sign for `append`.
-- The snapshot copy steps are not time-capped. The transcript copy's `mkdir`, `mktemp` and `mv` run under the 5-second cap where `timeout` or `gtimeout` is on PATH, and a cap kill fails the copy with the stalled-call reason. Every other step, a shell test included, is uncapped by the rule in the header of `claude/.claude/scripts/_branch-records-lib.sh`, so a stalled volume hangs the run but never reaches removal.
+- Snapshot and transcript calls run under the 5-second cap only where `timeout` or `gtimeout` is on PATH, and only the calls the rule in the header of `claude/.claude/scripts/_branch-records-lib.sh` names. A cap kill in the transcript copy fails it with the stalled-call reason.
+- An uncapped call on a stalled volume hangs the run but never reaches removal.
 - A ledger copy's calls on the archive are capped at 5 seconds where `timeout` or `gtimeout` is on PATH. A stall ends archiving for that sweep and keeps the due files. The cap bounds each call, not the sweep, so a volume that answers slowly within it has no sweep-level bound. A kept file is due again on every later `append`, which pays a stalled call's cap again. Some calls stay uncapped. A call blocked in uninterruptible I/O ignores the cap. Either can hang `append` while it holds its ledger lock.
 - An `unavailable` archive keeps every due ledger file. A file the sweep can never copy stays and warns on every `append` until someone removes it.
 
@@ -123,7 +124,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
     - Another account's sessions, and sessions already swept.
     - Links, non-regular entries, `memory/` and `tool-results/`, while the regular files beside them are copied.
     - The full text of tool output over the harness's inline limit, which exists only under `tool-results/`.
-  - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. Worktrees removed before this version or by other means get nothing.
+  - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. A worktree removed while the key was off, before the key existed, or by other means has no copy.
   - Writes a session makes during the run may not be copied, and the worktree is still removed once the re-check finds no live process.
 - A path that differs from the worktree's only in characters the rule writes as `-` shares its slug, so removing one worktree also copies the other path's sessions.
 - Space and cost: originals stay, so the archive volume grows by each removed worktree's transcript size, and a rewritten session adds a full beside file per changed re-archive.
@@ -131,7 +132,8 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - `du -sh` and `find <config dir>/projects/<slug> -type f | wc -l` on `<config dir>/projects/<slug>/` give an upper bound.
   - Run time grows with the file count, and a rerun reads both sides of every file.
 - Time: a run prints nothing while copying, and `cleanup-merged-branches.sh` names the branch first.
-  - No sign tells a running copy from a stalled one outside a single large file's copy. A `copy` file in an `.archiving.*` directory under `<account directory>` grows only during that copy, and a run that only reads already archived files makes no such directory.
+  - The only sign is a `copy` file in an `.archiving.*` directory under `<account directory>`, which grows while one file is being copied.
+  - A run that finds every file already archived makes no such directory.
   - A first run can outlast a Bash tool call, so start it in the background or from a terminal.
   - An interrupted run is safe to rerun.
 - Failure and ways out: a failed copy keeps the worktree, for `cleanup-merged-branches.sh` its local and remote branch, and the script exits 1. The next run retries. Fix the cause in the reason table, or set the key false as the stop bullet under "Ledger copies" says, which removes the blocked worktree on the next run with no snapshot and no transcript copy. A hand removal leaves no snapshot and no copy.
@@ -183,4 +185,5 @@ With the key on, the retention sweep copies each stale regular `review-narrative
 - A worktree removed by other means gets no snapshot and no transcript copy, such as a `--list-removable` consumer or a manual `git worktree remove`.
 - `cleanup-merged-branches.sh` reads the key and account from each repo's own environment, so a repo on a key-off account is removed with no snapshot, no transcript copy and no output.
 - A worktree whose slug the harness shortens gets no transcript copy and no message. The harness shortens a slug past 200 characters, so the copy finds no source directory.
+- The transcript step reads `find`'s exit status through `wait "$!"` on a process substitution, which was verified on bash 5.2 only.
 - Nothing prunes the archive, so any removal from it is by hand and permanent.

@@ -19,6 +19,7 @@ from helpers import installed_locale_where
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
     FIND_FAILS_AFTER_LISTING_BODY,
+    STAGING_DIRECTORY_PREFIX,
     STAMP_DATE_FORMAT,
     STRICT_SHELL_OPTIONS,
     TRANSCRIPT_MTIME_SECONDS,
@@ -517,7 +518,7 @@ class TestFailingCommands:
         assert report.rc == 0
         assert recorded[:2] == ["-r", str(layout.source / _SESSION_FILE)]
         assert recorded[-1].endswith("/copy")
-        assert Path(recorded[-1]).parent.name.startswith(".archiving.")
+        assert Path(recorded[-1]).parent.name.startswith(STAGING_DIRECTORY_PREFIX)
 
     def test_a_cp_that_writes_other_bytes_gives_the_mismatch_reason(self, tmp_path, reason):
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES})
@@ -662,8 +663,8 @@ class TestStagingDirectoryModes:
 class TestStagingDirectory:
     def test_a_seeded_staging_directory_and_a_foreign_one_printed_by_a_failing_mktemp_keep_their_copy(self, tmp_path, reason):
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES})
-        plant_archive_file(layout.account_dir / ".archiving.sibling" / "copy", b"a sibling run's copy\n")
-        foreign = layout.account_dir / ".archiving.foreign"
+        plant_archive_file(layout.account_dir / f"{STAGING_DIRECTORY_PREFIX}sibling" / "copy", b"a sibling run's copy\n")
+        foreign = layout.account_dir / f"{STAGING_DIRECTORY_PREFIX}foreign"
         plant_archive_file(foreign / "copy", b"a directory this call never made\n")
         printing_foreign_then_failing = f"printf '%s\\n' {shlex.quote(str(foreign))}\n{_failing_shim('mktemp')}"
         env = env_with_shims(layout.env, tmp_path / "shims", {"mktemp": printing_foreign_then_failing})
@@ -683,8 +684,10 @@ class TestStagingDirectory:
     ):
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES})
         sibling_bytes = b"a sibling run's copy\n"
-        sibling_copy = plant_archive_file(layout.account_dir / ".archiving.sibling" / "copy", sibling_bytes)
-        empty_staging = plant_archive_directory(layout.account_dir / ".archiving.empty")
+        sibling_name = f"{STAGING_DIRECTORY_PREFIX}sibling"
+        empty_name = f"{STAGING_DIRECTORY_PREFIX}empty"
+        sibling_copy = plant_archive_file(layout.account_dir / sibling_name / "copy", sibling_bytes)
+        empty_staging = plant_archive_directory(layout.account_dir / empty_name)
         env = layout.env if cp_body is None else env_with_shims(layout.env, tmp_path / "shims", {"cp": cp_body})
 
         report = _run_step(tmp_path, layout, env=env)
@@ -693,9 +696,9 @@ class TestStagingDirectory:
         assert sibling_copy.read_bytes() == sibling_bytes
         assert stat.S_IMODE(sibling_copy.stat().st_mode) == 0o600
         assert os.listdir(empty_staging) == []
-        assert sorted(name for name in os.listdir(layout.account_dir) if name.startswith(".archiving.")) == [
-            ".archiving.empty", ".archiving.sibling",
-        ]
+        assert sorted(
+            name for name in os.listdir(layout.account_dir) if name.startswith(STAGING_DIRECTORY_PREFIX)
+        ) == [empty_name, sibling_name]
 
     def test_no_staging_directory_is_made_when_every_file_is_already_archived(self, tmp_path):
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES})
