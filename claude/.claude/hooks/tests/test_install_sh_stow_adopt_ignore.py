@@ -17,12 +17,15 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import CI_SHELL_TOOLS_INSTALL_STEP, SCRIPTS_DIR, require_real_binary
+from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
+    SCRIPTS_DIR,
+    STOW_ADOPT_IGNORE_END,
+    STOW_ADOPT_IGNORE_START,
+    require_real_binary,
+)
 
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
-
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
 
 
 def _extract_stow_adopt_block() -> str:
@@ -30,11 +33,11 @@ def _extract_stow_adopt_block() -> str:
     test_install_sh_*.py files -- syntax-matching the stow invocation would
     silently pick up an edited command line, or miss one, on reordering."""
     install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
+    start = install_text.find(STOW_ADOPT_IGNORE_START)
+    assert start != -1, f"{STOW_ADOPT_IGNORE_START!r} not found in {_INSTALL_SH}"
+    end = install_text.find(STOW_ADOPT_IGNORE_END, start)
+    assert end != -1, f"{STOW_ADOPT_IGNORE_END!r} not found after start marker in {_INSTALL_SH}"
+    block = install_text[start + len(STOW_ADOPT_IGNORE_START) : end]
     assert "stow -v" in block, (
         f"extracted block is missing the stow invocation; markers in {_INSTALL_SH} "
         f"are probably misplaced. Got: {block!r}"

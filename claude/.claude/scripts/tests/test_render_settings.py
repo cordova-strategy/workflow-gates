@@ -36,8 +36,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[4]
 _AUTO_MODE_DOC = _REPO_ROOT / "docs" / "auto-mode.md"
 
 # The overlay's closed top-level allowlist, excluding the conditionally
-# admissible `permissions` -- see TestBaseOverlayDisjointness, which mirrors
-# TestBaseKeyPlacementDisjointness in test_guard_settings_session_keys.py.
+# admissible `permissions` -- see TestBaseOverlayDisjointness.
 # TestBaseOverlayDisjointnessAtRuntime.test_overlay_allowed_keys_match_the_scripts_own_list
 # binds this set to the script's own list.
 OVERLAY_ALLOWED_TOP_LEVEL_KEYS = {"autoMode", "env", "skillListingBudgetFraction"}
@@ -1860,9 +1859,7 @@ class TestBaseFileShape:
 
 class TestBaseOverlayDisjointness:
     """Regression guard: git merge-tree's auto-merge can silently land one
-    of the overlay's allowed keys into base with no conflict marker.
-    Mirrors TestBaseKeyPlacementDisjointness in
-    test_guard_settings_session_keys.py."""
+    of the overlay's allowed keys into base with no conflict marker."""
 
     def test_base_top_level_keys_disjoint_from_overlay_allowed_keys(self) -> None:
         base_keys = set(json.loads(_SETTINGS_BASE_JSON.read_text()).keys())

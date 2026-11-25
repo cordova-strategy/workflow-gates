@@ -3627,6 +3627,18 @@ INSTALL_SH = REPO_ROOT / "install.sh"
 RC_HELPERS_START = "# INSTALL_TEST_FIXTURE: rc-block-helpers — start\n"
 RC_HELPERS_END = "# INSTALL_TEST_FIXTURE: rc-block-helpers — end"
 
+# Marker pairs around install.sh blocks that more than one test file extracts.
+STOW_ADOPT_IGNORE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
+STOW_ADOPT_IGNORE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
+SKILLS_BLOCKED_EXIT_START = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — start\n"
+SKILLS_BLOCKED_EXIT_END = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end"
+CONTINUITY_HARDENING_START = "# INSTALL_TEST_FIXTURE: continuity-hardening — start\n"
+CONTINUITY_HARDENING_END = "# INSTALL_TEST_FIXTURE: continuity-hardening — end"
+REPO_RELOCATION_MANIFEST_START = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start\n"
+REPO_RELOCATION_MANIFEST_END = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — end"
+SKILLS_PACKAGE_MIGRATION_START = "# INSTALL_TEST_FIXTURE: skills-package-migration — start\n"
+SKILLS_PACKAGE_MIGRATION_END = "# INSTALL_TEST_FIXTURE: skills-package-migration — end"
+
 
 def extract_install_sh_block(start_marker: str, end_marker: str, required_substring: str) -> str:
     """The text of install.sh between a start and end INSTALL_TEST_FIXTURE marker, exclusive of both.

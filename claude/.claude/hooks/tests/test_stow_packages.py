@@ -20,19 +20,22 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import REPO_ROOT, SCRIPTS_DIR, link_bash_into
+from helpers import (
+    REPO_ROOT,
+    SCRIPTS_DIR,
+    SKILLS_BLOCKED_EXIT_END,
+    SKILLS_BLOCKED_EXIT_START,
+    SKILLS_PACKAGE_MIGRATION_END,
+    SKILLS_PACKAGE_MIGRATION_START,
+    STOW_ADOPT_IGNORE_END,
+    STOW_ADOPT_IGNORE_START,
+    link_bash_into,
+)
 
 _INSTALL_SH = REPO_ROOT / "install.sh"
 _STOW_PACKAGES_SH = SCRIPTS_DIR / "stow-packages.sh"
 _RELOCATE_SH = SCRIPTS_DIR / "relocate-claude-config.sh"
 _STOW = shutil.which("stow")
-
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
-_SKILLS_MIGRATION_FIXTURE_START = "# INSTALL_TEST_FIXTURE: skills-package-migration — start\n"
-_SKILLS_MIGRATION_FIXTURE_END = "# INSTALL_TEST_FIXTURE: skills-package-migration — end"
-_SKILLS_BLOCKED_EXIT_FIXTURE_START = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — start\n"
-_SKILLS_BLOCKED_EXIT_FIXTURE_END = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end"
 
 
 def _extract_marked_block(start_marker: str, end_marker: str) -> str:
@@ -48,7 +51,7 @@ def _extract_marked_block(start_marker: str, end_marker: str) -> str:
 
 
 def _extract_stow_adopt_block() -> str:
-    return _extract_marked_block(_FIXTURE_START, _FIXTURE_END)
+    return _extract_marked_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END)
 
 
 def _extract_skills_migration_and_stow_adopt_block() -> str:
@@ -57,7 +60,7 @@ def _extract_skills_migration_and_stow_adopt_block() -> str:
     skills_migration_blocks_adopt, set by the first block, is visible to the
     manifest loop in the second."""
     return (
-        _extract_marked_block(_SKILLS_MIGRATION_FIXTURE_START, _SKILLS_MIGRATION_FIXTURE_END)
+        _extract_marked_block(SKILLS_PACKAGE_MIGRATION_START, SKILLS_PACKAGE_MIGRATION_END)
         + "\n"
         + _extract_stow_adopt_block()
     )
@@ -70,7 +73,7 @@ def _extract_skills_migration_stow_adopt_and_blocked_exit_blocks() -> str:
     return (
         _extract_skills_migration_and_stow_adopt_block()
         + "\n"
-        + _extract_marked_block(_SKILLS_BLOCKED_EXIT_FIXTURE_START, _SKILLS_BLOCKED_EXIT_FIXTURE_END)
+        + _extract_marked_block(SKILLS_BLOCKED_EXIT_START, SKILLS_BLOCKED_EXIT_END)
     )
 
 

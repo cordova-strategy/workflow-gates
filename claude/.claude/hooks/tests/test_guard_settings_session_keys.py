@@ -627,19 +627,16 @@ class TestGuardSettingsSessionKeys:
     def test_malformed_staged_settings_denies(self, settings_repo):
         """Unparseable staged content degrades to {}, so main's keys read as changed.
 
-        The gate is fail-open only when jq itself cannot run — content that
-        does not parse still blocks rather than passing silently.
+        This denies because the fixture's main carries `model` and `effortLevel`.
         """
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "sonnet", "effortLev')
-        assert (
-            run_hook(
-                GUARD_SETTINGS_SESSION_KEYS_HOOK,
-                bash_input("git commit -m 'truncated settings'"),
-                cwd=repo,
-            )
-            == "deny"
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'truncated settings'"),
+            cwd=repo,
         )
+        assert names_changed_keys(reason) == {"model", "effortLevel"}
 
     def test_outside_git_repo_allows(self, tmp_path):
         non_repo = tmp_path / "not-a-repo"
@@ -1198,9 +1195,6 @@ class TestGuardSettingsSessionKeys:
         )
 
     def test_env_staged_as_non_object_against_absent_main_env_denies(self, settings_repo):
-        """A corrupted (non-object) staged `env` must still deny even when
-        main has no `env` key, since normalizing both to {} before diffing
-        would hide the corruption."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -1208,18 +1202,15 @@ class TestGuardSettingsSessionKeys:
             '{"model": "sonnet", "effortLevel": "normal",'
             ' "env": "ANTHROPIC_AUTH_TOKEN=sk-ant-live-XXX"}\n',
         )
-        assert (
-            run_hook(
-                GUARD_SETTINGS_SESSION_KEYS_HOOK,
-                bash_input("git commit -m 'corrupt env as string'"),
-                cwd=repo,
-            )
-            == "deny"
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'corrupt env as string'"),
+            cwd=repo,
         )
+        assert names_changed_keys(reason) == {"env"}
+        assert "sk-ant-live-XXX" not in reason
 
     def test_env_staged_as_array_against_absent_main_env_denies(self, settings_repo):
-        """A staged `env` array against an absent main `env` denies, because
-        normalizing both sides to `{}` would hide the corruption."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -1227,14 +1218,13 @@ class TestGuardSettingsSessionKeys:
             '{"model": "sonnet", "effortLevel": "normal",'
             ' "env": ["ANTHROPIC_AUTH_TOKEN=sk-ant-live-XXX"]}\n',
         )
-        assert (
-            run_hook(
-                GUARD_SETTINGS_SESSION_KEYS_HOOK,
-                bash_input("git commit -m 'corrupt env as array'"),
-                cwd=repo,
-            )
-            == "deny"
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'corrupt env as array'"),
+            cwd=repo,
         )
+        assert names_changed_keys(reason) == {"env"}
+        assert "sk-ant-live-XXX" not in reason
 
     def test_env_staged_as_false_against_real_main_value_denies(self, settings_repo):
         """A real credential-shaped env value on main still denies when
@@ -1265,30 +1255,55 @@ class TestGuardSettingsSessionKeys:
             == "deny"
         )
 
-    def test_env_staged_as_false_against_absent_main_env_allows(self, settings_repo):
-        """jq's `//` collapses a literal `false` env value to `null`, the
-        same bucket as absent/null, before the objlike type-check runs.
-        Staged `env: false` against a main with no `env` key at all (the
-        settings_repo fixture's own baseline) means both sides collapse to
-        "no env" -- pins that this degenerate pairing allows rather than
-        denies."""
+    @pytest.mark.parametrize(
+        "staged_env_json",
+        ["false", "{}", "null"],
+        ids=["false", "empty_object", "null"],
+    )
+    def test_env_staged_as_falsy_or_empty_against_absent_main_env_denies(
+        self, settings_repo, staged_env_json
+    ):
+        """A top-level `env` key staged against a main with no `env` key at
+        all (the settings_repo fixture's own baseline) denies whatever its
+        value, because presence differs."""
         repo, settings_file = settings_repo
         stage_settings(
             repo, settings_file,
-            '{"model": "sonnet", "effortLevel": "normal", "env": false}\n',
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {staged_env_json}}}\n',
         )
-        _assert_evaluated_allow(repo, "git commit -m 'stage env as false'")
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'stage falsy env'"),
+            cwd=repo,
+        )
 
-    def test_env_absent_against_main_env_false_allows(self, settings_repo):
-        """Main's `env` is `false` and staged drops the key entirely. Both
-        sides collapse to "no env" via jq's `//` fallback, so it allows."""
+        assert names_changed_keys(reason) == {"env"}
+
+    @pytest.mark.parametrize(
+        ("main_env_json", "expected_names"),
+        [
+            ("false", {"env"}),
+            ("{}", {"env"}),
+            ("null", {"env"}),
+            ('{"SOME_OTHER_VAR": "value"}', {"env.SOME_OTHER_VAR"}),
+        ],
+        ids=["false", "empty_object", "null", "object_with_var"],
+    )
+    def test_env_absent_in_staged_denies_naming_what_main_carried(
+        self, settings_repo, main_env_json, expected_names
+    ):
+        """Staged drops the top-level `env` key main carries, so presence
+        differs. A bare `env` is named only when main's `env` holds no variable
+        to name: the variable's own name replaces it otherwise."""
         repo, settings_file = settings_repo
         stage_settings(
             repo, settings_file,
-            '{"model": "sonnet", "effortLevel": "normal", "env": false}\n',
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {main_env_json}}}\n',
         )
         subprocess.run(
-            ["git", "commit", "-am", "baseline with env false"],
+            ["git", "commit", "-am", "baseline carrying env"],
             cwd=repo, check=True, capture_output=True,
         )
         _advance_origin_main_to_head(repo)
@@ -1296,11 +1311,97 @@ class TestGuardSettingsSessionKeys:
             repo, settings_file,
             '{"model": "sonnet", "effortLevel": "normal"}\n',
         )
-        _assert_evaluated_allow(repo, "git commit -m 'drop env key'")
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'drop env key'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == expected_names
+
+    @pytest.mark.parametrize(
+        "main_env_json",
+        ["{}", '{"SOME_OTHER_VAR": "value"}'],
+        ids=["empty_object", "object_with_non_guarded_path_var"],
+    )
+    @pytest.mark.parametrize(
+        "staged_env_json",
+        ['"ANTHROPIC_AUTH_TOKEN=sk-ant-live-XXX"', '["ANTHROPIC_AUTH_TOKEN=sk-ant-live-XXX"]'],
+        ids=["string", "array"],
+    )
+    def test_non_object_staged_env_against_object_main_env_denies(
+        self, settings_repo, main_env_json, staged_env_json
+    ):
+        """A non-object staged `env` denies naming `env` when main also has an
+        object `env` with no GUARDED_KEYS_JSON env path, so presence is equal
+        and only the non-object handling can catch it."""
+        repo, settings_file = settings_repo
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {main_env_json}}}\n',
+        )
+        subprocess.run(
+            ["git", "commit", "-am", "baseline carrying object env"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {staged_env_json}}}\n',
+        )
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'corrupt env over object env'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == {"env"}
+        assert "sk-ant-live-XXX" not in reason
+
+    @pytest.mark.parametrize(
+        "staged_env_json",
+        ["{}", '{"SOME_OTHER_VAR": "value"}'],
+        ids=["empty_object", "object_with_non_guarded_path_var"],
+    )
+    @pytest.mark.parametrize(
+        "main_env_json",
+        ['"ANTHROPIC_AUTH_TOKEN=sk-ant-live-XXX"', '["ANTHROPIC_AUTH_TOKEN=sk-ant-live-XXX"]'],
+        ids=["string", "array"],
+    )
+    def test_object_staged_env_against_non_object_main_env_denies(
+        self, settings_repo, main_env_json, staged_env_json
+    ):
+        """An object staged `env` with no GUARDED_KEYS_JSON env path denies
+        naming `env` when main's `env` is a non-object, so presence is equal
+        and only the non-object handling can catch it."""
+        repo, settings_file = settings_repo
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {main_env_json}}}\n',
+        )
+        subprocess.run(
+            ["git", "commit", "-am", "baseline carrying non-object env"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {staged_env_json}}}\n',
+        )
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'replace corrupt env with object env'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == {"env"}
+        assert "sk-ant-live-XXX" not in reason
 
     def test_env_absent_in_staged_against_non_object_main_env_denies(self, settings_repo):
-        """Main's `env` is corrupted as a non-object and staged drops the key
-        entirely. It denies rather than collapsing both sides to {}."""
         repo, settings_file = settings_repo
         stage_settings(
             repo,
@@ -1317,14 +1418,13 @@ class TestGuardSettingsSessionKeys:
             repo, settings_file,
             '{"model": "sonnet", "effortLevel": "normal"}\n',
         )
-        assert (
-            run_hook(
-                GUARD_SETTINGS_SESSION_KEYS_HOOK,
-                bash_input("git commit -m 'drop corrupted env key'"),
-                cwd=repo,
-            )
-            == "deny"
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'drop corrupted env key'"),
+            cwd=repo,
         )
+        assert names_changed_keys(reason) == {"env"}
+        assert "sk-ant-live-XXX" not in reason
 
     def test_env_key_removed_relative_to_main_denies(self, settings_repo):
         """A non-enumerated env key present on main and dropped from staged
@@ -1470,6 +1570,140 @@ class TestGuardSettingsSessionKeys:
             ' "env": {"SOME_OTHER_VAR": "value"}, "unrelatedTestKey": "value"}\n',
         )
         _assert_evaluated_allow(repo, "git commit -m 'unrelated change alongside unchanged env'")
+
+    @pytest.mark.parametrize(
+        "non_object_content",
+        ["[]", '"x"', "5"],
+        ids=["array", "string", "number"],
+    )
+    def test_staged_top_level_non_object_denies_without_a_jq_failure(
+        self, settings_repo, non_object_content
+    ):
+        """A top-level non-object reads as no keys at all, so main's guarded
+        keys register as changed. Calling `has("env")` on it without the object
+        check would make jq error, and that path allows with a warning."""
+        repo, settings_file = settings_repo
+        stage_settings(repo, settings_file, non_object_content + "\n")
+
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'non-object settings'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == {"model", "effortLevel"}
+
+    @pytest.mark.parametrize(
+        "non_object_content",
+        ["[]", '"x"', "5"],
+        ids=["array", "string", "number"],
+    )
+    def test_main_top_level_non_object_denies_without_a_jq_failure(
+        self, settings_repo, non_object_content
+    ):
+        """Mirror of the staged-side case: main's baseline is the non-object, so
+        every guarded key staged reads as added, `env` included."""
+        repo, settings_file = settings_repo
+        stage_settings(repo, settings_file, non_object_content + "\n")
+        subprocess.run(
+            ["git", "commit", "-am", "baseline with non-object settings"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal", "env": {}}\n',
+        )
+
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'object over non-object main'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == {"model", "effortLevel", "env"}
+
+    @pytest.mark.parametrize("env_json", ["{}", "false"], ids=["empty_object", "false"])
+    def test_env_present_on_both_sides_with_the_same_falsy_value_allows(
+        self, settings_repo, env_json
+    ):
+        """Presence matches and neither side holds a variable, so a commit
+        touching only an unrelated key must not be blocked."""
+        repo, settings_file = settings_repo
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {env_json}}}\n',
+        )
+        subprocess.run(
+            ["git", "commit", "-am", "baseline carrying env"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {env_json}, "unrelatedTestKey": "added"}}\n',
+        )
+
+        _assert_evaluated_allow(repo, "git commit -m 'unrelated change alongside falsy env'")
+
+    @pytest.mark.parametrize(
+        ("main_env_json", "staged_env_json"),
+        [("false", "{}"), ("null", "false")],
+        ids=["false_to_empty_object", "null_to_false"],
+    )
+    def test_env_present_on_both_sides_with_different_falsy_values_allows(
+        self, settings_repo, main_env_json, staged_env_json
+    ):
+        """Known accepted residual: neither side holds any env variable, and
+        render-settings.sh refuses any base `env` key the overlay does not
+        override whatever its value, so this allow delivers nothing the render
+        would not already refuse.
+        TestBaseOverlayDisjointness.test_base_top_level_keys_disjoint_from_overlay_allowed_keys
+        in test_render_settings.py is the CI backstop that keeps a top-level
+        `env` of any value out of the real base."""
+        repo, settings_file = settings_repo
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {main_env_json}}}\n',
+        )
+        subprocess.run(
+            ["git", "commit", "-am", "baseline carrying env"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        stage_settings(
+            repo, settings_file,
+            '{"model": "sonnet", "effortLevel": "normal",'
+            f' "env": {staged_env_json}}}\n',
+        )
+
+        _assert_evaluated_allow(repo, "git commit -m 'change falsy env value'")
+
+    def test_unparseable_staged_content_against_main_env_false_denies_naming_env(
+        self, settings_repo
+    ):
+        """Unparseable content reads as `{}`, so the `env` key main carries
+        reads as dropped. Main holds no other guarded key, which leaves `env` as
+        the only name."""
+        repo, settings_file = settings_repo
+        stage_settings(repo, settings_file, '{"env": false}\n')
+        subprocess.run(
+            ["git", "commit", "-am", "baseline carrying only env"],
+            cwd=repo, check=True, capture_output=True,
+        )
+        _advance_origin_main_to_head(repo)
+        stage_settings(repo, settings_file, '{"env": fal')
+
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'truncated settings'"),
+            cwd=repo,
+        )
+
+        assert names_changed_keys(reason) == {"env"}
 
 
 # The guarded set, pinned independently of the hook's own list: a key deleted
@@ -1738,10 +1972,9 @@ class TestPrintGuardedKeysMode:
 
 
 class TestBaseKeyPlacementDisjointness:
-    """Regression guards for settings.base.json's own top-level key set,
-    pinning that guarded keys and base-owned keys stay disjoint -- see
-    test_render_settings.py's TestBaseOverlayDisjointness for the sibling
-    check against the overlay's allowed key set."""
+    """See test_render_settings.py's TestBaseOverlayDisjointness for the
+    sibling check of base's top-level keys against the overlay's allowed key
+    set."""
 
     def test_base_sets_none_of_the_guarded_key_paths(self):
         """Regression guard: a future contributor re-adding `model`

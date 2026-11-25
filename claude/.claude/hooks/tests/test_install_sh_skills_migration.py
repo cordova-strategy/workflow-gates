@@ -12,13 +12,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from helpers import SCRIPTS_DIR, SKILLS_PACKAGE_MIGRATION_END, SKILLS_PACKAGE_MIGRATION_START
 
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
-
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: skills-package-migration — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: skills-package-migration — end"
 
 
 def _extract_skills_migration_block() -> str:
@@ -26,11 +23,11 @@ def _extract_skills_migration_block() -> str:
     test_install_sh_*.py files -- syntax-matching the block would silently
     pick up an edited condition, or miss one, on reordering."""
     install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
+    start = install_text.find(SKILLS_PACKAGE_MIGRATION_START)
+    assert start != -1, f"{SKILLS_PACKAGE_MIGRATION_START!r} not found in {_INSTALL_SH}"
+    end = install_text.find(SKILLS_PACKAGE_MIGRATION_END, start)
+    assert end != -1, f"{SKILLS_PACKAGE_MIGRATION_END!r} not found after start marker in {_INSTALL_SH}"
+    block = install_text[start + len(SKILLS_PACKAGE_MIGRATION_START) : end]
     assert "_stow_migration_lib_realpath_resolves_to" in block, (
         f"extracted block is missing the migration predicate; markers in {_INSTALL_SH} "
         f"are probably misplaced. Got: {block!r}"

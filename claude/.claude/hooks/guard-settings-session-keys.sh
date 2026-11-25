@@ -29,9 +29,17 @@
 #   are invisible to it. deny-invisible-commit-content.sh, registered in the
 #   same chain, is the backstop.
 # - A `cd` embedded in the command is not followed.
+# - The hook runs every git call in the tool-input's working directory. It never
+#   reads the command's own `git -C <dir>`, `--git-dir`, `--work-tree`, or a
+#   `GIT_DIR=`/`GIT_INDEX_FILE=` prefix. A commit aimed at another checkout is
+#   evaluated against the wrong index and allows, as with the embedded `cd`.
 # - A commit concluded by `git merge` or `git pull` is never seen. Only CI
-#   catches that shape, through test_base_sets_none_of_the_guarded_key_paths
-#   in test_guard_settings_session_keys.py.
+#   catches that shape.
+#   test_base_sets_none_of_the_guarded_key_paths in
+#   test_guard_settings_session_keys.py covers the GUARDED_KEYS_JSON paths.
+#   TestBaseOverlayDisjointness.test_base_top_level_keys_disjoint_from_overlay_allowed_keys
+#   in claude/.claude/scripts/tests/test_render_settings.py covers a top-level
+#   `env` of any value.
 # - A failed or cap-killed `git rev-parse --is-inside-work-tree` reads as "not
 #   in a repo" and allows silently.
 # - A failed or cap-killed `git diff --cached --name-only` reads as "not
@@ -48,6 +56,14 @@
 #   together is not caught.
 #   A base key missing from GUARDED_KEYS_JSON is not guarded until it is added.
 #   The deny reason echoes each changed env key name.
+# - A top-level `env` present on both sides with differing values drawn from
+#   null, false and {} is not a change. None of those holds a variable.
+#   render-settings.sh refuses a base `env` the overlay does not set, and
+#   replaces base `env` wholesale when the overlay does.
+# - Staged content that does not parse reads as {}. A malformed staged file
+#   that carries a guarded key then allows, unless the default branch's file
+#   carries a guarded key. The CI base-key tests and render-settings.sh then
+#   refuse it.
 #
 # Exit codes:
 #   0      — allow (no opinion)
@@ -189,8 +205,8 @@ fi
 # - Content that does not parse degrades to {}, so keys the other side does
 #   have still register as changed. Only a jq that cannot run at all yields no
 #   names, and that path warns below rather than passing silently.
-# - jq's `//` collapses a literal false env value to null, so a false-vs-absent
-#   pair counts as no change.
+# - A top-level `env` key present on one side and absent on the other is a
+#   change whatever its value, named as `env` when no key under it differs.
 # - `env` is guarded as a whole namespace, not only the dotted paths in
 #   GUARDED_KEYS_JSON: any added, removed, or changed key under it denies,
 #   including a credential-shaped one such as env.ANTHROPIC_AUTH_TOKEN.
@@ -218,6 +234,8 @@ if ! CHANGED_KEYS=$(_lib_jq -rn \
    | (if ($main_settings | type) == "object" then ($main_settings.env // null) else null end) as $main_env_raw
    | (($staged_env_raw | type) as $t | $t == "object" or $t == "null") as $staged_env_objlike
    | (($main_env_raw | type) as $t | $t == "object" or $t == "null") as $main_env_objlike
+   | (($staged_settings | type) == "object" and ($staged_settings | has("env"))) as $staged_env_present
+   | (($main_settings | type) == "object" and ($main_settings | has("env"))) as $main_env_present
    | (if $staged_env_raw == $main_env_raw then []
       elif $staged_env_objlike and $main_env_objlike then
         (($staged_env_raw // {}) as $staged_env
@@ -230,6 +248,10 @@ if ! CHANGED_KEYS=$(_lib_jq -rn \
              | select($s != $m)
              | ("env." + $k) ])
       else ["env"]
+      end) as $env_key_matches
+   | (if $env_key_matches == [] and $staged_env_present != $main_env_present
+      then ["env"]
+      else $env_key_matches
       end) as $env_matches
    | ($exact_matches + $env_matches | unique)
    | join(" ")' 2>/dev/null); then

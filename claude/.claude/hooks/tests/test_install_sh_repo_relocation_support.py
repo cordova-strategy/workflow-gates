@@ -14,14 +14,13 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+from helpers import REPO_RELOCATION_MANIFEST_END, REPO_RELOCATION_MANIFEST_START
+
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _REGISTER_MARKETPLACE_SH = (
     Path(__file__).resolve().parents[4] / "claude" / ".claude" / "scripts" / "register-marketplace.sh"
 )
 _BASH = shutil.which("bash") or "/bin/bash"
-
-_MANIFEST_START = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start\n"
-_MANIFEST_END = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — end"
 
 _MARKETPLACE_START = "# INSTALL_TEST_FIXTURE: repo-relocation-marketplace — start\n"
 _MARKETPLACE_END = "# INSTALL_TEST_FIXTURE: repo-relocation-marketplace — end"
@@ -79,7 +78,8 @@ class TestManifestAndSelfCopy:
         (home / ".local" / "bin").mkdir(parents=True)
         repo_dir = _make_repo_dir(tmp_path)
 
-        result = _run_block(_extract_block(_MANIFEST_START, _MANIFEST_END), home=home, repo_dir=repo_dir)
+        manifest_block = _extract_block(REPO_RELOCATION_MANIFEST_START, REPO_RELOCATION_MANIFEST_END)
+        result = _run_block(manifest_block, home=home, repo_dir=repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         manifest = home / ".claude-config-source"
@@ -93,7 +93,8 @@ class TestManifestAndSelfCopy:
         (home / ".claude-config-source").write_text("/some/stale/old-path\n")
         repo_dir = _make_repo_dir(tmp_path)
 
-        result = _run_block(_extract_block(_MANIFEST_START, _MANIFEST_END), home=home, repo_dir=repo_dir)
+        manifest_block = _extract_block(REPO_RELOCATION_MANIFEST_START, REPO_RELOCATION_MANIFEST_END)
+        result = _run_block(manifest_block, home=home, repo_dir=repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         lines = (home / ".claude-config-source").read_text().splitlines()
@@ -107,7 +108,8 @@ class TestManifestAndSelfCopy:
         (home / ".local" / "bin").mkdir(parents=True)
         repo_dir = _make_repo_dir(tmp_path)
 
-        result = _run_block(_extract_block(_MANIFEST_START, _MANIFEST_END), home=home, repo_dir=repo_dir)
+        manifest_block = _extract_block(REPO_RELOCATION_MANIFEST_START, REPO_RELOCATION_MANIFEST_END)
+        result = _run_block(manifest_block, home=home, repo_dir=repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         installed = home / ".local" / "bin" / "relocate-claude-config"

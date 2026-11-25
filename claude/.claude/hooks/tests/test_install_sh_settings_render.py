@@ -16,25 +16,21 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_SHELL_TOOLS_INSTALL_STEP,
+    CONTINUITY_HARDENING_START,
     INSTALL_SH,
     RC_HELPERS_START,
+    REPO_RELOCATION_MANIFEST_START,
     SCRIPTS_DIR,
+    SKILLS_BLOCKED_EXIT_END,
+    STOW_ADOPT_IGNORE_END,
+    STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
     require_real_binary,
     symlink_hooks_lib_chain,
 )
 
-_STOW_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
-_STOW_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
-
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
 _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
-
-_SKILLS_BLOCKED_EXIT_END = "# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end"
-
-_HARDENING_START = "# INSTALL_TEST_FIXTURE: continuity-hardening — start\n"
-
-_MANIFEST_START = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start\n"
 
 _REAL_SETTINGS_BASE = Path(__file__).resolve().parents[2] / "settings.base.json"
 
@@ -151,7 +147,7 @@ def _run_stow_and_render(pkg_root: Path, home: Path) -> subprocess.CompletedProc
         f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
         "set -e\n"
         'cd "$1"\n'
-        + extract_install_sh_block(_STOW_START, _STOW_END, 'stow -v "${stow_ignore_args[@]}"')
+        + extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END,'stow -v "${stow_ignore_args[@]}"')
         + _render_block()
     )
     return subprocess.run(
@@ -412,7 +408,7 @@ class TestRecoveryToolingPrecedesRenderAbort:
         (home / ".claude").mkdir(parents=True)
         (home / ".local" / "bin").mkdir(parents=True)
 
-        result = _run_blocks(_extract_span(_MANIFEST_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(_extract_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode != 0, "the render step must still abort"
         assert (home / ".claude-config-source").read_text().strip() == str(repo_dir)
@@ -431,7 +427,7 @@ class TestRelocateWrapperCopyFailureDoesNotBlockTheRender:
         # No $HOME/.local/bin, so `install` cannot create the destination.
         assert not (home / ".local").exists()
 
-        result = _run_blocks(_extract_span(_MANIFEST_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(_extract_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "warning: could not install relocate-claude-config" in result.stderr
@@ -451,7 +447,7 @@ class TestRelocationManifestWriteFailureDoesNotBlockTheRender:
         # A directory at the manifest path fails the write even when the suite runs as root.
         (home / ".claude-config-source").mkdir()
 
-        result = _run_blocks(_extract_span(_MANIFEST_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(_extract_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "warning: could not write" in result.stderr
@@ -544,7 +540,7 @@ class TestAbortsOnRenderFailure:
         claude_json.write_text("{}")
         claude_json.chmod(0o664)
 
-        result = _run_blocks(_extract_span(_HARDENING_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(_extract_span(CONTINUITY_HARDENING_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode != 0, "the render step must still abort"
         assert "settings.base.json not found" in result.stderr
@@ -565,7 +561,7 @@ class TestUnstowedClaudeSkillsExitFollowsTheRender:
         settings_path.symlink_to(tmp_path / "missing-tracked-settings.json")
 
         result = _run_blocks(
-            _extract_span(_STOW_END, _SKILLS_BLOCKED_EXIT_END),
+            _extract_span(STOW_ADOPT_IGNORE_END, SKILLS_BLOCKED_EXIT_END),
             home,
             repo_dir,
             extra_env={"skills_migration_blocks_adopt": "1"},

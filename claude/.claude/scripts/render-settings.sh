@@ -149,7 +149,6 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
     refuse_overlay "$overlay_file is not valid JSON or not a JSON object"
   fi
 
-  # `permissions` is conditionally admissible, so it joins the set here.
   if ! jq -e --argjson allowed "$OVERLAY_ALLOWED_KEYS_JSON" '(keys - $allowed - ["permissions"]) == []' -- "$overlay_file" >/dev/null 2>&1; then
     bad_keys="$(jq -r --argjson allowed "$OVERLAY_ALLOWED_KEYS_JSON" '(keys - $allowed - ["permissions"]) | join(", ")' -- "$overlay_file")"
     allowed_keys="$(jq -r '. + ["permissions"] | sort | join(", ")' <<<"$OVERLAY_ALLOWED_KEYS_JSON")"

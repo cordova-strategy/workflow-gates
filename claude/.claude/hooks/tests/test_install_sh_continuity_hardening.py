@@ -8,14 +8,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from helpers import CONTINUITY_HARDENING_END, CONTINUITY_HARDENING_START, SCRIPTS_DIR
 
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
-
-
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: continuity-hardening — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: continuity-hardening — end"
 
 
 def _extract_hardening_block() -> str:
@@ -33,11 +29,11 @@ def _extract_hardening_block() -> str:
     the wrong text still passes.
     """
     install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
+    start = install_text.find(CONTINUITY_HARDENING_START)
+    assert start != -1, f"{CONTINUITY_HARDENING_START!r} not found in {_INSTALL_SH}"
+    end = install_text.find(CONTINUITY_HARDENING_END, start)
+    assert end != -1, f"{CONTINUITY_HARDENING_END!r} not found after start marker in {_INSTALL_SH}"
+    block = install_text[start + len(CONTINUITY_HARDENING_START) : end]
     assert "chmod 700" in block and "chmod 600" in block, (
         f"extracted block is missing a chmod; markers in {_INSTALL_SH} are "
         f"probably misplaced. Got: {block!r}"
