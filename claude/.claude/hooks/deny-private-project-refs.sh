@@ -81,9 +81,10 @@
 # - Fails closed when `_lib_command_words` returns nonzero for a command that
 #   needs a source-file lookup, because a source-file flag after the
 #   unsplittable value cannot be located. The conditions are in that
-#   function's header in _lib.sh. A commit whose index matches HEAD never
-#   reaches that lookup. The fallback tokenizer is uncapped without timeout
-#   or gtimeout; see split-command-words.py's docstring.
+#   function's header in _lib.sh. A commit whose index matches HEAD skips
+#   that lookup unless the whole-index read fails. The fallback tokenizer is
+#   uncapped without timeout or gtimeout; see split-command-words.py's
+#   docstring.
 # - A deny reason that concerns one source file names its path. That path is a
 #   command argument already in the Bash tool call, so naming it discloses
 #   nothing new (the rationale deny-pii-in-commits.sh's header states for its
@@ -185,7 +186,8 @@
 # - The `^\+\+\+` file-header filter also drops an added content line that
 #   begins with `++`, so a token on such a line is unscanned.
 # - A commit whose index matches HEAD (`--amend -m`, `--allow-empty -m`, or
-#   nothing staged) leaves its message unscanned.
+#   nothing staged) leaves its message unscanned. A failed whole-index read
+#   counts as staged changes, so the message is scanned.
 # - All three scans skip content staged under `claude/.claude/hooks/tests/` in
 #   every armed repo, because the hook does not tell claude-config, whose
 #   fixtures live there, apart from other armed repos. The commit message is
@@ -662,13 +664,13 @@ if [ "$IS_GIT_COMMIT" -eq 1 ]; then
       done <<< "$COMMIT_MSG_SOURCES"
     fi
   fi
-  # When the index matches HEAD (amend-message-only, --allow-empty,
-  # nothing staged), the command is NOT added
-  # to the scan target. This preserves historical behavior: let git
-  # handle the no-content case on its own, even if the message happens
-  # to mention a tracker token. deny-invisible-commit-content.sh makes an
-  # index that matches HEAD at hook time mean an empty commit for the shapes it
-  # closes — see its header's "Known gaps" list for the residual.
+  # When the whole-index read reports no change (amend-message-only,
+  # --allow-empty, nothing staged), the command is NOT added to the scan
+  # target. This preserves historical behavior: let git handle the no-content
+  # case on its own, even if the message happens to mention a tracker token.
+  # deny-invisible-commit-content.sh makes an index that matches HEAD at hook
+  # time mean an empty commit for the shapes it closes — see its header's
+  # "Known gaps" list for the residual.
 fi
 
 if [ "$IS_GH_PR" -eq 1 ]; then

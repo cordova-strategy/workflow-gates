@@ -1554,9 +1554,8 @@ class TestDenyPrivateProjectRefs:
     def test_commit_staging_only_test_dir_files_scans_message_file(
         self, private_projects_optin_repo, tmp_path, message_file_text, expected_reason_fragment
     ):
-        """Only a file under `claude/.claude/hooks/tests/` is staged, so the excluded diff is empty. The message
-        source named by `-F` is still read: a tracker token in it denies and the reason names the message token, not
-        the content token, a missing file denies, and a clean file allows."""
+        """Only a tests-directory file is staged, so the excluded diff is empty, yet the `-F` message source is still
+        read. A deny reason names the message token, never the excluded content token."""
         repo = private_projects_optin_repo
         subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
         test_dir = repo / "claude" / ".claude" / "hooks" / "tests"
@@ -1619,9 +1618,8 @@ class TestDenyPrivateProjectRefs:
     def test_test_dir_exclusion_covers_every_scan_kind(
         self, private_projects_optin_repo, private_projects_file, blocklist, staged_line, expected_reason_text
     ):
-        """The tests-directory exclusion applies to the blocklist, structural and tracker scans alike: staged under
-        `claude/.claude/hooks/tests/` with a clean message, the content allows. The same content staged at a
-        non-test path denies, so the allow is caused by the path and not by a scan that never ran."""
+        """The same content staged at a non-test path denies, so the allow under `claude/.claude/hooks/tests/` is
+        caused by the path and not by a scan that never ran."""
         repo = private_projects_optin_repo
         if blocklist is not None:
             private_projects_file(blocklist)
@@ -4693,8 +4691,8 @@ class TestDenyPrivateProjectRefs:
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo) == "allow"
 
     def test_untokenizable_amend_with_nothing_staged_allowed(self, claude_config_repo):
-        """Scope guard: a commit whose index matches HEAD never reaches the message-source lookup,
-        so a message-only amend with an unbalanced quote is left to git."""
+        """Scope guard: with nothing staged, a message-only amend skips the message-source lookup,
+        so an unbalanced quote in its message is left to git."""
         subprocess.run(["git", "reset", "HEAD"], cwd=claude_config_repo, check=True)
         command = 'git commit --amend -m "unterminated'
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo) == "allow"
