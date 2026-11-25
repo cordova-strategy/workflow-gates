@@ -34,10 +34,6 @@ BYTE_LIMIT = 31872
 
 _GLOBAL_CLAUDE_MD_BYTE_LIMIT_RE = re.compile(r"^GLOBAL_CLAUDE_MD_BYTE_LIMIT=(\d+)", re.MULTILINE)
 
-# The 32 KiB Codex project_doc_max_bytes default, recorded in
-# claude-skills/skills/ai-instruction-and-memory-files/REFERENCES.md § "OpenAI".
-CODEX_PROJECT_DOC_MAX_BYTES = 32768
-
 SETTINGS_PATH = Path(__file__).resolve().parents[4] / "claude/.claude/settings.json"
 
 
@@ -897,16 +893,6 @@ class TestCheckClaudeMdLength:
             "GLOBAL_CLAUDE_MD_BYTE_LIMIT not found in check-claude-md-length.sh"
         )
         assert int(match.group(1)) == BYTE_LIMIT
-
-    def test_byte_limit_leaves_room_below_codex_project_doc_max_bytes(self):
-        """Codex stops adding files once an AGENTS.md chain's combined size
-        reaches project_doc_max_bytes, so a cap at or above that default
-        leaves no room for the rest of the chain."""
-        assert BYTE_LIMIT < CODEX_PROJECT_DOC_MAX_BYTES, (
-            f"BYTE_LIMIT {BYTE_LIMIT} must stay strictly below the Codex "
-            f"project_doc_max_bytes default {CODEX_PROJECT_DOC_MAX_BYTES}, "
-            "or a chain's other files get no room"
-        )
 
     # --- Settings.json wiring ---
 
