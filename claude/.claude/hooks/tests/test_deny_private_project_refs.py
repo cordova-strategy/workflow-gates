@@ -764,8 +764,7 @@ class TestDenyPrivateProjectRefs:
         assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def test_tracker_deny_text_tells_the_agent_to_reword_or_ask_the_human(self, claude_config_repo):
-        """The tracker deny's remedies are to reword or to stop and ask the human, in every armed repo.
-        It sends the agent to no edit of the stowed hook, and the note forbids an OSS_ALLOWLIST edit."""
+        """The tracker deny's remedies are to reword or to stop and ask the human, in every armed repo."""
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input(self._TRACKER_COMMIT_COMMAND),
