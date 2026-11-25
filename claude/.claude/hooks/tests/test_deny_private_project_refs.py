@@ -654,8 +654,6 @@ class TestDenyPrivateProjectRefs:
         )
 
     def test_claude_config_origin_without_marker_allows_and_marker_arms_the_same_command(self, git_repo):
-        """A `workflow-gates` origin with no marker allows a tracker commit, and writing the marker makes the same
-        command deny, naming the token and the marker path."""
         subprocess.run(
             ["git", "remote", "add", "origin", "git@github.com:forker/workflow-gates.git"],
             cwd=git_repo,
@@ -670,8 +668,6 @@ class TestDenyPrivateProjectRefs:
         assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def test_identity_marker_alone_does_not_arm_gate_and_optin_marker_does(self, git_repo):
-        """The stow reminder's `.claude/claude-config-identity` marker arms nothing here: with only it present, a
-        tracker commit allows, and writing the opt-in marker makes the same command deny."""
         write_arming_marker(git_repo, IDENTITY_MARKER_RELATIVE_PATH)
         command = bash_input(self._TRACKER_COMMIT_COMMAND)
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, command, cwd=git_repo) == "allow"
@@ -1020,8 +1016,7 @@ class TestDenyPrivateProjectRefs:
     def test_optin_marker_below_toplevel_allows_and_toplevel_marker_denies(
         self, unrelated_remote_repo, hook_cwd_relative
     ):
-        """A marker below the toplevel leaves the gate silent. A marker at the toplevel then denies the same
-        command. Running from the directory that holds the nested marker rejects a lookup that walks up from cwd."""
+        """Running from the directory that holds the nested marker rejects a lookup that walks up from cwd."""
         # Deliberately non-arming: the marker lands below the toplevel, where the hook never looks.
         write_arming_marker(unrelated_remote_repo / "sub", REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         assert (
@@ -1058,7 +1053,6 @@ class TestDenyPrivateProjectRefs:
         )
 
     def test_optin_marker_that_is_a_directory_does_not_arm_gate(self, unrelated_remote_repo):
-        """A directory at the marker path leaves the gate silent. Replacing it with a regular file denies."""
         marker_directory = unrelated_remote_repo / REDACTION_OPTIN_MARKER_RELATIVE_PATH
         marker_directory.mkdir(parents=True)
         assert (

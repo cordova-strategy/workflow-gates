@@ -210,8 +210,6 @@ class TestRequireStowReminder:
         assert run_hook(STOW_REMINDER_HOOK, bash_input("git status"), cwd=stow_repo) == "allow"
 
     def test_origin_without_identity_marker_allows_and_restoring_the_marker_denies(self, stow_repo):
-        """A `workflow-gates` origin and a trigger commit allow once the identity marker is gone from the working
-        tree, and restoring the marker makes the hook deny."""
         subprocess.run(
             ["git", "remote", "add", "origin", "git@github.com:someone/workflow-gates.git"],
             cwd=stow_repo,
@@ -225,8 +223,6 @@ class TestRequireStowReminder:
         assert_live_deny_control(stow_repo)
 
     def test_redaction_optin_marker_alone_does_not_arm_hook_and_identity_marker_does(self, stow_repo):
-        """The redaction hook's `.claude/private-projects-optin` marker arms nothing here: with it present and the
-        identity marker gone, a trigger commit allows, and restoring the identity marker makes the hook deny."""
         (stow_repo / IDENTITY_MARKER_RELATIVE_PATH).unlink()
         write_arming_marker(stow_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         commit_new_toplevel_dir(stow_repo, "agents")
@@ -237,7 +233,7 @@ class TestRequireStowReminder:
 
     def test_marker_read_from_linked_worktree_toplevel_when_main_checkout_lacks_it(self, stow_repo, tmp_path):
         """A linked worktree reads its own tree, so a marker removed from the main checkout's working tree
-        does not disarm the hook for a branch that carries the marker. The hook runs from a subdirectory."""
+        does not disarm the hook for a branch that carries the marker."""
         worktree = tmp_path / "linked-worktree"
         add_linked_worktree(stow_repo, worktree, branch="linked-branch")
         (stow_repo / IDENTITY_MARKER_RELATIVE_PATH).unlink()
@@ -251,7 +247,7 @@ class TestRequireStowReminder:
 
     def test_marker_deleted_on_linked_worktree_branch_allows_and_writing_it_back_denies(self, stow_repo, tmp_path):
         """A linked worktree reads its own tree, so a branch that commits the marker's deletion is unarmed even
-        though the main checkout keeps the marker. Writing the marker back in the worktree arms the hook again."""
+        though the main checkout keeps the marker."""
         worktree = tmp_path / "linked-worktree"
         add_linked_worktree(stow_repo, worktree, branch="linked-branch")
         subprocess.run(["git", "rm", "-q", IDENTITY_MARKER_RELATIVE_PATH], cwd=worktree, check=True)
