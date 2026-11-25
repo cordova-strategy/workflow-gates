@@ -12,9 +12,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR, SKILLS_PACKAGE_MIGRATION_END, SKILLS_PACKAGE_MIGRATION_START
+from helpers import (
+    SCRIPTS_DIR,
+    SKILLS_PACKAGE_MIGRATION_END,
+    SKILLS_PACKAGE_MIGRATION_START,
+    extract_install_sh_block,
+)
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
 
 
@@ -22,17 +26,11 @@ def _extract_skills_migration_block() -> str:
     """Same marker-delimited extraction strategy as the other
     test_install_sh_*.py files -- syntax-matching the block would silently
     pick up an edited condition, or miss one, on reordering."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(SKILLS_PACKAGE_MIGRATION_START)
-    assert start != -1, f"{SKILLS_PACKAGE_MIGRATION_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(SKILLS_PACKAGE_MIGRATION_END, start)
-    assert end != -1, f"{SKILLS_PACKAGE_MIGRATION_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(SKILLS_PACKAGE_MIGRATION_START) : end]
-    assert "_stow_migration_lib_realpath_resolves_to" in block, (
-        f"extracted block is missing the migration predicate; markers in {_INSTALL_SH} "
-        f"are probably misplaced. Got: {block!r}"
+    return extract_install_sh_block(
+        SKILLS_PACKAGE_MIGRATION_START,
+        SKILLS_PACKAGE_MIGRATION_END,
+        "_stow_migration_lib_realpath_resolves_to",
     )
-    return block
 
 
 def _run_skills_migration(

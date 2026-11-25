@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import pytest
 
 CLAUDE_DIR = Path(__file__).resolve().parent.parent
+SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 REPO_ROOT = CLAUDE_DIR.parent.parent
 
 HOOKS_DIR = CLAUDE_DIR / "hooks"
@@ -1004,7 +1005,7 @@ def session_start_additional_context(result: subprocess.CompletedProcess) -> str
 
 def session_start_registrations() -> list[tuple[str, dict]]:
     """Returns (matcher, hook entry) for every settings.base.json SessionStart hook, with "" for a matcher-less group."""
-    groups = json.loads((CLAUDE_DIR / "settings.base.json").read_text())["hooks"]["SessionStart"]
+    groups = json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]["SessionStart"]
     return [(group.get("matcher", ""), hook) for group in groups for hook in group["hooks"]]
 
 
@@ -1306,7 +1307,7 @@ def pretooluse_wired_entries(hook: Path) -> list[tuple[str, dict]]:
     convention is a coincidence of current data, not a guarantee.
     """
     if hook.parent == HOOKS_DIR:
-        config_path = CLAUDE_DIR / "settings.base.json"
+        config_path = SETTINGS_BASE_JSON
         expected_invocation = f"~/.claude/hooks/{hook.name}"
     else:
         config_path = hook.parent / "hooks.json"

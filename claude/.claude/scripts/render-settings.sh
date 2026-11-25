@@ -138,6 +138,9 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
   if [[ ! -e "$overlay_file" ]]; then
     refuse_overlay "$overlay_file is a symlink that does not resolve"
   fi
+  if [[ ! -f "$overlay_file" ]]; then
+    refuse_overlay "$overlay_file is not a regular file"
+  fi
   if [[ ! -r "$overlay_file" ]]; then
     refuse_overlay "$overlay_file exists but is not readable"
   fi

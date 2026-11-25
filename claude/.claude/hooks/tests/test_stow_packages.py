@@ -29,29 +29,17 @@ from helpers import (
     SKILLS_PACKAGE_MIGRATION_START,
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
+    extract_install_sh_block,
     link_bash_into,
 )
 
-_INSTALL_SH = REPO_ROOT / "install.sh"
 _STOW_PACKAGES_SH = SCRIPTS_DIR / "stow-packages.sh"
 _RELOCATE_SH = SCRIPTS_DIR / "relocate-claude-config.sh"
 _STOW = shutil.which("stow")
 
 
-def _extract_marked_block(start_marker: str, end_marker: str) -> str:
-    """Same marker-delimited extraction strategy as the other
-    test_install_sh_*.py files -- syntax-matching a block would silently
-    pick up an edited command line, or miss one, on reordering."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(start_marker)
-    assert start != -1, f"{start_marker!r} not found in {_INSTALL_SH}"
-    end = install_text.find(end_marker, start)
-    assert end != -1, f"{end_marker!r} not found after start marker in {_INSTALL_SH}"
-    return install_text[start + len(start_marker) : end]
-
-
 def _extract_stow_adopt_block() -> str:
-    return _extract_marked_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END)
+    return extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END, "stow -v")
 
 
 def _extract_skills_migration_and_stow_adopt_block() -> str:
@@ -60,7 +48,11 @@ def _extract_skills_migration_and_stow_adopt_block() -> str:
     skills_migration_blocks_adopt, set by the first block, is visible to the
     manifest loop in the second."""
     return (
-        _extract_marked_block(SKILLS_PACKAGE_MIGRATION_START, SKILLS_PACKAGE_MIGRATION_END)
+        extract_install_sh_block(
+            SKILLS_PACKAGE_MIGRATION_START,
+            SKILLS_PACKAGE_MIGRATION_END,
+            "_stow_migration_lib_realpath_resolves_to",
+        )
         + "\n"
         + _extract_stow_adopt_block()
     )
@@ -73,7 +65,9 @@ def _extract_skills_migration_stow_adopt_and_blocked_exit_blocks() -> str:
     return (
         _extract_skills_migration_and_stow_adopt_block()
         + "\n"
-        + _extract_marked_block(SKILLS_BLOCKED_EXIT_START, SKILLS_BLOCKED_EXIT_END)
+        + extract_install_sh_block(
+            SKILLS_BLOCKED_EXIT_START, SKILLS_BLOCKED_EXIT_END, "claude-skills was not stowed"
+        )
     )
 
 

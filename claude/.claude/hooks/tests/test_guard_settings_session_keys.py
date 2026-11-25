@@ -1952,8 +1952,9 @@ class TestHookFailurePosture:
 
 class TestPrintGuardedKeysMode:
     """--print-guarded-keys: a direct-invocation escape hatch giving
-    tests and render-settings.sh's own rule-4 drift check a real artifact to
-    compare against instead of source-scanning GUARDED_KEYS_JSON."""
+    tests, including the rule-4 drift check in test_render_settings.py,
+    a real artifact to compare against instead of source-scanning
+    GUARDED_KEYS_JSON."""
 
     def test_print_guarded_keys_prints_json_and_exits_zero_with_no_stdin(self):
         result = subprocess.run(

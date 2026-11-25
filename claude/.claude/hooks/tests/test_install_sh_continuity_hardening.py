@@ -8,9 +8,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import CONTINUITY_HARDENING_END, CONTINUITY_HARDENING_START, SCRIPTS_DIR
+from helpers import (
+    CONTINUITY_HARDENING_END,
+    CONTINUITY_HARDENING_START,
+    INSTALL_SH,
+    SCRIPTS_DIR,
+    extract_install_sh_block,
+)
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
 
 
@@ -28,14 +33,9 @@ def _extract_hardening_block() -> str:
     reordered or a nested conditional is added — and a test that extracts
     the wrong text still passes.
     """
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(CONTINUITY_HARDENING_START)
-    assert start != -1, f"{CONTINUITY_HARDENING_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(CONTINUITY_HARDENING_END, start)
-    assert end != -1, f"{CONTINUITY_HARDENING_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(CONTINUITY_HARDENING_START) : end]
-    assert "chmod 700" in block and "chmod 600" in block, (
-        f"extracted block is missing a chmod; markers in {_INSTALL_SH} are "
+    block = extract_install_sh_block(CONTINUITY_HARDENING_START, CONTINUITY_HARDENING_END, "chmod 700")
+    assert "chmod 600" in block, (
+        f"extracted block is missing chmod 600; markers in {INSTALL_SH} are "
         f"probably misplaced. Got: {block!r}"
     )
     return block
@@ -187,17 +187,9 @@ def _extract_migration_block() -> str:
     install.sh — same delimited-extraction strategy as _extract_hardening_block
     above, for the same reason (avoid stubbing install.sh's other runtime
     dependencies just to reach this block)."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_MIGRATION_FIXTURE_START)
-    assert start != -1, f"{_MIGRATION_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_MIGRATION_FIXTURE_END, start)
-    assert end != -1, f"{_MIGRATION_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_MIGRATION_FIXTURE_START) : end]
-    assert "stow_migrate_adopted_dir" in block, (
-        f"extracted block is missing the migration call; markers in {_INSTALL_SH} are "
-        f"probably misplaced. Got: {block!r}"
+    return extract_install_sh_block(
+        _MIGRATION_FIXTURE_START, _MIGRATION_FIXTURE_END, 'stow_migrate_adopted_dir "$REPO_DIR"'
     )
-    return block
 
 
 def _run_migration_block(

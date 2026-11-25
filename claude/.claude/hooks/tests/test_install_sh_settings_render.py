@@ -21,6 +21,7 @@ from helpers import (
     RC_HELPERS_START,
     REPO_RELOCATION_MANIFEST_START,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     SKILLS_BLOCKED_EXIT_END,
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
@@ -31,8 +32,6 @@ from helpers import (
 
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
 _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
-
-_REAL_SETTINGS_BASE = Path(__file__).resolve().parents[2] / "settings.base.json"
 
 
 def _render_block() -> str:
@@ -238,7 +237,10 @@ class TestRenderInvokeBlockAbortsOnMissingBase:
 
         assert result.returncode == 1
         assert "[install] error: render-settings.sh failed (exit 1)" in result.stderr
-        assert "stopped before" in result.stderr
+        assert (
+            "stopped before the legacy config migration, machine-level opt-ins, "
+            "marketplace and project-plugin registration, and ~/.local/bin PATH wiring"
+        ) in result.stderr
         assert "Fix the error above, then re-run ./install.sh" in result.stderr
 
     def test_failure_without_a_settings_json_says_no_deny_rules_or_hooks_are_active(
@@ -494,7 +496,7 @@ class TestFirstRenderFromADanglingSymlinkedSettingsJson:
     ) -> None:
         repo_dir = _make_render_repo(tmp_path / "repo")
         home = _make_home(tmp_path / "home")
-        shutil.copy(_REAL_SETTINGS_BASE, home / ".claude" / "settings.base.json")
+        shutil.copy(SETTINGS_BASE_JSON, home / ".claude" / "settings.base.json")
         # The symlink targets a tracked-file path that does not exist.
         (home / ".claude" / "settings.json").symlink_to(repo_dir / "claude" / ".claude" / "settings.json")
 
@@ -503,7 +505,7 @@ class TestFirstRenderFromADanglingSymlinkedSettingsJson:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "dropped" not in result.stderr
         rendered = json.loads((home / ".claude" / "settings.json").read_text())
-        real_base = json.loads(_REAL_SETTINGS_BASE.read_text())
+        real_base = json.loads(SETTINGS_BASE_JSON.read_text())
         assert rendered == real_base
 
     def test_value_chosen_after_the_first_render_persists_across_later_renders(
@@ -511,7 +513,7 @@ class TestFirstRenderFromADanglingSymlinkedSettingsJson:
     ) -> None:
         repo_dir = _make_render_repo(tmp_path / "repo")
         home = _make_home(tmp_path / "home")
-        shutil.copy(_REAL_SETTINGS_BASE, home / ".claude" / "settings.base.json")
+        shutil.copy(SETTINGS_BASE_JSON, home / ".claude" / "settings.base.json")
         first = _run_blocks(_render_block(), home, repo_dir)
         assert first.returncode == 0, f"stderr={first.stderr!r}"
         rendered_path = home / ".claude" / "settings.json"

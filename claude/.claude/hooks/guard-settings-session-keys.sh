@@ -105,11 +105,8 @@ GUARDED_KEYS_JSON='[
   "env.ANTHROPIC_MODEL"
 ]'
 
-# Direct-invocation mode for tests, including the drift check against
-# render-settings.sh's dotted-path carry-forward rule: prints GUARDED_KEYS_JSON
-# as JSON and exits.
-# It runs before _lib.sh is sourced because a CLI call has no stdin JSON and
-# _lib_parse_tool_input_or_deny is fail-closed.
+# Direct-invocation mode for tests. It runs before _lib.sh is sourced because a
+# CLI call has no stdin JSON and _lib_parse_tool_input_or_deny is fail-closed.
 if [ "${1:-}" = "--print-guarded-keys" ]; then
   printf '%s\n' "$GUARDED_KEYS_JSON"
   exit 0

@@ -22,27 +22,16 @@ from helpers import (
     SCRIPTS_DIR,
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
+    extract_install_sh_block,
     require_real_binary,
 )
-
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 
 
 def _extract_stow_adopt_block() -> str:
     """Same marker-delimited extraction strategy as the other
     test_install_sh_*.py files -- syntax-matching the stow invocation would
     silently pick up an edited command line, or miss one, on reordering."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(STOW_ADOPT_IGNORE_START)
-    assert start != -1, f"{STOW_ADOPT_IGNORE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(STOW_ADOPT_IGNORE_END, start)
-    assert end != -1, f"{STOW_ADOPT_IGNORE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(STOW_ADOPT_IGNORE_START) : end]
-    assert "stow -v" in block, (
-        f"extracted block is missing the stow invocation; markers in {_INSTALL_SH} "
-        f"are probably misplaced. Got: {block!r}"
-    )
-    return block
+    return extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END, "stow -v")
 
 
 def _make_package(tmp_path: Path) -> Path:

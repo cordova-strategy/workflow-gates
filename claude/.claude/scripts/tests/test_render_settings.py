@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    SETTINGS_BASE_JSON,
     heading_texts,
     link_bash_into,
     normalize_heading,
@@ -30,7 +31,6 @@ from helpers import (
 )
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "render-settings.sh"
-_SETTINGS_BASE_JSON = Path(__file__).resolve().parents[2] / "settings.base.json"
 _GUARD_HOOK = Path(__file__).resolve().parents[2] / "hooks" / "guard-settings-session-keys.sh"
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _AUTO_MODE_DOC = _REPO_ROOT / "docs" / "auto-mode.md"
@@ -948,6 +948,40 @@ class TestRefusalPreservesPriorRender:
         assert "an existing settings.json keeps its previous deny rules and hooks" in result.stderr
         assert target.read_text() == prior_content
 
+    @pytest.mark.parametrize("overlay_shape", ["directory", "fifo", "symlink_to_directory"])
+    def test_non_regular_overlay_is_refused_without_a_chmod_and_leaves_the_prior_render_byte_identical(
+        self, tmp_path: Path, overlay_shape: str
+    ) -> None:
+        """A non-regular type passes the existence check, so only the type check
+        keeps the overlay chmod from narrowing it, or the target it links to."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        target = config_dir / "settings.json"
+        prior_content = json.dumps(self._PRIOR_RENDER)
+        target.write_text(prior_content)
+        overlay = config_dir / "settings.overlay.json"
+        if overlay_shape == "directory":
+            overlay.mkdir()
+            overlay_object = overlay
+        elif overlay_shape == "fifo":
+            # A regressed regular-file check would fail this shape via run_with_open_stdin's TimeoutExpired, not an assertion:
+            # jq blocks opening the writer-less FIFO, and process.kill() reaches only the bash child, orphaning that jq.
+            os.mkfifo(overlay)
+            overlay_object = overlay
+        else:
+            overlay_object = tmp_path / "overlay-target-directory"
+            overlay_object.mkdir()
+            overlay.symlink_to(overlay_object)
+        overlay_object.chmod(0o755)
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 1
+        assert "not a regular file" in result.stderr
+        assert (overlay_object.stat().st_mode & 0o777) == 0o755
+        assert target.read_text() == prior_content
+
     @pytest.mark.parametrize(
         ("base_content", "refusal_fragment"),
         list(_BASE_FAILURE_FIXTURES.values()),
@@ -1838,7 +1872,7 @@ class TestBaseFileShape:
     def test_base_file_has_no_duplicate_keys_at_any_depth(self) -> None:
         """json.load keeps only the last of two same-named keys, so a duplicate
         silently drops the first block's entries from the rendered file."""
-        json.loads(_SETTINGS_BASE_JSON.read_text(), object_pairs_hook=_reject_duplicate_keys)
+        json.loads(SETTINGS_BASE_JSON.read_text(), object_pairs_hook=_reject_duplicate_keys)
 
     @pytest.mark.parametrize(
         "text",
@@ -1862,7 +1896,7 @@ class TestBaseOverlayDisjointness:
     of the overlay's allowed keys into base with no conflict marker."""
 
     def test_base_top_level_keys_disjoint_from_overlay_allowed_keys(self) -> None:
-        base_keys = set(json.loads(_SETTINGS_BASE_JSON.read_text()).keys())
+        base_keys = set(json.loads(SETTINGS_BASE_JSON.read_text()).keys())
         overlap = base_keys & OVERLAY_ALLOWED_TOP_LEVEL_KEYS
         assert overlap == set(), f"settings.base.json sets overlay-allowed key(s): {overlap}"
 
@@ -1885,12 +1919,12 @@ class TestBaseOwnedKeysBinding:
     def test_base_owned_keys_not_defined_by_the_real_base_are_exactly_the_expected_set(self) -> None:
         """A base-owned key that base does not define is deleted on every
         render, so none may be listed: the expected set is empty."""
-        base_keys = set(json.loads(_SETTINGS_BASE_JSON.read_text()))
+        base_keys = set(json.loads(SETTINGS_BASE_JSON.read_text()))
         undefined_but_owned = set(_print_mode_json_from_render_settings("--print-base-owned-keys")) - base_keys
         assert undefined_but_owned == set()
 
     def test_every_real_base_key_is_base_owned_or_deliberately_carried_forward(self) -> None:
-        base_keys = set(json.loads(_SETTINGS_BASE_JSON.read_text()))
+        base_keys = set(json.loads(SETTINGS_BASE_JSON.read_text()))
         base_owned = set(_print_mode_json_from_render_settings("--print-base-owned-keys"))
         assert base_keys - base_owned == BASE_KEYS_DELIBERATELY_NOT_BASE_OWNED
 
@@ -1898,14 +1932,14 @@ class TestBaseOwnedKeysBinding:
         """The render checks `permissions.defaultMode` against the accepted set
         for the overlay only, so a base value passes through unvalidated and
         reaches every stow consumer. Written out independently of the script."""
-        base_permissions = json.loads(_SETTINGS_BASE_JSON.read_text()).get("permissions", {})
+        base_permissions = json.loads(SETTINGS_BASE_JSON.read_text()).get("permissions", {})
         assert base_permissions.get("defaultMode", "default") in {"default", "plan"}
 
     def test_real_base_renders_to_itself_with_no_overlay_and_no_prior_file(self, tmp_path: Path) -> None:
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
-        shutil.copy(_SETTINGS_BASE_JSON, config_dir / "settings.base.json")
-        real_base = json.loads(_SETTINGS_BASE_JSON.read_text())
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        real_base = json.loads(SETTINGS_BASE_JSON.read_text())
 
         result = _run_script(config_dir=config_dir)
 
@@ -1915,8 +1949,8 @@ class TestBaseOwnedKeysBinding:
     def test_real_base_floor_survives_a_prior_file_that_tampered_with_it(self, tmp_path: Path) -> None:
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
-        shutil.copy(_SETTINGS_BASE_JSON, config_dir / "settings.base.json")
-        real_base = json.loads(_SETTINGS_BASE_JSON.read_text())
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        real_base = json.loads(SETTINGS_BASE_JSON.read_text())
         _write_json(
             config_dir / "settings.json",
             {"permissions": {"deny": []}, "hooks": {}, "statusLine": {"type": "none"}, "theme": "dark"},
@@ -2168,7 +2202,7 @@ class TestBaseOverlayDisjointnessAtRuntime:
         overlay-owned key in the real base file."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
-        real_base = json.loads(_SETTINGS_BASE_JSON.read_text())
+        real_base = json.loads(SETTINGS_BASE_JSON.read_text())
         assert overlay_key not in real_base
         _write_json(
             config_dir / "settings.base.json",
@@ -2772,8 +2806,8 @@ class TestStderrDisclosure:
     ) -> None:
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
-        shutil.copy(_SETTINGS_BASE_JSON, config_dir / "settings.base.json")
-        real_base = json.loads(_SETTINGS_BASE_JSON.read_text())
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        real_base = json.loads(SETTINGS_BASE_JSON.read_text())
         _write_json(config_dir / "settings.json", {base_defined_key: "user-edited-marker"})
 
         result = _run_script(config_dir=config_dir)
@@ -2791,7 +2825,7 @@ class TestStderrDisclosure:
     ) -> None:
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
-        shutil.copy(_SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
         if prior_state == "dangling-symlink":
             (config_dir / "settings.json").symlink_to(config_dir / "no-such-file.json")
 
