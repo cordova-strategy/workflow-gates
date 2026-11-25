@@ -2,10 +2,11 @@
 
 *2026-11-24.*
 
-The rule is the bullet in `claude/.claude/CLAUDE.md` § "Prose and Output Format" that begins "Point only at content you sent". This record covers why it is a prose rule rather than a display setting or a hook. It targets two shapes of one failure:
+The rule is the bullet in `claude/.claude/CLAUDE.md` § "Prose and Output Format" that begins "Point only at content your reader received". This record covers why it is a prose rule rather than a display setting or a hook. It targets three shapes of one failure:
 
 - An agent writes content only in its thinking, then asks an `AskUserQuestion` question that depends on it.
 - A text reply points at content that no earlier reply held.
+- A dispatched agent's return points at text it wrote earlier in its run, which its dispatcher never receives.
 
 ## Alternatives declined
 
@@ -24,6 +25,7 @@ A read of local session transcripts checked the first two hook bullets against r
 ## Limits
 
 - Nothing measures adherence to the bullet. No instrument under `evals/` scores whether an agent sends content before pointing at it. The replay bench measures comment density in `code-writer`'s first drafts (`evals/README.md` § "Replay bench").
+- The bullet's wording also covers a dispatched agent's return to its dispatcher, and the same gap applies there: nothing scores that case.
 
 ## When to reopen
 
