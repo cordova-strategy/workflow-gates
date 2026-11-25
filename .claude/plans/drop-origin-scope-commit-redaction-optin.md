@@ -82,7 +82,9 @@ Rows:
    - Status 1 exits 0 unless the marker is present. With the marker, it sets the whole-tree pathspec, the note and the `Rewrite` lead.
    - Any other status denies.
 4. Mechanism: the scope block keeps only its marker branch, now unconditional. It removes an arm and adds no mechanism. `anchors: row3`
-5. `[verified: deny-private-project-refs.sh:475, :494; require-stow-reminder.sh:119, :130; test_deny_private_project_refs.py:864-874, :936-961; test_require_stow_reminder.py:426-443; Grep of test_require_stow_reminder.py for "worktree" found no test]` Both hooks resolve REPO_ROOT with `git rev-parse --show-toplevel`, which is the worktree's own root in a linked worktree. The stow reminder runs it from the tool input's cwd. The deny hook's tests already pin the subdirectory lookup and the linked-worktree lookup. Two stow deny tests already run from a subdirectory, so they also pin the marker lookup once `stow_repo` commits the marker. No stow test runs in a linked worktree, so this plan adds that pin. `anchors: row4`
+5. `[verified: deny-private-project-refs.sh:475, :494; require-stow-reminder.sh:119, :130; test_deny_private_project_refs.py:864-874, :936-961; test_require_stow_reminder.py:426-443; Grep of test_require_stow_reminder.py for "worktree" found no test]` No stow test runs in a linked worktree, so this plan adds that pin. Both hooks resolve REPO_ROOT with `git rev-parse --show-toplevel`, which is the worktree's own root in a linked worktree. The stow reminder runs it from the tool input's cwd. Existing tests already pin the other lookups. `anchors: row4`
+   - The deny hook's tests pin the subdirectory lookup and the linked-worktree lookup.
+   - Two stow deny tests run from a subdirectory, so they also pin the marker lookup once `stow_repo` commits the marker.
 6. `[verified: .gitignore:9-13; main checkout .git/info/exclude:19]` `.gitignore` ignores neither marker path. This machine's `.git/info/exclude` lists `.claude/private-projects-optin`. Staging that marker therefore needs `git add -f`. `[unverified]` gitignore(5), not read this session, says an ignore rule never affects a tracked file, so the exclude line stops mattering once the marker is committed. `anchors: row4`
 7. `[verified: deny-private-project-refs.sh:487-498; test_deny_private_project_refs.py:655-720]` Regression: a claude-config checkout whose tree lacks the marker was scanned through the origin arm, which never reads the tree, and is now silent. `docs/hooks.md:26` counts this as a regression. Row 28 accepts it. `anchors: row4`
    - A branch or worktree cut before the marker commit, and a bisect step at an older commit.
@@ -125,7 +127,10 @@ Rows:
 37. Superseded by row 42: no message loss remains. `anchors: row10`
 38. `[verified: deny-private-project-refs.sh:487-498; require-stow-reminder.sh:136-138]` A fork whose origin URL names neither `claude-config` nor `workflow-gates` gets neither hook today. The committed markers arm both after its next sync, which adds restriction only. `anchors: row4`
 39. `[verified: claude/.claude/scripts/stow-packages.sh:26-29; repo CLAUDE.md "Working in this repo"]` The stow packages are `claude` and `claude-skills`, so both markers at the repo-root `.claude/` are outside them. The edited hooks and `_lib.sh` are existing files under `claude/.claude/`, which go live on `git pull`. No stow user re-runs `./install.sh` for this change. `anchors: row38`
-40. `[unverified]` On a stow user's first sync, git refuses a pull that would overwrite an untracked, unignored copy of either marker path, before writing anything. A copy committed with different text gives an add/add conflict. An ignored untracked copy, such as one under this machine's exclude line, is replaced without a prompt. The platform reviewer stated these. The `CHANGELOG.md` entry omits them, so no check is scheduled (Verification 8). `anchors: row38`
+40. `[unverified]` The `CHANGELOG.md` entry omits first-sync behavior for a pre-existing copy of either marker path, so no check is scheduled (Verification 8). The platform reviewer stated these cases for a stow user's first sync. `anchors: row38`
+    - An untracked, unignored copy makes git refuse the pull before it writes anything.
+    - A copy committed with different text gives an add/add conflict.
+    - An ignored untracked copy, such as one under this machine's exclude line, is replaced without a prompt.
 41. `[engineer-verified: "Proceed anyway"]` The engineer proceeds at the revised estimate of about 900 changed lines. The label covers only that choice, and row 27 stays as the record of the first estimate. The message-scan change below adds about 20 lines, for about 920. `anchors: row27`
 42. `[engineer-verified: "Keep scanning the message (Recommended)"]` For a commit that stages only files under `claude/.claude/hooks/tests/`, the engineer chose to keep scanning its message in every armed repo. The label covers only that choice. `anchors: row9`
 43. `[unverified]` The option's description was the session's wording, built on this plan's earlier proposal: decide whether to scan the message from the staged diff before the exclusion applies, with a `git diff --cached --quiet` read. Row 44 implements it. `anchors: row42`
@@ -137,6 +142,7 @@ Rows:
 45. `[verified: deny-private-project-refs.sh:194-195, :634, :680-686]` In claude-config, a commit that stages only files under `claude/.claude/hooks/tests/` has its message unscanned at the merge-base. Row 44 scans it, which adds restriction only. An index that matches HEAD (`--amend -m`, `--allow-empty -m`, nothing staged) still leaves the message unscanned, as header :192-193 records. `anchors: row44`
 46. `[engineer-verified: "Accept the loss (Recommended)"]` The engineer accepted, as the answer to a second question, that a repository the old origin-URL substring match armed and that carries no `.claude/private-projects-optin` is no longer scanned by the redaction hook, and no longer reminded by the stow reminder unless it commits `.claude/claude-config-identity`. Row 10 binds the same label to a different question. This label covers only this acceptance. `anchors: row7`
 47. `[engineer-verified: "Keep working-tree only (Recommended)"]` The engineer chose that the redaction hook reads the marker from the working tree only, and does not also arm from the checked-out commit's tree. The label covers only that choice. `anchors: row28`
+48. `[engineer-verified: "Add it to the plan (Recommended)"]` The engineer chose to add `claude/.claude/hooks/deny-pii-in-commits.sh` to this plan's Critical files, keeping its one-line comment fix. The label covers only that file and edit. `anchors: row3`
 
 ## Critical files
 
@@ -146,6 +152,7 @@ Rows:
   - `# Presence of this file at the toplevel arms require-stow-reminder.sh here.`
   - `# Any repo can add this file, so a hook may only add a check on its presence, never relax one.` (row 36)
 - `claude/.claude/hooks/_lib.sh`: delete `_lib_origin_names_claude_config` and its header (:829-856).
+- `claude/.claude/hooks/deny-pii-in-commits.sh`: its header comment names where the redaction hook's content scans run. Reword it to "only in repos that commit `.claude/private-projects-optin`, claude-config among them" (row 48).
 - `claude/.claude/hooks/deny-private-project-refs.sh`:
   - Header :27-31: the content scans run only in a repo with `.claude/private-projects-optin` at its toplevel, which claude-config commits itself, and are silent elsewhere. Delete :35-36 and :155-156.
   - Header :168-170: drop "In a repo armed only by", so the bullet covers every armed repo. At :171, "a marker-armed repo" becomes "an armed repo, claude-config included".
@@ -282,7 +289,8 @@ Projected diff: about 920 changed lines, roughly 500 of them deletions. The esti
    - In claude-config, the tracker deny no longer tells the agent to edit `OSS_ALLOWLIST`. In every armed repo, the agent rewords or stops and asks the human, and only the human extends the allowlist (rows 33-34).
    - A repository the old origin-URL substring match armed, and that carries no marker, is no longer covered by the redaction hook or the stow reminder. Committing `.claude/private-projects-optin` re-arms the first, and `.claude/claude-config-identity` re-arms the second (row 46).
    - The engineer's keep of working-tree-only arming, with no arming from the checked-out commit's tree (row 47).
-   - The shared marker helper in `claude/.claude/tests/helpers.py`, and the pre-existing `ruff format` drift in `test_deny_private_project_refs.py`, which also fails at the merge base.
+   - The shared marker helper in `claude/.claude/tests/helpers.py`.
+   - `test_deny_private_project_refs.py` has pre-existing `ruff format` drift that also fails at the merge base.
    - This branch merges before #1560, whose owner rebases, cuts down or closes it (row 35).
 
 ## Out of scope
