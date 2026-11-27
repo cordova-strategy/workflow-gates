@@ -375,6 +375,10 @@ Alternatives weighed:
 47. The issue's figures come from M6 runs made in one of this repository's worktrees (M8). [engineer-verified: "keep it simple and base it on this repo's data"] A mode spanning other repositories waits until this repository's data proves too thin. [engineer-verified: "if we need more data, then we'll add that all repos option later"] M6 scopes as the sibling `--this-repo` commands do, with no repository-identity refusal of its own. [engineer-verified: "yes, go with matching the siblings"] The engineer's reason: [engineer-verified: "they all work by running and assessing whatever repo they're in. So I don't know why we would handle this one differently than the others."] Row 46 holds the session's description of that option.
 48. The plan proceeds at its projected size. [engineer-verified: "Proceed anyway"]
 49. PR A also gives `_repo_tracked_agent_type_names` the tracked-skill listing's environment strip and error-tolerant decoding, which `read-cost`, `reviewer-reads` and `subagent-mix` inherit. [engineer-verified: "Keep it (Recommended)"] `cost-counts` reads the same accessor and inherits it too. [verified: `subagent_mix.py:558`]
+50. `code-file-size-exceptions.toml` joins this plan's Critical files. [engineer-verified: "Yes, add it (Recommended)"]
+  anchors: root
+51. `claude/.claude/scripts/tests/_compaction_context_helpers.py` and `claude/.claude/scripts/tests/_publication_scope_helpers.py` join this plan's Critical files. [engineer-verified: "Yes, add both (Recommended)"]
+  anchors: root
 
 ## Critical files
 
@@ -400,6 +404,8 @@ Four PRs merge in the order below (M9). Each PR's implementation is one `code-wr
 - New `claude/.claude/scripts/tests/_skill_reinjection_helpers.py`: builders for `compact_boundary` and `invoked_skills` records, and a stub for the tracked-skill allowlist.
 - `claude/.claude/scripts/tests/conftest.py` and `claude/.claude/scripts/tests/_read_cost_helpers.py`: one shared `--this-repo` args builder and project slug (row 44).
 - `claude/.claude/scripts/tests/test_transcript_shared_fixtures.py`: direct tests for those conftest helpers (row 45).
+- `code-file-size-exceptions.toml` (row 50).
+- `claude/.claude/scripts/tests/_compaction_context_helpers.py` and `claude/.claude/scripts/tests/_publication_scope_helpers.py` (row 51).
 - `claude/.claude/scripts/tests/test_transcript_redaction.py`.
 - `claude/.claude/scripts/tests/test_transcript_cli.py` (`:156`).
 - `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`.
