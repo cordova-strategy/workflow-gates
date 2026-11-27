@@ -35,6 +35,7 @@ import time
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     CANARY_CONTENT,
     HOOKS_DIR,
@@ -1732,13 +1733,21 @@ class TestNudgeHandoffNearContextCap:
         assert result.returncode == 0
         assert result.stdout.strip() != "", "schema-unreadable must not suppress the nudge"
 
-    def test_killswitch_suppresses(self, tmp_path):
-        """Presence of ~/.claude/.handoff-nudge-disabled suppresses nudge and produces no log line."""
+    @pytest.mark.parametrize(
+        "disable_nudge",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, "handoff_nudge = false\n"),
+            lambda claude_dir: (claude_dir / ".handoff-nudge-disabled").touch(),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_killswitch_suppresses(self, tmp_path, disable_nudge):
+        """A `handoff_nudge = false` row or the legacy file suppresses the nudge and produces no log line."""
         transcript = tmp_path / "t.jsonl"
         _write_transcript(transcript, [_record_totalling(ABOVE_LARGE)])
         claude_dir = tmp_path / ".claude"
         claude_dir.mkdir(parents=True)
-        (claude_dir / ".handoff-nudge-disabled").touch()
+        disable_nudge(claude_dir)
         result = _run_hook(_base_payload(transcript), tmp_path)
         assert result.returncode == 0
         assert result.stdout.strip() == ""
@@ -2732,8 +2741,7 @@ class TestNudgeHandoffNearContextCap:
         """The kill-switch is read from CONFIG_DIR when CLAUDE_CONFIG_DIR is
         set, not from $HOME/.claude."""
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / ".handoff-nudge-disabled").touch()
+        append_config_rows(config_dir, "handoff_nudge = false\n")
         transcript = tmp_path / "t.jsonl"
         _write_transcript(transcript, [_record_totalling(ABOVE_LARGE)])
         result = _run_hook(
@@ -3467,7 +3475,7 @@ class TestCheckMode:
         config_dir.mkdir()
         _seed_session(config_dir, os.getpid())
         _seed_transcript(config_dir, [_record_totalling(ABOVE_LARGE)])
-        (config_dir / ".handoff-nudge-disabled").touch()
+        append_config_rows(config_dir, "handoff_nudge = false\n")
         # A decoy under the default location must not be what gets read.
         home_config = _default_config_dir(tmp_path)
         home_config.mkdir(parents=True, exist_ok=True)
@@ -3648,7 +3656,7 @@ class TestCheckMode:
         """The kill-switch suppresses notifying, not measuring — a session
         that explicitly asks for a number still gets one."""
         config_dir = self._seeded(tmp_path, total=ABOVE_LARGE)
-        (config_dir / ".handoff-nudge-disabled").touch()
+        append_config_rows(config_dir, "handoff_nudge = false\n")
         payload = _check_json(_run_check(tmp_path))
         assert payload["status"] == "ok"
         assert payload["estimate"] == ABOVE_LARGE

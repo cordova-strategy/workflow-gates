@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import HOOKS_DIR, build_path_without, run_hook_session_start
 
 SET_SESSION_TITLE_HOOK = HOOKS_DIR / "set-session-title-from-branch.sh"
@@ -435,9 +436,17 @@ class TestSetSessionTitleFromBranch:
 
     # ---------- kill switches -------------------------------------------
 
-    def test_machine_global_kill_switch(self, feature_clone, isolated_home):
+    @pytest.mark.parametrize(
+        "disable_title",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, "session_title_from_branch = false\n"),
+            lambda claude_dir: (claude_dir / ".session-title-disabled").touch(),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_machine_global_kill_switch(self, feature_clone, isolated_home, disable_title):
         (isolated_home / ".claude").mkdir()
-        (isolated_home / ".claude" / ".session-title-disabled").touch()
+        disable_title(isolated_home / ".claude")
         assert _title(feature_clone, isolated_home) is None
 
     def test_per_repo_kill_switch_from_main_tree(self, feature_clone, isolated_home):
@@ -476,8 +485,7 @@ class TestSetSessionTitleFromBranch:
         """The machine-global kill switch is read from CLAUDE_CONFIG_DIR
         when set, not from $HOME/.claude."""
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / ".session-title-disabled").touch()
+        append_config_rows(config_dir, "session_title_from_branch = false\n")
         assert _title(
             feature_clone, isolated_home, extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)}
         ) is None
@@ -487,8 +495,9 @@ class TestSetSessionTitleFromBranch:
     ):
         """The legacy $HOME/.claude kill-switch location is not consulted
         once CLAUDE_CONFIG_DIR is set — the title still fires."""
-        (isolated_home / ".claude").mkdir()
-        (isolated_home / ".claude" / ".session-title-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "session_title_from_branch = false\n")
+        # Control: with CLAUDE_CONFIG_DIR unset the same row suppresses, so it is well-formed.
+        assert _title(feature_clone, isolated_home) is None
         config_dir = tmp_path / "profile"
         config_dir.mkdir()
         assert _title(

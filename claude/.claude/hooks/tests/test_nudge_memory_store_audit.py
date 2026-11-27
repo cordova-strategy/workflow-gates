@@ -22,6 +22,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import HOOKS_DIR, assert_cap_engaged, build_isolated_hook, build_path_without
 
 from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
@@ -116,12 +117,6 @@ def _write_shim(shim_dir: Path, name: str, body: str) -> None:
     shim = shim_dir / name
     shim.write_text(f"#!/bin/bash\n{body}\n")
     shim.chmod(shim.stat().st_mode | stat.S_IXUSR)
-
-
-def _write_state_toml(home: Path, content: str) -> None:
-    """Write <config-dir>/claude-config.toml with the given content."""
-    _config_dir(home).mkdir(parents=True, exist_ok=True)
-    (_config_dir(home) / "claude-config.toml").write_text(content)
 
 
 def _path_with_shims(shim_dir: Path) -> str:
@@ -227,7 +222,7 @@ class TestNudgeMemoryStoreAudit:
     def test_corrupted_schema_row_keeps_nudge_enabled(self, tmp_path, corrupted_row):
         """A config-keys.psv with the memory_audit_nudge row absent or
         truncated to two fields is a schema-read failure, which leaves the
-        nudge enabled -- even beside a legacy kill-switch file."""
+        nudge enabled -- even beside a `memory_audit_nudge = false` row."""
         isolated_hook = build_isolated_hook(tmp_path, NUDGE_HOOK, extra_links=(WC_TOTAL_ROW_AWK_PROGRAM,))
         kept_rows = [
             line
@@ -237,8 +232,7 @@ class TestNudgeMemoryStoreAudit:
         if corrupted_row is not None:
             kept_rows.append(corrupted_row)
         (isolated_hook.parent / "config-keys.psv").write_text("\n".join(kept_rows) + "\n")
-        _config_dir(tmp_path).mkdir(parents=True, exist_ok=True)
-        (_config_dir(tmp_path) / ".memory-audit-nudge-disabled").touch()
+        append_config_rows(_config_dir(tmp_path), "memory_audit_nudge = false\n")
         _write_memory_file(
             tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-corrupt-schema", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 3
         )
@@ -259,7 +253,7 @@ class TestNudgeMemoryStoreAudit:
         """memory_audit_nudge = false suppresses before any scan: a recording
         find shim on PATH is never invoked, so this cannot pass for a check
         that ran after the scan."""
-        _write_state_toml(tmp_path, "memory_audit_nudge = false\n")
+        append_config_rows(_config_dir(tmp_path), "memory_audit_nudge = false\n")
         _write_memory_file(
             tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-toml-false", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 5
         )
@@ -289,7 +283,7 @@ class TestNudgeMemoryStoreAudit:
         """An explicit memory_audit_nudge = true row wins over the legacy
         sentinel file, so the documented re-enable recipe also switches the
         legacy file off."""
-        _write_state_toml(tmp_path, "memory_audit_nudge = true\n")
+        append_config_rows(_config_dir(tmp_path), "memory_audit_nudge = true\n")
         (_config_dir(tmp_path) / ".memory-audit-nudge-disabled").touch()
         _write_memory_file(
             tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-true-over-legacy", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 2
@@ -301,7 +295,7 @@ class TestNudgeMemoryStoreAudit:
     def test_legacy_disabled_file_alone_suppresses(self, tmp_path):
         """With no memory_audit_nudge row in the config file, the legacy
         sentinel file alone disables the nudge."""
-        _write_state_toml(tmp_path, "# no memory_audit_nudge row\n")
+        append_config_rows(_config_dir(tmp_path), "# no memory_audit_nudge row\n")
         (_config_dir(tmp_path) / ".memory-audit-nudge-disabled").touch()
         _write_memory_file(
             tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-legacy-only", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 2
@@ -313,7 +307,7 @@ class TestNudgeMemoryStoreAudit:
     def test_non_bare_false_value_is_malformed_and_nudge_fires(self, tmp_path):
         """A quoted "false" is a malformed line for a bool key, so the nudge
         keeps firing."""
-        _write_state_toml(tmp_path, 'memory_audit_nudge = "false"\n')
+        append_config_rows(_config_dir(tmp_path), 'memory_audit_nudge = "false"\n')
         _write_memory_file(
             tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-quoted-false", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 2
         )

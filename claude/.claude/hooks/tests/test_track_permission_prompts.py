@@ -3,7 +3,8 @@
 Notification hook (matcher permission_prompt) that appends the raw
 Notification payload — redacted for credential-shaped strings, plus one
 added `logged_at` field — to a local, gitignored JSONL log, when the
-per-developer sentinel ~/.claude/track-permission-prompts exists. The hook
+per-developer `permission_prompt_tracking = true` row sits in
+~/.claude/claude-config.toml. The hook
 only logs: it gates nothing, has no deny primitive, and every path exits 0.
 
 Synthetic values used in these tests — all invented, none a real secret:
@@ -20,12 +21,12 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import HOOKS_DIR, build_path_without
 
 TRACK_HOOK = HOOKS_DIR / "track-permission-prompts.sh"
 
 LOG_FILENAME = ".permission-prompt-log.jsonl"
-SENTINEL_FILENAME = "track-permission-prompts"
 
 CREDENTIAL_TOKEN = "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
 REDACTED = "[REDACTED-CREDENTIAL]"
@@ -58,9 +59,8 @@ def _notification_payload(**overrides) -> dict:
     return payload
 
 
-def _enable_sentinel(config_dir: Path) -> None:
-    config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / SENTINEL_FILENAME).touch()
+def _enable_tracking(config_dir: Path) -> None:
+    append_config_rows(config_dir, "permission_prompt_tracking = true\n")
 
 
 def _log_path(config_dir: Path) -> Path:
@@ -93,23 +93,23 @@ def _path_with_jq_that_fails_on_walk(farm_dir: Path) -> str:
 
 class TestTrackPermissionPrompts:
     # ------------------------------------------------------------------ #
-    # Sentinel gate                                                       #
+    # Config-row gate                                                     #
     # ------------------------------------------------------------------ #
 
     def test_sentinel_absent_is_no_op(self, tmp_path):
-        """Without the sentinel, a matching Notification event exits 0 and
-        never creates the log file."""
+        """Without a `permission_prompt_tracking = true` row, a matching
+        Notification event exits 0 and never creates the log file."""
         config_dir = tmp_path / ".claude"
         config_dir.mkdir()
         result = _run_hook(json.dumps(_notification_payload()), tmp_path)
         assert result.returncode == 0
         assert not _log_path(config_dir).exists()
 
-    def test_sentinel_present_appends_log_line(self, tmp_path):
-        """With the sentinel present, a matching Notification event appends
-        exactly one line."""
+    def test_tracking_row_true_appends_log_line(self, tmp_path):
+        """With a `permission_prompt_tracking = true` row, a matching Notification
+        event appends exactly one line."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook(json.dumps(_notification_payload()), tmp_path)
         assert result.returncode == 0
         log_lines = _log_path(config_dir).read_text().splitlines()
@@ -121,10 +121,10 @@ class TestTrackPermissionPrompts:
 
     def test_non_notification_event_is_ignored(self, tmp_path):
         """A non-Notification hook_event_name is ignored even with the
-        sentinel present — the defense-in-depth self-check does not rely
+        tracking row set — the defense-in-depth self-check does not rely
         solely on the settings.json matcher."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         payload = _notification_payload(hook_event_name="PreToolUse")
         result = _run_hook(json.dumps(payload), tmp_path)
         assert result.returncode == 0
@@ -135,10 +135,10 @@ class TestTrackPermissionPrompts:
     # ------------------------------------------------------------------ #
 
     def test_uses_config_dir_when_set(self, tmp_path):
-        """CLAUDE_CONFIG_DIR relocates both the sentinel lookup and the log
+        """CLAUDE_CONFIG_DIR relocates both the config-row lookup and the log
         destination away from $HOME/.claude."""
         config_dir = tmp_path / "profile"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook(
             json.dumps(_notification_payload()),
             tmp_path,
@@ -153,7 +153,7 @@ class TestTrackPermissionPrompts:
         call-site contract; the hook fails open (no log written) rather
         than resolving against an unstated cwd."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook(
             json.dumps(_notification_payload()),
             tmp_path,
@@ -169,7 +169,7 @@ class TestTrackPermissionPrompts:
     def test_malformed_json_stdin_is_fail_open(self, tmp_path):
         """Non-JSON stdin does not crash the hook or create the log."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook("not valid json {{", tmp_path)
         assert result.returncode == 0
         assert not _log_path(config_dir).exists()
@@ -177,7 +177,7 @@ class TestTrackPermissionPrompts:
     def test_empty_stdin_is_fail_open(self, tmp_path):
         """Empty stdin exits 0 without creating the log."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook("", tmp_path)
         assert result.returncode == 0
         assert not _log_path(config_dir).exists()
@@ -191,7 +191,7 @@ class TestTrackPermissionPrompts:
         filter can't silently start treating a non-object payload as a
         non-Notification event that proceeds further than intended."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook(non_object_payload, tmp_path)
         assert result.returncode == 0
         assert not _log_path(config_dir).exists()
@@ -208,7 +208,7 @@ class TestTrackPermissionPrompts:
         not just that the exit code happens to be 0 on every path including
         success."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         config_dir.chmod(0o555)
         try:
             result = _run_hook(json.dumps(_notification_payload()), tmp_path)
@@ -227,7 +227,7 @@ class TestTrackPermissionPrompts:
         schema-tolerant-passthrough design decision: the hook must not
         assume a field list for the undocumented Notification payload."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         payload = _notification_payload(cwd="/tmp/example-workspace", extra_field="untouched")
         result = _run_hook(json.dumps(payload), tmp_path)
         assert result.returncode == 0
@@ -247,7 +247,7 @@ class TestTrackPermissionPrompts:
         round-1's missing redaction (raw, unredacted payloads logged to a
         world-readable file)."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         payload = _notification_payload(
             message=f"Bash wants to run: curl -H 'Authorization: Bearer {CREDENTIAL_TOKEN}'"
         )
@@ -265,7 +265,7 @@ class TestTrackPermissionPrompts:
         """The log file is chmod 600 after every append, undoing the 644
         a plain `>>`-created file would otherwise inherit."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         result = _run_hook(json.dumps(_notification_payload()), tmp_path)
         assert result.returncode == 0
         mode = stat.S_IMODE(_log_path(config_dir).stat().st_mode)
@@ -276,7 +276,7 @@ class TestTrackPermissionPrompts:
         wider mode — not only on first creation. Guards against a future
         change that moves the chmod inside an "if newly created" branch."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         log_path = _log_path(config_dir)
         log_path.write_text("")
         log_path.chmod(0o644)
@@ -295,7 +295,7 @@ class TestTrackPermissionPrompts:
         chmod or append through it rather than following the symlink to
         whatever it points at."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         symlink_target = tmp_path / "attacker-owned-elsewhere.jsonl"
         symlink_target.write_text("pre-existing content\n")
         symlink_target.chmod(0o644)
@@ -319,7 +319,7 @@ class TestTrackPermissionPrompts:
         present, in order — a regression from `>>` to `>` would truncate
         prior sessions' entries and go uncaught without this."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         first = _run_hook(json.dumps(_notification_payload(session_id="first")), tmp_path)
         second = _run_hook(json.dumps(_notification_payload(session_id="second")), tmp_path)
         assert first.returncode == 0
@@ -342,7 +342,7 @@ class TestTrackPermissionPrompts:
         logging entirely, per _lib_redact_credential_shaped_strings's
         fail-closed contract."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         farm_dir = tmp_path / "jq-fails-on-walk"
         path_with_broken_jq = _path_with_jq_that_fails_on_walk(farm_dir)
         payload = _notification_payload(
@@ -361,7 +361,7 @@ class TestTrackPermissionPrompts:
         persistent log rather than passing ephemeral content through, an
         oversized payload is dropped entirely rather than logged unscanned."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         oversized_message = "x" * (6 * 1024 * 1024)
         payload = _notification_payload(message=oversized_message)
         result = _run_hook(json.dumps(payload), tmp_path)
@@ -373,7 +373,7 @@ class TestTrackPermissionPrompts:
         the hook fails closed and no log line is written — matches this
         suite's established jq-absent convention for sibling hooks."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         farm_dir = tmp_path / "no-jq-path"
         farm_dir.mkdir()
         path_without_jq = build_path_without("jq", farm_dir)
@@ -391,7 +391,7 @@ class TestTrackPermissionPrompts:
         """A message field containing non-ASCII text survives the jq -c
         round-trip and file append unmangled."""
         config_dir = tmp_path / ".claude"
-        _enable_sentinel(config_dir)
+        _enable_tracking(config_dir)
         payload = _notification_payload(message="Bash wants to run: cat café-résumé-日本語.txt")
         result = _run_hook(json.dumps(payload), tmp_path)
         assert result.returncode == 0
