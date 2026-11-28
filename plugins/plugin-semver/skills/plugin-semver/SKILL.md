@@ -42,19 +42,27 @@ Determine the bump by backward compatibility, not by change size:
 A large additive rewrite that still does everything the prior version did is
 `minor`. A one-line guidance reversal that breaks prior reliance is `major`.
 
-## Post-merge install command
+## Post-merge refresh command
 
-After merge, consuming repos refresh with:
+After merge, a consuming repo that already has the plugin refreshes it by
+running this from the repo's root directory:
 
 ```
-claude plugin install <name>@<marketplace> --scope project
+claude plugin marketplace update <marketplace> && claude plugin update <name>@<marketplace>
 ```
+
+An open session then runs `/reload-plugins`, or Claude Code restarts. When
+`claude plugin list --json` shows the plugin at more than one scope that
+applies to the repo (user or managed, or project or local with that repo's root
+as `projectPath`), run the `update` command once per scope with
+`--scope <scope>`. A repo installing the plugin for the first time runs
+`claude plugin install <name>@<marketplace> --scope project` instead.
 
 Derive `<name>` from the plugin's directory name. Derive `<marketplace>` from
 the `name` field in the root `.claude-plugin/marketplace.json` of this repo.
-Surface the command verbatim in the PR description. Which repos consume the
-plugin is the author's knowledge — this skill cannot discover external
-consumers.
+Surface the sentence introducing the command, the command, and the paragraph
+after it verbatim in the PR description. Which repos consume the plugin is the
+author's knowledge — this skill cannot discover external consumers.
 
 ## Checklist
 
@@ -65,5 +73,5 @@ Plugin semver checklist:
 - [ ] the plugin's .claude-plugin/plugin.json `version` bumped
 - [ ] Bump magnitude matches the change (see table above)
 - [ ] No `version` field added to the plugin's marketplace.json entry
-- [ ] PR description includes the post-merge install command
+- [ ] PR description includes the text "Post-merge refresh command" says to surface
 ```

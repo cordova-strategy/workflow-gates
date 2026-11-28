@@ -2,12 +2,19 @@
 from __future__ import annotations
 
 import re
+import subprocess
 
 from _skill_md_helpers import (
     _GLOBAL_CLAUDE_MD,
     _skill_body,
     _skill_file,
 )
+
+# pyproject.toml's pythonpath also puts claude/.claude/tests on the import
+# path, where these shared test helpers live.
+from helpers import HOOKS_DIR
+
+_SHARED_HOOK_LIB = HOOKS_DIR / "_lib.sh"
 
 
 class TestMemorySkillSectionOrdinalCrossReferences:
@@ -100,16 +107,27 @@ class TestMemoryStoreAuditGatePauseWiring:
         """Step text with whitespace collapsed, so a line re-wrap never breaks a pin."""
         return " ".join(self._step_section(_skill_body("memory-store-audit"), step_number).split())
 
+    def _block_containing(self, step_number: int, phrase: str) -> str:
+        """The one paragraph or top-level bullet of a step containing `phrase`, whitespace-collapsed.
+
+        Pinning a clause inside its own block keeps it from being satisfied by
+        the same words elsewhere in the step.
+        """
+        raw_blocks = re.split(r"\n\s*\n|\n(?=- )", self._step_section(_skill_body("memory-store-audit"), step_number))
+        matches = [" ".join(block.split()) for block in raw_blocks if phrase in " ".join(block.split())]
+        assert len(matches) == 1, f"Step {step_number} has {len(matches)} blocks containing {phrase!r}, expected 1"
+        return matches[0]
+
     def test_step_2_classifies_inline_against_the_routing_table(self):
         """Step 2 must classify in-session, not dispatch a classifier agent.
-        The four verdicts stay defined in Step 2 itself, the routing table and
+        The five verdicts stay defined in Step 2 itself, the routing table and
         heuristic are cited by heading, and the routing table is not restated
         verbatim -- a restated copy would drift from the single source of
         truth in ai-instruction-and-memory-files/SKILL.md.
         """
         step_2 = self._normalized_step(2)
         assert "memory-store-classifier" not in step_2
-        for verdict in ("migrate", "delete on contact", "keep", "file as issue"):
+        for verdict in ("**migrate**", "**delete on contact**", "**keep**", "**file as issue**", "**remove**"):
             assert verdict in step_2, f"Step 2 no longer defines the {verdict!r} verdict"
         assert '`ai-instruction-and-memory-files/SKILL.md` § "Where does a given rule belong?"' in step_2
         assert '`ai-instruction-and-memory-files/SKILL.md` § "Anti-duplication heuristic"' in step_2
@@ -272,6 +290,27 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert command_shape, "Step 4 no longer shows the gh issue create command shape"
         assert command_shape.group(1).index("--body-file") < command_shape.group(1).index("--title")
 
+    def test_step_4_origin_check_reuses_the_shared_helper(self):
+        """Step 4's filing guard must share the redaction hook's origin predicate, not a private substring test."""
+        step_4 = self._normalized_step(4)
+        assert "`bash -c '. ~/.claude/hooks/_lib.sh && _lib_origin_names_claude_config . && echo origin-ok'`" in step_4
+        assert "The origin check must print `origin-ok`" in step_4
+        assert "remote.origin.url" not in step_4, "Step 4 must not keep its own origin-URL read"
+        assert "must contain `claude-config`" not in step_4
+
+    def test_step_4_origin_check_helper_is_defined_by_the_shared_lib(self):
+        """The skill names the helper; a rename in _lib.sh alone would make every filing downgrade to keep."""
+        origin_check = re.search(
+            r"bash -c '\. ~/\.claude/hooks/_lib\.sh && (\w+) \. && echo origin-ok'", self._normalized_step(4)
+        )
+        assert origin_check, "Step 4 no longer shows the `_lib.sh` origin-check command"
+        helper_name = origin_check.group(1)
+        result = subprocess.run(
+            ["bash", "-c", '. "$1" && declare -F "$2"', "_", str(_SHARED_HOOK_LIB), helper_name],
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == 0, f"{_SHARED_HOOK_LIB} does not define {helper_name}: {result.stderr}"
+
     def test_step_6_pauses_per_file_and_quarantines_instead_of_removing(self):
         """The per-file pause and the move-not-remove rule are the two controls
         on the one workflow that deletes unrecoverable gitignored files."""
@@ -282,6 +321,42 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert "rather than removing it" in step_6
         assert "never overwrite" in step_6
         assert "`rm`" not in step_6, "Step 6 must move to quarantine, never remove"
+
+    def test_remove_verdict_is_decided_by_the_engineer_at_step_6_with_the_content_shown(self):
+        """A *remove* file has no covering location, so the per-file approval showing its content is its only control."""
+        remove_definition = self._block_containing(2, "- **remove** —")
+        assert (
+            "nothing covers the file and it should not survive anywhere, such as a scratch leftover or a "
+            "one-session instruction."
+        ) in remove_definition, (
+            "Step 2's remove definition no longer limits the verdict to an uncovered file that should not survive anywhere"
+        )
+        assert "The covering-location cell says nothing covers it. Step 6's approval decides." in remove_definition, (
+            "Step 2's remove definition no longer hands the decision to Step 6's per-file approval"
+        )
+        citation_rule = self._block_containing(2, "A `delete on contact` row's")
+        assert (
+            "A `delete on contact` row's \"where that destination already covers it\" cell must cite a specific file "
+            "and section a human can open and read in under a minute; Step 6's per-file `AskUserQuestion` shows it. "
+            "A row you cannot ground that way is not ready for that verdict; downgrade toward *keep*."
+        ) in citation_rule, "Step 2 no longer requires an openable citation for delete on contact, or downgrades to keep"
+        compression_exemption = self._block_containing(5, "other than a *remove* file")
+        assert (
+            "Before deleting or shortening any file other than a *remove* file, fill the compression-diff table in"
+        ) in compression_exemption, (
+            "Step 5's compression-diff exemption for a remove file moved out of its own opening sentence"
+        )
+        approval = self._block_containing(6, "For each `delete on contact` or `remove` verdict")
+        assert "one `AskUserQuestion` per file" in approval, (
+            "Step 6 no longer pauses per file for a remove verdict"
+        )
+        assert (
+            "the location Step 2 or Step 3 cited as covering it (for *remove*, the file exactly as a `Read` made just "
+            "before this prompt returned it, unsummarized, and that nothing else holds it; a *remove* file that cannot "
+            "be shown whole takes *keep* instead)"
+        ) in approval, (
+            "Step 6 no longer shows the covering location, or for remove a fresh unsummarized copy and the sole-copy notice"
+        )
 
     def test_marker_recipe_is_not_restated_outside_its_home_skill(self):
         """The write-gate marker's activation belongs to

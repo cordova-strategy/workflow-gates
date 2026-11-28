@@ -44,7 +44,7 @@ Produce one table, one row per file:
 | Memory file | Candidate destination | Where that destination already covers it | Verdict |
 |---|---|---|---|
 
-Verdict is one of four:
+Verdict is one of five:
 
 - **migrate** — a genuine standing rule, merely living in the wrong place.
   The destination cell names the repo file (and section, where one
@@ -75,12 +75,13 @@ Verdict is one of four:
     strip private-project-identifying detail from the proposed title per
     this repo's own CLAUDE.md "Redact private-project-identifying
     content" rules, and apply the same rule to the body before Step 4 writes it.
+- **remove** — nothing covers the file and it should not survive anywhere, such as a scratch leftover or a
+  one-session instruction. The covering-location cell says nothing covers it. Step 6's approval decides.
 
-Every verdict's "where that destination already covers it" cell must cite a specific file and
-section a human can open and read in under a minute — Steps 4 and 6's per-item
-`AskUserQuestion` approval checks that citation. A verdict you cannot ground in an openable
-citation is not ready to add to the table; downgrade toward *keep*. If a file's classification
-is genuinely ambiguous, say so in the table and surface it to the engineer instead of
+A `delete on contact` row's "where that destination already covers it" cell must cite a specific file
+and section a human can open and read in under a minute; Step 6's per-file `AskUserQuestion` shows it.
+A row you cannot ground that way is not ready for that verdict; downgrade toward *keep*. If a file's
+classification is genuinely ambiguous, say so in the table and surface it to the engineer instead of
 resolving it yourself. Present the completed table to the engineer before proceeding.
 
 ## Step 3 — Land the durable artifact before any deletion
@@ -121,11 +122,12 @@ rules below are in `docs/memory-audit-nudge.md`. For each `file as issue`
 verdict:
 
 1. Verify cwd as its own step before every filing call, not only the first: run
-   `git rev-parse --show-toplevel && git config --get remote.origin.url`, `printenv GH_REPO`, and
-   `gh api user --jq .login`. The remote must contain `claude-config`, `printenv` must print nothing, a
-   login must print, and this session must have started inside that checkout. If any check fails, or you
-   cannot tell, downgrade the item to *keep* plus a report line; never `cd`, unset a variable, or pass `-R`
-   to make a check pass.
+   `git rev-parse --show-toplevel`,
+   `bash -c '. ~/.claude/hooks/_lib.sh && _lib_origin_names_claude_config . && echo origin-ok'`,
+   `printenv GH_REPO`, and `gh api user --jq .login`. The origin check must print `origin-ok`, `printenv`
+   must print nothing, a login must print, and this session must have started inside that checkout. If any
+   check fails, or you cannot tell, downgrade the item to *keep* plus a report line; never `cd`, unset a
+   variable, or pass `-R` to make a check pass.
 2. Run `mktemp -d -t memory-audit.XXXXXX` for the item and Write the body to `body.md` in the directory it
    prints. Make no further write to that file between approval and filing.
 3. One `AskUserQuestion` per issue, immediately before its `gh issue create` call, showing the exact title,
@@ -146,19 +148,19 @@ any rerun, and stop the loop — no automatic retry.
 
 ## Step 5 — Compression-diff audit before any deletion
 
-Before deleting or shortening any file, fill the compression-diff table in
+Before deleting or shortening any file other than a *remove* file, fill the compression-diff table in
 `ai-instruction-and-memory-files/SKILL.md` § "The behavior test" for it — cited by pointer, not
 restated here. Any `N` in that table restores the dropped content instead of proceeding
 with the deletion.
 
 ## Step 6 — Quarantine approved deletions
 
-For each `delete on contact` verdict, one `AskUserQuestion` per file,
-immediately before its move, naming the file, its byte size, its verdict,
-the location Step 2 or Step 3 cited as covering it, the exact quarantine
-destination, and the exact `MEMORY.md` index line to prune with it. No
-batching and no approve-all. No answer, or no interactive session to answer,
-means no move.
+For each `delete on contact` or `remove` verdict, one `AskUserQuestion` per file,
+immediately before its move, naming the file, its byte size, its verdict, the location Step 2 or Step 3
+cited as covering it (for *remove*, the file exactly as a `Read` made just before this prompt returned it,
+unsummarized, and that nothing else holds it; a *remove* file that cannot be shown whole takes *keep*
+instead), the exact quarantine destination, and the exact `MEMORY.md` index line to prune with it. No
+batching and no approve-all. No answer, or no interactive session to answer, means no move.
 
 On approval, `mkdir -p` the destination directory, then move the file to
 `<config-dir>/.memory-audit-quarantine/<audit-start-UTC-timestamp>/<project-dir-name>/<original-filename>`
