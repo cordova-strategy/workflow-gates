@@ -7,6 +7,7 @@ from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import cli, corpus, cost, pricing, review_rounds, review_trace, scope
 
 from .conftest import (
+    _PRICING_INTEGRITY_MARKER,
     _agent_use,
     _asst,
     _attr_ts,
@@ -21,7 +22,6 @@ from .conftest import (
 
 _MODEL = "claude-sonnet-5"
 _FILTERED_BRANCH = "feature-x"
-_PRICING_BANNER = "PRICING INTEGRITY"
 
 _COMMANDS_BY_CASE = {
     "cost-summary": ["cost", "--this-repo", "--branches", _FILTERED_BRANCH, "--summary"],
@@ -105,7 +105,7 @@ def prefilter_corpus(fake_projects, stub_repo_tracked_agent_types, monkeypatch):
         _priced_sidechain_asst(_MODEL, input_tokens=400_000, ts=_attr_ts(3), branch=_FILTERED_BRANCH),
     ])
 
-    # Its first gitBranch field is `main`, so only cost --summary's pre-branch credit makes it carry the filtered branch.
+    # Only its second gitBranch field names the filtered branch, so a prefilter reading the first field alone would skip it.
     _write_session(main_dir, "s-prefix", [
         _priced(_MODEL, input=500_000, branch="main", ts=_attr_ts(0)),
         _priced(_MODEL, input=600_000, branch=_FILTERED_BRANCH, ts=_attr_ts(5)),
@@ -265,8 +265,8 @@ def test_summary_banner_prints_only_where_the_prefilter_off_run_prints_it(
     off_status, off_stdout = _run_command(argv, capsys, monkeypatch)
 
     assert (shipped_status, off_status) == (0, 0)
-    assert (_PRICING_BANNER in off_stdout) is banner_expected, f"{case}: the prefilter-off run's banner"
-    assert (_PRICING_BANNER in shipped_stdout) is banner_expected, f"{case}: the prefiltered run's banner"
+    assert (_PRICING_INTEGRITY_MARKER in off_stdout) is banner_expected, f"{case}: the prefilter-off run's banner"
+    assert (_PRICING_INTEGRITY_MARKER in shipped_stdout) is banner_expected, f"{case}: the prefiltered run's banner"
 
 
 def test_summary_banner_ignores_usage_drift_in_a_session_the_spawn_re_read_passes_over(
@@ -297,12 +297,15 @@ def test_summary_banner_ignores_usage_drift_in_a_session_the_spawn_re_read_passe
     off_status, off_stdout = _run_command(argv, capsys, monkeypatch)
 
     assert (shipped_status, off_status) == (0, 0)
-    assert _PRICING_BANNER in off_stdout, "the prefilter-off run parses s-feature, so its usage drift must raise the banner"
-    assert _PRICING_BANNER not in shipped_stdout, "the shipped run's re-read dedups s-feature, a session the filter skipped"
+    assert _PRICING_INTEGRITY_MARKER in off_stdout, (
+        "the prefilter-off run parses s-feature, so its usage drift must raise the banner"
+    )
+    assert _PRICING_INTEGRITY_MARKER not in shipped_stdout, (
+        "the shipped run's re-read dedups s-feature, a session the filter skipped"
+    )
 
 
 def _write_attribution_session(project_dir: Path, shape: str) -> Path:
-    """One session per shape, each tagged record carrying a `code-review` Skill call so review-trace yields an event."""
     jsonl = project_dir / "s.jsonl"
     project_dir.mkdir(parents=True, exist_ok=True)
     if shape == "default-run-with-successor":

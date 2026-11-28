@@ -135,8 +135,6 @@ def _read_session_file_partitioned(jsonl: Path, include_subagents: bool) -> list
     <session_id>/subagents/*.jsonl in sorted order. An unreadable main file
     yields [] (no groups at all); an unreadable subagent file is skipped. A
     readable-but-empty main file still yields its subagent groups.
-    _session_source_files treats a subagent_dir.is_dir() OSError (e.g. an
-    unreadable ancestor) the same as an absent directory.
 
     The per-file boundary matters to any caller that differences consecutive
     turns: separate files are separate context windows, so a delta taken across
@@ -212,7 +210,8 @@ class _BranchPrefilter(NamedTuple):
             if branch_name in self.branch_names:
                 return True
         # A session with one field-less subagent file is kept whole, which costs parse time only.
-        # The fail-open on a field-less file serves the key-rename canary.
+        # A renamed `gitBranch` key leaves every file field-less, so this fail-open makes the prefilter skip nothing
+        # rather than every session.
         return not found_a_field
 
 

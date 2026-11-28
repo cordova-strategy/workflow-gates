@@ -248,7 +248,6 @@ class TestThisRepoProjectDirCounts:
         assert label == "this repo (4 project dirs: 1 live, 3 unlisted)"
 
     def test_scan_and_session_counts_are_per_file_while_the_header_counts_directories(self, tmp_path):
-        """The scan and session counts are per transcript file, the header's count is per project directory."""
         root = tmp_path / "projects"
         _write_session_dirs(
             root, "-repo-main", "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-", "-repo-main-fork",

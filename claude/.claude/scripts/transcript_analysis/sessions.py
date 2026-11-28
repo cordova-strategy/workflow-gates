@@ -21,8 +21,8 @@ def cmd_sessions(args: argparse.Namespace) -> None:
     --paths is required: it names the one action this subcommand supports today,
     leaving room for a second sessions action later without a bare `sessions`
     invocation silently doing nothing. Sourced from scope.resolve_scan_roots plus
-    scope._resolve_project_scope (not a flat glob). Scope follows `--this-repo`'s
-    rule; see "Scoping to this repo" in docs/transcript-analysis.md.
+    scope._resolve_project_scope (not a flat glob). Under `--this-repo`, scope
+    follows its rule; see "Scoping to this repo" in docs/transcript-analysis.md.
     --include-subagents additionally emits each split subagent
     file's own path, listed by the same corpus._session_source_files call
     read_session_file uses -- <session>/subagents/*.jsonl under the main

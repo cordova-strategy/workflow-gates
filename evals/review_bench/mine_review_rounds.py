@@ -180,7 +180,7 @@ class _RoundEntry:
     scope_keys: dict[str, str]
     later_citations: dict[str, _CitationHit]
     # (record index, normalized target) for every main-thread code write in
-    # the session; every entry of one session that has both a branch and a
+    # the session. Every entry of one session that has both a branch and a
     # timestamp shares the same list.
     session_writes: list[tuple[int, str]]
 

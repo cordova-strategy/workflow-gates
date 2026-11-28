@@ -223,8 +223,6 @@ def test_ready_for_review_step2_takes_the_fallback_git_diff_base_from_the_recipe
 
 
 def test_ready_for_review_step_4_fidelity_call_declares_ceiling_wait_rerun_and_halt() -> None:
-    """Step 4 carries the fidelity call's ten-minute ceiling and its background-wait, killed-call re-run and halt
-    bullets."""
     step_4_raw_text = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP4_HEADING)
     for fidelity_call_clause, fidelity_call_context in (
         (

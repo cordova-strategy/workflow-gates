@@ -149,8 +149,7 @@ def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[
     The scope is deliberately not a `<slug>*` path glob: that scopes by where a dir sits in the path string, which a
     sibling `<repo>-fork` and every main-checkout subdirectory defeat.
 
-    A session started in a subdirectory of the main checkout is excluded. The documented prefix glob covers only
-    the main checkout's subdirectories.
+    A session started in a subdirectory of the main checkout is excluded.
     A session started in a subdirectory of a worktree outside `<main>/.claude/worktrees/` is excluded.
     Each such session's project dir is slugged from the subdirectory path, so no live slug or prefix matches it.
 
@@ -444,7 +443,7 @@ def _iter_project_dir_sessions(
     - an unreadable subagent file (_parse_jsonl_records returns None and the
       file is skipped).
 
-    A transcript the `prefilter` skips is never read, so it records no gap.
+    A transcript the `prefilter` skips is never parsed, so it records no gap.
     """
     for project_dir in project_dirs:
         for jsonl in _list_dir_recording_gaps(project_dir, scan_gaps, _SCAN_GAP_PROJECT_DIR):
@@ -485,8 +484,8 @@ def _iter_scoped_sessions(
     path — an OSError's `strerror` (e.g. "Permission denied"), never
     `str(exc)`, which embeds the offending path.
 
-    `branch_prefilter` skips a session unparsed when no `gitBranch` field of its files holds one of its names.
-    Only a caller whose output reads no record outside its `--branches` filter passes it.
+    `branch_prefilter` skips a session unparsed only when no `gitBranch` field of its files holds one of its names.
+    `_resolve_project_scope`'s docstring says which callers may pass it.
     """
     if roots is None:
         roots = (_projects_dir(),)
@@ -752,12 +751,11 @@ def _resolve_project_scope(
     counter. See _iter_project_dir_sessions's own docstring for the
     subagent-level drops this counter cannot see even off that branch.
 
-    `branch_prefilter`, the branch names of a `--branches` filter, skips a --this-repo session unparsed when no
+    `branch_prefilter`, the branch names of a `--branches` filter, skips a --this-repo session unparsed only when no
     `gitBranch` field of its files holds one of them.
-    Only a caller whose output reads no record outside its `--branches` filter passes it.
     The glob arms ignore it, so they only run slower.
-    A skip never changes a figure such a caller prints, except that `cost --summary`'s `PRICING INTEGRITY` banner can
-    print less (`docs/transcript-analysis.md` § "cost").
+    A caller passes it only when a skip changes no figure it prints, except that `cost --summary`'s
+    `PRICING INTEGRITY` banner can print less (`docs/transcript-analysis.md` § "cost").
     """
     if roots is None:
         roots = (_projects_dir(),)

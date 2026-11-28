@@ -45,6 +45,7 @@ change and one recorded after it are not comparable. The default `--record`
 scope is machine-wide and did not change. Each machine takes the change at its
 own `git pull`, and the ledger has no scope column that marks which rows
 predate it.
+
 Rows recorded before and after the recording machine pulled the request-merge
 commit can differ on `usd`, `context_pct`, `opus_pct` and `ge200k_pct` for the
 same transcripts, even under one `rates` stamp. `--record` writes only the
