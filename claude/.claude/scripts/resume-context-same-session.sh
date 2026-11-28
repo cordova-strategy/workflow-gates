@@ -54,6 +54,8 @@ TARGET_CACHE=""      # newline-joined "<path> <target>" rows, one per parsed fil
 FILE_TARGET_RESULT=""
 TARGET_MATCH_LIST="" # newline-joined pending paths whose usable target equals the linked root
 OTHER_LIST=""        # newline-joined pending paths that are not target matches
+LAST_FRESH_TARGET_MATCH="" # the last target match under FRESH_DAYS_BOUND days old
+FRESH_TARGET_MATCH_COUNT=0
 
 stop() {
   printf 'STOP_REASON: %s: %s\n' "$1" "$2"
@@ -68,9 +70,9 @@ find_hint() {
 stop_nothing_pending() {
   if [ "$SKIPPED_UNPRINTABLE" -gt 0 ]; then
     printf 'SKIPPED_UNPRINTABLE: %s\n' "$SKIPPED_UNPRINTABLE"
-    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; a consumed one can be found with $(find_hint "<slug>")"
+    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; a consumed one can be found with $(find_hint "[<slug>]")"
   fi
-  stop nothing-pending "no pending handoff or brief exists; a consumed one can be found with $(find_hint "<slug>")"
+  stop nothing-pending "no pending handoff or brief exists; a consumed one can be found with $(find_hint "[<slug>]")"
 }
 
 # collect_pending: fills PENDING, PENDING_COUNT and SKIPPED_UNPRINTABLE.
@@ -101,6 +103,7 @@ existing_files() {
 # `ls` only orders.
 # Its output is re-filtered to files that still exist.
 # The unsorted LIST stands in when none survive.
+# A LIST past the OS argument limit makes `ls` fail, so that LIST silently keeps its unsorted order.
 # A path that vanishes mid-listing makes `ls` exit non-zero but still list the rest.
 # A QUOTING_STYLE in the environment makes `ls` print quoted names that match no file.
 sort_newest_first() {
@@ -140,6 +143,8 @@ is_fresh() {
 }
 
 # canonical_or_raw PATH: the symlink-resolved path when it still passes the allowlist.
+# The `cd` that canonicalizes a file's own target has no time cap, so a hung filesystem there can stall a listing or a load.
+# A linked no-argument run enters every pending file's usable target before it loads one.
 canonical_or_raw() {
   local canon
   canon=$(worktree_canon_path "$1")
@@ -333,13 +338,16 @@ list_candidates() {
   exit 0
 }
 
-# resume_without_argument: loads a unique fresh target match, else lists candidates.
+# classify_pending: splits PENDING into TARGET_MATCH_LIST and OTHER_LIST, and records the fresh target matches.
 # Only a linked session classifies every pending file; elsewhere nothing can match.
-resume_without_argument() {
-  local file fresh_matches="" fresh_count=0
-  resolve_session_state
+# In a linked session the parse cost grows with the unswept pending backlog, and that cost is unmeasured.
+# resolve_session_state must have run first.
+classify_pending() {
+  local file
   TARGET_MATCH_LIST=""
   OTHER_LIST="$PENDING"
+  LAST_FRESH_TARGET_MATCH=""
+  FRESH_TARGET_MATCH_COUNT=0
   if [ "$SESSION_STATE" = "linked" ]; then
     OTHER_LIST=""
     while IFS= read -r file; do
@@ -349,17 +357,30 @@ resume_without_argument() {
       if has_usable_target "$FILE_TARGET_RESULT" && [ "$FILE_TARGET_RESULT" = "$SESSION_ROOT" ]; then
         TARGET_MATCH_LIST="$TARGET_MATCH_LIST$file"$'\n'
         if is_fresh "$file"; then
-          fresh_matches="$file"
-          fresh_count=$((fresh_count + 1))
+          LAST_FRESH_TARGET_MATCH="$file"
+          FRESH_TARGET_MATCH_COUNT=$((FRESH_TARGET_MATCH_COUNT + 1))
         fi
       else
         OTHER_LIST="$OTHER_LIST$file"$'\n'
       fi
     done <<< "$PENDING"
   fi
-  if [ "$fresh_count" -eq 1 ]; then
-    act_on_file "$fresh_matches"
+}
+
+# resume_without_argument: loads a unique fresh target match, else lists candidates.
+resume_without_argument() {
+  resolve_session_state
+  classify_pending
+  if [ "$FRESH_TARGET_MATCH_COUNT" -eq 1 ]; then
+    act_on_file "$LAST_FRESH_TARGET_MATCH"
   fi
+  list_candidates
+}
+
+# list_pending_without_loading: lists the candidates, a unique fresh target match included, and exits.
+list_pending_without_loading() {
+  resolve_session_state
+  classify_pending
   list_candidates
 }
 
@@ -381,7 +402,9 @@ resume_with_argument() {
     fi
   done <<< "$PENDING"
   if [ "$match_count" -eq 0 ]; then
-    stop not-pending "no pending handoff or brief matches that argument; accepted forms are a slug, a file name, or the full path of a pending file; if it was already consumed, look it up with $(find_hint "$arg")"
+    # Not `stop`, which exits: the candidate lines follow this one.
+    printf 'STOP_REASON: not-pending: %s\n' "no pending handoff or brief matches that argument; accepted forms are a slug, a file name, or the full path of a pending file; nothing was loaded, and up to $CANDIDATE_CAP pending files follow as CANDIDATE lines; if it was already consumed, look it up with $(find_hint "$arg")"
+    list_pending_without_loading
   fi
   if [ "$match_count" -gt 1 ]; then
     resolve_session_state

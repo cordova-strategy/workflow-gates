@@ -14,7 +14,7 @@
 # On the shell route, a main-tree `.cwd` whose file names no usable target, or an unresolvable `.cwd`, gets the bare command.
 # The git -C calls run only after the path glob has matched, each capped
 # at 5s via _lib_capped.
-# It announces only /resume-context <file name> when all of these hold:
+# It announces the slash form only when all of these hold:
 #   - _lib_resume_context_verdict returns load: the written file's own resume
 #     command (_lib_continuity_file_resume_cwd) names this session's linked
 #     worktree, or names no --cwd in a main checkout.
@@ -23,6 +23,12 @@
 #     nor a dot.
 #   - The name does not start with an @. The slash script accepts one, but the client may treat a leading @ in a slash argument as a file mention.
 #     That client behavior is assumed, not observed, and the hook withholds the slash form as a precaution.
+# For a handoff in a linked worktree the slash form is /resume-context with no argument.
+# That command loads the only pending file under 7 days old whose resume command targets this worktree.
+# That file need not be the written one.
+# With none or several such files, the command lists candidates and loads nothing.
+# For a brief, or outside a linked worktree, the slash form is /resume-context <file name>.
+# The dash and @ gate also applies to the no-argument form, which carries no name.
 # A brief's `load` announce offers a new session before `/clear`, because a brief is work for another session.
 # In every other case it announces only the shell command, with one of four reasons:
 #   - the session's worktree could not be determined;
@@ -106,6 +112,13 @@
 #     shell-only announce (its reason names that spelling) while /resume-context loads it.
 #   - A session whose `.cwd` drifted out of its worktree gets the shell route for a file naming
 #     that worktree, because the hook compares the payload `.cwd`, not where the work lives.
+#   - On the slash route, a linked handoff gets the no-argument command even when other pending files under 7 days old target the same worktree,
+#     so while it stays pending and under 7 days old and one of those files does too, that command lists the candidates and loads none.
+#   - After a linked handoff on the slash route leaves pending or is no longer under 7 days old, the no-argument command
+#     can load a different file, a brief included, if it is the only pending file under 7 days old that targets the worktree.
+#   - A run of the no-argument command that only lists candidates prints no consumed-copy lookup hint, although
+#     find-consumed-continuity-file.sh with no argument lists a consumed copy whose index row and file both remain.
+#   - The no-argument command selects by the Bash $PWD when it runs, not the payload .cwd (residual in docs/scripts.md).
 #
 # Defense-in-depth: filters tool_name and file_path itself; does not rely
 # solely on the settings.json matcher condition.
@@ -196,6 +209,11 @@ if [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" = true ]; then
       ROUTE="in a session in $SCOPE_NAME: the engineer starts a new claude session there, or runs /clear in this one once its work is done, then runs \`$CMD\`, because $LOAD_REASON."
       ;;
     *)
+      # A command with no file name leaves the model no name to mis-copy.
+      if [ "$SESSION_STATE" = "linked" ]; then
+        CMD="/resume-context"
+        PROVENANCE="The route compares the working directory of this session with the file's own resume command, and the command names no file"
+      fi
       LEAD="Resume in this session, because $LOAD_REASON. Run /clear, then:"
       ROUTE="in this session: the engineer runs /clear, then \`$CMD\`, because $LOAD_REASON."
       ;;
