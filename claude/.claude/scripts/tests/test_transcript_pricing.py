@@ -662,8 +662,6 @@ class TestCacheMissReason:
         assert pricing._cache_miss_reason(message) == "unavailable"
 
     def test_merged_run_takes_cache_miss_reason_from_first_record(self):
-        """Per _merge_assistant_run, a merged turn's diagnostics reflects the
-        run's first record, with no extra collapsing logic added for it."""
         rec_a = _priced("claude-opus-5", output=10, request_id="req-1")
         rec_a["message"]["diagnostics"] = {
             "cache_miss_reason": {"type": "model_changed", "cache_missed_input_tokens": 999},

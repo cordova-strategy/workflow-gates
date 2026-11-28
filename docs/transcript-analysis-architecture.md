@@ -158,7 +158,7 @@ The `unpriced_model_count` field reports the count either way. This default dive
 own tiering for the identical model-ID exposure risk, a deliberate tradeoff rather than an oversight.
 See `cost.py`'s `_print_excluded_spend_banner` docstring for that tiering's own rationale.
 
-**Breaking change: `usage_drift_detected` no longer compares all-zero `<synthetic>` records**, as its field description states, so `format_drift_detected` narrows with it.
+**Breaking change: `usage_drift_detected` no longer compares some all-zero `<synthetic>` records**, as its field description states, so `format_drift_detected` narrows with it.
 
 **Error contract.** `price_sessions_by_utc_day` raises `ValueError` when `start` is after `end` or a
 path cannot be passed to the operating system (it contains a NUL byte or does not encode in the

@@ -410,11 +410,9 @@ def _dedup_turns_reporting_usage_drift(records: Sequence[dict]) -> tuple[list[di
 def _merge_assistant_run(run: list[dict]) -> dict:
     """Merge one requestId run of assistant records into a single synthetic record.
 
-    message.content concatenates every record's content in order. message.usage
-    and message.model come from the last record _usage_bearing_records keeps,
-    because output_tokens reaches its billed value only there. Every other field,
-    timestamp and gitBranch included, comes from the run's first record, even a
-    skipped one.
+    message.usage and message.model come from the same record, so a turn is priced
+    under the model that supplies its usage. It is the last record kept, because
+    output_tokens ascends within a contiguous run.
     """
     merged = dict(run[0])
     merged_message = dict(merged.get("message") or {})
@@ -465,8 +463,6 @@ def _cache_miss_reason(message: dict) -> str | None:
     """message.diagnostics.cache_miss_reason.type for one assistant turn's own
     (possibly merged) record, or None when absent/malformed.
 
-    Per _merge_assistant_run, a merged turn's "diagnostics" already reflects the
-    run's first record, so no extra collapsing logic is needed here.
     cache_miss_reason is always a dict shaped
     {"type": <str>, "cache_missed_input_tokens": <int>} across a 3,926-record
     survey of real transcripts, with "cache_missed_input_tokens" absent only
@@ -554,7 +550,6 @@ def _non_contiguous_run_usage_matches(run: list[dict]) -> bool:
     every member (not just adjacent pairs) against the run's first record.
     A record with no usage dict at all has no evidence to corroborate on, so
     it fails the match rather than vacuously agreeing with another empty one.
-    Records that _usage_bearing_records skips are not compared.
     """
     run = _usage_bearing_records(run)
     first_usage = (run[0].get("message") or {}).get("usage") or {}

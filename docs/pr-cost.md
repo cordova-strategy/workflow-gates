@@ -303,7 +303,7 @@ Each `<reason>` has a next step, and none is a hand edit (see "Data"):
 - `this branch has no local transcript activity`: either the sessions aged out or ran on another machine, so a re-capture here would understate the scalars too and the captured row should stay, or this run's `--projects` or `--this-repo` scope is narrower than the original capture's, so repeat the original scope flags.
 - `this checkout does not record review rounds`: update to a checkout that does.
 - `this checkout's round rule is older than the captured row's`: update this checkout.
-- `the new cell shows fewer rounds or agents for a skill under the same round rule`: either some transcripts aged out since the captured row, so keep it, or the scope is narrower than the original capture's, so repeat its flags.
+- `the new cell shows fewer rounds or agents for a skill under the same round rule`: keep the row unless this run's scope is narrower than the original capture's; then repeat its flags.
 
 ### Comparing rows across rate stamps
 
