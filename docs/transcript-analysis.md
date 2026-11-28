@@ -115,9 +115,9 @@ Most subcommands' default scan corpus is a **union**, not a single account. The 
 - `period-cost`: reads the active account's whole projects directory only (see its section below).
 - `cost-counts`: reads the active account's `projects` directory only (see its section below).
 - `review-cost-by-size` without `--all-accounts`: reads the active account's pr-cost ledger only, for the rows recorded for this repository. A non-empty `PR_COST_LEDGER_PATH` makes it read that one file instead (see its section below).
-- `read-cost`: reads the active account's `projects` directory only, scoped to this repository (see its section below).
-- `reviewer-reads`: reads the active account's `projects` directory and review-ledger directory only, scoped to this repository and an explicit date window (see its section below).
-- `skill-reinjection`: reads the active account's `projects` directory only, scoped to this repository (see its section below).
+- `read-cost`: reads the active account's `projects` directory only, scoped to the working directory's repository (see its section below).
+- `reviewer-reads`: reads the active account's `projects` directory and review-ledger directory only, scoped to the working directory's repository and an explicit date window (see its section below).
+- `skill-reinjection`: reads the active account's `projects` directory only, scoped to the working directory's repository (see its section below).
 - `routing-guard`: under `--capture` reads only the one root the top-level `--config-dir` names, and otherwise reads no transcripts (see its section below).
 - `user-input`: reads the active account's `projects` directory only, narrowed by `--projects GLOB`.
 
@@ -127,9 +127,9 @@ The resolved-scope header (`<NAME> SOURCES (...)`) states the root count uncondi
 
 - `cost --summary`: prints no header at all and states its repository-and-account scope on its own `Scope:` line instead.
 - `review-cost-by-size`: its header names the pr-cost ledger rows for this checkout's origin and whether it read the active account or every declared account. Under a non-empty `PR_COST_LEDGER_PATH` it prints `PR_COST_LEDGER_PATH file, account scope unverified` instead.
-- `read-cost`: its header names the scope label, the active account and this repository, and states that the declared-roots file was not consulted.
-- `reviewer-reads`: its header names the scope label, the active account and this repository, and states that the declared-roots file was not consulted.
-- `skill-reinjection`: its header names the scope label, the active account and this repository, and states that the declared-roots file was not consulted.
+- `read-cost`: its header names the scope label, the active account and the working directory's repository, and states that the declared-roots file was not consulted.
+- `reviewer-reads`: its header names the scope label, the active account and the working directory's repository, and states that the declared-roots file was not consulted.
+- `skill-reinjection`: its header names the scope label, the active account and the working directory's repository, and states that the declared-roots file was not consulted.
 
 A narrowed command's default run reads one account, and its one-root clause then reads `1 root (active account only; --this-repo or --all-accounts also reads ~/.claude/transcript-config-dirs)`, whenever the declared-roots file is present, whether it lists a root, is empty, or lists only invalid entries. An absent or unreadable file keeps its own wording, and so do `--this-repo`, `--all-accounts` and the top-level `--config-dir` runs.
 
@@ -368,7 +368,7 @@ Columns: `CR` = `/code-review` spawns, `PR` = `/plan-review` spawns, `RR` = `/re
 - `--since Nd` — limit to dispatches with timestamp in the last N days (e.g. `30d`)
 - `--until DATE` — inclusive end date (`YYYY-MM-DD`), absolute rather than relative. Bounds dispatch detection (table 1) only. Table 2, the cited-path edit-overlap table, is not date-windowed — its paired tool-result/edit indexes are `since_ts`-only (see the second table's columns below). Combinable with `--since Nd`. Both bounds apply independently.
 - `--redact` — print each untracked agent type as `agent-type-<N>` in both tables, at any root count.
-  - A tracked type is one named by a git-tracked `agents/*.md` stem in the checkout that runs the script (this toolkit's own `agents/` directory, not the project under analysis), or by the built-in `general-purpose`, `claude-code-guide` or `Plan`. A tracked type prints as its own name. When `git` fails, or when the scripts run from a copy outside the checkout layout (`<root>/claude/.claude/scripts/transcript_analysis/`), only the built-ins count as tracked, so every other type relabels.
+  - A tracked type is one named by a git-tracked `agents/*.md` stem in the checkout that runs the script (this toolkit's own `agents/` directory, not the project under analysis), or by the built-in `general-purpose`, `claude-code-guide` or `Plan`. A tracked type prints as its own name. When `git` fails, only the built-ins count as tracked, so every other type relabels (see `subagent-mix` for the other cause of this built-ins-alone fallback).
   - `N` counts from 1 over the sorted distinct untracked names alone.
   - Labels are stable within one run, not across runs, since the run's window and scope decide which untracked names it numbers.
   - Rows stay ordered by the raw agent-type name, so a relabelled row's position among the other rows follows where its raw name sorts.
@@ -1955,46 +1955,38 @@ The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir
 **Flags.**
 - `--this-repo` -- required. The command exits 2 without it and refuses any `--projects` scope.
 
-The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir` flag of its own and ignores `~/.claude/transcript-config-dirs`. It reads the active config dir's `projects/` directory (`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`), and it follows any symlink under that directory. Subagent transcript files are not read.
+It reads the active config dir's `projects/` directory (`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`) and follows any symlink under it. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2). It counts the main thread only and reads no subagent transcript file.
 
-Skill names are checked against the skills this checkout tracks, wherever the command runs. A run from another repository counts that repository's sessions under this checkout's tracked skill names. A skill only that repository tracks never prints by name. A name both repositories track prints with that repository's counts and with its cut-length extremes, which come from that repository's copies. The run's session and compaction totals and its first and last compaction dates belong to that repository too. A stowed copy counts as the checkout it is stowed from.
-
-**What it reads.** Only records the harness writes, on the main thread: `system` records with subtype `compact_boundary`, and `attachment` records whose `attachment.type` is `invoked_skills`. It reads no user text and no tool call, so a quoted tag, a failed call or a built-in command cannot move a count. Records marked `isSidechain` are skipped.
+Skill names are checked against the skills this checkout tracks, wherever the command runs. A stowed copy counts as the checkout it is stowed from. A run from another repository counts that repository's sessions under those names, so its session and compaction totals and first and last compaction dates belong to that repository. A skill only that repository tracks never prints by name. A name both repositories track prints with that repository's counts, and the cut-length range takes that repository's copies of it.
 
 **Counts.**
-- A compaction is one `compact_boundary` record. Within one session file, each boundary opens a window that the next boundary closes. The first `invoked_skills` attachment in a window pairs with that window's boundary. A later attachment in the same window, and an attachment before any boundary, pair with nothing and count as an unpaired attachment.
-- A boundary is keyed by its `uuid` across the whole run. A boundary whose `uuid` an earlier boundary already counted, in an earlier session file or earlier in the same file, is skipped with its window's attachment, so a resumed or forked session that copies earlier records does not count twice. A skipped boundary still opens and closes its window, so the next attachment never pairs with the boundary before it. A boundary with no non-empty string `uuid` counts and records a scan gap.
-- A compaction's date is its boundary `timestamp` converted to UTC. A boundary whose `timestamp` is missing, is not a string, does not parse, or overflows the supported years in the conversion still counts as a compaction. It records an unconvertible-timestamp scan gap and stays out of the first and last compaction date.
-- **Re-attached** is the number of copies of a skill in paired attachments. **Truncated** is the number of those copies whose `content`, with trailing whitespace stripped, ends in Claude Code's truncation marker. A marker elsewhere in the body does not count.
+- Each compaction pairs with the first `invoked_skills` attachment that follows it before the next compaction in the same session file. A later attachment there, or one before any compaction, counts only as an unpaired-attachment scan gap.
+- A repeat of a compaction `uuid` anywhere in the run is skipped with its attachments, so a resumed or forked session that copies earlier records does not count twice. A compaction with no non-empty `uuid` string counts and records a scan gap.
+- Compaction dates are in UTC. A compaction whose `timestamp` gives no date still counts, records a scan gap, and stays out of the first and last date.
+- **Re-attached** is the number of copies of a skill in paired attachments. **Truncated** is the number of those copies that end in Claude Code's truncation marker.
 - A copy not ending in the marker that is longer than 20,000 code points records an unmarked-long-copy scan gap, so a reworded marker or a raised limit shows.
-- A truncated copy's length is reported in code points, UTF-16 units and UTF-8 bytes, as the shortest and the longest across the truncated copies of skills this repository tracks. A truncated copy of any other skill still counts as truncated but sets neither extreme. The three lengths differ by a copy's multi-byte and astral characters, so a copy's three lengths give its exact astral-character count and a weighted sum of its other multi-byte characters. Each unit's extreme is taken on its own, so the three lengths on one printed line can come from different copies, and a difference between two of them need not describe any single copy. The three units tell which one the cut counts.
 
-**Output.** Aggregates only: no session id, project name, path or skill content prints.
-- A scope header naming the scope label, the active account and the working directory's repository, and stating that `~/.claude/transcript-config-dirs` was not consulted.
-- Sessions, compactions, compactions with and without an attachment, and the first and last compaction date.
-- The shortest and longest truncated copy of a tracked skill in each of the three units, or a line saying there is none. That line says the range is unavailable when this repository's tracked skills cannot be listed. A truncated copy of any other skill counts only in the withheld row.
-- A `skipped input:` line with the count of each unreadable input, and a `scan gaps:` line with the count of each malformed-record kind, zero counts included.
-- One row per skill, sorted by re-attached count and then by name.
-  - A skill prints by name only when this repository tracks it, under the name an attachment gives it: the directory name for a skill under `claude-skills/skills/` or `.claude/skills/`, and `<plugin>:<skill>` for a plugin skill. [unverified: no recorded plugin-skill attachment confirms the plugin spelling. A skill spelled differently is withheld, never printed.]
-  - Every other name folds into one `(withheld — untracked skill)` row with summed counts. A foreign plugin's skill that shares a tracked skill's directory name folds there too.
-- When this repository's tracked skills cannot be listed, the report says so and every name folds into the withheld row. The causes are a failed or timed-out `git` call, a copy of the toolkit that is not under `<root>/claude/.claude/scripts/transcript_analysis/` (so it has no checkout to list), and a checkout that tracks no skill.
+**Output.** Aggregates only: no session id, project name, path or skill content prints. The `skipped input:` line counts unreadable inputs. The `scan gaps:` line counts skipped malformed records and skill entries, plus the gaps under **Counts**.
+- The cut-length range is the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes. The three units tell which one the cut counts.
+  - Only copies under a name this repository tracks set it. Any other name's truncated copy counts only in the withheld row.
+  - A copy's three lengths give its exact astral-character count and a weighted sum of its other multi-byte characters.
+  - Each unit's extreme is taken on its own, so the three lengths on one printed line can come from different copies, and a difference between two of them need not describe any single copy.
+- A skill prints by name only when this repository tracks it, a plugin skill as `<plugin>:<skill>`. [unverified: no recorded plugin-skill attachment confirms the plugin spelling. A skill spelled differently is withheld, never printed.]
+- Every other name folds into one `(withheld — untracked skill)` row with summed counts.
+- Matching is by the attachment name alone, so in any run, a same-named copy from any source counts under that name.
+- When this repository's tracked skills cannot be listed, the report says so, shows the range as unavailable, and folds every name into the withheld row. The causes are a failed or timed-out `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
 
 **Known limits.**
 - A line that is not valid JSON is skipped without a count, so a compaction whose boundary line is corrupt drops out, and one whose attachment line is corrupt counts as a compaction without an attachment.
-- Every other malformed shape is skipped and counted as a scan gap: a record that is not an object, an `attachment` or skill entry that is not an object, a `skills` field that is missing or not a list, a skill entry whose `name` or `content` is missing or not a string, and a boundary whose `timestamp` gives no date.
 - A line that parses as JSON but that the shared corpus parser cannot decode further, an integer over the interpreter's digit limit or JSON nested past the decoder's stack, aborts the whole run.
 - A skill's counts span every compaction in the retained corpus, whatever the skill's size at the time, so they do not show which skills are over the cut today.
 - Claude Code deletes transcripts after `cleanupPeriodDays`, default 30 days, so the window is the retained corpus, and the first and last compaction date show it.
-- A session is attributed by the directory it started in, not where its work happened, so a session started in another repository's directory counts for that repository even when its work was in this one, and the reverse.
-- The scope covers the worktrees `git worktree list` prints now. A removed worktree's sessions drop out. The section "Scoping to this repo: `--this-repo`" states the other gaps.
+- A session is attributed by the directory it started in, not where its work happened.
+- The section "Scoping to this repo: `--this-repo`" states where the `--this-repo` scope takes in too little or too much.
 
-**Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Publish only from this repository's own checkout. `--this-repo` takes its worktrees from the working directory's checkout, and the skill names it prints are the tracked names of the checkout whose `transcript-analysis.py` ran.
-- Cite the command beside any figure, with the window the figures cover and the parsed `origin` owner/name (never a raw remote URL) of both the working directory the command ran in and the checkout whose `transcript-analysis.py` ran.
-- Each of those two must be this repository, because the report cannot identify its repository itself (see the `review-cost-by-size` bullet in `docs/private-project-redaction.md` § "This repository, one account").
-- A new figure from it still takes the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".
-- A run that reports `sessions=0` measured nothing and is no measurement.
+**Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Read its `skill-reinjection` bullet before publishing a figure.
 
-**When to reach for it.** Rank skills by how often a compaction re-attaches them and how often it cuts them, for example to order the work of shortening skills that exceed the cut. It scans every retained transcript for this repository's worktrees and prints nothing between the header and the report.
+**When to reach for it.** Reach for it to order the work of shortening skills that exceed the cut. It prints nothing between the header and the report.
 
 ## reviewer-reads
 
@@ -2077,7 +2069,7 @@ All three print for `code/other`, for prose and for diff handoffs.
 
 The floor is this command's own constant, separate from `reviewer-yield`'s.
 
-**By reviewer type.** Counts only, for each tracked reviewer type and a total: windows (every reviewer window of the type), and partial, refused and larger-than-one-call calls over reviewed files, diff handoffs not included. The total therefore equals the pooled headline counts, not the sums of the outcome tables. Rates and weights print pooled. A type this repository's `agents/` directory does not track folds into one `(withheld — untracked agent type)` row, and a copy of the scripts outside the checkout layout tracks no type but the built-ins (see `subagent-mix`).
+**By reviewer type.** Counts only, for each tracked reviewer type and a total: windows (every reviewer window of the type), and partial, refused and larger-than-one-call calls over reviewed files, diff handoffs not included. The total therefore equals the pooled headline counts, not the sums of the outcome tables. Rates and weights print pooled. A type this repository's `agents/` directory does not track folds into one `(withheld — untracked agent type)` row (see `subagent-mix` for the built-ins-alone fallback).
 
 **Main-thread round Reads.** Per review skill, counts with no rate: the round windows that opened in the window, the `Read` calls inside them (whole-file and targeted), the whole-file reviewed-file calls by outcome class and by size bucket, and the whole-file diff-handoff calls. A call with no result record in the main-thread window has no outcome class. A round window whose opening record has no parsable timestamp is not selected by the window and is counted under Diagnostics.
 
@@ -2553,7 +2545,7 @@ Counts recorded spawn calls in each session's main transcript and its subagent t
 | **total** | **7** |
 ```
 
-**Redaction.** An agent-type name prints raw only when it is tracked in this repo's own `agents/` directory or is a Claude Code built-in (a copy of the scripts outside the checkout layout allowlists the built-ins alone; see `subagent-mix`). This is the same `_repo_tracked_agent_type_names` allowlist `subagent-mix` consults, but applied unconditionally here rather than only under multi-root. `subagent-mix` applies no allowlist check at all under a single scan root, printing every `subagent_type` raw there, while this subcommand is single-root by construction and always applies the check regardless. Every other value folds into one `(withheld — untracked agent type)` row rather than printing raw. No branch name appears anywhere in the output. This is strictly lighter disclosure than `review-round-cost`'s own per-round table above — bare per-skill/per-agent-type integers, never a dated series — see that section's own Redaction paragraph for why a dated per-round dollar series is a materially stronger de-anonymization key than the aggregate counts here.
+**Redaction.** An agent-type name prints raw only when it is tracked in this repo's own `agents/` directory or is a Claude Code built-in (see `subagent-mix` for the built-ins-alone fallback). This is the same `_repo_tracked_agent_type_names` allowlist `subagent-mix` consults, but applied unconditionally here rather than only under multi-root. `subagent-mix` applies no allowlist check at all under a single scan root, printing every `subagent_type` raw there, while this subcommand is single-root by construction and always applies the check regardless. Every other value folds into one `(withheld — untracked agent type)` row rather than printing raw. No branch name appears anywhere in the output. This is strictly lighter disclosure than `review-round-cost`'s own per-round table above — bare per-skill/per-agent-type integers, never a dated series — see that section's own Redaction paragraph for why a dated per-round dollar series is a materially stronger de-anonymization key than the aggregate counts here.
 
 **When to reach for it.** This is the counts-only half of the PR-body Cost section `pr-cost-section.sh` embeds automatically — reach for it directly only to re-render or debug that section, or to check a branch's own round/spawn counts before drafting a PR description. For dollar figures use `cost --summary`; for a full per-round dollar breakdown (never meant for a public PR body) use `review-round-cost`.
 

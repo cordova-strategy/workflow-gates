@@ -170,22 +170,19 @@ re-run and check.
   repository's checkout, refuses `--projects` and a top-level
   `--config-dir` and reads the active config directory alone, without
   consulting `~/.claude/transcript-config-dirs`. It prints aggregates
-  only, and names a skill only when this repository tracks it. It never
-  reads subagent files.
+  only, and names a skill only when this repository tracks it.
   - Publish figures only from a run in this repository's own checkout.
-    The citation states the parsed `origin` owner/name (never a raw
-    remote URL) of both the working directory the command ran in and
-    the checkout whose `transcript-analysis.py` ran, as the
-    `review-cost-by-size` bullet above requires. Both must be this
-    repository, because the printed names are the invoked checkout's
-    tracked names.
-  - A run from another repository counts that repository's sessions
-    under this repository's tracked skill names. Its session and
-    compaction totals and its first and last compaction dates then
-    belong to that repository too, as do the counts and cut-length
-    extremes of a name both repositories track.
-  - Its cut-length range spans only copies under names this repository
-    tracks.
+    A run from another repository counts that repository's sessions (see
+    `docs/transcript-analysis.md` § "skill-reinjection").
+  - Beside any figure, cite the command, the window the figures cover,
+    and the parsed `origin` owner/name (never a raw remote URL) of both
+    the working directory the command ran in and the checkout whose
+    `transcript-analysis.py` ran. The report cannot identify its
+    repository itself. Both must be this repository: `--this-repo` takes
+    its worktrees from the working directory's checkout, and the printed
+    names are the invoked checkout's tracked names.
+  - A run that reports `sessions=0` measured nothing and is no
+    measurement.
   - Its transcript scope rests on path identity, not repository
     identity, so it does not exclude:
     - a live worktree path of this checkout that another repository's
