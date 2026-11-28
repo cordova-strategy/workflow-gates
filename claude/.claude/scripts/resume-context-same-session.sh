@@ -8,7 +8,7 @@
 #   resume-context-same-session.sh [<slug> | <file name> | <absolute path>]
 #
 # Output contract: every stdout line is `<KEY>: <value>`, and every printed path
-# passes _lib_passes_path_char_allowlist. File content is never printed.
+# passes _lib_passes_path_char_allowlist.
 #   LOAD: <dest>                  the consumed file's temp path, to `Read` in full
 #   SOURCE: <file>                the pending file that was consumed
 #   AGE: <bucket>                 `<1d`, `1-7d` or `>7d`, of the pending file before the consume
@@ -54,7 +54,7 @@ TARGET_CACHE=""      # newline-joined "<path> <target>" rows, one per parsed fil
 FILE_TARGET_RESULT=""
 TARGET_MATCH_LIST="" # newline-joined pending paths whose usable target equals the linked root
 OTHER_LIST=""        # newline-joined pending paths that are not target matches
-LAST_FRESH_TARGET_MATCH="" # the last target match under FRESH_DAYS_BOUND days old
+LAST_FRESH_TARGET_MATCH=""
 FRESH_TARGET_MATCH_COUNT=0
 
 stop() {

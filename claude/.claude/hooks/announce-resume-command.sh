@@ -23,12 +23,6 @@
 #     nor a dot.
 #   - The name does not start with an @. The slash script accepts one, but the client may treat a leading @ in a slash argument as a file mention.
 #     That client behavior is assumed, not observed, and the hook withholds the slash form as a precaution.
-# For a handoff in a linked worktree the slash form is /resume-context with no argument.
-# That command loads the only pending file under 7 days old whose resume command targets this worktree.
-# That file need not be the written one.
-# With none or several such files, the command lists candidates and loads nothing.
-# For a brief, or outside a linked worktree, the slash form is /resume-context <file name>.
-# The dash and @ gate also applies to the no-argument form, which carries no name.
 # A brief's `load` announce offers a new session before `/clear`, because a brief is work for another session.
 # In every other case it announces only the shell command, with one of four reasons:
 #   - the session's worktree could not be determined;

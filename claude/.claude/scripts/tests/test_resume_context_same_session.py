@@ -1314,7 +1314,7 @@ class TestRoundTrip:
         assert result.returncode == 0, result.stderr
         assert resume_context_stub_invocations(sandbox.home) == "--path-probe\n"
 
-    def test_the_bare_command_announced_for_a_linked_handoff_loads_exactly_the_written_file(
+    def test_the_no_argument_command_announced_for_a_linked_handoff_loads_exactly_the_written_file(
         self, sandbox: _Sandbox
     ) -> None:
         written = sandbox.write_pending("written", sandbox.worktree_a)

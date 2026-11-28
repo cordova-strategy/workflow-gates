@@ -912,10 +912,10 @@ class TestAnnounceResumeCommand:
             pytest.param(".claude/handoffs/example-handoff.md", True, id="symlink-leaf"),
         ],
     )
-    def test_linked_handoff_outside_the_pending_set_never_gets_the_bare_command(
+    def test_linked_handoff_outside_the_pending_set_never_gets_the_no_argument_command(
         self, isolated_home, linked_worktree, tmp_path, relative_path, is_symlink_leaf
     ):
-        """The bare command names no file, so for a handoff the script does not list it could load another one."""
+        """The no-argument command names no file, so for a handoff the script does not list it could load another one."""
         root = str(linked_worktree.resolve())
         announced = isolated_home / relative_path
         if is_symlink_leaf:
@@ -1038,7 +1038,7 @@ class TestAnnounceResumeCommand:
         reaches the output. The byte-class matrix is owned by
         `test_single_byte_sweep_accepts_exactly_the_allowlisted_class` in test_lib_path_char_allowlist.py.
 
-        Uses a PATH-stubbed git because the CANDIDATE_ROOT call site never validates
+        Uses a PATH-stubbed git because `_lib_linked_worktree_root` never validates
         the path is a real directory, so it is platform-independent.
         A real `git worktree add` with a newline in the path depends on the local git
         accepting such paths, so the stub avoids that dependency."""
