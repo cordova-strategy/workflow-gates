@@ -100,7 +100,7 @@ _PLACEMENTS = [
     ("script-first-bash-recipes", "**Script-first for multi-step Bash recipes;", "core"),
     # point-at-received-content sits in Agent Core; global-claude-md-agent-core-and-main-session-groups.md says why.
     ("point-at-received-content", "**Point only at content your reader received.**", "core"),
-    # This row pins the dispatcher clause's presence on the same line the row above pins, and fails if the clause is trimmed.
+    # This row pins the dispatcher clause's presence.
     ("dispatcher-receives-only-return", "a dispatcher receives only your return", "core"),
     # Main-session-only bullets.
     (
