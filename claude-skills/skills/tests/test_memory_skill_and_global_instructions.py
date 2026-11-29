@@ -108,9 +108,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         return " ".join(self._step_section(_skill_body("memory-store-audit"), step_number).split())
 
     def _block_containing(self, step_number: int, phrase: str) -> str:
-        """The one paragraph or top-level bullet of a step containing `phrase`, whitespace-collapsed.
-
-        Pinning a clause inside its own block keeps it from being satisfied by
+        """Pinning a clause inside its own block keeps it from being satisfied by
         the same words elsewhere in the step.
         """
         raw_blocks = re.split(r"\n\s*\n|\n(?=- )", self._step_section(_skill_body("memory-store-audit"), step_number))
@@ -185,25 +183,33 @@ class TestMemoryStoreAuditGatePauseWiring:
 
     def test_step_3_pauses_per_migrate_and_restricts_the_destination(self):
         step_3 = self._normalized_step(3)
-        assert "One `AskUserQuestion` per `migrate`, immediately before the edit" in step_3
+        assert (
+            "One `AskUserQuestion` per `migrate`, immediately before the edit, showing the repo, the file, "
+            "and the exact text."
+        ) in step_3
         assert "No batching and no approve-all." in step_3
-        assert "no interactive session to answer, means no edit" in step_3
+        assert "No answer, or no interactive session to answer, means no edit." in step_3
         assert "The repo that owns the source store" in step_3
         assert "Any other destination downgrades that row to *keep*" in step_3
 
     def test_step_3_names_the_claude_config_destination_and_its_redaction_pointer(self):
-        """The `claude-config` migrate destination and the rule that text bound
-        for it passes the file-as-issue Redaction rule first are both the only
-        redaction control on that path, so both are pinned."""
         step_3 = self._normalized_step(3)
         assert "The `claude-config` checkout" in step_3
-        assert "Text bound for `claude-config` passes the Redaction rule" in step_3
+        assert (
+            "Text bound for `claude-config` passes the Redaction rule in Step 2's `file as issue` verdict "
+            "before it is drafted."
+        ) in step_3
 
     def test_step_4_pauses_per_issue_immediately_before_filing(self):
         step_4 = self._normalized_step(4)
-        assert "One `AskUserQuestion` per issue, immediately before its `gh issue create` call" in step_4
+        assert (
+            "One `AskUserQuestion` per issue, immediately before its `gh issue create` call, showing the exact "
+            "title, the exact contents of the body file, the target repo as `gh repo view --json nameWithOwner` "
+            "resolves it, and the login from sub-step 1, and asking the engineer to check title and body for "
+            "private-project-identifying content and to confirm that repo is the one they mean to file on."
+        ) in step_4
         assert "No batching and no approve-all." in step_4
-        assert "no interactive session to answer, means no filing" in step_4
+        assert "No answer, or no interactive session to answer, means no filing." in step_4
 
     def test_step_4_verifies_cwd_separately_and_never_combines_cd_or_repo_flags(self):
         """The cwd check is the sole enabler of the redaction scan, so it runs as
@@ -277,6 +283,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert "`--body-file` comes before `--title`" in step_4
         assert "`mktemp -d -t memory-audit.XXXXXX`" in step_4
         assert "Write the body to `body.md` in the directory it prints" in step_4
+        assert "Make no further write to that file between approval and filing." in step_4
         assert "Remove the body file and its directory once the item is filed or declined" in step_4
         assert "before stopping on a failed call" in step_4
 
@@ -317,7 +324,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         step_6 = self._normalized_step(6)
         assert "one `AskUserQuestion` per file, immediately before its move" in step_6
         assert "No batching and no approve-all." in step_6
-        assert "no interactive session to answer, means no move" in step_6
+        assert "No answer, or no interactive session to answer, means no move." in step_6
         assert "rather than removing it" in step_6
         assert "never overwrite" in step_6
         assert "`rm`" not in step_6, "Step 6 must move to quarantine, never remove"
