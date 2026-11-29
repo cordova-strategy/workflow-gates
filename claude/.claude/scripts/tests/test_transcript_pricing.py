@@ -416,12 +416,6 @@ class TestDedupTurnsByRequestId:
         assert result[2] == user2
 
     def test_three_record_non_contiguous_run_with_one_divergent_member_does_not_merge(self):
-        """Pins that _non_contiguous_run_usage_matches compares every member
-        against the run's first record, not just adjacent pairs or a
-        majority: a 3-record non-contiguous run where two members match and
-        the third diverges on one invariant key (cache_read_input_tokens)
-        fails the corroboration bar, so all three records stay separate
-        turns regardless of the divergent member's position in the group."""
         rec1 = _asst("claude-sonnet-5", content=[{"type": "text", "text": "a"}], request_id="req-1")
         rec1["message"]["usage"] = {
             "input_tokens": 100, "cache_creation_input_tokens": 0,
