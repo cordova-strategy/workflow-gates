@@ -181,7 +181,6 @@ def _selection_covers(target_paths: tuple[str, ...], path: str) -> bool:
 
 
 def _importers_outside_selection(importers: set[str], target_paths: tuple[str, ...]) -> list[str]:
-    """The sorted `importers` that `target_paths` does not select."""
     return sorted(importer for importer in importers if not _selection_covers(target_paths, importer))
 
 
@@ -201,7 +200,6 @@ def _imported_module_basenames(source: str) -> set[str]:
 
 @functools.cache
 def _corpus_imported_module_basenames() -> dict[str, frozenset[str]]:
-    """`_imported_module_basenames` of every `_test_corpus(_REPO_ROOT)` file, read and parsed once."""
     return {
         relpath: frozenset(_imported_module_basenames((_REPO_ROOT / relpath).read_text()))
         for relpath in _test_corpus(_REPO_ROOT)

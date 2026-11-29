@@ -1742,7 +1742,6 @@ class TestNudgeHandoffNearContextCap:
         ids=["config_row", "legacy_file"],
     )
     def test_killswitch_suppresses(self, tmp_path, disable_nudge):
-        """A `handoff_nudge = false` row or the legacy file suppresses the nudge and produces no log line."""
         transcript = tmp_path / "t.jsonl"
         _write_transcript(transcript, [_record_totalling(ABOVE_LARGE)])
         claude_dir = tmp_path / ".claude"

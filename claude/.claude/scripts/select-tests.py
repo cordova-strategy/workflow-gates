@@ -237,7 +237,7 @@ SKILL_AUXILIARY_FILES_MODULE = "claude/.claude/scripts/_skill_auxiliary_files.py
 TIMING_SPLIT_MODULE = "claude/.claude/scripts/_timing_split.py"
 PYTEST_COLLECTION_CONFIG_TEST_PATH = "claude/.claude/tests/test_pytest_collection_config.py"
 
-# Imported by name by the tests that write claude-config.toml rows, an import path-constant scanning cannot see.
+# Tests import this module by name, which path-constant scanning cannot see.
 # Its row selects HOOKS_TESTS_DIR and SCRIPTS_TESTS_DIR whole, so a new importer in either needs no entry here.
 CONFIG_ROWS_MODULE = "claude/.claude/tests/config_rows.py"
 

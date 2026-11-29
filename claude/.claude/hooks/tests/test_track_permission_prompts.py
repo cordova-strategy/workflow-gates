@@ -1,10 +1,8 @@
 """Tests for track-permission-prompts.sh.
 
-Notification hook (matcher permission_prompt) that appends the raw
+Opt-in Notification hook (matcher permission_prompt) that appends the raw
 Notification payload — redacted for credential-shaped strings, plus one
-added `logged_at` field — to a local, gitignored JSONL log, when the
-per-developer `permission_prompt_tracking = true` row sits in
-~/.claude/claude-config.toml. The hook
+added `logged_at` field — to a local, gitignored JSONL log. The hook
 only logs: it gates nothing, has no deny primitive, and every path exits 0.
 
 Synthetic values used in these tests — all invented, none a real secret:
@@ -96,9 +94,7 @@ class TestTrackPermissionPrompts:
     # Config-row gate                                                     #
     # ------------------------------------------------------------------ #
 
-    def test_sentinel_absent_is_no_op(self, tmp_path):
-        """Without a `permission_prompt_tracking = true` row, a matching
-        Notification event exits 0 and never creates the log file."""
+    def test_tracking_not_enabled_is_no_op(self, tmp_path):
         config_dir = tmp_path / ".claude"
         config_dir.mkdir()
         result = _run_hook(json.dumps(_notification_payload()), tmp_path)
@@ -106,8 +102,6 @@ class TestTrackPermissionPrompts:
         assert not _log_path(config_dir).exists()
 
     def test_tracking_row_true_appends_log_line(self, tmp_path):
-        """With a `permission_prompt_tracking = true` row, a matching Notification
-        event appends exactly one line."""
         config_dir = tmp_path / ".claude"
         _enable_tracking(config_dir)
         result = _run_hook(json.dumps(_notification_payload()), tmp_path)
@@ -135,8 +129,6 @@ class TestTrackPermissionPrompts:
     # ------------------------------------------------------------------ #
 
     def test_uses_config_dir_when_set(self, tmp_path):
-        """CLAUDE_CONFIG_DIR relocates both the config-row lookup and the log
-        destination away from $HOME/.claude."""
         config_dir = tmp_path / "profile"
         _enable_tracking(config_dir)
         result = _run_hook(

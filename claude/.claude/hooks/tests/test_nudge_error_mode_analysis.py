@@ -72,11 +72,17 @@ def _prepare_home(home: Path) -> None:
 
 
 def _run_hook(
-    payload: dict, tmp_path: Path, *, extra_env: dict | None = None, enabled: bool = True
+    payload: dict,
+    tmp_path: Path,
+    *,
+    extra_env: dict | None = None,
+    enabled: bool = True,
+    link_home_script: bool = True,
 ) -> subprocess.CompletedProcess:
     """Pass `enabled=False` in any test that controls the opt-in state itself, or
     the row the default writes can decide whether the hook fires."""
-    _prepare_home(tmp_path)
+    if link_home_script:
+        _prepare_home(tmp_path)
     if enabled:
         _enable_nudge(tmp_path)
     env = _sandboxed_env(tmp_path)
@@ -108,14 +114,11 @@ def _marker_path(tmp_path: Path, session_id: str = SESSION_ID) -> Path:
 
 
 def _enable_nudge(tmp_path: Path) -> None:
-    """Arm the opt-in nudge hook: write an `error_mode_nudge = true` row to ~/.claude/claude-config.toml."""
     append_config_rows(tmp_path / ".claude", "error_mode_nudge = true\n")
 
 
 def _prepare_config_dir(config_dir: Path) -> None:
-    """Symlink the real transcript-analysis.py into an arbitrary config dir and
-    write the opt-in row there, for CLAUDE_CONFIG_DIR-set cases that must not
-    touch $HOME/.claude at all."""
+    """For CLAUDE_CONFIG_DIR-set cases."""
     scripts_dir = config_dir / "scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
     link = scripts_dir / "transcript-analysis.py"
@@ -206,10 +209,6 @@ class TestNudgeErrorModeAnalysis:
         assert "/error-mode-analysis" in payload["hookSpecificOutput"]["additionalContext"]
 
     def test_honors_claude_config_dir_for_markers_log_and_script_invocation(self, tmp_path):
-        """CLAUDE_CONFIG_DIR set to a directory outside $HOME/.claude: the
-        `error_mode_nudge = true` row, fired marker, log, and the
-        transcript-analysis.py invocation itself all resolve under it
-        instead of $HOME/.claude."""
         config_dir = tmp_path / "alt-config"
         _prepare_config_dir(config_dir)
         transcript = tmp_path / "t.jsonl"
@@ -220,6 +219,7 @@ class TestNudgeErrorModeAnalysis:
             tmp_path,
             extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
             enabled=False,
+            link_home_script=False,
         )
         assert result.returncode == 0
         assert result.stdout.strip() != ""
@@ -265,7 +265,7 @@ class TestNudgeErrorModeAnalysis:
         fires_transcript = tmp_path / "fires.jsonl"
         _write_denial_transcript(fires_transcript, FRICTION_THRESHOLD)
         fires_result = _run_hook(
-            {"session_id": "fires-session", "transcript_path": str(fires_transcript)}, tmp_path
+            {"session_id": "fires-session", "transcript_path": str(fires_transcript)}, tmp_path, enabled=False
         )
         assert fires_result.stdout.strip() != ""
 
@@ -292,10 +292,8 @@ class TestNudgeErrorModeAnalysis:
         assert not spawn_counter.exists(), "python3 shim was invoked despite an existing fired-marker"
 
     def test_disabled_by_default_without_opt_in_row(self, tmp_path):
-        """Absence of an `error_mode_nudge = true` row suppresses the nudge —
-        opt-in, not opt-out — even when the composite is at threshold, and
-        produces no log line. Also asserts python3 is never spawned: the gate
-        must short-circuit *before* any transcript work, the same invariant
+        """The opt-in gate must short-circuit *before* any transcript work, so
+        python3 is never spawned: the same invariant
         `test_already_fired_is_silent_and_python3_not_spawned` pins for the
         fired-marker gate, and this is gate #1 — the cheapest one to prove."""
         transcript = tmp_path / "t.jsonl"
@@ -443,7 +441,9 @@ class TestNudgeErrorModeAnalysis:
         with transcript.open("a") as fh:
             fh.write(json.dumps(_denial_record(f"toolu_{FRICTION_THRESHOLD - 1}")) + "\n")
 
-        second_result = _run_hook({"session_id": session_id, "transcript_path": str(transcript)}, tmp_path)
+        second_result = _run_hook(
+            {"session_id": session_id, "transcript_path": str(transcript)}, tmp_path, enabled=False
+        )
         assert second_result.returncode == 0
         assert second_result.stdout.strip() != "", (
             "second call's new denial pushes the cumulative composite to FRICTION_THRESHOLD; must fire"
