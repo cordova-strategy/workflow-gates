@@ -385,9 +385,8 @@ def _repo_project_dir_counts(
     """Count the project dirs under `roots` that `_RepoProjectDirMatcher` admits, once per resolved path as
     `_iter_scoped_sessions` reads them.
 
-    A dir is `live` when a listed worktree has its name, and `unlisted` otherwise. An entry whose stat fails with an
-    errno that does not mean absent counts too, keyed on its unresolved path, because the iterator records it as a
-    gap or raises.
+    An entry whose stat fails with an errno that does not mean absent counts too, keyed on its unresolved path,
+    because the iterator records it as a gap or raises.
     """
     matcher = _repo_project_dir_matcher(slugs)
     counted_dirs: set[Path] = set()
@@ -469,12 +468,10 @@ def _iter_scoped_sessions(
 ):
     """Yield sessions from the project dirs `_RepoProjectDirMatcher` admits for `slugs`.
 
-    Enumerate the directory names under each root in `roots` (default:
-    PROJECTS_DIR alone, so every caller other than cost's --config-dir is
-    unaffected) and keep only those the matcher admits. Visiting each directory
-    at most once (by resolved real path, spanning every root — covers a root
-    nested inside another, not just two identical roots) makes double-counting
-    impossible.
+    `roots` defaults to PROJECTS_DIR alone. Visiting each directory at most
+    once (by resolved real path, spanning every root — covers a root nested
+    inside another, not just two identical roots) makes double-counting a
+    directory impossible.
 
     A root that raises OSError while being listed (an unreadable directory,
     not merely a missing one — `root.is_dir()` above only requires the

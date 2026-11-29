@@ -533,22 +533,13 @@ class TestBranchManagementWorktreeEnsureWiring:
 
 
 class TestPrDescriptionCostSectionWiring:
-    """Wiring tripwire, not a behavioral test: the `## Cost (list-price
-    estimate)` section's actual runtime behavior -- sentinel absent or mode
-    not "dollars" -> block deleted if present; mode "dollars" -> sync
-    regenerates; detached HEAD -> section omitted -- is validated
-    behaviorally by claude/.claude/scripts/tests/test_pr_cost_section.py
-    (real subprocess execution against pr-cost-section.sh), not here. The
-    account-scoped mode-grammar gate and the config-dir resolution live in
-    that script rather than in this skill body (docs/worktree-bash-guard.md),
-    so pinning their exact source shape a second time here would be
-    redundant with that behavioral suite -- same reasoning this class
-    already applies to install.sh's own _report_account_sentinel. The
+    """Wiring tripwire, not a behavioral test: pr-cost-section.sh's exit
+    statuses and stdout are tested by
+    claude/.claude/scripts/tests/test_pr_cost_section.py (real subprocess
+    execution), not here. The
     delimiters, the heading, and the reproducibility trailer are emitted by
     pr-cost-section.sh and pinned byte-exactly by test_pr_cost_section.py.
-    This class only proves the skill body still names the script, both
-    delimiters, the heading, the raw-markdown rule, the call's ten-minute
-    ceiling, its wait, its re-run, and exit 3's kill case.
+    This class proves only that the skill body names what each test below pins.
     """
 
     def _body(self):

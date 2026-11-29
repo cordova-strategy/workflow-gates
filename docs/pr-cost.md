@@ -348,7 +348,6 @@ A row recorded with `--this-repo` before the scope widening and one recorded aft
 - **Unaffected columns:** the columns read from GitHub, the key columns, `rate_stamp` and `captured_at`.
 - **No marker:** the ledger has no scope column or `note` column to mark the change, and each machine takes the change at its own `git pull`.
 - **Telling a row's side:** compare its `captured_at` against the capturing checkout's pull date. The widening is independent of the attribution cutover below, so judge each separately.
-- **Re-capturing:** to bring a row recorded before the widening onto the new scope, re-capture it with `--record --force --pr N --this-repo`. Run it on the machine that captured the row, from a checkout that has pulled the widening, inside `cleanupPeriodDays`.
 - **Pooled totals:** a pooled total spanning the widening carries a comparability label, as a total spanning the attribution cutover does.
 - **Over-inclusion after the widening:** the scope is a directory-name prefix rule, so a post-widening row can also include a same-named branch's sessions from another repo cloned under `<main>/.claude/worktrees/`. The PR-body block's `Transcript files scanned` cell, from `cost --summary`, also counts every transcript file of such a directory, whatever the branch or date.
 
@@ -378,7 +377,7 @@ A row recorded with `--this-repo` before the scope widening and one recorded aft
 
 **Comparing dollars across the cutover.**
 - Rows are comparable across the attribution cutover only when all are new-rule, all are old-rule, or every old-rule row was re-captured from a pulled checkout. Meeting the rate-stamp rule does not establish this.
-- Re-capture an old-rule row with `--record --force --pr N` and the original capture's `--projects` or `--this-repo` flag, inside `cleanupPeriodDays`, on the machine that captured it and from a checkout that has already pulled the commit.
+- Re-capture an old-rule row with `--record --force --pr N` and the original capture's `--projects` or `--this-repo` flag, from the checkout that captured it, only as "The re-record contract" above allows.
 - A re-capture from an unpulled checkout writes another old-rule row.
 - A PR captured on several machines needs each machine's row re-captured.
 - A new-rule row needs no re-capture.

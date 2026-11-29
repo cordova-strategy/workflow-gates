@@ -216,9 +216,8 @@ class _BranchPrefilter(NamedTuple):
 
 
 def _branch_prefilter(branch_names: Set[str] | None) -> _BranchPrefilter | None:
-    """None, which skips nothing, for no names or for UNTAGGED_BRANCH_LABEL among them.
-
-    A set type, because a bare str would read as a set of single characters and skip nearly every session.
+    """`branch_names` takes a set type, because a bare str would read as a set of single characters and skip
+    nearly every session.
     """
     if isinstance(branch_names, str):
         raise TypeError("branch_names must be a set of names, not a str")

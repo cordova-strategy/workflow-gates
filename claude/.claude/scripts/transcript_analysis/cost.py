@@ -295,9 +295,7 @@ def cmd_cost(args: argparse.Namespace) -> None:
 
 
 def _admitted_scope_holds_a_sidechain_turn(args: argparse.Namespace, roots: Sequence[Path] | None) -> bool:
-    """True when any admitted session holds an assistant record flagged isSidechain.
-
-    The subagent-format canary is sound only over every admitted session: a branch whose dispatches a hook denied
+    """The subagent-format canary is sound only over every admitted session: a branch whose dispatches a hook denied
     holds a spawn and no subagent turn.
     Tests raw records, because every dedup path fires the per-run usage canary and the NOTICE lines on each session it reads.
     """

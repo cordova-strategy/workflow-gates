@@ -2398,8 +2398,8 @@ class TestScope:
         assert outcome.code == 3
         assert "note line 1: captured" in outcome.out
         assert "note line 2: missing (no-records)" in outcome.out
-        # The main checkout's directory is the count's live term and the orphan's is its unlisted term; a count that
-        # dropped either would print "1 of 1".
+        # The main checkout's directory is the count's live term and the orphan's is its unlisted term.
+        # A count that dropped either would print "1 of 1".
         assert "scanning project directory 1 of 2" in outcome.err
 
     def test_a_cwd_outside_any_repo_gets_scopes_own_exit_1(self, world, capsys, monkeypatch, tmp_path):

@@ -240,7 +240,7 @@ def test_ready_for_review_step_4_fidelity_call_declares_ceiling_wait_rerun_and_h
             "the fidelity call's re-run of a killed call",
         ),
         (
-            "- Halt and report only if the re-run is killed too or any call exits nonzero.",
+            "- Halt and report if the re-run is killed too or any call exits nonzero.",
             "the fidelity call's halt condition",
         ),
     ):

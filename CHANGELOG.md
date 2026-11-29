@@ -181,7 +181,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 - **`check-skill-length.sh` gives `subagent-delegation/SKILL.md` a line cap of 218, above the 200-line default.** Splitting the skill's run-on `review-orchestrator` protocol lines into lists needed more lines than the default cap left, and the protocol could not move out of the skill. Other skills' caps are unchanged. The change is live on `git pull`.
 - **`transcript-analysis --this-repo` now also reads the project directories of removed worktrees under `<main>/.claude/worktrees/`.**
   - **What moves:** every `--this-repo` transcript read and `skill-invocation`'s default scope read the added directories, so totals and session counts can rise. `cost-ledger` and `pr-cost` rows recorded with `--this-repo` before and after this change are not comparable. The default `--record` scope is machine-wide and does not move.
-    - To bring a `pr-cost` row recorded before the pull onto the new scope, re-capture it with `--record --force --pr N --this-repo` on the machine that captured it, inside `cleanupPeriodDays`. See `docs/pr-cost.md` § "Comparing rows recorded with `--this-repo`".
+    - See `docs/pr-cost.md` § "Comparing rows recorded with `--this-repo`".
   - **Also moves:** read time grows with the sessions removed worktrees' directories retain. A removed worktree's sessions on an earlier branch of the same name now join any `--branches` figure, including the PR-body cost block (`pr-cost-section.sh`) and `skill-fidelity-report.sh` evidence. The `evals` `mine-rounds` candidate pool widens.
     - In the `--this-repo` scope, `--branches` runs of `cost --summary` without `--since`, `cost-counts`, `skill-invocation` and `review-trace` skip parsing a session only when no `gitBranch` field in its transcript files names a filtered branch.
     - Under that `cost --summary`, the `PRICING INTEGRITY` banner narrows on both canary sides, so it can print less. The non-contiguous-merge NOTICE and usage-drift WARNING lines of `cost` and `cost-counts` cover only the sessions they parse. A malformed record in a session those four commands skip, such as a line that is not a JSON object, no longer aborts them.
@@ -203,7 +203,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `/ready-for-review` step 4 runs `skill-fidelity-report.sh` under the same ceiling.
   - Step 4 waits for a call the harness moves to the background.
   - Step 4 re-runs a killed call once.
-  - Step 4 halts and reports only if the re-run is killed too or any call exits nonzero. Before this change it named no outcome for either.
+  - Step 4 halts and reports if the re-run is killed too or any call exits nonzero. Before this change it named no outcome for either.
   - Step 4's `[SILENT-SKIP]` rerun runs under the same ceiling and is waited on the same way.
   - A killed or failed `[SILENT-SKIP]` rerun leaves the finding standing.
   - Each wait relies on the harness resuming the session when the call completes, which is unverified for non-interactive runs.

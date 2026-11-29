@@ -124,7 +124,7 @@ The three gaps after "Other clones of this repo" are silent under-coverage, not 
 - A slug collision: any checkout, of this repo or not, whose path maps to the same project-directory slug as one of this checkout's worktrees, such as `/w/app.v2` and `/w/app-v2`. Its sessions share that project directory, so the header's count does not move.
 - A repo cloned under `<main>/.claude/worktrees/`.
 - A prefix lookalike: a path whose slug starts with the prefix, such as a sibling directory named `<repo>--claude-worktrees-x`.
-- A same-named earlier branch: a `--branches` filter matches a removed worktree's sessions on an earlier branch of the same name. Those sessions sit in a removed worktree's directory, which the count already includes, so only a `--branches` figure moves.
+- A same-named earlier branch: a `--branches` filter matches a removed worktree's sessions on an earlier branch of the same name. Those sessions sit in a removed worktree's directory, which the count already includes, so only a figure filtered or grouped by branch name moves, a `pr-cost` row included.
 
 `cost --config-dir` does not refuse `--this-repo`: since `--this-repo`'s admission rule is derived from `git worktree list` alone, it is root-independent, so `cost --config-dir DIR --this-repo` unions across the default corpus and every `--config-dir` extra the same way `--this-repo` does everywhere else. See the `cost` section below for the full `--config-dir` contract.
 
@@ -1039,7 +1039,7 @@ Detail of the `PRICING INTEGRITY` narrowing, the spawn-side re-read and the othe
 - The spawn-without-subagent-turn re-read runs when the parsed sessions hold spawns but no subagent turn. It drops the spawn-side `WARNING` and banner trigger if any admitted session holds a subagent turn.
 - That re-read parses the admitted sessions again, skipped ones included, up to the first one that holds a subagent turn.
 - The re-read's sidechain test counts raw sidechain records, not deduped turns.
-- A malformed record in a session these four commands skip, such as a line that is not a JSON object, does not abort them. A record the parser cannot read in a skipped session the re-read reaches still aborts the run.
+- A malformed record in a session these four commands skip, such as a line that is not a JSON object, does not abort them. A line whose parse raises an error other than a JSON or UTF-8 decode error, in a skipped session the re-read reaches, still aborts the run.
 - `cost` and `cost-counts` print their non-contiguous-merge NOTICE and usage-drift WARNING lines only for the sessions they parse.
 
 `skill-invocation` and `review-trace` skip no session outside the `--this-repo` scope, such as under an explicit `--projects` glob or `review-trace`'s machine-wide default. Under `--this-repo`, none of the four skips when the `--branches` filter lists a `?` entry, because `review-trace` prints `?` for an event with no attributable branch. In the other three commands a `?` entry matches no session.
