@@ -1135,7 +1135,7 @@ for BRANCH in "${TO_DELETE[@]}"; do
         echo "    transcripts:    ${BRANCH_RECORDS_TRANSCRIPTS} ${BRANCH_RECORDS_TRANSCRIPTS_SUFFIX}"
       fi
       if [ -n "$BRANCH_RECORDS_SNAPSHOT" ] || [ -n "$BRANCH_RECORDS_TRANSCRIPTS" ]; then
-        # The copy can run long, so the snapshot taken before the loop may predate a session that opened in the worktree since.
+        # The copy can run long, so the process-cwd snapshot taken before the loop may predate a session that opened in the worktree since.
         collect_process_cwds
         POST_ARCHIVE_IN_USE=0
         worktree_in_use "$WORKTREE_PATH" || POST_ARCHIVE_IN_USE=$?

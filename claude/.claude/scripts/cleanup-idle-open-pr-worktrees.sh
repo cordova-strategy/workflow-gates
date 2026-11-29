@@ -417,7 +417,7 @@ if [ "${#CANDIDATE_BRANCHES[@]}" -gt 0 ]; then
       echo "  ${BRANCH}: transcripts archived to ${BRANCH_RECORDS_TRANSCRIPTS} ${BRANCH_RECORDS_TRANSCRIPTS_SUFFIX}"
     fi
     if [ -n "$BRANCH_RECORDS_SNAPSHOT" ] || [ -n "$BRANCH_RECORDS_TRANSCRIPTS" ]; then
-      # The copy can run long, so the snapshot taken at classification may predate a session that opened in the worktree since.
+      # The copy can run long, so the process-cwd snapshot taken at classification may predate a session that opened in the worktree since.
       collect_process_cwds
       WORKTREE_IN_USE=0
       worktree_in_use "$WORKTREE_TO_REMOVE" || WORKTREE_IN_USE=$?

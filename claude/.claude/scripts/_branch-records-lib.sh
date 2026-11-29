@@ -423,8 +423,7 @@ _branch_records_archive_transcript_file() {
 
 # _branch_records_archive_transcripts WORKTREE CONFIG_DIR ACCOUNT_DIR
 # Copies every regular file under <CONFIG_DIR>/projects/<slug>/ into <ACCOUNT_DIR>/projects/<slug>/, except the slug directory's own memory/ and every tool-results/ directory.
-# <slug> is WORKTREE with each character other than an ASCII letter or digit written as `-`.
-# Bash 5.2 writes a non-ASCII character as one `-` in a UTF-8 locale and one per byte in the C locale.
+# A non-ASCII character in WORKTREE becomes one `-` in the slug under Bash 5.2 in a UTF-8 locale, and one per byte in the C locale.
 # A missing source directory returns 0 and creates nothing. A link or other non-regular entry is skipped.
 # Returns 0 with BRANCH_RECORDS_TRANSCRIPTS naming the destination when at least one file was listed.
 # Returns 1 with BRANCH_RECORDS_REASON set at the first file that fails, when the listing itself fails, or when WORKTREE is empty, which would otherwise name every project's transcripts.

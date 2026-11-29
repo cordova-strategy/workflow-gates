@@ -600,7 +600,6 @@ def project_slug(worktree: str | Path) -> str:
 
 
 def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, bytes]) -> Path:
-    """Writes `files` under `<config_dir>/projects/<slug>/` at mode 0644 with the fixed past mtime, and returns that directory."""
     slug_directory = config_dir / "projects" / project_slug(worktree)
     slug_directory.mkdir(parents=True, exist_ok=True)
     mtime_ns = TRANSCRIPT_MTIME_SECONDS * 1_000_000_000
@@ -629,7 +628,6 @@ def plant_archive_directory(path: Path) -> Path:
 
 
 def plant_archive_file(path: Path, content: bytes) -> Path:
-    """Writes an archive file at owner-only mode, under owner-only parents."""
     plant_archive_directory(path.parent)
     path.write_bytes(content)
     path.chmod(0o600)
@@ -672,7 +670,6 @@ def capture_source_state(source_dir: Path) -> dict[str, tuple]:
 
 
 def capture_archive_state(account_dir: Path) -> ArchiveState:
-    """Every regular file under `account_dir` with its bytes, inode and mtime, tolerating a missing directory."""
     if not account_dir.is_dir():
         return ArchiveState(files={}, top_level_names=frozenset())
     files = {}
@@ -684,10 +681,7 @@ def capture_archive_state(account_dir: Path) -> ArchiveState:
 
 
 def assert_archive_postconditions(account_dir: Path, before: ArchiveState, run: LibRun, replaced: frozenset[Path]) -> None:
-    """What every call must leave true: no output, no new staging directory, earlier archive files intact, owner-only `projects/`.
-
-    A file in `replaced` is exempt from the intact check, since the case expects its bytes or inode to change.
-    """
+    """A file in `replaced` is exempt from the intact check, since the case expects its bytes or inode to change."""
     assert run.stderr == "", run.stderr
     if not account_dir.is_dir():
         return
@@ -716,9 +710,7 @@ def run_lib_checked(
     source_dir: Path | None = None,
     replaced: frozenset[Path] = frozenset(),
 ) -> LibRun:
-    """`run_lib`, then `assert_archive_postconditions` against the archive state captured just before the call.
-
-    A `source_dir` must come out of the call exactly as it went in, because the copy never writes under the config directory.
+    """A `source_dir` must come out of the call exactly as it went in, because the copy never writes under the config directory.
     """
     watched_account_dir = account_directory(env) if account_dir is None else account_dir
     before = capture_archive_state(watched_account_dir)

@@ -26,7 +26,10 @@ No `transcript-analysis.py` command reads an archived transcript until the third
   - `cleanup-idle-open-pr-worktrees.sh`: `  <branch>: transcripts archived to <dir> (persists regardless of cleanupPeriodDays)`, after its `archived to` line (:409-411).
 - After those lines, each script checks the worktree again for a live process before removal, but only when `BRANCH_RECORDS_SNAPSHOT` or `BRANCH_RECORDS_TRANSCRIPTS` is set, so never with the key off. It skips and keeps a worktree in use or one whose idle state cannot be verified (row 10).
 - Both scripts print the suffix from one lib constant, `BRANCH_RECORDS_TRANSCRIPTS_SUFFIX`, declared after the reason values (:20-34), so its wording has one home instead of a literal in each script.
-  - It reuses the doc's and the CHANGELOG's "persists regardless of `cleanupPeriodDays`" and avoids "kept", the word both scripts' failure line uses for a worktree left in place (`cleanup-merged-branches.sh:1121`, `cleanup-idle-open-pr-worktrees.sh:405`). The constant's assignment, and `_branch_records_archive_transcripts` for the script-only `BRANCH_RECORDS_REASON` and `BRANCH_RECORDS_TRANSCRIPTS` it sets, each carry the SC2034 directive the lib puts on script-only outputs (:261, :400), as `# shellcheck disable=SC2034 # read by the sourcing scripts, not by this lib; a lib-side reader would exist only to quiet this check.`; :261's comment adds `BRANCH_RECORDS_TRANSCRIPTS`, and Verification step 4 confirms no other site needs one.
+  - It reuses the doc's and the CHANGELOG's "persists regardless of `cleanupPeriodDays`" and avoids "kept", the word both scripts' failure line uses for a worktree left in place (`cleanup-merged-branches.sh:1121`, `cleanup-idle-open-pr-worktrees.sh:405`).
+  - Two sites carry the SC2034 directive the lib puts on script-only outputs (:261, :400): the constant's assignment, and `_branch_records_archive_transcripts` for the script-only `BRANCH_RECORDS_REASON` and `BRANCH_RECORDS_TRANSCRIPTS` it sets. The directive reads `# shellcheck disable=SC2034 # read by the sourcing scripts, not by this lib; a lib-side reader would exist only to quiet this check.`
+  - :261's comment adds `BRANCH_RECORDS_TRANSCRIPTS`.
+  - Verification step 4 confirms no other site needs the directive.
 - Each script's header paragraph on the archive (`cleanup-merged-branches.sh:60-63`, `cleanup-idle-open-pr-worktrees.sh:61-65`) names the transcript copy. It says a first run can outlast a Bash tool call, so start it in the background or from a terminal, and that an interrupted run is safe to rerun (row 30). Each one's live-process window paragraph (`cleanup-merged-branches.sh:54-58`, `cleanup-idle-open-pr-worktrees.sh:51-53`) says each worktree is checked again after a successful archive and before its removal, and that transcript writes made during the run may not be copied (row 10).
 
 **What it copies.**
@@ -39,12 +42,14 @@ No `transcript-analysis.py` command reads an archived transcript until the third
 - Its destination `<name>` is `"$destination${original#"$source"}"`: the quoted source prefix stripped, then the destination prepended (see Shell traps).
 
 **The staging directory.** Each call holds its in-flight copy in one private directory in the account directory, made only when a file needs copying (row 34).
-- `_branch_records_archive_transcripts` declares `local staging=''`, with a one-line comment naming its setter, and calls the lib-private `_branch_records_archive_transcript_file` once per listed file, never inside `$( )` or a pipeline, so that function, declaring no `staging` of its own, sets it through bash's dynamic scope (row 35) when step 3 of the first file needing a copy runs `_lib_capped mktemp -d "<ACCOUNT_DIR>/.archiving.XXXXXXXXXX"` (a full-path template, no `-p` or `-t`). A call where every file is already archived makes no directory.
+- `_branch_records_archive_transcripts` declares `local staging=''`, with a one-line comment naming its setter.
+- It calls the lib-private `_branch_records_archive_transcript_file` once per listed file, never inside `$( )` or a pipeline. So that function, which declares no `staging` of its own, sets the caller's `staging` through bash's dynamic scope (row 35).
+- That assignment happens when step 3 of the first file needing a copy runs `_lib_capped mktemp -d "<ACCOUNT_DIR>/.archiving.XXXXXXXXXX"`, a full-path template with no `-p` or `-t`. A call where every file is already archived makes no directory.
 - Every copy goes to the one fixed name `<staging>/copy`. Nothing is removed inside the loop. A copy that is not moved stays there until the next file's `cp` overwrites it or the cleanup removes it. Step 3 names the one case where that overwrite fails.
 - After the loop ends, every return the outer function makes first runs the cleanup when `staging` is non-empty: `rm -f -- "<staging>/copy"`, then `rmdir -- "<staging>"`, each with its status ignored. `rmdir` refuses a directory that holds anything else, so the cleanup removes only the one name the step writes and the directory its own `mktemp -d` made.
-- A killed run, a failed cleanup `rm` or `rmdir`, or a `mktemp -d` that made the directory and then exited nonzero each leaves an `.archiving.*` directory holding zero or one copy, whole, partial or differing, so killed reruns accumulate them; the doc's Leftovers bullet names all three causes and their removal.
+- A killed run, a failed cleanup `rm` or `rmdir`, or a `mktemp -d` that made the directory and then exited nonzero each leaves an `.archiving.*` directory holding zero or one copy, whole, partial or differing, so killed reruns accumulate them. The doc's Leftovers bullet names all three causes and their removal.
 
-**Per file.** `_branch_records_archive_transcript_file` runs these steps for one listed file. A regular file below means `-f`, which no link test qualifies, so a link to a regular file counts as one; property 14's tests pin what a link at `<name>` does (row 22).
+**Per file.** `_branch_records_archive_transcript_file` runs these steps for one listed file. A regular file below means `-f`, which no link test qualifies, so a link to a regular file counts as one. Property 14's tests pin what a link at `<name>` does (row 22).
 1. When `<name>` is a regular file that `cmp -s` finds equal to the original, the file counts as archived and nothing is written. When `<name>` is a regular file that differs, the step takes the stamp (step 5) and makes the same test at `<name>.<stamp>`, so an unchanged diverged session costs two `cmp`s and no copy.
 2. Create `<name>`'s parent with `( umask 077; _lib_capped mkdir -p -- <dir> )`, re-testing `-d` after a failure as `_branch_records_make_archive_dirs` does. A parent still missing gives `DIRECTORY`, or `STALLED` when `mkdir` exited 124, 137 or 143 (row 29).
 3. Copy the original into the staging directory and verify the copy.
@@ -70,20 +75,33 @@ No `transcript-analysis.py` command reads an archived transcript until the third
    - After `mv -n`, `<staging>/copy` still present and `<name>` now a regular file, as when a concurrent run placed it first: judge `<name>` once more by the three regular-file bullets above (row 18).
    - Every other state gives `TRANSCRIPT_COPY_FAILED`, or `STALLED` when that move's `mv` exited 124, 137 or 143 (row 29). It includes `<name>` still absent, the prefix copy still in place after `mv -f`, `<name>` not a regular file, and `<staging>/copy` gone with no regular file at `<name>`.
 5. When step 4 finds a regular file holding other bytes at `<name>`, apply step 4 once more at `<name>.<stamp>`. There, a regular file holding other bytes gives `TRANSCRIPT_COPY_FAILED`, as a failed `date` does. So a copy goes beside only while `<name>` keeps a different archive copy, never while `<name>` is absent. The stamp is the UTC time of the original's last write, from the `date -u -r <file> +%Y%m%dT%H%M%SZ` call the ledger writer already makes (:412).
-6. A failure returns 1 from `_branch_records_archive_transcript_file` with `BRANCH_RECORDS_REASON` set, and the loop stops there, because the kept worktree is retried whole on the next run. The failure arm leaves the loop with `break`, never `return`, so every exit reaches the cleanup after the loop. `wait "$!"` is not read then. The cleanup after the loop then removes the staging directory.
+6. A failure returns 1 from `_branch_records_archive_transcript_file` with `BRANCH_RECORDS_REASON` set, and the loop stops there, because the kept worktree is retried whole on the next run. The failure arm leaves the loop with `break`, never `return`, so every exit reaches the cleanup after the loop.
 
 The step returns 0 when every listed file is archived. It writes nothing under CONFIG_DIR, and under the account directory it removes only `<staging>/copy` and the staging directory itself (row 3). The one replacement is step 4's `mv -f`, which replaces a prefix archive file with the verified longer copy.
 
-**The beside name is an on-disk contract.** `<name>.<stamp>`, as in `<id>.jsonl.<stamp>`, drops the `.jsonl` suffix so that no reader counts one session twice. Every current transcript reader matches `*.jsonl` (`scope.py:362`, `:858`, `corpus.py:214`), so none reads it. A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, because only the current stamp is tested, and its newest bytes are only in the newest beside copy. So the third PR must read beside copies without counting one session twice. The doc's layout states the contract (row 25).
+**The beside name is an on-disk contract.** The third PR must read beside copies without counting one session twice. `<name>.<stamp>`, as in `<id>.jsonl.<stamp>`, drops the `.jsonl` suffix so that no current reader counts one session twice. Every current transcript reader matches `*.jsonl` (`scope.py:362`, `:858`, `corpus.py:214`), so none reads it. A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, because only the current stamp is tested. Its newest bytes are only in the newest beside copy, so a reader that skips beside copies misses them. The doc's layout states the contract (row 25).
 
-**Quiet form.** The step prints nothing on either stream: every call's stderr goes to `/dev/null`, stdout is captured or sent to `/dev/null`, every path operand is absolute, and `--` precedes every path operand, `head`'s included, except a file that is an option's own argument (`touch -r`, `date -u -r`), `find <source>` and `mktemp -d <template>`, because their operands are absolute paths that cannot read as options, and both operands of `cmp -s - SHORT`, where `--` is unverified on BSD `cmp` before a `-` operand.
+**Quiet form.** The step prints nothing on either stream.
+- Every call's stderr goes to `/dev/null`, and its stdout is captured or sent to `/dev/null`.
+- Every path operand is absolute.
+- `--` precedes every path operand, `head`'s included, with three exceptions:
+  - A file that is an option's own argument, as for `touch -r` and `date -u -r`.
+  - `find <source>` and `mktemp -d <template>`, because their operands are absolute paths that cannot read as options.
+  - Both operands of `cmp -s - SHORT`, because `--` before a `-` operand is unverified on BSD `cmp`.
 
-**The byte-prefix test**, the lib-private `_branch_records_is_byte_prefix SHORT LONG`, answers yes for an empty SHORT before any other call, so a copy of an empty original is replaced once it grows; otherwise it answers no when `wc -c <` SHORT fails or prints anything but digits once blanks are stripped, and else answers by `head -c <size> -- LONG | cmp -s - SHORT`, where a failed `head` means no with or without the caller's `pipefail` (:6, row 25).
+**The byte-prefix test** is the lib-private `_branch_records_is_byte_prefix SHORT LONG`. It answers in this order:
+- Yes for an empty SHORT, before any other call, so a copy of an empty original is replaced once it grows.
+- No when `wc -c <` SHORT fails or prints anything but digits once blanks are stripped.
+- Otherwise by `head -c <size> -- LONG | cmp -s - SHORT`, where a failed `head` means no with or without the caller's `pipefail` (:6, row 25).
 
 **Shell traps.**
 - `touch -r <original> -- <staging>/copy`: `-r` takes the next argument as its reference file, so `<original>` follows `-r` directly and `--` comes after it.
-- No `${original/#…/…}`: bash 5.2 turns `patsub_replacement` on by default, so an `&` on the replacement side, in the account directory, would expand to the matched prefix and send every copy to a stray directory that verifies equal. The account directory is derived from the config dir (`_branch-records-lib.sh:146`), but a direct call can pass an independent one, which is why property 1 puts the same four bytes in ACCOUNT_DIR. [unverified: relayed from a probe on bash 5.2.21]
-- Only after the loop reaches the end of the list does `wait "$!"` return `find`'s status, and a nonzero one, an unreadable subdirectory included, fails the step with `TRANSCRIPT_COPY_FAILED` (M5). After a file failure it is not read, because a `find` still writing into the closed pipe returns 141; no command in the loop starts a background job, so `$!` still names `find`. [unverified: relayed from a probe on bash 5.2.21]
+- No `${original/#…/…}`: bash 5.2 turns `patsub_replacement` on by default, so an `&` on the replacement side, in the account directory, would expand to the matched prefix and send every copy to a stray directory that verifies equal. [unverified: relayed from a probe on bash 5.2.21]
+  - The account directory is derived from the config dir (`_branch-records-lib.sh:146`).
+  - A direct call can pass an independent one, so property 1 puts the same four bytes in ACCOUNT_DIR.
+- Only after the loop reaches the end of the list does `wait "$!"` return `find`'s status. A nonzero one, an unreadable subdirectory included, fails the step with `TRANSCRIPT_COPY_FAILED` (M5). [unverified: this bullet and its two sub-bullets relay a probe on bash 5.2.21]
+  - After a file failure the status is not read, because a `find` still writing into the closed pipe returns 141.
+  - No command in the loop starts a background job, so `$!` still names `find`.
 - `mv`'s exit status never decides placement, because GNU and BSD `mv -n` report a refusal differently; placement is judged by what is on disk. The status is read only after a failed placement, to tell a cap kill apart (row 29).
 - `staging` is assigned only after `mktemp -d` exits 0 and prints a non-empty path, so the cleanup never acts on a path a failed `mktemp -d` printed.
 
@@ -110,7 +128,10 @@ The step returns 0 when every listed file is archived. It writes nothing under C
 - A temporary file per file needs a removal at each failure and equal arm inside the loop, each behind a guard that the path is that file's own. One staging directory per call, with one fixed copy name, is removed once after the loop, by the two names the call itself made (row 34).
 - A `trap` that removes the staging directory on an interrupt is not set. The lib would install it in the sourcing script's shell, replacing any trap that script sets for the same signal, and no trap catches `SIGKILL`. So the doc names the leftover and its removal instead.
 - Refusing every differing archive copy, the lighter primitive for step 5, keeps that worktree and exits 1 at every later run until someone reconciles it by hand. Replacing every differing copy loses archive bytes. Placing the new copy beside the old one keeps every archived byte and blocks nothing.
-- Dropped: destination link checks and an observed owner-only check (rows 22, 23), which neither existing writer has (:352, :430); a run-ending halt after a full drive, a stall or an uncreatable directory, which saves only later worktrees' failing time while each is kept with its own `kept` line and `branch_records_status` re-probes the volume on every call (:267); and a success-line file count, which tells none of the silent causes apart.
+- Dropped:
+  - Destination link checks and an observed owner-only check (rows 22, 23), which neither existing writer has (:352, :430).
+  - A run-ending halt after a full drive, a stall or an uncreatable directory. It saves only later worktrees' failing time, while each is kept with its own `kept` line and `branch_records_status` re-probes the volume on every call (:267).
+  - A success-line file count, which tells none of the silent causes apart.
 
 **Assumption ledger.**
 
@@ -124,9 +145,12 @@ The step returns 0 when every listed file is archived. It writes nothing under C
   - The path `git worktree list --porcelain` prints is the directory the harness named the slug from. [unverified: Verification step 1's read-only check tests it on real worktrees] If one side resolves a linked ancestor and the other does not, the step finds no source.
 - G2. Claude Code deletes session transcripts older than `cleanupPeriodDays`, 30 days by default. Anthropic owns that sweep. [verified: `docs/pr-cost.md:3` states the window and its default; the vendor documentation was not read]
 - G3. A resumed session appends to its `.jsonl` and leaves earlier bytes as they were. Anthropic owns the format. [unverified: relayed from one print-mode resume probe on Claude Code 2.1.325, not rerun for this plan] Only row 9's usefulness rests on it. If a resume rewrites earlier bytes, step 5 keeps both copies and loses nothing.
-- G4. Claude Code writes a large tool output to a file under the session's `tool-results/` directory, and a transcript of that session records the same output inline. Anthropic owns the format. [unverified: relayed from reviews of this plan, not rerun for it]
-  - A subagent's transcript, under `<id>/subagents/`, can hold the same output, because a subagent's overflow file lands under the parent session's `tool-results/`.
-  - Where no transcript of the session holds the full output, the `tool-results/` file's output gets no archive copy, and the sweep deletes it (G2).
+- G4. Claude Code writes a tool output over the harness's inline limit to a file under the session's `tool-results/` directory. Anthropic owns the format and the limit. [unverified: relayed from reviews of this plan, not rerun for it; the limit's size was not read]
+  - A Bash overflow record in a transcript holds two parts of the output. Its model-visible content holds a pointer to the file and a preview of the first 2KB. Its `toolUseResult.stdout` holds about the first 30,000 characters. [unverified: relayed, not rerun for this plan. This branch's code-review findings file `agent-reviews/ciso-reviewer-1795981005-archive-transcripts-.md` (R1) found `stdout` a prefix of its file in 65 of 66 comparable records, at about 29,900 to 30,000 characters, with 1.9 to 2.3 KB of pointer plus preview. An earlier review measured 13 records in one session at 29,934 to 30,000 characters and found one record's field a prefix of its file. The dispatching session counted one record at 29,975 characters.]
+  - A Grep overflow record, a subagent's included, holds all or nearly all of the output in its `toolUseResult.content`, for outputs up to about 35,500 characters. [unverified: relayed from the same findings file (R1), not rerun for this plan. Over this slug's session and subagent transcripts, it found the field byte-equal to its `tool-results/` file in 4 of 4 readable cases, at 22,835, 26,165, 25,954 and 30,333 characters. It found a fifth field a prefix of its file, at 35,471 of 35,519 characters, and two further fields of 37,488 and 39,397 characters with no file compared.] This session's count-only length probes over this slug's subagent transcripts found one record's field and file both 25,954 characters and another's both between 20,300 and 20,599. [verified: lengths only; bytes were not compared] What a transcript holds of other tools' over-limit output was not checked.
+  - A subagent's overflow file lands under the parent session's `tool-results/` too, so the cut affects a subagent's over-limit output the same way. [unverified: relayed from earlier reviews of this plan]
+  - So the archive keeps a Grep over-limit output whole or nearly whole in the sizes compared, and about the first 30,000 characters of a Bash one.
+  - The sweep may delete the rest. [unverified: G2 covers transcripts, and nothing read shows the sweep deletes `tool-results/` files]
 
 **Rows:**
 1. [engineer-verified: "Yes copy must run before script's removal script"]. Covers: the copy runs before `git worktree remove`. What a failed copy does is row 24.
@@ -186,7 +210,18 @@ The step returns 0 when every listed file is archived. It writes nothing under C
     - The disclosed wording is the dispatching session's, revised by the architect for the staging directory (row 34): new directories under `projects/` are created 0700, a leftover staging directory rests on `mktemp -d`'s 0700 and the account directory's 0700, each copy is created with no group or other mode bit, and no run verifies any of them. [unverified: not the engineer's words]
 24. [engineer-verified: "Keep worktree, disclose (Recommended)"], the option label selected on what a failed transcript copy does. Covers: a failed copy keeps the worktree, and the docs disclose it. The existing arm then makes the script exit 1 (row 14).
     - That the doc and the CHANGELOG say how to get out is the dispatching session's detail, not the label's. [unverified: not the engineer's words]
-25. Defaults with no engineer answer: the beside name as an on-disk contract; the `wait "$!"` process substitution, whose `find` status rests on a probe on bash 5.2.21 within the 5.2 floor (`README.md:111`); the prefix-strip destination; the quiet form, destination-confirmed placement and step 1's beside test; the empty-SHORT yes; the top-of-lib outputs and full-path `mktemp -d` template; the swap re-check and slug-collision fix left out of scope, and Alternatives' two `cleanupPeriodDays` options; reading only the running account's config dir (M7), which narrows row 4's "all related data"; the Setup sentence on mode-ignoring volumes with its by-hand check and no script readback; direct-call tests plus wiring cases, in two new files, one per seam; and the disclosures under Critical files. [unverified: the dispatching session's and the architect's defaults, not the engineer's words]
+25. Defaults with no engineer answer. [unverified: the dispatching session's and the architect's defaults, not the engineer's words]
+    - The beside name as an on-disk contract.
+    - The `wait "$!"` process substitution, whose `find` status rests on a probe on bash 5.2.21 within the 5.2 floor (`README.md:111`).
+    - The prefix-strip destination.
+    - The quiet form, destination-confirmed placement and step 1's beside test.
+    - The empty-SHORT yes.
+    - The top-of-lib outputs and the full-path `mktemp -d` template.
+    - The swap re-check and the slug-collision fix, both left out of scope, and Alternatives' two `cleanupPeriodDays` options.
+    - Reading only the running account's config dir (M7), which narrows row 4's "all related data".
+    - The Setup sentence on mode-ignoring volumes, with its by-hand check and no script readback.
+    - Direct-call tests plus wiring cases, in two new files, one per seam.
+    - The disclosures under Critical files.
 26. [engineer-verified: "Proceed anyway"], the option label selected on the `Projected diff:` of about 1,050 changed lines, asked with a 400-line threshold after the engineer's typed "Consult the architect". Covers: this PR proceeds at that estimate. The recommendation to proceed, the finding that no split gives two safe parts under 400, and every later estimate are the architect's. [unverified: estimates, not measured]
 27. [engineer-verified: "Trim further first (Recommended)"], the option label selected when the `Projected diff:` reached about 1,300 changed lines. Covers: the plan is trimmed before it goes back to review.
 28. The trim's cuts, the dispatching session's proposal with two architect adjustments: no run-ending halt; no file count; tests kept for data-loss, residue and wiring paths; a CHANGELOG entry that links to the doc yet still states what changed for an account that pulls, as the ledger entry does (`CHANGELOG.md:68`, `:71`); merged ledger rows; and the nothing-to-copy case kept. [unverified: not the engineer's words]
@@ -194,15 +229,21 @@ The step returns 0 when every listed file is archived. It writes nothing under C
     - [engineer-verified: "Keep stalled outcome (Recommended)"], the option label that decision records, selected on the review finding that the transcript step reports a stalled-volume reason this row had dropped. Covers: the `STALLED` outcome ships.
     - What ships: when the transcript step's capped `mkdir`, `mktemp -d`, `mv -n` or `mv -f` fails with an exit status consistent with a cap kill (124, 137 or 143), the lib-private `_branch_records_set_failure_reason` sets `STALLED`. Any other status keeps that call's own reason, `DIRECTORY` for `mkdir` and `TRANSCRIPT_COPY_FAILED` for the rest. A `STALLED` test case for each of those calls and the stalled-row doc edit ship with it. [verified: `_branch-records-lib.sh:291-299`, `:319`, `:336`, `:369` and `:378` on this branch; `claude/.claude/hooks/_lib.sh:151-154`; `TestCapKilledCalls` in `tests/test_branch_records_transcript_archive.py`; `docs/agent-branch-records.md:57`]
 30. [engineer-verified: "Allow agent, background it (Recommended)"], the option label selected on how a first copy runs. Covers only that an agent may run a long first cleanup, started in the background.
-    - What that means for the text is the dispatching session's proposal: the two scripts' header paragraphs and `docs/scripts.md:376` and `:400` say a first run can outlast a Bash tool call, so start it in the background or from a terminal, and that an interrupted run is safe to rerun. [unverified: not the engineer's words]
+    - What that means for the text is the dispatching session's proposal: the two scripts' header paragraphs say a first run can outlast a Bash tool call, so start it in the background or from a terminal. They also say an interrupted run is safe to rerun. [unverified: not the engineer's words]
 31. [engineer-verified: "Yes, superseded (Recommended)"], the option label selected on whether earlier-revision answers are superseded. Covers: "Yes, four PRs (Recommended)" (row 11) supersedes the earlier answers "Keep one PR (Recommended)", "Still one PR (Recommended)" and "Keep all three (Recommended)". The two reader-side commitments, "Refuse the same way as period-cost (Recommended)" and "Same account label (Recommended)", carry to the third PR as open items.
     - The row's list of which answer is which is the dispatching session's wording. [unverified: not the engineer's words]
 32. [engineer-verified: "Skip memory/ and tool-results/ (Recommended)"], the option label selected on what the copy skips. Covers only that the copy skips `memory/` and `tool-results/`.
     - [engineer-verified: "I don't think those are useful to archive at all. I'm trying to think why they might be useful. What does the architect think?"], typed before that selection. Covers only that the engineer doubted the files' usefulness.
     - The option's description and these reasons are the session's and the architect's. [unverified: not the engineer's words]
-      - No reader in the repo opens a `tool-results/` file.
-      - A transcript of the same session already records the output inline, and a subagent's transcript, under `<id>/subagents/`, can hold it (G4).
+      - No reader in the repo opens a `tool-results/` file, and nothing prunes the archive, so a copied one would keep its full size with no deletion bound.
       - Copying everything else, rather than listing what to copy, keeps file types the harness adds later.
+    - When the selection above was made, G4 said a transcript records an over-limit output inline. [unverified: whether the selection rested on it is the session's inference, not the engineer's words]
+    - [engineer-verified: "Keep the skip (Recommended)"], the option label selected on whether to keep the skip or also copy `tool-results/`. Covers only that the skip stays.
+      - The question rested on the next G4, that a transcript holds only a preview and a pointer, which overstated the loss. [unverified: the dispatching session's wording, not the engineer's words]
+      - The option's description, which limited the change to this plan's text, was the dispatching session's proposal. [unverified: not the engineer's words]
+    - [engineer-verified: "Keep the skip, corrected (Recommended)"], the option label selected when the same choice was asked again on the corrected loss. Covers only that the skip stays, on the corrected loss.
+      - The question, in the dispatching session's words, said skipping `tool-results/` "drops the tail beyond roughly 30,000 characters of each over-limit output and not the whole output". The option's description, which limited the change to this plan's text, was the dispatching session's proposal too. [unverified: not the engineer's words]
+    - The current G4 gives the cut's loss as each over-limit output's text past what its transcript records. The first selection's G4 fails for Bash, whose transcript keeps about the first 30,000 characters. The third question's "each over-limit output" overstates the loss for Grep, whose transcript keeps all or nearly all of the output in the sizes compared. [unverified: the architect's reading of G4, not the engineer's words]
     - The copy reads the label's `memory/` as the slug directory's own, so a session's nested `<id>/memory/` is copied, while `tool-results/` is cut at any depth. The tests' faithful-copy property pins that reading. [unverified: the session's reading, not the engineer's words] Nothing read shows the harness writes a nested `memory/`.
 33. [engineer-verified: "Add a fixed suffix (Recommended)"], the option label selected on whether the success lines carry an in-band notice. Covers only that a fixed suffix is added.
     - The option's description, which called the suffix stateless, one clause and shown on every run, was the dispatching session's proposal. [unverified: not the engineer's words]
@@ -219,7 +260,11 @@ The step returns 0 when every listed file is archived. It writes nothing under C
     - `mktemp -d` creates its directory 0700.
     - A file `cp` creates with no `-p` takes its source's mode masked by the umask, while `cp` onto an existing file keeps that file's mode.
     - A function's assignment to a name its caller declared `local`, with no `local` of its own, sets the caller's variable.
-    - [unverified: the `mktemp`, `cp` and bash manuals were not read. Row 17 makes `mktemp` and `cp` GNU under the README's macOS recipe. `TestStagingDirectoryModes` lists the staging directory and its `copy` with `ls -ld` from a `cmp` shim while the copy is verified, and asserts neither has a group or other bit. The post-condition helper checks the same for placed copies under `projects/`. Every placing test fails if the last bullet does not hold.]
+    - [unverified: the `mktemp`, `cp` and bash manuals were not read. Row 17 makes `mktemp` and `cp` GNU under the README's macOS recipe.]
+    - The tests check these in place of the manuals:
+      - `TestStagingDirectoryModes` lists the staging directory and its `copy` with `ls -ld` from a `cmp` shim while the copy is verified, and asserts neither has a group or other bit.
+      - The post-condition helper checks the same for placed copies under `projects/`.
+      - Every placing test fails if the dynamic-scope bullet above does not hold.
 36. [engineer-verified: "Raise the three rows (Recommended)"], the option label selected on the code-file-size question. Covers: `code-file-size-exceptions.toml` joins Critical files, with the ceilings raised for `cleanup-merged-branches.sh`, `tests/test_cleanup_idle_open_pr_worktrees.py` and `tests/test_cleanup_merged_branches.py`, each already marked `split pending`.
     - The option's description, and the reason that the new tests and wiring exceed the old ceilings, are the dispatching session's proposal. [unverified: not the engineer's words]
     - Each ceiling is an exact line count, not a cap. `evaluate` in `claude/.claude/tests/code_file_size.py` reports `OVER_CEILING` for a file above its ceiling and `UNDER_CEILING` for one below it, and `count_physical_lines` counts `\n` bytes. So the three rows must be rewritten after the last edit to those three files. [verified: read for this revision]
@@ -258,8 +303,17 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
   - The post-archive re-check after those lines, under the same condition (row 10). It reruns `collect_process_cwds` and `worktree_in_use`. It prints `  <branch>: skipped (in use or cannot be verified idle)` and adds the branch to `SKIPPED_IN_USE_BRANCHES`.
   - The header's live-worktree check window paragraph and its branch-records archive paragraph.
 - `tests/_branch_records_helpers.py`: `report_call` prints `transcripts=` and `config_dir=` into two new `CallReport` fields; a driver `call_archive_transcripts` beside `call_archive` (:67-71) calls the step directly; one seeding helper writes under `<config dir>/projects/<slug>/` at mode 0644 with a fixed past mtime, computing the slug with `re.sub(r"[^A-Za-z0-9]", "-", path)`.
-- The same file gains one post-condition helper, run after every call or shell in the two new files against a pre-call capture the test wrapper takes, tolerating a missing account directory. It asserts that the account directory gains no top-level `.archiving.*` entry, that every regular archive file present before keeps its bytes, inode and `st_mtime_ns` unless the case expects it replaced, that nothing under `<ACCOUNT_DIR>/projects/` has a group or other mode bit (by `lstat` only, with fixtures and shims planting under `umask 077`), and that stderr is empty.
-- Hoisted into it per `test-conventions` §6, and imported back by `tests/test_branch_records_ledger_archive.py` and `tests/test_branch_records_archive.py`: `_assert_no_group_or_other_permission_bits` (`test_branch_records_ledger_archive.py:63`), generalized to take a `projects/` directory that may be absent; `date_shim_body` (`test_branch_records_archive.py:67`); one `find` shim that runs the real `find` for a `-print0` call and then exits 1, passing other `find` calls through; and a second `find` shim that emits a fixed NUL-delimited listing in a set order, or sorts the real `-print0` output with `sort -z`, so a test can place a failing file first and a succeeding file after it. Shims use `write_shim` (:432) and `real_binary_shim_env` (`claude/.claude/tests/helpers.py:3257`).
+- The same file gains one post-condition helper, run after every call or shell in the two new files against a pre-call capture the test wrapper takes, tolerating a missing account directory. It asserts:
+  - The account directory gains no top-level `.archiving.*` entry.
+  - Every regular archive file present before keeps its bytes, inode and `st_mtime_ns`, unless the case expects it replaced.
+  - Nothing under `<ACCOUNT_DIR>/projects/` has a group or other mode bit, read by `lstat` only, with fixtures and shims planting under `umask 077`.
+  - Stderr is empty.
+- Hoisted into it per `test-conventions` §6, and imported back by `tests/test_branch_records_ledger_archive.py` and `tests/test_branch_records_archive.py`:
+  - `_assert_no_group_or_other_permission_bits` (`test_branch_records_ledger_archive.py:63`), generalized to take a `projects/` directory that may be absent.
+  - `date_shim_body` (`test_branch_records_archive.py:67`).
+  - One `find` shim that runs the real `find` for a `-print0` call and then exits 1, passing other `find` calls through.
+  - A second `find` shim that emits a fixed NUL-delimited listing in a set order, or sorts the real `-print0` output with `sort -z`, so a test can place a failing file first and a succeeding file after it.
+- Shims use `write_shim` (:432) and `real_binary_shim_env` (`claude/.claude/tests/helpers.py:3257`).
 - The same file also gains these helpers, which the shipped tests use and the bullets above do not name:
   - `env_with_shims`, which writes one `real_binary_shim_env` shim per tool and puts the shim directory first on `PATH`.
   - `project_slug`, the `re.sub` slug rule the seeding helper computes with, and `seed_session_transcript`, which seeds the one session the cleanup-script cases share.
@@ -268,26 +322,42 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
   - `session_opening_in_worktree_during_copy`, which starts a live process in the worktree at the transcript listing through the `find` shim `find_body_opening_a_session_in` writes, and stops it on exit through `stop_recorded_process`.
   - `env_with_process_scan_failing_after_listing`, whose `readlink` and `lsof` shims fail once the transcript listing has run. The scan before the archive therefore succeeds, and the scan after it cannot verify idleness.
   - The constants `TRANSCRIPTS_SUFFIX`, spelled out so a change to the lib's text fails the tests, `STAGING_DIRECTORY_PREFIX`, `TRANSCRIPT_MTIME_SECONDS` with its `TRANSCRIPT_STAMP`, `STAMP_DATE_FORMAT`, and `SEEDED_SESSION_FILE` with `SEEDED_SESSION_BYTES`.
-- `tests/test_branch_records_transcript_archive.py` (new) calls `_branch_records_archive_transcripts` and `_branch_records_is_byte_prefix` directly, running the shared fixture of properties 1 and 2 and the byte-prefix test under both `STATUS_SHELL_OPTIONS`; `tests/test_branch_records_transcript_wiring.py` (new) goes through `branch_records_archive_worktree` and `branch_records_status`; `tests/test_cleanup_merged_branches.py` and `tests/test_cleanup_idle_open_pr_worktrees.py` gain cases in `TestBranchRecordsArchive`; and `tests/test_branch_records_lib.py` adds the two causes to `_EXPECTED_REASON_CAUSES` and says seventeen in `test_causes_are_the_documented_fifteen_with_distinct_neutral_documented_values`.
+- The test files:
+  - `tests/test_branch_records_transcript_archive.py` (new) calls `_branch_records_archive_transcripts` and `_branch_records_is_byte_prefix` directly. It runs the shared fixture of properties 1 and 2 and the byte-prefix test under both `STATUS_SHELL_OPTIONS`.
+  - `tests/test_branch_records_transcript_wiring.py` (new) goes through `branch_records_archive_worktree` and `branch_records_status`.
+  - `tests/test_cleanup_merged_branches.py` and `tests/test_cleanup_idle_open_pr_worktrees.py` gain cases in `TestBranchRecordsArchive`.
+  - `tests/test_branch_records_lib.py` adds the two causes to `_EXPECTED_REASON_CAUSES`, and says seventeen in `test_causes_are_the_documented_fifteen_with_distinct_neutral_documented_values`.
 - Together the tests prove:
   1. Faithful copy, from one fixture:
      - The worktree is `/Ab.c d_e/w7`, at the literal slug `-Ab-c-d-e-w7`, so it also holds an uppercase letter and a digit the rule keeps. The case asserts that `project_slug` of the worktree equals that literal.
      - The config dir's path holds `*`, `[`, `&` and a backslash. An ACCOUNT_DIR set independently of it embeds the same four bytes, because the `patsub_replacement` trap in Shell traps bites on the destination side.
      - File names hold a space, a newline, a leading blank, `*`, `[a]` and a non-ASCII character.
      - Every regular file, subagent transcripts, their `.meta.json`, a nested `<id>/memory/` and a regular file named `tool-results` included, lands byte-equal with its `st_mtime_ns` under `<account directory>/projects/<slug>/`. The originals stay unchanged, and `transcripts` names the destination.
-  2. Exclusions: the slug directory's own `memory/`, every `tool-results/` directory, a link to a file and one to a directory (their targets' bytes appear nowhere in the archive), a FIFO, a `<slug>-sub` sibling and an unrelated slug are not copied, nothing is written outside the destination, and a `memory/` or `tool-results/` directory at mode 000 still lets the call return 0, because the prune never reads it (`requires_non_root`, the mode restored in a `finally`).
+  2. Exclusions:
+     - None of these is copied: the slug directory's own `memory/`, every `tool-results/` directory, a link to a file, a link to a directory, a FIFO, a `<slug>-sub` sibling and an unrelated slug.
+     - The two links' targets' bytes appear nowhere in the archive.
+     - Nothing is written outside the destination.
+     - A `memory/` or `tool-results/` directory at mode 000 still lets the call return 0, because the prune never reads it (`requires_non_root`, the mode restored in a `finally`).
   3. Nothing to copy, from no source, an empty one or a linked slug directory, returns 0 with empty `transcripts` and leaves the account directory empty. In the linked case, the link's target still lists only its one file, and its bytes are not read back.
   4. A rerun on an unchanged source, with `cp` and `mktemp` shimmed to exit 1, returns 0, writes nothing and still names the destination.
   5. A grown original, non-empty or zero-byte at first, replaces the archive copy.
-  6. A differing original goes beside at the literal `<name>.<stamp>` from its fixed mtime, with `TZ` far from UTC, leaving the archive copy as it was; so does one whose longer archive copy holds it as a prefix; a prefix copy already at `<name>.<stamp>` is replaced; and a further rerun adds nothing.
+  6. Beside placement:
+     - A differing original goes beside at the literal `<name>.<stamp>` from its fixed mtime, with `TZ` far from UTC, leaving the archive copy as it was.
+     - So does an original whose longer archive copy holds it as a prefix.
+     - A prefix copy already at `<name>.<stamp>` is replaced.
+     - A further rerun adds nothing.
   7. An unplaceable name returns 1 with `TRANSCRIPT_COPY_FAILED` inside the subprocess timeout:
      - With other bytes at both `<name>` and `<name>.<stamp>`, both keep their bytes, and the post-condition helper finds their inode and `st_mtime_ns` unchanged.
      - A sibling file the same call placed before it keeps the bytes it placed, and no other name appears in the destination.
      - A FIFO or a directory at `<name>` is never read.
   8. Each failing command gives its reason and leaves no partial final file:
-     - `TRANSCRIPT_COPY_FAILED` from `cp`, from `touch`, from `mktemp -d` exiting 1 or printing nothing, from a `cmp` verify status of 2, from `date` with a differing `<name>`, and from the hoisted `find` shim that exits 1 after a real listing.
-     - `touch`'s recorded arguments put the original's absolute path right after `-r` and a staging `copy` last.
-     - These `mktemp` shims create no directory, so the post-condition helper's ban on a new top-level `.archiving.*` entry stays unconditional.
+     - `TRANSCRIPT_COPY_FAILED` from each of these:
+       - `cp`.
+       - `touch`, whose recorded arguments put the original's absolute path right after `-r` and a staging `copy` last.
+       - `mktemp -d` exiting 1 or printing nothing. These shims create no directory, so the post-condition helper's ban on a new top-level `.archiving.*` entry stays unconditional.
+       - A `cmp` verify status of 2.
+       - `date`, with a differing `<name>`.
+       - The hoisted `find` shim that exits 1 after a real listing.
      - `TRANSCRIPT_COPY_MISMATCH` from a `cp` that writes other bytes, also over a listing past the pipe buffer.
      - `DIRECTORY` from a `mkdir` exiting 1 under `/projects/`, while one that made the directory before failing passes the re-test.
      - `STALLED` from a status of 124 at each capped call, in `TestCapKilledCalls`: `mkdir`, `mktemp`, `mv` into an absent name and `mv` over a prefix copy. No case uses 137 or 143.
@@ -295,12 +365,23 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
      - An `mv` that exits 0 without moving fails the step, with `<name>` absent or holding a prefix copy.
      - An `mv` that finds `<name>` planted just before it runs, exiting 0 or 1, judges what it finds. Other bytes go beside, the full original stays and a prefix is replaced, each returning 0, and a directory fails.
      - The status is read only after a failed placement, to tell a cap kill apart, which property 8's `STALLED` cases pin for both `mv` forms.
-  10. No staging leftover on any return: the post-condition helper finds no new `.archiving.*` entry, a seeded sibling `.archiving.<x>/copy` keeps its bytes and inode, and a foreign directory a failing `mktemp` shim prints keeps its `copy`; that directory is seeded before the wrapper's pre-call capture, as the seeded sibling is, and the shim only prints its path and exits 1, so the post-condition helper's ban on a new top-level `.archiving.*` entry stays unconditional.
+  10. No staging leftover on any return:
+      - The post-condition helper finds no new `.archiving.*` entry.
+      - A seeded sibling `.archiving.<x>/copy` keeps its bytes and inode.
+      - A foreign directory a failing `mktemp` shim prints keeps its `copy`.
+      - That directory is seeded before the wrapper's pre-call capture, as the seeded sibling is, and the shim only prints its path and exits 1. So the post-condition helper's ban on a new top-level `.archiving.*` entry stays unconditional.
   11. The byte-prefix test, under both `STATUS_SHELL_OPTIONS`:
       - It answers yes for equal files, a proper prefix and an empty SHORT, and for the empty SHORT even with a failing `head`.
       - It answers no for a SHORT longer than LONG, a last-byte difference, and a `head` that prints the right bytes and then fails, with a non-empty SHORT.
       - No case shims `wc`. So the blank strip and digit guard on `wc -c`'s output, and a failing `wc`, have no test.
-  12. Wiring in both cleanup scripts: the copy runs before removal, from `BRANCH_RECORDS_CONFIG_DIR`'s `projects/`, which `branch_records_status` sets when ready and clears otherwise, also while a snapshot is reused, and not with the key off; a failed copy makes no snapshot, and `cleanup-merged-branches.sh` under the hoisted `find` shim that exits 1 after a real listing prints `kept (archive failed: <reason>)` and its `Skipped (archive failed)` line, keeps the worktree and both branches and exits 1, then archives and removes it on a rerun without the shim; each script prints its success line once, asserted whole with the suffix written out, for a seeded worktree whose branch sorts first, and none for an unseeded one after it, also across two calls in one shell.
+  12. Wiring in both cleanup scripts:
+      - The copy runs before removal, from `BRANCH_RECORDS_CONFIG_DIR`'s `projects/`.
+      - `branch_records_status` sets `BRANCH_RECORDS_CONFIG_DIR` when ready and clears it otherwise.
+      - The copy also runs while a snapshot is reused, and does not run with the key off.
+      - A failed copy makes no snapshot.
+      - Under the hoisted `find` shim that exits 1 after a real listing, `cleanup-merged-branches.sh` prints `kept (archive failed: <reason>)` and its `Skipped (archive failed)` line, keeps the worktree and both branches, and exits 1.
+      - A rerun without the shim then archives and removes that worktree.
+      - Each script prints its success line once, asserted whole with the suffix written out, for a seeded worktree whose branch sorts first, and none for an unseeded one after it, also across two calls in one shell.
   13. A failure survives a later success: with the second hoisted `find` shim printing a failing file first and a succeeding file after it, where the first file is an unplaceable name (the property 7 shape, other bytes at both `<name>` and `<name>.<stamp>`), the call returns 1 with `TRANSCRIPT_COPY_FAILED` and the later file is not copied.
   14. A link at `<name>` is never written through, and its target keeps its bytes:
       - A dangling link gives `TRANSCRIPT_COPY_FAILED` with the link in place where `mv -n` refuses it, or is replaced by the copy where `mv -n` replaces it. The test accepts either outcome.
@@ -318,12 +399,17 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
   - The opening paragraph, "Fail direction" and "Known limits" name transcript copies beside snapshots and ledger copies.
   - "Fail direction" says the transcript copy's `mkdir`, `mktemp` and `mv` run under the 5-second cap where `timeout` or `gtimeout` is on PATH, and that a cap kill fails the copy with the stalled-call reason (row 29). Its next bullet says the copies' other calls, such as `cp`, `cmp`, `diff` and `find`, and a shell test, run uncapped.
   - The stop bullet under "Ledger copies" says the key also stops transcript copies, with no transcript-only switch, and that copies already made stay until removed by hand.
-  - Setup's "Before step 5" paragraph (:9) says a volume that ignores POSIX modes exposes full transcript content, so enable the key only on one that stores modes, checked by hand with `chmod 600` and `ls -l` on a file on the volume that holds `<account directory>` and, when `<account directory>/projects/` is a link, on the volume it points to (row 25).
+  - Setup's "Before step 5" paragraph (:9) says to enable the key only on a volume that stores POSIX modes, because one that ignores them exposes full transcript content. It gives the by-hand check: `chmod 600` and `ls -l` on a file on the volume that holds `<account directory>` and, when `<account directory>/projects/` is a link, on the volume it points to (row 25).
   - "What a run prints" gains the two success lines with row 33's suffix, and says that with the key on, a worktree with no `transcripts` line had nothing copied.
   - The post-archive re-check (row 10) appears in two places:
     - "What a run prints" says that with the key on, each worktree is checked again for a live process after each successful archive, and skipped when it is in use or its idle state cannot be verified. It gives each script's skip lines, and says the worktree's `archive` and `transcripts` lines still print and a later run removes it once it is idle.
     - Coverage, under "Transcript copies", says writes a session makes during the run may not be copied, and the worktree is still removed once the re-check finds no live process.
-  - The reason table gains one row per new value. Copy failure lists its causes (a full or dropped volume, an unreadable source file or unsearchable subdirectory, an archive `<name>` that is not a regular file, other bytes at both `<name>` and `<name>.<stamp>`) and points the reader at `<account directory>/projects/<slug>/` to inspect by hand, and tells the reader to move a differing archive copy aside and never delete it, because it can hold bytes the original no longer has. Mismatch says a session wrote during the copy, possibly through a path sharing the slug, so rerun once none runs, and a repeat with none running means the volume returned other bytes. The existing stalled-call row adds the transcript copy's capped `mkdir`, `mktemp` and `mv` (row 29).
+  - The reason table gains one row per new value, and the existing stalled-call row adds the transcript copy's capped `mkdir`, `mktemp` and `mv` (row 29).
+    - Copy failure lists its causes: a full or dropped volume, an unreadable source file or unsearchable subdirectory, an archive `<name>` that is not a regular file, and other bytes at both `<name>` and `<name>.<stamp>`.
+    - It points the reader at `<account directory>/projects/<slug>/` to inspect by hand.
+    - It tells the reader to move a differing archive copy aside and never delete it, because that copy can hold bytes the original no longer has.
+    - Mismatch tells the reader to rerun once no session runs, because a session wrote during the copy, possibly through a path sharing the slug.
+    - A mismatch that repeats with no session running means the volume returned other bytes.
   - The "For transcript copies:" list under "Snapshots" states, one bullet each:
     - New `projects/` directories are 0700.
     - The staging directory is 0700 from `mktemp -d`.
@@ -332,15 +418,46 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
     - No run verifies any of these (row 23).
     - A volume that ignores modes exposes transcripts to every local account that can read it and to anyone holding the drive. That volume is the one holding `<account directory>` or, when `<account directory>/projects/` is a link, the one it points to.
   - A new "Transcript copies" section after "Snapshots" states, one bullet each:
-    - Layout and content: `<account directory>/projects/<slug>/`, the slug rule, the equal, grown and beside outcomes with the beside-name contract, and every regular file except the slug directory's own `memory/` and every `tool-results/`, so prompts, replies, tool output and anything pasted, persisting regardless of `cleanupPeriodDays` under the Setup sync and backup exclusion, with the `tool-results/` cut not presented as narrowing exposure (G4).
-    - Coverage: a cleanup within `cleanupPeriodDays` of a branch's last session keeps all of it; nothing is copied, with no `transcripts` line, for no sessions, a linked slug directory, links and non-regular entries, the excluded `memory/` and `tool-results/`, subdirectory sessions, another account's sessions, swept sessions, an unsearchable `projects/`, worktrees removed before this version or by other means, and a slug the harness spells differently; a path sharing the slug is copied too (G1).
-    - Space and cost: originals stay, so the archive volume grows and a rewritten session adds a full beside file per changed re-archive; `Archive: ready` checks no free space and `--dry-run` previews no copy; `du -sh` and `find … -type f | wc -l` on `<config dir>/projects/<slug>/` give an upper bound; run time grows with the file count, and a rerun reads both sides of every file.
-    - Time (row 30): a run prints nothing while copying, `cleanup-merged-branches.sh` names the branch first, a growing `copy` in an `.archiving.*` directory tells a running copy from a stalled one, a first run can outlast a Bash tool call so start it in the background or from a terminal, and an interrupted run is safe to rerun.
-    - Failure and ways out (row 24): the worktree, and for `cleanup-merged-branches.sh` its local and remote branch, is kept, the script exits 1 and the next run retries; fix the cause or set the key false as :111 says; a hand removal leaves no snapshot and no copy.
-    - Leftovers: `.archiving.*` directories from a killed run, a failed cleanup `rm` or `rmdir`, or a `mktemp -d` that made its directory and then failed, treated as transcript content, listed by `find <account directory> -maxdepth 1 -name '.archiving.*'`; a leftover holding no `copy` holds no transcript bytes and is removed by `rmdir`, and a leftover holding a `copy` is kept until an archive file for that session equals the leftover `copy` or begins with it, never placed over an existing archive file, because a leftover records neither its session nor its file name and can hold the last copy once the `cleanupPeriodDays` sweep (G2) removes the original.
-    - Links and durability: links under the account directory are followed, so a cross-volume `mv` is a copy and a removal, a cap kill can leave a truncated file that the next completed run repairs, and a transcript whose move takes over 5 seconds fails at every run [unverified: reasoning from GNU `mv`'s cross-device fallback, not run]; "verified" means read back equal right after writing, not durable on disk.
-    - No script restores, backfills or reads the archive: restoring is a manual copy back, a `<name>.<stamp>` file is a separate generation, and no `transcript-analysis.py` command reads the location.
-- `docs/scripts.md`: the sentences at :376 and :400 add the transcript copy and the first-run sentence the script headers carry (row 30), and each says the script checks a worktree again for a live process after a successful archive and before its removal (row 10).
+    - Layout and content:
+      - The location, `<account directory>/projects/<slug>/`, and the slug rule.
+      - The equal, grown and beside outcomes, with the beside-name contract. A reader treats a beside copy as a separate generation, and a rewritten session gains one full beside copy at each changed re-archive.
+      - What is copied: every regular file except the slug directory's own `memory/` and every `tool-results/`.
+      - What a copy holds: prompts, replies, the tool output a transcript records and anything pasted. It persists regardless of `cleanupPeriodDays`.
+      - Tool output over the harness's inline limit is saved to a file under `tool-results/`, which the copy omits. Depending on the tool, a transcript records all or nearly all of it, or only part, and the sweep may delete the part the copy lacks (G4).
+    - Coverage:
+      - A cleanup within `cleanupPeriodDays` of a branch's last session keeps all of it.
+      - Not copied: subdirectory sessions, a slug the harness spells differently, another account's sessions, swept sessions, links and non-regular entries, and the excluded `memory/` and `tool-results/`.
+      - Nothing is copied, and no `transcripts` line prints, for no sessions, a linked slug directory, an unsearchable `projects/`, and worktrees removed before this version or by other means.
+      - A path sharing the slug is copied too (G1).
+    - Space and cost:
+      - Originals stay, so the archive volume grows.
+      - `Archive: ready` checks no free space.
+      - `--dry-run` previews no copy.
+      - `du -sh` and `find … -type f | wc -l` on `<config dir>/projects/<slug>/` give an upper bound.
+      - Run time grows with the file count.
+      - A rerun reads both sides of every file.
+    - Time (row 30):
+      - A run prints nothing while copying, and `cleanup-merged-branches.sh` names the branch first.
+      - A growing `copy` in an `.archiving.*` directory tells a running copy from a stalled one.
+      - Start a first run in the background or from a terminal, because it can outlast a Bash tool call.
+      - An interrupted run is safe to rerun.
+    - Failure and ways out (row 24):
+      - Fix the cause, or set the key false as the stop bullet under "Ledger copies" says.
+      - A failed copy keeps the worktree, and for `cleanup-merged-branches.sh` its local and remote branch, and the script exits 1.
+      - The next run retries.
+      - A hand removal leaves no snapshot and no copy.
+    - Leftovers:
+      - An `.archiving.*` directory comes from a killed run, a failed cleanup `rm` or `rmdir`, or a `mktemp -d` that made its directory and then failed.
+      - List them with `find <account directory> -maxdepth 1 -name '.archiving.*'`, and treat them as transcript content.
+      - A leftover holding no `copy` holds no transcript bytes, and `rmdir` removes it.
+      - Keep a leftover holding a `copy` until an archive file for that session equals the leftover `copy` or begins with it, and never place it over an existing archive file. A leftover records neither its session nor its file name, and it can hold the last copy once the `cleanupPeriodDays` sweep (G2) removes the original.
+    - Links and durability:
+      - Links under the account directory are followed, so a cross-volume `mv` is a copy and a removal. [unverified: reasoning from GNU `mv`'s cross-device fallback, not run]
+        - A cap kill can leave a truncated file, which the next completed run repairs.
+        - A transcript whose move takes over 5 seconds fails at every run.
+      - "Verified" means read back equal right after writing, not durable on disk.
+    - No script restores, backfills or reads the archive: restoring is a manual copy back, and no `transcript-analysis.py` command reads the location.
+- `docs/scripts.md`: the sentences at :376 and :400 add the transcript copy, and each says the script checks a worktree again for a live process after a successful archive and before its removal (row 10).
 - `CHANGELOG.md`: one entry under `## [Unreleased]`, `### Changed`, in the shape of the ledger entry (`CHANGELOG.md:64-72`). It says that with the key on, both cleanup scripts now copy a worktree's transcripts before removal and print one `transcripts` line for each copied worktree, ending with `(persists regardless of cleanupPeriodDays)`. It records only what changed for an account that pulls, and links to the "Transcript copies" section for space, run time, what is not copied, leftover `.archiving.*` directories and the rest:
   - An account that already has `agent_branch_records` on starts copying transcripts at its first cleanup run after the pull. The change is live on `git pull`.
   - A copy holds prompts, replies, tool output and anything pasted, persists regardless of `cleanupPeriodDays`, and has no deletion bound.
@@ -358,14 +475,32 @@ Projected diff: about 1,050 changed lines (row 26).
 ## Verification
 
 1. Slug rule, by hand, from your own terminal, before the `code-writer` dispatch. [unverified until run]
-   - In a scratch `mktemp -d` directory, run `claude -p` with a one-word prompt in throwaway directories whose names hold `_`, a space, `@`, `+` and `~`, and one whose `pwd -P` slug runs past 200 characters, then compare each new `projects/` name with `re.sub(r"[^A-Za-z0-9]", "-", <pwd -P output>)`: a `_` mismatch contradicts row 7, so stop and ask the engineer; any other mismatch or a shortened name becomes one Known-limits line; the scratch sessions are left to the sweep (G2).
-   - Then a read-only check that writes nothing and prints only to the terminal: for each `git worktree list --porcelain` path, classify `${path//[^A-Za-z0-9]/-}` under the real sessions' config dir as a non-link directory, a link or missing; a missing slug that matches a `projects/` entry once both drop every non-alphanumeric character contradicts G1, so stop and ask the engineer; pass only when some non-link slug directory's prune-and-list `find` is non-empty, and otherwise record G1's real-worktree test as not confirmed and keep the doc's unconfirmed-characters line. [unverified: not the engineer's words; the session's proposal]
-   - The PR description records only the matched characters and `LC_CTYPE`, pass, fail or inconclusive, whether any porcelain path differs from its resolved path, layout shapes from the fixed set `<id>.jsonl`, `<id>/subagents/*.jsonl`, `*.meta.json` and `unrecognized entry kind`, and that the shipped copy was not run end to end against a real session, never paths, names or counts; read the largest slug directory's size privately and change the "first run can outlast a Bash tool call" wording if it understates it.
+   - In a scratch `mktemp -d` directory, run `claude -p` with a one-word prompt in throwaway directories whose names hold `_`, a space, `@`, `+` and `~`, and in one whose `pwd -P` slug runs past 200 characters. Compare each new `projects/` name with `re.sub(r"[^A-Za-z0-9]", "-", <pwd -P output>)`.
+     - A `_` mismatch contradicts row 7, so stop and ask the engineer.
+     - Any other mismatch, or a shortened name, becomes one Known-limits line.
+     - The scratch sessions are left to the sweep (G2).
+   - Then run a read-only check that writes nothing and prints only to the terminal. For each `git worktree list --porcelain` path, classify `${path//[^A-Za-z0-9]/-}` under the real sessions' config dir as a non-link directory, a link or missing. [unverified: this check and its outcomes are the session's proposal, not the engineer's words]
+     - A missing slug that matches a `projects/` entry once both drop every non-alphanumeric character contradicts G1, so stop and ask the engineer.
+     - Pass only when some non-link slug directory's prune-and-list `find` is non-empty.
+     - Otherwise record G1's real-worktree test as not confirmed, and keep the doc's unconfirmed-characters line.
+   - The PR description records only these, never paths, names or counts:
+     - The matched characters and `LC_CTYPE`.
+     - Pass, fail or inconclusive.
+     - Whether any porcelain path differs from its resolved path.
+     - Layout shapes from the fixed set `<id>.jsonl`, `<id>/subagents/*.jsonl`, `*.meta.json` and `unrecognized entry kind`.
+     - That the shipped copy was not run end to end against a real session.
+   - Read the largest slug directory's size privately, and change the "first run can outlast a Bash tool call" wording if it understates it.
 2. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`. A change to `docs/agent-branch-records.md` selects all of `claude/.claude/scripts/tests/` (`select-tests.py:1040-1050`), which holds every new and changed test.
 3. `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/`.
 4. `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`.
-5. macOS, by hand, on a machine set up per `README.md` § "Requirements". [unverified until run] Run `scripts/venv-run.sh pytest claude/.claude/scripts/tests/test_branch_records_transcript_archive.py claude/.claude/scripts/tests/test_branch_records_transcript_wiring.py`, which exercises BSD `cmp` and `find` with GNU `head`, `mv` and `date` (row 17), and record the bash version; without a macOS machine, the PR description records the step as not run, naming BSD `cmp` reading `-`, BSD `find`'s `\( … -o -type d -name … \) -prune` group and `wait "$!"` returning `find`'s status on that bash as open.
-6. The doc's leftover-listing commands, by hand. [unverified until run] In a scratch account directory seeded with one `.archiving.<x>/copy`, and a scratch config directory whose `projects/` holds one slug directory with transcript files plus one `memory/` file and one `tool-results/` file, run `find <account directory> -maxdepth 1 -name '.archiving.*'` on the scratch account directory, and `du -sh` and `find … -type f | wc -l` on that scratch `<config dir>/projects/<slug>/`. Check each prints what the doc says it does, with the slug directory's counts visibly above the copied set (the doc calls them an upper bound). The PR description records pass, fail or not run, and a mismatch changes the doc, not the check.
+5. macOS, by hand, on a machine set up per `README.md` § "Requirements". [unverified until run]
+   - Run `scripts/venv-run.sh pytest claude/.claude/scripts/tests/test_branch_records_transcript_archive.py claude/.claude/scripts/tests/test_branch_records_transcript_wiring.py`, which exercises BSD `cmp` and `find` with GNU `head`, `mv` and `date` (row 17).
+   - Record the bash version.
+   - Without a macOS machine, the PR description records the step as not run. It names three items as open: BSD `cmp` reading `-`, BSD `find`'s `\( … -o -type d -name … \) -prune` group, and `wait "$!"` returning `find`'s status on that bash.
+6. The doc's leftover-listing and sizing commands, by hand. [unverified until run]
+   - Run `find <account directory> -maxdepth 1 -name '.archiving.*'` on a scratch account directory seeded with one `.archiving.<x>/copy`. It must list that one directory, as the doc says.
+   - Run `du -sh` and `find … -type f | wc -l` on a scratch `<config dir>/projects/<slug>/` holding transcript files plus one `memory/` file and one `tool-results/` file. Their counts must sit visibly above the copied set, as the doc's "upper bound" says.
+   - The PR description records pass, fail or not run. A mismatch changes the doc, not the check.
 
 ## Out of scope
 
@@ -375,7 +510,7 @@ Projected diff: about 1,050 changed lines (row 26).
   - Compare bytes at the final archive path.
   - Flush the copy.
   - Check that the archive copy is a non-link regular file inside the archive tree and is not the same file as the original. A deletion may only follow that check, because this PR counts an equal-bytes link at an archive name as archived (row 37).
-  - Leave each `tool-results/` file to the sweep unless a verified transcript copy records its output inline (G4).
+  - Leave every `tool-results/` file in place, because it has no archive copy (row 32).
 - Backfilling earlier-removed worktrees, and a retry or backfill command (row 13).
 - Copying a linked slug directory or entry (row 8), `<slug>/memory/` (row 4) or any `tool-results/` directory (row 32).
 - A copy-time re-check against a source file swapped to a link between `find` and `cp`, which needs a writer under the slug directory beyond the cooperative declaration this plan is reviewed under.

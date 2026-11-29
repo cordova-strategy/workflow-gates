@@ -112,8 +112,8 @@ With the key on, each cleanup script copies a worktree's session transcripts int
 - Layout and content: `<account directory>/projects/<slug>/`, where `<slug>` is the worktree path that `git worktree list --porcelain` prints, with every character other than an ASCII letter or digit written as `-`.
   - A path with a non-ASCII character is not confirmed to match the slug Claude Code uses, so its sessions can be missed with no message.
   - The copy holds every regular file under `<config dir>/projects/<slug>/` except that directory's own `memory/` and every `tool-results/` directory: each `<id>.jsonl`, each subagent transcript under `<id>/subagents/` and each `.meta.json`.
-  - These files hold prompts, replies, the tool output a transcript records inline and anything pasted. They persist regardless of `cleanupPeriodDays`.
-  - Tool output over the harness's inline limit exists in full only under `tool-results/`. The copy omits it, and the `cleanupPeriodDays` sweep may delete it.
+  - These files hold prompts, replies, the tool output a transcript records and anything pasted. They persist regardless of `cleanupPeriodDays`.
+  - Tool output over the harness's inline limit is saved to a file under `tool-results/`, which the copy omits. Depending on the tool, a transcript records all or nearly all of it, or only part, and the `cleanupPeriodDays` sweep may delete the part it lacks.
   - A file already archived byte-equal needs no copy. A session that grew since its last copy replaces the archive copy when that copy's bytes all begin the new one.
   - An original that differs otherwise is copied beside the archive copy `<name>` as `<name>.<UTC stamp of the original's last write>`, as in `<id>.jsonl.<stamp>`. The beside name does not end in `.jsonl`, so a reader that matches `*.jsonl` never counts one session twice. A reader of the archive must treat a beside copy as a separate generation.
   - A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, and its newest bytes are only in the newest beside copy.
@@ -123,11 +123,10 @@ With the key on, each cleanup script copies a worktree's session transcripts int
     - Sessions filed under another slug: a subdirectory start, a slug Claude Code spells differently (see "Known limits"), and possibly a session that entered the worktree partway through, where Claude Code's filing is not confirmed.
     - Another account's sessions, and sessions already swept.
     - Links, non-regular entries, `memory/` and `tool-results/`, while the regular files beside them are copied.
-    - The full text of tool output over the harness's inline limit, which exists only under `tool-results/`.
   - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. A worktree removed while the key was off, before the key existed, or by other means has no copy.
   - Writes a session makes during the run may not be copied, and the worktree is still removed once the re-check finds no live process.
 - A path that differs from the worktree's only in characters the rule writes as `-` shares its slug, so removing one worktree also copies the other path's sessions.
-- Space and cost: originals stay, so the archive volume grows by each removed worktree's transcript size, and a rewritten session adds a full beside file per changed re-archive.
+- Space and cost: originals stay, so the archive volume grows by each removed worktree's transcript size.
   - `Archive: ready` checks no free space, and `--dry-run` previews no copy.
   - `du -sh` and `find <config dir>/projects/<slug> -type f | wc -l` on `<config dir>/projects/<slug>/` give an upper bound.
   - Run time grows with the file count, and a rerun reads both sides of every file.
@@ -146,7 +145,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - A transcript whose move takes over 5 seconds fails at every run, and the cap kill leaves a truncated file at the archive name, so the repair above never completes.
   - One exit: keep `projects/` on the account directory's volume, as linking the whole archive root in Setup does, so the move is a rename.
   - "Verified" means the staging copy read back equal to the original before the move, not durable on disk.
-- No script restores, backfills or reads the archive, a `<name>.<stamp>` file is a separate generation, and no `transcript-analysis.py` command reads the location.
+- No script restores, backfills or reads the archive, and no `transcript-analysis.py` command reads the location.
 
 ## Ledger copies
 
