@@ -6,6 +6,14 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`plugin-semver` 2.1.0 tells authors to refresh an installed plugin with `claude plugin update`, not `install`.** `install` stays for a first-time install.
+- **`/memory-store-audit` gains a fifth verdict, *remove*, and its origin check accepts any origin `_lib_origin_names_claude_config` accepts.** The verdict covers a memory file nothing covers that should not survive anywhere. Step 6 shows the engineer the file's content and quarantines it only on their approval. The origin check gates each filing and each migrate bound for the `claude-config` checkout. It used to require `claude-config` in the origin URL, so a checkout whose origin names `workflow-gates` downgraded both to *keep*.
+- **A new rule in `.claude/rules/changelog-entries.md` keeps a changelog entry to changes in this repo.**
+- **Cost figures can move with no change of rate stamp, because `transcript-analysis.py` changed how the records of one `requestId` become a turn.** An all-zero `<synthetic>` record is left out of usage and model selection and the usage comparisons, unless a run holds only such records. Its content is still merged, and when it comes first it still supplies the turn's timestamp and `gitBranch`. A merged turn takes its usage and model from the last record not left out. The change is live on `git pull`.
+  - This fixes a pricing defect: when an all-zero `<synthetic>` record immediately followed a request's other records, the request's real usage was priced at zero, which could also trip `PRICING INTEGRITY`.
+  - `cost`'s `PRICING INTEGRITY` banner, which `pr-cost-section.sh` carries into PR bodies, now has a `Cause:` sentence for each drift check that fired.
+  - `cost` output, `pr-cost` rows and weekly `cost-ledger` rows can be higher or lower.
+  - `review-cost-by-size` can pool stored `review_rounds` cells from before and after the change, with no output line marking it. See its section's "Known limits" in `docs/transcript-analysis.md`.
 - **`transcript-analysis.py` no longer prices a request's real usage at zero when an all-zero `<synthetic>` record follows it.** This could also trigger `PRICING INTEGRITY`, and `cost`'s banner now names its cause.
   - `cost` output and stored `pr-cost` and weekly `cost-ledger` rows can differ from earlier ones for the same transcripts, and `review-cost-by-size` can combine `pr-cost` rows from before and after the fix.
   - `read-scope`'s prompt-token growth now leaves out every `<synthetic>` record.
