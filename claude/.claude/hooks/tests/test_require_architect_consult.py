@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     HOOKS_DIR,
     agent_input,
@@ -187,14 +188,14 @@ class TestRequireArchitectConsult:
         write_architect_consult_latch(isolated_home / ".claude", repo)
         assert _gate_decision(repo, "s-latch-three-repeat") == "allow"
 
-    def test_latch_present_full_window_with_disable_sentinel_allows(self, isolated_home, tmp_path):
+    def test_latch_present_full_window_with_gate_row_false_allows(self, isolated_home, tmp_path):
         """Same otherwise-denying shape as
         test_latch_present_three_states_plus_new_state_denies, with the
         machine-wide kill switch present."""
         repo, _rounds = _repo_at_three_states(isolated_home, tmp_path, "latch-three-disabled")
         _stage_change(repo, "first\nround-one\nround-two\nround-four\n")
         write_architect_consult_latch(isolated_home / ".claude", repo)
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "round_consult_gate = false\n")
         assert _gate_decision(repo, "s-latch-three-disabled") == "allow"
 
     @pytest.mark.parametrize(
@@ -243,12 +244,12 @@ class TestRequireArchitectConsult:
             state_file.chmod(0o600)
         assert decision == expected_decision
 
-    def test_at_cap_new_state_with_disable_sentinel_allows(self, isolated_home, tmp_path):
+    def test_at_cap_new_state_with_gate_row_false_allows(self, isolated_home, tmp_path):
         """Same otherwise-denying state as test_at_cap_new_state_denies, but
         with the machine-wide kill switch present -- allow."""
         repo, _round1, _round2 = _repo_at_cap(isolated_home, tmp_path, "at-cap-disabled")
         _stage_change(repo, "first\nround-one\nround-three\n")
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "round_consult_gate = false\n")
         assert run_hook(
             REQUIRE_ARCHITECT_CONSULT_HOOK,
             agent_input(session_id="s-disabled", subagent_type=REVIEWER_PERSONA),
@@ -670,13 +671,13 @@ class TestRound2PilotCap:
         assert "no architect consult is recorded for this branch" in reason
         assert "since the branch's last architect consult" not in reason
 
-    def test_disable_sentinel_wins_even_with_pilot_sentinel_present(self, isolated_home, tmp_path):
+    def test_gate_row_false_wins_even_with_pilot_sentinel_present(self, isolated_home, tmp_path):
         """Precedence: the machine-wide kill switch is checked before any
         git call or cap resolution, so it silences the gate even with the
         pilot sentinel also present."""
         repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-and-disabled")
         (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "round_consult_gate = false\n")
         _stage_change(repo, "first\nround-one\nround-two\n")
         assert run_hook(
             REQUIRE_ARCHITECT_CONSULT_HOOK,
