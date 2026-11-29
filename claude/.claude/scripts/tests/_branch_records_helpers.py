@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import calendar
 import contextlib
 import functools
 import hashlib
@@ -38,6 +39,13 @@ STRICT_SHELL_OPTIONS = "set -euo pipefail"
 STATUS_SHELL_OPTIONS = ("set -u", STRICT_SHELL_OPTIONS)
 STATUS_SHELL_OPTION_IDS = ("set-u", "strict")
 ARCHIVE_ARGUMENT_NAMES = ["worktree", "branch", "main_worktree", "trigger"]
+# Spelled out, not read from the writers: the review ledger's directory name, and a ledger copy's stamp, which is the
+# source file's UTC mtime.
+LEDGER_DIRNAME = "review-narrative-ledger"
+FIRST_MTIME = calendar.timegm((2024, 3, 1, 23, 30, 0))
+FIRST_MTIME_STAMP = "20240301T233000Z"
+SECOND_MTIME = FIRST_MTIME + 3600
+SECOND_MTIME_STAMP = "20240302T003000Z"
 
 LIB = SCRIPTS_DIR / "_branch-records-lib.sh"
 HOOKS_LIB = HOOKS_DIR / "_lib.sh"
@@ -93,6 +101,10 @@ def account_component(config_dir: Path) -> str:
 
 def account_directory(env: dict[str, str]) -> Path:
     return archive_root(env) / account_component(Path(env["CLAUDE_CONFIG_DIR"]))
+
+
+def ledger_copy_path(env: dict[str, str], stem: str, stamp: str) -> Path:
+    return account_directory(env) / LEDGER_DIRNAME / f"{stem}.{stamp}.jsonl"
 
 
 def build_archive_env(

@@ -6,14 +6,13 @@ import uuid
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, init_git_repo_with_commit
+from helpers import HOOKS_DIR, init_git_repo_with_commit
 from hooks.tests.conftest import _seed_session
 from transcript_analysis import author_outcome, review_ledger
 
-from ._ledger_reader_helpers import fake_transcript_path
+from ._ledger_reader_helpers import fake_transcript_path, run_review_ledger_append
 from .conftest import _ledger_row, _write_branch_ledger_file, _write_ledger_file
 
-_REVIEW_LEDGER_SH = SCRIPTS_DIR / "review-ledger.sh"
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
 
@@ -382,14 +381,6 @@ class TestReviewLedgerSubprocessIntegration:
     # Each test pins branch="main": a session-keyed ledger file only lands on the
     # default branch, so the branch must not depend on the host's init.defaultBranch.
 
-    def _run_append(self, args: list[str], *, cwd: Path, home: Path) -> subprocess.CompletedProcess:
-        env = {**os.environ, "HOME": str(home)}
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        return subprocess.run(
-            ["bash", str(_REVIEW_LEDGER_SH), "append", "code-review", *args],
-            cwd=cwd, env=env, capture_output=True, text=True,
-        )
-
     def _fake_transcript_path(self, home: Path) -> Path:
         # _read_ledger_row_entries_for_session only reads jsonl.stem (the
         # session id) and walks three parents up to the config-dir root -- see
@@ -406,7 +397,7 @@ class TestReviewLedgerSubprocessIntegration:
         repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
         _seed_session(home, self.SESSION_ID)
 
-        result = self._run_append(
+        result = run_review_ledger_append(
             [
                 "--finding", "Missing error handling in foo()",
                 "--disposition", "ADDRESS",
@@ -441,7 +432,7 @@ class TestReviewLedgerSubprocessIntegration:
         subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=repo, check=True)
         _seed_session(home, self.SESSION_ID)
 
-        result = self._run_append(
+        result = run_review_ledger_append(
             ["--finding", "Missing error handling in foo()", "--disposition", "ADDRESS",
              "--rationale", "fixed inline", "--source", "foo.py:12", "--round", "1", "--reviewer", "staff-sdet"],
             cwd=repo, home=home,
@@ -459,7 +450,9 @@ class TestReviewLedgerSubprocessIntegration:
         repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
         _seed_session(home, self.SESSION_ID)
 
-        result = self._run_append(["--disposition", "CONSULT", "--rationale", "noise", "--round", "1"], cwd=repo, home=home)
+        result = run_review_ledger_append(
+            ["--disposition", "CONSULT", "--rationale", "noise", "--round", "1"], cwd=repo, home=home,
+        )
         assert result.returncode == 0, result.stderr
 
         entries, any_file_found = review_ledger._read_ledger_row_entries_for_session(self._fake_transcript_path(home))
@@ -473,7 +466,7 @@ class TestReviewLedgerSubprocessIntegration:
         repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
         _seed_session(home, self.SESSION_ID)
 
-        result = self._run_append(["--disposition", "CLEAN", "--round", "1"], cwd=repo, home=home)
+        result = run_review_ledger_append(["--disposition", "CLEAN", "--round", "1"], cwd=repo, home=home)
         assert result.returncode == 0, result.stderr
 
         jsonl = self._fake_transcript_path(home)
@@ -497,7 +490,7 @@ class TestReviewLedgerSubprocessIntegration:
         # The seed must be file.txt: the --source/--cited-line args cite file.txt:1, whose text is the content below.
         repo = init_git_repo_with_commit(tmp_path / "repo", branch="main", file_name="file.txt", content="first\n")
         _seed_session(home, self.SESSION_ID)
-        settled = self._run_append(
+        settled = run_review_ledger_append(
             ["--finding", "Missing error handling in foo()", "--disposition", "SETTLED",
              "--rationale", "kept as written", "--decided-by", "engineer", "--engineer-quote", "keep it",
              "--carry-forward", "--source", "file.txt:1", "--round", "1", "--reviewer", "staff-sdet"],
@@ -507,7 +500,7 @@ class TestReviewLedgerSubprocessIntegration:
         transcript = self._fake_transcript_path(home)
         decision_id = review_ledger._read_ledger_row_entries_for_session(transcript)[0][0][1]["id"]
 
-        carry = self._run_append(
+        carry = run_review_ledger_append(
             ["--finding", "foo() still lacks error handling", "--disposition", "SETTLED",
              "--rationale", "same failure mode", "--decided-by", "carry", "--ref", decision_id,
              "--cited-line", "file.txt:1", "--source", "file.txt:1", "--round", "2", "--reviewer", "staff-sdet"],
