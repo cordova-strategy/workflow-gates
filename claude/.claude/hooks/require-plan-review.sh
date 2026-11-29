@@ -22,6 +22,7 @@
 # It checks nothing when git answers the repo-root lookup with 128, as it does
 # from a folder above several repositories, inside `.git` and in a bare
 # repository.
+# Known gap: the unreadable-plan deny does not escape the plan file's path in the shell commands it suggests.
 #
 # Two-marker pattern:
 # - Active marker (~/.claude/.plan-review-active.d/<session_id>):
