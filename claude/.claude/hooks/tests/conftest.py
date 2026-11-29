@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    absolute_git_dir,
     git_toplevel,
     init_git_repo_with_commit,
     install_shell_exec_guard,
@@ -190,6 +191,40 @@ def _worktree_lock_reason(worktree: Path) -> str | None:
         elif line.startswith("locked") and in_target:
             return line
     return None
+
+
+def _locked_file_bytes(worktree: Path) -> bytes:
+    return (absolute_git_dir(worktree) / "locked").read_bytes()
+
+
+# Fixed text the worktree guard's denies emit, spelled out rather than read from _lib.sh.
+_DEFER_TO_ENGINEER_TEXT = "ask the engineer in chat, and do not unlock it yourself"
+
+
+def _live_claude_session_deny_text(pid: int) -> str:
+    return f"live Claude Code session (pid {pid})"
+
+
+def _dead_holder_deny_text(pid: int) -> str:
+    return f"locked by pid {pid}, which is no longer running"
+
+
+def _names_unlock_outside_the_deferral(text: str, worktree_path: Path) -> bool:
+    """Whether `text` mentions unlocking anywhere but the deferral instruction
+    and `worktree_path`, which is stripped because a temp path can contain "unlock"."""
+    without_path = text.replace(str(worktree_path), "")
+    return "unlock" in without_path.replace(_DEFER_TO_ENGINEER_TEXT, "").lower()
+
+
+def _build_harness_lock_reason(
+    pid: int | str, *, kind: str = "agent", name: str = "agent-a1b2c3d4e5f6a7b8c", start: str | None = "Mon Jan 01 00:00:00 2001"
+) -> str:
+    """The reason Claude Code 2.1.332 writes on an `isolation: worktree`
+    subagent's worktree. `start=None` builds the form Claude Code writes when
+    it lacks the process's start time. The guard parses only kind `agent`.
+    Tests that use it guard the fix for GH-1621."""
+    start_field = "" if start is None else f" start {start}"
+    return f"claude {kind} {name} (pid {pid}{start_field})"
 
 
 # A name review-pr-checkout.sh's worktree template could expand to.
