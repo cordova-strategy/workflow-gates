@@ -34,8 +34,14 @@
 # - A failed or killed added-path diff counts only the complete paths it printed
 #   before the failure.
 # - The rest of the added paths go uncounted (fail-open).
-# - The added-path diff and the `git cat-file` probe are each time-capped by
-#   `_lib_capped`.
+# - A failed or killed `install.sh` diff reads as unchanged (fail-open).
+# - The added-path diff, the `install.sh` diff and the `git cat-file` probe are
+#   each time-capped by `_lib_capped` only when `timeout` or `gtimeout` is on
+#   PATH, per `_lib_capped_for` in `_lib.sh`.
+# - Each cap bounds one call and every other git call is uncapped, so a stalled
+#   git holds the call until the harness's hook timeout.
+#   `docs/hooks.md` § "Bash version" and
+#   `docs/hooks.md` § "Gate deadlock recovery" state what a gate timeout does.
 # - Reads the added paths NUL-delimited, so a non-ASCII name is not
 #   git-quoted into a path the prefix strip would drop.
 # - GH-465: also fires when `install.sh` itself differs between `main`

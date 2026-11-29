@@ -858,8 +858,8 @@ class TestRequireStowReminder:
     def test_no_main_ref_fails_open(self, tmp_path):
         """Fresh-clone state without a local `main` ref: hook must not
         block PR creation. Documented as a known fail-open in the
-        header. A `main` branch at the same commit makes the same
-        command deny, so the allow comes from the missing `main`."""
+        header. With `main` present, the same repo denies the same command,
+        so the allow comes from the missing `main`."""
         repo = tmp_path / "no-main"
         repo.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "trunk"], cwd=repo, check=True)
