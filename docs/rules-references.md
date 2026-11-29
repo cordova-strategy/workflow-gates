@@ -253,6 +253,201 @@ Source for `claude/.claude/rules/terraform-conventions.md`. All fetched
   be incremented if any backward incompatible changes are introduced to
   the public API."
 
+## Go conventions
+
+Source for `claude/.claude/rules/go-conventions.md`. All fetched
+2026-11-29 from `go.dev` and `pkg.go.dev`, which are first-party Go project
+domains. No page shows an authored date; version scope below comes from
+in-page markers. Re-verify by 2027-02-28.
+
+- **Effective Go is frozen** — `go.dev/doc/effective_go`: "This document
+  was written for Go's release in 2009 and is not actively updated. While
+  it remains a good guide for using the core language, it does not cover
+  significant changes to the language (generics), ecosystem (modules), or
+  libraries added since." Used only for package names, getters, and
+  zero-value usefulness. Package names: "By convention, packages are given
+  lower case, single-word names; there should be no need for underscores or
+  mixedCaps." Getters: "it's neither idiomatic nor necessary to put Get into
+  the getter's name. If you have a field called owner (lower case,
+  unexported), the getter method should be called Owner (upper case,
+  exported), not GetOwner." Zero value: "it's helpful to arrange when
+  designing your data structures that the zero value of each type can be
+  used without further initialization".
+- **Naming, receivers, errors, interfaces** — `go.dev/wiki/CodeReviewComments`
+  (self-described as "a laundry list of common style issues, not a
+  comprehensive style guide"). Package names: "Avoid meaningless package
+  names like util, common, misc, api, types, and interfaces." No stutter:
+  "All references to names in your package will be done using the package
+  name, so you can omit that name from the identifiers." and "Instead, name
+  the type File, which clients will write as chubby.File." Initialisms:
+  "Words in names that are initialisms or acronyms (e.g. “URL” or “NATO”)
+  have a consistent case."; "ServeHTTP not ServeHttp."; "so write “appID”
+  instead of “appId”." Receivers: "often a one or two letter abbreviation of
+  its type suffices (such as “c” or “cl” for “Client”)"; "It can be very short as it will appear on
+  almost every line of every method of the type; familiarity admits
+  brevity."; "Be consistent, too: if you call the receiver “c” in one
+  method, don’t call it “cl” in another."; "Don’t use generic names such as
+  “me”, “this” or “self”"; "Don’t mix receiver types."; "If the receiver is
+  a struct that contains a sync.Mutex or similar synchronizing field, the
+  receiver must be a pointer to avoid copying." Errors: "Error strings
+  should not be capitalized (unless beginning with proper nouns or acronyms)
+  or end with punctuation, since they are usually printed following other
+  context."; "Don’t use panic for normal error handling. Use
+  error and multiple return values."; "Do not discard errors using _
+  variables." Control flow: "Try to keep the normal code path at a minimal
+  indentation, and indent the error handling, dealing with it first."
+  Interfaces: "Go interfaces generally belong in the package that uses
+  values of the interface type, not the package that implements those
+  values. The implementing package should return concrete (usually pointer
+  or struct) types: that way, new methods can be added to implementations
+  without requiring extensive refactoring."; "Do not define interfaces on
+  the implementor side of an API “for mocking”; instead, design the API so
+  that it can be tested using the public API of the real implementation.";
+  "Do not define interfaces before they are used".
+- **Doc comments** — `go.dev/wiki/CodeReviewComments`: "Comments should
+  begin with the name of the thing being described and end in a period".
+  `go.dev/doc/comment`: "Every exported (capitalized) name should have a doc
+  comment."; "the first sentence begins with “Package ”."; "By default,
+  programmers should expect that a type is safe for use only by a single
+  goroutine at a time. If a type provides stronger guarantees, the doc
+  comment should state them."; "Go types should also aim to make the zero
+  value have a useful meaning. If it isn’t obvious, that meaning should be
+  documented."
+- **Module layout** — `go.dev/doc/modules/layout` (which says it provides
+  "some guidelines"): "Server projects typically won’t have packages for
+  export, since a server is usually a self-contained binary (or a group of
+  binaries)."; "it’s recommended to keep the Go packages implementing the
+  server’s logic in the internal directory."; "it’s a good idea to keep all
+  Go commands together in a cmd directory".
+- **Error wrapping (Go 1.13+)** — `go.dev/blog/go1.13-errors`: "There is no
+  single answer to this question; it depends on the context in which the new
+  error is created."; "Wrap an
+  error to expose it to callers. Do not wrap an error when doing so would
+  expose implementation details."; "In all other ways, %w is identical to
+  %v."; "It is usually better to use errors.Is or errors.As, however, since
+  these functions will examine the entire chain in a single call." The
+  sentence follows the page's description of the `Unwrap` function, so the
+  rule contrasts `errors.Is`/`errors.As` with calling `Unwrap` by hand.
+- **Context** — `pkg.go.dev/context`: "Do not store Contexts inside a struct
+  type; instead, pass a Context explicitly to each function that needs it.";
+  "The Context should be the first parameter, typically named ctx"; "Canceling
+  this context releases resources associated with it, so code should call
+  cancel as soon as the operations running in this Context complete." The
+  last sentence appears under `WithCancel`, `WithDeadline`, and `WithTimeout`,
+  and the `WithTimeout` example uses `defer cancel()`.
+  `go.dev/wiki/CodeReviewComments` agrees: "Most functions that use a Context
+  should accept it as their first parameter".
+  `go.dev/blog/context-and-structs` (Go 1.7+ `context`): "when you store the
+  context in a struct, you obscure lifetime to the callers"; for an API that
+  predates `context`, "The duplicate approach should be preferred over the
+  context-in-struct". The page defines the duplicate approach as "duplicating
+  functions, with duplicates accepting context.Context and having Context as
+  their function name suffix". It adds: "in some cases it’s impractical: for
+  example, if your API exposes a large number of functions, then duplicating
+  them all might be infeasible."
+- **Goroutine lifetime** — `go.dev/wiki/CodeReviewComments`: "When you spawn
+  goroutines, make it clear when - or whether - they exit."; "Goroutines can
+  leak by blocking on channel sends or receives: the garbage collector will
+  not terminate a goroutine even if the channels it is blocked on are
+  unreachable." `go.dev/blog/pipelines`: "Goroutines are not garbage
+  collected; they must exit on their own."; "main can unblock all the
+  senders simply by closing the done channel."; "Sends on a closed channel
+  panic, so it’s important to ensure all sends are done before calling
+  close." The post is from 2014 and predates `context`. `go.dev/blog/context`:
+  "When a request is canceled or times out, all the goroutines working on
+  that request should exit quickly so the system can reclaim any resources
+  they are using."
+- **Synchronization** — `go.dev/ref/mem` (version of June 6, 2022):
+  "Programs that modify data being simultaneously accessed by multiple
+  goroutines must serialize such access."; "To serialize access, protect the
+  data with channel operations or other synchronization primitives such as
+  those in the `sync` and `sync/atomic` packages." `go.dev/doc/articles/race_detector`:
+  "To use it, add the -race flag to the go command" (its usage list includes
+  `go test -race mypkg`); "Concurrent reads and writes of the same map are
+  not safe"; "The race detector only finds races that happen at runtime, so
+  it can't find races in code paths that are not executed."
+  `go.dev/doc/security/best-practices`, under the heading "Check for race
+  conditions with Go’s race detector": "Identify potential race conditions in
+  your Go code using the built-in race detector, which can help you ensure
+  the safety and reliability of your concurrent programs."
+- **`log/slog`** — `go.dev/blog/slog` (22 August 2023): "The new log/slog
+  package in Go 1.21 brings structured logging to the standard library.";
+  "We added a vet check to catch common mistakes, but did not change the
+  design."; "By early July, the log/slog package implementation was
+  complete, along with the testing/slogtest package for verifying handlers
+  and the vet check for correct usage of alternating keys and values."
+- **Testing** — `go.dev/wiki/TestComments`: "Avoid the use of ‘assert’
+  libraries to help your tests."; "Table-driven tests should be used
+  whenever many different test cases can be tested using similar testing
+  logic"; "Do not use the index of the test in the test table as a
+  substitute for naming your tests or printing the inputs."; "Use cmp.Equal
+  for equality comparison and cmp.Diff to obtain a human-readable diff
+  between objects. Although the cmp package is not part of the Go standard
+  library, it is maintained by the Go team"; "prefer calling t.Error over
+  t.Fatal."; "t.Fatal is usually only appropriate when some piece of test
+  setup fails, without which you cannot run the test at all."; "Test
+  outputs should output the actual value that the function returned before
+  printing the value that was expected. A usual format for printing test
+  outputs is “YourFunc(%v) = %v, want %v”."; "In most tests, failure
+  messages should include the name of the function that failed"; "In most
+  tests, your test failure messages should include the function inputs if
+  they are short."; "If you
+  pass a *testing.T, call t.Helper to attribute failures in the test helper
+  to the line where the helper is called."; "t.Helper should not be used to
+  implement assert libraries." The `cmp` import path is
+  `github.com/google/go-cmp/cmp`, per its `pkg.go.dev` page title.
+  `go.dev/wiki/TableDrivenTests`: "A t.Errorf call is not an assertion.";
+  its code comment "test := test // NOTE: uncomment for Go < 1.22" marks the
+  per-iteration loop-variable change. `pkg.go.dev/testing` (rendered go1.27.4): "New
+  benchmarks should prefer using B.Loop, which is more robust and more
+  efficient." (`B.Loop` is marked "added in go1.24.0"); "Cleanup registers a
+  function to be called when the test (or subtest) and all its subtests
+  complete."; "TempDir returns a temporary directory for the test to use.
+  The directory is automatically removed when the test and all its subtests
+  complete."; `T.Setenv`: "Setenv calls os.Setenv(key, value) and uses
+  Cleanup to restore the environment variable to its original value after
+  the test. Because Setenv affects the whole process, it cannot be used in
+  parallel tests or tests with parallel ancestors." `go.dev/doc/go1.22`:
+  "In Go 1.22, each iteration of the loop creates new variables, to avoid
+  accidental sharing bugs." The release notes don't state the `go.mod`
+  condition outright; the bullet's "`go` line 1.22 or later" is an inference
+  from `go.dev/ref/mod`: "the compiler rejects use of language features
+  introduced after the version specified by the `go` directive."
+- **Fuzzing** — `go.dev/doc/security/best-practices`: "Fuzzing can often
+  reach edge cases that programmers miss, or deem too improbable to test."
+- **Modules** — `go.dev/doc/modules/managing-dependencies`: "Include the
+  go.mod and go.sum files in your repository with your code."; "To keep
+  your managed dependency set tidy, use the go mod tidy command. Using the
+  set of packages imported in your code, this command edits your go.mod file
+  to add modules that are necessary but missing. It also removes unused
+  modules that don’t provide any relevant packages."; "To tell Go commands
+  to use the local copy of the module’s code, use the replace directive in
+  your go.mod file to replace the module path given in a require
+  directive."; "You do this by using a replace directive in your go.mod file
+  to replace the external module’s original module path with a path to the
+  fork in your repository."; "When you use the replace directive, Go tools
+  don’t authenticate external modules"; "In Go 1.24 and above, you can add a
+  tool dependency with: $ go get -tool golang.org/x/tools/cmd/stringer This
+  will add a tool directive to your go.mod file". `go.dev/ref/mod`: "The go
+  directive sets the minimum version of Go required to use this module.
+  Before Go 1.21, the directive was advisory only; now it is a mandatory
+  requirement"; "replace directives only apply in the main module’s go.mod
+  file and are ignored in other modules."
+- **Vulnerabilities, vet, support window** — `go.dev/doc/security/best-practices`:
+  "You can use govulncheck, backed by the Go vulnerability database, to scan
+  your code for vulnerabilities"; "Go’s vet command is designed to analyze
+  your source code and flag potential issues that might not necessarily be
+  syntax errors, but could lead to problems during runtime."; "To run go vet
+  for a specified project, run: go vet ./..."; "Be sure to update to the
+  latest minor Go version to ensure you have the latest security fixes."
+  `go.dev/doc/devel/release#policy`: "Each major Go release is supported
+  until there are two newer major releases."
+- **Not used.** Google's Go Style Decisions
+  (`google.github.io/styleguide/go/decisions`) was fetched as a
+  second-tier vendor style document, "normative but not canonical". Its
+  fetched text was partly summarized and nothing in the rule rests on it
+  alone.
+
 ## `paths:` glob-dialect conventions
 
 Source for `claude/.claude/rules/rule-authoring-conventions.md`. Verified

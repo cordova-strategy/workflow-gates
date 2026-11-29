@@ -4,6 +4,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`; a new top-level entry needs `./install.sh`.
+
 ### Changed
 
 - **`plugin-semver` 2.1.0 tells authors to refresh an installed plugin with `claude plugin update`, not `install`.** `install` stays for a first-time install.
