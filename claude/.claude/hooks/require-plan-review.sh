@@ -13,6 +13,15 @@
 # Projects without a .claude/plans/ directory, or where all plan files are
 # committed and unmodified (historical), pass through silently — the
 # uncommitted-plan check is the built-in filter.
+# A repo-root lookup that fails with any status but git's 128 denies every
+# gated call, ahead of the plan-file exemption above and the active marker
+# below (see `_lib_gate_repo_root_status_or_deny` in `_lib.sh`).
+# Known gap: for a Write, Edit or MultiEdit, the gate checks only the plans of
+# the session cwd's work tree, and only when the write's path lies under that
+# tree or cannot be resolved.
+# It checks nothing when git answers the repo-root lookup with 128, as it does
+# from a folder above several repositories, inside `.git` and in a bare
+# repository.
 #
 # Two-marker pattern:
 # - Active marker (~/.claude/.plan-review-active.d/<session_id>):
@@ -93,6 +102,8 @@ TARGET_PATH="$FILE_PATH"
 
 # Not in a git repo — can't check for plan files or key the marker.
 REPO_ROOT=$(_lib_capped git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)
+REPO_ROOT_STATUS=$?
+_lib_gate_repo_root_status_or_deny "$REPO_ROOT_STATUS"
 if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi

@@ -32,10 +32,19 @@
 # - The marker auto-invalidates as soon as the staging area changes, so
 #   re-staging after review correctly forces a re-review.
 #
+# A repo-root lookup that git answers with 128 allows, and any other failed
+# lookup denies (see `_lib_gate_repo_root_status_or_deny` in `_lib.sh`).
+#
 # Known gaps this gate does not close:
 #  - The rebase carve-out's split-across-two-Bash-calls exposure; see
 #    `docs/design-decisions/rebase-continue-marker-gate-carveout.md`
 #    § "What the carve-out leaves exposed".
+#  - The gate hashes the staged diff of the session cwd's work tree, not of the
+#    command's target, and allows when git answers the repo-root lookup with
+#    128.
+#    So a commit aimed at another repository or worktree, such as
+#    `git -C <worktree> commit`, is judged on the cwd tree's staged diff or not
+#    at all.
 
 set -uo pipefail
 
@@ -97,6 +106,8 @@ fi
 [ -z "$CWD" ] && CWD="$PWD"
 
 REPO_ROOT=$(_lib_capped git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)
+REPO_ROOT_STATUS=$?
+_lib_gate_repo_root_status_or_deny "$REPO_ROOT_STATUS"
 if [ -z "$REPO_ROOT" ]; then
   # Not in a git repo — let git surface the error itself
   exit 0
