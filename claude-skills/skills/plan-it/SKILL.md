@@ -26,7 +26,9 @@ If `.claude/plans/<topic-slug>.md` already exists, open it for revision in place
 
 ## Step 2 — Discovery
 
-Restate the problem, why now, and the intended outcome in one short paragraph. If any of the three is unclear, ask the user before moving on. This becomes the lead of the plan's `## Context` section, with the first sentence stating the goal. Under the goal sentence, add an `Ask:` line: what the engineer asked for, quoted under Step 5's `[engineer-verified]` rules, or cited to the ticket it came from. Wording the session drafted and the engineer accepted goes in as `Ask: "<wording>" — accepted via label "<label>"`. When the engineer widens the request later, append their words to that line as a further quote. `/plan-review` measures the plan against this line.
+Restate the problem, why now, and the intended outcome in one short paragraph. If any of the three is unclear, ask the user before moving on. This becomes the lead of the plan's `## Context` section, with the first sentence stating the goal. Under the goal sentence, add an `Ask:` line: what the engineer asked for, quoted under Step 5's `[engineer-verified]` rules, or carried per the next paragraph, or cited to the ticket it came from. Wording the session drafted and the engineer accepted goes in as `Ask: "<wording>" — accepted via label "<label>"`. `/plan-review` measures the plan against this line.
+
+The `Ask:` line holds the goal, never a decision on how to reach it. When this session resumed from a handoff that has a §1.5, start the line with the Goal entries of its `handoff` §1.5, verbatim, each marked `(carried from a handoff)`, joined onto one line so no carried quote starts a heading line. A later quote changes the goal only when it names that change: the engineer's own directive that drops, adds or replaces part of the goal or its scope, or their selected label or typed answer to a question whose shown text named the change. Only such a quote joins the line. When a quote might change the goal without naming the change, ask the engineer before adding it. Any other later quote is a decision: record it as its own `[engineer-verified: "<quote>"]` ledger row.
 
 ## Step 2.5 — Load project-specific layer
 
@@ -84,12 +86,28 @@ Treat a dispatch as first authoring when the `prepare` or `check` run just befor
 
 Re-dispatch, rather than repairing inline, on any of these:
 - A return carrying some but not all four headings.
-- A failed `check` that prints a `STAGE` line, as above.
 - A dispatch that ends without a normal return (a context-limit failure, an error return, or no completion), as follows:
   - At first authoring, re-dispatch when `check` then fails with a `STAGE` line.
   - On a revision, re-dispatch when `check` then passes or fails with a `STAGE` line, because a revision that died partway can pass it.
 
 A near-empty return is the success shape, so never judge it truncated. A re-dispatch is always safe: `plan-architect` reads the plan file as it now stands, so a partial write is revised, not lost.
+
+**Review findings.** Only `plan-architect` edits a plan from its `## Approach` heading down in answer to a `/plan-review` or `/code-review` finding, and it gets a review round's findings together in one revision re-dispatch. After line 2, that prompt carries the findings in place of the Context and Step 3 evidence bullets, with each mark and answer on a prompt line outside every quoted finding:
+- Number the findings, each as the review rendered it, under a lead-in naming the review and round, with the findings-file path of each reviewer that wrote one.
+- Mark a finding `blocking` when it made a `/plan-review` verdict **Request changes** or `/code-review`'s enforcement-invariant rule covers it.
+- Mark the plan `approved` for a `/code-review` round, a plan with a commit on this branch, or a plan the engineer approved this session. A commit is the observable `/plan-review` Step 4 uses for a plan the engineer has already approved.
+- When you cannot tell whether a finding is `blocking` or the plan is `approved`, mark the finding `blocking` and the plan `approved`.
+- Carry each engineer answer on its own prompt line, in a block that precedes every quoted finding body: the number of the finding it settles, the question it answered, and the selected label or typed text, with any option description marked as your own proposal.
+
+Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to this re-dispatch. After the dispatch, check each `[engineer-verified: "<quote>"]` quote it added or changed as the **Quote provenance.** paragraph of `plan-review/SKILL.md` § "Step 4 — Design-fitness gate" says, and ask the engineer about any you cannot find. Also keep each ledger row carrying `[engineer-verified`, from its number through its `anchors:` list, as it stood before the round's first review-findings dispatch. After the round's last return, ask the engineer about any such row removed or changed since then that no answer-block line settles, and about any added `[engineer-verified` tag with no quote to check. On the return:
+- Relay each `decline` line to the engineer with its reason.
+- Ask each `open` line as an open decision above.
+- Re-dispatch once more with only the findings the return gave no line, and ask any still without one as an open decision.
+
+**Engineer answers.** The one exception is the session recording an answer it asked the engineer for: a `/plan-review` Step 4 answer, or an after-approval addition under **Critical files** below. Append one row per answer after the ledger's last row, with the next row number, `anchors: root`, the claim the asking step gives, and the answer quoted byte for byte in the `[engineer-verified: "<quote>"]` tag. Its limits:
+- Never edit or renumber an existing row, and change nothing else from `## Approach` down except an added Critical file's path.
+- Send every follow-on edit the answer needs to `plan-architect`.
+- An answer to an open decision `plan-architect` returned is not this exception, so re-dispatch with it as above.
 
 `claude/.claude/agents/plan-architect.md` § "Design principles" governs how the approach is chosen; the rules below govern what the plan records. Consult `code-review`, `test-conventions`, `verify-sources`, and `ai-instruction-and-memory-files` if their domains are implicated.
 
@@ -121,6 +139,7 @@ other's.
   - `[unverified]` — asserted, load-bearing, not checked; anything downstream inherits the flag.
   - `[engineer-verified: "<quote>"]` — the quote is the engineer's own words from this session or the literal option label they selected, verbatim or a verbatim excerpt.
     - Never quote a file the human wrote; that is `[verified: <file>]`, which carries no override protection.
+    - An entry carried in a resumed-from handoff's §1.5 is not from this session, so a ledger row quoting it is `[unverified]`. On the `Ask:` line, `/plan-review` re-confirms it with the engineer.
     - The tag covers only what the quote states, read against the question it answered.
     - An option description you wrote, or an inference from options they didn't pick, goes on its own `[unverified]` row (CLAUDE.md §Working Style).
     - Never silently revise or override the quoted content from your own investigation; a contradiction pauses and asks instead.
@@ -132,7 +151,7 @@ Write the plan with these sections:
 
 1. **Context** — problem, why now, intended outcome (lead with a one-sentence goal, then Step 2's `Ask:` line)
 2. **Approach** — chosen design with rationale; note alternatives considered and why they were set aside (inline in this section, not a separate block). Lead with the concluded design in one or two plain-language sentences before the assumption ledger — the ledger is supporting detail for diffing against a later revision, not the reader's entry point.
-3. **Critical files** — paths to create/modify, with **reuse opportunities** (existing functions/utilities to call rather than reimplement). When the work changes no repository file — an audit, a status assessment — write `None` plus what the deliverable is instead; that's a real result Step 7 acts on, not a gap to fill with speculative paths. Name every file the diff will touch, tests and docs included: once approved, this list is the change's file limit. A file added after approval needs the engineer's answer first. The session then adds it to the list itself, with its own `[engineer-verified: "<quote>"]` row or, if it widens the Ask, on the Ask line. When it names at least one file, end the section with a `Projected diff:` line estimating the changed lines, additions plus deletions, across every file the diff will hold once implemented, leaving out files under `.claude/plans/`.
+3. **Critical files** — paths to create/modify, with **reuse opportunities** (existing functions/utilities to call rather than reimplement). When the work changes no repository file — an audit, a status assessment — write `None` plus what the deliverable is instead; that's a real result Step 7 acts on, not a gap to fill with speculative paths. Name every file the diff will touch, tests and docs included: once approved, this list is the change's file limit. A file added after approval needs the engineer's answer first. The session then adds it to the list under **Engineer answers.** above, quoting the answer in the row "`<path>` joins this plan's Critical files", or, if the engineer's answer changes the goal by Step 2's rule, on the Ask line instead. When it names at least one file, end the section with a `Projected diff:` line estimating the changed lines, additions plus deletions, across every file the diff will hold once implemented, leaving out files under `.claude/plans/`.
 4. **Verification** — name the project's own documented test command scoped to the diff; reach for a whole-suite invocation only where the project documents that as the command for the case
 5. **Out of scope** — always present; `None observed.` when empty
 
@@ -142,7 +161,7 @@ Effort sections are optional. Add one only after a dispatch has returned and pas
 
 ## Step 6 — Hand off to /plan-review
 
-Invoke `/plan-review` against the written plan file. Address any findings before presenting the plan to the user.
+Invoke `/plan-review` against the written plan file. It sends its findings to `plan-architect` under Step 5's **Review findings.** paragraph. Re-run it after each **Request changes** verdict, and present the plan only after a round ends **Approve** or **Approve with changes**.
 
 **If plan mode is active:** after `/plan-review` is clean and findings are addressed, call `ExitPlanMode` to request approval. The harness shows the plan file's contents in the approval UI; do not also ask conversationally.
 

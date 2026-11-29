@@ -764,6 +764,9 @@ scripts/venv-run.sh python3 evals/run_review_bench.py freeze --k 10 --campaign-s
 # Compute a campaign's verdicts:
 scripts/venv-run.sh python3 evals/run_review_bench.py analyze \
   --reviewer-records-path <reviewer.jsonl> --judge-records-path <judge.jsonl> --k 10
+
+# Simulate the false-adopt and power rates of the sign-flip test and fixture t-interval on synthetic data (no model, no spend):
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric recall --k 10 --fixtures 20 --replicates 200
 ```
 
 `mine-pr-comments` needs an authenticated `gh` for github.com. The ambient
@@ -1524,6 +1527,85 @@ task, so every rate in the secondary outcome prints `n/a`. A task's rate is its
 valid runs' mean docstring lines over their mean code lines. The pooled rate
 weights each task by its code lines. The rates carry no interval.
 
+`summarize` then reports two further secondary outcomes that separate how
+often an agent writes a docstring from how long each one is. Both cover Python
+class and function docstrings in non-test files, over the primary difference's
+paired tasks. Each prints the `toolkit` figure, the `bare` figure, the merged
+commits' (reference) figure and the `toolkit - bare` difference with a 95%
+bootstrap interval and the count of resamples dropped because an arm's
+denominator summed to zero. Both pool as the primary outcome does: a ratio of
+sums over each task's mean per valid run. Neither carries a threshold.
+
+- Words per new docstring is the words in new docstrings over the count of new
+  docstrings. A new docstring is a class or function docstring that has a
+  non-empty line range and whose lines are all added.
+  - A module docstring is not one.
+  - A one-line docstring on its `def` line is not one, since its line is also
+    code.
+  - A docstring that gains lines inside an existing one is not one.
+  - A docstring written whole onto an existing definition is one.
+
+  The share below counts a definition as undocumented when its one-line
+  docstring shares its `def` or `class` line, since that docstring is not
+  counted as new.
+- The share of new definitions with a new docstring is the count of new
+  definitions whose docstring is new over the count of new definitions. A new
+  definition is a class or function, methods and nested ones included, whose
+  `def` or `class` line and the first line of whose first body statement are
+  both added. A signature edit alone is no new definition. A docstring added
+  to an existing definition without a signature edit enters the first figure
+  and not this one, so the share stays between 0 and 1.
+
+The counts see added line numbers only, so a rewritten line reads as a new
+one. The cases that follow from this are:
+
+- An edit to both a definition's `def` or `class` line and the first line of
+  its body counts that definition as new.
+- An edit to a signature together with a line inserted at the top of its body
+  counts that definition as new.
+- An edit to a definition whose body sits on its `def` line counts that
+  definition as new.
+- An edit to a one-line docstring on its own line counts that docstring as new.
+- Git's line alignment can also misattribute added lines, so a new
+  definition's first body line can read as unchanged and the definition goes
+  uncounted. This is a limit of the line-set approach, and the counts are noisy
+  at that edge.
+
+A multi-line docstring is new under the rule in the words-per-new-docstring
+bullet above. The tests in `evals/test_replay_bench_comment_metrics.py` pin the
+rewritten-line cases.
+
+A Python file the parser rejects adds nothing to either figure, while the
+primary outcome's code lines still include it. A figure prints:
+
+- `n/a` when no paired task exists.
+- `n/a` when its denominator sums to zero.
+- `n/a`, for the reference, when the reference is unavailable or lacks the
+  paired tasks.
+- `not measured`, with the count of paired tasks lacking the counts, when any
+  valid run of a paired task, or a reference entry, predates the counts.
+
+A campaign or task set recorded before the counts keeps its records and reads
+`not measured`. Mining a task set again records the counts for the reference.
+
+Start, resume and summarize a campaign from checkouts that all have the
+`python_definition_counts` key or all lack it. A checkout that lacks the key
+still loads a task set mined with it, drops the counts and computes a different
+`task_set_hash`.
+
+Reading these two figures, and only these, since the 20% rule above stays the
+primary outcome's alone:
+
+- A nonzero dropped count means the interval covers only the resamples in
+  which neither arm's denominator summed to zero. A large share dropped makes
+  the readings below unreliable, because the surviving resamples over-represent
+  the tasks that carry the denominator.
+- A gap whose 95% interval covers zero is a null.
+- Any other gap is read with its sign: `toolkit` below `bare` means the
+  toolkit lowers the figure.
+- An effect on only some tasks can read as a null, because the interval also
+  carries the variation between tasks.
+
 The per-task lines and their task IDs stay in local output. So do the `run`
 progress lines and the halt messages, which print the same IDs beside per-task
 spend and ok and missing counts. An ID is two parts joined by a hyphen: the
@@ -1538,7 +1620,8 @@ repository root's `README.md` § "Requirements", git 2.32 or newer,
 Claude Code 2.1.271 or newer and `direnv` on `PATH`. Run it through
 `scripts/venv-run.sh python3`. Results are not a publication instrument,
 because the runner refuses no wider corpus. The design lives in
-`.claude/plans/docstring-verbosity-experiment.md`.
+`.claude/plans/docstring-verbosity-experiment.md`, and the design of the two
+per-docstring figures in `.claude/plans/replay-bench-per-docstring-metrics.md`.
 
 ### Usage
 
@@ -1601,14 +1684,28 @@ once the set changes.
 - `--trusted-author` is required and repeatable. It reads raw author
   identities, so a `.mailmap` cannot widen it.
 - `--rev`, `--max-count`, `--max-tasks`, `--max-files`, `--min-code-lines`,
-  `--max-code-lines` and `--max-prompt-chars` bound the selection. An integer
-  limit below 1 is refused.
+  `--max-code-lines`, `--max-test-code-lines` and `--max-prompt-chars` bound
+  the selection. An integer limit below 1 is refused. `--max-code-lines` and
+  `--min-code-lines` count added non-test code lines, and
+  `--max-test-code-lines` (default 300) counts added test code lines.
+- `tasks` skips, under the reason `subject-only-brief`, a commit whose brief
+  has no non-blank line after its subject. A merge commit counts as having a
+  body when it merged at least one commit, since its brief then lists the
+  merged subjects. A body made only of trailers such as `Co-Authored-By:` still
+  counts as a body. The check runs after the line-count checks, so a commit
+  skipped for its line counts keeps that reason.
 - `--max-base-mb` bounds the base tree's blobs, in units of 10^6 bytes, and
   `--max-base-entries` bounds its entry count. They default to 100 and 12,500.
-- Re-mine a task set after any change to the fixture rule below. The rule fixes
-  each task's changed paths and reference metrics at mining time, and neither
-  the task-set hash nor the manifest records it, so a resume does not refuse a
-  set mined under another rule.
+- Re-mine a task set after any change to one of these:
+  - The fixture rule below, which fixes each task's changed paths and
+    reference metrics at mining time.
+  - How `tasks` selects commits, since the selection checks run only at
+    mining time.
+  - The inner prompt, since `--max-prompt-chars` measures the prompt as it
+    rendered at mining time.
+
+  Neither the task-set hash nor the manifest records any of these, so a resume
+  does not refuse a set mined under another rule.
 - A task's fixture drops the entries that would load a checkout's own
   instructions, each matched case-insensitively:
   - Everywhere, every `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`. At the
@@ -1730,7 +1827,8 @@ states the same constraint.
 
 `smoke` runs one block of one run per arm (`toolkit` and `bare`) on the task
 you name, and takes no `--k`. It prints its nominal cost ceiling before the
-first launch. For each run it prints the status, an `empty final text` line
+first launch. The ceiling counts two attempts per run, the most a smoke run can
+make. For each run it prints the status, an `empty final text` line
 when the run ended with no text, instruction loads by class,
 the first-turn prompt size, the Bash commands, out-of-fixture paths, the
 permission-denial count, the allow-list Reads, the change's metrics, the cost,
@@ -1742,6 +1840,18 @@ The `smoke` task must modify a file the base tree holds that one of the
 account's rules matches, because the `toolkit` run's rule load is the positive
 control. An account whose history keeps no such task needs a larger
 `--max-count` or another source repo.
+
+Choose a small change that its brief specifies. These criteria are a rule of
+thumb, not a measured bound:
+
+- The brief has a body that specifies the behavior, not only a subject line.
+- The brief has no `Plan:` bullet that points at a `.claude/plans/` file,
+  since the fixture prunes `.claude/` and the agent cannot read the plan.
+- The change touches at most 3 paths, adds about 30 or fewer non-test code
+  lines and about 200 or fewer test code lines.
+- The change does not depend on a pruned path such as `CLAUDE.md` or `.claude/`.
+  See the fixture rule in the Tasks section: a pruned path is absent from the
+  fixture and does not count as a changed path.
 
 Each failed condition prints as `failed: <name>: <text>`, and the last line
 names the first one. A run that ended missing prints
@@ -1831,6 +1941,11 @@ recorded and never compared:
   manifest lacking either runner field prints `runner commit not recorded`
   when no run record holds a reading either.
 - An edit to `evals/` between a start and a resume halts nothing.
+- The inner-prompt text is part of what a resume must not change. A run renders
+  it at launch from `evals/`, and no manifest field pins it. A resume prints
+  this checkout's reading only when its commit or dirty flag differs from the
+  manifest's, so a prompt edit made in a checkout that was dirty at both start
+  and resume prints nothing.
 - A manifest that lacks `runner_commit` or `runner_dirty` still resumes.
 - A reading that git could not produce is null in the manifest and record, and
   prints as unreadable.
@@ -1899,7 +2014,8 @@ fixtures and session stores stay until someone removes them by hand.
 ### Retry and missing reasons
 
 A failed attempt retries once on a fresh fixture, then the run is recorded
-missing with its reason.
+missing with its reason. A campaign retries a `timeout` once. `smoke` does
+not. The reasons listed below as never retrying also never retry in `smoke`.
 
 - `fixture-error` (building the fixture or generating its exclude or Read
   allow list raised) and `analysis-error` (the diff, the classifier or a
