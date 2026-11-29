@@ -297,7 +297,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert command_shape.group(1).index("--body-file") < command_shape.group(1).index("--title")
 
     def test_step_4_checks_the_claude_config_identity_marker(self):
-        """Step 4's filing guard reads the identity marker at HEAD, not the origin URL."""
+        """Step 4's filing guard reads the identity marker at HEAD."""
         step_4 = self._normalized_step(4)
         assert f"`{_IDENTITY_CHECK_COMMAND}`" in step_4
         assert "The identity check must print `identity-ok`" in step_4

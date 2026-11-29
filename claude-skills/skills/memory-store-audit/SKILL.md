@@ -113,11 +113,11 @@ filed issue as the covering location. Never remove it outside Step 6.
 
 ## Step 4 — File approved issues
 
-Only the `claude-config` checkout, which the engineer confirms in sub-step 3,
-is a filing target; a harness or private-project gap downgrades that row to
-*keep* plus a report line for the engineer to file by hand. Which `gh`
-surfaces the redaction gate scans is stated in `deny-private-project-refs.sh`'s
-own header; the reasons for the rules below are in `docs/memory-audit-nudge.md`.
+Only the `claude-config` checkout is a filing target. The engineer confirms that
+target in sub-step 3. A harness or private-project gap downgrades that row to
+*keep* plus a report line for the engineer to file by hand. Which `gh` surfaces
+the redaction gate scans is stated in `deny-private-project-refs.sh`'s own
+header; the reasons for the rules below are in `docs/memory-audit-nudge.md`.
 For each `file as issue` verdict:
 
 1. Verify cwd as its own step before every filing call, not only the first: run
