@@ -259,7 +259,6 @@ _REPOSITORY_LOCATING_GIT_VARIABLES = frozenset({
 
 
 def _git_environment_for_checkout_listing() -> dict[str, str]:
-    """The process environment minus the variables that would point `git -C <checkout>` at another repository."""
     return {name: value for name, value in os.environ.items() if name not in _REPOSITORY_LOCATING_GIT_VARIABLES}
 
 
@@ -268,12 +267,7 @@ _MODULE_DIRECTORY_BELOW_CHECKOUT_ROOT = ("claude", ".claude", "scripts", "transc
 
 def _checkout_root(module_file: str | Path) -> Path | None:
     """The checkout root of a module file at `<root>/claude/.claude/scripts/transcript_analysis/`, or None when the
-    resolved path is not in that layout.
-
-    .resolve() is load-bearing: a module reached through a stow symlink would otherwise name the directory holding
-    the link, not the checkout, and the invoking account's own <config-dir> would stand in for this repo's tracked
-    tree.
-    """
+    resolved path is not in that layout."""
     directory_parts = Path(module_file).resolve().parent.parts
     depth = len(_MODULE_DIRECTORY_BELOW_CHECKOUT_ROOT)
     if directory_parts[-depth:] != _MODULE_DIRECTORY_BELOW_CHECKOUT_ROOT:
@@ -354,10 +348,7 @@ def _untracked_agent_type_labels(agent_types: Iterable[str]) -> dict[str, str]:
 
 
 def _tracked_skill_attachment_name(tracked_path: str) -> str | None:
-    """The name an `invoked_skills` attachment gives the skill a tracked `SKILL.md` path defines, else None.
-
-    A plugin skill is `<plugin>:<skill>` and every other skill is its directory name. A deeper path yields no name.
-    """
+    """The name an `invoked_skills` attachment gives the skill a tracked `SKILL.md` path defines, else None."""
     parts = tracked_path.split("/")
     if len(parts) == 4 and parts[3] == "SKILL.md" and parts[:2] in (["claude-skills", "skills"], [".claude", "skills"]):
         return parts[2]

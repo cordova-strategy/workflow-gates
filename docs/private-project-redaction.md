@@ -181,15 +181,10 @@ re-run and check.
     repository itself. Both must be this repository: `--this-repo` takes
     its worktrees from the working directory's checkout, and the printed
     names are the invoked checkout's tracked names.
-  - A run that reports `sessions=0` measured nothing and is no
-    measurement.
-  - Its transcript scope rests on path identity, not repository
-    identity, so it does not exclude:
-    - a live worktree path of this checkout that another repository's
-      checkout occupied earlier, whose sessions then match as this
-      repository's
-    - a checkout of any repository whose path maps to the same
-      project-directory slug as one of this checkout's worktrees
+  - A run that reports `sessions=0` is no measurement.
+  - Its transcript scope rests on path identity, not repository or
+    account identity, so its counts can include another repository's
+    work and another account's sessions.
   - A new figure from it still takes the check under "New figures
     against the grandfathered set" below.
 - A subcommand with no scope refusal of its own is not a publication

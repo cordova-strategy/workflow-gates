@@ -1964,14 +1964,13 @@ Skill names are checked against the skills this checkout tracks, wherever the co
 - A repeat of a compaction `uuid` anywhere in the run is skipped with its attachments, so a resumed or forked session that copies earlier records does not count twice. A compaction with no non-empty `uuid` string counts and records a scan gap.
 - Compaction dates are in UTC. A compaction whose `timestamp` gives no date still counts, records a scan gap, and stays out of the first and last date.
 - **Re-attached** is the number of copies of a skill in paired attachments. **Truncated** is the number of those copies that end in Claude Code's truncation marker.
-- A copy not ending in the marker that is longer than 20,000 code points records an unmarked-long-copy scan gap, so a reworded marker or a raised limit shows.
+- A copy not ending in the marker that is longer than 20,000 code points records an unmarked-long-copy scan gap. A copy whose marker was reworded adds nothing to **Truncated**, and records no gap unless it is longer than 20,000 code points.
 
 **Output.** Aggregates only: no session id, project name, path or skill content prints. The `skipped input:` line counts unreadable inputs. The `scan gaps:` line counts skipped malformed records and skill entries, plus the gaps under **Counts**.
-- The cut-length range is the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes. The three units tell which one the cut counts.
-  - Only copies under a name this repository tracks set it. Any other name's truncated copy counts only in the withheld row.
-  - A copy's three lengths give its exact astral-character count and a weighted sum of its other multi-byte characters.
+- The cut-length range is the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes.
+  - Only copies under a name this repository tracks set it, because a copy's three lengths give its exact astral-character count and a weighted sum of its other multi-byte characters. Any other name's truncated copy counts only in the withheld row.
   - Each unit's extreme is taken on its own, so the three lengths on one printed line can come from different copies, and a difference between two of them need not describe any single copy.
-- A skill prints by name only when this repository tracks it, a plugin skill as `<plugin>:<skill>`. [unverified: no recorded plugin-skill attachment confirms the plugin spelling. A skill spelled differently is withheld, never printed.]
+- A skill prints by name only when this repository tracks it, a plugin skill as `<plugin>:<skill>`. [unverified: no recorded plugin-skill attachment confirms the plugin spelling.] A skill spelled differently is withheld, never printed.
 - Every other name folds into one `(withheld — untracked skill)` row with summed counts.
 - Matching is by the attachment name alone, so in any run, a same-named copy from any source counts under that name.
 - When this repository's tracked skills cannot be listed, the report says so, shows the range as unavailable, and folds every name into the withheld row. The causes are a failed or timed-out `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
@@ -1980,13 +1979,13 @@ Skill names are checked against the skills this checkout tracks, wherever the co
 - A line that is not valid JSON is skipped without a count, so a compaction whose boundary line is corrupt drops out, and one whose attachment line is corrupt counts as a compaction without an attachment.
 - A line that parses as JSON but that the shared corpus parser cannot decode further, an integer over the interpreter's digit limit or JSON nested past the decoder's stack, aborts the whole run.
 - A skill's counts span every compaction in the retained corpus, whatever the skill's size at the time, so they do not show which skills are over the cut today.
-- Claude Code deletes transcripts after `cleanupPeriodDays`, default 30 days, so the window is the retained corpus, and the first and last compaction date show it.
+- Claude Code deletes transcripts after `cleanupPeriodDays`, so the window is the retained corpus. The first and last compaction date show that window.
 - A session is attributed by the directory it started in, not where its work happened.
-- The section "Scoping to this repo: `--this-repo`" states where the `--this-repo` scope takes in too little or too much.
+- The section "Scoping to this repo: `--this-repo`" states other ways the `--this-repo` scope takes in too little or too much.
 
 **Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Read its `skill-reinjection` bullet before publishing a figure.
 
-**When to reach for it.** Reach for it to order the work of shortening skills that exceed the cut. It prints nothing between the header and the report.
+**When to reach for it.** Reach for it to order the work of shortening skills that exceed the cut.
 
 ## reviewer-reads
 

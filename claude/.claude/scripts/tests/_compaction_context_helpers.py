@@ -1,4 +1,4 @@
-"""Builders for the transcript record shapes compaction-context.py reads, shared by the test_compaction_context_*.py files.
+"""Builders for the transcript record shapes compaction-context.py reads.
 
 Each builder follows the shape docs/precompact-hook-behavior.md's survival findings section records. A field a builder
 sets by default is removed by passing ABSENT, so a twin record differs from its base in one keyword.
@@ -162,10 +162,7 @@ def skill_tool_use() -> dict:
 
 
 def invoked_skills_attachment(skills: list | None = None) -> dict:
-    """The attachment the harness writes after a compaction: skill content cut at a limit, a path naming no file on disk.
-
-    `skills` replaces the one default skill entry.
-    """
+    """The attachment the harness writes after a compaction: skill content cut at a limit, a path naming no file on disk."""
     if skills is None:
         skills = [{"name": "scratch", "path": "/nonexistent/skills/scratch/SKILL.md", "content": "1. First step."}]
     return {"type": "attachment", "attachment": {"type": "invoked_skills", "skills": skills}}

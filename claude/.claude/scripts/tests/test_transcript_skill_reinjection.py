@@ -1,5 +1,3 @@
-"""Tests for the skill-reinjection command: window pairing, boundary dedupe, truncation and length counting, the
-tracked-name fold, malformed-record gaps, output privacy, argparse wiring and scope refusal."""
 import argparse
 import dataclasses
 import json
@@ -36,6 +34,7 @@ from ._skill_reinjection_helpers import (
 from .conftest import (
     _PROJECT_SLUG,
     OTHER_REPOSITORY_CANARY_SKILL,
+    _non_boundary_system_rec,
     _this_repo_args,
     _write_jsonl,
     _write_subagent_jsonl,
@@ -151,6 +150,14 @@ class TestPairing:
         totals = _count([boundary("b1"), filler, filler, attachment(skill_entry(TRACKED_SKILL))])
 
         assert totals.compactions_with_attachment == 1
+
+    def test_system_record_of_another_subtype_before_and_inside_a_window_changes_no_count(self):
+        paired = [boundary("b1"), attachment(skill_entry(TRACKED_SKILL))]
+        with_other_system_records = [
+            _non_boundary_system_rec(), boundary("b1"), _non_boundary_system_rec(), attachment(skill_entry(TRACKED_SKILL)),
+        ]
+
+        assert _count(with_other_system_records) == _count(paired)
 
 
 class TestSidechain:

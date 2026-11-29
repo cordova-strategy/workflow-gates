@@ -35,13 +35,12 @@ TRUNCATION_MARKER = (
     "[... skill content truncated for compaction; use Read on the skill path if you need the full text]"
 )
 
-# The length a cut copy lands on in 2.1.330. A copy past it without the marker means the cut or the marker moved.
+# The length a cut copy lands on in 2.1.330.
 _CUT_LENGTH_LIMIT = 20_000
 
 _WITHHELD_SKILL_LABEL = "(withheld — untracked skill)"
 
-# Scan-gap level tags for the record shapes this module reads itself. The project-directory and main-file tags come
-# from scope. A key never holds a name, path or session id.
+# Scan-gap level tags for the record shapes this module reads itself. A key never holds a name, path or session id.
 _GAP_UNPAIRED_ATTACHMENT = "unpaired-attachment"
 _GAP_BOUNDARY_WITHOUT_UUID = "boundary-without-uuid"
 _GAP_UNMARKED_LONG_COPY = "unmarked-long-copy"
@@ -109,10 +108,7 @@ class ReinjectionTotals:
 
 
 def _utc_date_of(timestamp: object) -> date | None:
-    """The UTC date of an ISO timestamp, or None when the value is not a string, does not parse, or overflows.
-
-    `astimezone` raises OverflowError for an offset timestamp at the edge of the supported years.
-    """
+    """`astimezone` raises OverflowError for an offset timestamp at the edge of the supported years."""
     if not isinstance(timestamp, str):
         return None
     parsed = corpus._parse_iso_datetime(timestamp)
@@ -239,7 +235,7 @@ class _Report(NamedTuple):
 
 
 def _fold_report(totals: ReinjectionTotals, tracked_skill_names: frozenset[str]) -> _Report:
-    """Fold every name this repo does not track into one withheld row. The result holds no untracked skill name.
+    """The result holds no untracked skill name.
 
     The cut-length range takes only tracked names' copies, so an untracked skill's content cannot set an extreme.
     """
