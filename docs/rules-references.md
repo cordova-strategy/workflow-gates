@@ -329,13 +329,13 @@ project's first-party domains.
   Go commands together in a cmd directory".
 - **Error wrapping (Go 1.13+)** — `go.dev/blog/go1.13-errors`: "There is no
   single answer to this question; it depends on the context in which the new
-  error is created."; "Wrap an
-  error to expose it to callers. Do not wrap an error when doing so would
-  expose implementation details."; "In all other ways, %w is identical to
-  %v."; "It is usually better to use errors.Is or errors.As, however, since
-  these functions will examine the entire chain in a single call." The
-  sentence follows the page's description of the `Unwrap` function, so the
-  rule contrasts `errors.Is`/`errors.As` with calling `Unwrap` by hand.
+  error is created."; "Wrap an error to expose it to callers. Do not wrap
+  an error when doing so would expose implementation details."; "In all
+  other ways, %w is identical to %v."; "It is usually better to use
+  errors.Is or errors.As, however, since these functions will examine the
+  entire chain in a single call." The sentence follows the page's
+  description of the `Unwrap` function, so the rule contrasts
+  `errors.Is`/`errors.As` with calling `Unwrap` by hand.
 - **Context** — `pkg.go.dev/context`: "Do not store Contexts inside a struct
   type; instead, pass a Context explicitly to each function that needs it.";
   "The Context should be the first parameter, typically named ctx"; "Canceling
