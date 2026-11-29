@@ -103,7 +103,7 @@ A later column follows the same shape: freeze the outgoing header and document t
 - **Never compare against the row's totals.** A round attributes every record inside its window to the round's opening branch, while the row attributes each record on its own. A branch's round dollars can therefore exceed its row total, and no bound between the two holds. Do not sum, bound or compare a round total against the row's totals.
 - **Advisory only.** Rounds are inferred from the agent's own transcripts. They are not evidence that a review ran, and a round list is neither a floor nor a ceiling on the reviews that ran or on the review spend. Any consumer that enforces a requirement on rounds must corroborate from a source the agent does not author.
 - **Reader contract.** A round may gain a key later, only as a key-shaped name holding an integer from 0 to `2**63 - 1`. Readers must tolerate added round keys, and treat a missing key as unknown rather than zero. Any other change to the cell's structure arrives as a new appended column under a new header.
-- **`rule` and `rate_stamp`.** The cell's `rule` stamp is a round-detection version. It is unrelated to the attribution cutover's old-rule and new-rule rows (see "Pre-branch and subagent attribution") and to the check rules in "Write-time check failures". `REVIEW_ROUND_RULE` in `review_rounds.py` names what bumps it. Compare rounds across rows only at one `rule` value. `rule` does not cover pricing: `rate_stamp` does, and the per-round token splits re-price under any other rate table. Neither covers "The request-merge boundary" below.
+- **`rule` and `rate_stamp`.** The cell's `rule` stamp is a round-detection version. It is unrelated to the attribution cutover's old-rule and new-rule rows (see "Pre-branch and subagent attribution") and to the check rules in "Write-time check failures". `REVIEW_ROUND_RULE` in `review_rounds.py` names what bumps it. Compare rounds across rows only at one `rule` value. `rule` does not cover pricing: `rate_stamp` does, and the per-round token splits re-price under any other rate table.
 - **Labels and keys.** Skill, model, variant, class and added-key names are checked for shape at read (`[a-z0-9][a-z0-9._-]{0,63}`) and not for membership, so a label a newer checkout added never makes this checkout refuse the ledger. Integers run from 0 to `2**63 - 1`.
 - **Size bounds.** Both bounds are in `pr_cost_ledger.py`, and both measure characters of the cell.
   - `_REVIEW_ROUNDS_CELL_WRITE_MAX_CHARS` is 1048576. It measures the canonical encoding, which is ASCII, so characters equal bytes. A cell longer than this fails the `size` check (see "Write-time check failures"). It may rise later, up to the lowest read bound any released checkout carries.
@@ -252,7 +252,7 @@ With no `--record`, `pr-cost` prints one line for every row currently in the led
 
 The `machine` cell is generated once per config directory, persisted at `<config-dir>/machine-id`, and cannot be chosen or influenced by the operator (see "Machine identity" below). With no `--pr`, it walks every branch with local corpus activity; `--pr N` targets exactly one PR and turns several would-be skips into hard failures (an unmatched or too-recent PR aborts instead of being silently skipped).
 
-A run that reaches a row write for a branch with local transcript activity, a refused `--force` included, reads the transcripts a second time, after a start line, to capture each PR's `review_rounds` cell, pricing only sessions that open a round. A run that reaches no such write does not (see "Write-time check failures"). The pass runs at most once per account, and an unforced run skips it for a PR already captured.
+A run that reaches a row write for a branch with local transcript activity, a refused `--force` included, reads the transcripts a second time, after a start line, to capture each PR's `review_rounds` cell, pricing only sessions that open a round. A run that reaches no such write does not (see "Write-time check failures"). The pass runs at most once per account, and an unforced run skips it for a PR already captured, unless a captured row meets the re-record exception in "The re-record contract".
 
 ### Machine identity
 
@@ -268,15 +268,23 @@ A run that reaches a row write for a branch with local transcript activity, a re
 
 ### The re-record contract
 
-An unforced re-record of an already-captured `(host, repo, pr_number, machine)` refuses and names `--force`. `--force` requires `--pr` (a correction targets exactly one PR) and does not overwrite: it appends a new row carrying the same key, a fresh `captured_at`, and a `supersedes` reference to the prior row's own `captured_at`. Every prior row's existing values are left unchanged; a row predating a column gains it as an empty cell when the file is next rewritten. A forced re-capture recomputes every scalar from the transcripts that survive, so run it only while every session of that PR is still inside `cleanupPeriodDays`; a PR whose early sessions have aged out is understated, and the append is permanent. The tool does not check this: the guard below compares only the new `review_rounds` cell against the captured one, and nothing checks the scalar columns or `model_breakdown`. Judge it by when work on the branch began (its first session, which can come before its first commit), and skip the re-capture when in doubt. Readers take the latest row per key (`_latest_pr_cost_row`, by `captured_at`). This is deliberate: vendor rate tables expire and the local corpus keeps growing, so more than one correction per PR is plausible, and this ledger is the sole surviving record once transcripts age out — a single-slot overwrite would lose everything before the most recent correction.
+An unforced re-record of an already-captured `(host, repo, pr_number, machine)` refuses and names `--force`, unless the row meets the exception in the next paragraph. `--force` requires `--pr` (a correction targets exactly one PR) and does not overwrite: it appends a new row carrying the same key, a fresh `captured_at`, and a `supersedes` reference to the prior row's own `captured_at`. Every prior row's existing values are left unchanged; a row predating a column gains it as an empty cell when the file is next rewritten. A forced re-capture recomputes every scalar from the transcripts that survive, so run it only while every session of that PR is still inside `cleanupPeriodDays`; a PR whose early sessions have aged out is understated, and the append is permanent. The tool does not check this: the guard below compares only the new `review_rounds` cell against the captured one, and nothing checks the scalar columns or `model_breakdown`. Judge it by when work on the branch began (its first session, which can come before its first commit), and skip the re-capture when in doubt. Readers take the latest row per key (`_latest_pr_cost_row`, by `captured_at`). This is deliberate: vendor rate tables expire and the local corpus keeps growing, so more than one correction per PR is plausible, and this ledger is the sole surviving record once transcripts age out — a single-slot overwrite would lose everything before the most recent correction.
+
+An unforced `--record` re-records a captured row whose `review_rounds` cell is below the current round `rule` when all three of its conditions hold:
+- this run reproduces the row's `session_count`, `turn_count` and five `*_tokens` values;
+- the branch has no activity after the row's `captured_at`;
+- the enrichment status is `ok`, or the row's status was already degraded.
+
+A row the exception skips, or refuses because a cell of the new row failed, needs no command: the next plain `--record` retries it. Forcing a row the exception leaves below the rule is the aged-transcript judgment the `cleanupPeriodDays` caveat above warns about.
 
 `--record --force --pr N`, with the run's account flags, also adds a `model_breakdown` to a PR captured before that column existed. The appended row carries the breakdown under the current `rate_stamp`, recomputes every scalar from the transcripts that survive, and becomes the PR's current row. Under `--all-accounts` it does so in every account whose corpus touched the branch. The `cleanupPeriodDays` caveat above applies. A forced re-capture whose breakdown fails its check appends an empty-cell row that supersedes a populated one. The prior row remains in the ledger history, and the fix is to re-force, within the caveat above, after the cause is fixed.
 
-Every `--force` re-capture, per PR:
+Every `--force` re-capture, and every re-record under the exception above, per PR:
 - runs a full scalar scan, plus the review-round scan for a branch with local transcript activity
 - re-stamps `rate_stamp`
 - moves a captured `review_rounds` cell to the current round `rule`
 - adds one to the export's `correction_count`
+- takes `join_confidence`, the mechanical proxy columns and the enrichment columns from this run's `--plan-file-glob` and `--risk-surface-glob` values and the PR's current GitHub state, so a run with other globs than the original capture's can change them
 
 A `--force` re-capture also refills a `review_rounds` cell that a failed pass or a failed check left empty, within the `cleanupPeriodDays` caveat above.
 
@@ -284,7 +292,7 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
 - P is not captured (empty): allowed, because that row holds no rounds.
 - N is empty: refused, with the reason the absence gives. A P whose lists are all empty is a recorded zero, so it refuses here too.
 - N's `rule` is lower than P's: refused.
-- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone or the re-run's scope is narrower, and its summed `agents` falls when a dispatch transcript is gone or the scope is narrower. A later session that adds rounds raises both and is never refused. Across "The request-merge boundary" below, either can also fall with no transcript lost and no narrower scope.
+- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused.
 - Otherwise allowed, a higher N `rule` included.
 
 A refusal prints this to stderr, and the ledger stays unchanged:
@@ -295,15 +303,21 @@ pr-cost:   PR #<a> for machine=<m>: refusing --force -- the new row would lose c
 
 A single-account `--pr` run exits 1 at once. Under `--all-accounts`, that account skips the PR, and an account that records no row counts as skipped in the summary, as other skips do. The run then exits 1 after its summary and any count line.
 
+A refused re-record under the exception, run without `--force`:
+- prints `refusing to re-record (<reason>)` in place of the line above;
+- takes one more `<reason>`, a failed per-model breakdown check;
+- leaves the ledger unchanged;
+- exits as the already-captured skip does: 1 for a single-account `--pr` run, otherwise 0.
+
 The guard has no override, so it also blocks a re-capture meant to heal a degraded `status` whenever that would lose rounds. A higher-rule re-capture over partly aged transcripts passes, leaving the prior series only in the superseded row, and prints no notice.
 
-Each `<reason>` has a next step, and none is a hand edit (see "Data"):
+Each `<reason>` has a next step, and none is a hand edit (see "Data"). The `--force --pr N` steps apply only under `--force`:
 - `the review-round pass failed`: follow the remedy under "Write-time check failures". The captured row stays current, so repeat the same `--force --pr N` once the cause is fixed, inside `cleanupPeriodDays`.
 - `the new cell failed its <rule> check`: the captured row stays current. For `build`, the reason ends with the exception's class name, as the per-PR line does, and never its message. Repeat the re-record once the cause is fixed. The "After an exit 1 for a `review_rounds` check failure" bullets under "Write-time check failures" say which rules are transcript-caused and which are defects to report.
 - `this branch has no local transcript activity`: either the sessions aged out or ran on another machine, so a re-capture here would understate the scalars too and the captured row should stay, or this run's `--projects` or `--this-repo` scope is narrower than the original capture's, so repeat the original scope flags.
 - `this checkout does not record review rounds`: update to a checkout that does.
 - `this checkout's round rule is older than the captured row's`: update this checkout.
-- `the new cell shows fewer rounds or agents for a skill under the same round rule`: either some transcripts aged out since the captured row, so keep it, or the scope is narrower than the original capture's, so repeat its flags. A captured row on the earlier side of "The request-merge boundary" below can also be refused with neither cause, because records that merge only on the later side can change its rounds, for example by joining two into one. The guard has no override, so that row stays current.
+- `the new cell shows fewer rounds or agents for a skill under the same round rule`: keep the row unless this run's scope is narrower than the original capture's; then repeat its flags.
 
 ### Comparing rows across rate stamps
 
@@ -326,18 +340,6 @@ An `unpriced_tokens` of 0 means every one of the earlier row's turns was priced 
 The comparison that never depends on the rate table is the token total: the sum of the per-class token columns plus `unpriced_tokens`. A row whose `unpriced_tokens` includes Fable-attributable tokens still fits this sum correctly, since those tokens land only in the scalar `unpriced_tokens` field, never split into the per-class columns.
 
 A pooled total may sum dollars as recorded across differing `rate_stamp` values, carrying a label that states whether every contributing row meets the comparability rule above. The rule extends from a pair to a pool of any size by comparing every row against a single fixed reference, the most recent pricing state among them, rather than against each other pairwise. A dollar comparison across eras, groups, or any other split is made only when every row on every side of that split meets that rule. Across the attribution cutover, the rule is necessary but not sufficient; see "Comparing dollars across the cutover" below.
-
-**The request-merge boundary.** The rate-stamp rule and addition-only do not cover how the records of one `requestId` become a turn. Two changes make this boundary:
-- All-zero `<synthetic>` records are left out of usage and model selection and the usage comparisons, unless a run holds only such records. Their content is still merged, and one that comes first still supplies the turn's timestamp and `gitBranch`. A session that holds one can give a different figure, higher or lower.
-- A merged turn's usage and model both come from the last record that is not left out. A run whose records name different models is priced under that record's model, with or without a `<synthetic>` record.
-
-What can differ:
-- `review_rounds` and the transcript-derived columns that "A figure can rise or fall" lists below can differ. They include the token, turn-count and context columns, so token totals can differ too.
-
-Finding an affected row:
-- No ledger column identifies an affected row.
-- `git log -S _is_synthetic_zero_usage_record origin/<default-branch> -- claude/.claude/scripts/transcript_analysis/pricing.py` finds the boundary commit. The first commit that adds the name is the last one this prints.
-- A row dates against that commit the way the "Cutover" block below dates a row against its own.
 
 ### Pre-branch and subagent attribution
 
@@ -451,7 +453,7 @@ The two JSON columns differ on purpose: `review_rounds` is vocabulary-filtered, 
 
 **The grain: one row per `(host, repo, pr_number, machine)`, current state only.** All four key parts matter — a consumer grouping without `host_token` merges two distinct PRs sharing an `owner/repo` string across a GHE host and github.com. Summing one PR across two physical machines is correct, not a duplicate; that's why `machine` is part of the key rather than being collapsed away. Two `machine` values for one PR in one account's ledger are the exception (see "Upgrading from an operator-chosen `--machine-label`" above). `machine` itself is a tool-generated, opaque identifier (see "Machine identity" above), but it plays the same key role either way.
 
-**`correction_count`** is the number of other rows sharing this row's key in the account's raw ledger, counted regardless of `status` (total captures minus one). `0` means this is the only capture ever recorded under that key. A corrected row is exactly as current and authoritative as an uncorrected one. A nonzero value is **not** on its own a trust or quality signal: the count conflates four unrelated causes with no reason code: rate-table refreshes, data-quality fixes, a re-capture that fills a cell an earlier capture left empty, and unexplained operator iteration.
+**`correction_count`** is the number of other rows sharing this row's key in the account's raw ledger, counted regardless of `status` (total captures minus one). `0` means this is the only capture ever recorded under that key. A corrected row is exactly as current and authoritative as an uncorrected one. A nonzero value is **not** on its own a trust or quality signal: the count conflates five unrelated causes with no reason code: rate-table refreshes, data-quality fixes, a re-capture that fills a cell an earlier capture left empty, a re-record after a review-round rule change, and unexplained operator iteration.
 
 **`head_branch_label` is not a join key.** The ledger's own `head_branch` cell already holds an opaque placeholder assigned during a *prior* `--record` run, under whatever ordinal scheme that run's own account/root ordering produced. This export re-tokenizes it rather than passing it through, because the stored label is stable only within the run that wrote it. The same repo in two different accounts always yields two unrelated tokens. A `pr` token is unique only within `(account)`, never globally.
 

@@ -1,24 +1,4 @@
-"""Tests for nudge-error-mode-analysis.sh.
-
-The hook is a UserPromptSubmit hook that emits a one-shot
-hookSpecificOutput.additionalContext JSON payload when the current
-session's transcript-analysis.py `friction-count` composite (hook denials +
-failed test runs + user-correction phrases) reaches FRICTION_THRESHOLD (12,
-backtested — see the hook's own comment and the PR description for the
-distribution). The nudge fires once per session — a marker file gates
-subsequent turns, and that marker check runs *before* python3 is ever
-spawned.
-
-The hook is opt-in: dormant unless ~/.claude/.error-mode-nudge-enabled
-exists. `_run_hook`'s `enabled=True` default arms that marker for every
-test that exercises gates past the opt-in check; only the test verifying
-the dormant-by-default behavior itself passes `enabled=False`.
-
-All tests sandbox $HOME via monkeypatch so markers and logs land in tmp_path
-rather than the real $HOME. The real transcript-analysis.py script is
-symlinked into the sandboxed $HOME/.claude/scripts/ so the hook's own
-`$HOME/.claude/scripts/transcript-analysis.py` reference resolves.
-"""
+"""Tests for nudge-error-mode-analysis.sh."""
 from __future__ import annotations
 
 import json
@@ -29,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -91,12 +72,17 @@ def _prepare_home(home: Path) -> None:
 
 
 def _run_hook(
-    payload: dict, tmp_path: Path, *, extra_env: dict | None = None, enabled: bool = True
+    payload: dict,
+    tmp_path: Path,
+    *,
+    extra_env: dict | None = None,
+    enabled: bool = True,
+    link_home_script: bool = True,
 ) -> subprocess.CompletedProcess:
-    """Run the hook against a sandboxed $HOME. `enabled=True` (the default) arms
-    the opt-in marker first, since most tests exercise gates *past* the opt-in
-    check; pass `enabled=False` to test the dormant-by-default behavior itself."""
-    _prepare_home(tmp_path)
+    """Pass `enabled=False` in any test that controls the opt-in state itself, or
+    the row the default writes can decide whether the hook fires."""
+    if link_home_script:
+        _prepare_home(tmp_path)
     if enabled:
         _enable_nudge(tmp_path)
     env = _sandboxed_env(tmp_path)
@@ -128,22 +114,17 @@ def _marker_path(tmp_path: Path, session_id: str = SESSION_ID) -> Path:
 
 
 def _enable_nudge(tmp_path: Path) -> None:
-    """Arm the opt-in nudge hook: touch ~/.claude/.error-mode-nudge-enabled."""
-    claude_dir = tmp_path / ".claude"
-    claude_dir.mkdir(parents=True, exist_ok=True)
-    (claude_dir / ".error-mode-nudge-enabled").touch()
+    append_config_rows(tmp_path / ".claude", "error_mode_nudge = true\n")
 
 
 def _prepare_config_dir(config_dir: Path) -> None:
-    """Symlink the real transcript-analysis.py into an arbitrary config dir and
-    arm the opt-in marker there, for CLAUDE_CONFIG_DIR-set cases that must not
-    touch $HOME/.claude at all."""
+    """For CLAUDE_CONFIG_DIR-set cases."""
     scripts_dir = config_dir / "scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
     link = scripts_dir / "transcript-analysis.py"
     if not link.exists():
         link.symlink_to(SCRIPTS_DIR / "transcript-analysis.py")
-    (config_dir / ".error-mode-nudge-enabled").touch()
+    append_config_rows(config_dir, "error_mode_nudge = true\n")
 
 
 def _sandboxed_env(tmp_path: Path) -> dict:
@@ -159,7 +140,7 @@ def _path_without_timeout_or_gtimeout(fake_bin: Path) -> str:
     (`cat`/`jq` via _lib.sh's JSON parsing, `dirname` as a harmless
     superset entry this hook's own bootstrap does not call,
     `mkdir`/`find` for the checkpoint dir, `python3` for
-    transcript-analysis.py, `touch` for the enabled-marker fixture, `bash` for
+    transcript-analysis.py, `touch` for the fired-marker write, `bash` for
     the hook's shebang), omitting both timeout(1) and gtimeout(1). Skips (does
     not silently under-symlink) when a needed real binary is itself absent
     from the test machine."""
@@ -188,12 +169,19 @@ class TestNudgeErrorModeAnalysis:
         assert not _marker_path(tmp_path).exists()
         assert not _log_path(tmp_path).exists()
 
-    def test_at_threshold_fires_nudge(self, tmp_path):
+    @pytest.mark.parametrize(
+        "enable_nudge",
+        [_enable_nudge, lambda home: (home / ".claude" / ".error-mode-nudge-enabled").touch()],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_at_threshold_fires_nudge(self, tmp_path, enable_nudge):
         """Composite exactly at FRICTION_THRESHOLD fires: JSON emitted, marker
         created, log has 'nudged'."""
         transcript = tmp_path / "t.jsonl"
         _write_denial_transcript(transcript, FRICTION_THRESHOLD)
-        result = _run_hook(_base_payload(transcript), tmp_path)
+        _prepare_home(tmp_path)
+        enable_nudge(tmp_path)
+        result = _run_hook(_base_payload(transcript), tmp_path, enabled=False)
         assert result.returncode == 0
         assert result.stdout.strip() != ""
         payload = json.loads(result.stdout)
@@ -221,9 +209,6 @@ class TestNudgeErrorModeAnalysis:
         assert "/error-mode-analysis" in payload["hookSpecificOutput"]["additionalContext"]
 
     def test_honors_claude_config_dir_for_markers_log_and_script_invocation(self, tmp_path):
-        """CLAUDE_CONFIG_DIR set to a directory outside $HOME/.claude: the
-        opt-in marker, fired marker, log, and the transcript-analysis.py
-        invocation itself all resolve under it instead of $HOME/.claude."""
         config_dir = tmp_path / "alt-config"
         _prepare_config_dir(config_dir)
         transcript = tmp_path / "t.jsonl"
@@ -234,6 +219,7 @@ class TestNudgeErrorModeAnalysis:
             tmp_path,
             extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
             enabled=False,
+            link_home_script=False,
         )
         assert result.returncode == 0
         assert result.stdout.strip() != ""
@@ -279,7 +265,7 @@ class TestNudgeErrorModeAnalysis:
         fires_transcript = tmp_path / "fires.jsonl"
         _write_denial_transcript(fires_transcript, FRICTION_THRESHOLD)
         fires_result = _run_hook(
-            {"session_id": "fires-session", "transcript_path": str(fires_transcript)}, tmp_path
+            {"session_id": "fires-session", "transcript_path": str(fires_transcript)}, tmp_path, enabled=False
         )
         assert fires_result.stdout.strip() != ""
 
@@ -305,13 +291,9 @@ class TestNudgeErrorModeAnalysis:
         assert result.stdout.strip() == ""
         assert not spawn_counter.exists(), "python3 shim was invoked despite an existing fired-marker"
 
-    def test_disabled_by_default_without_opt_in_marker(self, tmp_path):
-        """Absence of ~/.claude/.error-mode-nudge-enabled suppresses the nudge —
-        opt-in, not opt-out — even when the composite is at threshold, and
-        produces no log line. Also asserts python3 is never spawned: the gate
-        must short-circuit *before* any transcript work, the same invariant
-        `test_already_fired_is_silent_and_python3_not_spawned` pins for the
-        fired-marker gate, and this is gate #1 — the cheapest one to prove."""
+    def test_disabled_by_default_without_opt_in_row(self, tmp_path):
+        """The opt-in gate must short-circuit before any transcript work, so python3 is never spawned.
+        `test_already_fired_is_silent_and_python3_not_spawned` pins the same invariant for the fired-marker gate."""
         transcript = tmp_path / "t.jsonl"
         _write_denial_transcript(transcript, FRICTION_THRESHOLD)
 
@@ -329,7 +311,7 @@ class TestNudgeErrorModeAnalysis:
         assert result.stdout.strip() == ""
         assert not _log_path(tmp_path).exists()
         assert not _marker_path(tmp_path).exists()
-        assert not spawn_counter.exists(), "python3 shim was invoked despite the opt-in marker being absent"
+        assert not spawn_counter.exists(), "python3 shim was invoked despite the `error_mode_nudge = true` row being absent"
 
     def test_subagent_gate(self, tmp_path):
         """Payload with agent_type field is silently ignored — nudge is
@@ -457,7 +439,9 @@ class TestNudgeErrorModeAnalysis:
         with transcript.open("a") as fh:
             fh.write(json.dumps(_denial_record(f"toolu_{FRICTION_THRESHOLD - 1}")) + "\n")
 
-        second_result = _run_hook({"session_id": session_id, "transcript_path": str(transcript)}, tmp_path)
+        second_result = _run_hook(
+            {"session_id": session_id, "transcript_path": str(transcript)}, tmp_path, enabled=False
+        )
         assert second_result.returncode == 0
         assert second_result.stdout.strip() != "", (
             "second call's new denial pushes the cumulative composite to FRICTION_THRESHOLD; must fire"
