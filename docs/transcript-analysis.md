@@ -1154,7 +1154,7 @@ The `Of those, unreadable` column only appears when the count is nonzero; a full
 
 Computed locally at API list price — this is a compute estimate, not an invoice, and may not match what your plan or contract actually bills.
 
-PRICING INTEGRITY — the transcript format may have drifted, so the figures below may be structurally wrong. Re-run the report directly (not through pr-cost-section.sh) to read the drift diagnostic on stderr.
+PRICING INTEGRITY — the transcript format may have drifted, so the figures below may be structurally wrong. Cause: usage drift, where records of one API call disagree on input or cache token counts. Re-run the report directly (not through pr-cost-section.sh) to read the drift diagnostic on stderr.
 
 
 MALFORMED USAGE — 3 usage-bearing turns had non-numeric or negative token fields and were excluded from the figures below.
@@ -1665,6 +1665,7 @@ Unpriced turns inside round windows: 0
 - The overridden-roots line depends only on the environment, so it adds no data-dependent bit.
 - The drift line is the one data-dependent exception to the fixed line set.
 - Its trigger is a contiguous multi-record requestId run whose records disagree on an invariant input/cache usage class, merged by `dedup_turns_by_request_id`; a disagreeing non-contiguous group is rejected before the canary and never sets it.
+- The comparison leaves out some all-zero `<synthetic>` records.
 - Every main transcript and every spawn's dispatched-subagent transcript the scan reads or prices counts, whether or not a round window contains it, so the bit is scan-wide.
 - The subagent-format canary has no caller on this command, so its absence says nothing about the subagent layout.
 - The stderr withheld notice fires on drift and on any unrecognized line, so it is a superset.

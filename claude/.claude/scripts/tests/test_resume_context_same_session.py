@@ -24,6 +24,7 @@ from helpers import (
     SCRIPTS_DIR,
     SHELL_COMMAND_PREFIX,
     SKILLS_DIR,
+    SLASH_COMMAND_BARE,
     SLASH_COMMAND_PREFIX,
     _make_git_exiting_with_status,
     announced_route,
@@ -402,7 +403,7 @@ class TestNoArgument:
 
         assert not outcome.has("LOAD")
         assert outcome.stop_code == "nothing-pending"
-        assert "find-consumed-continuity-file.sh" in outcome.first("STOP_REASON")
+        assert outcome.first("STOP_REASON").endswith("/scripts/find-consumed-continuity-file.sh [<slug>]")
 
     def test_all_pending_names_unprintable_gives_nothing_pending_beside_skipped_count(
         self, sandbox: _Sandbox
@@ -415,6 +416,7 @@ class TestNoArgument:
         assert outcome.stop_code == "nothing-pending"
         assert outcome.first("SKIPPED_UNPRINTABLE") == "1"
         assert "has a name inside the printable allowlist" in outcome.first("STOP_REASON")
+        assert outcome.first("STOP_REASON").endswith("/scripts/find-consumed-continuity-file.sh [<slug>]")
 
     @pytest.mark.parametrize(
         ("session_directory", "expected_parses"),
@@ -710,7 +712,63 @@ class TestExplicitArgument:
         outcome = sandbox.run("absent", cwd=sandbox.worktree_a)
 
         assert outcome.stop_code == "not-pending"
-        assert f"{sandbox.config_dir}/scripts/find-consumed-continuity-file.sh absent" in outcome.first("STOP_REASON")
+        assert outcome.first("STOP_REASON").endswith(
+            f"{sandbox.config_dir}/scripts/find-consumed-continuity-file.sh absent"
+        )
+
+    def test_an_unmatched_argument_lists_this_worktrees_match_first_and_loads_nothing(
+        self, sandbox: _Sandbox
+    ) -> None:
+        """`mine` is older than `other` and is this worktree's only fresh match: it lists first only through
+        target matching, and a branch that loaded a unique fresh match would consume it."""
+        mine = sandbox.write_pending("mine", sandbox.worktree_a, age_days=_AGE_MIDDLE_DAYS)
+        other = sandbox.write_pending("other", sandbox.worktree_b, age_days=_AGE_FRESH_DAYS)
+
+        outcome = sandbox.run("absent", cwd=sandbox.worktree_a)
+
+        assert outcome.stop_code == "not-pending"
+        assert outcome.first("SESSION_TARGET") == str(sandbox.worktree_a.resolve())
+        assert outcome.candidate_names == [mine.name, other.name]
+        assert not outcome.has("LOAD")
+        sandbox.assert_nothing_moved(mine, other)
+
+    def test_an_unmatched_argument_counts_the_unprintable_names_beside_the_listed_files(
+        self, sandbox: _Sandbox
+    ) -> None:
+        printable = sandbox.write_pending("printable")
+        (sandbox.handoffs / "has space-handoff.md").write_text("x\n")
+
+        outcome = sandbox.run("absent")
+
+        assert outcome.stop_code == "not-pending"
+        assert outcome.candidate_names == [printable.name]
+        assert outcome.first("SKIPPED_UNPRINTABLE") == "1"
+
+    def test_an_unmatched_argument_whose_only_pending_file_vanishes_mid_listing_prints_both_stop_reasons(
+        self, sandbox: _Sandbox, tmp_path: Path
+    ) -> None:
+        vanishing = sandbox.write_pending("only-vanishing", sandbox.worktree_b)
+        shim_bin = tmp_path / "vanishing-ls-bin"
+        _write_path_shim(
+            shim_bin,
+            "ls",
+            'case "$1" in -t) rm -f -- "$VANISHING_FILE" ;; esac\nexec "$REAL_LS" "$@"',
+        )
+
+        outcome = sandbox.run(
+            "absent",
+            cwd=sandbox.worktree_a,
+            env_extra={
+                "PATH": f"{shim_bin}:{os.environ['PATH']}",
+                "REAL_LS": shutil.which("ls") or "ls",
+                "VANISHING_FILE": str(vanishing),
+            },
+        )
+
+        assert not vanishing.exists()
+        stop_codes = [value.split(":", 1)[0] for value in outcome.values("STOP_REASON")]
+        assert stop_codes == ["not-pending", "nothing-pending"]
+        assert not outcome.has("CANDIDATE")
 
 
 class TestVerdictsAndTargets:
@@ -1256,17 +1314,17 @@ class TestRoundTrip:
         assert result.returncode == 0, result.stderr
         assert resume_context_stub_invocations(sandbox.home) == "--path-probe\n"
 
-    def test_the_file_name_the_announce_hook_advertises_loads_exactly_that_file(self, sandbox: _Sandbox) -> None:
-        pending = sandbox.write_pending("v1.2-step-3.4", sandbox.worktree_a)
-        decoy = sandbox.write_pending("v1.2-step-3", sandbox.worktree_a)
+    def test_the_no_argument_command_announced_for_a_linked_handoff_loads_exactly_the_written_file(
+        self, sandbox: _Sandbox
+    ) -> None:
+        written = sandbox.write_pending("written", sandbox.worktree_a)
+        decoy = sandbox.write_pending("decoy", sandbox.worktree_b)
 
-        announced = _announced_command(sandbox, pending, sandbox.worktree_a)
-        assert announced.startswith(SLASH_COMMAND_PREFIX)
-        argument = announced[len(SLASH_COMMAND_PREFIX) :]
-        outcome = sandbox.run(argument, cwd=sandbox.worktree_a)
+        announced = _announced_command(sandbox, written, sandbox.worktree_a)
+        outcome = sandbox.run(cwd=sandbox.worktree_a)
 
-        assert argument == pending.name
-        assert outcome.first("SOURCE") == str(pending)
+        assert announced == SLASH_COMMAND_BARE
+        assert outcome.first("SOURCE") == str(written)
         assert decoy.exists()
 
     @pytest.mark.parametrize(
@@ -1411,9 +1469,10 @@ class TestRoundTrip:
     def _announced_and_scripted_routes(self, sandbox: _Sandbox, session: str, file_target: str) -> tuple[str, str]:
         session_cwd = getattr(sandbox, session)
         pending = self._write_pending_naming(sandbox, file_target)
-        announced = announced_route(_announced_command(sandbox, pending, session_cwd))
-        outcome = sandbox.run(pending.name, cwd=session_cwd)
-        return announced, self._route_of_scripted_outcome(outcome)
+        command = _announced_command(sandbox, pending, session_cwd)
+        arguments = () if command == SLASH_COMMAND_BARE else (pending.name,)
+        outcome = sandbox.run(*arguments, cwd=session_cwd)
+        return announced_route(command), self._route_of_scripted_outcome(outcome)
 
     @staticmethod
     def _route_of_scripted_outcome(outcome: _Outcome) -> str:
