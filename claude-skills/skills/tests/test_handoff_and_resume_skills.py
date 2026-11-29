@@ -642,6 +642,10 @@ _PINNED_RESUME_CONTEXT_CLAUSES: dict[str, str] = {
         "In chat replies, put each command this skill has you relay or suggest alone "
         "in its own fenced code block."
     ),
+    "list_relay_and_stop": (
+        "On `CANDIDATE:`, `MORE:`, `SKIPPED_UNPRINTABLE:` or `STOP_REASON:` lines, "
+        "relay them and stop."
+    ),
 }
 
 
