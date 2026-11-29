@@ -494,7 +494,7 @@ class TestDispatchUsageSummaryDedupBeforePricing:
     def test_dollars_by_class_reflects_merged_cache_usage_not_summed_per_block(self, tmp_path):
         """A two-block run's cache_read_input_tokens and
         cache_creation_input_tokens are identical across both blocks, per
-        _merge_assistant_run's own documented invariant, so pricing must
+        _warn_if_run_usage_drift's documented invariant, so pricing must
         take them once from the merged turn's usage, not sum them once per
         block. A per-block-pricing regression would double both cache-class
         dollar figures below. Both cache fields are nonzero here so that a

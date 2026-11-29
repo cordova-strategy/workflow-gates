@@ -51,7 +51,7 @@ _PAYLOAD_REFUSAL_LINE = (
     "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with a boolean"
     " isCrossRepository) -- refusing to join any PR; update gh, and report it if it repeats (see docs/pr-cost.md)"
 )
-_REASON_LESS_COMPLETE = "the re-capture is less complete under the same round rule"
+_REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under the same round rule"
 
 
 def _empty_scope_line(for_account: str = "") -> str:

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    SLASH_COMMAND_BARE,
     _make_git_exiting_with_status,
     announced_route,
     assert_cap_engaged,
@@ -92,6 +93,10 @@ def _both_channels(result: subprocess.CompletedProcess) -> tuple[str, str]:
 _LOAD_PROVENANCE = (
     "The command names the written file by its file name, "
     "and the route compares the working directory of this session with the file's own resume command"
+)
+_LINKED_HANDOFF_LOAD_PROVENANCE = (
+    "The route compares the working directory of this session with the file's own resume command, "
+    "and the command names no file"
 )
 # Each substring is a fact a test asserts alone; the sentence constant composes it, so one edit moves both.
 _SESSION_MEASURED_PROVENANCE = "computed from the resolved config dir and the working directory of this session"
@@ -199,8 +204,8 @@ class _AnnounceArm:
 
 _ANNOUNCE_ARMS = {
     "load-linked-handoff": _AnnounceArm(
-        "linked", "handoff", "this-worktree", "/resume-context {name}",
-        "the file's resume command targets this worktree (`{root}`)", _LOAD_PROVENANCE,
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        "the file's resume command targets this worktree (`{root}`)", _LINKED_HANDOFF_LOAD_PROVENANCE,
     ),
     "load-linked-brief": _AnnounceArm(
         "linked", "brief", "this-worktree", "/resume-context {name}",
@@ -247,6 +252,10 @@ _ANNOUNCE_ARMS = {
     "load-verdict-refused-name-linked": _AnnounceArm(
         "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
         _REFUSED_NAME_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, ".claude/handoffs/-handoff.md",
+    ),
+    "load-verdict-refused-at-name-linked": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _REFUSED_NAME_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, ".claude/handoffs/@lead-handoff.md",
     ),
     "load-verdict-refused-name-not-linked": _AnnounceArm(
         "main", "handoff", None, "resume-context {fixture}",
@@ -481,10 +490,11 @@ class TestAnnounceResumeCommand:
         )
         assert result.returncode == 0
         message, context = _both_channels(result)
-        assert code_span_command(message) == "/resume-context example-handoff.md"
+        assert code_span_command(message) == SLASH_COMMAND_BARE
         for channel in (message, context):
             assert f"resume-context --cwd {linked_worktree.resolve()} {fixture}" not in channel
-        assert "`/resume-context example-handoff.md`" in context
+            assert "example-handoff.md" not in channel
+        assert f"`{SLASH_COMMAND_BARE}`" in context
 
     def test_linked_worktree_cwd_reached_through_a_symlink_gets_the_shell_only_announce(
         self, isolated_home, linked_worktree, tmp_path
@@ -502,7 +512,7 @@ class TestAnnounceResumeCommand:
         assert result.returncode == 0
         message, context = _both_channels(result)
         for channel in (message, context):
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         assert "/resume-context cannot confirm this file belongs to this worktree" in message
         assert f"its resume command targets `{link}`, not this worktree" in message
         assert f"resume-context --cwd {link} {fixture}" in message
@@ -521,7 +531,7 @@ class TestAnnounceResumeCommand:
         assert result.returncode == 0
         message, context = _both_channels(result)
         for channel in (message, context):
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         assert f"its resume command targets `{dotted}`, not this worktree" in message
         assert f"resume-context --cwd {dotted} {fixture}" in message
 
@@ -555,7 +565,7 @@ class TestAnnounceResumeCommand:
         payload = json.loads(result.stdout)
         for channel in (payload["systemMessage"], payload["hookSpecificOutput"]["additionalContext"]):
             assert f"resume-context --cwd {linked_worktree} {fixture}" in channel
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         message = payload["systemMessage"]
         assert "/resume-context cannot confirm this file belongs to this worktree" in message
         assert f"because its resume command does not name this worktree (`{linked_worktree}`) as an absolute --cwd." in message
@@ -572,7 +582,7 @@ class TestAnnounceResumeCommand:
         assert result.returncode == 0
         message, context = _both_channels(result)
         for channel in (message, context):
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
             assert f"resume-context --cwd {elsewhere} {fixture}" in channel
         assert f"because its resume command targets `{elsewhere}`, not this worktree (`{linked_worktree}`)." in message
         _assert_context_labels_the_cwd_as_file_sourced(context)
@@ -594,7 +604,7 @@ class TestAnnounceResumeCommand:
         message, context = _both_channels(result)
         for channel in (message, context):
             assert f"resume-context --cwd {linked_worktree} {fixture}" in channel
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         assert f"because its resume command does not name this worktree (`{linked_worktree}`) as an absolute --cwd." in message
 
     def test_main_checkout_with_cwd_in_file_advertises_the_file_target_as_the_cwd(
@@ -608,7 +618,7 @@ class TestAnnounceResumeCommand:
         message, context = _both_channels(result)
         for channel in (message, context):
             assert f"resume-context --cwd {elsewhere} {fixture}" in channel
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
             assert "from `" not in channel
         assert "/resume-context cannot confirm this file belongs to this directory" in message
         assert "belongs to this worktree" not in message
@@ -632,7 +642,7 @@ class TestAnnounceResumeCommand:
         message, context = _both_channels(result)
         for channel in (message, context):
             assert f"resume-context {fixture}" in channel
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
             assert "--cwd" not in channel
         assert (
             "because its resume target could not be resolved to one directory, "
@@ -652,7 +662,7 @@ class TestAnnounceResumeCommand:
         assert result.returncode == 0
         message, context = _both_channels(result)
         for channel in (message, context):
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
             assert "--cwd" not in channel
         assert "because its resume target could not be resolved to one directory" in message
         assert "names a directory" not in message
@@ -677,7 +687,7 @@ class TestAnnounceResumeCommand:
         assert "touch-pwned" not in result.stdout
         assert "/elsewhere" not in result.stdout
         for channel in (message, context):
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
             expected_command = (
                 f"resume-context --cwd {linked_worktree} {fixture}" if session == "linked" else f"resume-context {fixture}"
             )
@@ -711,7 +721,7 @@ class TestAnnounceResumeCommand:
         )
         assert code_span_command(message) == expected_command
         assert "touch-pwned" not in result.stdout
-        assert "/resume-context example-handoff.md" not in message
+        assert f"`{SLASH_COMMAND_BARE}" not in message
         expected_reason = (
             f"does not name this worktree (`{linked_worktree}`) as an absolute --cwd"
             if session == "linked"
@@ -828,7 +838,7 @@ class TestAnnounceResumeCommand:
         for channel in (message, context):
             assert f"resume-context {fixture}" in channel
             assert "--cwd" not in channel
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         assert "because this session's worktree could not be determined." in message
         assert "does not name this worktree" not in message
 
@@ -838,19 +848,22 @@ class TestAnnounceResumeCommand:
         assert result.returncode == 0
         message, context = _both_channels(result)
         for channel in (message, context):
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
             assert "--cwd" not in channel
         assert "because this session's worktree could not be determined." in message
 
-    def _assert_slash_form_refused_for(self, isolated_home, git_repo, announced_path: str) -> None:
+    def _assert_slash_form_refused_for(
+        self, isolated_home, session_cwd: Path, announced_path: str, shell_command: str
+    ) -> None:
         """The hook is told `announced_path`; its verdict is load, yet only the shell route is announced."""
-        result = _run_hook_raw(ANNOUNCE_HOOK, write_input(announced_path, cwd=str(git_repo)), home=isolated_home)
+        result = _run_hook_raw(ANNOUNCE_HOOK, write_input(announced_path, cwd=str(session_cwd)), home=isolated_home)
         assert result.returncode == 0
         message, context = _both_channels(result)
-        assert code_span_command(message) == f"resume-context {announced_path}"
+        assert code_span_command(message) == shell_command
         assert message.split("\n")[0] == _SHELL_LEAD.format(reason=_REFUSED_NAME_REASON)
-        assert f"`resume-context {announced_path}`" in context
-        assert "`/resume-context" not in context
+        assert f"`{shell_command}`" in context
+        for channel in (message, context):
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         assert resume_context_stub_invocations(isolated_home) == ""
 
     @pytest.mark.parametrize(
@@ -889,7 +902,32 @@ class TestAnnounceResumeCommand:
         The pending-path matrix is in test_lib_resume_context.py."""
         written = _write_continuity_file(isolated_home, written_rel_path, None)
         announced_path = str(written) if announced_rel_path is None else f"{isolated_home}/{announced_rel_path}"
-        self._assert_slash_form_refused_for(isolated_home, git_repo, announced_path)
+        self._assert_slash_form_refused_for(isolated_home, git_repo, announced_path, f"resume-context {announced_path}")
+
+    @pytest.mark.parametrize(
+        ("relative_path", "is_symlink_leaf"),
+        [
+            pytest.param(".claude/handoffs/nested/example-handoff.md", False, id="nested-path"),
+            pytest.param(".claude/handoffs/.hidden-handoff.md", False, id="leading-dot-name"),
+            pytest.param(".claude/handoffs/example-handoff.md", True, id="symlink-leaf"),
+        ],
+    )
+    def test_linked_handoff_outside_the_pending_set_never_gets_the_no_argument_command(
+        self, isolated_home, linked_worktree, tmp_path, relative_path, is_symlink_leaf
+    ):
+        """The no-argument command names no file, so for a handoff the script does not list it could load another one."""
+        root = str(linked_worktree.resolve())
+        announced = isolated_home / relative_path
+        if is_symlink_leaf:
+            # The target keeps the link's file name, because a file's resume command counts only when it names that file.
+            target = _write_continuity_file(tmp_path, f"elsewhere/{announced.name}", root)
+            announced.parent.mkdir(parents=True)
+            announced.symlink_to(target)
+        else:
+            _write_continuity_file(isolated_home, relative_path, root)
+        self._assert_slash_form_refused_for(
+            isolated_home, linked_worktree, str(announced), f"resume-context --cwd {root} {announced}"
+        )
 
     @pytest.mark.parametrize("session", ["linked", "main"])
     @pytest.mark.parametrize(
@@ -1000,7 +1038,7 @@ class TestAnnounceResumeCommand:
         reaches the output. The byte-class matrix is owned by
         `test_single_byte_sweep_accepts_exactly_the_allowlisted_class` in test_lib_path_char_allowlist.py.
 
-        Uses a PATH-stubbed git because the CANDIDATE_ROOT call site never validates
+        Uses a PATH-stubbed git because `_lib_linked_worktree_root` never validates
         the path is a real directory, so it is platform-independent.
         A real `git worktree add` with a newline in the path depends on the local git
         accepting such paths, so the stub avoids that dependency."""
@@ -1020,7 +1058,7 @@ class TestAnnounceResumeCommand:
         for channel in (message, context):
             assert "--cwd" not in channel
             assert f"resume-context {fixture}" in channel
-            assert "/resume-context example-handoff.md" not in channel
+            assert f"`{SLASH_COMMAND_BARE}" not in channel
         assert "because this session's worktree could not be determined." in message
         assert "SENTINEL-INJECT" not in result.stdout
 

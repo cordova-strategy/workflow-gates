@@ -24,8 +24,15 @@ def _real_usage_record(request_id: str, *, input: int = 1_000_000) -> dict:
 
 
 def _synthetic_zero_record(request_id: str) -> dict:
-    """The shape observed as the trailing record of a refusal-ended request: model `<synthetic>`, every usage counter 0."""
-    return _priced(_SYNTHETIC_MODEL, request_id=request_id)
+    """The shape observed as the trailing record of a refusal-ended request: model `<synthetic>`, every usage counter 0.
+
+    Its non-counter usage keys must not stop the skip.
+    """
+    rec = _priced(_SYNTHETIC_MODEL, request_id=request_id)
+    rec["message"]["usage"].update(
+        service_tier="standard", server_tool_use={"web_search_requests": 0, "web_fetch_requests": 0},
+    )
+    return rec
 
 
 def _synthetic_record_with_usage(request_id: str, usage: dict | None) -> dict:
