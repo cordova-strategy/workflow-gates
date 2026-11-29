@@ -226,12 +226,12 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert "and the login from sub-step 1" in step_4
 
     def test_step_4_approval_shows_the_target_repo_via_gh_repo_view(self):
-        """Distinct from the `printenv GH_REPO` precondition pin above: this
-        pins the display mechanism itself -- the approval AskUserQuestion
-        must show the resolved target repo, not just gate on GH_REPO being
-        unset."""
+        """Distinct from the `printenv GH_REPO` precondition pin above: the
+        approval AskUserQuestion must show the resolved target repo and ask
+        the engineer to confirm it, not just gate on GH_REPO being unset."""
         step_4 = self._normalized_step(4)
         assert "the target repo as `gh repo view --json nameWithOwner` resolves it" in step_4
+        assert "and to confirm that repo is the one they mean to file on" in step_4
 
     def test_step_4_approval_asks_for_a_private_project_check_of_title_and_body(self):
         step_4 = self._normalized_step(4)
@@ -291,7 +291,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert command_shape.group(1).index("--body-file") < command_shape.group(1).index("--title")
 
     def test_step_4_origin_check_reuses_the_shared_helper(self):
-        """Step 4's filing guard must share the redaction hook's origin predicate, not a private substring test."""
+        """Step 4's filing guard must share the redaction hook's origin predicate."""
         step_4 = self._normalized_step(4)
         assert "`bash -c '. ~/.claude/hooks/_lib.sh && _lib_origin_names_claude_config . && echo origin-ok'`" in step_4
         assert "The origin check must print `origin-ok`" in step_4
@@ -323,7 +323,6 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert "`rm`" not in step_6, "Step 6 must move to quarantine, never remove"
 
     def test_remove_verdict_is_decided_by_the_engineer_at_step_6_with_the_content_shown(self):
-        """A *remove* file has no covering location, so the per-file approval showing its content is its only control."""
         remove_definition = self._block_containing(2, "- **remove** —")
         assert (
             "nothing covers the file and it should not survive anywhere, such as a scratch leftover or a "
@@ -340,22 +339,32 @@ class TestMemoryStoreAuditGatePauseWiring:
             "and section a human can open and read in under a minute; Step 6's per-file `AskUserQuestion` shows it. "
             "A row you cannot ground that way is not ready for that verdict; downgrade toward *keep*."
         ) in citation_rule, "Step 2 no longer requires an openable citation for delete on contact, or downgrades to keep"
-        compression_exemption = self._block_containing(5, "other than a *remove* file")
+        compression_exemption = self._block_containing(5, "other than quarantining a *remove* file")
         assert (
-            "Before deleting or shortening any file other than a *remove* file, fill the compression-diff table in"
+            "Before deleting or shortening any file, other than quarantining a *remove* file and pruning its "
+            "`MEMORY.md` index line, fill the compression-diff table in"
         ) in compression_exemption, (
             "Step 5's compression-diff exemption for a remove file moved out of its own opening sentence"
         )
-        approval = self._block_containing(6, "For each `delete on contact` or `remove` verdict")
-        assert "one `AskUserQuestion` per file" in approval, (
-            "Step 6 no longer pauses per file for a remove verdict"
+        assert (
+            "The *remove* exception holds when `ai-instruction-and-memory-files` runs the prune too, because "
+            "Step 6's approval shows the exact line."
+        ) in compression_exemption, (
+            "Step 5 no longer extends the remove exception to the prune run through ai-instruction-and-memory-files"
         )
         assert (
-            "the location Step 2 or Step 3 cited as covering it (for *remove*, the file exactly as a `Read` made just "
-            "before this prompt returned it, unsummarized, and that nothing else holds it; a *remove* file that cannot "
-            "be shown whole takes *keep* instead)"
-        ) in approval, (
-            "Step 6 no longer shows the covering location, or for remove a fresh unsummarized copy and the sole-copy notice"
+            "For each `delete on contact` or `remove` verdict, one `AskUserQuestion` per file, immediately before "
+            "its move, showing: "
+            "- the file, its byte size, and its verdict; "
+            "- for *delete on contact*, the location Step 2 or Step 3 cited as covering it; "
+            "- for *remove*, the file exactly as a `Read` made just before this prompt returned it, unsummarized, "
+            "and that nothing else holds it; "
+            "- the exact quarantine destination; "
+            "- the exact `MEMORY.md` index line to prune with it. "
+            "A *remove* file that cannot be shown whole takes *keep* instead."
+        ) in self._normalized_step(6), (
+            "Step 6's per-file approval no longer shows every listed item, or no longer keeps a remove file "
+            "that cannot be shown whole"
         )
 
     def test_marker_recipe_is_not_restated_outside_its_home_skill(self):

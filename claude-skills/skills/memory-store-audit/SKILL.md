@@ -92,8 +92,7 @@ A `migrate` destination is exactly one of:
   memory file. Derive it from the project directory's encoded working
   directory and confirm that path is a local git checkout; if you cannot,
   the destination is not derivable.
-- The `claude-config` checkout, verified the way Step 4 verifies it, for a
-  rule that applies machine-wide.
+- The `claude-config` checkout, for a rule that applies machine-wide.
 
 Any other destination downgrades that row to *keep* plus a report line naming
 it for the engineer to migrate by hand. Text bound for `claude-config` passes
@@ -133,8 +132,8 @@ verdict:
 3. One `AskUserQuestion` per issue, immediately before its `gh issue create` call, showing the exact title,
    the exact contents of the body file, the target repo as `gh repo view --json nameWithOwner` resolves it,
    and the login from sub-step 1, and asking the engineer to check title and body for
-   private-project-identifying content. No batching and no approve-all. No answer, or no interactive
-   session to answer, means no filing.
+   private-project-identifying content and to confirm that repo is the one they mean to file on. No
+   batching and no approve-all. No answer, or no interactive session to answer, means no filing.
 4. On approval, run `gh issue create --body-file <temp path> --title '<title>'`; `--body-file` comes before
    `--title`. The title uses only ASCII letters, digits, spaces, and `-_.,:/`; reword it to drop anything
    else, including a quote, backtick, `$`, backslash, or control character. The command has no `$(...)`,
@@ -148,19 +147,27 @@ any rerun, and stop the loop — no automatic retry.
 
 ## Step 5 — Compression-diff audit before any deletion
 
-Before deleting or shortening any file other than a *remove* file, fill the compression-diff table in
+Before deleting or shortening any file, other than quarantining a *remove* file and pruning its
+`MEMORY.md` index line, fill the compression-diff table in
 `ai-instruction-and-memory-files/SKILL.md` § "The behavior test" for it — cited by pointer, not
 restated here. Any `N` in that table restores the dropped content instead of proceeding
-with the deletion.
+with the deletion. The *remove* exception holds when `ai-instruction-and-memory-files` runs the
+prune too, because Step 6's approval shows the exact line.
 
 ## Step 6 — Quarantine approved deletions
 
-For each `delete on contact` or `remove` verdict, one `AskUserQuestion` per file,
-immediately before its move, naming the file, its byte size, its verdict, the location Step 2 or Step 3
-cited as covering it (for *remove*, the file exactly as a `Read` made just before this prompt returned it,
-unsummarized, and that nothing else holds it; a *remove* file that cannot be shown whole takes *keep*
-instead), the exact quarantine destination, and the exact `MEMORY.md` index line to prune with it. No
-batching and no approve-all. No answer, or no interactive session to answer, means no move.
+For each `delete on contact` or `remove` verdict, one `AskUserQuestion` per file, immediately before
+its move, showing:
+
+- the file, its byte size, and its verdict;
+- for *delete on contact*, the location Step 2 or Step 3 cited as covering it;
+- for *remove*, the file exactly as a `Read` made just before this prompt returned it, unsummarized,
+  and that nothing else holds it;
+- the exact quarantine destination;
+- the exact `MEMORY.md` index line to prune with it.
+
+A *remove* file that cannot be shown whole takes *keep* instead. No batching and no approve-all. No
+answer, or no interactive session to answer, means no move.
 
 On approval, `mkdir -p` the destination directory, then move the file to
 `<config-dir>/.memory-audit-quarantine/<audit-start-UTC-timestamp>/<project-dir-name>/<original-filename>`
@@ -190,10 +197,3 @@ IDs and structural shapes inside the `claude-config` checkout or a repo that
 commits `.claude/private-projects-optin`, but not for project names (absent the
 opt-in blocklist), internal tool names, or structural fingerprints. A migrate
 into any other repo has no scan.
-
-## Closing note
-
-This skill owns the workflow, not the classification criteria:
-`ai-instruction-and-memory-files` remains the single source of truth for
-the routing table, the anti-duplication heuristic, the compression-diff
-table, and the only path to the write-gate marker.
