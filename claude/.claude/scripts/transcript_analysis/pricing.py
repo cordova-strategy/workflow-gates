@@ -410,16 +410,9 @@ def _dedup_turns_reporting_usage_drift(records: Sequence[dict]) -> tuple[list[di
 def _merge_assistant_run(run: list[dict]) -> dict:
     """Merge one requestId run of assistant records into a single synthetic record.
 
-    message.content is the concatenation of every record's own content blocks,
-    in original order. message.usage and message.model both come from the last
-    record _usage_bearing_records keeps, so a turn is priced under the model of
-    the record that supplies its usage. Every other field (uuid, parentUuid,
-    timestamp) is taken from the run's first record. timestamp and gitBranch come
-    from that record even when _usage_bearing_records skips it, so it decides the
-    turn's --since and --branches scope. input_tokens and the
-    cache_* classes are identical across the kept records, but output_tokens
-    ascends within the run and only reaches its billed value on the last one
-    (see _USAGE_DRIFT_INVARIANT_KEYS).
+    message.usage and message.model come from the same record, so a turn is priced
+    under the model that supplies its usage. It is the last record kept, because
+    output_tokens ascends within a contiguous run.
     """
     merged = dict(run[0])
     merged_message = dict(merged.get("message") or {})
@@ -429,7 +422,6 @@ def _merge_assistant_run(run: list[dict]) -> dict:
     merged_message["content"] = merged_content
     usage_source_message = _usage_bearing_records(run)[-1].get("message") or {}
     merged_message["usage"] = usage_source_message.get("usage")
-    # No model on that record yields "", which subagent-mix skips; no evidence one request's records differ in that.
     merged_message["model"] = usage_source_message.get("model", "")
     merged["message"] = merged_message
     return merged
@@ -459,15 +451,9 @@ def _is_synthetic_zero_usage_record(rec: dict) -> bool:
 def _usage_bearing_records(run: list[dict]) -> list[dict]:
     """The run's records minus its `<synthetic>` all-zero-usage ones; the whole run when every record is one.
 
-    Such a record is observed trailing the record that holds the real usage of a
-    refusal-ended request. A skipped record carries no tokens to price. A refusal
-    that arrives before any output is not billed in some categories, so recorded
-    usage can overstate such a request
-    (https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback#how-refusals-are-billed).
-    An all-zero record under any other model is kept, so the drift canary still
-    sees it. _merge_assistant_run, _warn_if_run_usage_drift and
-    _non_contiguous_run_usage_matches all read usage through this one filter
-    so they cannot disagree about which records count.
+    Such a record is skipped because it is observed trailing the record that
+    holds the real usage of a refusal-ended request.
+    An all-zero record under any other model is kept, so the drift canary still sees it.
     """
     bearing = [rec for rec in run if not _is_synthetic_zero_usage_record(rec)]
     return bearing or run
@@ -477,10 +463,6 @@ def _cache_miss_reason(message: dict) -> str | None:
     """message.diagnostics.cache_miss_reason.type for one assistant turn's own
     (possibly merged) record, or None when absent/malformed.
 
-    _merge_assistant_run takes every field except message.content,
-    message.usage and message.model from a requestId run's first record
-    unchanged, so a merged turn's "diagnostics" already reflects the run's own
-    opening call with no extra collapsing logic needed here.
     cache_miss_reason is always a dict shaped
     {"type": <str>, "cache_missed_input_tokens": <int>} across a 3,926-record
     survey of real transcripts, with "cache_missed_input_tokens" absent only
@@ -559,18 +541,14 @@ def _warn_if_run_usage_drift(run: list[dict]) -> bool:
 
 
 def _non_contiguous_run_usage_matches(run: list[dict]) -> bool:
-    """Whether every record in a non-contiguous same-requestId run agrees with
-    the first record on all of _NON_CONTIGUOUS_MERGE_REQUIRED_MATCH_KEYS.
+    """Whether the compared records of a non-contiguous same-requestId run all
+    agree on _NON_CONTIGUOUS_MERGE_REQUIRED_MATCH_KEYS.
 
     dedup_turns_by_request_id gates a non-contiguous merge on this: bare
     requestId equality alone would also merge two distinct API calls that
-    happen to share a requestId (e.g. a hook-denial retry), so this compares
-    every member (not just adjacent pairs) against the run's first record.
+    happen to share a requestId (e.g. a hook-denial retry).
     A record with no usage dict at all has no evidence to corroborate on, so
     it fails the match rather than vacuously agreeing with another empty one.
-    Records that _usage_bearing_records skips are not compared. A skipped
-    record carries no tokens to price, while a missing usage dict is an
-    unrecognized shape.
     """
     run = _usage_bearing_records(run)
     first_usage = (run[0].get("message") or {}).get("usage") or {}
