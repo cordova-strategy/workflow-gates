@@ -413,6 +413,8 @@ SUBAGENT_DELEGATION_SKILL_MD = "claude-skills/skills/subagent-delegation/SKILL.m
 RESUME_CONTEXT_SKILL_MD = "claude-skills/skills/resume-context/SKILL.md"
 PLAN_IT_SKILL_MD = "claude-skills/skills/plan-it/SKILL.md"
 PLAN_SHAPE_TEST_PATH = "claude/.claude/scripts/tests/test_plan_shape.py"
+HOOKS_SHARED_LIB_SH = "claude/.claude/hooks/_lib.sh"
+MEMORY_SKILL_TEST_PATH = "claude-skills/skills/tests/test_memory_skill_and_global_instructions.py"
 AI_INSTRUCTION_AND_MEMORY_FILES_SKILL_MD = "claude-skills/skills/ai-instruction-and-memory-files/SKILL.md"
 SKILL_REVIEW_SKILL_MD = "plugins/skill-management/skills/skill-review/SKILL.md"
 BRIEF_SKILL_MD = "claude-skills/skills/brief/SKILL.md"
@@ -882,6 +884,9 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # PLAN_IT_SKILL_MD: PLAN_SHAPE_TEST_PATH (SCRIPTS_TESTS_DIR) reads plan-it/SKILL.md
 # by path, to tie the keys and codes Step 5 names to the script's. It is the only
 # test under SCRIPTS_TESTS_DIR that reads the file, so the row selects that file alone.
+# HOOKS_SHARED_LIB_SH: MEMORY_SKILL_TEST_PATH (SKILLS_TESTS_DIR) sources it by path
+# to confirm the origin-check helper memory-store-audit/SKILL.md Step 4 names is
+# defined there.
 # HANDOFF_SKILL_MD: test_check_handoff.py (SCRIPTS_TESTS_DIR) and
 # test_restore_authorization_boundary_on_compact.py (HOOKS_TESTS_DIR) each
 # read this exact file by path.
@@ -1064,6 +1069,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == PLAN_REVIEW_SKILL_MD, (TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH,)),
     (lambda p: p == RESUME_CONTEXT_SKILL_MD, (SCRIPTS_TESTS_DIR,)),
     (lambda p: p == PLAN_IT_SKILL_MD, (PLAN_SHAPE_TEST_PATH,)),
+    (lambda p: p == HOOKS_SHARED_LIB_SH, (MEMORY_SKILL_TEST_PATH,)),
     (lambda p: p == HANDOFF_SKILL_MD, (SCRIPTS_TESTS_DIR, HOOKS_TESTS_DIR)),
     (_is_skill_md_change, (DOC_COUNTS_TEST_PATH,)),
     (lambda p: p == MARKER_CLEAR_STALE_PY, (HOOKS_TESTS_DIR,)),
