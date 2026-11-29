@@ -59,6 +59,13 @@ def _empty_scope_line(for_account: str = "") -> str:
     return f"pr-cost: the repo scope found no priced turn{for_account} -- see docs/pr-cost.md"
 
 
+def _listed_pr_numbers(read_mode_stdout: str) -> list[int]:
+    return [
+        int(line.split("#", 1)[1].split()[0]) for line in read_mode_stdout.splitlines()
+        if line.startswith("  PR #")
+    ]
+
+
 def _guarded_head_refusal_line(pr_number: int) -> str:
     return (
         f"pr-cost: PR #{pr_number}'s head branch is a default-branch candidate, a detached HEAD or a worktree-agent"
@@ -396,11 +403,7 @@ class TestReadModeUnderTheRepoScope:
 
         pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
 
-        listed_pr_numbers = [
-            int(line.split("#", 1)[1].split()[0]) for line in capsys.readouterr().out.splitlines()
-            if line.startswith("  PR #")
-        ]
-        assert listed_pr_numbers == [1, 3]
+        assert _listed_pr_numbers(capsys.readouterr().out) == [1, 3]
 
     def test_a_bare_listing_skips_a_branch_with_two_joinable_prs_and_lists_one_merged_inside_the_as_of_window(
         self, tmp_path, monkeypatch, capsys,
@@ -417,11 +420,7 @@ class TestReadModeUnderTheRepoScope:
 
         pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
 
-        listed_pr_numbers = [
-            int(line.split("#", 1)[1].split()[0]) for line in capsys.readouterr().out.splitlines()
-            if line.startswith("  PR #")
-        ]
-        assert listed_pr_numbers == [1, 4]
+        assert _listed_pr_numbers(capsys.readouterr().out) == [1, 4]
 
     def test_a_bare_listing_never_names_a_same_repository_pr_whose_head_is_a_guarded_branch(
         self, tmp_path, monkeypatch, capsys,
@@ -435,11 +434,7 @@ class TestReadModeUnderTheRepoScope:
 
         pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
 
-        listed_pr_numbers = [
-            int(line.split("#", 1)[1].split()[0]) for line in capsys.readouterr().out.splitlines()
-            if line.startswith("  PR #")
-        ]
-        assert listed_pr_numbers == [1]
+        assert _listed_pr_numbers(capsys.readouterr().out) == [1]
 
     def test_a_read_run_prints_none_of_the_capture_scope_review_rounds_absence_or_earliest_activity_columns(
         self, tmp_path, monkeypatch, capsys,

@@ -343,9 +343,11 @@ An unforced `--record` re-records a captured row whose `review_rounds` cell is b
 - the branch has no activity after the row's `captured_at`;
 - the enrichment status is `ok`, or the row's status was already degraded.
 
+A re-record under this exception records the run's own `capture_scope`. An unforced `--projects '*'` run over a `repo` row below the round rule therefore appends a `glob` row carrying the same scalars. A bare unforced run over a row that reproduces its scalars and whose `capture_scope` is empty or `glob` appends a `repo` row.
+
 A row the exception skips, or refuses because a cell of the new row failed, needs no command: the next plain `--record` retries it. Forcing a row the exception leaves below the rule is the aged-transcript judgment the `cleanupPeriodDays` caveat above warns about.
 
-An unforced run that meets an already-captured PR prints this to stderr, where `<hint>` depends on the captured row's `capture_scope`:
+An unforced run that skips an already-captured PR, because the row does not meet the exception, prints this to stderr, where `<hint>` depends on the captured row's `capture_scope`:
 
 ```text
 pr-cost:   PR #<a> for machine=<m> is already captured -- pass --force (with --pr) to append a correcting row<hint>
@@ -373,7 +375,7 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
 - N is empty: refused, with the reason the absence gives. A P whose lists are all empty is a recorded zero, so it refuses here too.
 - N's `rule` is lower than P's: refused.
 - P's `capture_scope` is not `repo` (empty included) and N's is `repo`: allowed, whatever the counts. The guard cannot tell why N is smaller: P's rounds held another repository's sessions, transcripts aged out, or the repo scope does not read sessions P's wider scope did (a session started in a subdirectory of the main checkout, see "Capture scope, rounds absence and earliest activity"). The new row's `earliest_surviving_activity_at` shows an aged-out loss only after the append. Repeating a `glob` row's `--projects` glob keeps its sessions.
-- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone or the re-run's scope is narrower, and its summed `agents` falls when a dispatch transcript is gone or the scope is narrower. A later session that adds rounds raises both and is never refused.
+- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone or the re-run's scope is narrower, and its summed `agents` falls when a dispatch transcript is gone or the scope is narrower. A later session that adds rounds raises the round count and lowers neither figure, so this check never refuses it.
 - Otherwise allowed, a higher N `rule` included.
 
 A `glob` re-capture over a `repo` row meets no scope check, so the cases above decide it. When they allow it, the appended `glob` row becomes the current row.
@@ -509,7 +511,7 @@ Each account's own `pr_cost_recording` config key still individually gates wheth
 - `merged_at`/`captured_at`/`earliest_surviving_activity_at` truncated to a date. The truncation applies to a writer-form value: the parser holds `earliest_surviving_activity_at` to that form, while `merged_at` and `captured_at` accept any `fromisoformat` value, so a hand-edited one without a `T` exports whole. `rate_stamp` is already date-only and is carried through unchanged.
 - `supersedes` replaced by an integer `correction_count`.
 
-Every other column is byte-identical to the source ledger's own cell, except `model_breakdown` and `review_rounds`, which export in canonical encoding, and `review_rounds_absence`, which exports as `unrecognized` when its value is neither empty nor one of the writer's codes (`pr_cost._ROUNDS_ABSENCES`). A hand-reformatted source cell does not export byte-identical. `model_breakdown` is value-identical to the source cell. `review_rounds` passes the vocabulary filter below first, so it is value-identical only when the provenance line's `review_rounds_dropped_keys` is 0.
+Every other column is byte-identical to the source ledger's own cell, except `model_breakdown` and `review_rounds`, which export in canonical encoding. A hand-reformatted source cell does not export byte-identical. The other exception is `review_rounds_absence`, which exports as `unrecognized` unless its value is empty or one of the writer's codes (`pr_cost._ROUNDS_ABSENCES`). `model_breakdown` is value-identical to the source cell. `review_rounds` passes the vocabulary filter below first, so it is value-identical only when the provenance line's `review_rounds_dropped_keys` is 0.
 
 `model_breakdown` passes through un-tokenized, because a combiner needs a model key that stays stable across exports in order to re-price. The key carries nothing beyond the vendor catalogue: the rate table is committed to this public repo, and a PR's published `--summary` Cost block already names each priced model that PR used. Model, variant, and class keys are checked for shape only (see "Schema" above). The column stays DO-NOT-PUBLISH, because it rides an export row that carries the account dimension and because its variant labels record fast-mode and data-residency configuration. A long-prompt label also records that a model had turns over its prompt-length threshold. See the "The disclosed fields are not neutral" paragraph in `docs/transcript-analysis.md`'s `cost` section for why associating a PR with a model is non-neutral.
 

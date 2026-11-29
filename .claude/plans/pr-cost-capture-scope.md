@@ -117,7 +117,7 @@ After the plan was committed, a data-engineer review and an analytics-engineer r
 - A repo-scoped run that finds no priced turn says so on stderr.
 - An explicit `--projects` glob still records, as `glob`, which the `--projects` help states.
 - On both entry paths the writer refuses a PR that is cross-repository or whose head branch is a default-branch candidate, a detached `HEAD` or a `worktree-agent-*` name.
-- A merged-PR payload that is not a list of objects with a boolean `isCrossRepository` exits 1.
+- A merged-PR payload that is not a list of objects, each with an integer `number`, a string `headRefName`, a string `mergedAt` and a boolean `isCrossRepository`, exits 1.
 - `--force` may replace a non-`repo` row with a `repo` row holding fewer rounds. Whether it may replace a `repo` row with a `glob` one is left to the reader PR (row 40).
 
 This is one PR, writer side only; the reader rule follows in its own PR (row 6).
@@ -193,11 +193,11 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
      - The read-mode listing header does not change, because this line precedes its `(none)` in the one case where `(none)` would mislead.
    - The rename warning at `:1081-1088` replaces "if the branch was renamed" with "if the branch was renamed or its sessions sit outside this run's scope". It fires only when `branch_totals` is non-empty (`:1076`).
 2. Joinability (guarantee 3; rows 2, 3, 7, 53, 63).
-   - Payload check. Right after discovery (`:783`), before any account work, `_require_well_formed_merged_prs(merged_prs)` exits 1 when the payload is not a list, when an entry is not a dict, or when an entry's `isCrossRepository` is not a `bool`. It prints one line for all three, verbatim: `pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with a boolean isCrossRepository) -- refusing to join any PR; update gh, and report it if it repeats (see docs/pr-cost.md)`.
-     - The line claims no flag was read, because the first two failures stop before any flag is.
-     - Exit 1 follows the unparseable-JSON exit at `gh_cli.py:486-488`, because discovery has no per-row result to degrade into (row 53).
+   - Payload check. Right after discovery (`pr_cost.py:870`), before any account work, `_require_well_formed_merged_prs(merged_prs)` (`:871`) checks the payload and exits 1 on a failure (row 53). It fails when the payload is not a list, when an entry is not a dict, or when an entry lacks one of the four fields the line below names or holds one with another type. A `bool` `number` counts as another type. It prints one line for every failure, verbatim: `pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with an integer number, a string headRefName, a string mergedAt and a boolean isCrossRepository) -- refusing to join any PR; update gh, and report it if it repeats (see docs/pr-cost.md)`.
+     - The line claims no field was read, because the first two failures stop before any field is.
+     - Exit 1 follows the unparseable-JSON exit at `gh_cli.py:487-489`, because discovery has no per-row result to degrade into (row 53).
      - It runs in read mode too, because both modes join.
-   - `_pr_is_joinable(pr) -> bool` is true only when `pr.get("isCrossRepository") is False` and `not scope._branch_never_joins_a_pr(pr["headRefName"])`. It stays fail-closed behind the payload check. Docstring, verbatim: "False for a cross-repository PR, a PR whose isCrossRepository is not a boolean false, and a head branch no join may use."
+   - `_pr_is_joinable(pr) -> bool` is true only when `pr.get("isCrossRepository") is False` and `not scope._branch_never_joins_a_pr(pr["headRefName"])`. It stays fail-closed behind the payload check. Docstring, verbatim: "Fails closed: a missing or non-boolean isCrossRepository counts as not joinable."
    - Branch walk, with one line per cause:
      - before matching, a branch for which `scope._branch_never_joins_a_pr` holds prints `pr-cost:   this branch is a default-branch candidate, a detached HEAD or a worktree-agent branch, which the ledger never joins -- skipped`;
      - after today's no-match skip (`:984-986`), keep only joinable matches. When none remains, every match was cross-repository: print `pr-cost:   every merged PR for this branch is cross-repository, which the ledger never records -- skipped`;
@@ -281,7 +281,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
       - `--pr N` exits 1 for one;
       - there is no override;
       - `cost --branches <branch>` gives an ad hoc figure;
-    - a merged-PR payload that is not a list of objects with a boolean `isCrossRepository` exits 1, in read mode too.
+    - a merged-PR payload that is not a list of objects, each with an integer `number`, a string `headRefName`, a string `mergedAt` and a boolean `isCrossRepository`, exits 1 before any account work, in read mode too. The paragraph then says why read mode refuses and gives the next step the stderr line points at, as `docs/pr-cost.md:323` reads, verbatim: "because both modes join. Update `gh`. Report a repeat on claude-config's GitHub Issues (linked from README.md)."
   - "The re-record contract", the opening caveat (`:270`) and the `model_breakdown` re-capture paragraph (`:272`): a bare `--force` re-capture of a row whose `capture_scope` is empty reads the repo scope only, and `--projects '*'` reproduces the original scan.
   - "The re-record contract", the guard (`:282-305`):
     - the six-case table above;
@@ -318,7 +318,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
     - the empty-scope line, and the action when it prints: the prefix glob from `docs/transcript-analysis.md`'s `--this-repo` section first, and `--projects '*'` only as the broadest fallback. Either one records `capture_scope=glob`;
     - an explicit `pr-cost --this-repo` also reads removed worktrees now;
     - fork PRs and default-branch, detached-`HEAD` and `worktree-agent-*` heads record nothing. A merged fork PR's local review spend stays out of the ledger unless a same-repository PR used the same head name, and then it lands in that PR's row at `low`, which `review-cost-by-size` excludes. `--pr N` exits 1 for one, and read mode's uncaptured listing no longer names one;
-    - a merged-PR payload that is not a list of objects with a boolean `isCrossRepository` exits 1;
+    - a merged-PR payload that is not a list of objects with an integer `number`, a string `headRefName`, a string `mergedAt` and a boolean `isCrossRepository` exits 1, in read mode too;
     - the `--force` re-scope, and that it also waives a retention shrink;
     - the three new export columns, with `earliest_surviving_activity_at` truncated to a date as `merged_at` and `captured_at` are;
     - the review-cost-by-size notice wording.
@@ -344,7 +344,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 - A retention marker built from `cleanupPeriodDays` read from settings: nothing reads that setting today (row 20).
 - Refusing the zero-valued `--pr N` row: it drops a PR built without Claude Code, which a cost-by-size reader needs (row 29).
 - Joining a PR whose `isCrossRepository` is absent, to spare test edits: the tests' gh fake supplies the field when the argv requests it instead.
-- Validating `isCrossRepository` inside `gh_cli._gh_discover_merged_prs`: workstream-cost shares that call and never reads the field.
+- Validating the payload inside `gh_cli._gh_discover_merged_prs`: workstream-cost shares that call and reads only `headRefName` (row 16).
 - Widening `--this-repo` in every subcommand: outside row 32's question, and it would change listed publication instruments' corpus (row 36).
 - A third class for the widened scope: the contamination it would mark needs an improbable precondition (row 48).
 - A second copy of routing-guard's prefix rule in pr_cost.py: two homes for one rule.
@@ -506,10 +506,14 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
     - `earliest_surviving_activity_at` does not inherit the gap: its parser check accepts only the writer's `T`-separated form, so the unchanged truncation always reduces it to a date.
 53. The payload check's precedent:
     - period-cost classifies a merged-PR entry whose `isCrossRepository` is not a boolean as an unexpected payload, then degrades and exits 0 [verified: `period_cost.py:764-769`];
-    - discovery has no per-row result to degrade into, so pr-cost exits 1, as its unparseable-JSON exit does [verified: `gh_cli.py:486-488`];
-    - `_gh_discover_merged_prs` returns the decoded payload unchecked [verified: `gh_cli.py:482-491`];
+    - discovery has no per-row result to degrade into, so pr-cost exits 1, as its unparseable-JSON exit does [verified: `gh_cli.py:487-489`];
+    - `_gh_discover_merged_prs` returns the decoded payload unchecked [verified: `gh_cli.py:482-492`];
     - a test pins that it returns a dict for a JSON object and None for JSON `null` [unverified: a round-2 reviewer's citation of `tests/test_transcript_gh_cli.py:1012,1018`];
     - so the check also refuses a payload that is not a list of objects;
+    - the join reads `number`, `headRefName` and `mergedAt` by subscript [verified: `pr_cost.py:177,211,220,1062,1141`];
+    - [unverified] this plan's choice: the check holds every entry to all four types, not only the entries the join reads, the same whole-payload scope it gives the flag;
+    - one malformed entry anywhere in the list therefore stops the run [verified: `pr_cost.py:162-164`];
+    - the `number` check is `type(...) is int`, because `isinstance` would accept a `bool` [verified: `pr_cost.py:163`];
     - gh returning a requested field is unverified (G4).
 54. `--record`'s walk and read mode both reach matches through `_direct_headref_matches`, and `--pr N` looks PRs up by number. [verified: `pr_cost.py:151-157,648,969-974,983`]
 55. [unverified] This plan's choice: the empty-scope line keys on the dollar pass's result, not on a directory count from `scope.py`.
@@ -631,9 +635,12 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
   - `_pr_is_joinable`: false for a `True` flag and for a guarded head, true for `False` with an ordinary head. The payload check makes a missing or non-boolean flag unreachable here, so no case covers one;
   - `_require_well_formed_merged_prs` exits 1 with its verbatim line for each bad input, every bad entry placed after a good one so a first-entry-only check fails:
     - a missing, a `None`, a string and an integer flag;
+    - a missing, a boolean, a string and a float `number`;
+    - a missing, a `None` and a list `headRefName`;
+    - a missing, a `None` and an integer `mergedAt`;
     - a payload that is not a list (`None` and a dict);
     - an entry that is not a dict;
-  - `_require_well_formed_merged_prs` returns for a list of dicts with boolean flags;
+  - `_require_well_formed_merged_prs` returns, printing nothing, for a well-formed list whose flags mix `True` and `False`, and for an empty list;
   - pr-cost's subparser, through `build_parser()`: `--projects` defaults to None. The help strings are not pinned verbatim; the bootstrap `--help` test checks the `capture_scope=glob` clause.
 - The same file, orchestration through `_pr_cost_report` with `_fake_pr_cost_subprocess_run`, and with `scope._repo_scoped_project_slugs` patched to two live slugs, one under `.claude/worktrees/` and one elsewhere. Multi-account and rounds-bearing fixtures are built inline from conftest helpers (`_two_declared_roots`, `_priced`, `_write_jsonl`, `_enable_pr_cost`), as `TestReviewRoundsCrossAccountCapture` (`test_transcript_pr_cost.py:3406`) does:
   - (1) parametrized over a bare run (`projects=None`) and `this_repo=True`, one `--record`:
@@ -661,7 +668,7 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
     - a fork N and a guarded-head N each exit 1 with their verbatim line and leave the ledger unchanged;
     - a fork N whose head a same-repository PR M shares records no row for M;
     - under `--all-accounts`, with no session in scope, the empty-scope line carries ` in account-K` and prints before the `--pr` refusal;
-  - (9) a merged-PR entry with `isCrossRepository` withheld (`withheld_fields`), parametrized over read mode and `--record`, exits 1 with the payload line and writes no ledger;
+  - (9) a merged-PR entry with `isCrossRepository` withheld (`withheld_fields`), parametrized over read mode and `--record`, exits 1 and ends stderr with the payload line, which pins that both modes call the check. Its fixture holds no session and it compares only stderr's last line, so it pins neither that the check runs before any account work nor that it runs before any ledger write. Design states that order, and no test pins it;
   - (10) one `--force --pr 1` re-capture under the repo scope appends its row over a seeded row with an empty `capture_scope` that holds more rounds, which proves the call site passes both scopes;
   - (10)'s shape is the refusal test at `test_transcript_pr_cost.py:3310`: `_arrange_record_run` over one plain priced session, and a row seeded through `_sample_pr_cost_row` with a `_cell_of` cell, keeping that helper's own `captured_at`.
 - `tests/test_transcript_pr_cost_gh.py`: the real-parser test at `:998` patches `scope._repo_scoped_project_slugs` and asserts the recorded row's `capture_scope` is `repo`. It stays the one parser-to-report composition test.
