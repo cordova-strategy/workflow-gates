@@ -48,8 +48,9 @@ _FORK_BRANCH_SKIP_LINE = (
     "pr-cost:   every merged PR for this branch is cross-repository, which the ledger never records -- skipped"
 )
 _PAYLOAD_REFUSAL_LINE = (
-    "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with a boolean"
-    " isCrossRepository) -- refusing to join any PR; update gh, and report it if it repeats (see docs/pr-cost.md)"
+    "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with an integer"
+    " number, a string headRefName, a string mergedAt and a boolean isCrossRepository) -- refusing to join any"
+    " PR; update gh, and report it if it repeats (see docs/pr-cost.md)"
 )
 _REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under the same round rule"
 
@@ -192,14 +193,35 @@ class TestPrIsJoinable:
 
 
 class TestRequireWellFormedMergedPrs:
-    _GOOD_ENTRY = {"number": 1, "headRefName": "feature-a", "isCrossRepository": False}
-    _FLAGLESS_ENTRY = {"number": 2, "headRefName": "feature-b"}
+    _GOOD_ENTRY = {
+        "number": 1, "headRefName": "feature-a", "mergedAt": "2026-01-01T00:00:00Z", "isCrossRepository": False,
+    }
+    _FLAGLESS_ENTRY = {"number": 2, "headRefName": "feature-b", "mergedAt": "2026-01-02T00:00:00Z"}
 
     @pytest.mark.parametrize("payload", [
         pytest.param([_GOOD_ENTRY, _FLAGLESS_ENTRY], id="missing-flag"),
         pytest.param([_GOOD_ENTRY, {**_FLAGLESS_ENTRY, "isCrossRepository": None}], id="none-flag"),
         pytest.param([_GOOD_ENTRY, {**_FLAGLESS_ENTRY, "isCrossRepository": "false"}], id="string-flag"),
         pytest.param([_GOOD_ENTRY, {**_FLAGLESS_ENTRY, "isCrossRepository": 0}], id="integer-flag"),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "headRefName": ["feature-b"]}], id="list-head-ref-name"),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "headRefName": None}], id="none-head-ref-name"),
+        pytest.param(
+            [_GOOD_ENTRY, {"headRefName": "feature-b", "mergedAt": "2026-01-02T00:00:00Z", "isCrossRepository": False}],
+            id="missing-number",
+        ),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": True}], id="boolean-number"),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": "2"}], id="string-number"),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": 2.0}], id="float-number"),
+        pytest.param(
+            [_GOOD_ENTRY, {"number": 2, "mergedAt": "2026-01-02T00:00:00Z", "isCrossRepository": False}],
+            id="missing-head-ref-name",
+        ),
+        pytest.param(
+            [_GOOD_ENTRY, {"number": 2, "headRefName": "feature-b", "isCrossRepository": False}],
+            id="missing-merged-at",
+        ),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": 2, "mergedAt": None}], id="none-merged-at"),
+        pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": 2, "mergedAt": 1767225600}], id="integer-merged-at"),
         pytest.param(None, id="none-payload"),
         pytest.param({"number": 1}, id="dict-payload"),
         pytest.param([_GOOD_ENTRY, "not-an-object"], id="entry-that-is-not-a-dict"),
@@ -215,7 +237,9 @@ class TestRequireWellFormedMergedPrs:
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": 2, "isCrossRepository": True}], id="mixed-flags"),
         pytest.param([], id="empty-list"),
     ])
-    def test_a_list_of_objects_with_boolean_flags_returns(self, payload, capsys):
+    def test_a_list_of_objects_with_an_integer_number_string_head_ref_name_and_merged_at_and_boolean_flag_returns(
+        self, payload, capsys,
+    ):
         assert pr_cost._require_well_formed_merged_prs(payload) is None
         assert capsys.readouterr().err == ""
 

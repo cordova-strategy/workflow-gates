@@ -227,9 +227,9 @@ The command re-raises the exception with its raw traceback and prices every sess
 
 - A traceback that ends in record parsing in `corpus.py` or `scope.py`, such as `_parse_iso_datetime` or `_index_subagent_dispatches`, points at a record outside the transcript format. The traceback does not name the record. Report it on claude-config's GitHub Issues (linked from README.md) with the class name and the last frame's function name, and no paths.
   - Every `--record` that writes a row for that account records it without rounds and exits 1, until the offending session ages out of `cleanupPeriodDays`. The only supported way to stop it is the `pr_cost_recording` off switch (see the "Off switch" and "Scheduled callers" bullets under "Upgrading an existing ledger"), at the cost that scalar capture stops too. A single-account `--record` still exits 1 while the key is off, so pause that caller.
-- Any other traceback: update claude-config, then re-capture each listed PR with `--record --force --pr N` inside `cleanupPeriodDays`. If it repeats on a current checkout, report the class name and the last frame's function name, as in the first bullet above.
+- Any other traceback: update claude-config, then re-capture each listed PR with `--record --force --pr N` and this run's scope and account flags inside `cleanupPeriodDays`. If it repeats on a current checkout, report the class name and the last frame's function name, as in the first bullet above.
 
-After any failed pass, a row recorded during it counts as captured, so a scheduled rerun without `--pr` skips it. Only `--record --force --pr N`, inside `cleanupPeriodDays`, refills its rounds. A scheduled caller that ignores exit 1 loses those rounds, and rows recorded meanwhile stay without them.
+After any failed pass, a row recorded during it counts as captured, so a scheduled rerun without `--pr` skips it. Only `--record --force --pr N` and this run's scope and account flags, inside `cleanupPeriodDays`, refills its rounds. A scheduled caller that ignores exit 1 loses those rounds, and rows recorded meanwhile stay without them.
 
 After an exit 1 for a row without its breakdown:
 
@@ -320,7 +320,7 @@ A run that reaches a row write for a branch with local transcript activity, a re
 - `--pr N` exits 1 for one, under `--all-accounts` too.
 - There is no override. `cost --branches <branch>` gives an ad hoc figure.
 
-**An unreadable merged-PR payload.** A merged-PR payload from `gh` that is not a list of objects, each with a boolean `isCrossRepository`, exits 1 before any account work, in read mode too, because both modes join. Update `gh`. Report a repeat on claude-config's GitHub Issues (linked from README.md).
+**An unreadable merged-PR payload.** A merged-PR payload from `gh` that is not a list of objects, each with an integer `number`, a string `headRefName`, a string `mergedAt` and a boolean `isCrossRepository`, exits 1 before any account work, in read mode too, because both modes join. Update `gh`. Report a repeat on claude-config's GitHub Issues (linked from README.md).
 
 ### Machine identity
 
@@ -348,7 +348,7 @@ pr-cost:   PR #<a> for machine=<m> is already captured -- pass --force (with --p
 - `glob`: `; a bare --force re-scopes the row to this repo, so pass the same --projects glob to keep its scope`.
 - Empty: `; this row predates capture scope and was read machine-wide by default, a bare --force re-scopes it to this repo, and --projects '*' keeps the machine-wide reading`.
 
-The `--force` help text says the same: "A row captured with --projects, or before capture scope was recorded, needs the same --projects (--projects '*' for the latter), or the new row is scoped to this repo." The row stores only the class, so repeating the glob is the operator's to remember (see "Capture scope, rounds absence and earliest activity").
+The `--force` help text gives `--projects '*'` for a row recorded before capture scope, without saying it reproduces the original scan only after a bare original run: "A row captured with --projects, or before capture scope was recorded, needs the same --projects (--projects '*' for the latter), or the new row is scoped to this repo." The row stores only the class, so repeating the glob is the operator's to remember (see "Capture scope, rounds absence and earliest activity").
 
 `--record --force --pr N`, with the run's scope and account flags, also adds a `model_breakdown` to a PR captured before that column existed. The appended row carries the breakdown under the current `rate_stamp`, recomputes every scalar from the transcripts that survive, and becomes the PR's current row. Under `--all-accounts` it does so in every account whose corpus touched the branch. The `cleanupPeriodDays` caveat above applies. A forced re-capture whose breakdown fails its check appends an empty-cell row that supersedes a populated one. The prior row remains in the ledger history, and the fix is to re-force, within the caveat above, after the cause is fixed.
 
@@ -436,7 +436,7 @@ A pooled total may sum dollars as recorded across differing `rate_stamp` values,
 
 **Comparing dollars across the cutover.**
 - Rows are comparable across the attribution cutover only when all are new-rule, all are old-rule, or every old-rule row was re-captured from a pulled checkout. Meeting the rate-stamp rule does not establish this.
-- Re-capture an old-rule row with `--record --force --pr N` inside `cleanupPeriodDays`, on the machine that captured it and from a checkout that has already pulled the commit.
+- Re-capture an old-rule row with `--record --force --pr N` and the flags that reproduce the original run's scope, `--projects '*'` for an original bare run (see "The re-record contract"), inside `cleanupPeriodDays`, on the machine that captured it and from a checkout that has already pulled the commit.
 - A re-capture from an unpulled checkout writes another old-rule row.
 - A PR captured on several machines needs each machine's row re-captured.
 - A new-rule row needs no re-capture.

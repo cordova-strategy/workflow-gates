@@ -61,8 +61,9 @@ _PR_COST_LEDGER_PRE_CAPTURE_SCOPE_COLUMNS: tuple[str, ...] = (
 )
 _PR_COST_LEDGER_COLUMNS: tuple[str, ...] = (
     *_PR_COST_LEDGER_PRE_CAPTURE_SCOPE_COLUMNS,
-    # Why review_rounds is empty; empty when the cell is present, the row predates this column, or the cell was blanked
-    # by hand. Checked for shape only, so a newer checkout's value still parses.
+    # Why review_rounds is empty.
+    # Empty when the cell is present, the row predates this column, or the cell was blanked by hand.
+    # Checked for shape only, so a newer checkout's value still parses.
     "review_rounds_absence",
     # The earliest first valid-usage turn among the branch's surviving sessions at capture; empty when the scan found none.
     "earliest_surviving_activity_at",

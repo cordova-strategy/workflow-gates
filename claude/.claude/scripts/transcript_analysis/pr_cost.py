@@ -160,12 +160,13 @@ def _direct_headref_matches(branch: str, merged_prs: Sequence[dict]) -> list[dic
 def _require_well_formed_merged_prs(merged_prs: object) -> None:
     """Exits 1, as gh_cli's unparseable-JSON exit does, because discovery has no per-row result to degrade into."""
     if not isinstance(merged_prs, list) or not all(
-        isinstance(pr, dict) and isinstance(pr.get("isCrossRepository"), bool) for pr in merged_prs
+        isinstance(pr, dict) and type(pr.get("number")) is int and isinstance(pr.get("headRefName"), str)
+        and isinstance(pr.get("mergedAt"), str) and isinstance(pr.get("isCrossRepository"), bool) for pr in merged_prs
     ):
         print(
-            "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with a"
-            " boolean isCrossRepository) -- refusing to join any PR; update gh, and report it if it repeats"
-            " (see docs/pr-cost.md)",
+            "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with an"
+            " integer number, a string headRefName, a string mergedAt and a boolean isCrossRepository) -- refusing"
+            " to join any PR; update gh, and report it if it repeats (see docs/pr-cost.md)",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -568,7 +569,6 @@ class _AccountReviewRoundScan:
 
 
 def _iso_utc_seconds(moment: datetime) -> str:
-    """A UTC datetime as YYYY-MM-DDTHH:MM:SSZ, truncating any fractional second."""
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
