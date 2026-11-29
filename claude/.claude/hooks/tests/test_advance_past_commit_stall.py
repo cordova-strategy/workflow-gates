@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     AUTONOMOUS_SHIPPING_STATEMENT_LEAD,
     CANARY_CONTENT,
@@ -479,8 +480,7 @@ def test_fires_under_a_relocated_config_dir(isolated_home, dirty_repo, tmp_path)
 
 def test_config_dir_kill_switch_disables(isolated_home, dirty_repo, tmp_path):
     config_dir = tmp_path / "profile"
-    config_dir.mkdir()
-    (config_dir / ".commit-stall-block-disabled").write_text("")
+    append_config_rows(config_dir, "commit_stall_block = false\n")
     result = _fire(
         stop_input(
             ISSUE_QUOTE_QUESTION, session_id="s", prompt_id="p1", cwd=str(dirty_repo)
