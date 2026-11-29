@@ -103,7 +103,7 @@ A later column follows the same shape: freeze the outgoing header and document t
 - **Never compare against the row's totals.** A round attributes every record inside its window to the round's opening branch, while the row attributes each record on its own. A branch's round dollars can therefore exceed its row total, and no bound between the two holds. Do not sum, bound or compare a round total against the row's totals.
 - **Advisory only.** Rounds are inferred from the agent's own transcripts. They are not evidence that a review ran, and a round list is neither a floor nor a ceiling on the reviews that ran or on the review spend. Any consumer that enforces a requirement on rounds must corroborate from a source the agent does not author.
 - **Reader contract.** A round may gain a key later, only as a key-shaped name holding an integer from 0 to `2**63 - 1`. Readers must tolerate added round keys, and treat a missing key as unknown rather than zero. Any other change to the cell's structure arrives as a new appended column under a new header.
-- **`rule` and `rate_stamp`.** The cell's `rule` stamp is a round-detection version. It is unrelated to the attribution cutover's old-rule and new-rule rows (see "Pre-branch and subagent attribution") and to the check rules in "Write-time check failures". `REVIEW_ROUND_RULE` in `review_rounds.py` names what bumps it. Compare rounds across rows only at one `rule` value. `rule` does not cover pricing: `rate_stamp` does, and the per-round token splits re-price under any other rate table. Neither covers "The request-merge boundary" below.
+- **`rule` and `rate_stamp`.** The cell's `rule` stamp is a round-detection version. It is unrelated to the attribution cutover's old-rule and new-rule rows (see "Pre-branch and subagent attribution") and to the check rules in "Write-time check failures". `REVIEW_ROUND_RULE` in `review_rounds.py` names what bumps it. Compare rounds across rows only at one `rule` value. `rule` does not cover pricing: `rate_stamp` does, and the per-round token splits re-price under any other rate table.
 - **Labels and keys.** Skill, model, variant, class and added-key names are checked for shape at read (`[a-z0-9][a-z0-9._-]{0,63}`) and not for membership, so a label a newer checkout added never makes this checkout refuse the ledger. Integers run from 0 to `2**63 - 1`.
 - **Size bounds.** Both bounds are in `pr_cost_ledger.py`, and both measure characters of the cell.
   - `_REVIEW_ROUNDS_CELL_WRITE_MAX_CHARS` is 1048576. It measures the canonical encoding, which is ASCII, so characters equal bytes. A cell longer than this fails the `size` check (see "Write-time check failures"). It may rise later, up to the lowest read bound any released checkout carries.
@@ -284,7 +284,7 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
 - P is not captured (empty): allowed, because that row holds no rounds.
 - N is empty: refused, with the reason the absence gives. A P whose lists are all empty is a recorded zero, so it refuses here too.
 - N's `rule` is lower than P's: refused.
-- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone or the re-run's scope is narrower, and its summed `agents` falls when a dispatch transcript is gone or the scope is narrower. A later session that adds rounds raises both and is never refused. Across "The request-merge boundary" below, either can also fall with no transcript lost and no narrower scope.
+- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused.
 - Otherwise allowed, a higher N `rule` included.
 
 A refusal prints this to stderr, and the ledger stays unchanged:
@@ -303,7 +303,7 @@ Each `<reason>` has a next step, and none is a hand edit (see "Data"):
 - `this branch has no local transcript activity`: either the sessions aged out or ran on another machine, so a re-capture here would understate the scalars too and the captured row should stay, or this run's `--projects` or `--this-repo` scope is narrower than the original capture's, so repeat the original scope flags.
 - `this checkout does not record review rounds`: update to a checkout that does.
 - `this checkout's round rule is older than the captured row's`: update this checkout.
-- `the new cell shows fewer rounds or agents for a skill under the same round rule`: either some transcripts aged out since the captured row, so keep it, or the scope is narrower than the original capture's, so repeat its flags. A captured row on the earlier side of "The request-merge boundary" below can also be refused with neither cause, because records that merge only on the later side can change its rounds, for example by joining two into one. The guard has no override, so that row stays current.
+- `the new cell shows fewer rounds or agents for a skill under the same round rule`: keep the row unless this run's scope is narrower than the original capture's; then repeat its flags.
 
 ### Comparing rows across rate stamps
 
@@ -326,18 +326,6 @@ An `unpriced_tokens` of 0 means every one of the earlier row's turns was priced 
 The comparison that never depends on the rate table is the token total: the sum of the per-class token columns plus `unpriced_tokens`. A row whose `unpriced_tokens` includes Fable-attributable tokens still fits this sum correctly, since those tokens land only in the scalar `unpriced_tokens` field, never split into the per-class columns.
 
 A pooled total may sum dollars as recorded across differing `rate_stamp` values, carrying a label that states whether every contributing row meets the comparability rule above. The rule extends from a pair to a pool of any size by comparing every row against a single fixed reference, the most recent pricing state among them, rather than against each other pairwise. A dollar comparison across eras, groups, or any other split is made only when every row on every side of that split meets that rule. Across the attribution cutover, the rule is necessary but not sufficient; see "Comparing dollars across the cutover" below.
-
-**The request-merge boundary.** The rate-stamp rule and addition-only do not cover how the records of one `requestId` become a turn. Two changes make this boundary:
-- All-zero `<synthetic>` records are left out of usage and model selection and the usage comparisons, unless a run holds only such records. Their content is still merged, and one that comes first still supplies the turn's timestamp and `gitBranch`. A session that holds one can give a different figure, higher or lower.
-- A merged turn's usage and model both come from the last record that is not left out. A run whose records name different models is priced under that record's model, with or without a `<synthetic>` record.
-
-What can differ:
-- `review_rounds` and the transcript-derived columns that "A figure can rise or fall" lists below can differ. They include the token, turn-count and context columns, so token totals can differ too.
-
-Finding an affected row:
-- No ledger column identifies an affected row.
-- `git log -S _is_synthetic_zero_usage_record origin/<default-branch> -- claude/.claude/scripts/transcript_analysis/pricing.py` finds the boundary commit. The first commit that adds the name is the last one this prints.
-- A row dates against that commit the way the "Cutover" block below dates a row against its own.
 
 ### Pre-branch and subagent attribution
 
