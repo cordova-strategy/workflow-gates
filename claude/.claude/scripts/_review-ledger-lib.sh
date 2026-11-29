@@ -785,6 +785,18 @@ _review_ledger_carry_ref_advice() {
   fi
 }
 
+# _review_ledger_carry_rejection_next_step DECISION_DISPOSITION DECISION_DECIDED_BY
+# Prints where a finding goes when its carry is rejected: the engineer for an
+# engineer SETTLED, the contradiction route for any other SETTLED, and a fresh
+# disposition for a DEFER.
+_review_ledger_carry_rejection_next_step() {
+  case "$1:$2" in
+    SETTLED:engineer) printf 'ask the engineer' ;;
+    SETTLED:*) printf 'send the finding to the contradiction route' ;;
+    *) printf 'log a fresh disposition' ;;
+  esac
+}
+
 # _review_ledger_check_ref SCOPE_NOUN LEDGER_FILE DISPOSITION DECIDED_BY INVARIANT REF [DEFER_RETIRED]
 # Checks the one-hop --ref rules against LEDGER_FILE, the only file read.
 # SCOPE_NOUN ("branch" or "session") names the ledger in messages. The row
@@ -803,7 +815,7 @@ _review_ledger_carry_ref_advice() {
 _review_ledger_check_ref() {
   local scope_noun="$1" ledger_file="$2" disposition="$3" decided_by="$4" invariant="$5" ref="$6" defer_retired="${7:-}"
   local info found is_decision ref_of retired_by retired_disp ref_disposition ref_decided_by
-  local ref_invariant ref_carry_forward ref_site_hash
+  local ref_invariant ref_carry_forward ref_site_hash next_step
   _REVIEW_LEDGER_REF_INFO=""
   _REVIEW_LEDGER_REF_RETIRED_BY=""
   _REVIEW_LEDGER_REF_RETIRED_DISP=""
@@ -841,16 +853,17 @@ _review_ledger_check_ref() {
       return 1
     fi
     if [ -z "$ref_site_hash" ]; then
-      _review_ledger_reject "decision $ref has a path-only source, so it never carries; log a fresh disposition"
+      next_step=$(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")
+      _review_ledger_reject "decision $ref has a path-only source, so it never carries; $next_step"
       return 1
     fi
     if [ "$ref_disposition" = SETTLED ]; then
       if [ "$ref_decided_by" != engineer ]; then
-        _review_ledger_reject "decision $ref was decided by $ref_decided_by, and only an engineer decision logged --carry-forward carries"
+        _review_ledger_reject "decision $ref was decided by $ref_decided_by, and only an engineer decision logged --carry-forward carries; $(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")"
         return 1
       fi
       if [ "$ref_carry_forward" != 1 ]; then
-        _review_ledger_reject "decision $ref was not logged with --carry-forward (an enforcement-invariant decision never is), so it never carries; take the settled-site stop"
+        _review_ledger_reject "decision $ref was not logged with --carry-forward (an enforcement-invariant decision never is), so it never carries; $(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")"
         return 1
       fi
     fi
@@ -898,9 +911,9 @@ _review_ledger_check_not_retired() {
 # Prints the carry's site hash on stdout. Returns 1 with the reason on stderr.
 _review_ledger_check_carry() {
   local repo_root="$1" disposition="$2" criterion="$3" source="$4" cited_line="$5" info="$6"
-  local ref_site_hash ref_criterion
+  local ref_disposition ref_decided_by ref_site_hash ref_criterion next_step
   local source_parts source_path source_start source_end cited_parts cited_path cited_start cited_end site_hash
-  IFS="$_REVIEW_LEDGER_FIELD_SEP" read -r _ _ _ _ _ _ _ _ _ ref_site_hash _ ref_criterion _ <<<"$info"
+  IFS="$_REVIEW_LEDGER_FIELD_SEP" read -r _ _ _ _ _ ref_disposition ref_decided_by _ _ ref_site_hash _ ref_criterion _ <<<"$info"
   if [ "$disposition" = DEFER ] && [ "$criterion" != "$ref_criterion" ]; then
     _review_ledger_reject "--defer-criterion '$criterion' differs from the decision's '$ref_criterion'; re-run the criteria against the current code and log a fresh DEFER if the criterion changed"
     return 1
@@ -915,7 +928,8 @@ _review_ledger_check_carry() {
   fi
   site_hash=$(_review_ledger_site_hash "$repo_root" "$source_path" "$source_start" "$source_end") || return 1
   if [ "$site_hash" != "$ref_site_hash" ]; then
-    _review_ledger_reject "the text at $source no longer matches the decided block (edited, reflowed, or changed line endings); log a fresh disposition"
+    next_step=$(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")
+    _review_ledger_reject "the text at $source no longer matches the decided block (edited, reflowed, or changed line endings); $next_step"
     return 1
   fi
   printf '%s' "$site_hash"
