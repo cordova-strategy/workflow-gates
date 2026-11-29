@@ -19,7 +19,7 @@ The rule is the bullet in `claude/.claude/CLAUDE.md` § "Prose and Output Format
   - It passes a question that follows some text but not the text the question depends on. Telling those apart needs a judgment of what the question refers to, which a structural check of the transcript does not make.
   - It cannot see the second shape, because a text reply is not a tool call.
   - Every false fire costs a denied call and a turn.
-  - The hooks documentation says the transcript "is written asynchronously and may lag the in-memory conversation", so the hook can miss a text block sent just before the call and fire anyway.
+  - The hooks documentation says the transcript "is written asynchronously and may lag the in-memory conversation", so the hook can miss a text block sent just before the call and fire anyway. A `PreToolUse` input carrying the agent's latest reply text would remove only this objection.
 - **Back-reference phrases.** Keying the same hook on phrases such as "above" or "that example" narrows its false fires, but a question can lean on unsent content in words no list holds.
 - **A line in `nudge-answer-provenance.sh`.** That hook already fires on every `AskUserQuestion` call, at `PostToolUse`. Its context reaches the agent with the engineer's answer, after the engineer has seen the question, so it cannot prevent the first shape.
 
@@ -27,16 +27,16 @@ A read of local session transcripts checked the first two hook bullets against r
 
 ## Limits
 
-Nothing measures adherence to the bullet. No instrument under `evals/` scores whether an agent sends content before pointing at it. The replay bench measures comment density in `code-writer`'s first drafts (`evals/README.md` § "Replay bench").
+Nothing measures adherence to the bullet. No instrument under `evals/` scores whether an agent sends content before pointing at it.
 
 ## When to reopen
 
 Reopen when both hold:
 
-1. After the bullet ships, an engineer is again seen asking where content is that an agent pointed at.
+1. After the bullet ships, an engineer is seen asking where content is that an agent pointed at.
 2. A detector separates those questions from self-contained ones, measured on this repository's own corpus with a command that refuses a wider one.
 
-The nearest existing shape for that measurement is `evals/README.md` § "Main session rule adherence gate", which scores rules from headless samples' tool calls. It is a one-time instrument and scores four other rules. A `PreToolUse` input carrying the agent's latest reply text would remove only the transcript-lag bullet.
+The nearest existing shape for that measurement is `evals/README.md` § "Main session rule adherence gate", which scores rules from headless samples' tool calls. It is a one-time instrument and scores four other rules.
 
 ## Sources
 

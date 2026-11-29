@@ -3248,9 +3248,8 @@ _lib_staged_length_gate() {
   fi
 
   # base_status is intentionally not checked -- ${base:-HEAD} below already
-  # falls back to plain HEAD on status 1 or 2 alike, an over-strict rather
-  # than permissive failure direction. Captured for parity with this
-  # function's other _lib_gate_diff_base callers and for a future log line.
+  # falls back to plain HEAD on status 1 or 2 alike. base_status is captured
+  # for a future log line.
   local base base_status
   base=$(_lib_gate_diff_base "$repo_root")
   # shellcheck disable=SC2034 # base_status is captured for a future log line, not consumed today -- see the comment above.
