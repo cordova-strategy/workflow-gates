@@ -103,8 +103,12 @@ def account_directory(env: dict[str, str]) -> Path:
     return archive_root(env) / account_component(Path(env["CLAUDE_CONFIG_DIR"]))
 
 
+def ledger_copy_name(stem: str, stamp: str) -> str:
+    return f"{stem}.{stamp}.jsonl"
+
+
 def ledger_copy_path(env: dict[str, str], stem: str, stamp: str) -> Path:
-    return account_directory(env) / LEDGER_DIRNAME / f"{stem}.{stamp}.jsonl"
+    return account_directory(env) / LEDGER_DIRNAME / ledger_copy_name(stem, stamp)
 
 
 def build_archive_env(

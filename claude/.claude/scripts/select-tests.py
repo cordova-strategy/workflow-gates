@@ -407,9 +407,11 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_diff_size_ack.py",
     "claude/.claude/scripts/tests/test_review_ledger_lib.py",
     "claude/.claude/scripts/tests/test_review_pr_lib.py",
+    "claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py",
     "claude/.claude/scripts/tests/test_transcript_publication_scope.py",
     "claude/.claude/scripts/tests/test_transcript_review_ledger.py",
     "claude/.claude/scripts/tests/test_transcript_review_ledger_copies.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_decode_limits.py",
 })
 
 CODE_REVIEW_SKILL_MD = "claude-skills/skills/code-review/SKILL.md"

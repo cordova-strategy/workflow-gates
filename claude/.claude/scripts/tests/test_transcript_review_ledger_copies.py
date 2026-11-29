@@ -6,13 +6,10 @@ Every row built here carries its own content-derived `id`, as the writer's rows 
 import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import _branch_records
 import pytest
-from helpers import init_git_repo_with_commit
-from hooks.tests.conftest import _seed_session
 from transcript_analysis import review_ledger
 
 from . import _branch_records_helpers as records_helpers
@@ -23,17 +20,23 @@ from ._branch_records_helpers import (
     SECOND_MTIME,
     SECOND_MTIME_STAMP,
     build_archive_env,
+    ledger_copy_name,
     ledger_copy_path,
     requires_non_root,
     run_archive_ledger,
 )
-from ._ledger_reader_helpers import run_review_ledger_append
+from ._ledger_reader_helpers import (
+    HOSTILE_LINES,
+    LINES_OVER_DECODER_LIMITS,
+    append_finding,
+    init_repo_with_seeded_session,
+)
 from .conftest import _ledger_row
 
 # The autouse fixture applies only where the test module binds it, and an import would trip F401.
 process_isolation = records_helpers.process_isolation
 
-# Bound at import, so a test-wide pin of `_archive_home` does not replace the HOME-reading function this file tests.
+# Bound at import, so the unset-HOME test reaches the real HOME-reading function even if a fixture replaces `_archive_home`.
 _ARCHIVE_HOME_AT_IMPORT = review_ledger._archive_home
 
 _REPO_HASH = "a" * 64
@@ -67,7 +70,7 @@ def _write_stem(
 
     copy_files = []
     for stamp, content in copies:
-        copy_file = copy_directory / f"{_STEM}.{stamp}.jsonl"
+        copy_file = copy_directory / ledger_copy_name(_STEM, stamp)
         copy_file.write_text(member_text(content))
         copy_files.append(copy_file)
     live_files = []
@@ -88,11 +91,7 @@ def _stamped_findings(history: review_ledger.LedgerHistory) -> list[tuple[str | 
 
 
 def _append_finding(repo: Path, home: Path, round_number: int) -> None:
-    result = run_review_ledger_append(
-        ["--finding", f"finding {round_number}", "--disposition", "ADDRESS", "--rationale", "fixed",
-         "--source", "foo.py:1", "--round", str(round_number), "--reviewer", "staff-sdet"],
-        cwd=repo, home=home,
-    )
+    result = append_finding(repo, home, f"finding {round_number}", round_number)
     assert result.returncode == 0, result.stderr
 
 
@@ -143,7 +142,7 @@ class TestGroupLedgerFiles:
         assert grouped == [review_ledger.LedgerFile(name=f"{_STEM}.jsonl", copies=[], live=live_file)]
 
     def test_a_copy_only_stem_has_no_live_file(self, tmp_path):
-        copy_file = tmp_path / f"{_STEM}.{_FIRST_STAMP}.jsonl"
+        copy_file = tmp_path / ledger_copy_name(_STEM, _FIRST_STAMP)
 
         grouped = review_ledger.group_ledger_files([], [copy_file])
 
@@ -151,8 +150,8 @@ class TestGroupLedgerFiles:
 
     def test_a_stem_with_both_lists_its_copies_in_stamp_order(self, tmp_path):
         live_file = tmp_path / f"{_STEM}.jsonl"
-        older_copy = tmp_path / f"{_STEM}.{_FIRST_STAMP}.jsonl"
-        newer_copy = tmp_path / f"{_STEM}.{_SECOND_STAMP}.jsonl"
+        older_copy = tmp_path / ledger_copy_name(_STEM, _FIRST_STAMP)
+        newer_copy = tmp_path / ledger_copy_name(_STEM, _SECOND_STAMP)
 
         grouped = review_ledger.group_ledger_files([live_file], [newer_copy, older_copy])
 
@@ -164,8 +163,8 @@ class TestGroupLedgerFiles:
         stem_a, stem_b, stem_c = (f"{_REPO_HASH}.sess-{letter}" for letter in "abc")
         live_b = tmp_path / f"{stem_b}.jsonl"
         live_a = tmp_path / f"{stem_a}.jsonl"
-        copy_c = tmp_path / f"{stem_c}.{_FIRST_STAMP}.jsonl"
-        copy_a = tmp_path / f"{stem_a}.{_FIRST_STAMP}.jsonl"
+        copy_c = tmp_path / ledger_copy_name(stem_c, _FIRST_STAMP)
+        copy_a = tmp_path / ledger_copy_name(stem_a, _FIRST_STAMP)
 
         grouped = review_ledger.group_ledger_files([live_b, live_a], [copy_c, copy_a])
 
@@ -177,7 +176,7 @@ class TestGroupLedgerFiles:
 
     def test_a_live_file_with_a_two_dot_name_stays_its_own_stem_beside_the_copy_of_its_prefix(self, tmp_path):
         two_dot_live_file = tmp_path / f"{_REPO_HASH}.a.b.jsonl"
-        copy_file = tmp_path / f"{_REPO_HASH}.a.{_FIRST_STAMP}.jsonl"
+        copy_file = tmp_path / ledger_copy_name(f"{_REPO_HASH}.a", _FIRST_STAMP)
 
         grouped = review_ledger.group_ledger_files([two_dot_live_file], [copy_file])
 
@@ -263,6 +262,16 @@ _SKIP_CASES = [
         [(_FIRST_STAMP, ["a", "b"]), (_SECOND_STAMP, ["a", "b"])], None,
         [(_SECOND_STAMP, "a"), (_SECOND_STAMP, "b")], 1,
     ),
+    _skip_case(
+        "copy-with-the-same-rows-as-the-live-file-is-skipped",
+        [(_FIRST_STAMP, ["a", "b"])], ["a", "b"],
+        [(_LIVE, "a"), (_LIVE, "b")], 1,
+    ),
+    _skip_case(
+        "copy-with-the-same-rows-as-the-live-file-before-a-later-disjoint-copy",
+        [(_FIRST_STAMP, ["a"]), (_SECOND_STAMP, ["b"])], ["a"],
+        [(_SECOND_STAMP, "b"), (_LIVE, "a")], 1,
+    ),
     _skip_case("empty-copy-before-the-live-file", [(_FIRST_STAMP, [])], ["a"], [(_LIVE, "a")], 1),
     _skip_case("empty-copy-alone-has-nothing-to-compare", [(_FIRST_STAMP, [])], None, [], 0),
     _skip_case(
@@ -303,6 +312,19 @@ class TestReadLedgerFile:
 
         return read_member
 
+    @staticmethod
+    def _reader_that_returns_rows_but_reports_unopened(unread_member: Path):
+        """Reads every member for real but reports `unread_member` as unopened while still returning its rows.
+
+        `_read_ledger_rows_from_file` never pairs rows with `opened=False`. The pairing lets a comparison that wrongly
+        included an unread member see its rows.
+        """
+        def read_member(member_path: Path):
+            rows, opened = review_ledger._read_ledger_rows_from_file(member_path)
+            return rows, opened and member_path != unread_member
+
+        return read_member
+
     def test_a_member_the_reader_does_not_open_is_counted_unread_and_the_other_members_rows_are_kept(self, tmp_path):
         ledger_file = _write_stem(tmp_path, [(_FIRST_STAMP, ["a"]), (_SECOND_STAMP, ["x"])], ["b"])
         unread_copy = ledger_file.copies[1]
@@ -330,7 +352,7 @@ class TestReadLedgerFile:
     def test_a_symlink_named_like_a_copy_is_counted_unread_and_never_passed_to_the_reader(self, tmp_path):
         target = tmp_path / "target.jsonl"
         target.write_text(_text(["a"]))
-        link = tmp_path / f"{_STEM}.{_FIRST_STAMP}.jsonl"
+        link = tmp_path / ledger_copy_name(_STEM, _FIRST_STAMP)
         link.symlink_to(target)
         (ledger_file,) = review_ledger.group_ledger_files([], [link])
         read_paths: list[Path] = []
@@ -345,6 +367,49 @@ class TestReadLedgerFile:
         assert history.unopened_members == [link]
         assert history.rows == []
         assert history.leading_copies_skipped == 0
+        assert history.any_member_opened is False
+
+    def test_an_unread_live_file_is_left_out_of_the_comparison_so_a_copy_that_begins_it_is_kept(self, tmp_path):
+        """Were the live file's rows compared despite its unread report, the copy would be skipped as a leading run
+        of them. The reader hands those rows over with `opened=False`, which the real reader never does."""
+        ledger_file = _write_stem(tmp_path, [(_FIRST_STAMP, ["a"])], ["a", "b"])
+
+        history = review_ledger.read_ledger_file(
+            ledger_file, self._reader_that_returns_rows_but_reports_unopened(ledger_file.live),
+        )
+
+        assert _stamped_findings(history) == [(_FIRST_STAMP, "a")]
+        assert history.unopened_members == [ledger_file.live]
+        assert history.leading_copies_skipped == 0
+        assert history.any_member_opened is True
+
+    def test_an_unread_live_file_is_not_compared_as_an_empty_member_so_an_empty_copy_is_kept(self, tmp_path):
+        """Were the unread live file compared as empty, it would equal the empty copy and, being later, skip it."""
+        ledger_file = _write_stem(tmp_path, [(_FIRST_STAMP, [])], ["a"])
+
+        history = review_ledger.read_ledger_file(ledger_file, self._reader_that_fails_to_open(ledger_file.live))
+
+        assert _stamped_findings(history) == []
+        assert history.unopened_members == [ledger_file.live]
+        assert history.leading_copies_skipped == 0
+        assert history.any_member_opened is True
+
+    def test_a_symlinked_live_file_is_still_passed_to_the_reader_which_owns_the_live_file_check(self, tmp_path):
+        target = tmp_path / "target.jsonl"
+        target.write_text(_text(["a"]))
+        live_link = tmp_path / f"{_STEM}.jsonl"
+        live_link.symlink_to(target)
+        (ledger_file,) = review_ledger.group_ledger_files([live_link], [])
+        read_paths: list[Path] = []
+
+        def read_member(member_path: Path):
+            read_paths.append(member_path)
+            return [], False
+
+        history = review_ledger.read_ledger_file(ledger_file, read_member)
+
+        assert read_paths == [live_link]
+        assert history.unopened_members == [live_link]
         assert history.any_member_opened is False
 
     @staticmethod
@@ -378,6 +443,43 @@ class TestReadLedgerFile:
         assert history.leading_copies_skipped == 0
         assert history.unopened_members == []
         assert history.any_member_opened is True
+
+
+@pytest.mark.usefixtures("default_int_str_digit_limit")
+class TestReadLedgerFileWithALineOverTheDecoderLimits:
+    @staticmethod
+    def _copy_text_around(line: str) -> str:
+        return _text(["a"]) + line + "\n" + _text(["b"])
+
+    @staticmethod
+    def _read_skipping_lines_over_decoder_limits(member_path: Path):
+        return review_ledger._read_ledger_rows_from_file(member_path, skip_lines_over_decoder_limits=True)
+
+    @pytest.mark.parametrize(("line", "decoder_exception"), LINES_OVER_DECODER_LIMITS)
+    def test_the_default_reader_lets_the_decoders_error_out_of_the_read(self, tmp_path, line, decoder_exception):
+        ledger_file = _write_stem(tmp_path, [(_FIRST_STAMP, self._copy_text_around(line))], ["c"])
+
+        with pytest.raises(decoder_exception):
+            _read(ledger_file)
+
+    @pytest.mark.parametrize("line", HOSTILE_LINES)
+    def test_the_skipping_reader_drops_the_line_and_keeps_the_copys_other_rows(self, tmp_path, line):
+        ledger_file = _write_stem(tmp_path, [(_FIRST_STAMP, self._copy_text_around(line))], ["c"])
+
+        history = review_ledger.read_ledger_file(ledger_file, self._read_skipping_lines_over_decoder_limits)
+
+        assert _stamped_findings(history) == [(_FIRST_STAMP, "a"), (_FIRST_STAMP, "b"), (_LIVE, "c")]
+        assert history.leading_copies_skipped == 0
+        assert history.unopened_members == []
+
+    @pytest.mark.parametrize("line", HOSTILE_LINES)
+    def test_a_copy_whose_remaining_rows_begin_the_live_file_is_still_skipped(self, tmp_path, line):
+        ledger_file = _write_stem(tmp_path, [(_FIRST_STAMP, self._copy_text_around(line))], ["a", "b", "c"])
+
+        history = review_ledger.read_ledger_file(ledger_file, self._read_skipping_lines_over_decoder_limits)
+
+        assert _stamped_findings(history) == [(_LIVE, "a"), (_LIVE, "b"), (_LIVE, "c")]
+        assert history.leading_copies_skipped == 1
 
 
 class TestLedgerArchive:
@@ -414,6 +516,22 @@ class TestLedgerArchive:
         assert archive.root_states() == {config_dir_root: _branch_records.SubtreeState.PRESENT}
         assert archive.copy_counts() == review_ledger.ArchiveCopyCounts(
             copies_read=1, copies_unread=0, stems_only_in_archive=1,
+        )
+
+    def test_a_symlinked_copy_in_a_real_read_counts_as_unread_and_the_other_copy_as_read(self, tmp_path):
+        target = tmp_path / "target.jsonl"
+        target.write_text(_text(["a"]))
+        symlinked_copy = tmp_path / ledger_copy_name(_STEM, _FIRST_STAMP)
+        symlinked_copy.symlink_to(target)
+        regular_copy = tmp_path / ledger_copy_name(_STEM, _SECOND_STAMP)
+        regular_copy.write_text(_text(["b"]))
+        (ledger_file,) = review_ledger.group_ledger_files([], [symlinked_copy, regular_copy])
+        archive = review_ledger.LedgerArchive(home=tmp_path)
+
+        archive.record_read(tmp_path, ledger_file, _read(ledger_file))
+
+        assert archive.copy_counts() == review_ledger.ArchiveCopyCounts(
+            copies_read=1, copies_unread=1, stems_only_in_archive=1,
         )
 
     def test_an_unmarked_root_lists_no_copy_so_the_grouped_stem_has_no_copy_and_no_row(self, tmp_path):
@@ -459,8 +577,7 @@ class TestLedgerArchive:
         session_id = "real-writer-session"
         append_home = tmp_path / "append_home"
         append_home.mkdir()
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
-        _seed_session(append_home, session_id)
+        repo = init_repo_with_seeded_session(tmp_path, append_home, session_id)
         env = build_archive_env(tmp_path)
         config_dir_root = Path(env["CLAUDE_CONFIG_DIR"])
 
@@ -481,7 +598,7 @@ class TestLedgerArchive:
         assert review_ledger.LEDGER_STEM_PATTERN.fullmatch(stem)
         assert ledger_file.name == live_file.name
         assert [copy_file.name for copy_file in ledger_file.copies] == [
-            f"{stem}.{FIRST_MTIME_STAMP}.jsonl", f"{stem}.{SECOND_MTIME_STAMP}.jsonl",
+            ledger_copy_name(stem, FIRST_MTIME_STAMP), ledger_copy_name(stem, SECOND_MTIME_STAMP),
         ]
         assert [(stamp, row["round"]) for stamp, row in history.rows] == [
             (SECOND_MTIME_STAMP, 1), (SECOND_MTIME_STAMP, 2),
@@ -492,11 +609,11 @@ class TestLedgerArchive:
         session_id = "real-writer-session"
         append_home = tmp_path / "append_home"
         append_home.mkdir()
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
-        subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=repo, check=True)
-        _seed_session(append_home, session_id)
 
-        _append_finding(repo, append_home, 1)
+        repo = init_repo_with_seeded_session(tmp_path, append_home, session_id, on_feature_branch=True)
+
+        result = append_finding(repo, append_home, "finding 1", 1)
+        assert result.returncode == 0, result.stderr
 
         (live_file,) = (append_home / ".claude" / LEDGER_DIRNAME).glob("*.jsonl")
         stem = live_file.name.removesuffix(".jsonl")
@@ -508,8 +625,8 @@ class TestArchiveCopyCounts:
     """Hand-built values, so no file is read."""
 
     _ARCHIVE_DIRECTORY = Path("/archive")
-    _FIRST_COPY = _ARCHIVE_DIRECTORY / f"{_STEM}.{_FIRST_STAMP}.jsonl"
-    _SECOND_COPY = _ARCHIVE_DIRECTORY / f"{_STEM}.{_SECOND_STAMP}.jsonl"
+    _FIRST_COPY = _ARCHIVE_DIRECTORY / ledger_copy_name(_STEM, _FIRST_STAMP)
+    _SECOND_COPY = _ARCHIVE_DIRECTORY / ledger_copy_name(_STEM, _SECOND_STAMP)
     _LIVE_FILE = Path("/live") / f"{_STEM}.jsonl"
 
     @staticmethod
@@ -558,7 +675,7 @@ class TestArchiveCopyCounts:
         )
         copy_only = review_ledger.LedgerFile(
             name=f"{_REPO_HASH}.sess-2.jsonl",
-            copies=[self._ARCHIVE_DIRECTORY / f"{_REPO_HASH}.sess-2.{_FIRST_STAMP}.jsonl"],
+            copies=[self._ARCHIVE_DIRECTORY / ledger_copy_name(f"{_REPO_HASH}.sess-2", _FIRST_STAMP)],
             live=None,
         )
 

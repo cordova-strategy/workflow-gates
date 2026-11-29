@@ -333,10 +333,10 @@ config-dir root's parsed ledger files, refreshed on
 every session lookup, and attributes each row to a session by its `session_id` field or, for a row without one, by its
 filename. `_read_ledger_row_entries_for_session` returns one session's rows sorted by `event_time`.
 `_read_ledger_rows_from_file` prints the file's path on an open failure, with an `author-outcome:` prefix.
-It also reads the archived copies of a ledger stem as one history, though no command calls that yet.
+It also reads the archived copies of a ledger stem as one history.
 `LEDGER_STEM_PATTERN` and the copy-name rule say which names are a stem and its copies, and `group_ledger_files` returns one
 `LedgerFile` per stem. `read_ledger_file` reads a `LedgerFile` through the caller's own one-file reader, so each caller
-keeps its failure policy, and skips a copy whose rows another opened member begins with. `LedgerArchive` holds one run's
+keeps its failure policy. It also skips a copy whose rows another opened member begins with. `LedgerArchive` holds one run's
 per-root archive lookups and copy counts.
 `author_outcome.py` and `ledger_dispositions.py` import it by module.
 

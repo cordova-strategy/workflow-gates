@@ -226,13 +226,10 @@ def _begins_with(other_rows: list[dict], rows: list[dict]) -> bool:
 def _is_leading_run_of_another_member(position: int, member_rows: list[list[dict]]) -> bool:
     """Whether another opened member's rows begin with this member's rows, the later one winning a tie.
 
-    In the worst case the pass over a stem compares each copy with every other opened member,
-    so its cost is quadratic in the stem's copies.
-    It has no cap.
-    The writer's copies of one stem need source mtimes at least the 30-day idle floor apart,
-    and a repeat sweep rewrites the same copy name.
-    That makes about one writer-made copy per stem per idle window.
-    A pile of planted copies has no such bound and costs time.
+    The pass over a stem compares each copy with every other opened member.
+    Its cost is quadratic in the stem's copies and uncapped.
+    The writer makes about one copy per stem per sweep window, which `review-ledger.sh` `clear-stale` floors at 30 days.
+    Planted copies have no such bound, so a stem with many of them takes quadratic time.
     """
     rows = member_rows[position]
     for other_position, other_rows in enumerate(member_rows):
@@ -249,7 +246,6 @@ def read_ledger_file(
     """Reads the copies in stamp order and the live file last, each through `read_member`.
 
     `ledger_file` must come from `group_ledger_files`, which guarantees every copy name parses.
-    A hand-built LedgerFile with an unparsable copy name is outside the contract.
 
     `read_member` returns (rows, opened) and owns the member's failure policy.
     A copy that lstat does not show as a regular file counts as not opened, and `read_member` is not called for it.
