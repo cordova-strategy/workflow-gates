@@ -541,13 +541,12 @@ def _warn_if_run_usage_drift(run: list[dict]) -> bool:
 
 
 def _non_contiguous_run_usage_matches(run: list[dict]) -> bool:
-    """Whether every record in a non-contiguous same-requestId run agrees with
-    the first record on all of _NON_CONTIGUOUS_MERGE_REQUIRED_MATCH_KEYS.
+    """Whether the compared records of a non-contiguous same-requestId run all
+    agree on _NON_CONTIGUOUS_MERGE_REQUIRED_MATCH_KEYS.
 
     dedup_turns_by_request_id gates a non-contiguous merge on this: bare
     requestId equality alone would also merge two distinct API calls that
-    happen to share a requestId (e.g. a hook-denial retry), so this compares
-    every member (not just adjacent pairs) against the run's first record.
+    happen to share a requestId (e.g. a hook-denial retry).
     A record with no usage dict at all has no evidence to corroborate on, so
     it fails the match rather than vacuously agreeing with another empty one.
     """
