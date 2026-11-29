@@ -1872,6 +1872,7 @@ class TestSelectPytestTargets:
 
         assert result.is_full_suite is False
         assert _mod.HOOKS_TESTS_DIR in result.target_paths
+        # Tests import config_rows by name, which path scanning cannot see, so the rule selects both suites whole.
         assert _mod.SCRIPTS_TESTS_DIR in result.target_paths
 
     def test_non_py_file_under_claude_or_plugins_does_not_select_hooks_tests_via_the_new_predicate(self):

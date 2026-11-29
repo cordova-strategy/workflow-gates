@@ -292,10 +292,8 @@ class TestNudgeErrorModeAnalysis:
         assert not spawn_counter.exists(), "python3 shim was invoked despite an existing fired-marker"
 
     def test_disabled_by_default_without_opt_in_row(self, tmp_path):
-        """The opt-in gate must short-circuit *before* any transcript work, so
-        python3 is never spawned: the same invariant
-        `test_already_fired_is_silent_and_python3_not_spawned` pins for the
-        fired-marker gate, and this is gate #1 — the cheapest one to prove."""
+        """The opt-in gate must short-circuit before any transcript work, so python3 is never spawned.
+        `test_already_fired_is_silent_and_python3_not_spawned` pins the same invariant for the fired-marker gate."""
         transcript = tmp_path / "t.jsonl"
         _write_denial_transcript(transcript, FRICTION_THRESHOLD)
 
