@@ -582,23 +582,15 @@ class TestSelectPytestTargets:
         claude/.claude/hooks/.
         Without this cross-domain exception, that check goes unrun on a
         hooks-dir shell script change. _lib.sh is covered because
-        test_cursor_adapter_translate.py runs its fragment splitter.
-        _lib.sh also selects MEMORY_SKILL_TEST_PATH, for the reason the
-        HOOKS_SHARED_LIB_SH comment in select-tests.py gives."""
+        test_cursor_adapter_translate.py runs its fragment splitter."""
         hooks_dir_shell_script_targets = {
             _mod.HOOKS_TESTS_DIR, _mod.TRANSCRIPT_ANALYSIS_TEST_GLOB, _mod.TRANSCRIPT_DENIALS_TEST_PATH,
             _mod.SCRIPTS_TESTS_DIR,
         }
-        for changed_path, expected_targets in (
-            ("claude/.claude/hooks/deny-example.sh", hooks_dir_shell_script_targets),
-            (
-                "claude/.claude/hooks/_lib.sh",
-                hooks_dir_shell_script_targets | {_mod.MEMORY_SKILL_TEST_PATH},
-            ),
-        ):
+        for changed_path in ("claude/.claude/hooks/deny-example.sh", "claude/.claude/hooks/_lib.sh"):
             result = _mod.select_pytest_targets([changed_path])
             assert result.is_full_suite is False
-            assert set(result.target_paths) == expected_targets, changed_path
+            assert set(result.target_paths) == hooks_dir_shell_script_targets, changed_path
 
     def test_scripts_change_also_selects_ticket_reference_discipline_test(self):
         """test_ticket_reference_discipline.py statically scans every
@@ -2612,7 +2604,6 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     *_mod.HOOK_HELPERS_RUN_BY_SCRIPTS_TESTS,
     _mod.RESUME_CONTEXT_SKILL_MD,
     _mod.PLAN_IT_SKILL_MD,
-    _mod.HOOKS_SHARED_LIB_SH,
     _mod.TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD,
     _mod.TRANSCRIPT_ANALYSIS_DOC_MD,
     _mod.PRIVATE_PROJECT_REDACTION_DOC_MD,
@@ -2677,7 +2668,6 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     _mod.NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
     _mod.RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
     _mod.PLAN_SHAPE_TEST_PATH,
-    _mod.MEMORY_SKILL_TEST_PATH,
     _mod.TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH,
     _mod.ROUTING_GUARD_CAPTURE_TEST_PATH,
 })

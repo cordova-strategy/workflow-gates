@@ -685,7 +685,13 @@ stays ungated until it is rebased onto a commit that has the marker. The hook
 header's Known gaps lists the other shapes that leave it silent. A claude-config
 checkout whose hook predates marker support leaves committed markers silently
 inert. The positive signal is a content-match deny whose message names
-`.claude/private-projects-optin`.
+`.claude/private-projects-optin`. To list each registered worktree whose tree
+lacks the marker, run this from inside the repo. It also lists a registered
+worktree whose directory was deleted.
+
+```bash
+git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r worktree_path; do [ -f "$worktree_path/.claude/private-projects-optin" ] || printf '%s\n' "$worktree_path"; done
+```
 
 **Remedies.** Reword the content. If it cannot be reworded, stop and ask the
 human. Never add a tracker prefix to `OSS_ALLOWLIST` to get past a deny, because
@@ -713,8 +719,9 @@ when it pulls or rebases. A local-only delete disarms that checkout too.
 It is an unsupported shape, not a per-user disable.
 The hook header's Known-gaps bullet on the marker needing to be present at that
 exact path covers it.
-Removing `.claude/claude-config-identity` likewise disarms the stow reminder
-(`require-stow-reminder.sh`).
+Removing `.claude/claude-config-identity` likewise turns off each reader that
+file's own comment lists. `/memory-store-audit` Step 4 reads the marker at HEAD,
+so only a committed removal turns Step 4 off.
 That removal is also the human's decision, never an agent's remedy for a deny.
 
 **Deny pointer.** The deny messages cite the repo's CLAUDE.md section

@@ -1081,7 +1081,7 @@ def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature
     return destination
 
 
-# Repo-relative paths of the committed files that arm deny-private-project-refs.sh and require-stow-reminder.sh.
+# Repo-relative paths of the committed marker files, whose own comments name what reads them.
 REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
 IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
 

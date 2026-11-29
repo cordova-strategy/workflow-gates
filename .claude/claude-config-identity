@@ -1,3 +1,3 @@
 # Marks this repository as claude-config or a fork of it.
-# Presence of this file at the toplevel arms require-stow-reminder.sh here.
-# Any repo can add this file, so a hook may only add a check on its presence, never relax one.
+# Readers: require-stow-reminder.sh reads it at the working tree's toplevel, and memory-store-audit/SKILL.md Step 4 reads it at HEAD, so only a committed removal turns Step 4 off.
+# Any repo can add this file, so a reader must treat its presence as a hint, not proof of identity.

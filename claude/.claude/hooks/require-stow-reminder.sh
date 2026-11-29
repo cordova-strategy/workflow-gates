@@ -24,7 +24,7 @@
 # Scope:
 # - Fires only where the checked-out tree holds `.claude/claude-config-identity`
 #   at the toplevel. claude-config commits that file and its forks inherit it.
-# - Any repo can add that file, so no hook may relax a scan on its presence.
+# - That file's own comment lists its readers and the one rule they follow.
 # - Detects a path added under `claude/.claude/` between `main` and `HEAD`
 #   (`git diff --diff-filter=A`) whose first path component does not exist
 #   on `main` (`git cat-file -e`).

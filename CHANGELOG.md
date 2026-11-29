@@ -8,6 +8,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **`plugin-semver` 2.1.0 tells authors to refresh an installed plugin with `claude plugin update`, not `install`.** `install` stays for a first-time install.
 - **`/memory-store-audit` gains a fifth verdict, *remove*, and its origin check accepts any origin `_lib_origin_names_claude_config` accepts.** The verdict covers a memory file nothing covers that should not survive anywhere. Step 6 shows the engineer the file's content and quarantines it only on their approval. The origin check gates each filing and each migrate bound for the `claude-config` checkout. It used to require `claude-config` in the origin URL, so a checkout whose origin names `workflow-gates` downgraded both to *keep*.
+- **`/memory-store-audit` Step 4 now checks for `.claude/claude-config-identity` in the checked-out commit, not the origin URL.** A checkout whose commit lacks it downgrades each filing and each migrate bound for the `claude-config` checkout to *keep*.
+  - Step 4 does not confirm `.claude/private-projects-optin`, so a filing can pass Step 4 where the redaction scan is not armed.
+  - A filing that passes still waits on Step 4's per-issue `AskUserQuestion`. A migrate waits on Step 3's own per-migrate `AskUserQuestion`, which shows the repo, the file and the exact text.
+  - The `memory-store-audit` line in the repository-move entry below records the origin check this entry replaces.
 - **A new rule in `.claude/rules/changelog-entries.md` keeps a changelog entry to changes in this repo.**
 - **Cost figures can move with no change of rate stamp, because `transcript-analysis.py` changed how the records of one `requestId` become a turn.** An all-zero `<synthetic>` record is left out of usage and model selection and the usage comparisons, unless a run holds only such records. Its content is still merged, and when it comes first it still supplies the turn's timestamp and `gitBranch`. A merged turn takes its usage and model from the last record not left out. The change is live on `git pull`.
   - This fixes a pricing defect: when an all-zero `<synthetic>` record immediately followed a request's other records, the request's real usage was priced at zero, which could also trip `PRICING INTEGRITY`.
@@ -52,6 +56,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - **Migration:** no `./install.sh` re-run is needed.
   - **Migration:** run `git fetch`, then rebase or merge each in-flight branch onto `origin/main`, then pull the main checkout, because a worktree whose tree lacks the markers gets neither hook once the main checkout pulls.
     - Before pulling the main checkout, list the worktrees whose tree still lacks the redaction marker with `git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r worktree_path; do [ -f "$worktree_path/.claude/private-projects-optin" ] || printf '%s\n' "$worktree_path"; done`. The main checkout stays on the list until it pulls.
+    - The listing is also in the **Activation.** paragraph of [Opting in another repository](docs/private-project-redaction.md#opting-in-another-repository). The main checkout's copy of that doc predates the pull, so after the fetch read it with `git show origin/main:docs/private-project-redaction.md`.
     - Run the listing from inside a claude-config checkout, because elsewhere it lists another repository's worktrees.
     - The same listing is valid after the pull. The main checkout leaves the list once it pulls.
     - The listing prints a worktree whose tree lacks the marker, and a worktree whose path contains a space and whose tree lacks it, the latter intact on one line.

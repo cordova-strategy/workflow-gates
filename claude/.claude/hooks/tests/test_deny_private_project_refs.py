@@ -2043,8 +2043,7 @@ class TestDenyPrivateProjectRefs:
     # commit branch. These tests lock in the behaviors that must survive
     # future refactors: equals-form body-file passes when clean, amend-
     # message-only passes even with a tracker in the message (historical
-    # exit-0 when the index matches HEAD), and the test-dir pathspec exclusion
-    # holds on the added side of the diff.
+    # exit-0 when the index matches HEAD).
 
     def test_gh_pr_equals_form_clean_body_file_allowed(self, claude_config_repo, tmp_path):
         body_file = tmp_path / "pr-body.md"
@@ -2069,31 +2068,6 @@ class TestDenyPrivateProjectRefs:
             run_hook(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
                 bash_input("git commit --amend -m 'Fix WIDGET-123 regression'"),
-                cwd=claude_config_repo,
-            )
-            == "allow"
-        )
-
-    def test_test_dir_pathspec_exclusion_allow_path_locked_in(self, claude_config_repo):
-        """Mirror of test_test_dir_changes_exempt_from_scan, framed as the
-        allow-path pair for the exclusion behavior. Adding a synthetic
-        tracker inside the hook's own test tree must pass; without the
-        pathspec exclusion, every new test case commit would be blocked
-        by the hook under test — hostile to its own maintenance flow."""
-        test_dir = claude_config_repo / "claude" / ".claude" / "hooks" / "tests"
-        test_dir.mkdir(parents=True)
-        (test_dir / "test_another_case.py").write_text(
-            "# synthetic token for testing: FAKEPROJ-777\n"
-        )
-        subprocess.run(
-            ["git", "add", "claude/.claude/hooks/tests/test_another_case.py"],
-            cwd=claude_config_repo,
-            check=True,
-        )
-        assert (
-            run_hook(
-                DENY_PRIVATE_PROJECT_REFS_HOOK,
-                bash_input("git commit -m 'Add test'"),
                 cwd=claude_config_repo,
             )
             == "allow"
