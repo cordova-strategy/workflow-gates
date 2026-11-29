@@ -368,21 +368,23 @@ Column legend:
 
 ### `round_consult_round2_pilot`
 
-- Call site: `_lib.sh`'s `_lib_reviewer_round_state_cap`. A single
-  `_config_enabled round_consult_round2_pilot` call with no raw probe.
-- Resolution: **config-dir**. No `$HOME` union arm — `_lib_config_dir`
-  alone.
-- Legacy-probe-on-resolution-failure: **false**. No raw-path fallback probe
-  exists; `_config_enabled`'s exit 2 (unresolvable config dir) falls to the
-  default-cap arm, same as every other nonzero exit code. That arm prints
-  `printf '%s\n' "$_LIB_REVIEWER_ROUND_STATE_CAP"` (the default cap of 2).
+- Call site: none. No hook's behavior depends on the key. The session
+  config-keys recorder logs its state, and
+  `transcript_analysis/routing_guard.py` reads that logged state. Once the
+  routing guard stops reading the key, the schema row can go with every site
+  that names the key, and a `claude-config.toml` that still holds it then
+  warns on every read.
+- Resolution: **config-dir**. No `$HOME` union arm.
+- Legacy-probe-on-resolution-failure: **false**.
 - Legacy-import-locations: **config-dir**. Never machine-promptable. Not
-  part of pre-migration `SENTINEL_INVENTORY` — this key postdates the
-  sentinel-file migration. A user hand-toggles it via `touch`.
-- Fail direction on resolution failure: falls through to the default cap
-  (`$_LIB_REVIEWER_ROUND_STATE_CAP`, currently 2) rather than the pilot's
-  lowered cap of 1. This is the safe direction — an unresolvable config dir
-  allows more review rounds before the gate fires, never fewer.
+  part of pre-migration `SENTINEL_INVENTORY`, because this key postdates the
+  sentinel-file migration. Its legacy file `.round-consult-round2-pilot`
+  still sets the logged value while the key has no `claude-config.toml` row.
+- Fail direction on resolution failure: no behavior changes. When the config
+  dir cannot resolve, `record-session-config-keys.sh` writes no row and
+  prints its no-row notice. When one key's read fails, the row carries
+  `unreadable`. Either way the routing guard treats the key's state as
+  unknown and refuses the branch.
 
 ### `test_selection_tracking`
 
