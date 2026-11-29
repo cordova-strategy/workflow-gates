@@ -360,7 +360,7 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
        - The hoisted `find` shim that exits 1 after a real listing.
      - `TRANSCRIPT_COPY_MISMATCH` from a `cp` that writes other bytes, also over a listing past the pipe buffer.
      - `DIRECTORY` from a `mkdir` exiting 1 under `/projects/`, while one that made the directory before failing passes the re-test.
-     - `STALLED` from a status of 124 at each capped call, in `TestCapKilledCalls`: `mkdir`, `mktemp`, `mv` into an absent name and `mv` over a prefix copy. No case uses 137 or 143.
+     - `STALLED` from each capped call stalled past the cap under the scaled `timeout` shim, with `assert_cap_engaged` around the call: `mkdir`, `mktemp`, `mv` into an absent name and `mv` over a prefix copy. After the cap kills the `mv` over a prefix copy, `<name>` still holds the prefix copy's bytes. The four cases are in `TestCapKilledCalls`. Each skips where neither `timeout` nor `gtimeout` is on PATH. No case uses 137 or 143.
   9. `mv`'s exit status never decides placement:
      - An `mv` that exits 0 without moving fails the step, with `<name>` absent or holding a prefix copy.
      - An `mv` that finds `<name>` planted just before it runs, exiting 0 or 1, judges what it finds. Other bytes go beside, the full original stays and a prefix is replaced, each returning 0, and a directory fails.
@@ -425,9 +425,9 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
       - What a copy holds: prompts, replies, the tool output a transcript records and anything pasted. It persists regardless of `cleanupPeriodDays`.
       - Tool output over the harness's inline limit is saved to a file under `tool-results/`, which the copy omits. Depending on the tool, a transcript records all or nearly all of it, or only part, and the sweep may delete the part the copy lacks (G4).
     - Coverage:
-      - A cleanup within `cleanupPeriodDays` of a branch's last session keeps all of it.
-      - Not copied: subdirectory sessions, a slug the harness spells differently, another account's sessions, swept sessions, links and non-regular entries, and the excluded `memory/` and `tool-results/`.
-      - Nothing is copied, and no `transcripts` line prints, for no sessions, a linked slug directory, an unsearchable `projects/`, and worktrees removed before this version or by other means.
+      - The copy reads only `<config dir>/projects/<slug>/`. A `transcripts` line means at least one file was found there, not that every session was.
+      - Not copied: subdirectory sessions, a slug the harness spells differently, another account's sessions, swept sessions, links and non-regular entries.
+      - Nothing is copied, and no `transcripts` line prints, for no sessions, a linked slug directory, an unsearchable `projects/`, and worktrees removed before this version.
       - A path sharing the slug is copied too (G1).
     - Space and cost:
       - Originals stay, so the archive volume grows.
@@ -461,7 +461,7 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
 - `CHANGELOG.md`: one entry under `## [Unreleased]`, `### Changed`, in the shape of the ledger entry (`CHANGELOG.md:64-72`). It says that with the key on, both cleanup scripts now copy a worktree's transcripts before removal and print one `transcripts` line for each copied worktree, ending with `(persists regardless of cleanupPeriodDays)`. It records only what changed for an account that pulls, and links to the "Transcript copies" section for space, run time, what is not copied, leftover `.archiving.*` directories and the rest:
   - An account that already has `agent_branch_records` on starts copying transcripts at its first cleanup run after the pull. The change is live on `git pull`.
   - A copy holds prompts, replies, tool output and anything pasted, persists regardless of `cleanupPeriodDays`, and has no deletion bound.
-  - The archive volume grows by each removed worktree's transcript size, and nothing reclaims that space.
+  - The archive volume grows by each removed worktree's transcript size.
   - Re-check the archive root's sync and backup exclusion before the next cleanup run, because it now covers transcript content.
   - On an archive root whose volume ignores POSIX modes, the transcript copy is readable by every local account that can read the volume and by anyone holding the drive, so set the key false before the next cleanup run.
   - A failed copy keeps the worktree, and for `cleanup-merged-branches.sh` its local and remote branch, and the script exits 1.

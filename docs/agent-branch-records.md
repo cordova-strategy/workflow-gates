@@ -36,7 +36,7 @@ These bullets cover the worktree cleanup scripts. The review-ledger sweep's outp
 - A worktree whose transcripts were copied prints one more line, ending with the fixed suffix `(persists regardless of cleanupPeriodDays)`. `<destination>` is `<account directory>/projects/<slug>`:
   - `cleanup-merged-branches.sh` prints `    transcripts:    <destination> (persists regardless of cleanupPeriodDays)` after its `archive:` line.
   - `cleanup-idle-open-pr-worktrees.sh` prints `  <branch>: transcripts archived to <destination> (persists regardless of cleanupPeriodDays)` after its `archived to` line.
-  - With the key on, a worktree that prints neither a `transcripts` line nor a `kept` line had no transcript copied. A printed line does not mean every session was covered: see "Coverage" under "Transcript copies".
+  - With the key on, a worktree that prints neither a `transcripts` line nor a `kept` line had no transcript copied.
 - With the key on, each worktree is checked again for a live process after each successful archive and skipped when it is in use or its idle state cannot be verified:
   - `cleanup-merged-branches.sh` prints `    worktree:       skipped (in use by a live process)` or `    worktree:       skipped (cannot verify it is idle)`.
   - `cleanup-idle-open-pr-worktrees.sh` prints `  <branch>: skipped (in use or cannot be verified idle)`.
@@ -122,8 +122,8 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - Not copied:
     - Sessions filed under another slug: a subdirectory start, a slug Claude Code spells differently (see "Known limits"), and possibly a session that entered the worktree partway through, where Claude Code's filing is not confirmed.
     - Another account's sessions, and sessions already swept.
-    - Links, non-regular entries, `memory/` and `tool-results/`, while the regular files beside them are copied.
-  - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. A worktree removed while the key was off, before the key existed, or by other means has no copy.
+    - Links and non-regular entries.
+  - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. A worktree removed while the key was off or before the key existed has no copy.
   - Writes a session makes during the run may not be copied, and the worktree is still removed once the re-check finds no live process.
 - A path that differs from the worktree's only in characters the rule writes as `-` shares its slug, so removing one worktree also copies the other path's sessions.
 - Space and cost: originals stay, so the archive volume grows by each removed worktree's transcript size.

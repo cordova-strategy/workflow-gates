@@ -343,7 +343,7 @@ _branch_records_place_transcript_copy() {
 
 # _branch_records_archive_transcript_file ORIGINAL SOURCE_DIR DESTINATION ACCOUNT_DIR
 # Archives one regular file of SOURCE_DIR under DESTINATION, at the same relative name.
-# Makes the calling step's staging directory, which that step declares local, at the first file that needs a copy.
+# Makes the calling step's staging directory at the first file that needs a copy.
 # Returns 0 when the file is archived, or 1 with BRANCH_RECORDS_REASON set.
 _branch_records_archive_transcript_file() {
   local original="$1" source_dir="$2" destination="$3" account_dir="$4"

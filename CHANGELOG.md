@@ -156,7 +156,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Each script prints one `transcripts` line for each copied worktree, ending with `(persists regardless of cleanupPeriodDays)`.
   - An account that already has `agent_branch_records` on starts copying transcripts at its first cleanup run after the pull. The change is live on `git pull`.
   - A copy holds prompts, replies, the tool output a transcript records and anything pasted. It persists regardless of `cleanupPeriodDays` and has no deletion bound.
-  - The archive volume grows by each removed worktree's transcript size, and nothing reclaims that space.
+  - The archive volume grows by each removed worktree's transcript size.
   - Re-check the sync and backup exclusion that the "Setup" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md) describes before the next cleanup run, because it now covers transcript content.
   - On an archive root whose volume ignores POSIX modes, the transcript copy is readable by every local account that can read the volume and by anyone holding the drive. Run the by-hand POSIX-mode check in the "Setup" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md) before the next cleanup run, and set the key false if the volume ignores modes. An account already past setup re-runs step 4's block and reads the mode column it prints.
   - A failed copy keeps the worktree, and for `cleanup-merged-branches.sh` its local and remote branch, and the script exits 1.

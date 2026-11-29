@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import installed_locale_where
+from helpers import assert_cap_engaged, installed_locale_where, scaled_shim_sleep, write_scaled_timeout_shim
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
@@ -65,10 +65,6 @@ class Layout:
 
 
 def _make_layout(tmp_path: Path, files: dict[str, bytes] | None = None) -> Layout:
-    """A config directory with `files` seeded for `_WORKTREE_PATH`, and an independent, existing account directory.
-
-    `files=None` leaves the source slug directory missing.
-    """
     config_dir = tmp_path / f"config_{_AWKWARD_DIRECTORY_NAME}"
     env = build_archive_env(tmp_path, config_dir=config_dir)
     account_dir = tmp_path / f"account_{_AWKWARD_DIRECTORY_NAME}"
@@ -97,12 +93,12 @@ def _run_step(
     return run.only
 
 
-def _failing_shim(tool: str, exit_status: int = 1) -> str:
-    """A shim body that writes one stderr line and exits `exit_status`.
+def _failing_shim(tool: str) -> str:
+    """A shim body that writes one stderr line and exits 1.
 
     A call that lets the tool's stderr through then fails the empty-stderr post-condition.
     """
-    return f'echo "{tool}: shim failure" >&2\nexit {exit_status}'
+    return f'echo "{tool}: shim failure" >&2\nexit 1'
 
 
 def _shims_noting_reads_of(entry: Path, marker: Path) -> dict[str, str]:
@@ -590,25 +586,34 @@ class TestFailingCommands:
 
 
 class TestCapKilledCalls:
+    @pytest.mark.timing
     @pytest.mark.parametrize(
-        ("tool", "body", "archive_prefix"),
-        [
-            ("mkdir", 'case "$*" in */projects/*) echo "mkdir: shim failure" >&2; exit 124;; esac\nexec "$REAL" "$@"', False),
-            ("mktemp", _failing_shim("mktemp", 124), False),
-            ("mv", _failing_shim("mv", 124), False),
-            ("mv", _failing_shim("mv", 124), True),
-        ],
+        ("tool", "stalled_arguments", "archive_prefix"),
+        [("mkdir", "*/projects/*", False), ("mktemp", "*", False), ("mv", r"-n\ *", False), ("mv", r"-f\ *", True)],
         ids=["mkdir", "mktemp", "mv-into-an-absent-name", "mv-over-a-prefix-copy"],
     )
-    def test_a_cap_killed_call_gives_the_stalled_reason(self, tmp_path, reason, tool, body, archive_prefix):
+    def test_a_call_outliving_the_cap_gives_the_stalled_reason(
+        self, tmp_path, reason, tool, stalled_arguments, archive_prefix
+    ):
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES})
         if archive_prefix:
             plant_archive_file(layout.destination / _SESSION_FILE, _BEFORE_BYTES)
-        env = env_with_shims(layout.env, tmp_path / "shims", {tool: body})
+        shim_dir = tmp_path / "shims"
+        shim_dir.mkdir()
+        if not write_scaled_timeout_shim(shim_dir):
+            pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
+        stall = f'case "$*" in {stalled_arguments}) exec sleep {scaled_shim_sleep(10)};; esac\nexec "$REAL" "$@"'
+        env = env_with_shims(layout.env, shim_dir, {tool: stall})
 
-        report = _run_step(tmp_path, layout, env=env)
+        with assert_cap_engaged(shim_dir, production_cap=5):
+            report = _run_step(tmp_path, layout, env=env)
 
         assert (report.rc, report.reason) == (1, reason["STALLED"])
+        archived = layout.destination / _SESSION_FILE
+        if archive_prefix:
+            assert archived.read_bytes() == _BEFORE_BYTES
+        else:
+            assert not archived.exists()
 
 
 class TestListingNeverOpened:

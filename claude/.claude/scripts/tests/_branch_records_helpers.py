@@ -643,8 +643,6 @@ class ArchiveState:
 def capture_source_state(source_dir: Path) -> dict[str, tuple]:
     """Every entry under `source_dir`, itself included, by relative name.
 
-    A regular file records its bytes and mtime, a directory its mtime and a link its target.
-    A write, a removal or a touch therefore shows.
     Nothing is followed or opened except regular files, and a directory that cannot be listed is recorded as it is.
     """
     state: dict[str, tuple] = {}

@@ -1,8 +1,6 @@
 """Wiring tests for the transcript copy: `branch_records_status` and `branch_records_archive_worktree` in _branch-records-lib.sh.
 
 The copy's own input matrix is in test_branch_records_transcript_archive.py, which calls the step directly.
-These cases hold what only the public functions decide: where the config directory comes from, that the copy
-runs before the snapshot lookup and not with the key off, and that a failed copy leaves no snapshot.
 """
 from __future__ import annotations
 
