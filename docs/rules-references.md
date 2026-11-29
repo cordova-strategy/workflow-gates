@@ -255,10 +255,9 @@ Source for `claude/.claude/rules/terraform-conventions.md`. All fetched
 
 ## Go conventions
 
-Source for `claude/.claude/rules/go-conventions.md`. All fetched
-2026-11-29 from `go.dev` and `pkg.go.dev`, which are first-party Go project
-domains. No page shows an authored date; version scope below comes from
-in-page markers. Re-verify by 2027-02-28.
+Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
+2026-11-29; re-verify by 2027-02-28. `go.dev` and `pkg.go.dev` are the Go
+project's first-party domains.
 
 - **Effective Go is frozen** — `go.dev/doc/effective_go`: "This document
   was written for Go's release in 2009 and is not actively updated. While
@@ -275,35 +274,44 @@ in-page markers. Re-verify by 2027-02-28.
   used without further initialization".
 - **Naming, receivers, errors, interfaces** — `go.dev/wiki/CodeReviewComments`
   (self-described as "a laundry list of common style issues, not a
-  comprehensive style guide"). Package names: "Avoid meaningless package
-  names like util, common, misc, api, types, and interfaces." No stutter:
-  "All references to names in your package will be done using the package
-  name, so you can omit that name from the identifiers." and "Instead, name
-  the type File, which clients will write as chubby.File." Initialisms:
-  "Words in names that are initialisms or acronyms (e.g. “URL” or “NATO”)
-  have a consistent case."; "ServeHTTP not ServeHttp."; "so write “appID”
-  instead of “appId”." Receivers: "often a one or two letter abbreviation of
-  its type suffices (such as “c” or “cl” for “Client”)"; "It can be very short as it will appear on
-  almost every line of every method of the type; familiarity admits
-  brevity."; "Be consistent, too: if you call the receiver “c” in one
-  method, don’t call it “cl” in another."; "Don’t use generic names such as
-  “me”, “this” or “self”"; "Don’t mix receiver types."; "If the receiver is
-  a struct that contains a sync.Mutex or similar synchronizing field, the
-  receiver must be a pointer to avoid copying." Errors: "Error strings
-  should not be capitalized (unless beginning with proper nouns or acronyms)
-  or end with punctuation, since they are usually printed following other
-  context."; "Don’t use panic for normal error handling. Use
-  error and multiple return values."; "Do not discard errors using _
-  variables." Control flow: "Try to keep the normal code path at a minimal
-  indentation, and indent the error handling, dealing with it first."
-  Interfaces: "Go interfaces generally belong in the package that uses
-  values of the interface type, not the package that implements those
-  values. The implementing package should return concrete (usually pointer
-  or struct) types: that way, new methods can be added to implementations
-  without requiring extensive refactoring."; "Do not define interfaces on
-  the implementor side of an API “for mocking”; instead, design the API so
-  that it can be tested using the public API of the real implementation.";
-  "Do not define interfaces before they are used".
+  comprehensive style guide"):
+  - Package names (rule bullet "Avoid meaningless package names"): "Avoid
+    meaningless package names like util, common, misc, api, types, and
+    interfaces."
+  - No stutter (rule bullet "Identifiers need not repeat the package name"):
+    "All references to names in your package will be done using the package
+    name, so you can omit that name from the identifiers." and "Instead, name
+    the type File, which clients will write as chubby.File."
+  - Initialisms (rule bullet "Initialisms keep one case"): "Words in names
+    that are initialisms or acronyms (e.g. “URL” or “NATO”) have a
+    consistent case."; "ServeHTTP not ServeHttp."; "so write “appID” instead
+    of “appId”."
+  - Receivers (rule bullet "Receivers"): "often a one or two letter
+    abbreviation of its type suffices (such as “c” or “cl” for “Client”)";
+    "It can be very short as it will appear on almost every line of every
+    method of the type; familiarity admits brevity."; "Be consistent, too:
+    if you call the receiver “c” in one method, don’t call it “cl” in
+    another."; "Don’t use generic names such as “me”, “this” or “self”";
+    "Don’t mix receiver types."; "If the receiver is a struct that contains a
+    sync.Mutex or similar synchronizing field, the receiver must be a pointer
+    to avoid copying."
+  - Errors (rule bullets under "Errors"): "Error strings should not be
+    capitalized (unless beginning with proper nouns or acronyms) or end with
+    punctuation, since they are usually printed following other context.";
+    "Don’t use panic for normal error handling. Use error and multiple return
+    values."; "Do not discard errors using _ variables."
+  - Control flow (rule bullet "Try to keep the normal code path at minimal
+    indentation"): "Try to keep the normal code path at a minimal
+    indentation, and indent the error handling, dealing with it first."
+  - Interfaces (rule bullets under "Interfaces"): "Go interfaces generally
+    belong in the package that uses values of the interface type, not the
+    package that implements those values. The implementing package should
+    return concrete (usually pointer or struct) types: that way, new methods
+    can be added to implementations without requiring extensive
+    refactoring."; "Do not define interfaces on the implementor side of an
+    API “for mocking”; instead, design the API so that it can be tested using
+    the public API of the real implementation."; "Do not define interfaces
+    before they are used".
 - **Doc comments** — `go.dev/wiki/CodeReviewComments`: "Comments should
   begin with the name of the thing being described and end in a period".
   `go.dev/doc/comment`: "Every exported (capitalized) name should have a doc
@@ -376,43 +384,55 @@ in-page markers. Re-verify by 2027-02-28.
   design."; "By early July, the log/slog package implementation was
   complete, along with the testing/slogtest package for verifying handlers
   and the vet check for correct usage of alternating keys and values."
-- **Testing** — `go.dev/wiki/TestComments`: "Avoid the use of ‘assert’
-  libraries to help your tests."; "Table-driven tests should be used
-  whenever many different test cases can be tested using similar testing
-  logic"; "Do not use the index of the test in the test table as a
-  substitute for naming your tests or printing the inputs."; "Use cmp.Equal
-  for equality comparison and cmp.Diff to obtain a human-readable diff
-  between objects. Although the cmp package is not part of the Go standard
-  library, it is maintained by the Go team"; "prefer calling t.Error over
-  t.Fatal."; "t.Fatal is usually only appropriate when some piece of test
-  setup fails, without which you cannot run the test at all."; "Test
-  outputs should output the actual value that the function returned before
-  printing the value that was expected. A usual format for printing test
-  outputs is “YourFunc(%v) = %v, want %v”."; "In most tests, failure
-  messages should include the name of the function that failed"; "In most
-  tests, your test failure messages should include the function inputs if
-  they are short."; "If you
-  pass a *testing.T, call t.Helper to attribute failures in the test helper
-  to the line where the helper is called."; "t.Helper should not be used to
-  implement assert libraries." The `cmp` import path is
-  `github.com/google/go-cmp/cmp`, per its `pkg.go.dev` page title.
-  `go.dev/wiki/TableDrivenTests`: "A t.Errorf call is not an assertion.";
-  its code comment "test := test // NOTE: uncomment for Go < 1.22" marks the
-  per-iteration loop-variable change. `pkg.go.dev/testing` (rendered go1.27.4): "New
-  benchmarks should prefer using B.Loop, which is more robust and more
-  efficient." (`B.Loop` is marked "added in go1.24.0"); "Cleanup registers a
-  function to be called when the test (or subtest) and all its subtests
-  complete."; "TempDir returns a temporary directory for the test to use.
-  The directory is automatically removed when the test and all its subtests
-  complete."; `T.Setenv`: "Setenv calls os.Setenv(key, value) and uses
-  Cleanup to restore the environment variable to its original value after
-  the test. Because Setenv affects the whole process, it cannot be used in
-  parallel tests or tests with parallel ancestors." `go.dev/doc/go1.22`:
-  "In Go 1.22, each iteration of the loop creates new variables, to avoid
-  accidental sharing bugs." The release notes don't state the `go.mod`
-  condition outright; the bullet's "`go` line 1.22 or later" is an inference
-  from `go.dev/ref/mod`: "the compiler rejects use of language features
-  introduced after the version specified by the `go` directive."
+- **Testing**:
+  - Table-driven tests (rule bullet "Use table-driven tests") —
+    `go.dev/wiki/TestComments`: "Table-driven tests should be used whenever
+    many different test cases can be tested using similar testing logic";
+    "Do not use the index of the test in the test table as a substitute for
+    naming your tests or printing the inputs."
+  - Assert libraries, `t.Error`, `cmp` (rule bullet "Avoid assert
+    libraries") — `go.dev/wiki/TestComments`: "Avoid the use of ‘assert’
+    libraries to help your tests."; "Use cmp.Equal for equality comparison
+    and cmp.Diff to obtain a human-readable diff between objects. Although
+    the cmp package is not part of the Go standard library, it is maintained
+    by the Go team"; "prefer calling t.Error over t.Fatal."; "t.Fatal is
+    usually only appropriate when some piece of test setup fails, without
+    which you cannot run the test at all." The `cmp` import path is
+    `github.com/google/go-cmp/cmp`, per its `pkg.go.dev` page title.
+    `go.dev/wiki/TableDrivenTests`: "A t.Errorf call is not an assertion."
+  - Failure messages (rule bullet "In most tests, failure messages") —
+    `go.dev/wiki/TestComments`: "Test outputs should output the actual value
+    that the function returned before printing the value that was expected.
+    A usual format for printing test outputs is “YourFunc(%v) = %v, want
+    %v”."; "In most tests, failure messages should include the name of the
+    function that failed"; "In most tests, your test failure messages should
+    include the function inputs if they are short."
+  - `t.Helper` (rule bullet "Call `t.Helper()`") — `go.dev/wiki/TestComments`:
+    "If you pass a *testing.T, call t.Helper to attribute failures in the
+    test helper to the line where the helper is called."; "t.Helper should
+    not be used to implement assert libraries."
+  - `t.Cleanup`, `t.TempDir`, `t.Setenv` (rule bullets of the same names) —
+    `pkg.go.dev/testing` (rendered go1.27.4): "Cleanup registers a function
+    to be called when the test (or subtest) and all its subtests complete.";
+    "TempDir returns a temporary directory for the test to use. The
+    directory is automatically removed when the test and all its subtests
+    complete."; `T.Setenv`: "Setenv calls os.Setenv(key, value) and uses
+    Cleanup to restore the environment variable to its original value after
+    the test. Because Setenv affects the whole process, it cannot be used in
+    parallel tests or tests with parallel ancestors."
+  - Loop variables (rule bullet "Loop variables are per-iteration") —
+    `go.dev/wiki/TableDrivenTests`: its code comment "test := test // NOTE:
+    uncomment for Go < 1.22" marks the per-iteration loop-variable change.
+    `go.dev/doc/go1.22`: "In Go 1.22, each iteration of the loop creates
+    new variables, to avoid accidental sharing bugs." The release notes
+    don't state the `go.mod` condition outright; the bullet's "`go` line
+    1.22 or later" is an inference from `go.dev/ref/mod`: "the compiler
+    rejects use of language features introduced after the version specified
+    by the `go` directive."
+  - Benchmarks (rule bullet "New benchmarks should prefer `B.Loop`") —
+    `pkg.go.dev/testing` (rendered go1.27.4): "New benchmarks should prefer
+    using B.Loop, which is more robust and more efficient." (`B.Loop` is
+    marked "added in go1.24.0").
 - **Fuzzing** — `go.dev/doc/security/best-practices`: "Fuzzing can often
   reach edge cases that programmers miss, or deem too improbable to test."
 - **Modules** — `go.dev/doc/modules/managing-dependencies`: "Include the

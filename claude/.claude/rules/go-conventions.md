@@ -13,8 +13,8 @@ Go memory model, the Go Modules Reference, and `pkg.go.dev` package
 documentation. Effective Go says it "is not actively updated" and does not
 cover generics or modules.
 `docs/rules-references.md` in the claude-config repo holds the citations and
-verbatim quotes. Go-version-gated advice names its version; check the
-module's `go` directive before applying it.
+verbatim quotes. Check the module's `go` directive before applying advice
+that names a Go version.
 
 **Naming and layout**
 
@@ -26,19 +26,23 @@ module's `go` directive before applying it.
 - **Putting `Get` in a getter's name is neither idiomatic nor necessary.** A
   field `owner` gets the method `Owner`.
 - **Initialisms keep one case:** `URL`/`url`, `ServeHTTP`, `appID`.
-- **Receivers:** often a one- or two-letter abbreviation of the type
-  suffices, and the name can be very short. Be consistent across a type's
-  methods. Don't use `me`, `this`, or `self`. Don't mix receiver types. Use a
-  pointer receiver when the struct contains a `sync.Mutex` or similar
-  synchronizing field.
-- **Server projects typically have no packages to export, so the layout guide
-  recommends `internal/` for the packages implementing the server's logic.**
-  It also calls keeping all Go commands together in `cmd/` a good idea.
+- **Receivers:**
+  - Often a one- or two-letter abbreviation of the type suffices, and the
+    name can be very short.
+  - Be consistent across a type's methods.
+  - Don't use `me`, `this`, or `self`.
+  - Don't mix receiver types.
+  - Use a pointer receiver when the struct contains a `sync.Mutex` or
+    similar synchronizing field.
+- **Put a server's logic packages in `internal/`.** The module layout guide
+  (`go.dev/doc/modules/layout`) recommends it, since a server typically has
+  no packages to export. It also calls keeping all Go commands together in
+  `cmd/` a good idea.
 - **Aim for a useful zero value, and document it when it isn't obvious.**
-- **Give every exported name a doc comment that begins with that name;** a
-  package comment's first sentence begins `Package <name>`. Expect a type
-  to be safe for only one goroutine at a time unless its doc comment says
-  otherwise.
+- **Give every exported name a doc comment that begins with that name.**
+- **Begin a package comment's first sentence with `Package <name>`.**
+- **Expect a type to be safe for only one goroutine at a time** unless its
+  doc comment says otherwise.
 
 **Errors**
 
@@ -67,10 +71,11 @@ module's `go` directive before applying it.
 **Concurrency and context**
 
 - **Pass `context.Context` as the first parameter, typically named `ctx`;
-  don't store it in a struct.** A stored context obscures lifetime from
-  callers. Even for an API that predates `context`, prefer a
-  `…Context`-suffixed duplicate method over a struct field. Duplicating a
-  large API can be infeasible.
+  don't store it in a struct.**
+  - A stored context obscures lifetime from callers.
+  - For an API that predates `context`, prefer a `…Context`-suffixed
+    duplicate method over a struct field.
+    - Duplicating a large API can be infeasible.
 - **Call `cancel` as soon as the operations running in the context
   complete,** typically `defer cancel()` right after
   `WithCancel`/`WithTimeout`/`WithDeadline`.
@@ -106,14 +111,15 @@ module's `go` directive before applying it.
 - **Call `t.Helper()` in a test helper that takes a `*testing.T`** so
   failures are attributed to the helper's call site. Don't use it to
   implement assert libraries.
-- **`t.Cleanup` runs a function when the test and its subtests complete,
-  `t.TempDir` returns a directory removed then, and `t.Setenv` restores
-  the variable afterwards.** `t.Setenv` cannot be used in parallel tests or
-  tests with parallel ancestors.
+- **`t.Cleanup` registers a function to run when the test and its subtests
+  complete.**
+- **`t.TempDir` returns a temporary directory** that is removed when the
+  test and its subtests complete.
+- **`t.Setenv` restores the environment variable afterwards.** It cannot be
+  used in parallel tests or tests with parallel ancestors.
 - **Loop variables are per-iteration from Go 1.22** (module `go` line
-  1.22 or later, an inference from the language-feature gating in the
-  `go.mod` reference). Before that, copy the loop variable (`tc := tc`)
-  ahead of a parallel subtest.
+  1.22 or later). Before that, copy the loop variable (`tc := tc`) ahead of
+  a parallel subtest.
 - **New benchmarks should prefer `B.Loop` (Go 1.24+).**
 - **Consider fuzzing:** it can often reach edge cases that programmers miss.
 
@@ -127,8 +133,9 @@ module's `go` directive before applying it.
 - **The `go` directive is a mandatory minimum since Go 1.21,** and the
   compiler rejects language features introduced after it.
 - **`govulncheck` scans code for vulnerabilities, and `go vet ./...` flags
-  potential issues in your source code.** Update to the latest minor Go
-  version for the latest security fixes. Each major release is supported
-  until two newer major releases exist.
+  potential issues in your source code.**
+- **Update to the latest minor Go version** for the latest security fixes.
+- **Each major Go release is supported until two newer major releases
+  exist.**
 - **A tool dependency can be added with `go get -tool` (Go 1.24+),** which
   adds a `tool` directive to `go.mod`.
