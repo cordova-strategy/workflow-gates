@@ -764,7 +764,6 @@ class TestDenyPrivateProjectRefs:
         assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def test_tracker_deny_text_tells_the_agent_to_reword_or_ask_the_human(self, claude_config_repo):
-        """The tracker deny's remedies are to reword or to stop and ask the human, in every armed repo."""
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input(self._TRACKER_COMMIT_COMMAND),
@@ -882,8 +881,7 @@ class TestDenyPrivateProjectRefs:
         assert REDACTION_OPTIN_MARKER_RELATIVE_PATH in reason
 
     def _unborn_marker_repo_with_only_test_dir_file_staged(self, tmp_path):
-        """A remote-less repo with no commits, the marker written but uncommitted, and only a file under
-        `claude/.claude/hooks/tests/` staged, so the excluded diff is empty."""
+        """Leaves the excluded diff empty."""
         repo = init_git_repo(tmp_path / "unborn-repo")
         write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         test_dir = repo / "claude" / ".claude" / "hooks" / "tests"
@@ -893,8 +891,7 @@ class TestDenyPrivateProjectRefs:
         return repo
 
     def test_optin_marker_allows_clean_message_for_only_test_dir_file_in_repo_with_no_commits(self, tmp_path):
-        """Control for the deny below: with an unborn HEAD and only a test-directory file staged, a clean message
-        allows, so the token in the excluded content is unscanned."""
+        """Control for the deny below: the token in the excluded content is unscanned."""
         repo = self._unborn_marker_repo_with_only_test_dir_file_staged(tmp_path)
         assert (
             run_hook(
@@ -906,8 +903,7 @@ class TestDenyPrivateProjectRefs:
         )
 
     def test_optin_marker_denies_tracker_message_for_only_test_dir_file_in_repo_with_no_commits(self, tmp_path):
-        """With an unborn HEAD and only a test-directory file staged, the whole-index guard still sees staged
-        changes, so a tracker token in the message denies and the reason names it, not the content token."""
+        """The whole-index guard still sees staged changes on an unborn HEAD."""
         repo = self._unborn_marker_repo_with_only_test_dir_file_staged(tmp_path)
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
@@ -988,8 +984,7 @@ class TestDenyPrivateProjectRefs:
         self, unrelated_remote_repo, tmp_path
     ):
         """Pins the accepted shape: the marker is read from the current worktree, so a branch that commits the
-        marker's deletion is unarmed even though the main checkout keeps the marker. Writing the marker back in the
-        worktree arms the gate again."""
+        marker's deletion is unarmed even though the main checkout keeps the marker."""
         subprocess.run(["git", "reset", "-q"], cwd=unrelated_remote_repo, check=True)
         write_arming_marker(unrelated_remote_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
         subprocess.run(["git", "add", "-f", REDACTION_OPTIN_MARKER_RELATIVE_PATH], cwd=unrelated_remote_repo, check=True)
@@ -1514,9 +1509,7 @@ class TestDenyPrivateProjectRefs:
     def test_commit_staging_only_test_dir_files_skips_content_and_scans_message(
         self, private_projects_optin_repo, hook_cwd_relative, relative_diff_config
     ):
-        """Only a file under `claude/.claude/hooks/tests/` is staged, so the excluded diff is empty. The token in
-        that content is unscanned, but the commit message is still scanned, so a token in it denies and the reason
-        names the message token, not the content token."""
+        """The excluded diff is empty, so the message scan here depends on the whole-index guard."""
         repo = private_projects_optin_repo
         (repo / "nested").mkdir()
         subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
@@ -1553,8 +1546,6 @@ class TestDenyPrivateProjectRefs:
     def test_commit_staging_only_test_dir_files_scans_message_file(
         self, private_projects_optin_repo, tmp_path, message_file_text, expected_reason_fragment
     ):
-        """Only a tests-directory file is staged, so the excluded diff is empty, yet the `-F` message source is still
-        read. A deny reason names the message token, never the excluded content token."""
         repo = private_projects_optin_repo
         subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
         test_dir = repo / "claude" / ".claude" / "hooks" / "tests"
@@ -1581,10 +1572,7 @@ class TestDenyPrivateProjectRefs:
     def test_commit_with_index_matching_head_scans_message_when_whole_index_read_fails(
         self, private_projects_optin_repo, git_timeout_shim
     ):
-        """With nothing staged, the whole-index `--quiet` read exits 0 and a tracker token in the message allows.
-        A git shim that fails only that read with exit 128 makes the same message deny.
-        A clean message still allows under the shim, so the deny is the message scan and not a blanket fail-closed.
-        The unshimmed allow is the control that shows the shim fired."""
+        """A clean message still allows under the shim, so the deny is the message scan and not a blanket fail-closed."""
         repo = private_projects_optin_repo
         subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
         tracker_commit = bash_input("git commit -m 'Add new test case for WIDGET-123'")
@@ -1640,9 +1628,6 @@ class TestDenyPrivateProjectRefs:
         assert expected_reason_text in reason_for_non_test_content
 
     def test_test_dir_exclusion_covers_nested_non_python_fixture(self, private_projects_optin_repo):
-        """The tests-directory exclusion reaches a non-`.py` file below a subdirectory, such as
-        `claude/.claude/hooks/tests/fixtures/case.json`: staged alone with a clean message, a tracker token in it
-        allows. The same content at a non-test path denies, so the allow is caused by the path."""
         repo = private_projects_optin_repo
         subprocess.run(["git", "reset", "-q"], cwd=repo, check=True)
         fixture_dir = repo / "claude" / ".claude" / "hooks" / "tests" / "fixtures"
