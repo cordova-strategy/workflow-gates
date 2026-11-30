@@ -5,6 +5,7 @@ The copy's own input matrix is in test_branch_records_transcript_archive.py, whi
 from __future__ import annotations
 
 import os
+import shlex
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from ._branch_records_helpers import (
     project_slug,
     quoted_archive_arguments,
     run_lib_checked,
+    seed_session_transcript,
     seed_transcripts,
 )
 
@@ -66,7 +68,7 @@ class TestConfigDirOutput:
         env = build_archive_env(tmp_path)
         sentinel = archive_root(env) / SENTINEL_NAME
 
-        run = run_lib_checked(tmp_path, env, f"call_status\nrm -f {sentinel}\ncall_status")
+        run = run_lib_checked(tmp_path, env, f"call_status\nrm -f {shlex.quote(str(sentinel))}\ncall_status")
 
         first, second = run.calls
         assert (first.state, second.state) == ("ready", "unavailable")
@@ -121,9 +123,8 @@ class TestArchiveWorktreeCopiesTranscripts:
         config_dir = Path(env["CLAUDE_CONFIG_DIR"])
         seed_transcripts(config_dir, archive_worktree.worktree, {"first.jsonl": _SESSION_BYTES})
         arguments = quoted_archive_arguments(archive_worktree)
-        second_call_seed = (
-            f"printf 'later\\n' > {config_dir / 'projects' / project_slug(archive_worktree.worktree) / 'second.jsonl'}"
-        )
+        second_call_path = config_dir / "projects" / project_slug(archive_worktree.worktree) / "second.jsonl"
+        second_call_seed = f"printf 'later\\n' > {shlex.quote(str(second_call_path))}"
 
         run = run_lib_checked(tmp_path, env, f"call_archive {arguments}\n{second_call_seed}\ncall_archive {arguments}")
 
@@ -135,7 +136,7 @@ class TestArchiveWorktreeCopiesTranscripts:
 
     def test_the_key_off_copies_no_transcript(self, tmp_path, archive_worktree):
         env = build_archive_env(tmp_path, key_line="agent_branch_records = false")
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), archive_worktree.worktree, {"session.jsonl": _SESSION_BYTES})
+        seed_session_transcript(env, archive_worktree.worktree)
 
         report = run_lib_checked(tmp_path, env, f"call_archive {quoted_archive_arguments(archive_worktree)}").only
 
@@ -146,9 +147,7 @@ class TestArchiveWorktreeCopiesTranscripts:
         self, tmp_path, archive_worktree, reason
     ):
         env = build_archive_env(tmp_path, create_sentinel=False)
-        seeded_source = seed_transcripts(
-            Path(env["CLAUDE_CONFIG_DIR"]), archive_worktree.worktree, {"session.jsonl": _SESSION_BYTES}
-        )
+        seeded_source = seed_session_transcript(env, archive_worktree.worktree)
 
         report = run_lib_checked(
             tmp_path, env, f"call_archive {quoted_archive_arguments(archive_worktree)}", source_dir=seeded_source
@@ -158,7 +157,7 @@ class TestArchiveWorktreeCopiesTranscripts:
 
     def test_a_failed_copy_returns_one_and_leaves_no_snapshot(self, tmp_path, archive_worktree, reason):
         env = build_archive_env(tmp_path)
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), archive_worktree.worktree, {"session.jsonl": _SESSION_BYTES})
+        seed_session_transcript(env, archive_worktree.worktree)
         failing_env = env_with_shims(env, tmp_path / "shims", {"find": FIND_FAILS_AFTER_LISTING_BODY})
 
         report = run_lib_checked(
@@ -171,7 +170,7 @@ class TestArchiveWorktreeCopiesTranscripts:
 
     def test_a_later_call_without_sessions_does_not_report_the_earlier_calls_destination(self, tmp_path, archive_worktree):
         env = build_archive_env(tmp_path)
-        seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), archive_worktree.worktree, {"session.jsonl": _SESSION_BYTES})
+        seed_session_transcript(env, archive_worktree.worktree)
         unseeded = make_archive_worktree(tmp_path, branch="feat/unseeded", worktree_name="unseeded_worktree")
 
         run = run_lib_checked(

@@ -145,7 +145,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - A transcript whose move takes over 5 seconds fails at every run, and the cap kill leaves a truncated file at the archive name, so the repair above never completes.
   - One exit: keep `projects/` on the account directory's volume, as linking the whole archive root in Setup does, so the move is a rename.
   - "Verified" means the staging copy read back equal to the original before the move, not durable on disk.
-- No script restores, backfills or reads the archive, and no `transcript-analysis.py` command reads the location.
+- No script restores from or backfills the archive, and no `transcript-analysis.py` command reads the location.
 
 ## Ledger copies
 

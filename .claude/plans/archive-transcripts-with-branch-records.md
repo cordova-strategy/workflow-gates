@@ -79,7 +79,7 @@ No `transcript-analysis.py` command reads an archived transcript until the third
 
 The step returns 0 when every listed file is archived. It writes nothing under CONFIG_DIR, and under the account directory it removes only `<staging>/copy` and the staging directory itself (row 3). The one replacement is step 4's `mv -f`, which replaces a prefix archive file with the verified longer copy.
 
-**The beside name is an on-disk contract.** The third PR must read beside copies without counting one session twice. `<name>.<stamp>`, as in `<id>.jsonl.<stamp>`, drops the `.jsonl` suffix so that no current reader counts one session twice. Every current transcript reader matches `*.jsonl` (`scope.py:362`, `:858`, `corpus.py:214`), so none reads it. A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, because only the current stamp is tested. Its newest bytes are only in the newest beside copy, so a reader that skips beside copies misses them. The doc's layout states the contract (row 25).
+**The beside name is an on-disk contract.** The third PR must read beside copies without counting one session twice. `<name>.<stamp>`, as in `<id>.jsonl.<stamp>`, drops the `.jsonl` suffix, so a reader that matches `*.jsonl` over the archive never counts one session twice. Every current transcript reader matches `*.jsonl` (for example `scope.py:368`, `:932`, `corpus.py:214`). A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, because only the current stamp is tested. Its newest bytes are only in the newest beside copy, so a reader that skips beside copies misses them. The doc's layout states the contract (row 25).
 
 **Quiet form.** The step prints nothing on either stream.
 - Every call's stderr goes to `/dev/null`, and its stdout is captured or sent to `/dev/null`.
@@ -316,7 +316,7 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
 - Shims use `write_shim` (:432) and `real_binary_shim_env` (`claude/.claude/tests/helpers.py:3257`).
 - The same file also gains these helpers, which the shipped tests use and the bullets above do not name:
   - `env_with_shims`, which writes one `real_binary_shim_env` shim per tool and puts the shim directory first on `PATH`.
-  - `project_slug`, the `re.sub` slug rule the seeding helper computes with, and `seed_session_transcript`, which seeds the one session the cleanup-script cases share.
+  - `project_slug`, the `re.sub` slug rule the seeding helper computes with, and `seed_session_transcript`, which seeds the one session the cleanup-script and wiring cases share.
   - `plant_archive_file` and `plant_archive_directory`, which plant archive entries owner-only, and `archived_files`, which reads an archive directory back.
   - `capture_source_state`, which `run_lib_checked` compares before and after each direct call, so a call that changes anything under the config dir's `projects/` fails.
   - `session_opening_in_worktree_during_copy`, which starts a live process in the worktree at the transcript listing through the `find` shim `find_body_opening_a_session_in` writes, and stops it on exit through `stop_recorded_process`.
@@ -456,7 +456,7 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
         - A cap kill can leave a truncated file, which the next completed run repairs.
         - A transcript whose move takes over 5 seconds fails at every run.
       - "Verified" means read back equal right after writing, not durable on disk.
-    - No script restores, backfills or reads the archive: restoring is a manual copy back, and no `transcript-analysis.py` command reads the location.
+    - No script restores from or backfills the archive: restoring is a manual copy back, and no `transcript-analysis.py` command reads the location.
 - `docs/scripts.md`: the sentences at :376 and :400 add the transcript copy, and each says the script checks a worktree again for a live process after a successful archive and before its removal (row 10).
 - `CHANGELOG.md`: one entry under `## [Unreleased]`, `### Changed`, in the shape of the ledger entry (`CHANGELOG.md:64-72`). It says that with the key on, both cleanup scripts now copy a worktree's transcripts before removal and print one `transcripts` line for each copied worktree, ending with `(persists regardless of cleanupPeriodDays)`. It records only what changed for an account that pulls, and links to the "Transcript copies" section for space, run time, what is not copied, leftover `.archiving.*` directories and the rest:
   - An account that already has `agent_branch_records` on starts copying transcripts at its first cleanup run after the pull. The change is live on `git pull`.

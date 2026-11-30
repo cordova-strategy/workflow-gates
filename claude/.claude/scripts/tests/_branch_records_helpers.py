@@ -48,9 +48,7 @@ TRANSCRIPT_MTIME_SECONDS = calendar.timegm((2024, 3, 1, 23, 30, 0))
 TRANSCRIPT_STAMP = "20240301T233000Z"
 # The notice that ends each cleanup script's transcripts line, spelled out here so a change to the lib's text fails the tests.
 TRANSCRIPTS_SUFFIX = "(persists regardless of cleanupPeriodDays)"
-# The name prefix of the directory a copy is staged in under the account directory.
 STAGING_DIRECTORY_PREFIX = ".archiving."
-# The one session the cleanup-script cases seed, and the bytes they assert the archive then holds.
 SEEDED_SESSION_FILE = "session.jsonl"
 SEEDED_SESSION_BYTES = b'{"turn":1}\n'
 
@@ -284,9 +282,6 @@ def assert_script_env_confined(env: dict[str, str], base: Path | None = None) ->
 def run_lib(
     tmp_path: Path, env: dict[str, str], body: str, shell_options: str = STRICT_SHELL_OPTIONS
 ) -> LibRun:
-    """The caller's cwd, umask and CDPATH are asserted unchanged and the call's own stdout empty,
-    for every call, on success and failure returns alike.
-    """
     caller_cwd = tmp_path / "caller_cwd"
     cdpath_dir = tmp_path / "cdpath_dir"
     caller_cwd.mkdir(exist_ok=True)
@@ -579,7 +574,7 @@ def assert_no_group_or_other_permission_bits(directory: Path, *, must_exist: boo
 
 
 def project_slug(worktree: str | Path) -> str:
-    """The directory name Claude Code gives a session started in `worktree`: every non-alphanumeric character becomes `-`."""
+    """The directory name Claude Code gives a session started in `worktree`."""
     return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
 
 
@@ -624,9 +619,7 @@ class ArchiveState:
 
 
 def capture_source_state(source_dir: Path) -> dict[str, tuple]:
-    """Every entry under `source_dir`, itself included, by relative name.
-
-    Nothing is followed or opened except regular files, and a directory that cannot be listed is recorded as it is.
+    """Nothing is followed or opened except regular files, and a directory that cannot be listed is recorded as it is.
     """
     state: dict[str, tuple] = {}
     pending = [source_dir]
@@ -703,8 +696,7 @@ def run_lib_checked(
     return run
 
 
-# A `find` shim body for `real_binary_shim_env`: a `-print0` call lists for real and then fails.
-# The files it listed are copied before the step reads that status.
+# The step copies the files this shim lists before it reads the shim's failing status.
 FIND_FAILS_AFTER_LISTING_BODY = (
     'case "$*" in *-print0*) "$REAL" "$@"; echo "find: shim failure" >&2; exit 1;; esac\nexec "$REAL" "$@"'
 )
@@ -720,9 +712,7 @@ def session_ready_file(pid_file: Path) -> Path:
 
 
 def find_body_opening_a_session_in(worktree: Path, pid_file: Path) -> str:
-    """A `find` shim body for `env_with_shims`: its first `-print0` call starts a sleeping process with cwd `worktree`.
-
-    The process stands for a session that opens in the worktree while its transcripts are being copied.
+    """The `sleep` process stands for a session that opens in the worktree while its transcripts are being copied.
     The shim returns only once the process has entered `worktree`, so the scan after the copy always sees it.
     It writes a ready file beside `pid_file` after the `cd` and before the `exec`, and `exec` keeps the working directory.
     """
@@ -764,9 +754,7 @@ def session_opening_in_worktree_during_copy(
 
 
 def env_with_process_scan_failing_after_listing(env: dict[str, str], shim_dir: Path, flag_file: Path) -> dict[str, str]:
-    """`env` whose process scan works until the transcript listing has run and cannot read any process afterward.
-
-    A scan before the archive therefore succeeds and the scan after it reports that idleness cannot be verified.
+    """A scan before the archive succeeds and the scan after it reports that idleness cannot be verified.
     """
     flag = shlex.quote(str(flag_file))
     fail_once_flagged = f'if [ -e {flag} ]; then exit 1; fi\nexec "$REAL" "$@"'

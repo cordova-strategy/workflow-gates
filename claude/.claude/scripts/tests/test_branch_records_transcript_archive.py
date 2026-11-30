@@ -99,10 +99,8 @@ def _failing_shim(tool: str) -> str:
 
 
 def _shims_noting_reads_of(entry: Path, marker: Path) -> dict[str, str]:
-    """`cp`, `cmp` and `head` shim bodies that create `marker` when a call names `entry`, then bound that call at five seconds.
-
-    A copy that wrongly reads a FIFO `entry` therefore fails on `marker` and leaves no blocked grandchild behind.
-    The bound only has to be short against the subprocess timeout of `run_lib`.
+    """A copy that wrongly reads `entry` fails on `marker`, and a read of a FIFO `entry` leaves no blocked grandchild behind.
+    The `timeout 5` bound only has to be short against the subprocess timeout of `run_lib`.
     """
     body = (
         f'case "$*" in *{shlex.quote(str(entry))}*)\n'
