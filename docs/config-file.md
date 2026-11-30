@@ -73,7 +73,7 @@ over any paraphrase here.
 | `commit_stall_block` | bool | `true` | config-dir | no | [commit-stall-block.md](commit-stall-block.md) |
 | `session_title_from_branch` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
 | `round_consult_gate` | bool | `true` | config-dir | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
-| `round_consult_round2_pilot` | bool | `false` | config-dir | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, no hook's behavior depends on it) |
+| `round_consult_round2_pilot` | bool | `false` | config-dir | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, no gate decision depends on it) |
 | `authorization_boundary_restore` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
 | `test_selection_tracking` | bool | `false` | config-dir | no | [README § Tests](../README.md#tests) |
 | `architect_fix_plan_pilot` | bool | `false` | config-dir | no | [architect-authored-fix-plan-pilot.md](design-decisions/architect-authored-fix-plan-pilot.md) |

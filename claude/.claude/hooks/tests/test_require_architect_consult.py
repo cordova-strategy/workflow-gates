@@ -148,7 +148,6 @@ class TestRequireArchitectConsult:
         ) == "allow"
 
     def test_no_state_file_allows(self, isolated_home, tmp_path):
-        """No state file recorded yet: allow."""
         repo = tmp_path / "no-state-file"
         _init_repo(repo)
         _stage_change(repo, "first\nonly-round\n")

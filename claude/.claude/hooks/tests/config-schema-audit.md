@@ -368,7 +368,7 @@ Column legend:
 
 ### `round_consult_round2_pilot`
 
-- Call site: none. No hook's behavior depends on the key. The session
+- Call site: none. No gate decision depends on the key. The session
   config-keys recorder logs its state, and
   `transcript_analysis/routing_guard.py` reads that logged state. Once the
   routing guard stops reading the key, the schema row can go with every site
@@ -380,6 +380,8 @@ Column legend:
   part of pre-migration `SENTINEL_INVENTORY`, because this key postdates the
   sentinel-file migration. Its legacy file `.round-consult-round2-pilot`
   still sets the logged value while the key has no `claude-config.toml` row.
+  The next `./install.sh` imports that file as a `true` row through
+  `migrate-legacy-config.sh`, and the row persists until `false` is written.
 - Fail direction on resolution failure: no behavior changes. When the config
   dir cannot resolve, `record-session-config-keys.sh` writes no row and
   prints its no-row notice. When one key's read fails, the row carries
