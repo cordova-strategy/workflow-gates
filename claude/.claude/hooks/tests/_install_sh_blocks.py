@@ -1,7 +1,11 @@
-"""install.sh fixture markers and the extractor the install.sh tests in this directory share."""
+"""install.sh fixture markers, the extractor, and the stow-fixture helpers the install.sh tests in this directory share."""
 from __future__ import annotations
 
-from helpers import REPO_ROOT
+import os
+import subprocess
+from pathlib import Path
+
+from helpers import REPO_ROOT, SCRIPTS_DIR
 
 INSTALL_SH = REPO_ROOT / "install.sh"
 
@@ -37,3 +41,44 @@ def extract_install_sh_block(start_marker: str, end_marker: str, required_substr
         f"{INSTALL_SH} are probably misplaced. Got: {block!r}"
     )
     return block
+
+
+def run_extracted_install_blocks(
+    block_script_body: str, pkg_root: Path, home: Path, *, extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    """Runs `block_script_body` in `pkg_root` as $REPO_DIR. Sources _stow_migration_lib.sh first
+    because install.sh sources it before the extracted blocks."""
+    script = (
+        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
+        "set -e\n"
+        'cd "$1"\n' + block_script_body
+    )
+    return subprocess.run(
+        ["bash", "-c", script, "run_install_blocks", str(pkg_root)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root), **(extra_env or {})},
+        timeout=30,
+    )
+
+
+def write_stow_packages_stub(
+    scripts_dir: Path, package_dirs: list[str], *, exit_status: int = 0
+) -> None:
+    """A stub rather than a symlink to the real stow-packages.sh, which also lists
+    a claude-skills package directory that fixtures need not create."""
+    stub_lines = ["#!/usr/bin/env bash"]
+    stub_lines += [f"printf '{package_dir}\\t.\\n'" for package_dir in package_dirs]
+    if exit_status:
+        stub_lines.append(f"exit {exit_status}")
+    stub = scripts_dir / "stow-packages.sh"
+    stub.write_text("\n".join(stub_lines) + "\n")
+    stub.chmod(0o755)
+
+
+def git_init_and_stage_without_commit(repo_root: Path, tracked_paths: list[str]) -> None:
+    """No commit: `git ls-files` reads the index, so staged paths already count as tracked,
+    and a commit would need a throwaway user.name/user.email."""
+    subprocess.run(["git", "init", "-q"], cwd=repo_root, check=True, timeout=10)
+    subprocess.run(["git", "add", *tracked_paths], cwd=repo_root, check=True, timeout=10)

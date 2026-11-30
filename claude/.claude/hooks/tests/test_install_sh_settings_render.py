@@ -31,6 +31,9 @@ from ._install_sh_blocks import (
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
+    git_init_and_stage_without_commit,
+    run_extracted_install_blocks,
+    write_stow_packages_stub,
 )
 
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
@@ -59,53 +62,26 @@ def _extract_span(start_marker: str, end_marker: str) -> str:
     return install_text[start : end + len(end_marker)]
 
 
-def _write_stow_packages_stub(scripts_dir: Path) -> None:
-    """A stub stow-packages.sh emitting only the mandatory "claude" package
-    row install.sh's stow-adopt-ignore block requires (GH-849) -- not a
-    symlink to the real script, which also demands a claude-skills package
-    directory this fixture doesn't create."""
-    stub = scripts_dir / "stow-packages.sh"
-    stub.write_text("#!/usr/bin/env bash\nprintf 'claude\\t.\\n'\n")
-    stub.chmod(0o755)
-
-
 def _make_package(pkg_root: Path, base_content: dict) -> None:
-    """A throwaway stow package mirroring this repo's real shape closely
-    enough to exercise the stow + render sequence: a tracked
-    settings.base.json plus the real _stow_migration_lib.sh and
-    render-settings.sh (symlinked, not reimplemented, so the test exercises
-    the actual scripts under review, not a copy of them), plus a stub
-    stow-packages.sh (see _write_stow_packages_stub). install.sh sources
-    hooks/_lib.sh from $REPO_DIR, so the hooks/_lib.sh chain must be present
-    in the package too -- see symlink_hooks_lib_chain."""
+    """install.sh sources hooks/_lib.sh from $REPO_DIR, so the package needs
+    the hooks/_lib.sh chain."""
     scripts_dir = pkg_root / "claude" / ".claude" / "scripts"
     scripts_dir.mkdir(parents=True)
     (scripts_dir / "_stow_migration_lib.sh").symlink_to(SCRIPTS_DIR / "_stow_migration_lib.sh")
     (scripts_dir / "render-settings.sh").symlink_to(SCRIPTS_DIR / "render-settings.sh")
     symlink_hooks_lib_chain(pkg_root / "claude" / ".claude" / "hooks")
-    _write_stow_packages_stub(scripts_dir)
+    write_stow_packages_stub(scripts_dir, ["claude"])
     (pkg_root / "claude" / ".claude" / "settings.base.json").write_text(json.dumps(base_content))
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True, timeout=10)
-    subprocess.run(
-        [
-            "git",
-            "add",
-            "claude/.claude/scripts",
-            "claude/.claude/hooks",
-            "claude/.claude/settings.base.json",
-        ],
-        cwd=pkg_root,
-        check=True,
-        timeout=10,
+    git_init_and_stage_without_commit(
+        pkg_root,
+        ["claude/.claude/scripts", "claude/.claude/hooks", "claude/.claude/settings.base.json"],
     )
 
 
 def _make_render_repo(repo_dir: Path) -> Path:
-    """A $REPO_DIR holding only what the render-settings-invoke block and the
-    blocks around it source: render-settings.sh, the hooks/_lib.sh chain, and
-    a stub relocate-claude-config.sh. settings.base.json is not here: the render
-    reads it from $HOME/.claude, where stow places it (see _make_home)."""
+    """settings.base.json is not here: the render reads it from
+    $HOME/.claude, where stow places it (see _make_home)."""
     claude_dir = repo_dir / "claude" / ".claude"
     scripts_dir = claude_dir / "scripts"
     scripts_dir.mkdir(parents=True)
@@ -145,25 +121,12 @@ def _run_stow_and_render(pkg_root: Path, home: Path) -> subprocess.CompletedProc
     isolated $HOME. A decoy CLAUDE_CONFIG_DIR is set in the subprocess env to
     prove the render invocation pins its own value rather than inheriting
     the shell's."""
-    script = (
-        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-        "set -e\n"
-        'cd "$1"\n'
-        + extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END,'stow -v "${stow_ignore_args[@]}"')
-        + _render_block()
-    )
-    return subprocess.run(
-        ["bash", "-c", script, "run_stow_and_render", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={
-            **os.environ,
-            "HOME": str(home),
-            "REPO_DIR": str(pkg_root),
-            "CLAUDE_CONFIG_DIR": str(home / "decoy-config-dir"),
-        },
-        timeout=30,
+    return run_extracted_install_blocks(
+        extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END, 'stow -v "${stow_ignore_args[@]}"')
+        + _render_block(),
+        pkg_root,
+        home,
+        extra_env={"CLAUDE_CONFIG_DIR": str(home / "decoy-config-dir")},
     )
 
 

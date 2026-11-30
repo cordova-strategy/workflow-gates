@@ -138,7 +138,7 @@ seam = "Test families by concern: class headers (`TestHookClassHeader`), gate be
 issue = 1532
 
 ["claude/.claude/hooks/tests/test_install_sh_ensure_settings_render_rc.py"]
-ceiling = 1095
+ceiling = 1089
 verdict = "split pending"
 seam = "Test-class families by subject: install.sh rc block (`TestInstallShSettingsRenderRc`, `TestRcBlockExecution`, `TestRcBlockReentryAndStatus`) apart from the ensure script's guards (`TestEnsureSettingsRenderTimeoutGuard`, `TestEnsureSettingsRenderWithoutTimeoutBinary`, `TestEnsureSettingsRenderWithGtimeoutOnly`, `TestEnsureSettingsRenderProbeOrder`) and its profile and failure handling (`TestEnsureSettingsRenderProfileResolution`, `TestEnsureSettingsRenderFailureStatus`)"
 
@@ -340,7 +340,7 @@ verdict = "split pending"
 seam = "Test-class families by concern: preconditions and scope (`TestPreconditionRefusals`, `TestScopeGuard`, `TestLocalOptOut`), marketplace (`TestMarketplacePrecondition`, `TestLocalFiltersRunBeforeMarketplaceListing`), install (`TestInstallArgv`, `TestInstallCapKill`), lock and ceiling (`TestLock`, `TestWallClockCeiling`), audit log (`TestAuditLogFields`, `TestAuditLogConcurrency`, `TestAuditLogSizeCap`)"
 
 ["claude/.claude/scripts/tests/test_render_settings.py"]
-ceiling = 3043
+ceiling = 3063
 verdict = "split pending"
 seam = "Test-class families by render concern: overlay merge and validation (`TestOverlayMerge`, `TestOverlayValidation`, `TestOverlayAllowlist`, `TestOverlayValueShapes`), write path and idempotency (`TestWritePathFailures`, `TestIdempotency`, `TestRefusalPreservesPriorRender`), carry-forward (`TestThemeTuiPreservation`, `TestShallowCarryForward`), base and overlay disjointness (`TestBaseOverlayDisjointness`, `TestBaseOwnedKeysBinding`, `TestBaseOverlayDisjointnessAtRuntime`) and stderr disclosure (`TestStderrDisclosure`, `TestDisclosureNamesNonDefaultProfile`)"
 

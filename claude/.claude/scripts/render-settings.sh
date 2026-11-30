@@ -98,13 +98,15 @@ if [[ ! -f "$base_file" ]]; then
   exit 1
 fi
 
-# Succeeds when $1 holds a JSON object and fails when it does not. Exits when
-# jq itself could not run (status 126 or 127), since that says nothing about
-# the file.
+# Succeeds when $1 holds exactly one JSON object and fails when it does not.
+# Exits when jq itself could not run (status 126 or 127), since that says
+# nothing about the file.
+# Slurping makes -e judge the whole file, where it would otherwise judge only
+# the last of several documents.
 require_json_object() {
   local file="$1"
   local jq_status=0
-  jq -e 'type == "object"' -- "$file" >/dev/null 2>&1 || jq_status=$?
+  jq -e -s 'length == 1 and (.[0] | type) == "object"' -- "$file" >/dev/null 2>&1 || jq_status=$?
   case "$jq_status" in
     0) return 0 ;;
     126 | 127)

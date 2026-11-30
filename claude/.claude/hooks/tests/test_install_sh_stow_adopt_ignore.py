@@ -27,6 +27,8 @@ from ._install_sh_blocks import (
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
+    git_init_and_stage_without_commit,
+    run_extracted_install_blocks,
 )
 
 
@@ -80,36 +82,12 @@ def _make_package(tmp_path: Path) -> Path:
     claude_skills.mkdir(parents=True)
     (claude_skills / "content.md").write_text("# placeholder claude-skills content\n")
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True, timeout=10)
-    # `git add`, deliberately no `git commit`: `git ls-files` (default, no
-    # flags) reads the index, not HEAD, so staged-but-uncommitted is already
-    # "tracked" for stow_untracked_package_entries's purposes -- skipping
-    # the commit avoids needing a throwaway user.name/user.email here.
-    subprocess.run(
-        ["git", "add", "claude/.claude/skills", "claude/.claude/scripts"],
-        cwd=pkg_root,
-        check=True,
-        timeout=10,
-    )
+    git_init_and_stage_without_commit(pkg_root, ["claude/.claude/skills", "claude/.claude/scripts"])
     return pkg_root
 
 
 def _run_stow_adopt_block(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
-    """The extracted block calls stow_untracked_package_entries, which
-    install.sh's own earlier (unextracted) sourcing line provides in
-    production -- source it here instead of repeating that line inside the
-    marked block itself, which confuses shellcheck's forward-reference
-    analysis for install.sh's other, unrelated calls to functions from the
-    same library."""
-    script = f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\nset -e\ncd "$1"\n' + _extract_stow_adopt_block()
-    return subprocess.run(
-        ["bash", "-c", script, "run_stow", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-        timeout=30,
-    )
+    return run_extracted_install_blocks(_extract_stow_adopt_block(), pkg_root, home)
 
 
 class TestStowAdoptIgnorePattern:
@@ -448,21 +426,8 @@ def _run_ignore_arg_construction_only(pkg_root: Path, home: Path, *, stub: str) 
     block = _extract_stow_adopt_block()
     stow_line_start = block.index("while IFS=$'\\t' read -r package_dir stow_target_rel")
     loop_only = block[:stow_line_start]
-    script = (
-        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-        "set -e\n"
-        f'cd "$1"\n'
-        + stub
-        + loop_only
-        + 'printf \'%s\\n\' "${stow_ignore_args[@]}"\n'
-    )
-    return subprocess.run(
-        ["bash", "-c", script, "run_ignore_construction", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-        timeout=30,
+    return run_extracted_install_blocks(
+        stub + loop_only + 'printf \'%s\\n\' "${stow_ignore_args[@]}"\n', pkg_root, home
     )
 
 

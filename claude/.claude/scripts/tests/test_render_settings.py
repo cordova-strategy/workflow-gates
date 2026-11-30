@@ -2,9 +2,8 @@
 
 Each test builds its own scratch $CLAUDE_CONFIG_DIR under tmp_path and
 invokes the real script via subprocess. Most tests need no shim, since the
-script's main external dependency is jq. The file shims PATH for three cases: a
-fake chmod (TestChmodPortability), the jq seam (TestJqCannotRun), and a jq that
-errors in the base-leak guard (TestBaseLeakGuardFailsClosed).
+script's main external dependency is jq. A test that needs a tool to fail shims
+PATH through `path_with_failing_tool_shim` or `write_prelude_then_exec_real_shim`.
 
 Rule 1-4 in docstrings refer to the numbered merge rules in
 render-settings.sh's merge comment.
@@ -298,6 +297,27 @@ class TestOverlayValidation:
             f"hint cites {cited.group(1)!r}, which is not a heading in docs/auto-mode.md"
         )
         assert "which carries it forward" not in result.stderr
+
+    @pytest.mark.parametrize("two_document_file_name", ["settings.base.json", "settings.overlay.json"])
+    def test_file_holding_two_json_objects_is_refused_by_name_before_the_leak_guard(
+        self, tmp_path: Path, two_document_file_name: str
+    ) -> None:
+        """The refusal names the two-object file, not base as leaking an overlay-owned key."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        _write_json(config_dir / "settings.overlay.json", {"skillListingBudgetFraction": 0.5})
+        two_document_file = config_dir / two_document_file_name
+        two_document_file.write_text(
+            '{"skillListingBudgetFraction": 0.5}\n{"skillListingBudgetFraction": 0.6}\n'
+        )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 1
+        assert f"{two_document_file} is not valid JSON or not a JSON object" in result.stderr
+        assert "overlay-owned" not in result.stderr
+        assert not (config_dir / "settings.json").exists()
 
 
 class TestOverlayAllowlist:

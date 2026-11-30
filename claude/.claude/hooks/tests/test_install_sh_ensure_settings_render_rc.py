@@ -145,9 +145,6 @@ class TestInstallShSettingsRenderRc:
 
 
 def _make_home_with_base(tmp_path: Path, base_content: dict) -> Path:
-    """An isolated $HOME with a real render-settings.sh (symlinked, not
-    reimplemented, so these tests exercise the actual script under review)
-    and a tracked settings.base.json."""
     home = tmp_path / "home"
     scripts_dir = home / ".claude" / "scripts"
     scripts_dir.mkdir(parents=True)
@@ -539,9 +536,6 @@ class TestEnsureSettingsRenderRepeatRuns:
     result is unchanged, so ensure-settings-render.sh keeps no cache."""
 
     def _make_home_with_counting_stub(self, tmp_path: Path, base_content: dict) -> tuple[Path, Path]:
-        """Home whose render-settings.sh wrapper counts invocations (one
-        line per call to invocations.log) before delegating to the real
-        script."""
         home = tmp_path / "home"
         scripts_dir = home / ".claude" / "scripts"
         scripts_dir.mkdir(parents=True)

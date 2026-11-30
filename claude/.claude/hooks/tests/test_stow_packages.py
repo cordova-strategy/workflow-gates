@@ -34,6 +34,9 @@ from ._install_sh_blocks import (
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
+    git_init_and_stage_without_commit,
+    run_extracted_install_blocks,
+    write_stow_packages_stub,
 )
 
 _STOW_PACKAGES_SH = SCRIPTS_DIR / "stow-packages.sh"
@@ -190,21 +193,10 @@ def _make_two_package_repo(tmp_path: Path) -> Path:
     second_pkg_plans.mkdir(parents=True)
     (second_pkg_plans / "example.md").write_text("# second package plan\n")
 
-    fake_manifest = scripts_dir / "stow-packages.sh"
-    fake_manifest.write_text(
-        "#!/usr/bin/env bash\n"
-        "printf 'claude\\t.\\n'\n"
-        "printf 'second-pkg\\t.\\n'\n"
-    )
-    fake_manifest.chmod(0o755)
+    write_stow_packages_stub(scripts_dir, ["claude", "second-pkg"])
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True)
-    # `git add`, deliberately no `git commit` -- see the identical comment in
-    # test_install_sh_stow_adopt_ignore.py's _make_package.
-    subprocess.run(
-        ["git", "add", "claude/.claude/skills", "claude/.claude/scripts", "second-pkg"],
-        cwd=pkg_root,
-        check=True,
+    git_init_and_stage_without_commit(
+        pkg_root, ["claude/.claude/skills", "claude/.claude/scripts", "second-pkg"]
     )
     return pkg_root
 
@@ -291,36 +283,16 @@ def _make_claude_and_claude_skills_repo(tmp_path: Path) -> Path:
     other_skill.mkdir(parents=True)
     (other_skill / "SKILL.md").write_text("# other skill\n")
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True)
-    subprocess.run(
-        ["git", "add", "claude/.claude/scripts", "claude/marker.txt", "claude-skills"],
-        cwd=pkg_root,
-        check=True,
+    git_init_and_stage_without_commit(
+        pkg_root, ["claude/.claude/scripts", "claude/marker.txt", "claude-skills"]
     )
     return pkg_root
-
-
-def _run_extracted_install_blocks(
-    block_script_body: str, pkg_root: Path, home: Path
-) -> subprocess.CompletedProcess:
-    script = (
-        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-        "set -e\n"
-        'cd "$1"\n' + block_script_body
-    )
-    return subprocess.run(
-        ["bash", "-c", script, "run_stow", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-    )
 
 
 def _run_skills_migration_and_stow_adopt_block(
     pkg_root: Path, home: Path
 ) -> subprocess.CompletedProcess:
-    return _run_extracted_install_blocks(
+    return run_extracted_install_blocks(
         _extract_skills_migration_and_stow_adopt_block(), pkg_root, home
     )
 
@@ -328,13 +300,13 @@ def _run_skills_migration_and_stow_adopt_block(
 def _run_skills_migration_stow_adopt_and_blocked_exit_blocks(
     pkg_root: Path, home: Path
 ) -> subprocess.CompletedProcess:
-    return _run_extracted_install_blocks(
+    return run_extracted_install_blocks(
         _extract_skills_migration_stow_adopt_and_blocked_exit_blocks(), pkg_root, home
     )
 
 
 def _run_stow_adopt_block_only(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
-    return _run_extracted_install_blocks(_extract_stow_adopt_block(), pkg_root, home)
+    return run_extracted_install_blocks(_extract_stow_adopt_block(), pkg_root, home)
 
 
 @pytest.mark.skipif(_STOW is None, reason="stow binary not on PATH")
@@ -495,23 +467,22 @@ class TestSkillsMigrationBlocksClaudeSkillsStow:
     # flag-observation coverage instead.
 
 
-def _make_repo_with_stub_manifest(tmp_path: Path, manifest_script: str) -> Path:
-    """A minimal package tree with `manifest_script` standing in for
-    stow-packages.sh. These deny-path tests exercise the manifest loop's
-    own error handling before any `stow` invocation is reached, so no real
-    stow-packages.sh or claude-skills package content is needed."""
+def _make_repo_with_stub_manifest(
+    tmp_path: Path, package_dirs: list[str], *, exit_status: int = 0
+) -> Path:
+    """A minimal package tree whose stub stow-packages.sh lists `package_dirs`
+    and exits `exit_status`. These deny-path tests exercise the manifest
+    loop's own error handling before any `stow` invocation is reached, so no
+    real stow-packages.sh or claude-skills package content is needed."""
     pkg_root = tmp_path / "pkg"
     scripts_dir = pkg_root / "claude" / ".claude" / "scripts"
     scripts_dir.mkdir(parents=True)
     (scripts_dir / "_stow_migration_lib.sh").symlink_to(
         SCRIPTS_DIR / "_stow_migration_lib.sh"
     )
-    fake_manifest = scripts_dir / "stow-packages.sh"
-    fake_manifest.write_text(manifest_script)
-    fake_manifest.chmod(0o755)
+    write_stow_packages_stub(scripts_dir, package_dirs, exit_status=exit_status)
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True)
-    subprocess.run(["git", "add", "claude/.claude/scripts"], cwd=pkg_root, check=True)
+    git_init_and_stage_without_commit(pkg_root, ["claude/.claude/scripts"])
     return pkg_root
 
 
@@ -524,7 +495,7 @@ class TestManifestEnumerationDenyPaths:
         empty or partial manifest."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        pkg_root = _make_repo_with_stub_manifest(tmp_path, "#!/usr/bin/env bash\nexit 1\n")
+        pkg_root = _make_repo_with_stub_manifest(tmp_path, [], exit_status=1)
 
         result = _run_stow_adopt_block_only(pkg_root, home)
 
@@ -541,7 +512,7 @@ class TestManifestEnumerationDenyPaths:
         having stowed nothing essential."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        pkg_root = _make_repo_with_stub_manifest(tmp_path, "#!/usr/bin/env bash\n")
+        pkg_root = _make_repo_with_stub_manifest(tmp_path, [])
 
         result = _run_stow_adopt_block_only(pkg_root, home)
 
