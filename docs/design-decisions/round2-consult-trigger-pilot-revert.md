@@ -2,7 +2,7 @@
 
 *2026-09-15.*
 
-**Superseded in part (2026-11-29):** `_lib_reviewer_round_state_cap` is removed and the cap is the constant 2, so a `true` `round_consult_round2_pilot` no longer re-arms CAP=1. Setting the key `false`, as the Operational follow-up below asks, now matters only to the routing guard. Restoring the removed resolver, as a plain revert would, re-arms CAP=1 wherever the key still reads `true`, so write the key `false` first. The guard reads a logged `true` as the pilot being on, so a sample can pool rounds that ran under cap 1 and cap 2 under one label, or report NOT RUN when one account's branches ran under different values of the key.
+**Superseded in part (2026-11-29):** `_lib_reviewer_round_state_cap` is removed and the cap is the constant 2, so a `true` `round_consult_round2_pilot` no longer re-arms CAP=1. Setting the key `false`, as the Operational follow-up below asks, now matters only to the routing guard. Before restoring the removed resolver (as a `git revert` of the 2026-11-29 retirement would), write the key `false` on every account, because the restored resolver re-arms CAP=1 wherever the key still reads `true`. The guard reads a logged `true` as the pilot being on, so a sample can pool rounds that ran under cap 1 and cap 2 under one label, or report NOT RUN when one account's branches ran under different values of the key.
 
 The pilot pre-registered in
 [round2-consult-trigger-pilot.md](round2-consult-trigger-pilot.md) is

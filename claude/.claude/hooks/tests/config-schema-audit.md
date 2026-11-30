@@ -368,12 +368,11 @@ Column legend:
 
 ### `round_consult_round2_pilot`
 
-- Call site: none. No gate decision depends on the key. The session
-  config-keys recorder logs its state, and
-  `transcript_analysis/routing_guard.py` reads that logged state. Once the
-  routing guard stops reading the key, the schema row can go with every site
-  that names the key, and a `claude-config.toml` that still holds it then
-  warns on every read.
+- Call site: `record-session-config-keys.sh` reads the key, as it does every
+  schema key, and logs its state. `transcript_analysis/routing_guard.py`
+  reads that logged state. Once the routing guard stops reading the key, the
+  schema row can go with every site that names the key, and a
+  `claude-config.toml` that still holds it then warns on every read.
 - Resolution: **config-dir**. No `$HOME` union arm.
 - Legacy-probe-on-resolution-failure: **false**.
 - Legacy-import-locations: **config-dir**. Never machine-promptable. Not
