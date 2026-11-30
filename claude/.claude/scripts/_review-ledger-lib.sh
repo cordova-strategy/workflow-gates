@@ -786,9 +786,7 @@ _review_ledger_carry_ref_advice() {
 }
 
 # _review_ledger_carry_rejection_next_step DECISION_DISPOSITION DECISION_DECIDED_BY
-# Prints where a finding goes when its carry is rejected: the engineer for an
-# engineer SETTLED, the contradiction route for any other SETTLED, and a fresh
-# disposition for a DEFER.
+# SETTLED:* is the plan-architect arm: check_ref rejects a carry ref first, and the writer stores no other decider.
 _review_ledger_carry_rejection_next_step() {
   case "$1:$2" in
     SETTLED:engineer) printf 'ask the engineer' ;;

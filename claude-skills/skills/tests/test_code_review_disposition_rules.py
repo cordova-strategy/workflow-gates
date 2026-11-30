@@ -77,9 +77,10 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "location sits just outside the literal edited or cited range. A "
     "finding against a site an earlier verdict already settled, or "
     "whose site count below is two or more, also takes this consult "
-    "unless it carries as below, and the prompt adds the earlier "
-    "decision's words, date and round, the history file below by path, "
-    "the ids of the site's earlier rows, and the site count. Three kinds "
+    "unless it carries as below. For such a finding, the consult prompt "
+    "also carries the earlier decision's words, date and round, the "
+    "history file below by path, the ids of the site's earlier rows, and "
+    "the site count. Three kinds "
     "of such finding go straight to the human instead, as a blocking "
     "stop-and-ask with no consult: an invariant-class finding, a "
     "same-failure-mode repeat at a live engineer SETTLED that does not "
@@ -174,8 +175,10 @@ class TestCodeReviewContradictionRouteRegionPin:
     any of these rules fails a test instead of drifting silently:
 
     - the enforcement-invariant carve-out on *keep current text*;
-    - the settled-site consult, its direct human stops with the unsure-counts-as-one default,
-      the no-reversal rule and the site-count ceiling;
+    - the settled-site consult;
+    - its direct human stops, with the unsure-counts-as-one default;
+    - the no-reversal rule;
+    - the site-count ceiling;
     - the no-explicit-verdict blocking stop-and-ask;
     - an apply verdict at a site holding a live engineer SETTLED, which is a blocking stop-and-ask;
     - a consult keep carrying `--ref` to any live earlier `plan-architect` decision;

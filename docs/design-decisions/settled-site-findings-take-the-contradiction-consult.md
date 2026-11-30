@@ -14,7 +14,7 @@ The change cuts the in-the-weeds questions the engineer answers, without lowerin
 - *A same-failure-mode repeat at a live engineer SETTLED that does not carry.* The engineer limited the keep, declined carries, asked to be asked again, or the block changed. A consult answer would put an architect's judgment in place of the engineer's own reservation.
 - *A site whose count is three or more, or unknown.* This is the ceiling below. An unknown count cannot be tested against it, so it fails toward the engineer.
 
-A consult keep never carries, so every repeat at a consult-settled site stopped for the engineer before this change. Each such repeat that is not one of the three kinds above now takes the consult. An unsure call counts toward the engineer: on the first two kinds, because each is the engineer's to decide, and at the keep verdict, because a consult keep, logged without `--enforcement-invariant`, would otherwise settle a gate finding with no engineer decision. The apply verdict needs no such guard, because the enforcement-invariant rule's own disposition for a covered finding is ADDRESS or a blocking stop-and-ask, and at a settled or twice-rewritten site a covered finding never reaches the consult.
+A consult keep never carries, so every repeat at a consult-settled site stopped for the engineer before this change. Each such repeat that is not one of the three kinds above now takes the consult. An unsure call counts toward the engineer. On the first two kinds, it does so because each is the engineer's to decide. At the keep verdict, it does so because a consult keep is logged without `--enforcement-invariant` and would otherwise settle a gate finding with no engineer decision. The apply verdict needs no such guard. The enforcement-invariant rule's own disposition for a covered finding is ADDRESS or a blocking stop-and-ask. At a settled or twice-rewritten site, a covered finding never reaches the consult.
 
 ## How drift stays bounded
 
@@ -50,7 +50,7 @@ A site holding a live engineer SETTLED stays with the engineer when the consult 
 ## Accepted residuals
 
 - The new rules are pinned by text and unmeasured. No eval covers the contradiction route, and the tests pin the region's wording and the ledger's behavior, not the consult's judgment.
-- Below the ceiling, one architect judgment decides each finding at a settled or twice-rewritten site that is not one of the three direct stops, the trust the route already places in a first-time contradiction consult.
+- Below the ceiling, one architect judgment decides each finding at a settled or twice-rewritten site that is not one of the three kinds that go to the engineer, the trust the route already places in a first-time contradiction consult.
 - A round whose only contradiction-route findings sit at such sites can now run a consult, which restarts the gate's count with no foundation question. At most one consult is added per round, because one consult carries every finding on the route.
 - The ceiling of three is unmeasured.
 - A consult-applied fix is an ordinary ADDRESS row, which the PR-body block does not persist, so an engineer overturn of an applied fix leaves no record that ties it to this route. Only the text of the no-reversal rule and the ceiling constrains an apply.
