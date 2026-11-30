@@ -136,7 +136,6 @@ def build_archive_env(
 ) -> dict[str, str]:
     """An environment whose HOME and CLAUDE_CONFIG_DIR sit under `tmp_path`.
 
-    `base_env` is layered under the two overrides.
     `root_symlink_target` holds the sentinel instead of the root.
     `create_symlink_target=False` leaves the root dangling, so no sentinel can exist.
     """
@@ -285,11 +284,8 @@ def assert_script_env_confined(env: dict[str, str], base: Path | None = None) ->
 def run_lib(
     tmp_path: Path, env: dict[str, str], body: str, shell_options: str = STRICT_SHELL_OPTIONS
 ) -> LibRun:
-    """Source both libs under `shell_options`, run `body`, and parse each call's report.
-
-    The caller's cwd, umask and CDPATH are asserted unchanged and the call's own stdout empty,
-    for every call, on success and failure returns alike. The environment is checked before the
-    subprocess starts (see `assert_lib_env_confined`).
+    """The caller's cwd, umask and CDPATH are asserted unchanged and the call's own stdout empty,
+    for every call, on success and failure returns alike.
     """
     caller_cwd = tmp_path / "caller_cwd"
     cdpath_dir = tmp_path / "cdpath_dir"
@@ -358,7 +354,7 @@ def run_archive_ledger(
     """Calls `branch_records_archive_ledger_file` with `arguments` as given, so an absent argument and an empty one stay distinct.
 
     `in_ready_account` first resolves `branch_records_status` and passes its account directory as ACCOUNT_DIR,
-    so `arguments` then holds FILE alone. It asserts that status was `ready`.
+    so `arguments` then holds FILE alone.
     """
     function = "call_archive_ledger_in_ready_account" if in_ready_account else "call_archive_ledger"
     quoted_arguments = " ".join(shlex.quote(argument) for argument in arguments)
@@ -369,9 +365,7 @@ def run_archive_ledger(
 
 
 def checked_snapshot(tmp_path: Path, env: dict[str, str], report: CallReport) -> Path:
-    """The snapshot of a call that must have produced one, shown to lie inside the archive root under `tmp_path`.
-
-    A case modifies a snapshot only through this check, because an unproduced snapshot is None and a
+    """A case modifies a snapshot only through this check, because an unproduced snapshot is None and a
     path outside the root is a sign the lib wrote somewhere unintended.
     """
     assert report.rc == 0, f"setup archive refused: {report.reason}"
@@ -432,10 +426,7 @@ def read_tree(directory: Path) -> tuple[dict[str, str], set[str]]:
 
 
 def archived_files(destination: Path) -> dict[str, bytes]:
-    """Every regular file below `destination`, by relative name, read as bytes.
-
-    A FIFO entry is skipped, because reading it would block.
-    """
+    """A FIFO entry is skipped, because reading it would block."""
     return {
         str(path.relative_to(destination)): path.read_bytes() for path in sorted(destination.rglob("*")) if path.is_file()
     }
@@ -477,16 +468,12 @@ def write_shim(shim_dir: Path, tool: str, body: str) -> None:
 
 
 def env_with_shims(env: dict[str, str], shim_dir: Path, bodies: dict[str, str]) -> dict[str, str]:
-    """`env` with `shim_dir` put before the PATH `env` already carries, holding one shim per tool in `bodies`.
-
-    Each body runs with `$REAL` bound to the binary the test process's own PATH resolves for that tool.
-    """
+    """Each body runs with `$REAL` bound to the binary the test process's own PATH resolves for that tool."""
     real_binary_shim_env(shim_dir, bodies)
     return shim_path_env(env, shim_dir)
 
 
 def write_cp_shim(shim_dir: Path, body: str) -> None:
-    """Writes a `cp` shim whose `body` runs with `$REAL_CP` bound to the real binary."""
     write_shim(shim_dir, "cp", f'REAL_CP={shlex.quote(shutil.which("cp"))}\n{body}')
 
 
@@ -571,7 +558,6 @@ def assert_output_never_mentions_the_archive(output: str, tmp_path: Path) -> Non
 
 
 def date_shim_body(failing_format: str | None = None, fixed_stamp: str | None = None) -> str:
-    """A `date` shim that fails or prints a fixed stamp for one `+FORMAT` and runs the real binary otherwise."""
     real_date = shlex.quote(shutil.which("date"))
     if failing_format is not None:
         return f'case "$*" in *"+{failing_format}"*) echo "date: shim failure" >&2; exit 1;; esac\nexec {real_date} "$@"'
@@ -579,9 +565,7 @@ def date_shim_body(failing_format: str | None = None, fixed_stamp: str | None = 
 
 
 def assert_no_group_or_other_permission_bits(directory: Path, *, must_exist: bool = True) -> None:
-    """Fails when `directory` or anything below it has a group or other mode bit, reading each entry by `lstat`.
-
-    `must_exist=False` lets an absent directory pass, for a call that may legitimately create none.
+    """`must_exist=False` lets an absent directory pass, for a call that may legitimately create none.
     A link is skipped, because its own mode is 0777 on Linux and no call sets it.
     """
     if not must_exist and not os.path.lexists(directory):
@@ -613,7 +597,6 @@ def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, by
 
 
 def seed_session_transcript(env: dict[str, str], worktree: str | Path) -> Path:
-    """`seed_transcripts` under `env`'s config directory, with the one session file the cleanup-script cases share."""
     return seed_transcripts(Path(env["CLAUDE_CONFIG_DIR"]), worktree, {SEEDED_SESSION_FILE: SEEDED_SESSION_BYTES})
 
 
@@ -728,7 +711,6 @@ FIND_FAILS_AFTER_LISTING_BODY = (
 
 
 def ordered_find_listing_body(listing: list[Path]) -> str:
-    """A `find` shim body for `real_binary_shim_env` whose `-print0` call emits exactly `listing`, in that order."""
     quoted_paths = " ".join(shlex.quote(str(path)) for path in listing)
     return f'case "$*" in *-print0*) printf \'%s\\0\' {quoted_paths}; exit 0;; esac\nexec "$REAL" "$@"'
 
@@ -741,7 +723,6 @@ def find_body_opening_a_session_in(worktree: Path, pid_file: Path) -> str:
     """A `find` shim body for `env_with_shims`: its first `-print0` call starts a sleeping process with cwd `worktree`.
 
     The process stands for a session that opens in the worktree while its transcripts are being copied.
-    Its pid goes to `pid_file`, which `stop_recorded_process` reads.
     The shim returns only once the process has entered `worktree`, so the scan after the copy always sees it.
     It writes a ready file beside `pid_file` after the `cd` and before the `exec`, and `exec` keeps the working directory.
     """
@@ -765,10 +746,7 @@ def find_body_opening_a_session_in(worktree: Path, pid_file: Path) -> str:
 def session_opening_in_worktree_during_copy(
     env: dict[str, str], tmp_path: Path, worktree: str | Path
 ) -> Iterator[dict[str, str]]:
-    """Yields `env` with a `find` shim that starts a live session in `worktree` at the transcript listing.
-
-    The session is stopped on exit.
-    A normal exit fails when the shim ran but its session never entered `worktree`,
+    """A normal exit fails when the shim ran but its session never entered `worktree`,
     because the lib discards the shim's stderr and the failure would otherwise surface as a generic copy failure.
     """
     pid_file = tmp_path / "session.pid"
@@ -788,7 +766,6 @@ def session_opening_in_worktree_during_copy(
 def env_with_process_scan_failing_after_listing(env: dict[str, str], shim_dir: Path, flag_file: Path) -> dict[str, str]:
     """`env` whose process scan works until the transcript listing has run and cannot read any process afterward.
 
-    The `find` shim writes `flag_file` at the listing, and the `readlink` and `lsof` shims fail once it exists.
     A scan before the archive therefore succeeds and the scan after it reports that idleness cannot be verified.
     """
     flag = shlex.quote(str(flag_file))
@@ -802,7 +779,6 @@ def env_with_process_scan_failing_after_listing(env: dict[str, str], shim_dir: P
 
 
 def stop_recorded_process(pid_file: Path) -> None:
-    """Terminates the process whose pid `find_body_opening_a_session_in` recorded, if the shim ran, and waits for it to exit."""
     if not pid_file.exists():
         return
     pid = int(pid_file.read_text())

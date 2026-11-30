@@ -94,10 +94,7 @@ def _run_step(
 
 
 def _failing_shim(tool: str) -> str:
-    """A shim body that writes one stderr line and exits 1.
-
-    A call that lets the tool's stderr through then fails the empty-stderr post-condition.
-    """
+    """A call that lets the tool's stderr through then fails the empty-stderr post-condition."""
     return f'echo "{tool}: shim failure" >&2\nexit 1'
 
 
@@ -273,7 +270,6 @@ _UTF8_LOCALE_SLUG = "-caf--w"
 
 
 def _utf8_locale_writing_one_dash_for_a_non_ascii_character() -> str:
-    """An installed UTF-8 locale under which bash's `${1//[^A-Za-z0-9]/-}` writes `é` as the one-dash slug."""
     return installed_locale_where(
         '[ "${1//[^A-Za-z0-9]/-}" = "-" ]', "\u00e9",
         absent_message="no installed locale makes bash write a non-ASCII character as one dash",
@@ -469,7 +465,7 @@ class TestUnplaceableName:
         if not link_survives:
             assert archived.read_bytes() == _ORIGINAL_BYTES
 
-    def test_a_failure_survives_a_later_success_and_the_later_file_is_not_copied(self, tmp_path, reason):
+    def test_the_step_stops_at_its_first_failed_file_and_copies_no_later_file(self, tmp_path, reason):
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES, "later.jsonl": b"later\n"})
         plant_archive_file(layout.destination / _SESSION_FILE, b"other bytes\n")
         plant_archive_file(layout.destination / f"{_SESSION_FILE}.{TRANSCRIPT_STAMP}", b"also other bytes\n")
@@ -718,7 +714,6 @@ class TestStagingDirectory:
 
 
 def _mv_that_plants_once(planted_kind: str, planted_bytes: bytes, exit_status: int, marker: Path) -> str:
-    """A `mv` shim that, on its first call only, plants an entry at the destination and exits without moving."""
     if planted_kind == "directory":
         plant = 'mkdir -m 700 -- "$4"'
     else:

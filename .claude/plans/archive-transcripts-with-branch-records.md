@@ -382,7 +382,7 @@ One `code-writer` dispatch takes the whole change, after Verification step 1, be
       - Under the hoisted `find` shim that exits 1 after a real listing, `cleanup-merged-branches.sh` prints `kept (archive failed: <reason>)` and its `Skipped (archive failed)` line, keeps the worktree and both branches, and exits 1.
       - A rerun without the shim then archives and removes that worktree.
       - Each script prints its success line once, asserted whole with the suffix written out, for a seeded worktree whose branch sorts first, and none for an unseeded one after it, also across two calls in one shell.
-  13. A failure survives a later success: with the second hoisted `find` shim printing a failing file first and a succeeding file after it, where the first file is an unplaceable name (the property 7 shape, other bytes at both `<name>` and `<name>.<stamp>`), the call returns 1 with `TRANSCRIPT_COPY_FAILED` and the later file is not copied.
+  13. The step stops at its first failed file: with the second hoisted `find` shim printing a failing file first and a succeeding file after it, where the first file is an unplaceable name (the property 7 shape, other bytes at both `<name>` and `<name>.<stamp>`), the call returns 1 with `TRANSCRIPT_COPY_FAILED` and the later file is not copied.
   14. A link at `<name>` is never written through, and its target keeps its bytes:
       - A dangling link gives `TRANSCRIPT_COPY_FAILED` with the link in place where `mv -n` refuses it, or is replaced by the copy where `mv -n` replaces it. The test accepts either outcome.
       - The test's own comment says GNU `mv -n` refuses and BSD `mv -n` replaces. [unverified: row 17 makes `mv` GNU on macOS under the README recipe, so no environment this plan names runs BSD `mv`]
