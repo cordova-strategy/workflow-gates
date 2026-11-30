@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     AUTONOMOUS_SHIPPING_STATEMENT_LEAD,
     HOOKS_DIR,
@@ -150,17 +151,14 @@ class TestRestoreAuthorizationBoundaryOnCompact:
         assert result.stdout == b""
 
     def test_kill_switch_present_produces_no_output(self, isolated_home):
-        marker_dir = isolated_home / ".claude"
-        marker_dir.mkdir(parents=True, exist_ok=True)
-        (marker_dir / ".authorization-boundary-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "authorization_boundary_restore = false\n")
         result = _run_hook({"source": "compact"}, isolated_home)
         assert result.returncode == 0
         assert result.stdout == b""
 
     def test_kill_switch_under_config_dir_produces_no_output(self, isolated_home, tmp_path):
         config_dir = tmp_path / "profile"
-        config_dir.mkdir(parents=True)
-        (config_dir / ".authorization-boundary-disabled").touch()
+        append_config_rows(config_dir, "authorization_boundary_restore = false\n")
         result = _run_hook(
             {"source": "compact"},
             isolated_home,
@@ -173,9 +171,10 @@ class TestRestoreAuthorizationBoundaryOnCompact:
         """Config-dir resolution is a swap, not a union: a kill switch at the
         legacy $HOME/.claude location produces no suppression once
         CLAUDE_CONFIG_DIR points elsewhere — the boundary text still emits."""
-        marker_dir = isolated_home / ".claude"
-        marker_dir.mkdir(parents=True, exist_ok=True)
-        (marker_dir / ".authorization-boundary-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "authorization_boundary_restore = false\n")
+        # Control: with CLAUDE_CONFIG_DIR unset the same row suppresses, so it is well-formed.
+        control = _run_hook({"source": "compact"}, isolated_home)
+        assert control.stdout == b""
         config_dir = tmp_path / "profile"
         config_dir.mkdir(parents=True)
         result = _run_hook(
@@ -303,7 +302,7 @@ class TestShippingStatementOnCompact:
         assert session_start_additional_context(result) == f"{boundary_text} {shipping_statement}"
 
     def test_kill_switch_with_empty_statement_part_is_silent(self, isolated_home, non_repo_dir):
-        (isolated_home / ".claude" / ".authorization-boundary-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "authorization_boundary_restore = false\n")
         result = _run_hook(self._compact_payload(non_repo_dir), isolated_home)
         assert result.returncode == 0
         assert result.stdout == b""

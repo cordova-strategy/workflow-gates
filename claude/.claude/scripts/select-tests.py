@@ -237,6 +237,10 @@ SKILL_AUXILIARY_FILES_MODULE = "claude/.claude/scripts/_skill_auxiliary_files.py
 TIMING_SPLIT_MODULE = "claude/.claude/scripts/_timing_split.py"
 PYTEST_COLLECTION_CONFIG_TEST_PATH = "claude/.claude/tests/test_pytest_collection_config.py"
 
+# Tests import this module by name, which path-constant scanning cannot see.
+# Its row selects HOOKS_TESTS_DIR and SCRIPTS_TESTS_DIR whole, so a new importer in either needs no entry here.
+CONFIG_ROWS_MODULE = "claude/.claude/tests/config_rows.py"
+
 # marker.sh's `clear-stale` arm shells out to this script; its end-to-end
 # coverage (TestMarkerScriptClearStale) lives in HOOKS_TESTS_DIR's
 # test_marker_script.py, reached only via that subprocess call, never by
@@ -810,6 +814,7 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # module, and that import is invisible to path-constant scanning.
 # TIMING_SPLIT_MODULE: PYTEST_COLLECTION_CONFIG_TEST_PATH imports the module
 # by name, which path-constant scanning cannot see.
+# CONFIG_ROWS_MODULE: see that constant's own comment above.
 # CONFIG_MODULE: every HOOKS_TESTS_IMPORTING_CONFIG and
 # SKILLS_TESTS_IMPORTING_CONFIG member imports it by name.
 # CONFIG_DIR_MODULE: same shape as CONFIG_MODULE's row, but each group
@@ -1016,6 +1021,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (_is_skill_management_or_evals_change, (SKILLS_TESTS_DIR,)),
     (lambda p: p == SKILL_AUXILIARY_FILES_MODULE, (SKILLS_TESTS_DIR,)),
     (lambda p: p == TIMING_SPLIT_MODULE, (PYTEST_COLLECTION_CONFIG_TEST_PATH,)),
+    (lambda p: p == CONFIG_ROWS_MODULE, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (
         lambda p: p == CONFIG_MODULE,
         tuple(sorted(HOOKS_TESTS_IMPORTING_CONFIG | SKILLS_TESTS_IMPORTING_CONFIG)),
