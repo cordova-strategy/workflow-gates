@@ -41,7 +41,22 @@
 # argument.
 #
 # Known gaps:
-# - An over-limit commit can pass with no gate message when: a timeout hits a repo check, the staged-file list or a staged-file read, which skips the checks that need that result; `awk` is missing, which skips the line check; `grep` is missing, which skips every file; a merge, rebase, cherry-pick or revert base is computed and a content-conflicted path's baseline is the merge-tree blob that holds both sides plus conflict-marker lines, so an over-limit resolution that keeps both sides passes; base resolution fails (for example a timeout, a kill, or a missing binary) and the gate falls back to HEAD, which can be looser than the base resolution would have computed; the gate reads the repo of the payload's working directory, not the repo a `git -C <dir> commit` or `cd <dir> && git commit` targets; or a staged path with non-ASCII characters, which git prints quoted by default, misses the path pattern.
+# - An over-limit commit can pass with no gate message in these cases.
+#   A timeout on a repo check, the staged-file list or a staged-file read skips
+#   the checks that need that result.
+#   A missing `awk` skips the line check.
+#   A missing `grep` skips every file.
+#   When a merge, rebase, cherry-pick or revert base is computed, a
+#   content-conflicted path's baseline is the merge-tree blob that holds both
+#   sides plus conflict-marker lines, so an over-limit resolution that keeps
+#   both sides passes.
+#   When base resolution fails (for example a timeout, a kill, or a missing
+#   binary), the gate falls back to HEAD, which can be looser than the base
+#   resolution would have computed.
+#   The gate reads the repo of the payload's working directory, not the repo a
+#   `git -C <dir> commit` or `cd <dir> && git commit` targets.
+#   A staged path with non-ASCII characters, which git prints quoted by
+#   default, misses the path pattern.
 
 set -uo pipefail
 
