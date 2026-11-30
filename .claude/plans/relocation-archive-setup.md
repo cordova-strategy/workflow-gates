@@ -78,15 +78,17 @@ Alternatives set aside:
 
 - The usage becomes the two forms above. `--check` alone stays the per-account check.
 - Every run that passes the argument and environment checks prints `Account:` and then `Root:` first. A non-zero exit with no `Root:` line stops the archive step for every account. The runbook's own rules change with it:
-  - It asks each account's consent question after that account's `--check`, with the content its consent item cites (below).
+  - It asks each account's consent question after that account's `--check`, unless that check showed the account finished (below), with the content its consent item cites (below).
   - Each account's real run carries the same account prefix as the `--check` whose `Account:` line went with that question. A real run whose `Account:` line differs, whatever its exit status, stops the archive step, because the script does not bind the account. The runbook shows both lines, says that account's setting may now be on, and points at § "Setup" step 4.
   - Its item saying the script prints that account's `Archive:` line becomes:
     - `--check` prints it unless the key reads off or `clear-stale` failed, whatever else the check refused.
     - A real run prints it only at its last step, or when it refuses an `unreadable` key.
     - A failed `clear-stale` prints none and refuses with its own stderr line.
-  - When a check prints `Root: none`, it runs § "Setup" step 2's link check, with paths spelled by its own path rule, and then asks "Use the default folder, or one you name?" as step 2 allows.
-  - Each chosen account's real run takes the folder options when the `--check` just before it printed `Root: none`, and none when it printed `Root: ready`. A folder refusal, a disk mismatch or a smoke-test failure asks the question again.
+  - When a check prints `Root: none`, it runs § "Setup" step 2's `ls -ld` and then `df -P`, with paths spelled by its own path rule. It then asks "Use the default folder, or one you name?" as step 2 allows.
+  - Each chosen account's real run takes the folder options when the `--check` just before it printed `Root: none`, and none when it printed `Root: ready`. After a `Folder: refused`, a disk mismatch or a smoke-test failure, it follows the refusal's next step.
   - Its reason for running `--check` before the real form, that the real form reports only after it writes, becomes: the check's `Root:` line decides the folder options (row51).
+- An account whose `--check` ends with `Archive: ready` and exits 0 is finished, as § "Setup" step 1 says. The runbook asks that account no question and runs no real form for it. It shows the engineer that check's `Account:` and `Archive:` lines, as a report rather than a question, and goes on to the next account's `--check`.
+  - A finished account therefore reaches neither the exclusion confirmation below nor the hand smoke test, so a run where every account is finished reaches neither. That plan decides whether its relocation step asks the exclusion question before it relies on the archive.
 - The named-folder branch, in order:
   1. The engineer creates the empty folder with the volume mounted.
   2. The agent runs `--check --folder '<dir>'` and shows the `Folder:` line. It reads that line, not the exit status, because the check exits 1 while the root is absent.
@@ -114,7 +116,7 @@ Alternatives set aside:
 - Its Verification step 6 probe runs only `--check`. That plan decides whether the probe also covers `--check --folder`, which names a path outside the session's worktree.
 - Its Out of scope note "How the script treats a root linked to another volume is that plan's to decide" is settled by M2.
 - The runbook runs the real form only for an account the engineer's own answer in that session chose (row15), because the real form writes the key through `config-set.sh` and `docs/config-file.md` § "Writing a value" governs that.
-- That plan rechecks the skill's 125-line budget and its `Projected diff:`, which now absorb the folder question, the preview, the moved exclusion confirmation, the default-folder link check and the account comparison.
+- That plan rechecks the skill's 125-line budget and its `Projected diff:`, which now absorb the folder question, the preview, the moved exclusion confirmation, the default-folder link and mount-point check and the account comparison.
 
 **Root problem.** No command sets up one account's branch-records archive. PR 3's runbook would hand the engineer manual steps on every machine, and § "Setup" bars an agent session from creating the readiness file, the one step the engineer asked the agent to do (row9). This PR delivers the script and the § "Setup" that runs it.
 
@@ -187,6 +189,7 @@ Alternatives set aside:
 53. Asked, in the session's words, "Proceed at the new size?", given that the fixes from the code review of this plan raise the top estimate to about 1,585 changed lines against the 1,575 row52 answered, the engineer chose to proceed at the new size. [engineer-verified: "Proceed at 1,585 (Recommended)"] (anchors: root)
 54. Asked, in the session's words, whether the script should keep its own smoke test, given that the code review said it forces the scratch folder, the cleanup logic, the second disk check and the risk row44 records, the engineer chose to keep it. [engineer-verified: "Keep it (Recommended)"] (anchors: root)
 55. Asked, in the session's words, "Proceed at 1,589?", given that the fixes from the third code-review round of this plan put the top estimate at about 1,589 changed lines against the 1,585 row53 answered, the engineer chose to proceed at the new size. [engineer-verified: "Proceed at 1,589 (Recommended)"] (anchors: root)
+56. Asked, in the session's words, "Split into smaller PRs now, or proceed?", given that the staged implementation measured 2,585 changed lines against the 1,589 row55 answered, the engineer chose to proceed at that count. [engineer-verified: "Proceed anyway"] (anchors: root)
 
 **Mechanism justifications:**
 
@@ -217,10 +220,11 @@ Alternatives set aside:
   - The folder checks run only against a `none` root. Against a `ready` root the run writes nothing in the folder, so it only matches the option and does not compare `--confirm-disk`:
     - `--default-folder` matches an unlinked root.
     - `--folder <dir>` matches a link whose realpath is `<dir>`'s.
-  - The named-folder checks run on `<dir>`'s realpath, in this order, and each failure prints its own `Folder: refused` reason. The folder must be:
-    - an existing directory;
-    - readable, writable and searchable by the running user;
+  - The named-folder checks run on `<dir>`'s realpath, in this order. The folder must be:
+    - an existing directory the running user can list;
+    - readable, writable and searchable by the running user, as `os.access` reports it;
     - without entries, dotfiles included. A leftover scratch directory (M3) is an entry like any other.
+  - Each of those rules has one `Folder: refused` reason, with the `strerror` text of the `OSError` that failed it appended when one did. All three share one next step (M3).
   - Given up with those checks (row41):
     - No owner or mode check. A named folder other local users can list shows them the encoded account directory names, and § "Setup"'s `mkdir -m 700` is the remaining guard (M4).
     - No check that the folder is not the root path's parent or an ancestor of it. An empty `~/.local/state`, or an empty `~/.local`, passes, and the root then links to a folder that holds the root.
@@ -229,8 +233,8 @@ Alternatives set aside:
   - Lighter primitives for the confirmation all fail: a `--yes` flag binds to no disk, a prompt cannot be answered from an agent's Bash call, and output after the write shows the disk too late. A value re-derived at write time is the lightest that binds the engineer's answer to the disk at that moment.
   - The default folder gets no disk preview and no check of what `~/.local` or `~/.local/state` is. That departs from row8's last bullet, as this plan's own judgment, not an engineer answer:
     - `--check` takes no `--default-folder` (M3), and the real form creates the root wherever `~/.local/state` resolves, links followed (row42).
-    - § "Setup" step 2 instead sends an engineer whose `~/.local` or `~/.local/state` is a link to a named folder, whose disk the script shows (M4).
-    - A script refusal of such a link was set aside. This repo's `install.sh` never makes one, since it creates `~/.local/bin` with `mkdir -p` before stow runs (`install.sh:138-143`). The doc check costs no script or test lines, and PR 3's runbook only cites it.
+    - § "Setup" step 2 instead checks `~/.local` and `~/.local/state` for a link with `ls -ld` and for a mount point with `df -P`, and sends an engineer whose `~/.local` or `~/.local/state` is either to a named folder, whose disk the script shows (M4).
+    - A script refusal of either was set aside. This repo's `install.sh` never makes such a link, since it creates `~/.local/bin` with `mkdir -p` before stow runs (`install.sh:138-143`). The doc check costs no script or test lines, and PR 3's runbook only cites it.
   - Binding the readiness file to the confirmed disk:
     - Comparing mount points only around the link would leave the whole smoke test as a window. The recheck after the readiness file's create catches a volume that drops before the create and is still gone at the recheck. The undo's removal by path then reaches a file that landed on a leftover folder of the parent disk.
     - Given up (row39): binding by a directory descriptor, with a device and inode check and descriptor-relative creates and removals. Without it:
@@ -250,7 +254,7 @@ Alternatives set aside:
     - any positional argument;
     - `-h`, `--help` or an abbreviated option name.
   - A usage error prints one stderr line with the script's prefix and no usage block.
-  - The environment comes next, in every mode. `HOME` must be set, absolute and an existing directory, and the script reads it from its environment only. `config_dir()` must resolve to an existing directory, so `config-set.sh` never creates a mistyped account (row13).
+  - The environment comes next, in every mode. `HOME` must be set, absolute and a directory the running user can reach, and the script reads it from its environment only. `config_dir()` must resolve to a directory the running user can reach, so `config-set.sh` never creates a mistyped account (row13). Each of the two checks has one reason, whatever made it fail.
   - Every `clear-stale --dry-run` call must exit 0, because only exit 0 shows the lib ran (row47). A non-zero exit or a signal death is a refusal that names the command and its status, and its next step is the command's relayed stderr. That holds at the key read, under `--check` and in phase 3, and such a call yields no `Archive:` line.
   - The key state is one of three, read with both commands once `clear-stale` has exited 0 (row34, row35):
     - `on`: `config-get.sh` exits 0.
@@ -289,7 +293,7 @@ Alternatives set aside:
       - It removes nothing recursively except its own scratch directory.
     - After the archive goes live, it removes and alters nothing at the root path or in the archive, because a writer may already have copied into it. A later run reads `Root: ready` and needs no folder option.
     - An undo removal that raises, "no such file" included, prints the failed-undo line, which names what stayed by its role rather than its path. The later steps still run.
-  - The key line (row38). The run records that it called `config-set.sh agent_branch_records true` just before it starts that child, so an interrupt during the call still counts. When it called it and does not end at `Archive: ready`, whether by a refusal, an exception or an interrupt, it prints one stderr line first in its `finally`, before any undo step, and never writes the key again. The docstring owns its wording, which says:
+  - The key line (row38). The run records that it called `config-set.sh agent_branch_records true` just before it starts that child, so an interrupt during the call still counts. When it called it and does not end at `Archive: ready`, whether by a refusal, an exception or an interrupt, it prints one stderr line. It prints that line first in its `finally`, before any undo step. It never writes the key again. The docstring owns the line's wording, which says:
     - This run asked `config-set.sh` to turn the account's archive setting on, so it may now be on. That holds whatever `config-set.sh` returned (row13).
     - While the setting is on and the archive is unavailable, the cleanup scripts refuse and the ledger sweep keeps due files, except where `docs/agent-branch-records.md` § "Fail direction" says a failure reads the setting as off.
     - Turning it off goes through `docs/config-file.md` § "Writing a value", and the next ledger sweep then deletes due ledger files with no copy (`docs/agent-branch-records.md` § "Ledger copies").
@@ -312,22 +316,34 @@ Alternatives set aside:
     - `config-get.sh`'s and `config-set.sh`'s stderr passes through.
     - `clear-stale`'s stderr is relayed only when the run does not end at `Archive: ready`, so a missing `cleanupPeriodDays` does not mark a good run (row11).
     - Smoke-tool output, on both streams, is captured and replaced by a reason naming the tool and its exit status.
-    - Every `OSError` becomes a reason naming the failed step's role, without the error's file name. Any other exception prints only its type name. Neither prints a traceback.
-    - Paths print as they are. A folder or link target whose name holds a newline can split a `Folder:` or `Root:` line, and a misread line fails closed: the real form compares `--confirm-disk` with the mount point it derives itself (M2), and a real run with no folder option refuses a `none` root. A refusal of control characters is set aside as this plan's own judgment, because it would cost a check and a case for that risk. § "Setup"'s quoting rule keeps a shown path from running as shell syntax (M4).
+    - No reason the script derives from an exception carries a file name, and none prints a traceback:
+      - An `OSError` in one of the script's own filesystem steps or in the smoke test, a missing smoke tool or working directory included, gives a reason naming the step's role, with the error's `strerror` text.
+      - An `OSError` that fails a named-folder rule gives that rule's reason, which M2 says carries the `strerror` text.
+      - An `OSError` while checking `HOME` or the config directory gives that check's one reason.
+      - Any other exception, an `OSError` starting a sibling script included, prints only its type name.
+    - Paths print as they are.
+      - A folder or link target whose name holds a newline can split a `Folder:` or `Root:` line.
+      - A misread line fails closed, through two guards:
+        - the real form compares `--confirm-disk` with the mount point it derives itself (M2);
+        - a real run with no folder option refuses a `none` root.
+      - A refusal of control characters is set aside as this plan's own judgment, because it would cost a check and a case for that risk.
+      - § "Setup"'s quoting rule keeps a shown path from running as shell syntax (M4).
   - Each refusal's next step, whose wording the docstring owns:
-    - no root and no folder option: the engineer chooses (§ "Setup" step 2);
+    - no root and no folder option, and a named folder that breaks any of M2's three rules: the engineer chooses the default folder or names one (§ "Setup" step 2);
     - `Root: unusable`: an agent stops, and the engineer's hand fix is § "Setup" step 5;
-    - `Folder: refused`: the fix for that rule, such as a new empty subfolder when hidden entries count;
-    - a disk mismatch: preview again and ask the engineer, never reusing a mount point from a refusal;
-    - a folder option that contradicts a ready root: the archive exists, so rerun with no folder option, and moving it is manual;
+    - a disk mismatch at either comparison: preview again with `--check --folder` and ask the engineer;
+    - a folder option that contradicts a ready root: rerun `--check`;
+      - that check prints `Root: ready`, so the consent question names its resolved root (M4);
+      - moving the archive stays manual;
     - a smoke-test failure: the smoke test failed in the staging folder, so run § "Setup"'s smoke-test block on it to see the tool's own message, or choose another folder;
     - an entry appearing at the root path or a readiness path: rerun `--check`;
-    - an `unreadable` key, or a last line other than `Archive: ready`: that `Archive:` line's row in § "When a script refuses";
+    - an `unreadable` key, and a phase-3 `clear-stale` that exits 0 without printing `Archive: ready`, share one next step: that `Archive:` line's row in § "When a script refuses", or, when no `Archive:` line printed, the stderr the run printed, then rerun `--check`;
     - a failed `clear-stale`: the `review-ledger.sh` stderr relayed above it, then rerun `--check`;
     - a failed key write: `config-set.sh`'s own stderr and `docs/config-file.md` § "Writing a value";
-    - an environment refusal: set `HOME`, use an absolute `CLAUDE_CONFIG_DIR`, or name an existing config directory;
+    - an environment refusal: set `HOME`, use an absolute `CLAUDE_CONFIG_DIR`, name an existing config directory, or restore the running user's search access to that directory and its parents;
     - a failed create of `~/.local/state`: an agent stops, and the engineer's hand fix is § "Setup" step 5;
-    - a failed undo step, or an interrupt: rerun `--check` and follow § "Setup" step 6. The key line carries its own next step.
+    - a sibling script that cannot start: repair the claude-config install or the `PATH` so it can run, then rerun `--check`;
+    - a failed undo step, an interrupt, or any other unexpected exception: rerun `--check` and follow § "Setup" step 6. The key line carries its own next step.
   - The smoke test runs only when this run creates the archive, and every write is conditional, so a rerun after exit 0 writes nothing.
   - Set aside:
     - Smoke-testing on every run, which writes on a rerun.
@@ -351,16 +367,21 @@ Alternatives set aside:
       - a folder option, only when the engineer's own message names that choice;
       - `--confirm-disk`, only after the engineer's own message confirms the mount point on a `Folder:` line the agent showed;
       - relayed or quoted text counts as neither.
-    - After a disk mismatch or `Folder: refused`, an agent previews and asks again. It never takes a mount point from a refusal.
+    - After a disk mismatch or a `Folder: refused`, an agent follows the refusal's next step and never takes a mount point from a refusal.
     - An agent never creates, removes or renames anything at the root path, and never creates the readiness file, except through the script's real form.
     - The module docstring owns the output lines, the reasons and the exit status.
     - An agent single-quotes every path it spells in a command, the account prefix, `--folder` and `--confirm-disk` included, because a volume's name, and so its mount point, can hold shell syntax. When a value holds a single quote, the agent stops and gives the engineer that account's commands to run from their own terminal, quoting the values themselves.
     - The lead keeps line 11's write-access paragraph and the sentence saying that moving an existing root is manual. The quoting rule above takes the place of line 7's quoting note.
   - Its steps:
-    1. Run `--check`, and check that the `Account:` line names the account you meant. Its exit 1 is normal before setup, so read its lines.
-    2. On `Root: none`, before offering the default folder, check with `ls -ld ~/.local ~/.local/state` that neither is a link. An `ls` error saying a path does not exist passes, because the real form creates that path. The script shows no disk for the default folder, which lands wherever those paths resolve. Then the engineer chooses:
-       - The default folder, only when neither is a link. Go to step 3.
-       - Their own folder, the only choice when either is a link:
+    1. Run `--check`, and check that the `Account:` line names the account you meant. Its exit 1 is normal before setup, so read its lines. When it ends with `Archive: ready` and exits 0, the account is already set up, so its flow ends there and the next account starts from step 1. An agent still shows the engineer that check's `Account:` and `Archive:` lines.
+    2. On `Root: none`, before offering the default folder, run both checks:
+       - `ls -ld ~/.local ~/.local/state` shows that neither is a link.
+       - `df -P ~ ~/.local ~/.local/state` shows the same `Mounted on` value on all three lines, so neither `~/.local` nor `~/.local/state` is a mount point.
+       - An `ls` or `df` error saying a path does not exist passes for that path, because the real form creates it. `df` still prints a line for each path that exists, so a mount at `~/.local` shows whether or not `state` exists.
+
+       The script shows no disk for the default folder, which lands wherever those paths resolve. The archive is pruned by hand and grows with every removed worktree and swept ledger file (§ "Known limits"), so the choice is also one of capacity. Then the engineer chooses:
+       - The default folder, only when neither is a link or a mount point. Go to step 3.
+       - Their own folder, the only choice when either is a link or a mount point:
          1. The engineer creates it empty with `mkdir -m 700` while the volume is mounted. The script does not check its owner or mode. An entry Finder adds, such as `.DS_Store`, counts as an entry.
          2. Run `--check --folder '<dir>'` and show the `Folder:` line.
          3. The engineer confirms that the line names the mount point they expect. For a folder meant to be on another volume, that is the volume's own mount point, and a parent folder or `/` means the folder is not on it, usually because the volume is unmounted. For a folder on the main disk, that disk's mount point, `/` or a separate home partition, is the expected answer.
@@ -386,11 +407,11 @@ Alternatives set aside:
        - A directory that holds anything: never delete it while it holds account directories, because it may hold the only copies of archived records (§ "Ledger copies").
        - A root built by hand on the intended, mounted volume: run the smoke-test block on it from your own terminal, then create the readiness file with line 15's `touch` command, never from an agent session.
        - Any other reason: fix the entry the reason names. For a permission or I/O error, check that the volume grants access to the process that ran the script. Then rerun step 1.
-    6. After an interrupted run of the script or of the smoke-test block, or a stderr line about a failed undo step, an agent reruns `--check` and reports its lines. It removes nothing. Every removal below is the engineer's, from their own terminal:
-       - Each `rm -r` below follows `ls -d '<folder>'/.agent-branch-records-setup.*`, the folder an absolute path in single quotes as in the smoke-test block, and names only the entries it listed, each spelled in full the same way, so no glob reaches `rm -r`.
+    6. After an interrupted run of the script or of the smoke-test block, a stderr line about a failed undo step, or a refusal that says to follow step 6, an agent reruns `--check` and reports its lines. It removes nothing. Every removal below is the engineer's, from their own terminal:
+       - Every removal below, `rm` and `rmdir` included, follows `ls -lA '<folder>'`, the folder an absolute path in single quotes as in the smoke-test block. Each `rm -r` names only the entries that listing showed, each spelled in full, so no glob reaches `rm -r`.
        - `Root: none`: with the volume mounted, remove each listed `.agent-branch-records-setup.*` scratch directory from `~/.local/state` or the named folder with `rm -r`, and any readiness file left in the named folder with plain `rm`, then rerun from step 1.
        - `Root: unusable` for an empty root directory, or one holding only `.agent-branch-records-setup.*` entries: remove the listed entries with `rm -r`, then the directory with `rmdir`, and rerun from step 1. Never complete it with `touch`.
-       - `Root: ready`: remove any listed `.agent-branch-records-setup.*` scratch directory left in the root with `rm -r`, then rerun the real form with no folder option.
+       - `Root: ready`: remove any listed `.agent-branch-records-setup.*` scratch directory left in the root with `rm -r`, then rerun from step 1.
        - After a stderr line saying the archive setting may be on, or a killed run, `--check` prints an `Archive:` line unless the setting reads off or `clear-stale` failed. Turning it off goes through `docs/config-file.md` § "Writing a value", after which the next sweep deletes due ledger files with no copy (§ "Ledger copies").
   - Step 5's `touch` bullet keeps line 15's bare-mountpoint reason.
   - It keeps the smoke-test block as the hand form, rewritten to take a target folder:
@@ -445,7 +466,10 @@ Alternatives set aside:
       - `--check --folder` contradicting a ready, key-on root: `Folder: refused`, then `Archive: ready`, exit 1;
       - a stale ledger file in the account's ledger directory: stdout holds only the documented lines;
       - with no `settings.json`, `clear-stale`'s stderr line relayed when the run ends short of `Archive: ready`, and absent when it ends there.
-    - The real form against each `unusable` state with no folder option, against the directory without the readiness file under `--default-folder`, and against the dangling link under `--folder` with the correct `--confirm-disk`: its own `Root: unusable` reason, exit 1, the entry unchanged by `snapshot_tree`, no readiness file anywhere and the TOML bytes unchanged. These run with the key on, and each asserts its full stdout: `Account:` and `Root: unusable`, with no `Archive:` line.
+    - The real form against each shape below: its own `Root: unusable` reason, exit 1, the entry unchanged by `snapshot_tree`, no readiness file anywhere and the TOML bytes unchanged. Each starts with the key off, so the unchanged-TOML check fails if the run goes on to turn it on. Each asserts its full stdout: `Account:` and `Root: unusable`, with no `Archive:` line. The shapes:
+      - each `unusable` state with no folder option;
+      - the directory without the readiness file under `--default-folder`;
+      - the dangling link under `--folder` with the correct `--confirm-disk`.
     - A `~/.local/state` that is a dangling link: `--check` prints `Root: none`, and the real form under `--default-folder` exits 1 with the link unchanged, its target still absent and the TOML bytes unchanged (row42). Its one refusal line names § "Setup" step 5 as its next step.
     - The real form with no root and no option refuses, its stderr names § "Setup" and "ask the engineer", and it writes nothing.
     - A quoted non-boolean key row, and a line that mentions the key but does not parse, each refuse under `--default-folder` before any write and print the key-unreadable `Archive:` line.
@@ -520,7 +544,7 @@ One `code-writer` dispatch. The docs name the script's flags, lines and reasons,
     - The disk check identifies a mount point, not a drive (G3). It does not prove the folder is the same directory at both comparisons (row39), and a volume that drops and returns between the readiness file's create and the recheck can pass it (row44).
     - A SIGKILL, or a second signal during the key line or the undo, can leave what M3 lists.
     - The named folder's owner and mode are not checked (row41).
-    - The default folder's disk is neither shown nor confirmed, and a link at `~/.local` or `~/.local/state` moves it (§ "Setup" step 2).
+    - The default folder's disk is neither shown nor confirmed, and a link or a mount point at `~/.local` or `~/.local/state` moves it (§ "Setup" step 2, which checks for both with `ls -ld` and `df -P`).
     - The real form does not compare the account with the engineer's approval (§ "Setup" step 4).
     - The smoke test shows only the running process's access (row30).
 - `claude/.claude/scripts/tests/test_setup_branch_records_archive.py` (new), M5's subprocess cases. Reuse row20's helpers, and alias the autouse fixture as `test_branch_records_lib.py:49-53` does.
@@ -530,7 +554,7 @@ One `code-writer` dispatch. The docs name the script's flags, lines and reasons,
 - `docs/scripts.md`: one entry after `cleanup-idle-open-pr-worktrees.sh` (lines 392-406), per M4.
 - `CHANGELOG.md`: one entry under `[Unreleased]`'s existing `### Added` (line 821), per M4.
 
-Projected diff: about 1,233 to 1,589 changed lines, whose top is the about 1,589 row55 covers. By file: the script 322 to 412, the subprocess tests 520 to 635, the in-process tests 180 to 260, `_branch_records_helpers.py` 55 to 80, `docs/agent-branch-records.md` 140 to 188, and `docs/scripts.md` and `CHANGELOG.md` about 14 together. That passes row27's 400-line gate. Earlier answers covered smaller estimates: row31 800 to 950 lines, row40 1,075 to 1,340, row43 about 1,175 to 1,530, row52 about 1,575 and row53 about 1,585. The fixes taken from review round 3 add about 45 lines. The fixes taken from the security review of the staged plan add about 6: two docstring limits, and § "Setup"'s account-prefix rule, default-folder link check and account check. The fixes taken from review round 4 add about 4 doc lines: step 2's missing-path clause and the split items in step 4 and the lead. The fixes taken from the second security review of the staged plan add none to these files: § "Setup"'s quoting rule takes the place of line 7's quoting note in the lead, and step 4's real-form bullet changes in place. The fixes taken from the third security review of the staged plan add about 3 to 4 doc lines: the lead's three-item consent question and step 6's listing line. Its other fixes change only this plan. No smaller cut stays coherent, because the § "Setup" rule change has to ship with the script it authorizes, and tests ship with the code they test.
+Projected diff: 2,244 changed lines, 2,212 added and 32 deleted, measured, not estimated, with `git diff --cached --numstat <merge-base> -- . ':!.claude/plans'`. It is a snapshot of the staged tree, and it leaves out `.claude/plans/` as `require-diff-size-prompt.sh:13-14` does. The count exceeds row27's 400-line gate, and row56 records the engineer's answer at the earlier 2,585 count. The count has since fallen to 2,244 after the deletion pass, which is below row56's count. Rows 31, 40, 43, 52, 53 and 55 answered smaller estimates. Added lines by file, which sum to 2,212: the script 619, the subprocess tests 940, the in-process tests 425, `_branch_records_helpers.py` 134, `docs/agent-branch-records.md` 87, `docs/scripts.md` 2 and `CHANGELOG.md` 5. The 32 deleted lines are `_branch_records_helpers.py`'s 10 and `docs/agent-branch-records.md`'s 22. No smaller cut stays coherent, because the § "Setup" rule change has to ship with the script it authorizes, and tests ship with the code they test.
 
 ## Verification
 
@@ -559,7 +583,7 @@ Projected diff: about 1,233 to 1,589 changed lines, whose top is the about 1,589
    - the undo and the key line run only for a refusal or an interrupt: the `RuntimeError` arm;
    - the key line printed whenever `config-set.sh` was called: the `--default-folder` success case, through the output contract;
    - the key line's record set only after `config-set.sh` returns: the in-process `config-set.sh` interrupt arm;
-   - an `OSError` reason that prints the error's text: the `ENOSPC` case, through the output contract;
+   - an `OSError` reason that prints the error's file name: the `ENOSPC` case, through the output contract;
    - no key line after a run that turned the key on and ended short of `Archive: ready`: the read-only account directory case's `false` arm.
 5. On the macOS development machine, with a throwaway `HOME` and config dir, record each mount point printed. The main session runs this step, not the `code-writer` dispatch, because it needs the engineer's own messages.
    - Every `HOME`, config dir, `--folder`, disk image and attach directory lies under one temporary directory the session creates for this step, except the real-home folder in the bullet that cites row29.
@@ -579,8 +603,11 @@ Projected diff: about 1,233 to 1,589 changed lines, whose top is the about 1,589
    - `git grep -n -e 'step 4 smoke' -e 'Create the sentinel' docs/agent-branch-records.md` lists nothing.
    - `git grep -n 'scripts/setup-branch-records-archive.py' docs/agent-branch-records.md` lists § "Setup"'s commands, each with the installed path.
    - § "Setup" places the exclusion step before the real-form step.
-   - § "Setup" step 6 gives every removal to the engineer and says an agent removes nothing. Its `ls -d` line comes before every `rm -r`, and no `rm -r` in step 6 holds a glob.
-   - `git grep -n -F 'ls -ld ~/.local ~/.local/state' docs/agent-branch-records.md` lists one line, in step 2.
+   - § "Setup" step 6 gives every removal to the engineer and says an agent removes nothing.
+   - Step 6's `ls -lA '<folder>'` line comes before every `rm`, `rm -r` and `rmdir` in it.
+   - ``git grep -n -E '`rm -r [^`]*\*' docs/agent-branch-records.md`` lists nothing, so no `rm -r` command holds a `*`.
+   - `git grep -n -F 'the account is already set up' docs/agent-branch-records.md` lists one line, in step 1.
+   - `git grep -n -F 'ls -ld ~/.local ~/.local/state' docs/agent-branch-records.md` and `git grep -n -F 'df -P ~ ~/.local ~/.local/state' docs/agent-branch-records.md` each list one line, in step 2. ``git grep -n -F 'nor `~/.local/state` is a mount point' docs/agent-branch-records.md`` lists the `df -P` line.
    - `git grep -n -F -e "--confirm-disk '" docs/agent-branch-records.md` lists step 4's real-form command, and `git grep -n -F -e "--folder '" docs/agent-branch-records.md` lists steps 2 and 4.
    - `git grep -n -e 'same account prefix' -e 'names the account the engineer approved' docs/agent-branch-records.md` lists the lead's prefix rule and step 4's account check, both in § "Setup".
    - One read-through of § "Setup" and of this plan's Verification, whose result the PR body records, finds no step and no Verification item that directs an agent to do any of the acts below. Test runs on pytest's `tmp_path` fixture accounts, which `assert_lib_env_confined` confines (row50), are not such acts, and neither is step 5's removal of its own temporary directory.
@@ -590,8 +617,8 @@ Projected diff: about 1,233 to 1,589 changed lines, whose top is the about 1,589
      - making a step 6 removal.
    - The smoke-test block sets `folder=`, its first command is `mkdir -m 700 "$scratch"`, and every later command runs only after that one succeeds.
    - `git grep -n 'mkdir -p' docs/agent-branch-records.md` lists no line inside the smoke-test block.
-   - `git grep -n 'agent-branch-records-setup\.' docs/agent-branch-records.md` lists the block's `scratch=` line, step 6's `ls -d` line and its `rm -r` bullets, each spelling the shared scratch prefix.
-7. In the PR body, name the passing test for each item in "Interface changes PR 3's plan needs" that describes this script's behavior, and for each surviving item this script owns in `relocation-runbook.md`'s "Interfaces PR 3 relies on". Items that only edit PR 3's own text need none. An item stating a known limit, such as what a killed run or a second signal can leave, cites the docstring's limit instead of a test. PR 3's Verification step 5 reads them.
+   - `git grep -n 'agent-branch-records-setup\.' docs/agent-branch-records.md` lists the block's `scratch=` line and step 6's three `rm -r` bullets, each spelling the shared scratch prefix.
+7. In the PR body, name the passing test for each item in "Interface changes PR 3's plan needs" that describes this script's behavior, and for each surviving item this script owns in `relocation-runbook.md`'s "Interfaces PR 3 relies on". Items that only edit PR 3's own text need none. An item stating a known limit, such as what a killed run or a second signal can leave, cites the docstring's limit instead of a test. The finished-account item's test is `test_ready_root_with_key_on_prints_the_archive_line_and_exits_0` in `test_setup_branch_records_archive.py`. PR 3's Verification step 5 reads them.
 8. `/code-review`.
 
 ## Out of scope
@@ -601,8 +628,12 @@ Projected diff: about 1,233 to 1,589 changed lines, whose top is the about 1,589
 - **A permission rule or a PreToolUse ask hook for the script.** This is the plan's own judgment, not an engineer answer.
   - Consent to the real form stays a § "Setup" rule, which Verification step 6's read-through checks, and it guards a cooperative agent's mistake. So does § "Setup"'s bar on creating anything at the root path by hand. No argument the script checks, `--confirm-disk` included, binds the engineer, because an agent can supply each one (the folder-choice list above).
   - No layer keyed on the script defends against an agent steered past § "Setup", because the script makes no write an agent's Bash tool could not already make. `docs/config-file.md:257` says the same of the key writer: `config-set.sh` "is a convention, not a gate, because it adds no write an agent's Bash tool could not already make". The key gets neither the notice nor an ask rule (`docs/config-file.md:253`, row14), and no hook under `claude/.claude/hooks/` names `agent-branch-records`.
-  - The sibling writers' real forms sit in `permissions.ask` and their `--dry-run` forms in `allow` (`claude/.claude/settings.json:29-32, 37-44`), but those rules match only the unprefixed spelling, which acts on the session's own account. § "Setup" spells a `CLAUDE_CONFIG_DIR=` or `env -u CLAUDE_CONFIG_DIR` prefix for every other account, and a prefixed command "is a spelling no ask rule is shown to match" (`docs/config-file.md:224`; the env prefix is named at `:266`). An exact rule also cannot name the `--folder` form's per-run values. So a rule would gate the session's own `--default-folder` run at most.
-  - A PreToolUse hook could match the script after `_lib_fragment_command_word` skips a `NAME=value` prefix (`claude/.claude/hooks/_lib.sh:2748`). That scan resolves the `env -u CLAUDE_CONFIG_DIR` spelling to `CLAUDE_CONFIG_DIR`, because it skips `-u` but not its operand (`_lib.sh:2751-2767`), so a hook would need its own match there. Either way it would still gate only the script's spelling of those writes, and it would add a gate, a `docs/hooks.md` entry, a README hooks-table row and tests past row53's size.
+  - A permission rule would gate the session's own `--default-folder` run at most. The sibling writers' real forms sit in `permissions.ask` and their `--dry-run` forms in `allow` (`claude/.claude/settings.json:29-32, 37-44`), but a rule of that kind falls short twice:
+    - It matches only the unprefixed spelling, which acts on the session's own account. § "Setup" spells a `CLAUDE_CONFIG_DIR=` or `env -u CLAUDE_CONFIG_DIR` prefix for every other account, and a prefixed command "is a spelling no ask rule is shown to match" (`docs/config-file.md:224`; the env prefix is named at `:266`).
+    - An exact rule cannot name the `--folder` form's per-run values.
+  - A PreToolUse hook would still gate only the script's spelling of those writes, and it costs more:
+    - It needs its own match for one prefix. `_lib_fragment_command_word` skips a `NAME=value` prefix (`claude/.claude/hooks/_lib.sh:2748`), but it resolves the `env -u CLAUDE_CONFIG_DIR` spelling to `CLAUDE_CONFIG_DIR`, because it skips `-u` but not its operand (`_lib.sh:2751-2767`).
+    - It adds a gate, a `docs/hooks.md` entry, a README hooks-table row and tests on top of the measured `Projected diff:` count.
   - Accepted residual risk: an agent steered past § "Setup" can route every key-on account's later copies to a folder it chose, one a sync client copies off the machine included.
 - **Time caps on the script's own filesystem calls.** The lib caps its unattended writers. An interrupt of this script raises `KeyboardInterrupt`, which runs the undo without waiting on a stuck child (M3, row46). A call of the script's own stuck in uninterruptible I/O can outlast every signal, and § "Setup" step 6 recovers what a SIGKILL then leaves. The docstring states the limit.
 - **Changing the lib's readiness contract or the root path** (row33). This repo owns `_branch-records-lib.sh`, but three shipped writers and their doc rest on the contract, so a change needs its own design.

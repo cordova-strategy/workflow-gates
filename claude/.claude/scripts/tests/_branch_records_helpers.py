@@ -10,11 +10,12 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import stat
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,7 +45,7 @@ HOOKS_LIB = HOOKS_DIR / "_lib.sh"
 CALLER_UMASK = "0022"
 _REPORT_DELIMITER = "@@CALL@@"
 # Only has to exceed a call's normal latency under the parallel pass; no external document specifies it.
-_SUBPROCESS_TIMEOUT_SECONDS = 60
+SUBPROCESS_TIMEOUT_SECONDS = 60
 
 # Each call runs with its stdout sent to a file, so the report can assert the call printed nothing.
 _DRIVER = f"""
@@ -91,6 +92,10 @@ def account_component(config_dir: Path) -> str:
     return str(config_dir.resolve()).replace("%", "%25").replace("/", "%2F")
 
 
+def account_config_file(config_dir: Path) -> Path:
+    return config_dir / "claude-config.toml"
+
+
 def account_directory(env: dict[str, str]) -> Path:
     return archive_root(env) / account_component(Path(env["CLAUDE_CONFIG_DIR"]))
 
@@ -122,7 +127,7 @@ def build_archive_env(
         assert tmp_path in directory.parents, f"{directory} is outside {tmp_path}"
     home.mkdir(exist_ok=True)
     resolved_config_dir.mkdir(parents=True, exist_ok=True)
-    (resolved_config_dir / "claude-config.toml").write_text("" if key_line is None else key_line + "\n")
+    account_config_file(resolved_config_dir).write_text("" if key_line is None else key_line + "\n")
 
     env = dict(_clean_env() if base_env is None else base_env)
     env["HOME"] = str(home)
@@ -247,7 +252,7 @@ def assert_script_env_confined(env: dict[str, str], base: Path | None = None) ->
     base = _script_env_base if base is None else base
     assert base is not None, "the module did not install the pinned_script_env_base fixture"
     _assert_variable_confined_to(base, env, "CLAUDE_CONFIG_DIR", base)
-    config_file = Path(env["CLAUDE_CONFIG_DIR"]) / "claude-config.toml"
+    config_file = account_config_file(Path(env["CLAUDE_CONFIG_DIR"]))
     if config_file.is_file() and "agent_branch_records" in config_file.read_text():
         _assert_variable_confined_to(base, env, "HOME", base)
 
@@ -282,7 +287,7 @@ def run_lib(
         capture_output=True,
         text=True,
         check=False,
-        timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+        timeout=SUBPROCESS_TIMEOUT_SECONDS,
     )
     calls = []
     for block in result.stdout.split(_REPORT_DELIMITER + "\n")[1:]:
@@ -361,7 +366,7 @@ def reason_variables() -> dict[str, str]:
         'for name in "${!_BRANCH_RECORDS_REASON_@}"; do printf \'%s\\0%s\\0\' "$name" "${!name}"; done'
     )
     output = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS
+        ["bash", "-c", script], capture_output=True, text=True, check=True, timeout=SUBPROCESS_TIMEOUT_SECONDS
     ).stdout
     parts = output.split("\0")[:-1]
     prefix = "_BRANCH_RECORDS_REASON_"
@@ -416,13 +421,18 @@ def list_tree(root: Path) -> list[str]:
 
 
 @contextlib.contextmanager
-def read_only(directory: Path) -> Iterator[None]:
-    original_mode = stat.S_IMODE(directory.stat().st_mode)
-    directory.chmod(0o500)
+def mode_restored(path: Path, mode: int) -> Iterator[None]:
+    """Sets `path` to `mode` for the block, then puts back the mode it had."""
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    path.chmod(mode)
     try:
         yield
     finally:
-        directory.chmod(original_mode)
+        path.chmod(original_mode)
+
+
+def read_only(directory: Path) -> contextlib.AbstractContextManager[None]:
+    return mode_restored(directory, 0o500)
 
 
 def shim_path_env(env: dict[str, str], shim_dir: Path) -> dict[str, str]:
@@ -507,6 +517,120 @@ def assert_cleanup_manifest(
     assert manifest["worktree_path"] == worktree_path
     assert manifest["main_worktree_path"] == main_worktree_path
     assert manifest["agent_reviews"] == "copied"
+
+
+# Spelled out, not read from setup-branch-records-archive.py, so a change to what the script emits still fails a test.
+SETUP_SCRIPT = SCRIPTS_DIR / "setup-branch-records-archive.py"
+SETUP_KEY_NAME = "agent_branch_records"
+SETUP_ACCOUNT_LABEL, SETUP_ROOT_LABEL, SETUP_FOLDER_LABEL, SETUP_ARCHIVE_LABEL = "Account:", "Root:", "Folder:", "Archive:"
+SETUP_ACCOUNT_PREFIX = f"{SETUP_ACCOUNT_LABEL} "
+SETUP_ROOT_NONE_LINE = "Root: none"
+SETUP_ROOT_READY_PREFIX = "Root: ready ("
+SETUP_ROOT_CREATED_PREFIX = "Root: created ("
+SETUP_ROOT_UNUSABLE_PREFIX = "Root: unusable ("
+SETUP_FOLDER_REFUSED_PREFIX = "Folder: refused ("
+SETUP_ARCHIVE_READY_PREFIX = "Archive: ready ("
+SETUP_ARCHIVE_UNAVAILABLE_PREFIX = "Archive: unavailable ("
+SETUP_STDOUT_PREFIXES = (
+    SETUP_ACCOUNT_PREFIX,
+    f"{SETUP_ROOT_LABEL} ",
+    f"{SETUP_FOLDER_LABEL} ",
+    SETUP_ARCHIVE_READY_PREFIX,
+    SETUP_ARCHIVE_UNAVAILABLE_PREFIX,
+)
+SETUP_STDERR_PREFIX = "setup-branch-records-archive.py: "
+SETUP_KEY_LINE_MARKER = "asked config-set.sh to turn this account's archive setting on"
+SETUP_INTERRUPT_MARKER = "the run was interrupted"
+SETUP_SCRATCH_PREFIX = ".agent-branch-records-setup."
+SETUP_DOC_PATH = "docs/agent-branch-records.md"
+SETUP_CONFIRM_DISK_MISMATCH_TEXT = "--confirm-disk does not match the disk the named folder is on"
+SETUP_FOLDER_MISSING_REASON = "the named folder is not an existing directory the running user can list"
+SETUP_HOME_UNUSABLE_REASON = "HOME is unset, relative or not a directory this user can reach"
+SETUP_CONFIG_UNUSABLE_REASON = "the config directory is not a directory this user can reach"
+SETUP_ARCHIVE_ROW_NEXT_STEP = "see that Archive: line's row"
+SETUP_NEXT_RERUN_CHECK_JOIN = "; rerun --check. "
+SETUP_NEXT_HAND_FIX = "an agent stops, and the engineer fixes it by hand (step 5)"
+SETUP_DID_NOT_END_READY_REASON = "the run did not end at an Archive: ready line"
+SETUP_FOLDER_LINE = re.compile(r"Folder: (?P<folder>.*) \(disk mounted at (?P<mount_point>.*)\)")
+KEY_OFF_LINE = "agent_branch_records = false"
+
+
+def setup_line_labels(lines: list[str]) -> list[str]:
+    """Each stdout line's first word (`Account:`, `Root:`, `Folder:`, `Archive:`), so a case pins the line order."""
+    return [line.split(" ")[0] for line in lines]
+
+
+def parse_folder_line(line: str) -> tuple[str, str]:
+    """The folder and mount point a `Folder:` line names."""
+    match = SETUP_FOLDER_LINE.fullmatch(line)
+    assert match, line
+    return match["folder"], match["mount_point"]
+
+
+def key_exit_status(env: dict[str, str]) -> int:
+    """config-get.sh's exit status for the archive key: 0 when it reads on, 1 when it reads off or is unreadable."""
+    return subprocess.run(
+        [str(SCRIPTS_DIR / "config-get.sh"), SETUP_KEY_NAME],
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=SUBPROCESS_TIMEOUT_SECONDS,
+    ).returncode
+
+
+def make_empty_folder(tmp_path: Path, name: str = "volume") -> Path:
+    """A mode-700 folder as the engineer creates it for `--folder`: empty, on the volume's own path."""
+    folder = tmp_path / name
+    folder.mkdir(parents=True, mode=0o700)
+    return folder
+
+
+def real_form_arguments(folder: Path, named: bool, mount_point_of: Callable[[Path], str]) -> list[str]:
+    """The real form's options: the confirmed named folder, or the default folder.
+
+    `mount_point_of` is called only for a named folder, because each layer previews the folder its own way.
+    """
+    if not named:
+        return ["--default-folder"]
+    return ["--folder", str(folder), "--confirm-disk", mount_point_of(folder)]
+
+
+def snapshot_tree(root: Path) -> dict[str, tuple]:
+    """Each entry under `root`, `root` itself included, as its relative name, type, mode, link target and bytes.
+
+    The no-write oracle for a refusal or a `--check`: equal snapshots before and after mean nothing changed.
+    An absent `root` gives an empty snapshot.
+    """
+    entries: dict[str, tuple] = {}
+    if not os.path.lexists(root):
+        return entries
+    for path in [root, *sorted(root.rglob("*"))]:
+        status = path.lstat()
+        kind = stat.S_IFMT(status.st_mode)
+        link_target = os.readlink(path) if stat.S_ISLNK(status.st_mode) else None
+        content = path.read_bytes() if stat.S_ISREG(status.st_mode) else None
+        entries[str(path.relative_to(root))] = (kind, stat.S_IMODE(status.st_mode), link_target, content)
+    return entries
+
+
+def assert_setup_output_contract(
+    stdout: str, stderr: str, *, returncode: int, is_check_run: bool, key_line_expected: bool = False
+) -> None:
+    """The output rules every `setup-branch-records-archive.py` run obeys, whatever the case asserts besides."""
+    lines = stdout.splitlines()
+    if not is_check_run:
+        prefixed_stderr_lines = [line for line in stderr.splitlines() if line.startswith(SETUP_STDERR_PREFIX)]
+        if returncode == 0:
+            assert not prefixed_stderr_lines, f"a run that exited 0 printed a prefixed line: {stderr!r}"
+        else:
+            assert prefixed_stderr_lines, f"a run that exited {returncode} printed no prefixed line: {stderr!r}"
+    for line in lines:
+        assert line.startswith(SETUP_STDOUT_PREFIXES), f"unexpected stdout line: {line!r}"
+    assert sum(line.startswith(SETUP_ARCHIVE_LABEL) for line in lines) <= 1, f"more than one Archive: line: {stdout!r}"
+    for stream in (stdout, stderr):
+        assert SENTINEL_NAME not in stream, f"a stream names the readiness file: {stream!r}"
+        assert "Traceback" not in stream, f"a stream holds a traceback: {stream!r}"
+    assert (SETUP_KEY_LINE_MARKER in stderr) == key_line_expected, f"key line expected={key_line_expected}: {stderr!r}"
 
 
 def assert_output_never_mentions_the_archive(output: str, tmp_path: Path) -> None:
