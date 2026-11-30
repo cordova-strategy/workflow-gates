@@ -21,6 +21,7 @@ from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
     REPO_ROOT,
+    SETTINGS_BASE_JSON,
     build_path_without,
     extract_skill_command,
     heading_texts,
@@ -35,7 +36,6 @@ HOOK_PATH = HOOKS_DIR / "send-back-skipped-self-review.sh"
 EVALUATOR_PATH = HOOKS_DIR / "evaluate-code-writer-self-review.py"
 PARSE_GIT_COMMAND_PATH = HOOKS_DIR / "parse-git-command.py"
 CODE_WRITER_PATH = CLAUDE_DIR / "agents" / "code-writer.md"
-SETTINGS_PATH = CLAUDE_DIR / "settings.base.json"
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "code-writer-self-review" / "agent-transcript.jsonl"
 
 _evaluator_spec = importlib.util.spec_from_file_location("evaluate_code_writer_self_review", EVALUATOR_PATH)
@@ -2310,7 +2310,7 @@ def _hook_registrations(settings, event):
     ("event", "matcher"), [("PreToolUse", "SubagentHandback"), ("SubagentStop", "code-writer")]
 )
 def test_settings_registers_the_hook_exactly_once_per_event_as_a_fail_open_turn_gate(event, matcher):
-    settings = json.loads(SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
 
     registrations = _hook_registrations(settings, event)
 

@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     assert_cap_engaged,
     build_path_with_silent_python3,
     build_path_without,
@@ -393,7 +393,7 @@ class TestHappyPath:
 
 class TestRegistration:
     def _session_start_groups(self) -> list[dict]:
-        return json.loads((CLAUDE_DIR / "settings.base.json").read_text())["hooks"]["SessionStart"]
+        return json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]["SessionStart"]
 
     def test_matcher_is_compact_alone(self):
         assert session_start_matchers_registering(RESTORE_STATE_HOOK.name) == ["compact"]

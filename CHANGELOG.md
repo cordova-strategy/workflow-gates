@@ -838,6 +838,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `local`-scope entries are now filtered to the current repo like `project`-scope ones, unless `--all-projects` is passed.
   - Every project- or local-scope update now runs from inside the entry's `projectPath`, with or without `--all-projects`.
   - A failed update at any scope, user scope included, now warns and the run exits 1 at the end instead of aborting.
+- **The `review-permissions` skill now also triggers on `settings.base.json` and `settings.overlay.json` and reviews the overlay's `autoMode`.** A new step 4 reads `autoMode` in `settings.overlay.json`, and the global-versus-project checklist item names both files. The skill dropped several guidance sentences to stay within its 200-line cap.
+- **`evals/measure_main_session_rule_adherence.py` now requires `--model` for a live run.** It no longer reads a default model from the checkout's `settings.json`, and a `--resume` run needs the `--model` its run log header recorded. `--dry-run` is unaffected.
 
 ### Removed
 

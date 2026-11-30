@@ -20,10 +20,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import SETTINGS_BASE_JSON
 
 _SCRIPT = Path(__file__).parent.parent / "claude-enable-tool.sh"
 _CLAUDE_DIR = Path(__file__).parent.parent.parent  # claude/.claude
-_SETTINGS_BASE_JSON = _CLAUDE_DIR / "settings.base.json"
 _LOCAL_BIN = _CLAUDE_DIR.parent / ".local" / "bin"  # claude/.local/bin
 
 _RECORDER_STUB = """#!/usr/bin/env bash
@@ -196,7 +196,7 @@ class TestSettingsJsonRegression:
     source every stow consumer's settings.json is rendered from."""
 
     def test_both_disable_keys_are_true_in_the_tracked_base_settings_json(self) -> None:
-        settings = json.loads(_SETTINGS_BASE_JSON.read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
         assert settings["disableArtifact"] is True
         assert settings["disableWorkflows"] is True
 

@@ -18,6 +18,7 @@ from _skill_md_helpers import (
 # path, where these shared test helpers live.
 from helpers import (
     REPO_ROOT,
+    SETTINGS_BASE_JSON,
     normalize_heading,
 )
 
@@ -44,7 +45,7 @@ def _review_orchestrator_protocol_section() -> str:
 
 
 def test_review_orchestrator_protocol_marker_check_is_the_whole_allowlisted_command() -> None:
-    settings = json.loads((REPO_ROOT / "claude/.claude/settings.base.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     marker_check_rules = [
         rule
         for rule in settings["permissions"]["allow"]

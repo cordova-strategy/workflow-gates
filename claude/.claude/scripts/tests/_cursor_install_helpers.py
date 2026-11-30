@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, ambient_umask
+from helpers import CLAUDE_DIR, SETTINGS_BASE_JSON, ambient_umask
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -107,12 +107,12 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         (home / ".claude").mkdir(parents=True)
         for name in ("scripts", "hooks"):
             (home / ".claude" / name).symlink_to(CLAUDE_DIR / name)
-        # A base-only render registers the base file's hooks, so the base file stands in for a current render.
-        (home / ".claude" / "settings.json").symlink_to(CLAUDE_DIR / "settings.base.json")
+        # A base-only render is a regular file holding the base file's content.
+        shutil.copyfile(SETTINGS_BASE_JSON, home / ".claude" / "settings.json")
         (home / ".cursor").mkdir()
         config_dir = tmp_path / "config"
         config_dir.mkdir(mode=0o700)
-        (config_dir / "settings.json").symlink_to(CLAUDE_DIR / "settings.base.json")
+        shutil.copyfile(SETTINGS_BASE_JSON, config_dir / "settings.json")
         bin_dir = make_tool_bin(tmp_path)
         monkeypatch.setenv("HOME", str(home))
         monkeypatch.setenv("PATH", str(bin_dir))

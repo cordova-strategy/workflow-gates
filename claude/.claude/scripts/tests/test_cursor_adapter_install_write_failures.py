@@ -13,7 +13,7 @@ import types
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, SETTINGS_BASE_JSON
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -480,7 +480,7 @@ class TestAnUnexpectedExceptionEndsAsOneLine:
     ) -> None:
         world = fast_world
         load_adapter_copy_with(world, "parity-exceptions.json", json.dumps({"entries": [{"kind": "registration"}]}))
-        monkeypatch.setattr(world.adapter, "settings_base_json_path", lambda: str(CLAUDE_DIR / "settings.base.json"))
+        monkeypatch.setattr(world.adapter, "settings_base_json_path", lambda: str(SETTINGS_BASE_JSON))
         before = world.snapshot()
 
         result = world.install()

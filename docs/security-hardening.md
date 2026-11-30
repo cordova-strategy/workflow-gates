@@ -739,13 +739,13 @@ to hold PII/PHI or live credentials:
     untested.
   - After a `settings.base.json` change, a profile that nothing renders again
     keeps its previous `permissions.deny` and hooks, again with no diagnostic.
-  - Hooks are registered at user scope in `settings.json`, so no such hook can
+  - Whatever stows a profile must see a render of it exit 0 before the profile
+    is first launched, and the profile's `settings.json` must then carry
+    base's `permissions.deny` and `hooks`. When no render has exited 0,
+    including when the tool skipped the render, the tool exits non-zero.
+    Hooks are registered at user scope in `settings.json`, so no such hook can
     fail closed when that file is missing, dangling, or lacks base's
-    `permissions.deny` and `hooks`. The requirement on whatever stows a
-    profile is that a render of it exits 0 before the profile is first
-    launched, and that the profile's `settings.json` then carries base's
-    `permissions.deny` and `hooks`. When no render has exited 0, including
-    when the tool skipped the render, the tool exits non-zero.
+    `permissions.deny` and `hooks`.
   - A launch check in whatever stows claude-config into the profile, such as
     refusing to start `claude` unless `settings.json` resolves to a regular
     file whose `permissions.deny` and `hooks` match base's, misses

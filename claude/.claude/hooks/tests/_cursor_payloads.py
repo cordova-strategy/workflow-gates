@@ -27,11 +27,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, init_git_repo_with_commit, write_prewarmed_stub
+from helpers import HOOKS_DIR, REPO_ROOT, SETTINGS_BASE_JSON, init_git_repo_with_commit, write_prewarmed_stub
 
 from ._cursor_adapter_namespace import ADAPTER_PACKAGE_NAME, AdapterNamespace
 
-SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 ADAPTER_DIR = REPO_ROOT / "claude" / ".claude" / "scripts" / "cursor-adapter"
 LIB_SH = HOOKS_DIR / "_lib.sh"
 SHIM = ADAPTER_DIR / "hook-shim.py"

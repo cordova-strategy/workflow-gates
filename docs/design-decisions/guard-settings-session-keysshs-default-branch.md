@@ -2,7 +2,7 @@
 
 *2026-09-04. Formerly `docs/design-decisions.md` §54.*
 
-**Superseded in part by the header comment of [`guard-settings-session-keys.sh`](../../claude/.claude/hooks/guard-settings-session-keys.sh) (2026-10-02):** the hook's header states the current guarded file path, fail posture, and git calls, which supersede the body below, and an unresolvable default branch no longer must deny but diffs against an empty baseline and decides on content.
+**Superseded in part by the header comment of [`guard-settings-session-keys.sh`](../../claude/.claude/hooks/guard-settings-session-keys.sh) (2026-10-02):** the hook's header states the current guarded file path, fail posture, and git calls, which supersede the body below, and an unresolvable default branch no longer must deny but diffs against an empty baseline and decides on content. The settings-staged path now makes up to 9 capped git calls: 4 in the hook (`rev-parse`, `diff --cached`, and two `show` calls) and up to 5 in `_lib_default_branch_or_guess`. Each is bounded by `timeout -k 2 5`, so at most 5 s, or 7 s when the child ignores SIGTERM, which puts the git calls at 63 s in the worst case. The body's figures of 10 calls and about 50 s are the 2026-09-04 count.
 
 `guard-settings-session-keys.sh` diffs staged `claude/.claude/settings.json` against the repo's resolved default branch, so an unresolvable default branch must deny rather than silently comparing nothing. This is the one fail-closed exception to the hook's otherwise fail-open posture. Resolving that branch via the shared `_lib_default_branch_or_guess` (`_lib.sh`) adds up to 5 more `_lib_capped` git calls on the settings.json-staged path:
 - one for the symbolic-ref probe

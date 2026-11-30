@@ -16,18 +16,21 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_SHELL_TOOLS_INSTALL_STEP,
+    SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
+    require_real_binary,
+    symlink_hooks_lib_chain,
+)
+
+from ._install_sh_blocks import (
     CONTINUITY_HARDENING_START,
     INSTALL_SH,
     RC_HELPERS_START,
     REPO_RELOCATION_MANIFEST_START,
-    SCRIPTS_DIR,
-    SETTINGS_BASE_JSON,
     SKILLS_BLOCKED_EXIT_END,
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
-    require_real_binary,
-    symlink_hooks_lib_chain,
 )
 
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
@@ -41,7 +44,7 @@ def _render_block() -> str:
 def _extract_span(start_marker: str, end_marker: str) -> str:
     """Return install.sh's raw text from start_marker's own line through the
     end of end_marker's line, inclusive of both markers and everything
-    between them. Unlike helpers.extract_install_sh_block, which returns only
+    between them. Unlike _install_sh_blocks.extract_install_sh_block, which returns only
     the content *between* one marker pair, this spans across several fixture
     blocks plus whatever bare statements sit between them (e.g. the
     ensure_settings_render call site, deliberately left unwrapped by any
@@ -362,6 +365,54 @@ class TestRenderInvokeBlockAbortsOnMissingBase:
             f"CLAUDE_CONFIG_DIR={other_profile}",
             "~/.claude/scripts/render-settings.sh",
         ]
+
+    def test_diverged_config_dir_holding_a_rendered_settings_json_warns_it_gets_no_new_rules(
+        self, tmp_path: Path
+    ) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
+        other_profile = tmp_path / "other-profile"
+        other_profile.mkdir()
+        (other_profile / "settings.base.json").write_text("{}")
+        (other_profile / "settings.json").write_text(
+            json.dumps({"permissions": {"deny": ["Bash(sentinel-denied-command)"]}})
+        )
+
+        result = _run_blocks(
+            _render_block(),
+            home,
+            repo_dir,
+            extra_env={"CLAUDE_CONFIG_DIR": str(other_profile)},
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "that profile gets no new permissions.deny or hooks until" in result.stderr
+        assert "or hooks at all" not in result.stderr
+
+    @pytest.mark.parametrize("settings_json_state", ["missing", "dangling_symlink", "directory"])
+    def test_diverged_config_dir_without_a_regular_settings_json_file_warns_it_has_no_rules_at_all(
+        self, tmp_path: Path, settings_json_state: str
+    ) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
+        other_profile = tmp_path / "other-profile"
+        other_profile.mkdir()
+        (other_profile / "settings.base.json").write_text("{}")
+        if settings_json_state == "dangling_symlink":
+            (other_profile / "settings.json").symlink_to(tmp_path / "no-such-target.json")
+        elif settings_json_state == "directory":
+            (other_profile / "settings.json").mkdir()
+
+        result = _run_blocks(
+            _render_block(),
+            home,
+            repo_dir,
+            extra_env={"CLAUDE_CONFIG_DIR": str(other_profile)},
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "that profile gets no permissions.deny or hooks at all until" in result.stderr
+        assert "no new permissions.deny" not in result.stderr
 
     def test_diverged_config_dir_without_a_base_file_does_not_warn(self, tmp_path: Path) -> None:
         """The suggested render command would fail for a profile that holds no

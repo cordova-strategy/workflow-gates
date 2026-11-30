@@ -710,7 +710,13 @@ echo "[install] rendered $HOME/.claude/settings.json"
 # a CLAUDE_CONFIG_DIR that spells ~/.claude differently stays quiet. A profile
 # without settings.base.json has nothing to render, so it stays quiet too.
 if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claude" ] && [ -f "$CLAUDE_CONFIG_DIR/settings.base.json" ]; then
-  printf '[install] warning: CLAUDE_CONFIG_DIR=%s holds a settings.base.json, but install.sh rendered only %s/.claude -- that profile gets no permissions.deny or hooks until a new shell that inherits it renders it (ensure-settings-render.sh) or you run: CLAUDE_CONFIG_DIR=%q ~/.claude/scripts/render-settings.sh\n' "$CLAUDE_CONFIG_DIR" "$HOME" "$CLAUDE_CONFIG_DIR" >&2
+  # -f matches ensure-settings-render.sh: a missing or dangling settings.json holds no rules to keep.
+  if [ -f "$CLAUDE_CONFIG_DIR/settings.json" ]; then
+    profile_rules_gap="no new permissions.deny or hooks"
+  else
+    profile_rules_gap="no permissions.deny or hooks at all"
+  fi
+  printf '[install] warning: CLAUDE_CONFIG_DIR=%s holds a settings.base.json, but install.sh rendered only %s/.claude -- that profile gets %s until a new shell that inherits it renders it (ensure-settings-render.sh) or you run: CLAUDE_CONFIG_DIR=%q ~/.claude/scripts/render-settings.sh\n' "$CLAUDE_CONFIG_DIR" "$HOME" "$profile_rules_gap" "$CLAUDE_CONFIG_DIR" >&2
 fi
 # INSTALL_TEST_FIXTURE: render-settings-invoke — end
 

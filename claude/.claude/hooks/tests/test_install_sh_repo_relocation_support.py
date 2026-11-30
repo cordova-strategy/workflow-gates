@@ -14,7 +14,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 
-from helpers import REPO_RELOCATION_MANIFEST_END, REPO_RELOCATION_MANIFEST_START
+from ._install_sh_blocks import REPO_RELOCATION_MANIFEST_END, REPO_RELOCATION_MANIFEST_START
 
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _REGISTER_MARKETPLACE_SH = (

@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
+    SETTINGS_BASE_JSON,
     assert_cap_engaged,
     build_path_without,
     scaled_shim_sleep,
@@ -41,7 +41,6 @@ from .test_python_floor import (
 
 HOOK = HOOKS_DIR / "check-python-floor.sh"
 REGISTERED_COMMAND = "~/.claude/hooks/check-python-floor.sh"
-SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 REGISTERED_MATCHER = "startup|resume"
 REGISTERED_SOURCES = REGISTERED_MATCHER.split("|")
 OTHER_SESSION_START_SOURCES = ["clear", "compact", "fork"]

@@ -1141,6 +1141,86 @@ class TestChmodPortability:
         assert (overlay.stat().st_mode & 0o777) == 0o600
 
 
+class TestChmodFailureDoesNotAbortRender:
+    def test_failing_overlay_chmod_warns_and_still_renders_base_with_overlay(self, tmp_path: Path) -> None:
+        """The overlay chmod is hygiene, so its failure must not withhold the base's `permissions.deny` and hooks."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        _write_json(config_dir / "settings.overlay.json", {"autoMode": {"environment": ["$defaults"]}})
+        fake_bin = tmp_path / "fake-bin"
+        write_prelude_then_exec_real_shim(fake_bin, "chmod", 'echo "chmod: injected failure" >&2\nexit 1\n')
+
+        result = _run_script(
+            config_dir=config_dir,
+            extra_env={"PATH": _path_with_shim_first(fake_bin)},
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert "warning: could not chmod 600" in result.stderr
+        assert json.loads((config_dir / "settings.json").read_text()) == {
+            "otherKey": "base-value",
+            "autoMode": {"environment": ["$defaults"]},
+        }
+
+
+class TestMergeFailure:
+    def test_failing_merge_call_refuses_and_leaves_a_prior_settings_json(
+        self, tmp_path: Path
+    ) -> None:
+        """The merge call is the only jq call that receives `rule4Paths`."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        prior_content = json.dumps({"otherKey": "stale-value"})
+        (config_dir / "settings.json").write_text(prior_content)
+        fake_bin = tmp_path / "fake-bin"
+        write_prelude_then_exec_real_shim(
+            fake_bin,
+            "jq",
+            'for arg in "$@"; do\n  [ "$arg" = "rule4Paths" ] && exit 5\ndone\n',
+        )
+
+        result = _run_script(
+            config_dir=config_dir,
+            extra_env={"PATH": _path_with_shim_first(fake_bin)},
+        )
+
+        assert result.returncode != 0
+        assert "merge of" in result.stderr
+        assert "failed" in result.stderr
+        assert (config_dir / "settings.json").read_text() == prior_content
+
+
+class TestRevalidationFailure:
+    def test_failing_revalidation_of_the_written_temp_file_refuses_and_leaves_no_temp_file(
+        self, tmp_path: Path
+    ) -> None:
+        """The shim fails only a jq call whose last argument is a `settings.json.<suffix>`
+        temp path, the post-write re-parse, so the render reaches that check."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        prior_content = json.dumps({"otherKey": "stale-value"})
+        (config_dir / "settings.json").write_text(prior_content)
+        fake_bin = tmp_path / "fake-bin"
+        write_prelude_then_exec_real_shim(
+            fake_bin,
+            "jq",
+            'last_arg="${@: -1}"\ncase "$last_arg" in */settings.json.*) exit 5 ;; esac\n',
+        )
+
+        result = _run_script(
+            config_dir=config_dir,
+            extra_env={"PATH": _path_with_shim_first(fake_bin)},
+        )
+
+        assert result.returncode != 0
+        assert "failed re-validation" in result.stderr
+        assert (config_dir / "settings.json").read_text() == prior_content
+        assert sorted(entry.name for entry in config_dir.iterdir()) == ["settings.base.json", "settings.json"]
+
+
 class TestDirectoryAtTarget:
     """A directory at $target must not silently absorb the rendered file."""
 
@@ -1173,13 +1253,9 @@ class TestWritePathFailures:
     def test_unwritable_config_dir_fails_loudly_with_no_partial_settings_json(
         self, tmp_path: Path
     ) -> None:
-        """A read-only config_dir can't hold the mktemp temp file the render
-        writes ahead of its atomic rename into settings.json -- this must
-        fail loudly with render-settings.sh's own diagnostic convention, not
-        mktemp's raw stderr. Covers only the total pre-write failure (no
-        settings.json exists yet, so mktemp itself is the first thing that
-        fails); see test_unwritable_config_dir_leaves_a_pre_existing_settings_json_untouched
-        below for the failed-re-render-over-a-working-file case."""
+        """The failure carries render-settings.sh's own diagnostic, not
+        mktemp's raw stderr. No settings.json exists yet, so mktemp itself is
+        the first step to fail."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
@@ -1197,15 +1273,8 @@ class TestWritePathFailures:
     def test_unwritable_config_dir_leaves_a_pre_existing_settings_json_untouched(
         self, tmp_path: Path
     ) -> None:
-        """The more realistic production shape: a machine that already has a
-        working settings.json, then loses write access to config_dir (a
-        permissions change, a full disk, a cross-device mv failure) before
-        the next render. mktemp fails the same way as the no-prior-file case
-        above, but here there's a valid file at risk of being clobbered --
-        this pins that the failed render leaves it byte-identical rather
-        than truncating or partially overwriting it. The prior file differs
-        from the render's output, since an identical render exits before
-        any write and so never reaches mktemp."""
+        """The prior file differs from the render's output, since an
+        identical render exits before mktemp."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
@@ -1351,15 +1420,8 @@ class TestIdempotency:
     def test_concurrent_renders_of_the_same_inputs_both_succeed_with_the_full_output(
         self, tmp_path: Path
     ) -> None:
-        """Two real render-settings.sh subprocesses racing against the same
-        config_dir -- the two-terminal-tabs-opening-at-once scenario
-        ensure-settings-render.sh's rc hook can trigger.
-        Both racers write identical bytes, so the content check cannot tell
-        an atomic replace from a non-atomic one; the failure this smoke
-        detects is a fixed temp name that collides between the racers and
-        fails the loser's re-validation or mv.
-        The two processes are not forced to overlap, so the smoke catches
-        that regression probabilistically, and a pass is not proof of
+        """Both racers write identical bytes, so the content check cannot
+        tell an atomic replace from a non-atomic one. A pass is not proof of
         atomicity."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()

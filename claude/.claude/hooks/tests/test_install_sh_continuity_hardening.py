@@ -8,11 +8,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import (
+from helpers import SCRIPTS_DIR
+
+from ._install_sh_blocks import (
     CONTINUITY_HARDENING_END,
     CONTINUITY_HARDENING_START,
     INSTALL_SH,
-    SCRIPTS_DIR,
     extract_install_sh_block,
 )
 

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    SETTINGS_BASE_JSON,
     SKILLS_DIR,
     bash_input,
     extract_skill_command,
@@ -26,7 +27,6 @@ from .conftest import _seed_session
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-approved-plan-path.sh"
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
-_SETTINGS_PATH = HOOKS_DIR.parent / "settings.base.json"
 _PLAN_REVIEW_SKILL = SKILLS_DIR / "plan-review" / "SKILL.md"
 
 # A literal rather than _lib.sh's _LIB_PLAN_REVIEW_COVERED_PATH_PREFIX, so a changed prefix fails here.
@@ -142,7 +142,7 @@ def _run_real_marker_write(
 
 class TestRegistration:
     def test_settings_registers_hook_only_under_post_tool_use_with_exact_bash_matcher(self):
-        settings = json.loads(_SETTINGS_PATH.read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
 
         def matchers_registering(event_name: str) -> list[str | None]:
             return [
@@ -157,7 +157,7 @@ class TestRegistration:
         assert matchers_registering("PostToolUseFailure") == []
 
     def test_settings_entry_has_no_if_condition(self):
-        settings = json.loads(_SETTINGS_PATH.read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
         matching_entries = [
             entry
             for group in settings["hooks"].get("PostToolUse", [])

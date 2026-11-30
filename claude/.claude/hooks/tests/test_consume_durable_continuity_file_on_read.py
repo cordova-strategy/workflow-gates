@@ -13,6 +13,7 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     agent_input,
     assert_cap_engaged,
     code_span_command,
@@ -27,7 +28,6 @@ from helpers import (
 )
 
 CONSUME_HOOK = HOOKS_DIR / "consume-durable-continuity-file-on-read.sh"
-_SETTINGS_PATH = HOOKS_DIR.parent / "settings.base.json"
 
 
 def _registered_post_tool_use_event_name() -> str:
@@ -35,13 +35,13 @@ def _registered_post_tool_use_event_name() -> str:
     settings.base.json rather than hardcoded — a divergence between the emitted
     and registered event name silently drops hookSpecificOutput.additionalContext,
     per CLAUDE.md's discriminator-literal rule."""
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     for event_name, groups in settings["hooks"].items():
         for group in groups:
             for entry in group.get("hooks", []):
                 if entry.get("command", "").endswith(CONSUME_HOOK.name):
                     return event_name
-    raise AssertionError(f"{CONSUME_HOOK.name} not found in {_SETTINGS_PATH}")
+    raise AssertionError(f"{CONSUME_HOOK.name} not found in {SETTINGS_BASE_JSON}")
 
 
 def _write_fixture(isolated_home: Path, rel_path: str) -> Path:

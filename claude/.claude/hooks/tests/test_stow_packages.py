@@ -23,6 +23,10 @@ import pytest
 from helpers import (
     REPO_ROOT,
     SCRIPTS_DIR,
+    link_bash_into,
+)
+
+from ._install_sh_blocks import (
     SKILLS_BLOCKED_EXIT_END,
     SKILLS_BLOCKED_EXIT_START,
     SKILLS_PACKAGE_MIGRATION_END,
@@ -30,7 +34,6 @@ from helpers import (
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
-    link_bash_into,
 )
 
 _STOW_PACKAGES_SH = SCRIPTS_DIR / "stow-packages.sh"

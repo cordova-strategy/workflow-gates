@@ -7,6 +7,8 @@
 # GUARDED_KEYS_JSON below holds the guarded set.
 #
 # Fail posture: an unsourceable _lib.sh or a tool-input parse failure denies.
+# A staged settings.base.json that git cannot show, or that is not exactly one
+# JSON object, also denies.
 # A missing or cap-killed jq fails that parse, so it denies every Bash call.
 # The only allow that warns on stderr is a failure of the later changed-keys
 # jq call. The other allows on a failure are silent, and Known gaps lists them.
@@ -44,9 +46,6 @@
 #   in a repo" and allows silently.
 # - A failed or cap-killed `git diff --cached --name-only` reads as "not
 #   staged" and allows silently.
-# - A failed or cap-killed `git show :<path>` leaves the staged content empty,
-#   which parses as {}. The commit then allows silently unless the default
-#   branch's file carries a guarded key.
 # - _lib_command_concludes_commit returning status 2 (could not determine the
 #   command's shape) allows silently, the same as status 1 (no match).
 # - A base permissions.defaultMode outside the overlay's accepted modes is not
@@ -55,19 +54,23 @@
 # - A hostile or hand-edited change to this hook, its test, and settings.base.json
 #   together is not caught.
 #   A base key missing from GUARDED_KEYS_JSON is not guarded until it is added.
-#   The deny reason echoes each changed env key name.
 # - A top-level `env` present on both sides with differing values drawn from
 #   null, false and {} is not a change. None of those holds a variable.
 #   render-settings.sh refuses a base `env` the overlay does not set, and
 #   replaces base `env` wholesale when the overlay does.
-# - Staged content that does not parse reads as {}. A malformed staged file
-#   that carries a guarded key then allows, unless the default branch's file
-#   carries a guarded key. The CI base-key tests and render-settings.sh then
-#   refuse it.
+# - The gate's registration in settings.base.json sets no timeout. A jq with no
+#   timeout(1) or gtimeout(1) on PATH, or an uncapped sed or tr, can hold a Bash
+#   call up to the harness default.
+#   The deny reason lists every changed env key name with no count or length limit.
+#   The rendered settings.json and settings.overlay.json are protected from
+#   staging only by .gitignore. A forced add stages them with no check here.
+#   The changed-keys jq call receives each whole file as one argument. A file
+#   reaching Linux's MAX_ARG_STRLEN (128 KiB at a 4 KiB page size, see
+#   render-settings.sh) makes that call fail, and the guard allows with a stderr note.
 #
 # Exit codes:
 #   0      — allow (no opinion)
-#   0+JSON — deny (a guarded key changed in staged settings.base.json)
+#   0+JSON — deny (a guarded key changed, or the staged file is not one readable JSON object)
 #   2      — deny with the reason on stderr (_lib.sh unsourceable, or a deny
 #            reason jq cannot encode)
 
@@ -170,11 +173,27 @@ SETTINGS_REPO_PATH="claude/.claude/settings.base.json"
 # Check whether settings.base.json is staged at all.
 # -c diff.relative=false keeps the names repo-root-relative whatever the
 # payload's cwd and the user's diff.relative say.
+# --no-renames lists a moved-away settings.base.json as a deletion, whatever
+# the user's diff.renames says, so the deny arm below sees it.
 # The names go through a variable, not a pipe: under pipefail a grep that exits
 # on its first match can SIGPIPE git and fail the pipeline, which `!` would read
 # as "not staged".
-STAGED_NAMES=$(_lib_capped git -C "$CWD" -c diff.relative=false diff --cached --name-only 2>/dev/null) || exit 0
-if ! grep -qF "$SETTINGS_REPO_PATH" <<<"$STAGED_NAMES"; then
+STAGED_NAMES=$(_lib_capped git -C "$CWD" -c diff.relative=false diff --cached --name-only --no-renames 2>/dev/null) || exit 0
+if ! grep -qxF "$SETTINGS_REPO_PATH" <<<"$STAGED_NAMES"; then
+  exit 0
+fi
+
+# Denies a staged file that cannot be compared: `git show` failed (a staged
+# deletion, a cap-kill, or a git error), or the content is not exactly one JSON
+# object. render-settings.sh's require_json_object refuses an empty, malformed,
+# or non-object file the same way.
+# - jq -s with length == 1, not a bare parse: without -s, jq emits one result
+#   per concatenated document.
+# - jq -s reads empty input as [], which fails length == 1.
+# - The changed-keys comparison below relies on STAGED_SETTINGS_JSON being one object.
+if ! STAGED_CONTENT=$(_lib_capped git -C "$CWD" show :"$SETTINGS_REPO_PATH" 2>/dev/null) ||
+  ! STAGED_SETTINGS_JSON=$(_lib_jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else error("not one JSON object") end' <<<"$STAGED_CONTENT" 2>/dev/null); then
+  emit_deny "the staged claude/.claude/settings.base.json could not be read from the index, or is not exactly one JSON object (it has an unresolved conflict, or it is deleted, empty, malformed, a non-object value, several documents, or the jq check timed out), so the guard cannot compare its keys against the default branch. render-settings.sh refuses to render a file that is not a JSON object. During a merge, rebase, cherry-pick or revert, do not unstage the file, because that keeps only the HEAD side: resolve the conflict so the file is one JSON object, git add it, then commit or continue in a separate call. Otherwise, unstage the file (git restore --staged claude/.claude/settings.base.json) to allow the commit, or retry after a timeout."
   exit 0
 fi
 
@@ -185,7 +204,6 @@ fi
 # Latency tradeoff of the default-branch resolution: see
 # `docs/design-decisions/guard-settings-session-keysshs-default-branch.md`.
 if ! DEFAULT_BRANCH=$(_lib_default_branch_or_guess "$CWD"); then DEFAULT_BRANCH=""; fi
-STAGED_CONTENT=$(_lib_capped git -C "$CWD" show :"$SETTINGS_REPO_PATH" 2>/dev/null)
 if [ -z "$DEFAULT_BRANCH" ] || ! MAIN_CONTENT=$(_lib_capped git -C "$CWD" show "origin/$DEFAULT_BRANCH:$SETTINGS_REPO_PATH" 2>/dev/null); then
   MAIN_CONTENT=""
 fi
@@ -199,18 +217,19 @@ fi
 #   "env.CLAUDE_CODE_EFFORT_LEVEL") is guarded exactly like a top-level one —
 #   including the null/false-vs-absent distinction — and a non-object
 #   mid-path segment degrades to "not present" instead of erroring.
-# - Content that does not parse degrades to {}, so keys the other side does
-#   have still register as changed. Only a jq that cannot run at all yields no
-#   names, and that path warns below rather than passing silently.
+# - Default-branch content that does not parse degrades to {}, so keys the
+#   staged side has still register as changed. Staged content is already one
+#   JSON object here. Only a jq that cannot run at all yields no names, and
+#   that path warns below rather than passing silently.
 # - A top-level `env` key present on one side and absent on the other is a
 #   change whatever its value, named as `env` when no key under it differs.
 # - `env` is guarded as a whole namespace, not only the dotted paths in
 #   GUARDED_KEYS_JSON: any added, removed, or changed key under it denies,
 #   including a credential-shaped one such as env.ANTHROPIC_AUTH_TOKEN.
-# shellcheck disable=SC2016 # single-quoted on purpose: $guarded/$staged/$main are jq --arg bindings, not shell variables; double-quoting would expand them in the shell before jq sees them. Bare `jq` suppresses this itself, but the _lib_jq wrapper that carries the timeout backstop is opaque to shellcheck's jq awareness.
+# shellcheck disable=SC2016 # single-quoted on purpose: $guarded/$staged_settings/$main are jq --arg/--argjson bindings, not shell variables; double-quoting would expand them in the shell before jq sees them. Bare `jq` suppresses this itself, but the _lib_jq wrapper that carries the timeout backstop is opaque to shellcheck's jq awareness.
 if ! CHANGED_KEYS=$(_lib_jq -rn \
   --argjson guarded "$GUARDED_KEYS_JSON" \
-  --arg staged "$STAGED_CONTENT" \
+  --argjson staged_settings "$STAGED_SETTINGS_JSON" \
   --arg main "$MAIN_CONTENT" \
   'def guarded_value($settings; $key):
      ($key | split(".")) as $path
@@ -221,17 +240,16 @@ if ! CHANGED_KEYS=$(_lib_jq -rn \
           else {present: false, value: null}
           end)
      | if .present then [.value] else [] end;
-   (($staged | fromjson?) // {}) as $staged_settings
-   | (($main | fromjson?) // {}) as $main_settings
+   (($main | fromjson?) // {}) as $main_settings
    | [ $guarded[]
        | . as $key
        | select(guarded_value($staged_settings; $key)
                 != guarded_value($main_settings; $key)) ] as $exact_matches
-   | (if ($staged_settings | type) == "object" then ($staged_settings.env // null) else null end) as $staged_env_raw
+   | ($staged_settings.env // null) as $staged_env_raw
    | (if ($main_settings | type) == "object" then ($main_settings.env // null) else null end) as $main_env_raw
    | (($staged_env_raw | type) as $t | $t == "object" or $t == "null") as $staged_env_objlike
    | (($main_env_raw | type) as $t | $t == "object" or $t == "null") as $main_env_objlike
-   | (($staged_settings | type) == "object" and ($staged_settings | has("env"))) as $staged_env_present
+   | ($staged_settings | has("env")) as $staged_env_present
    | (($main_settings | type) == "object" and ($main_settings | has("env"))) as $main_env_present
    | (if $staged_env_raw == $main_env_raw then []
       elif $staged_env_objlike and $main_env_objlike then

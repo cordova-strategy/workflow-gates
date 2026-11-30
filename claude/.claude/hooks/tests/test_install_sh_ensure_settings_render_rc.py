@@ -18,17 +18,15 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_ZSH_INSTALL_STEP,
-    RC_HELPERS_END,
-    RC_HELPERS_START,
     SCRIPTS_DIR,
     assert_cap_engaged,
-    extract_install_sh_block,
     require_real_binary,
     run_with_open_stdin,
     scaled_shim_sleep,
     write_scaled_timeout_shim,
 )
 
+from ._install_sh_blocks import RC_HELPERS_END, RC_HELPERS_START, extract_install_sh_block
 from ._lib_sh_helpers import _run_lib_call
 from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS, _real_timeout_is_gnu_coreutils
 

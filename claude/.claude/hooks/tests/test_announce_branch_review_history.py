@@ -12,6 +12,7 @@ from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     git_toplevel,
     ignore_agent_reviews,
     init_git_repo_with_commit,
@@ -26,7 +27,6 @@ from .test_bash_floor import SUB_FLOOR_BASH, requires_sub_floor_bash
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-branch-review-history.sh"
 REGISTERED_COMMAND = "~/.claude/hooks/announce-branch-review-history.sh"
-_SETTINGS_PATH = CLAUDE_DIR / "settings.base.json"
 _PLAN_ARCHITECT_AGENT = CLAUDE_DIR / "agents" / "plan-architect.md"
 _PRODUCTION_REVIEW_LEDGER = SCRIPTS_DIR / "review-ledger.sh"
 
@@ -58,13 +58,13 @@ def production_review_ledger_script_is_untouched():
 
 def _registration() -> tuple[str, dict, dict]:
     """(event key, matcher group, hook entry) for the group whose command is this hook's."""
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     for event_name, groups in settings["hooks"].items():
         for group in groups:
             for entry in group.get("hooks", []):
                 if entry.get("command", "").endswith(ANNOUNCE_HOOK.name):
                     return event_name, group, entry
-    raise AssertionError(f"{ANNOUNCE_HOOK.name} not found in {_SETTINGS_PATH}")
+    raise AssertionError(f"{ANNOUNCE_HOOK.name} not found in {SETTINGS_BASE_JSON}")
 
 
 def _plan_architect_agent_name() -> str:

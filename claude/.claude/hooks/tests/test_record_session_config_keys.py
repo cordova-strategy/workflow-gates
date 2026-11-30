@@ -20,9 +20,9 @@ from typing import Any
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     REPO_ROOT,
+    SETTINGS_BASE_JSON,
     _build_subprocess_env,
     assert_ignored_by_repo_gitignore,
     build_isolated_hook,
@@ -37,7 +37,6 @@ from .test_bash_floor import SUB_FLOOR_BASH, requires_sub_floor_bash
 
 HOOK = HOOKS_DIR / "record-session-config-keys.sh"
 REGISTERED_COMMAND = "~/.claude/hooks/record-session-config-keys.sh"
-SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 SCHEMA_PATH = HOOKS_DIR / "config-keys.psv"
 READER_DOC = REPO_ROOT / "docs/session-config-keys-log.md"
 

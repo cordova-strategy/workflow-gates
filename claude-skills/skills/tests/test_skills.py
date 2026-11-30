@@ -63,7 +63,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT, SKILLS_DIR
+from helpers import REPO_ROOT, SETTINGS_BASE_JSON, SKILLS_DIR
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
 # shells out to the same module. pyproject.toml's [tool.pytest.ini_options]
@@ -155,8 +155,7 @@ def _settings_skill_overrides() -> dict[str, str]:
     Returns the override map keyed by skill name. Skills absent from the map
     default to "on" (fully model-invokable with description in budget).
     """
-    settings_path = REPO_ROOT / "claude/.claude/settings.base.json"
-    settings = json.loads(settings_path.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     return settings.get("skillOverrides", {})
 
 
@@ -858,7 +857,7 @@ def test_skill_overrides_documented_in_docs_skills_md() -> None:
     appear as a | `/<name>` | table row so its rationale is visible to contributors.
     """
     repo_root = REPO_ROOT
-    settings = json.loads((repo_root / "claude/.claude/settings.base.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     docs_text = (repo_root / "docs/skills.md").read_text()
     for skill_name, state in settings.get("skillOverrides", {}).items():
         if state == "on":
@@ -895,8 +894,7 @@ _DRY_RUN_CLEANUP_FORMS = [
 def test_destructive_cleanup_forms_require_ask_not_allow() -> None:
     """Destructive cleanup invocations must be in permissions.ask, absent
     from permissions.allow. --dry-run siblings must stay in permissions.allow."""
-    repo_root = REPO_ROOT
-    settings = json.loads((repo_root / "claude/.claude/settings.base.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     permissions = settings.get("permissions", {})
     allow = permissions.get("allow", [])
     ask = permissions.get("ask", [])

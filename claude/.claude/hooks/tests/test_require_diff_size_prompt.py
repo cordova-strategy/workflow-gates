@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    SETTINGS_BASE_JSON,
     _run_git,
     absolute_git_dir,
     bash_input,
@@ -45,7 +46,6 @@ from ._lib_sh_helpers import (
 )
 
 _REPO_ROOT = HOOKS_DIR.parents[2]
-_SETTINGS_BASE_PATH = _REPO_ROOT / "claude" / ".claude" / "settings.base.json"
 _COMMIT_COMMAND = "git commit -m x"
 _THRESHOLD_LINES = 400
 _OVER_THRESHOLD_LINES = 437
@@ -415,7 +415,7 @@ class TestRosterBarOnTheBareAckCommand:
 def _bash_hooks_applying_to(command: str) -> list[Path]:
     """Hooks of settings.base.json's first PreToolUse `Bash` matcher group that run for `command`.
     An `if` filter is evaluated only in the form `Bash(<prefix> *)`; any other shape fails the test."""
-    settings = json.loads(_SETTINGS_BASE_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     bash_group = next(group for group in settings["hooks"]["PreToolUse"] if group["matcher"] == "Bash")
     applying: list[Path] = []
     for entry in bash_group["hooks"]:

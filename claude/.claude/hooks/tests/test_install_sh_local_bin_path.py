@@ -8,7 +8,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import RC_HELPERS_END, RC_HELPERS_START, extract_install_sh_block
+
+from ._install_sh_blocks import RC_HELPERS_END, RC_HELPERS_START, extract_install_sh_block
 
 _BASH = shutil.which("bash") or "/bin/bash"
 

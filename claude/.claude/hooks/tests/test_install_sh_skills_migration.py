@@ -12,8 +12,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import (
-    SCRIPTS_DIR,
+from helpers import SCRIPTS_DIR
+
+from ._install_sh_blocks import (
     SKILLS_PACKAGE_MIGRATION_END,
     SKILLS_PACKAGE_MIGRATION_START,
     extract_install_sh_block,

@@ -13,11 +13,10 @@ import shutil
 import subprocess
 
 import pytest
-from helpers import HOOKS_DIR, REPO_ROOT, _build_subprocess_env, build_path_without, run_hook_context
+from helpers import HOOKS_DIR, REPO_ROOT, SETTINGS_BASE_JSON, _build_subprocess_env, build_path_without, run_hook_context
 
 HOOK = HOOKS_DIR / "nudge-answer-provenance.sh"
 CLAUDE_MD = REPO_ROOT / "claude" / ".claude" / "CLAUDE.md"
-SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.base.json"
 
 DRIFT_PHRASE = "Attribute to the engineer only what they said"
 DRIFT_BULLET_LEAD = re.compile(r"^- \*\*" + re.escape(DRIFT_PHRASE), re.MULTILINE)
@@ -165,7 +164,7 @@ class TestDriftGuard:
 
 class TestWiring:
     def test_registered_under_askuserquestion_matcher_in_settings_json(self):
-        settings = json.loads(SETTINGS_PATH.read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
         post_tool_use = settings["hooks"]["PostToolUse"]
         matching_groups = [g for g in post_tool_use if g.get("matcher") == "AskUserQuestion"]
         assert matching_groups, "no PostToolUse group with matcher \"AskUserQuestion\""
@@ -173,7 +172,7 @@ class TestWiring:
         assert "~/.claude/hooks/nudge-answer-provenance.sh" in commands
 
     def test_exactly_one_posttooluse_hook_entry_references_the_script(self):
-        settings = json.loads(SETTINGS_PATH.read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
         referencing_entries = [
             h
             for g in settings["hooks"]["PostToolUse"]

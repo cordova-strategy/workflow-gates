@@ -73,6 +73,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     _HEADER_SCAN_LINE_COUNT,
+    SETTINGS_BASE_JSON,
     _hook_class,
     _is_gate_hook,
     assert_cap_engaged,
@@ -205,13 +206,8 @@ def test_hook_documented_in_hooks_md(hook: Path) -> None:
 # ------------------------------------------------------------------ #
 
 _SKILLS_DIR = _REPO_ROOT / "claude-skills" / "skills"
-# _SETTINGS_PATH means the stow-source file here, the opposite of what
-# `SETTINGS_PATH` means in test_claude_md_excludes.py (repo-root) — don't
-# assume the two modules share a convention. _REPO_LOCAL_SETTINGS_PATH below
-# is that same repo-root file, tracked separately for attribution checks.
-_SETTINGS_PATH = _REPO_ROOT / "claude" / ".claude" / "settings.base.json"
 _REPO_LOCAL_SETTINGS_PATH = _REPO_ROOT / ".claude" / "settings.json"
-_ATTRIBUTION_SETTINGS_PATHS = (_SETTINGS_PATH, _REPO_LOCAL_SETTINGS_PATH)
+_ATTRIBUTION_SETTINGS_PATHS = (SETTINGS_BASE_JSON, _REPO_LOCAL_SETTINGS_PATH)
 
 
 # The render's output and the gitignored overlay sit beside the tracked
@@ -256,7 +252,7 @@ def test_every_registered_hook_entry_has_type_and_command() -> None:
     """Every hook entry under `hooks.<Event>[].hooks[]` must carry
     non-empty `type` and `command` — see the module docstring's static
     checks list for what this guards against."""
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     for event_name, groups in settings.get("hooks", {}).items():
         for group in groups:
             if not isinstance(group, dict):
@@ -286,7 +282,7 @@ def test_record_session_end_timeout_stays_within_ceiling() -> None:
     "Hook cancelled" regression record-session-end.sh's own header
     documents.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     session_end_entries = [
         entry
         for group in settings.get("hooks", {}).get("SessionEnd", [])
@@ -301,7 +297,7 @@ def test_record_session_end_timeout_stays_within_ceiling() -> None:
     ]
     assert matching_entries, (
         "no SessionEnd hook entry with a command ending in "
-        f"'record-session-end.sh' found in {_SETTINGS_PATH.relative_to(_REPO_ROOT)}"
+        f"'record-session-end.sh' found in {SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)}"
     )
     timeout = matching_entries[0].get("timeout")
     # bool is an int subclass in Python, so a corrupted "timeout": true would
@@ -331,7 +327,7 @@ def test_nudge_memory_store_audit_timeout_stays_within_bounds() -> None:
     inner-cap kill only, not the cumulative worst case. The ceiling of 20
     is a chosen bound on the accepted first-response wait.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     session_start_entries = [
         entry
         for group in settings.get("hooks", {}).get("SessionStart", [])
@@ -418,7 +414,7 @@ def test_gate_backed_skill_has_a_live_gate(skill_name: str, hook_name: str) -> N
     wired = _pretooluse_command_for(hook_file)
     assert wired, (
         f"{hook_name}: present on disk but not wired into any PreToolUse "
-        f"matcher group in {_SETTINGS_PATH.name} — the gate never fires, yet "
+        f"matcher group in {SETTINGS_BASE_JSON.name} — the gate never fires, yet "
         f"{skill_name}/SKILL.md still describes itself as gate-backed"
     )
 
@@ -563,11 +559,11 @@ def test_settings_file_edit_ask_rule_stays_declared_in_stow_source_settings() ->
     allowlisting — considered and rejected"; this test only pins the
     declaration so a future edit can't drop it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     ask_rules = settings.get("permissions", {}).get("ask", [])
     assert isinstance(ask_rules, list) and _SETTINGS_FILE_ASK_RULE in ask_rules, (
         f"'{_SETTINGS_FILE_ASK_RULE}' missing from permissions.ask in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — settings-file edits would no longer ask "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — settings-file edits would no longer ask "
         f"through the harness's own rule matching"
     )
 
@@ -616,12 +612,12 @@ def test_hard_floor_deny_rules_stay_declared_in_stow_source_settings() -> None:
     The expected list is independent of settings.base.json, because the render
     test that compares a render to base itself passes after a deletion from base.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     deny_rules = settings.get("permissions", {}).get("deny", [])
     missing = [rule for rule in _HARD_FLOOR_DENY_RULES if rule not in deny_rules]
     assert not missing, (
         f"hard-floor deny rules missing from permissions.deny in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)}: {missing}"
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)}: {missing}"
     )
 
 
@@ -635,11 +631,11 @@ def test_diff_size_ack_ask_rule_stays_declared_in_stow_source_settings() -> None
     runtime: the ask rule's behavior in auto mode and `bypassPermissions` is
     documented in `docs/security-hardening.md`, not observed here.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     ask_rules = settings.get("permissions", {}).get("ask", [])
     assert isinstance(ask_rules, list) and _DIFF_SIZE_ACK_ASK_RULE in ask_rules, (
         f"'{_DIFF_SIZE_ACK_ASK_RULE}' missing from permissions.ask in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the ack would no longer force a prompt"
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — the ack would no longer force a prompt"
     )
 
 
@@ -667,14 +663,14 @@ def test_plan_mode_entry_paths_stay_closed_in_settings() -> None:
     or log of it is committed. This test only pins the declaration so a
     future edit can't drop it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "EnterPlanMode" in settings.get("permissions", {}).get("deny", []), (
         f"'EnterPlanMode' missing from permissions.deny in "
-        f"{_SETTINGS_PATH.name} — agent-initiated harness plan-mode entry "
+        f"{SETTINGS_BASE_JSON.name} — agent-initiated harness plan-mode entry "
         f"is no longer blocked"
     )
     assert settings.get("permissions", {}).get("defaultMode") != "plan", (
-        f"permissions.defaultMode is 'plan' in {_SETTINGS_PATH.name} — this "
+        f"permissions.defaultMode is 'plan' in {SETTINGS_BASE_JSON.name} — this "
         f"reopens the same escalation state the EnterPlanMode deny closes, "
         f"via a config write rather than a tool call"
     )
@@ -689,10 +685,10 @@ def test_attribution_sessionurl_stays_false_in_stow_source_settings() -> None:
     outside pytest (see docs/design-decisions.md §63); this test only pins
     the declaration so a future edit can't drop it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert settings.get("attribution", {}).get("sessionUrl") is False, (
         f"attribution.sessionUrl is not `false` in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the Claude-Session URL "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — the Claude-Session URL "
         f"trailer is no longer suppressed on this machine's commits"
     )
 
@@ -827,10 +823,10 @@ def test_schedulewakeup_stays_denied_in_settings() -> None:
     on the exact bare string also catches a later weakening into the parenthesized
     `"ScheduleWakeup(*)"` form, which leaves the tool visible in context.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "ScheduleWakeup" in settings.get("permissions", {}).get("deny", []), (
         f"'ScheduleWakeup' missing from permissions.deny in "
-        f"{_SETTINGS_PATH.name} — out-of-/loop wakeup scheduling is no "
+        f"{SETTINGS_BASE_JSON.name} — out-of-/loop wakeup scheduling is no "
         f"longer prevented"
     )
 
@@ -856,7 +852,7 @@ def test_schedulewakeup_adjacent_tools_stay_allowed_in_settings() -> None:
     this same bare-tool-name-deny mechanism removes it from this list on
     purpose, not as an accidental widening this test should catch.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     deny = settings.get("permissions", {}).get("deny", [])
     documented_unaffected = (
         "design-decisions.md §49's Blast-radius section claims this tool "
@@ -880,7 +876,7 @@ def test_schedulewakeup_adjacent_tools_stay_allowed_in_settings() -> None:
     for tool_name, why in rationale.items():
         assert tool_name not in deny, (
             f"'{tool_name}' present in permissions.deny in "
-            f"{_SETTINGS_PATH.name} — {why}"
+            f"{SETTINGS_BASE_JSON.name} — {why}"
         )
 
 
@@ -895,10 +891,10 @@ def test_syncclaudeaiskills_stays_disabled_in_stow_source_settings() -> None:
     this test only pins the declaration so a future edit can't drop it
     silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert settings.get("syncClaudeAiSkills") is False, (
         f"syncClaudeAiSkills is not `false` in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — claude.ai skill sync "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — claude.ai skill sync "
         f"is no longer disabled by default"
     )
 
@@ -913,10 +909,10 @@ def test_promptcachettl_stays_unset_in_stow_source_settings() -> None:
     docs/design-decisions/main-bucket-prompt-cache-ttl-unset.md); this test
     only pins the declaration so a future edit can't reintroduce it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "promptCacheTtl" not in settings, (
         f"promptCacheTtl is present in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the main-conversation "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — the main-conversation "
         f"prompt-cache bucket is no longer left at the vendor default"
     )
 
@@ -931,10 +927,10 @@ def test_subagentpromptcachettl_stays_unset_in_stow_source_settings() -> None:
     outrank and disable that per-agent lever for every subagent dispatch.
     See docs/design-decisions/main-bucket-prompt-cache-ttl-5m.md.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "subagentPromptCacheTtl" not in settings, (
         f"subagentPromptCacheTtl is present in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — this outranks and "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — this outranks and "
         f"disables per-agent experimental.cacheTtl frontmatter for every "
         f"subagent dispatch, which was deliberately left available"
     )
@@ -3825,7 +3821,7 @@ def test_gate_ends_with_column_zero_exit_0(hook: Path) -> None:
 
 def _hook_config_files() -> list[tuple[Path, frozenset[str]]]:
     """(config file, script names its commands may resolve to) for settings.base.json and each plugin hooks.json."""
-    configs = [(_SETTINGS_PATH, frozenset(p.name for p in _MAIN_HOOKS_DIR.glob("*.sh")))]
+    configs = [(SETTINGS_BASE_JSON, frozenset(p.name for p in _MAIN_HOOKS_DIR.glob("*.sh")))]
     for hooks_dir in _PLUGIN_HOOKS_DIRS:
         configs.append((hooks_dir / "hooks.json", frozenset(p.name for p in hooks_dir.glob("*.sh"))))
     return configs
@@ -3840,7 +3836,7 @@ def test_gate_handlers_register_with_on_failure_block() -> None:
         config = json.loads(config_path.read_text())
         problems, gate_handler_count = _gate_registration_problems(config, known_scripts, gate_scripts)
         assert problems == [], f"{config_path.relative_to(_REPO_ROOT)}: {problems}"
-        if config_path == _SETTINGS_PATH:
+        if config_path == SETTINGS_BASE_JSON:
             settings_gate_handlers += gate_handler_count
         else:
             plugin_gate_handlers += gate_handler_count

@@ -7,7 +7,7 @@ import shlex
 import sys
 
 import pytest
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, SETTINGS_BASE_JSON
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -496,7 +496,7 @@ def _make_hooks_a_list(document: dict) -> None:
 
 def _check_world_with_regular_renders(world: World, monkeypatch: pytest.MonkeyPatch, rendered: dict) -> dict:
     """Points the adapter at a copy of the real base and replaces both rendered links with regular files holding `rendered`."""
-    base = json.loads((CLAUDE_DIR / "settings.base.json").read_text())
+    base = json.loads(SETTINGS_BASE_JSON.read_text())
     use_settings(world, monkeypatch, base)
     for path in (world.home / ".claude" / "settings.json", world.config_dir / "settings.json"):
         path.unlink()
@@ -533,7 +533,7 @@ class TestSettingsRenderFindings:
     def test_a_render_whose_hooks_differ_from_the_base_is_reported_once_per_file(
         self, world: World, monkeypatch: pytest.MonkeyPatch, mutate
     ) -> None:
-        stale = json.loads((CLAUDE_DIR / "settings.base.json").read_text())
+        stale = json.loads(SETTINGS_BASE_JSON.read_text())
         mutate(stale)
         _check_world_with_regular_renders(world, monkeypatch, stale)
         bare_path = world.home / ".claude" / "settings.json"
@@ -562,10 +562,19 @@ class TestSettingsRenderFindings:
     def test_a_current_render_with_extra_top_level_keys_in_another_order_is_not_reported(
         self, world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        base = json.loads((CLAUDE_DIR / "settings.base.json").read_text())
+        base = json.loads(SETTINGS_BASE_JSON.read_text())
         rendered = {"theme": "dark", "model": "sonnet", **{key: base[key] for key in reversed(list(base))}}
         rendered["hooks"] = dict(reversed(base["hooks"].items()))
         _check_world_with_regular_renders(world, monkeypatch, rendered)
+
+        assert world.adapter.settings_render_findings({"routed_config_dir": str(world.config_dir)}) == []
+
+    def test_a_settings_json_symlinked_to_the_base_is_not_reported(self, world: World) -> None:
+        # The check follows links (os.path.isfile and a JSON read), so a link to the base reads as a current render.
+        # The render replaces a link with a regular file, but the check does not tell the two apart.
+        for path in (world.home / ".claude" / "settings.json", world.config_dir / "settings.json"):
+            path.unlink()
+            path.symlink_to(SETTINGS_BASE_JSON)
 
         assert world.adapter.settings_render_findings({"routed_config_dir": str(world.config_dir)}) == []
 

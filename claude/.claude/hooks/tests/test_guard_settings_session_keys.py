@@ -9,9 +9,9 @@ import subprocess
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     bash_input,
     build_path_without,
     edit_input,
@@ -23,11 +23,18 @@ from helpers import (
 )
 
 GUARD_SETTINGS_SESSION_KEYS_HOOK = HOOKS_DIR / "guard-settings-session-keys.sh"
-SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 
 # The stderr warning the hook prints when it allows because it could not finish
 # comparing the staged file.
 _NOT_EVALUATED_WARNING = "did not evaluate this commit"
+
+# The phrase the deny reason carries when the staged file is unreadable or is
+# not exactly one JSON object.
+_NOT_ONE_JSON_OBJECT_REASON = "is not exactly one JSON object"
+
+# The remedy phrase the deny reason carries to keep a conflicted file's
+# incoming side from being dropped by unstaging.
+_DO_NOT_UNSTAGE_REMEDY = "do not unstage the file"
 
 # The deny reason is prose; the key list is the only structured part, so
 # pull that segment out and compare as a set. Asserting on the raw sentence
@@ -140,6 +147,18 @@ def _advance_origin_main_to_head(repo) -> None:
     subprocess.run(
         ["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=repo, check=True
     )
+
+
+def _commit_unguarded_origin_baseline(repo, settings_file) -> None:
+    """Replace the fixture's committed settings.base.json, and origin/main with
+    it, by one holding no guarded key. A staged file the hook cannot compare
+    then denies for that reason alone, not because main's keys read as changed."""
+    settings_file.write_text('{"unrelatedTestKey": "value"}\n')
+    subprocess.run(
+        ["git", "commit", "-q", "-am", "baseline with no guarded key"],
+        cwd=repo, check=True,
+    )
+    _advance_origin_main_to_head(repo)
 
 
 @pytest.fixture
@@ -625,9 +644,10 @@ class TestGuardSettingsSessionKeys:
         _assert_evaluated_allow(repo, "git commit -m 'reorder object keys'")
 
     def test_malformed_staged_settings_denies(self, settings_repo):
-        """Unparseable staged content degrades to {}, so main's keys read as changed.
+        """A truncated staged file denies for being unreadable, not for a key diff.
 
-        This denies because the fixture's main carries `model` and `effortLevel`.
+        The fixture's main carries `model` and `effortLevel`, so a hook that
+        read the content as {} would still deny, but with a changed-keys reason.
         """
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"model": "sonnet", "effortLev')
@@ -636,7 +656,173 @@ class TestGuardSettingsSessionKeys:
             bash_input("git commit -m 'truncated settings'"),
             cwd=repo,
         )
-        assert names_changed_keys(reason) == {"model", "effortLevel"}
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+        assert "differs from" not in reason
+
+    def test_malformed_staged_file_denies_against_base_without_guarded_key(self, settings_repo):
+        """A truncated staged file carrying a guarded key denies even when
+        origin/main holds none, the case a {} reading would have allowed."""
+        repo, settings_file = settings_repo
+        _commit_unguarded_origin_baseline(repo, settings_file)
+        stage_settings(repo, settings_file, '{"model": "opus", "effortLev')
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'truncated settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+
+    def test_malformed_staged_file_denies_when_file_absent_from_default_branch(
+        self, settings_repo_file_absent_from_default_branch
+    ):
+        """A truncated staged file carrying a guarded key denies when origin/main
+        has no settings.base.json at all."""
+        repo, settings_file = settings_repo_file_absent_from_default_branch
+        stage_settings(repo, settings_file, '{"model": "opus", "effortLev')
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'add truncated settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+
+    @pytest.mark.parametrize(
+        "staged_content",
+        [
+            "",
+            "[]",
+            '"x"\n',
+            "5\n",
+            "null\n",
+            "false\n",
+            '{"model": "opus"}\n{"unrelatedTestKey": "value"}\n',
+        ],
+        ids=["empty_file", "array", "string", "number", "null", "false", "two_documents"],
+    )
+    def test_staged_file_that_is_not_one_json_object_denies(self, settings_repo, staged_content):
+        """Empty content, a top-level non-object, and several documents each deny
+        against a base with no guarded key. The two-document case is one a bare
+        `jq -e 'type == "object"'` accepts, because the last document is an object.
+        `null` and `false` are the documents jq's `//` operator reads as `{}`."""
+        repo, settings_file = settings_repo
+        _commit_unguarded_origin_baseline(repo, settings_file)
+        stage_settings(repo, settings_file, staged_content)
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'unusable settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+
+    def test_staged_deletion_of_settings_denies(self, settings_repo):
+        """A staged deletion makes `git show :<path>` fail, which denies even
+        against a base with no guarded key."""
+        repo, settings_file = settings_repo
+        _commit_unguarded_origin_baseline(repo, settings_file)
+        subprocess.run(
+            ["git", "rm", "-q", "--cached", "claude/.claude/settings.base.json"],
+            cwd=repo, check=True,
+        )
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'delete settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+
+    def test_staged_move_of_settings_away_denies(self, settings_repo):
+        """A staged move lists only the destination under git's default rename
+        detection, so the hook must turn renames off to see the base file go.
+        The repo-local `diff.renames` pins the setting the hook must override."""
+        repo, settings_file = settings_repo
+        _commit_unguarded_origin_baseline(repo, settings_file)
+        subprocess.run(["git", "config", "diff.renames", "copies"], cwd=repo, check=True)
+        subprocess.run(
+            [
+                "git", "mv",
+                "claude/.claude/settings.base.json",
+                "claude/.claude/settings.moved.json",
+            ],
+            cwd=repo, check=True,
+        )
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'move settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+
+    def test_unmerged_settings_denies_with_do_not_unstage_remedy(self, settings_repo):
+        """A conflicted merge leaves no stage-0 index entry, so the staged file is
+        unreadable. Unstaging it there keeps only the HEAD side, so the deny
+        reason must steer a merge in progress away from that remedy."""
+        repo, settings_file = settings_repo
+        _commit_unguarded_origin_baseline(repo, settings_file)
+        original_branch = subprocess.run(
+            ["git", "branch", "--show-current"],
+            cwd=repo, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        subprocess.run(
+            ["git", "checkout", "-q", "-b", "side"], cwd=repo, check=True
+        )
+        settings_file.write_text('{"unrelatedTestKey": "side value"}\n')
+        subprocess.run(
+            ["git", "commit", "-q", "-am", "side value"], cwd=repo, check=True
+        )
+        subprocess.run(
+            ["git", "checkout", "-q", original_branch], cwd=repo, check=True
+        )
+        settings_file.write_text('{"unrelatedTestKey": "head value"}\n')
+        subprocess.run(
+            ["git", "commit", "-q", "-am", "head value"], cwd=repo, check=True
+        )
+        subprocess.run(
+            ["git", "merge", "side"], cwd=repo, check=False, capture_output=True
+        )
+        unmerged = subprocess.run(
+            ["git", "ls-files", "-u"],
+            cwd=repo, check=True, capture_output=True, text=True,
+        ).stdout
+        assert "claude/.claude/settings.base.json" in unmerged
+
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit --no-edit"),
+            cwd=repo,
+        )
+
+        assert reason is not None
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
+        assert _DO_NOT_UNSTAGE_REMEDY in reason
+
+    @pytest.mark.parametrize(
+        "look_alike_path",
+        [
+            "vendor/x/claude/.claude/settings.base.json",
+            "claude/.claude/settings.base.json.orig",
+            "claude/.claude/settings-base.json",
+        ],
+        ids=["prefixed_path", "suffixed_path", "dot_replaced_path"],
+    )
+    def test_staged_look_alike_path_allows_when_real_path_not_staged(
+        self, settings_repo_file_absent_from_default_branch, look_alike_path
+    ):
+        """A staged path that contains the guarded path after a prefix or before a
+        suffix, or that differs from it only where it has a dot, is not the
+        guarded file, so a commit staging only it is not denied for an unreadable
+        index entry."""
+        repo, _ = settings_repo_file_absent_from_default_branch
+        look_alike = repo / look_alike_path
+        look_alike.parent.mkdir(parents=True, exist_ok=True)
+        look_alike.write_text('{"model": "opus"}\n')
+        subprocess.run(["git", "add", look_alike_path], cwd=repo, check=True)
+        _assert_evaluated_allow(repo, "git commit -m 'stage a look-alike path'")
 
     def test_outside_git_repo_allows(self, tmp_path):
         non_repo = tmp_path / "not-a-repo"
@@ -1576,33 +1762,12 @@ class TestGuardSettingsSessionKeys:
         ["[]", '"x"', "5"],
         ids=["array", "string", "number"],
     )
-    def test_staged_top_level_non_object_denies_without_a_jq_failure(
-        self, settings_repo, non_object_content
-    ):
-        """A top-level non-object reads as no keys at all, so main's guarded
-        keys register as changed. Calling `has("env")` on it without the object
-        check would make jq error, and that path allows with a warning."""
-        repo, settings_file = settings_repo
-        stage_settings(repo, settings_file, non_object_content + "\n")
-
-        reason = run_hook_reason(
-            GUARD_SETTINGS_SESSION_KEYS_HOOK,
-            bash_input("git commit -m 'non-object settings'"),
-            cwd=repo,
-        )
-
-        assert names_changed_keys(reason) == {"model", "effortLevel"}
-
-    @pytest.mark.parametrize(
-        "non_object_content",
-        ["[]", '"x"', "5"],
-        ids=["array", "string", "number"],
-    )
     def test_main_top_level_non_object_denies_without_a_jq_failure(
         self, settings_repo, non_object_content
     ):
-        """Mirror of the staged-side case: main's baseline is the non-object, so
-        every guarded key staged reads as added, `env` included."""
+        """Unlike `test_staged_file_that_is_not_one_json_object_denies`, the
+        non-object is main's baseline, so every guarded key staged reads as
+        added, `env` included."""
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, non_object_content + "\n")
         subprocess.run(
@@ -1682,12 +1847,9 @@ class TestGuardSettingsSessionKeys:
 
         _assert_evaluated_allow(repo, "git commit -m 'change falsy env value'")
 
-    def test_unparseable_staged_content_against_main_env_false_denies_naming_env(
-        self, settings_repo
-    ):
-        """Unparseable content reads as `{}`, so the `env` key main carries
-        reads as dropped. Main holds no other guarded key, which leaves `env` as
-        the only name."""
+    def test_staged_object_dropping_main_env_false_denies_naming_env(self, settings_repo):
+        """A staged object without the `env` key main carries reads as dropped.
+        Main holds no other guarded key, which leaves `env` as the only name."""
         repo, settings_file = settings_repo
         stage_settings(repo, settings_file, '{"env": false}\n')
         subprocess.run(
@@ -1695,11 +1857,11 @@ class TestGuardSettingsSessionKeys:
             cwd=repo, check=True, capture_output=True,
         )
         _advance_origin_main_to_head(repo)
-        stage_settings(repo, settings_file, '{"env": fal')
+        stage_settings(repo, settings_file, "{}\n")
 
         reason = run_hook_reason(
             GUARD_SETTINGS_SESSION_KEYS_HOOK,
-            bash_input("git commit -m 'truncated settings'"),
+            bash_input("git commit -m 'stage an empty settings object'"),
             cwd=repo,
         )
 
@@ -1948,6 +2110,35 @@ class TestHookFailurePosture:
         assert result.returncode == 0
         assert result.stdout == ""
         assert _NOT_EVALUATED_WARNING in result.stderr
+
+    def test_a_failing_one_object_check_on_valid_staged_settings_denies(
+        self, settings_repo, tmp_path
+    ):
+        """The shim fails only the call carrying -cs, the one-object check, on a
+        staged file that is one valid object whose keys match main's, so a hook
+        that let that check fail open would allow. The shim records that it
+        served the call, so a respelled hook call fails the test on that."""
+        repo, settings_file = settings_repo
+        _commit_unguarded_origin_baseline(repo, settings_file)
+        stage_settings(repo, settings_file, '{"unrelatedTestKey": "changed"}\n')
+        stub_dir = self._stub_bin_dir(tmp_path)
+        served_sentinel = stub_dir / "one_object_check_served"
+        write_prelude_then_exec_real_shim(
+            stub_dir,
+            "jq",
+            'case " $* " in\n'
+            '  *" -cs "*)\n'
+            f"    : > '{served_sentinel}'\n"
+            "    exit 3 ;;\n"
+            "esac",
+        )
+
+        result = self._run_hook_with_stub_first_on_path(repo, stub_dir)
+
+        assert served_sentinel.exists(), "the hook's one-object jq call no longer matches the shim"
+        assert result.returncode == 0
+        reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        assert _NOT_ONE_JSON_OBJECT_REASON in reason
 
 
 class TestPrintGuardedKeysMode:

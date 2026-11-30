@@ -20,10 +20,13 @@ import pytest
 from helpers import (
     CI_SHELL_TOOLS_INSTALL_STEP,
     SCRIPTS_DIR,
+    require_real_binary,
+)
+
+from ._install_sh_blocks import (
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
-    require_real_binary,
 )
 
 
