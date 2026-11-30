@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -278,9 +279,17 @@ class TestConsumeDurableContinuityFileOnRead:
         assert fixture.exists()
         assert result.stdout == "", "no destination to report — must emit no systemMessage"
 
-    def test_kill_switch_disables_consumption(self, isolated_home):
+    @pytest.mark.parametrize(
+        "disable_consumption",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, "consume_durable_continuity = false\n"),
+            lambda claude_dir: (claude_dir / ".consume-durable-continuity-disabled").touch(),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_kill_switch_disables_consumption(self, isolated_home, disable_consumption):
         install_resume_context_script(isolated_home)
-        (isolated_home / ".claude" / ".consume-durable-continuity-disabled").touch()
+        disable_consumption(isolated_home / ".claude")
         fixture = _write_fixture(isolated_home, ".claude/handoffs/example-handoff.md")
         result = _run_hook_raw(CONSUME_HOOK, read_input(str(fixture)), home=isolated_home)
         assert fixture.exists()
@@ -473,7 +482,7 @@ class TestConsumeDurableContinuityFileOnRead:
         set, not from $HOME/.claude."""
         config_dir = tmp_path / "profile"
         _install_resume_context_script_at(config_dir)
-        (config_dir / ".consume-durable-continuity-disabled").touch()
+        append_config_rows(config_dir, "consume_durable_continuity = false\n")
         fixture = config_dir / "handoffs" / "example-handoff.md"
         fixture.parent.mkdir(parents=True)
         fixture.write_text("fixture content\n")
