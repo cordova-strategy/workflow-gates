@@ -466,7 +466,8 @@ TRIGGERS: dict[str, tuple[Trigger, ...]] = {
 NO_TRIGGER_YET = {
     "require-diff-size-prompt.sh": "denies a commit only when the branch's cumulative diff passes a size threshold; "
     "its roster deny keys on agent_type, which the shim does not forward, so that deny is inert under the shim",
-    "guard-settings-session-keys.sh": "denies a commit only when a staged settings.json holds session keys",
+    "guard-settings-session-keys.sh": "denies a commit only when a staged settings.base.json changes a guarded key "
+    "or is not one readable JSON object",
     "deny-private-project-refs.sh": "denies only against a populated private-project blocklist",
     "require-stow-reminder.sh": "denies a PR open or edit that adds a stowed path to this repository",
     "require-respond-pr.sh": "denies PR comment fetches and posts until /respond-pr has run, which needs a marker",

@@ -283,9 +283,7 @@ class TestModuleLevelRepoPathResolver:
         assert resolved["X"] == "claude/.claude/scripts/x.py"
 
     def test_embedded_slash_literal_appended_in_one_truediv(self):
-        """Mirrors test_check_claude_md_length.py's real
-        `Path(__file__).resolve().parents[4] / "claude/.claude/settings.json"`
-        -- the appended literal may itself contain '/'."""
+        """The appended literal may itself contain '/'."""
         source = 'X = Path(__file__).resolve().parents[4] / "claude/.claude/settings.json"\n'
         resolved = _resolve_module_level_repo_paths(
             source, test_file_relpath="claude/.claude/hooks/tests/test_example.py",
@@ -593,7 +591,7 @@ class TestSelectPytestTargets:
         for changed_path, expected_targets in (
             ("claude/.claude/hooks/deny-example.sh", hooks_dir_shell_script_targets),
             (
-                _mod.HOOKS_LIB_SH,
+                _mod.HOOKS_SHARED_LIB_SH,
                 hooks_dir_shell_script_targets
                 | {_mod.MEMORY_SKILL_TEST_PATH, _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST},
             ),
@@ -603,7 +601,7 @@ class TestSelectPytestTargets:
             assert set(result.target_paths) == expected_targets, changed_path
 
     @pytest.mark.parametrize(
-        "changed_path", ["CLAUDE_SETTINGS_JSON", "GLOBAL_CLAUDE_MD", "HOOKS_LIB_SH"],
+        "changed_path", ["CLAUDE_SETTINGS_JSON", "GLOBAL_CLAUDE_MD", "HOOKS_SHARED_LIB_SH"],
     )
     def test_a_path_the_main_session_gate_asks_git_to_track_selects_the_gates_tests(self, changed_path):
         """TestRepoPathsTheHarnessReadsFromGit runs `git ls-files` on each of these paths from a function body."""
@@ -2615,7 +2613,6 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.INSTALL_SH,
     _mod.INSTALL_DEV_SH,
     _mod.CLAUDE_SETTINGS_JSON,
-    _mod.HOOKS_LIB_SH,
     _mod.HANDOFF_SKILL_MD,
     _mod.MARKER_CLEAR_STALE_PY,
     _mod.REVIEW_PR_AUDIT_SCRIPT,

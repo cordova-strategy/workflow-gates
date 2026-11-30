@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_ZSH_INSTALL_STEP,
     CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -144,10 +145,7 @@ def require_zsh() -> None:
     Checks only that a zsh is on PATH. It does not show that the workflow's
     pinned-zsh step ran, which a runner image that ships zsh would hide.
     """
-    if not shutil.which("zsh"):
-        if os.environ.get("GITHUB_ACTIONS"):
-            pytest.fail("zsh missing in CI — .github/workflows/tests.yml must install it")
-        pytest.skip("zsh not installed")
+    require_real_binary("zsh", CI_ZSH_INSTALL_STEP)
 
 
 def _curated_path_without_direnv(tmp_path: Path) -> str:

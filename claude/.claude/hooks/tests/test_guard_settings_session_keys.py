@@ -2169,10 +2169,9 @@ class TestBaseKeyPlacementDisjointness:
     set."""
 
     def test_base_sets_none_of_the_guarded_key_paths(self):
-        """Regression guard: a future contributor re-adding `model`
-        (or any other app-written key) to settings.base.json would
-        reintroduce the revert-on-every-render bug this carry-forward
-        design exists to fix."""
+        """A key that base defines overwrites the consumer's own live-file
+        value on every render, so base must not define app-written keys such
+        as `model`."""
         guarded_keys = _guarded_keys_from_hook()
         base_settings = json.loads(SETTINGS_BASE_JSON.read_text())
         overlap = {key for key in guarded_keys if self._path_present(base_settings, key)}

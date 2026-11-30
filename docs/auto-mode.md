@@ -95,7 +95,7 @@ home for this set.
 
 For `acceptEdits` and `bypassPermissions`, use per-session
 `claude --permission-mode <mode>` or project-scope `.claude/settings.local.json`.
-`docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records the `acceptEdits`, `bypassPermissions`, and `auto` results.
+`docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records how a `PreToolUse` hook's `ask` renders under `acceptEdits`, `bypassPermissions`, and `auto`.
 
 `defaultMode` sets the *mode*, not the *model* — the session-model requirement
 above still applies regardless of how auto mode is activated.

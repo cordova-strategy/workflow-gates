@@ -27,10 +27,10 @@ Assume glob matches are least-restrictive until verified — e.g. treat `Bash(cm
    (`.claude/settings.json`, `settings.base.json`, or `settings.overlay.json`)
 2. For each rule, evaluate against every applicable checklist item
 3. After individual rules, check for dangerous **combinations** of rules
-4. For `settings.overlay.json`, read `autoMode`: `allow` and `environment`
-   entries widen what the classifier approves, as does any list omitting the `"$defaults"`
-   token (it replaces the built-in block rules instead of splicing them in); a
-   `soft_deny` entry narrows. No `autoMode.allow` entry overrides the rendered
+4. For `settings.overlay.json`, read `autoMode`. Its `allow` and `environment`
+   entries widen what the classifier approves. Any list omitting the `"$defaults"` token
+   also widens, because it replaces the built-in block rules instead of splicing them in.
+   A `soft_deny` entry narrows. No `autoMode.allow` entry overrides the rendered
    `permissions.deny` floor. A file with no `permissions.allow` array but `autoMode`
    content is not "No issues found."
 

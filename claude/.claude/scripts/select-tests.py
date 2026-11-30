@@ -43,7 +43,6 @@ _GIT_TIMEOUT_SECONDS = 15.0
 # test_select_tests.py's rule-table path-fidelity tests enforce that.
 
 HOOKS_DIR = "claude/.claude/hooks"
-HOOKS_LIB_SH = f"{HOOKS_DIR}/_lib.sh"
 HOOKS_TESTS_DIR = "claude/.claude/hooks/tests"
 SCRIPTS_DIR = "claude/.claude/scripts"
 SCRIPTS_TESTS_DIR = "claude/.claude/scripts/tests"
@@ -268,7 +267,7 @@ REVIEW_PR_SKILL_MD = "claude-skills/skills/review-pr/SKILL.md"
 PERIOD_COST_REPORT_SKILL_MD = "claude-skills/skills/period-cost-report/SKILL.md"
 
 # test_doc_counts.py reads the SKILL.md frontmatter of every name-only skill
-# in settings.json. The path is built in a function body, so
+# in settings.base.json. The path is built in a function body, so
 # TestCrossDomainReadCompleteness cannot see it.
 DOC_COUNTS_TEST_PATH = "claude/.claude/hooks/tests/test_doc_counts.py"
 
@@ -1014,10 +1013,10 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # The row is standalone because the review_bench predicate already includes this
 # file, and folding this target in would run test_select_tests.py on every
 # review_bench edit.
-# MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST (the GLOBAL_CLAUDE_MD, CLAUDE_SETTINGS_JSON and HOOKS_LIB_SH rows):
+# MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST (the GLOBAL_CLAUDE_MD, CLAUDE_SETTINGS_JSON and HOOKS_SHARED_LIB_SH rows):
 # TestRepoPathsTheHarnessReadsFromGit asks `git ls-files` whether each of these
 # paths is tracked, from a function body TestCrossDomainReadCompleteness cannot
-# see. The HOOKS_LIB_SH row names the one file under HOOKS_DIR that test asks
+# see. The HOOKS_SHARED_LIB_SH row names the one file under HOOKS_DIR that test asks
 # about, because selecting it for every HOOKS_DIR path would run the gate's
 # whole test file on every hook edit.
 CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
@@ -1120,7 +1119,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         lambda p: p == GLOBAL_CLAUDE_MD,
         (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST),
     ),
-    (lambda p: p == HOOKS_LIB_SH, (MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,)),
+    (lambda p: p == HOOKS_SHARED_LIB_SH, (MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,)),
     (lambda p: p == ROOT_CLAUDE_MD, (HOOKS_TESTS_DIR,)),
     (lambda p: _is_under(p, ROOT_RULES_DIR), (SKILLS_TESTS_DIR, HOOKS_TESTS_DIR)),
     (lambda p: _is_under(p, ROOT_SKILLS_DIR), (SKILLS_TESTS_DIR,)),
