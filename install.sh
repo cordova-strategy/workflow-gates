@@ -632,9 +632,7 @@ _ensure_rc_block() {
 # INSTALL_TEST_FIXTURE: settings-render-rc — start
 # Reuses _ensure_rc_block (defined in the rc-block-helpers block above) so
 # this rc-file mutation gets the same backup/syntax-check/undo safety net as
-# the ~/.local/bin PATH export. Runs render-settings.sh itself (via
-# ensure-settings-render.sh) -- see ensure-settings-render.sh's own header
-# comment.
+# the ~/.local/bin PATH export.
 ensure_settings_render() {
   # The sentinel is set in the script's environment only. The script is itself
   # a bash that sources BASH_ENV before its body, so a BASH_ENV naming an rc
