@@ -7,20 +7,18 @@ paths:
 
 ## Go conventions
 
-The Go project's own documentation grounds the guidance below: the Go
-blog, `go.dev/doc`, the `go.dev/wiki` pages, the
-Go memory model, the Go Modules Reference, and `pkg.go.dev` package
-documentation. Effective Go says it "is not actively updated" and does not
-cover generics or modules.
-`docs/rules-references.md` in the claude-config repo holds the citations and
-verbatim quotes. Check the module's `go` directive before applying advice
-that names a Go version.
+`docs/rules-references.md` in the claude-config repo holds the sources and
+verbatim quotes for the guidance below. Effective Go says it "is not
+actively updated" and does not cover generics or modules. Check the
+module's `go` directive before applying advice that names a Go version.
 
 **Naming and layout**
 
 - **Avoid meaningless package names** like `util`, `common`, `misc`, `api`,
   `types`, `interfaces`. By convention, package names are lowercase single
   words, with no need for underscores or mixedCaps.
+- **Avoid package names that clients commonly use as variable names.** The
+  buffered I/O package is `bufio`, not `buf`.
 - **Identifiers need not repeat the package name.** `chubby.File`, not
   `chubby.ChubbyFile`.
 - **Putting `Get` in a getter's name is neither idiomatic nor necessary.** A
@@ -41,6 +39,8 @@ that names a Go version.
 - **Aim for a useful zero value, and document it when it isn't obvious.**
 - **Give every exported name a doc comment that begins with that name.**
 - **Begin a package comment's first sentence with `Package <name>`.**
+- **A paragraph starting `Deprecated:` marks an identifier as deprecated.**
+  Some tools warn when deprecated identifiers are used.
 - **Expect a type to be safe for only one goroutine at a time** unless its
   doc comment says otherwise.
 
@@ -58,6 +58,9 @@ that names a Go version.
   `%w` is otherwise identical to `%v`.
 - **`errors.Is` and `errors.As` are usually better than calling `Unwrap` by
   hand,** since they examine the entire chain in a single call (Go 1.13+).
+  `Unwrap` also does not unwrap errors returned by `errors.Join`.
+- **For most uses, prefer `errors.AsType` to `errors.As` (Go 1.26+).** `As`
+  sets its target argument, where `AsType` returns the matching error.
 
 **Interfaces**
 
@@ -111,6 +114,8 @@ that names a Go version.
 - **Call `t.Helper()` in a test helper that takes a `*testing.T`** so
   failures are attributed to the helper's call site. Don't use it to
   implement assert libraries.
+- **Call `t.FailNow` and `t.Fatal` only from the goroutine running the
+  test.** `FailNow` does not stop goroutines the test created.
 - **`t.Cleanup` registers a function to run when the test and its subtests
   complete.**
 - **`t.TempDir` returns a temporary directory** that is removed when the
@@ -137,5 +142,8 @@ that names a Go version.
 - **Update to the latest minor Go version** for the latest security fixes.
 - **Each major Go release is supported until two newer major releases
   exist.**
+- **A module's major version number signals backward-incompatible public API
+  changes.** As a best practice, let Go tools generate pseudo-versions rather
+  than writing your own.
 - **A tool dependency can be added with `go get -tool` (Go 1.24+),** which
   adds a `tool` directive to `go.mod`.

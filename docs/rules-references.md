@@ -256,8 +256,8 @@ Source for `claude/.claude/rules/terraform-conventions.md`. All fetched
 ## Go conventions
 
 Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
-2026-11-29; re-verify by 2027-02-28. `go.dev` and `pkg.go.dev` are the Go
-project's first-party domains.
+2026-11-29 and 2026-11-30; re-verify by 2027-02-28. `go.dev` and
+`pkg.go.dev` are the Go project's first-party domains.
 
 - **Effective Go is frozen** — `go.dev/doc/effective_go`: "This document
   was written for Go's release in 2009 and is not actively updated. While
@@ -462,11 +462,99 @@ project's first-party domains.
   latest minor Go version to ensure you have the latest security fixes."
   `go.dev/doc/devel/release#policy`: "Each major Go release is supported
   until there are two newer major releases."
-- **Not used.** Google's Go Style Decisions
-  (`google.github.io/styleguide/go/decisions`) was fetched as a
-  second-tier vendor style document, "normative but not canonical". Its
-  fetched text was partly summarized and nothing in the rule rests on it
-  alone.
+- **Additional first-party sources** (fetched 2026-11-30), each keyed to the
+  rule bullet it grounds:
+  - Rule bullet "Avoid package names that clients commonly use as variable
+    names" — `go.dev/blog/package-names` (4 February 2015): "Avoid giving a
+    package a name that is commonly used in client code. For example, the
+    buffered I/O package is called bufio, not buf, since buf is a good
+    variable name for a buffer."
+  - Rule bullet "`errors.AsType`" — `pkg.go.dev/errors` (rendered go1.27.4,
+    `AsType` marked "added in go1.26.0"): "For most uses, prefer AsType. As
+    is equivalent to AsType but sets its target argument rather than
+    returning the matching error and doesn't require its target argument to
+    implement error."
+  - Rule bullet "Call `t.FailNow` and `t.Fatal` only from the goroutine
+    running the test" — `pkg.go.dev/testing`: "FailNow must be called from
+    the goroutine running the test or benchmark function, not from other
+    goroutines created during the test. Calling FailNow does not stop those
+    other goroutines."; "Fatal is equivalent to Log followed by FailNow."
+    That equivalence carries the FailNow constraint over to `t.Fatal`.
+    Google's Best Practices says the same, as corroboration only (see the
+    corroboration bullet below): "it is incorrect to call t.FailNow, t.Fatal,
+    etc. from any goroutine but the one running the Test function (or the
+    subtest)."
+  - Rule bullet "A paragraph starting `Deprecated:` marks an identifier as
+    deprecated" — `go.dev/doc/comment`: "Paragraphs starting with Deprecated:
+    are treated as deprecation notices. Some tools will warn when deprecated
+    identifiers are used."
+  - Rule bullet "A module's major version number signals backward-incompatible
+    public API changes" — `go.dev/doc/modules/version-numbers`: "Signals
+    backward-incompatible public API changes. This release carries no
+    guarantee that it will be backward compatible with preceding major
+    versions." (describing the major version number); "As a best practice,
+    always allow Go tools to generate the pseudo-version number rather than
+    creating your own."
+- **Second sources for existing bullets** (fetched 2026-11-30). Each bullet
+  keeps its first source above and gains an independent one here:
+  - Package names and stutter — `go.dev/blog/package-names`: "Packages named
+    util, common, or misc provide clients with no sense of what the package
+    contains."; "the names for those contents need not repeat the package
+    name. The HTTP server provided by the http package is called Server, not
+    HTTPServer."; "Good package names are short and clear. They are lower
+    case, with no under_scores or mixedCaps."
+  - `errors.Is`/`errors.As` over `Unwrap` — `pkg.go.dev/errors`: "Unwrap only
+    calls a method of the form "Unwrap() error". In particular Unwrap does
+    not unwrap errors returned by Join." This is a second reason, beyond the
+    single call, to prefer `Is`/`As`.
+  - Context — `go.dev/blog/context` (29 July 2014): "At Google, we require
+    that Go programmers pass a Context parameter as the first argument to
+    every function on the call path between incoming and outgoing requests."
+    Its example reads `defer cancel() // Cancel ctx as soon as handleSearch
+    returns.`
+  - Table-driven tests and the pre-1.22 loop variable — `go.dev/blog/subtests`
+    (3 October 2016, Go 1.7): "This approach, commonly referred to as
+    table-driven tests, reduces the amount of repetitive code compared to
+    repeating the same code for each test and makes it straightforward to
+    add more test cases."; "Note that we need to capture the range variable
+    to ensure that tc gets bound to the correct instance."
+  - The `go` directive — `go.dev/doc/modules/gomod-ref`: "Before Go 1.21, the
+    directive was advisory only; now it is a mandatory requirement: Go
+    toolchains refuse to use modules declaring newer Go versions."; "For
+    packages within the module, the compiler rejects use of language
+    features introduced after the version specified by the go directive."
+  - No second source was found for the `internal/` layout bullet, the
+    `t.Cleanup`, `t.TempDir`, `t.Setenv` and `B.Loop` bullets, or the
+    `replace` "ignored in other modules" claim.
+- **Google's Go style guide, as corroboration only.**
+  `google.github.io/styleguide/go/decisions` ("normative but not canonical")
+  and `google.github.io/styleguide/go/best-practices` were fetched and
+  searched in full. They are scoped to Google's own codebase, so no bullet
+  rests on them alone. They agree with these rule bullets: package names,
+  getters, initialisms, receivers, error strings, discarding errors with
+  `_`, indent error flow, consumer-defined interfaces, no interface "for
+  mocking", `ctx` first and not in a struct, goroutine lifetimes, assert
+  libraries, `t.Error` over `t.Fatal`, `cmp`, failure messages and
+  `t.Helper`. Its wording for the last three is near-identical to
+  `go.dev/wiki/TestComments`, so it does not count as independent there.
+  - Where Google adds an exception the rule does not state: getters ("unless
+    the underlying concept uses the word "get" (e.g. an HTTP GET)"); error
+    strings ("unless beginning with an exported name, a proper noun or an
+    acronym"); `ctx` ("The one exception is for methods whose signature
+    must match an interface in the standard library or in a third party
+    library outside Google's control."); interfaces ("The producer package
+    may export the interface if the interface is the product (a common
+    protocol)"). The first-party sources behind the rule state no such
+    exception, and the interfaces bullet already says "generally".
+  - Errors from `%w` — Best Practices: "it's often better to translate
+    domain-specific errors into a standardized error space (e.g., gRPC status
+    codes) rather than simply wrapping the raw underlying error with %w."
+    This corroborates "don't wrap when that would expose implementation
+    details".
+  - Best Practices on `Unwrap`: "(Note: errors.Unwrap is generally not
+    recommended here as it doesn't handle multi-errors)".
+  - Not adopted, Google-only: "Do not attempt to distinguish errors based on
+    their string form." (Best Practices). No first-party page states it.
 
 ## `paths:` glob-dialect conventions
 
