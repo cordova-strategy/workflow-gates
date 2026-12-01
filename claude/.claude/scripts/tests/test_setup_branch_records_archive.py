@@ -943,5 +943,7 @@ class TestAfterTheArchiveIsLive:
 
 
 class TestDocument:
-    def test_setup_heading_stays_because_the_refusals_cite_it(self):
-        assert "\n## Setup\n" in (REPO_ROOT / SETUP_DOC_PATH).read_text()
+    # Headings are spelled out, not imported from the script, so renaming one in the doc fails here.
+    @pytest.mark.parametrize("heading", ["Setup", "Fail direction", "Ledger copies", "When a script refuses"])
+    def test_heading_stays_because_the_script_cites_it(self, heading):
+        assert f"\n## {heading}\n" in (REPO_ROOT / SETUP_DOC_PATH).read_text()

@@ -6,7 +6,7 @@ Usage:
   setup-branch-records-archive.py [--default-folder | --folder <dir> --confirm-disk <mount point>]
 A call without --check, with no argument at all included, is the real form and turns the account's key on.
 
-An agent follows docs/agent-branch-records.md § "Setup" before any real run, including before it passes a folder option or
+An agent follows `docs/agent-branch-records.md` § "Setup" before any real run, including before it passes a folder option or
 --confirm-disk.
 
 The account is the one CLAUDE_CONFIG_DIR names, or ~/.claude when it is unset. One run acts on one account and takes no account
@@ -30,7 +30,9 @@ Output, on stdout and in this order:
   Folder: <canonical dir> (disk mounted at <mount point>) | Folder: refused (<reason>)
   Root: created (<resolved root>)
   Archive: ready (<account directory>) | Archive: unavailable (<reason>)
-The `Archive:` line is review-ledger.sh `clear-stale --dry-run`'s own. Stdout:
+The `Archive:` line is review-ledger.sh `clear-stale --dry-run`'s own.
+
+Stdout:
 - A run prints at most one `Archive:` line, from its last `clear-stale` call or, when the real form refuses an unreadable key,
   from the key read.
 - That line is the run's last stdout line. An earlier line that starts with `Archive:` comes from a path holding a line break
@@ -66,7 +68,7 @@ Other refusals and their next steps:
   a smoke-test failure: run § "Setup"'s smoke-test block on the folder the smoke test ran in
     (`~/.local/state` for `--default-folder`, otherwise the named folder) to see the tool's own message,
     or choose another folder. The reason carries none of the tool's output.
-  a failed `config-set.sh`: its own stderr and docs/config-file.md § "Writing a value".
+  a failed `config-set.sh`: its own stderr and `docs/config-file.md` § "Writing a value".
   a sibling script (config-get.sh, config-set.sh or review-ledger.sh) that cannot start: the reason is the exception's type
     name only. Repair the claude-config install so it can run, then rerun --check.
   a scratch directory that could not be removed, or any other unexpected exception (the reason names the exception's type
@@ -579,7 +581,7 @@ class ArchiveSetup:
 
 
 def _raise_keyboard_interrupt(signal_number: int, frame) -> None:
-    # The exact class matters: subprocess.run waits at most 0.25 s for its child only on a plain KeyboardInterrupt.
+    # The exact class matters: Popen.__exit__ in CPython's subprocess.py waits at most 0.25 s only on a plain KeyboardInterrupt.
     raise KeyboardInterrupt
 
 
@@ -598,7 +600,7 @@ def run(argv: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # SIGINT is installed too: Python leaves it ignored when the process inherited it ignored, as a background job does.
+    # SIGINT is installed too: per the signal module docs, Python leaves it ignored if inherited ignored, as in a background job.
     for interrupting_signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(interrupting_signal, _raise_keyboard_interrupt)
     try:
