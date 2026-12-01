@@ -1413,13 +1413,18 @@ class TestSelectPytestTargets:
             f"expected only self"
         )
 
-    def test_rules_dir_change_also_selects_hooks_and_skills_tests(self):
-        """test_rules_frontmatter.py (SKILLS_TESTS_DIR) and
-        test_claude_md_excludes.py (HOOKS_TESTS_DIR) both rglob
-        claude/.claude/rules/*.md by path, not by import."""
+    def test_rules_dir_change_selects_skills_tests_and_only_the_hooks_tests_that_read_rules(self):
+        """test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs
+        claude/.claude/rules/*.md by path. The hooks side is a hand-picked set
+        of the individual tests that read rule files, not HOOKS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["claude/.claude/rules/shell-script-conventions.md"])
         assert result.is_full_suite is False
-        assert set(result.target_paths) == {_mod.SKILLS_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
+        assert set(result.target_paths) == {
+            _mod.SKILLS_TESTS_DIR,
+            "claude/.claude/hooks/tests/test_claude_md_excludes.py",
+            "claude/.claude/hooks/tests/test_global_claude_md_groups.py",
+            "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py",
+        }
 
     def test_plans_dir_change_selects_no_tests(self):
         """No test reads any file under .claude/plans/ by path or
@@ -1599,14 +1604,19 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
 
-    def test_root_rules_dir_change_selects_hooks_and_skills_tests(self):
+    def test_root_rules_dir_change_selects_skills_tests_and_only_the_hooks_tests_that_read_rules(self):
         """test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs both this
         directory and RULES_DIR (claude/.claude/rules/) for frontmatter
-        validation. test_claude_md_excludes.py (HOOKS_TESTS_DIR) rglobs both
-        directories too."""
-        result = _mod.select_pytest_targets([".claude/rules/settings-json-conventions.md"])
+        validation. The hooks side is a hand-picked set of the individual
+        tests that read rule files, not HOOKS_TESTS_DIR."""
+        result = _mod.select_pytest_targets([".claude/rules/design-decisions.md"])
         assert result.is_full_suite is False
-        assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
+        assert set(result.target_paths) == {
+            _mod.SKILLS_TESTS_DIR,
+            "claude/.claude/hooks/tests/test_claude_md_excludes.py",
+            "claude/.claude/hooks/tests/test_design_decision_files.py",
+            "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py",
+        }
 
     def test_root_skills_dir_change_selects_skills_tests(self):
         """SKILLS_TESTS_DIR's _all_skill_md_files() globs
@@ -2647,6 +2657,10 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     _mod.TICKET_REFERENCE_DISCIPLINE_TEST_PATH,
     _mod.CODE_FILE_SIZE_TEST_PATH,
     _mod.PYTEST_COLLECTION_CONFIG_TEST_PATH,
+    _mod.CLAUDE_MD_EXCLUDES_TEST_PATH,
+    _mod.GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
+    _mod.DESIGN_DECISION_FILES_TEST_PATH,
+    _mod.NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH,
     _mod.SELECT_TESTS_TEST_PATH,
     _mod.TRANSCRIPT_DENIALS_TEST_PATH,
     _mod.TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH,

@@ -162,7 +162,7 @@
 #   or a `-R`/`--repo` aimed at the checkout from outside it escapes the scan.
 # - The gate is armed only while `.claude/private-projects-optin` is present at
 #   that exact path in the current worktree's checked-out tree at hook time.
-# - Each of these leaves an armed repo, claude-config included, ungated:
+# - Each of these leaves an armed repo ungated:
 #     - a branch, detached HEAD, bisect step, or rebase stop at a commit
 #       that predates the marker
 #     - a sparse checkout that omits `.claude/`
