@@ -19,7 +19,16 @@ from pathlib import Path
 import pytest
 from helpers import HOOKS_DIR, init_git_repo_with_commit
 
-from .conftest import _dead_pid, _seed_session, _worktree_lock_reason
+from .conftest import (
+    _DEFER_TO_ENGINEER_TEXT,
+    _build_harness_lock_reason,
+    _dead_pid,
+    _live_claude_session_deny_text,
+    _locked_file_bytes,
+    _names_unlock_outside_the_deferral,
+    _seed_session,
+    _worktree_lock_reason,
+)
 
 LIB_SH = HOOKS_DIR / "_lib.sh"
 
@@ -195,10 +204,6 @@ def _run_registered_live_sid(
     )
 
 
-def _locked_file_bytes(worktree: Path) -> bytes:
-    return Path(_git_dir(worktree), "locked").read_bytes()
-
-
 def _install_failing_ps(tmp_path: Path) -> tuple[dict, Path]:
     """Put a `ps` stub first on PATH that exits 1 with empty stdout and
     touches a marker file. Returns the extra_env and the marker, so a row can
@@ -221,6 +226,7 @@ def _install_porcelain_counting_git(
     lock_rewrite: str | None = None,
     lock_rewrite_at_read: int = 1,
     rewriting_call_sees_rewrite: bool = False,
+    remove_lock: bool = False,
 ) -> tuple[dict, Path]:
     """Put a `git` wrapper first on PATH that counts `worktree list
     --porcelain` calls against WT_PATH. Returns the extra_env for
@@ -232,8 +238,8 @@ def _install_porcelain_counting_git(
     default the rewriting call echoes the output it captured before the
     rewrite, so the rewrite first shows on the next call.
     REWRITING_CALL_SEES_REWRITE makes the rewriting call itself report the
-    rewritten lock instead. None leaves every call untouched apart from the
-    count."""
+    rewritten lock instead. REMOVE_LOCK deletes WT_PATH's `locked` file at that
+    call in place of writing LOCK_REWRITE."""
     real_git = shutil.which("git")
     assert real_git is not None, "git must be on PATH to build the wrapper"
     fake_bin = tmp_path / "_fake_bin"
@@ -241,14 +247,20 @@ def _install_porcelain_counting_git(
     counter_file = tmp_path / "_porcelain_read_count"
     counter_file.write_text("0")
     rewrite_block = ""
-    if lock_rewrite is not None:
+    if lock_rewrite is not None or remove_lock:
         capture_before_rewrite = "" if rewriting_call_sees_rewrite else f'    output=$("{real_git}" "$@")\n'
         echo_before_rewrite = "" if rewriting_call_sees_rewrite else '    echo "$output"\n    exit 0\n'
+        if remove_lock:
+            mutate_lock = f'    rm -f "{_git_dir(wt_path)}/locked"\n'
+        else:
+            mutate_lock = (
+                f"""    printf '%s' "{lock_rewrite}" > "{_git_dir(wt_path)}/locked"\n"""
+                f"""    printf '\\n' >> "{_git_dir(wt_path)}/locked"\n"""
+            )
         rewrite_block = (
             f'  if [ "$count" -eq {lock_rewrite_at_read} ]; then\n'
             f"{capture_before_rewrite}"
-            f"""    printf '%s' "{lock_rewrite}" > "{_git_dir(wt_path)}/locked"\n"""
-            f"""    printf '\\n' >> "{_git_dir(wt_path)}/locked"\n"""
+            f"{mutate_lock}"
             f"{echo_before_rewrite}"
             "  fi\n"
         )
@@ -608,6 +620,64 @@ exec "{real_git}" "$@"
             "exit via the first read's own self-lock fast path"
         )
 
+    def test_reread_finding_harness_lock_naming_own_pid_allows_without_rewrite(self, isolated_home, tmp_path):
+        """The diagnostic reread judges a harness lock by the same PID rule as
+        the first read: a racing writer lands a harness lock for this
+        process's pid between the two reads, and the guard allows it."""
+        repo = tmp_path / "reread-harness-own-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "reread-harness-own-worktree"
+        _add_worktree(repo, wt_path, "reread-harness-own")
+        common_dir = _git_common_dir(repo)
+        _seed_session(isolated_home, "reread-harness-own-session")
+        harness_lock = _build_harness_lock_reason(os.getpid())
+        counting_env, counter_file = _install_porcelain_counting_git(
+            tmp_path, wt_path, lock_rewrite=harness_lock
+        )
+
+        result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
+
+        assert result.returncode == 0, result.stdout
+        assert result.stdout == ""
+        assert _locked_file_bytes(wt_path) == f"{harness_lock}\n".encode()
+        claims = list(Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
+        assert claims == [], f"recognizing the lock must not reclaim it, found {claims}"
+        assert int(counter_file.read_text()) == 2, (
+            "the wrapper's own counter must have observed both the "
+            "self-lock-check read and the diagnostic reread for this to be "
+            "a real test of the reread branch, not an accidental early exit "
+            "via the first read's own self-lock fast path"
+        )
+
+    def test_reread_finding_harness_lock_naming_live_pid_denies_without_unlock_advice(
+        self, isolated_home, tmp_path, live_pid
+    ):
+        """A harness lock for another live pid that lands between the two
+        reads gets the live-holder deny, which never advises unlocking."""
+        repo = tmp_path / "reread-harness-live-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "reread-harness-live-worktree"
+        _add_worktree(repo, wt_path, "reread-harness-live")
+        common_dir = _git_common_dir(repo)
+        _seed_session(isolated_home, "reread-harness-live-session")
+        harness_lock = _build_harness_lock_reason(live_pid)
+        counting_env, counter_file = _install_porcelain_counting_git(
+            tmp_path, wt_path, lock_rewrite=harness_lock
+        )
+
+        result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
+
+        assert result.returncode == 1
+        assert _live_claude_session_deny_text(live_pid) in result.stdout, result.stdout
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
+        assert _locked_file_bytes(wt_path) == f"{harness_lock}\n".encode()
+        claims = list(Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
+        assert claims == [], f"a live-holder deny must create no claim file, found {claims}"
+        assert int(counter_file.read_text()) == 2, (
+            "the wrapper's own counter must have observed both the "
+            "self-lock-check read and the diagnostic reread"
+        )
+
     def test_verification_reread_naming_own_pid_with_other_session_still_denies(self, isolated_home, tmp_path):
         """Acquire-verify confirms the caller's own just-written content, so
         it compares the lock's session_id exactly and never applies the
@@ -837,6 +907,8 @@ exec "{real_git}" "$@"
         )
         assert result.returncode == 1
         assert "could not be cleared automatically" in result.stdout, result.stdout
+        assert _DEFER_TO_ENGINEER_TEXT in result.stdout, result.stdout
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {live_pid}" in reason, (
@@ -998,6 +1070,35 @@ class TestCollisionGuardBranches:
         assert result.returncode == 0
         assert result.stdout == ""
 
+    def test_harness_lock_naming_own_pid_allowed_under_any_session_without_write(
+        self, isolated_home, tmp_path
+    ):
+        """A harness lock records no session_id, so the caller's PID alone
+        makes it the caller's, whatever session the caller runs. Each call
+        takes the read-only fast path (one porcelain read per call)."""
+        repo = tmp_path / "harness-own-pid-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "harness-own-pid-worktree"
+        _add_worktree(repo, wt_path, "harness-own-pid")
+        common_dir = _git_common_dir(repo)
+        _lock_worktree(wt_path, _build_harness_lock_reason(os.getpid()))
+        lock_before = _locked_file_bytes(wt_path)
+        counting_env, counter_file = _install_porcelain_counting_git(tmp_path, wt_path)
+
+        _seed_session(isolated_home, "harness-own-pid-first-session")
+        first_result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
+        assert (first_result.returncode, first_result.stdout) == (0, "")
+        assert int(counter_file.read_text()) == 1
+
+        _seed_session(isolated_home, "harness-own-pid-second-session")
+        second_result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
+        assert (second_result.returncode, second_result.stdout) == (0, "")
+        assert int(counter_file.read_text()) == 2
+
+        assert _locked_file_bytes(wt_path) == lock_before
+        claims = list(Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
+        assert claims == [], f"recognizing the lock must not reclaim it, found {claims}"
+
     def test_resumed_session_dead_pid_self_recognized_via_session_id(self, isolated_home, tmp_path):
         """A resumed session (`claude --continue`/`--resume`) keeps its
         session_id but gets a new PID. A lock naming the dead pre-resume pid,
@@ -1094,7 +1195,7 @@ class TestCollisionGuardBranches:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
 
         assert result.returncode == 1
-        assert f"live Claude Code session (pid {live_pid})" in result.stdout, result.stdout
+        assert _live_claude_session_deny_text(live_pid) in result.stdout, result.stdout
         assert _locked_file_bytes(wt_path) == lock_before
 
     def test_resumed_session_denied_while_old_pid_runs_same_session(
@@ -1116,7 +1217,7 @@ class TestCollisionGuardBranches:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
 
         assert result.returncode == 1
-        assert f"live Claude Code session (pid {live_pid})" in result.stdout, result.stdout
+        assert _live_claude_session_deny_text(live_pid) in result.stdout, result.stdout
         assert _locked_file_bytes(wt_path) == lock_before
 
     def test_resumed_session_with_leftover_entry_for_exited_pid_keeps_lock_without_reclaim(
@@ -1556,6 +1657,7 @@ class TestDeadLockReclaim:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
         assert "could not be cleared automatically" in result.stdout, result.stdout
+        assert "git worktree unlock" in result.stdout, result.stdout
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {dead_pid}" in reason, "a burnt claim must leave the original lock untouched"
@@ -1581,6 +1683,7 @@ class TestDeadLockReclaim:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
         assert "could not be cleared automatically" in result.stdout, result.stdout
+        assert "git worktree unlock" in result.stdout, result.stdout
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {dead_pid}" in reason, "a burnt claim must leave the original lock untouched"
@@ -1620,6 +1723,62 @@ class TestDeadLockReclaim:
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {dead_pid}" in reason
+
+    def test_dead_harness_lock_denies_deferring_to_engineer_and_stays_in_place(self, isolated_home, tmp_path):
+        """The guard never removes a lock Claude Code wrote: the reclaim's
+        compare finds the harness reason unequal to a guard reason, so the
+        lock stays byte-identical and the deny defers to the engineer. The
+        claim file the reclaim wrote first is the one residue."""
+        repo = tmp_path / "dead-harness-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "dead-harness-worktree"
+        _add_worktree(repo, wt_path, "dead-harness")
+        common_dir = _git_common_dir(repo)
+        _seed_session(isolated_home, "dead-harness-session")
+        dead_pid = _dead_pid()
+        harness_reason = _build_harness_lock_reason(dead_pid)
+        _lock_worktree(wt_path, harness_reason)
+        lock_before = _locked_file_bytes(wt_path)
+
+        result = _run_collision_guard(wt_path, common_dir, isolated_home)
+
+        assert result.returncode == 1
+        assert f"pid {dead_pid}" in result.stdout, result.stdout
+        assert str(wt_path) in result.stdout, result.stdout
+        assert _DEFER_TO_ENGINEER_TEXT in result.stdout, result.stdout
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
+        assert harness_reason not in result.stdout, result.stdout
+        assert _locked_file_bytes(wt_path) == lock_before
+        claims = sorted(path.name for path in Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
+        assert claims == [f"claude-evicted-lock-{dead_pid}-nosession"]
+
+    def test_guard_lock_removed_after_diagnosis_denies_deferring_to_engineer(self, isolated_home, tmp_path):
+        """A lock that vanishes between the diagnosis read and the reclaim
+        reads as empty in the reclaim's compare, so the reclaim removes
+        nothing and the deny has no lock left to advise unlocking. The
+        counter at 2 and the claim file show the reclaim ran after the
+        removal."""
+        repo = tmp_path / "removed-after-diagnosis-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "removed-after-diagnosis-worktree"
+        _add_worktree(repo, wt_path, "removed-after-diagnosis")
+        common_dir = _git_common_dir(repo)
+        _seed_session(isolated_home, "removed-after-diagnosis-session")
+        dead_pid = _dead_pid()
+        _lock_worktree(wt_path, f"claude-code pid {dead_pid}")
+        counting_env, counter_file = _install_porcelain_counting_git(
+            tmp_path, wt_path, lock_rewrite_at_read=2, remove_lock=True
+        )
+
+        result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
+
+        assert result.returncode == 1
+        assert f"pid {dead_pid}" in result.stdout, result.stdout
+        assert _DEFER_TO_ENGINEER_TEXT in result.stdout, result.stdout
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
+        assert not Path(_git_dir(wt_path), "locked").exists()
+        assert Path(_git_dir(wt_path), f"claude-evicted-lock-{dead_pid}-nosession").exists()
+        assert int(counter_file.read_text()) == 2
 
     def test_foreign_live_lock_creates_no_claim_file(self, isolated_home, tmp_path, live_pid):
         """At the claim-file level, a live-foreign-lock
@@ -1736,6 +1895,8 @@ exec "{real_git}" "$@"
             "the deny message must name the original stale dead pid, not "
             "the unconfirmed lock the reclaim actually just wrote"
         )
+        assert _DEFER_TO_ENGINEER_TEXT in result.stdout, result.stdout
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {os.getpid()}" in reason, (
@@ -1890,6 +2051,101 @@ class TestWorktreeLockPid:
         result = _run_lock_pid("/some/path", porcelain)
         assert result.returncode == 0
         assert result.stdout.strip() == "4242"
+
+    @pytest.mark.parametrize(
+        ("pid", "name", "start"),
+        [
+            pytest.param(4242, "agent-x9y8-z7_w6", "Tue Feb 12 13:14:15 2002", id="two-digit-day"),
+            pytest.param(4242, "agent-x9y8-z7_w6", "Sun Nov  1 03:04:05 2026", id="space-padded-one-digit-day"),
+            pytest.param(4242, "agent-x9y8-z7_w6", None, id="no-start-field"),
+            pytest.param(4242, "wf-3", "Tue Feb 12 13:14:15 2002", id="workflow-agent-name"),
+            pytest.param(4242, "agent-X9y8-z7_w6", "Tue Feb 12 13:14:15 2002", id="uppercase-in-name"),
+            pytest.param(4020, "agent-x9y8-z7_w6", "Tue Feb 12 13:14:15 2002", id="pid-with-inner-zero"),
+            pytest.param(4242, "agent-x9y8-z7_w6", "12 Feb 13:14:15 2002", id="digit-led-start"),
+        ],
+    )
+    def test_harness_lock_prints_pid_with_empty_session_id(self, pid, name, start):
+        """The reason Claude Code writes on an `isolation: worktree`
+        subagent's worktree parses to its pid and an empty session_id, so
+        _lib_worktree_lock_is_mine's pid rule decides its holder."""
+        harness_reason = _build_harness_lock_reason(pid, name=name, start=start)
+        porcelain = f"worktree /some/path\nHEAD abc123\nbranch refs/heads/feature\nlocked {harness_reason}\n"
+        result = _run_lock_pid("/some/path", porcelain)
+        assert result.returncode == 0
+        assert result.stdout == f"{pid} "
+
+    @pytest.mark.parametrize(
+        "make_reason",
+        [
+            lambda _pid: _build_harness_lock_reason("42x"),
+            lambda pid: _build_harness_lock_reason(pid) + " extra",
+            lambda pid: "keep: locked " + _build_harness_lock_reason(pid),
+            lambda pid: _build_harness_lock_reason(pid).replace("(", "").replace(")", ""),
+            lambda pid: _build_harness_lock_reason(pid, name=""),
+            lambda pid: _build_harness_lock_reason(pid, name="agent-a1b.c2"),
+            lambda pid: _build_harness_lock_reason(pid, name="agent-a1b c2"),
+            lambda pid: _build_harness_lock_reason(pid, start=None)[:-1] + " start)",
+            lambda pid: _build_harness_lock_reason(pid, kind="session"),
+            lambda pid: _build_harness_lock_reason(pid) + " ",
+            lambda pid: _build_harness_lock_reason(pid) + "\r",
+            lambda pid: f'"{_build_harness_lock_reason(pid)}"',
+            lambda pid: _build_harness_lock_reason(pid, start=" "),
+            lambda pid: _build_harness_lock_reason(pid, start="Mon Jan (01 00:00:00 2001"),
+            lambda _pid: _build_harness_lock_reason("0042"),
+            lambda _pid: _build_harness_lock_reason("0"),
+        ],
+        ids=[
+            "non-numeric-pid",
+            "text-after-closing-paren",
+            "text-before-reason",
+            "no-parentheses",
+            "empty-name",
+            "name-with-dot",
+            "space-in-name",
+            "start-keyword-without-value",
+            "session-kind",
+            "trailing-space",
+            "trailing-carriage-return",
+            "whole-reason-double-quoted",
+            "whitespace-only-start",
+            "parenthesis-inside-start",
+            "leading-zero-pid",
+            "pid-zero",
+        ],
+    )
+    def test_harness_lock_near_miss_returns_2(self, make_reason):
+        """Each near-miss differs from a shape the arm reads by one edit and is
+        unparseable. The control first shows the unedited builder output
+        parses, so no row passes only because the base was already rejected."""
+        base_pid = 4242
+        control_porcelain = f"worktree /some/path\nlocked {_build_harness_lock_reason(base_pid)}\n"
+        control = _run_lock_pid("/some/path", control_porcelain)
+        assert (control.returncode, control.stdout) == (0, f"{base_pid} ")
+
+        porcelain = f"worktree /some/path\nlocked {make_reason(base_pid)}\n"
+        result = _run_lock_pid("/some/path", porcelain)
+        assert result.returncode == 2
+        assert result.stdout == ""
+
+    def test_harness_locked_target_found_between_harness_locked_records(self):
+        """The target's own harness lock is read, not a neighbor's: records
+        before and after it each carry a harness lock with their own pid."""
+        porcelain = (
+            "worktree /before/path\n"
+            "HEAD abc123\n"
+            f"locked {_build_harness_lock_reason(1111)}\n"
+            "\n"
+            "worktree /some/path\n"
+            "HEAD def456\n"
+            f"locked {_build_harness_lock_reason(2222)}\n"
+            "\n"
+            "worktree /after/path\n"
+            "HEAD ghi789\n"
+            f"locked {_build_harness_lock_reason(3333)}\n"
+        )
+        result = _run_lock_pid("/some/path", porcelain)
+        assert result.returncode == 0
+        assert result.stdout == "2222 "
 
 
 class TestResolveClaudePid:

@@ -1064,6 +1064,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **The worktree guard no longer denies an `isolation: worktree` subagent's Edit, Write and git writes in its own worktree.**
+  - **Cause:** the guard parsed only its own lock reasons, so the lock Claude Code writes on such a worktree got the deny for a reason the guard cannot parse.
+  - **Behavior:** the guard reads a lock reason of the form `claude agent <name> (pid <N>)`, with or without a `start` field after the pid, where `<name>` holds only letters, digits, `_` and `-`. The guard treats a lock with that reason as held by the Claude Code process `<N>` names. Any other lock reason the guard did not already read gets the same deny as before. The accepted gaps are listed under Known gaps in `_lib_worktree_collision_guard`'s header in `claude/.claude/hooks/_lib.sh` and in `require-worktree-for-git-writes.sh`'s header.
+  - A git write that the git-writes hook judges in such a worktree, but that the command sends to another tree, is now allowed, as it already was in a worktree the guard locked. That hook's Known gaps list the shapes that do so.
+  - A dead holder's deny now tells the agent to ask the engineer and not to unlock the worktree itself. The exception is the guard's own lock still naming that holder, whose deny still names `git worktree unlock`. The guard never clears a lock Claude Code wrote.
+  - The change is live on `git pull`.
 - **`_config.sh`'s two writers no longer replace a state path that is not absent or a readable regular file.**
   - **Cause:** `install.sh`'s opt-in prompt and `migrate-legacy-config.sh` both write through `_config.sh`, and an unreadable file or a dangling or looped symlink at the `claude-config.toml` path read as empty, so the rebuild replaced it with a new file.
   - **Behavior:** the writers now refuse and write nothing. The migrator's scaffold error for that case no longer suggests deleting the file, and its write warning names the unreadable and not-a-regular-file causes. `install.sh`'s opt-in prompt and the migrator now refuse a dangling or unresolvable symlink at the state path, where they used to replace it. `install.sh` prints its generic "could not write" line. `config-set.sh` exits 3 on it and writes nothing. The repair is to fix the path by hand and re-run.
