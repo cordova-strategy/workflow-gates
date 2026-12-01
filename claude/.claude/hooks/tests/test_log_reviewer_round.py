@@ -18,7 +18,6 @@ from helpers import (
     agent_input,
     architect_consult_latch_path,
     bash_input,
-    enable_round2_pilot,
     init_git_repo_with_commit,
     reviewer_round_state_path,
     reviewer_round_state_value,
@@ -260,18 +259,14 @@ class TestLogReviewerRoundStateAppend:
 
         assert state_file.read_text().splitlines() == [value1, value2]
 
-    @pytest.mark.parametrize("pilot_enabled", [False, True], ids=["default", "pilot"])
-    def test_latch_present_file_grows_to_three_states_and_no_further(self, isolated_home, tmp_path, pilot_enabled):
+    def test_latch_present_file_grows_to_three_states_and_no_further(self, isolated_home, tmp_path):
         """With a latch the recorder's cap is the re-arm window (3), not the
-        no-latch cap (2, or 1 under the round-2 pilot): a third state appends,
-        a fourth does not."""
+        no-latch cap (2): a third state appends, a fourth does not."""
         repo = tmp_path / "latch-window"
         _init_repo(repo)
         _stage_change(repo, "first\nround-one\n")
         value1 = reviewer_round_state_value(repo)
         state_file = write_reviewer_round_state(isolated_home / ".claude", repo, [value1])
-        if pilot_enabled:
-            enable_round2_pilot(isolated_home / ".claude")
         write_architect_consult_latch(isolated_home / ".claude", repo)
         payload = agent_input(session_id="s-latch-window", subagent_type=REVIEWER_PERSONA)
 
@@ -335,101 +330,6 @@ class TestLogReviewerRoundStateAppend:
         )
         state_file = reviewer_round_state_path(isolated_home / ".claude", repo)
         assert not state_file.exists()
-
-
-class TestLogReviewerRoundPilotCap:
-    """The round-2 pilot sentinel (`.round-consult-round2-pilot`) lowers the
-    recorder's own resolved cap from 2 to 1 -- see
-    docs/design-decisions/round2-consult-trigger-pilot.md."""
-
-    def test_recorder_stops_at_one_line_under_pilot(self, isolated_home, tmp_path):
-        """Cap=1 under the pilot: a second, genuinely new state must not
-        append past the single already-recorded line -- the write-side
-        mirror of test_file_never_exceeds_cap, one recorded state short
-        since cap=1 trips there instead of at two."""
-        repo = tmp_path / "pilot-cap-one"
-        _init_repo(repo)
-        _stage_change(repo, "first\nround-one\n")
-        value1 = reviewer_round_state_value(repo)
-        state_file = write_reviewer_round_state(isolated_home / ".claude", repo, [value1])
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-
-        _stage_change(repo, "first\nround-two\n")
-        payload = agent_input(session_id="s-pilot-cap-one", subagent_type=REVIEWER_PERSONA)
-        run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, payload, cwd=repo, home=isolated_home)
-
-        assert state_file.read_text().splitlines() == [value1]
-
-    def test_live_plan_review_active_marker_preserves_state_file_under_pilot(self, isolated_home, tmp_path):
-        """Under cap=1, a live /plan-review fan-out for this session leaves
-        a pre-seeded, already-at-cap state file byte-identical to what it
-        held before the call. This does not pin marker-check-before-cap
-        ordering: at cap=1 with one state already recorded, the recorder's
-        own independent at-cap guard already blocks the append regardless
-        of whether the live-marker check ran at all --
-        test_live_plan_review_active_marker_skips_recording_below_pilot_cap
-        is the one that actually guards that ordering, since it starts
-        below the cap where only the marker check stands between the call
-        and an observable write."""
-        repo = tmp_path / "pilot-plan-review-preserve"
-        _init_repo(repo)
-        _stage_change(repo, "first\nround-one\n")
-        value1 = reviewer_round_state_value(repo)
-        state_file = write_reviewer_round_state(isolated_home / ".claude", repo, [value1])
-        pre_seeded_content = state_file.read_bytes()
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        sid = "s-pilot-plan-review-preserve"
-        marker_dir = isolated_home / ".claude" / ".plan-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
-        payload = agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA)
-        run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, payload, cwd=repo, home=isolated_home)
-
-        assert state_file.read_bytes() == pre_seeded_content
-
-    def test_live_plan_review_active_marker_skips_recording_below_pilot_cap(self, isolated_home, tmp_path):
-        """The load-bearing check: under the pilot sentinel with
-        zero states recorded yet (below cap=1, not at it), a live
-        /plan-review fan-out for this session must still short-circuit
-        before any write -- the recorder's own at-cap guard only fires once
-        a state file already exists, so this precondition is the one where
-        the live-marker check is the only thing standing between the call
-        and an observable write. Mirrors
-        test_live_plan_review_active_marker_skips_recording, starting from
-        no state file at all, but under the pilot sentinel."""
-        repo = tmp_path / "pilot-plan-review-skip-below-cap"
-        _init_repo(repo)
-        _stage_change(repo, "first\nround-one\n")
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-        sid = "s-pilot-plan-review-skip-below-cap"
-        marker_dir = isolated_home / ".claude" / ".plan-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
-        payload = agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA)
-        run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, payload, cwd=repo, home=isolated_home)
-        state_file = reviewer_round_state_path(isolated_home / ".claude", repo)
-        assert not state_file.exists()
-
-    def test_live_ready_for_review_active_marker_records_the_round_below_pilot_cap(self, isolated_home, tmp_path):
-        """Pilot variant of
-        test_live_ready_for_review_active_marker_records_the_round: with zero
-        states recorded, a live /ready-for-review run's review still
-        records."""
-        repo = tmp_path / "pilot-ready-for-review-record-below-cap"
-        _init_repo(repo)
-        _stage_change(repo, "first\nround-one\n")
-        value = reviewer_round_state_value(repo)
-        enable_round2_pilot(isolated_home / ".claude")
-        sid = "s-pilot-ready-for-review-record-below-cap"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
-        payload = agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA)
-        run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, payload, cwd=repo, home=isolated_home)
-        state_file = reviewer_round_state_path(isolated_home / ".claude", repo)
-        assert state_file.read_text().splitlines() == [value]
 
 
 class TestLogReviewerRoundPayloadCwd:
