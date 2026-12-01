@@ -2,6 +2,7 @@
 default, the capture_scope a row records, the joinability filter on both entry paths, the --force re-scope
 case, and the earliest-surviving-activity cell."""
 import subprocess
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -186,6 +187,19 @@ class TestEarliestSurvivingActivityAt:
 
     def test_an_empty_session_list_gives_an_empty_cell(self):
         assert pr_cost._earliest_surviving_activity_at({"session_starts": []}) == ""
+
+    @pytest.mark.skipif(not hasattr(time, "tzset"), reason="time.tzset is unavailable on this platform")
+    def test_a_non_utc_host_timezone_gives_the_same_utc_second(self, monkeypatch):
+        agg = {"session_starts": [(self._FIRST_EPOCH, "only-session")]}
+        # A POSIX fixed-offset string needs no tzdata lookup, so the zone cannot silently fall back to UTC.
+        monkeypatch.setenv("TZ", "EST5")
+        time.tzset()
+        assert time.localtime(self._FIRST_EPOCH).tm_gmtoff != 0
+        try:
+            assert pr_cost._earliest_surviving_activity_at(agg) == "2026-05-19T10:00:05Z"
+        finally:
+            monkeypatch.undo()
+            time.tzset()
 
 
 class TestPrIsJoinable:

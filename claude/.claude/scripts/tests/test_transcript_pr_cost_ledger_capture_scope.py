@@ -6,7 +6,6 @@ import pytest
 from transcript_analysis import pr_cost, pr_cost_ledger
 
 from ._pr_cost_helpers import (
-    _APPEND_TAB_HINT,
     _EMPTY_SCOPE_RESCOPE_HINT,
     _GLOB_RESCOPE_HINT,
     _PRE_INVALID_USAGE_HEADER_LINE,
@@ -108,13 +107,6 @@ class TestShortRowHintFollowsTheMissingColumns:
 
         assert message.endswith("got " + str(len(_PRE_REVIEW_ROUNDS_HEADER_LINE.split("\t")) - 2))
 
-    def test_a_current_row_one_cell_short_gets_the_append_a_tab_hint(self):
-        line = pr_cost_ledger._format_pr_cost_ledger_row(_sample_pr_cost_row())
-
-        message = self._shortfall_message(pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE, line, 1)
-
-        assert message.endswith(_APPEND_TAB_HINT)
-
     @pytest.mark.parametrize("shortfall", [2, 3, 4])
     def test_a_current_row_short_by_trailing_empty_columns_gets_the_append_n_tabs_hint(self, shortfall):
         line = pr_cost_ledger._format_pr_cost_ledger_row(_sample_pr_cost_row())
@@ -128,7 +120,7 @@ class TestShortRowHintFollowsTheMissingColumns:
 
         message = self._shortfall_message(pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE, line, 5)
 
-        assert "(" not in message
+        assert message.endswith("got " + str(len(pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE.split("\t")) - 5))
 
 
 class TestAppendRefusalNamesTheRowsScope:

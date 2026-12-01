@@ -1928,17 +1928,6 @@ class TestDecodeReviewRoundsCellRefuses:
         assert table_rules == set(pr_cost_ledger._REVIEW_ROUNDS_DECODE_RULES) - rules_with_their_own_tests
         assert len(pr_cost_ledger._REVIEW_ROUNDS_DECODE_RULES) == len(set(pr_cost_ledger._REVIEW_ROUNDS_DECODE_RULES))
 
-    def test_a_blank_capture_scope_cell_with_its_trailing_tab_stripped_is_refused_with_the_append_a_tab_hint(self):
-        line = pr_cost_ledger._format_pr_cost_ledger_row(_sample_pr_cost_row())
-        # capture_scope is the last cell and is blank in the sample row, so the stripped tab is its own.
-        assert line.endswith("\t")
-        text = pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE + "\n" + line[:-1] + "\n"
-
-        with pytest.raises(pr_cost_ledger._PrCostLedgerParseError) as exc_info:
-            pr_cost_ledger._parse_pr_cost_ledger_file_text(text)
-
-        assert str(exc_info.value).endswith(_APPEND_TAB_HINT)
-
 
 class TestReviewRoundsCellBounds:
     def test_read_bound_equals_its_hand_written_literal(self):

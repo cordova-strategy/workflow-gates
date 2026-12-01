@@ -346,8 +346,8 @@ An unforced `--record` re-records a captured row whose `review_rounds` cell is b
 A re-record under this exception records the run's own `capture_scope`. An unforced `--projects '*'` run over a `repo` row below the round rule therefore appends a `glob` row carrying the same scalars. A bare unforced run over a row that reproduces its scalars and whose `capture_scope` is empty or `glob` appends a `repo` row.
 
 A row the exception skips, or refuses because a cell of the new row failed, needs no command when the cause is transient: the next plain `--record` retries it. A skip caused by the scope change persists, because a bare run reads the repo scope. A legacy or `glob` row below the round rule whose machine-wide totals include sessions the repo scope does not read never reproduces its scalars under that scope, so every later plain run skips it again. Two commands clear it:
-- An unforced run repeating the row's original scope, `--projects '*'` for a legacy row recorded by a bare run, when that scope still reproduces the row's scalars. The exception then appends a `glob` row.
-- `--force --pr N` with the same flags, as the already-captured line advises, within the `cleanupPeriodDays` caveat above.
+- An unforced `--record --pr N` run repeating the row's original scope, `--projects '*'` for a legacy row recorded by a bare run, when that scope still reproduces the row's scalars. The exception then appends a `glob` row. Without `--pr N`, the same run appends a `glob` row for every uncaptured joinable PR the glob reads, and for every other row that meets the exception.
+- `--force --pr N`, within the `cleanupPeriodDays` caveat above. With the same flags, as the already-captured line advises, it appends a `glob` row. A bare `--force --pr N` appends a `repo` row, and the guard passes it even when the row holds fewer rounds.
 
 Forcing a row the exception leaves below the rule is the aged-transcript judgment the `cleanupPeriodDays` caveat above warns about.
 
