@@ -73,7 +73,7 @@ over any paraphrase here.
 | `commit_stall_block` | bool | `true` | config-dir | no | [commit-stall-block.md](commit-stall-block.md) |
 | `session_title_from_branch` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
 | `round_consult_gate` | bool | `true` | config-dir | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
-| `round_consult_round2_pilot` | bool | `false` | config-dir | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
+| `round_consult_round2_pilot` | bool | `false` | config-dir | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, still read by the routing guard) |
 | `authorization_boundary_restore` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
 | `test_selection_tracking` | bool | `false` | config-dir | no | [README § Tests](../README.md#tests) |
 | `architect_fix_plan_pilot` | bool | `false` | config-dir | no | [architect-authored-fix-plan-pilot.md](design-decisions/architect-authored-fix-plan-pilot.md) |
@@ -250,7 +250,7 @@ The write behaves as follows:
 
 ### The four enforcement-critical keys
 
-`worktree_required`, `round_consult_gate`, `commit_stall_block` and `authorization_boundary_restore` are the keys whose permissive value (`false`) turns off an enforcement mechanism rather than a nudge, a disclosure or a pilot. When `config-set.sh` writes that value, it also prints a `notice:` line on stderr that names the key, the config dir and the command that restores it. The notice prints even while another source overrides the row and the command exits 1. Every other key, including those that publish data or whose `true` tightens a round cap, gets neither the notice nor an ask rule. That includes `permission_prompt_tracking`, the opt-in log of permission prompts (see `docs/permission-prompt-tracking.md`). Turning it off removes the repo's only chance to observe whether the ask rules prompt, because its log is the only place the repo records a `permission_prompt` `Notification` payload. The payload's command field is unverified, because no live payload has been inspected (see `docs/permission-prompt-tracking.md` § "Known limitations").
+`worktree_required`, `round_consult_gate`, `commit_stall_block` and `authorization_boundary_restore` are the keys whose permissive value (`false`) turns off an enforcement mechanism rather than a nudge, a disclosure or a pilot. When `config-set.sh` writes that value, it also prints a `notice:` line on stderr that names the key, the config dir and the command that restores it. The notice prints even while another source overrides the row and the command exits 1. Every other key, including those that publish data, gets neither the notice nor an ask rule. That includes `permission_prompt_tracking`, the opt-in log of permission prompts (see `docs/permission-prompt-tracking.md`). Turning it off removes the repo's only chance to observe whether the ask rules prompt, because its log is the only place the repo records a `permission_prompt` `Notification` payload. The payload's command field is unverified, because no live payload has been inspected (see `docs/permission-prompt-tracking.md` § "Known limitations").
 
 The notice is the only per-call record of such a write, because nothing logs setter calls. `docs/session-config-keys-log.md` records the resulting value at the next session start, resume, `/clear` or compaction, in rows that are advisory and unauthenticated.
 
