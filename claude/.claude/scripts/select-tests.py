@@ -542,21 +542,14 @@ ROOT_CLAUDE_MD = "CLAUDE.md"
 # and RULES_DIR (claude/.claude/rules/) for frontmatter validation —
 # distinct from RULES_DIR's own exception below, since the two directories
 # are separate trees with the same test dependency.
-# The HOOKS_TESTS_DIR readers are the individual targets
-# CLAUDE_MD_EXCLUDES_TEST_PATH (rglobs both directories),
-# DESIGN_DECISION_FILES_TEST_PATH (reads design-decisions.md by path), and
-# NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH, not the whole directory.
 ROOT_RULES_DIR = ".claude/rules"
 
 # HOOKS_TESTS_DIR tests that read rule files, selected by a RULES_DIR or
 # ROOT_RULES_DIR change in place of the whole directory.
-# TestCrossDomainReadCompleteness resolves only module-level `/` chains rooted in
-# a seeded name or `Path(__file__)`, stepping with `.parent` or `.parents[int]`.
-# test_design_decision_files.py and test_nudge_transcript_toolkit.py read rule
-# files outside that grammar, so the completeness test misses them today.
-# A new reader outside that grammar must be added here by hand.
-# GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH, the fourth such test, is defined earlier
-# because HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR also names it.
+# Add a test that reads a rule file outside module-level path chains here by
+# hand: TestCrossDomainReadCompleteness, whose grammar
+# _resolve_module_level_repo_paths owns, cannot see a function-local path or
+# an rglob over the repo.
 # test_claude_md_excludes.py rglobs claude/.claude/rules and .claude/rules.
 CLAUDE_MD_EXCLUDES_TEST_PATH = "claude/.claude/hooks/tests/test_claude_md_excludes.py"
 # test_design_decision_files.py reads .claude/rules/design-decisions.md.
@@ -952,9 +945,7 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # the directory through a module-level _AGENTS_DIR constant, so
 # TestCrossDomainReadCompleteness verifies it.
 # RULES_DIR: test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs
-# claude/.claude/rules/*.md by path. The HOOKS_TESTS_DIR readers are the
-# individual targets CLAUDE_MD_EXCLUDES_TEST_PATH, GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH, and
-# NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH, not the whole directory.
+# claude/.claude/rules/*.md by path.
 # TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD: test_transcript_analysis_architecture_doc.py
 # (SCRIPTS_TESTS_DIR) reads this exact file by path, in addition to the
 # DOCS_DIR blanket below.

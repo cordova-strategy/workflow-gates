@@ -1423,10 +1423,8 @@ class TestSelectPytestTargets:
 
     def test_rules_dir_change_selects_skills_tests_and_only_the_hooks_tests_that_read_rules(self):
         """test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs
-        claude/.claude/rules/*.md by path. The HOOKS_TESTS_DIR readers are
-        test_claude_md_excludes.py (rglob), test_global_claude_md_groups.py
-        (settings-json-conventions.md), and test_nudge_transcript_toolkit.py
-        (repo-wide *.md scan). The rest of HOOKS_TESTS_DIR is not selected."""
+        claude/.claude/rules/*.md by path. The hooks side is a hand-picked set
+        of the individual tests that read rule files, not HOOKS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["claude/.claude/rules/shell-script-conventions.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1617,11 +1615,9 @@ class TestSelectPytestTargets:
     def test_root_rules_dir_change_selects_skills_tests_and_only_the_hooks_tests_that_read_rules(self):
         """test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs both this
         directory and RULES_DIR (claude/.claude/rules/) for frontmatter
-        validation. The HOOKS_TESTS_DIR readers are test_claude_md_excludes.py
-        (rglobs both directories), test_design_decision_files.py
-        (design-decisions.md), and test_nudge_transcript_toolkit.py
-        (repo-wide *.md scan). The rest of HOOKS_TESTS_DIR is not selected."""
-        result = _mod.select_pytest_targets([".claude/rules/settings-json-conventions.md"])
+        validation. The hooks side is a hand-picked set of the individual
+        tests that read rule files, not HOOKS_TESTS_DIR."""
+        result = _mod.select_pytest_targets([".claude/rules/design-decisions.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
             _mod.SKILLS_TESTS_DIR,
