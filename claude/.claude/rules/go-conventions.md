@@ -84,9 +84,10 @@ module's `go` directive before applying advice that names a Go version.
   `WithCancel`/`WithTimeout`/`WithDeadline`.
 - **Make it clear when, or whether, each goroutine exits.** Goroutines
   aren't garbage collected, so one blocked on a channel send or receive can
-  leak. Closing a done channel can unblock all the senders. When a request
-  is canceled or times out, the goroutines working on it should exit
-  quickly.
+  leak.
+  - Closing a done channel can unblock all the senders.
+  - When a request is canceled or times out, the goroutines working on it
+    should exit quickly.
 - **Close a channel only after every send to it is done.** A send on a
   closed channel panics.
 - **A program that modifies data being simultaneously accessed by multiple

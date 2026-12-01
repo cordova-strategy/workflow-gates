@@ -462,8 +462,8 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
   latest minor Go version to ensure you have the latest security fixes."
   `go.dev/doc/devel/release#policy`: "Each major Go release is supported
   until there are two newer major releases."
-- **Additional first-party sources** (fetched 2026-11-30), each keyed to the
-  rule bullet it grounds:
+- **Sources for bullets not covered above** (fetched 2026-11-30). Each entry
+  is a first-party source keyed to the rule bullet it grounds:
   - Rule bullet "Avoid package names that clients commonly use as variable
     names" — `go.dev/blog/package-names` (4 February 2015): "Avoid giving a
     package a name that is commonly used in client code. For example, the
@@ -495,8 +495,8 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
     versions." (describing the major version number); "As a best practice,
     always allow Go tools to generate the pseudo-version number rather than
     creating your own."
-- **Second sources for existing bullets** (fetched 2026-11-30). Each bullet
-  keeps its first source above and gains an independent one here:
+- **Independent second sources** (fetched 2026-11-30). Each entry is a source
+  for a rule bullet, independent of that bullet's first source:
   - Package names and stutter — `go.dev/blog/package-names`: "Packages named
     util, common, or misc provide clients with no sense of what the package
     contains."; "the names for those contents need not repeat the package
@@ -537,15 +537,19 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
   libraries, `t.Error` over `t.Fatal`, `cmp`, failure messages and
   `t.Helper`. Its wording for the last three is near-identical to
   `go.dev/wiki/TestComments`, so it does not count as independent there.
-  - Where Google adds an exception the rule does not state: getters ("unless
-    the underlying concept uses the word "get" (e.g. an HTTP GET)"); error
-    strings ("unless beginning with an exported name, a proper noun or an
-    acronym"); `ctx` ("The one exception is for methods whose signature
-    must match an interface in the standard library or in a third party
-    library outside Google's control."); interfaces ("The producer package
-    may export the interface if the interface is the product (a common
-    protocol)"). The first-party sources behind the rule state no such
-    exception, and the interfaces bullet already says "generally".
+  - Where Google adds an exception the rule does not state:
+    - Getters: "unless the underlying concept uses the word "get" (e.g. an
+      HTTP GET)".
+    - Error strings: "unless beginning with an exported name, a proper noun
+      or an acronym".
+    - `ctx`: "The one exception is for methods whose signature must match an
+      interface in the standard library or in a third party library outside
+      Google's control."
+    - Interfaces: "The producer package may export the interface if the
+      interface is the product (a common protocol)".
+
+    The first-party sources behind the rule state no such exception. The
+    interfaces bullet already says "generally".
   - Errors from `%w` — Best Practices: "it's often better to translate
     domain-specific errors into a standardized error space (e.g., gRPC status
     codes) rather than simply wrapping the raw underlying error with %w."
