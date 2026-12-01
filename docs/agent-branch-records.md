@@ -66,7 +66,7 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
      1. Run the smoke-test block on it.
      2. Confirm the volume is mounted, because a readiness file on a bare mountpoint passes the check while the volume is absent.
      3. Create the readiness file with `touch ~/.local/state/agent-branch-records/.agent-branch-records-root`.
-     4. Rerun step 1, so `Root: ready` leads to step 3 and step 4's real form.
+     4. Rerun this section's step 1, so `Root: ready` leads to step 3 and step 4's real form.
    - Any other reason: fix the entry the reason names. For a permission error, restore search and write access to the folder the failed step names, and to `~/.local/state` and `~/.local`, owner included, from your own terminal and never with `sudo`. For an I/O error, check that the volume grants access to the process that ran the script. Then rerun step 1.
 6. After an interrupted run of the script or of the smoke-test block, a stderr line about a failed undo step, or a refusal that says to follow step 6, an agent reruns `--check` and reports its lines. It removes nothing. Every removal below is the engineer's, from their own terminal:
    - Every removal below, `rm` and `rmdir` included, follows `ls -lA '<folder>'`, with the folder an absolute path in single quotes as in the smoke-test block. Each `rm -r` names only the entries that listing showed, each spelled in full, so no glob reaches `rm -r`.

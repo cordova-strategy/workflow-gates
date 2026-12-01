@@ -63,8 +63,8 @@ Other refusals and their next steps:
   any failed create or link in the real form: an agent stops, and the engineer fixes it by hand (step 5).
     When an entry appeared at the root path or a readiness path, rerun `--check` instead.
     The reason names the step's role and the error's text, with no file name.
-  a smoke-test failure: run § "Setup"'s smoke-test block on the staging folder to see the tool's own message, or choose another
-    folder. The reason carries none of the tool's output.
+  a smoke-test failure: run § "Setup"'s smoke-test block on the folder the smoke test ran in (`~/.local/state` for `--default-folder`,
+    otherwise the named folder) to see the tool's own message, or choose another folder. The reason carries none of the tool's output.
   a failed `config-set.sh`: its own stderr and docs/config-file.md § "Writing a value".
   a sibling script (config-get.sh, config-set.sh or review-ledger.sh) that cannot start: the reason is the exception's type
     name only. Repair the claude-config install so it can run, then rerun --check.
@@ -73,8 +73,7 @@ Other refusals and their next steps:
 
 Failure stages:
 - Before the archive goes live, a failed run, unless interrupted, removes the scratch directory, the readiness file in the named
-  folder and the empty root it created. It leaves the ~/.local and ~/.local/state directories. An interrupt inside a create
-  call or the scratch removal can leave what that call was creating or removing (see Known limits). A failed undo step prints
+  folder and the empty root it created. It leaves the ~/.local and ~/.local/state directories. A failed undo step prints
   one stderr line naming what stayed by role.
 - Once the archive is live, a failed run leaves it live, because another account may already have copied into it.
 - A run that called `config-set.sh` and does not end at `Archive: ready` leaves the key as it is and prints one stderr line
