@@ -43,8 +43,7 @@ The `Archive:` line is review-ledger.sh `clear-stale --dry-run`'s own. Stdout:
 Stderr:
 - Every line the script itself prints starts with `setup-branch-records-archive.py: `.
 - A refusal's stderr line reads `<reason>; <next step>. See docs/agent-branch-records.md § "Setup" and ask the engineer.`
-- A failed `clear-stale`'s stderr is relayed unprefixed at once. Otherwise the last call's is relayed when the run does not
-  end at `Archive: ready`.
+- A sibling script's own stderr passes through unprefixed.
 
 `Root: unusable` means the root path cannot be examined or followed, is not a directory or a link to one, or lacks a readiness
 marker that can be checked and is a regular file. Next step: an agent stops, and the engineer fixes it by hand (§ "Setup" step 5).
@@ -56,12 +55,12 @@ Other refusals and their next steps:
   `Folder: refused`, each rule with its own reason: the engineer chooses the default folder or names one (step 2).
   a folder option that contradicts a ready root: rerun --check, since moving an archive is manual.
   a disk mismatch, at either comparison: preview again with `--check --folder` and ask the engineer.
-  a failed `clear-stale`: its stderr is relayed above the refusal, then rerun `--check`.
+  a failed `clear-stale`: its own stderr, printed above the refusal, then rerun `--check`.
   an unreadable key, or a last `clear-stale` that exits 0 without `Archive: ready`: that `Archive:` line's row in "When a
     script refuses", or, when no `Archive:` line printed, the stderr the run printed, then rerun `--check`.
-  any failed create or link in the real form: an agent stops, and the engineer fixes it by hand (step 5), unless an entry
-    appeared at the root path or a readiness path, which reruns `--check`. The reason names the step's role and the error's
-    text, with no file name.
+  any failed create or link in the real form: an agent stops, and the engineer fixes it by hand (step 5).
+    When an entry appeared at the root path or a readiness path, rerun `--check` instead.
+    The reason names the step's role and the error's text, with no file name.
   a smoke-test failure: run § "Setup"'s smoke-test block on the staging folder to see the tool's own message, or choose another
     folder. The reason carries none of the tool's output.
   a failed `config-set.sh`: its own stderr and docs/config-file.md § "Writing a value".
@@ -91,10 +90,14 @@ Known limits:
   and a volume that drops and returns between the readiness file's create and the recheck can pass it.
 - When the disk recheck fails after the volume changed, the undo unlinks the readiness file by path and does not prove it is
   the file this run created.
-- A SIGKILL, or a second signal during the key line or the undo, can leave a scratch directory, a readiness file in the named
-  folder, an empty root that reads unusable, or a live archive with the key on, and can leave the key on unreported. One
-  interrupt landing inside a create call or the scratch removal can leave that call's entry, or part of the scratch directory,
-  because an entry is recorded for the undo only after its creating call returns.
+- A SIGKILL, or a second signal during the key line or the undo, can leave:
+  - a scratch directory;
+  - a readiness file in the named folder;
+  - an empty root that reads unusable;
+  - a live archive with the key on.
+  The key line may be missing.
+- One interrupt landing inside a create call or the scratch removal can leave that call's entry, or part of the scratch
+  directory, because an entry is recorded for the undo only after its creating call returns.
 - The named folder's owner is not checked, nor whether group and other are shut out of it.
 - The default folder's disk is neither shown nor confirmed, and a link or a mount point at ~/.local or ~/.local/state moves it
   (§ "Setup" step 2).
@@ -218,10 +221,10 @@ def run_child(argv: list[str], *, cwd: Path | None = None, capture_stderr: bool 
     return ChildResult(completed.returncode, completed.stdout or "", completed.stderr or "")
 
 
-def run_sibling_script(script_name: str, *arguments: str, capture_stderr: bool = False) -> ChildResult:
+def run_sibling_script(script_name: str, *arguments: str) -> ChildResult:
     """Runs a script beside this one. An OSError starting it is a refusal that names only the exception type."""
     try:
-        return run_child([str(SCRIPTS_DIR / script_name), *arguments], capture_stderr=capture_stderr)
+        return run_child([str(SCRIPTS_DIR / script_name), *arguments])
     except OSError as error:
         raise Refusal(type(error).__name__, NEXT_REPAIR_INSTALL) from None
 
@@ -364,7 +367,6 @@ class ArchiveSetup:
         self.key_state = KEY_OFF
         self.ready = False
         self.refused = False
-        self.clear_stale_stderr = ""
         # Undo bookkeeping. An entry is recorded only once the call that created it has returned,
         # except `link_target`, which is recorded first so a signal during the call still finds the link.
         self.folder_marker: Path | None = None
@@ -381,9 +383,6 @@ class ArchiveSetup:
                 self.refuse(refusal)
             except Exception as error:
                 self.refuse(Refusal(f"unexpected {type(error).__name__}", NEXT_STEP_6))
-            if not self.ready and self.clear_stale_stderr:
-                sys.stderr.write(self.clear_stale_stderr)
-                sys.stderr.flush()
         finally:
             if self.key_write_started and not self.ready:
                 print(KEY_LINE, file=sys.stderr, flush=True)
@@ -395,7 +394,6 @@ class ArchiveSetup:
         warn_refusal(refusal)
 
     def end_run_or_record_refusal(self, refusal: Refusal) -> None:
-        """A real run ends at a refusal, and `--check` records it and goes on."""
         if not self.args.check:
             raise refusal
         self.refuse(refusal)
@@ -466,13 +464,9 @@ class ArchiveSetup:
 
     def clear_stale_archive_line(self) -> str | None:
         """Runs `clear-stale --dry-run`, which prints the account's `Archive:` line unless the key reads off."""
-        result = run_sibling_script("review-ledger.sh", "clear-stale", "--dry-run", capture_stderr=True)
+        result = run_sibling_script("review-ledger.sh", "clear-stale", "--dry-run")
         if result.returncode != 0:
-            sys.stderr.write(result.stderr)
-            sys.stderr.flush()
-            self.clear_stale_stderr = ""
             raise Refusal(f"review-ledger.sh clear-stale {describe_status(result.returncode)}", NEXT_CLEAR_STALE)
-        self.clear_stale_stderr = result.stderr
         return next((line for line in result.stdout.splitlines() if line.startswith(ARCHIVE_LINE_PREFIX)), None)
 
     def read_key_state(self) -> str | None:

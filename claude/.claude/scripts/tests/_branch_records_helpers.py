@@ -422,7 +422,6 @@ def list_tree(root: Path) -> list[str]:
 
 @contextlib.contextmanager
 def mode_restored(path: Path, mode: int) -> Iterator[None]:
-    """Sets `path` to `mode` for the block, then puts back the mode it had."""
     original_mode = stat.S_IMODE(path.stat().st_mode)
     path.chmod(mode)
     try:
@@ -551,6 +550,8 @@ SETUP_ARCHIVE_ROW_NEXT_STEP = "see that Archive: line's row"
 SETUP_NEXT_RERUN_CHECK_JOIN = "; rerun --check. "
 SETUP_NEXT_HAND_FIX = "an agent stops, and the engineer fixes it by hand (step 5)"
 SETUP_DID_NOT_END_READY_REASON = "the run did not end at an Archive: ready line"
+# The stderr line config-set.sh prints on every run that replaces the config file. Spelled out, not read from config-set.sh.
+CONFIG_WRITE_NOTICE = "config-set.sh: wrote"
 SETUP_FOLDER_LINE = re.compile(r"Folder: (?P<folder>.*) \(disk mounted at (?P<mount_point>.*)\)")
 KEY_OFF_LINE = "agent_branch_records = false"
 
@@ -561,7 +562,6 @@ def setup_line_labels(lines: list[str]) -> list[str]:
 
 
 def parse_folder_line(line: str) -> tuple[str, str]:
-    """The folder and mount point a `Folder:` line names."""
     match = SETUP_FOLDER_LINE.fullmatch(line)
     assert match, line
     return match["folder"], match["mount_point"]
@@ -596,9 +596,8 @@ def real_form_arguments(folder: Path, named: bool, mount_point_of: Callable[[Pat
 
 
 def snapshot_tree(root: Path) -> dict[str, tuple]:
-    """Each entry under `root`, `root` itself included, as its relative name, type, mode, link target and bytes.
+    """The no-write oracle for a refusal or a `--check`: equal snapshots before and after mean nothing changed.
 
-    The no-write oracle for a refusal or a `--check`: equal snapshots before and after mean nothing changed.
     An absent `root` gives an empty snapshot.
     """
     entries: dict[str, tuple] = {}

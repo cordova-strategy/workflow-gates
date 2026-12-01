@@ -23,6 +23,7 @@ from helpers import REPO_ROOT
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
     CALLER_UMASK,
+    CONFIG_WRITE_NOTICE,
     ENABLING_LINE,
     KEY_OFF_LINE,
     SENTINEL_NAME,
@@ -455,16 +456,6 @@ class TestCheck:
         assert ledger.exists()
         assert not run.wrote
 
-    def test_clear_stale_stderr_is_relayed_only_when_the_run_ends_short_of_ready(self, tmp_path):
-        short_env = build_archive_env(tmp_path, create_root=False, home_name="short_home", config_dir=tmp_path / "short_config")
-        ready_env = build_archive_env(tmp_path, home_name="ready_home", config_dir=tmp_path / "ready_config")
-
-        short_run = run_script(tmp_path, short_env, "--check")
-        ready_run = run_script(tmp_path, ready_env, "--check")
-
-        assert "_ledger_sweep_window_days:" in short_run.stderr
-        assert "_ledger_sweep_window_days:" not in ready_run.stderr
-
 
 class TestRealFormRefusals:
     @pytest.mark.parametrize(("build_env", "reason_start"), _UNUSABLE_ROOTS)
@@ -584,10 +575,12 @@ class TestDefaultFolder:
 
         assert first_run.returncode == 0
         assert "-RPp" in first_run_copy_log.read_text()
+        assert CONFIG_WRITE_NOTICE in first_run.stderr
         assert second_run.lines == [account_line(env), ready_root_line(env), archive_ready_line(env)]
         assert second_run.returncode == 0
         assert not second_run.wrote
-        assert second_run.stderr == ""
+        # snapshot_tree ignores mtime, so a rewrite that changes no byte shows only in config-set.sh's own stderr line.
+        assert CONFIG_WRITE_NOTICE not in second_run.stderr
         assert copy_log.read_text() == ""
 
     @pytest.mark.parametrize("unrelated_row", [None, "handoff_nudge = false"], ids=["no-config-file", "no-archive-row"])
@@ -652,11 +645,12 @@ class TestNamedFolder:
         folder = make_empty_folder(tmp_path)
         alias = tmp_path / "alias_to_volume"
         alias.symlink_to(folder)
-        _, mount_point = preview_folder(tmp_path, alias)
+        previewed_folder, mount_point = preview_folder(tmp_path, alias)
 
         first_run = run_script(tmp_path, env, "--folder", str(alias), "--confirm-disk", mount_point)
         rerun = run_script(tmp_path, env, "--folder", str(alias), "--confirm-disk", _NOT_A_MOUNT)
 
+        assert previewed_folder == str(folder.resolve())
         assert first_run.returncode == 0
         assert os.readlink(archive_root(env)) == str(folder.resolve())
         assert rerun.lines == [account_line(env), ready_root_line(env), archive_ready_line(env)]

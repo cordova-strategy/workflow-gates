@@ -129,18 +129,31 @@ def spy_on_os(function_name: str, recorded_calls: list[str]):
 
 
 class FakeChildren:
-    """A `run_child` stand-in that answers by script name and records every argv. Stdout is always empty."""
-
-    def __init__(self, module, stderr_by_script: dict[str, str] | None = None, **returncodes_by_script: int):
+    def __init__(
+        self,
+        module,
+        stderr_by_script: dict[str, str] | None = None,
+        stdout_by_script: dict[str, str] | None = None,
+        **returncodes_by_script: int,
+    ):
         self.module = module
         self.stderr_by_script = stderr_by_script or {}
+        self.stdout_by_script = stdout_by_script or {}
         self.returncodes_by_script = returncodes_by_script
         self.calls: list[list[str]] = []
 
     def __call__(self, argv, *, cwd=None, capture_stderr=False):
         self.calls.append(argv)
         script_name = Path(argv[0]).name
-        return self.module.ChildResult(self.returncodes_by_script[script_name], "", self.stderr_by_script.get(script_name, ""))
+        scripted_stderr = self.stderr_by_script.get(script_name, "")
+        # A real child inherits the process's stderr unless the caller captures it.
+        if not capture_stderr:
+            sys.stderr.write(scripted_stderr)
+        return self.module.ChildResult(
+            self.returncodes_by_script[script_name],
+            self.stdout_by_script.get(script_name, ""),
+            scripted_stderr if capture_stderr else "",
+        )
 
 
 class TestHomeRefusal:
@@ -214,6 +227,33 @@ class TestMountPoints:
         assert nested == str(harness.tmp_path / "mount")
         assert itself == str(harness.tmp_path / "mount")
         assert unmarked == "/"
+
+    def test_preview_of_a_symlink_names_the_resolved_folder_and_the_mount_point_of_its_target(self, harness, monkeypatch):
+        folder = make_empty_folder(harness.tmp_path)
+        alias = harness.tmp_path / "alias_to_volume"
+        alias.symlink_to(folder)
+        resolved_folder = str(folder.resolve())
+        # ismount is False for a symlink, so a walk that starts at the alias passes the target's mark and reaches "/".
+        marked = {"/", resolved_folder}
+        monkeypatch.setattr(os.path, "ismount", lambda path: str(path) in marked)
+
+        run = harness.run("--check", "--folder", str(alias))
+
+        assert parse_folder_line(run.lines[2]) == (resolved_folder, resolved_folder)
+
+    def test_real_form_confirmed_against_the_target_mount_point_links_a_symlinked_folder(self, harness, monkeypatch):
+        folder = make_empty_folder(harness.tmp_path)
+        alias = harness.tmp_path / "alias_to_volume"
+        alias.symlink_to(folder)
+        resolved_folder = str(folder.resolve())
+        # ismount is False for a symlink, so the disk recheck after the marker is created must walk from the resolved folder.
+        marked = {"/", resolved_folder}
+        monkeypatch.setattr(os.path, "ismount", lambda path: str(path) in marked)
+
+        run = harness.run("--folder", str(alias), "--confirm-disk", resolved_folder)
+
+        assert "disk changed" not in run.stderr
+        assert os.readlink(harness.root) == resolved_folder
 
     def test_unmarking_the_directory_after_the_preview_refuses_the_earlier_confirmation(self, harness, monkeypatch):
         folder = make_empty_folder(harness.tmp_path)

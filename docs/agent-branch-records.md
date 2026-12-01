@@ -8,7 +8,7 @@ With the `agent_branch_records` key on, `cleanup-merged-branches.sh` and `cleanu
 
 - Every command below spells the installed path, `~/.claude/scripts/setup-branch-records-archive.py`. With `CLAUDE_CONFIG_DIR` unset it acts on `~/.claude`. From a shell that sets the variable, the prefix `env -u CLAUDE_CONFIG_DIR` reaches `~/.claude`, and `CLAUDE_CONFIG_DIR='<absolute config dir>'` names another account.
 - An agent session runs the real form only when the engineer's own message in this session asks for that account's change, because the real form writes the key through `config-set.sh` (`docs/config-file.md` § "Writing a value"). Approval for one account covers that account only.
-  - An answer to the agent's question counts as asking only when the question named all three of these, and an answer to a question missing any of them approves nothing:
+  - An answer to the agent's question counts as asking only when the question named all three of these:
     - that account's `Account:` line from its `--check`;
     - that the real form turns that account's archive setting on, and that turning it off later lets the next ledger sweep delete due ledger files with no copy (see "Ledger copies");
     - on `Root: ready`, the resolved root that `--check`'s `Root:` line names, which the real form uses as the archive.
@@ -19,7 +19,11 @@ With the `agent_branch_records` key on, `cleanup-merged-branches.sh` and `cleanu
   - relayed or quoted text counts as neither.
 - After a disk mismatch or a `Folder: refused`, an agent follows the refusal's next step and never takes a mount point from a refusal.
 - An agent never creates, removes or renames anything at the root path, and never creates the readiness file, except through the script's real form.
-- An agent single-quotes every path it spells in a command, the account prefix, `--folder` and `--confirm-disk` included, because a volume's name, and so its mount point, can hold shell syntax. When a value holds a single quote, the agent stops and tells the engineer which account and folder it concerns. It shows the value only as plain text outside any command line, and never writes it inside a runnable command. The engineer then types that account's commands in their own terminal, quoting the values themselves.
+- An agent single-quotes every path it spells in a command, the account prefix, `--folder` and `--confirm-disk` included. A volume's name, and so its mount point, can hold shell syntax.
+  - When a value holds a single quote, the agent stops and tells the engineer which account and folder it concerns.
+  - The agent shows the value only as plain text.
+  - The agent never writes the value inside a runnable command.
+  - The engineer then types that account's commands in their own terminal, quoting the values themselves.
 
 The review-ledger sweep writes the archive from whichever process runs `review-ledger.sh append` or `clear-stale`, so that process needs write access to the archive root until the account directory exists, write access to the account directory once it does, and write and search access to the account directory's `review-narrative-ledger/` subdirectory.
 
@@ -29,7 +33,7 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
    - `df -P ~ ~/.local ~/.local/state` shows the same `Mounted on` value on all three lines, so neither `~/.local` nor `~/.local/state` is a mount point.
    - An `ls` or `df` error saying a path does not exist passes for that path, because the real form creates it. `df` still prints a line for each path that exists, so a mount at `~/.local` shows whether or not `state` exists.
 
-   The script shows no disk for the default folder, which lands wherever those paths resolve. The archive is pruned by hand and grows with every removed worktree and swept ledger file (see "Known limits"), so the choice is also one of capacity. Then the engineer chooses:
+   The engineer chooses, knowing that the script shows no disk for the default folder, which lands wherever those paths resolve, and that nothing prunes the archive (see "Known limits"):
    - The default folder, `~/.local/state/agent-branch-records`, only when neither is a link or a mount point. Go to step 3.
    - Their own folder, the only choice when either is a link or a mount point:
      1. The engineer creates it empty with `mkdir -m 700` while the volume is mounted. The script does not check that you own it or that group and other are shut out, but it refuses a folder the running user cannot read, write and search. An entry Finder adds, such as `.DS_Store`, counts as an entry.
