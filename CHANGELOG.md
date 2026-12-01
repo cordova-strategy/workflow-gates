@@ -4,6 +4,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
+
 ### Changed
 
 - **`/code-review` sends a finding at a settled or twice-rewritten site to the contradiction consult before the engineer.** A finding there used to go straight to the engineer with no consult. The new rules are text-pinned and unmeasured.
