@@ -215,6 +215,12 @@ class TestKeyRead:
         assert snapshot_tree(harness.tmp_path) == before
 
 
+def mount_point_until_the_marker_exists(folder: Path):
+    """Keyed to the marker file, not to a call count, so the first comparison and the smoke test still see the mark."""
+    folder_path = str(folder.resolve())
+    return lambda path: str(path) == "/" or (str(path) == folder_path and not (folder / SENTINEL_NAME).exists())
+
+
 class TestMountPoints:
     def test_walk_returns_the_nearest_marked_directory_and_the_input_itself(self, harness, monkeypatch):
         marked = {"/", str(harness.tmp_path / "mount")}
@@ -273,11 +279,7 @@ class TestMountPoints:
     def test_mark_that_changes_once_the_marker_exists_undoes_the_run(self, harness, monkeypatch):
         folder = make_empty_folder(harness.tmp_path)
         folder_path = str(folder.resolve())
-        # Keyed to the marker file, not to a call count, so the first comparison and the smoke test still see the mark.
-        def folder_is_a_mount_until_the_marker_exists(path):
-            return str(path) == "/" or (str(path) == folder_path and not (folder / SENTINEL_NAME).exists())
-
-        monkeypatch.setattr(os.path, "ismount", folder_is_a_mount_until_the_marker_exists)
+        monkeypatch.setattr(os.path, "ismount", mount_point_until_the_marker_exists(folder))
         toml_before = harness.toml_path.read_bytes()
 
         run = harness.run("--folder", str(folder), "--confirm-disk", folder_path)
@@ -439,6 +441,48 @@ class TestFaults:
         assert os.listdir(harness.root) == []
         assert os.listdir(folder) == []
         assert list(harness.root.parent.glob(f"{SETUP_SCRATCH_PREFIX}*")) == []
+
+    def test_failed_undo_of_the_folder_marker_warns_once_by_role_without_a_path_and_ends_the_run(self, harness, monkeypatch):
+        folder = make_empty_folder(harness.tmp_path)
+        folder_path = str(folder.resolve())
+        monkeypatch.setattr(os.path, "ismount", mount_point_until_the_marker_exists(folder))
+        real_unlink = os.unlink
+
+        def fail_for_the_folder_marker(path, *args, **kwargs):
+            if Path(path) == folder.resolve() / SENTINEL_NAME:
+                raise OSError(errno.EIO, os.strerror(errno.EIO), str(path))
+            return real_unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "unlink", fail_for_the_folder_marker)
+
+        run = harness.run("--folder", folder_path, "--confirm-disk", folder_path)
+
+        undo_lines = [line for line in run.stderr.splitlines() if "could not undo" in line]
+        assert run.returncode == 1
+        assert "disk changed" in run.stderr
+        assert len(undo_lines) == 1
+        assert "the readiness marker in the named folder may remain" in undo_lines[0]
+        assert folder_path not in run.stderr
+        assert os.strerror(errno.EIO) not in run.stderr
+        assert os.listdir(folder) == [SENTINEL_NAME]
+
+    def test_scratch_directory_that_cannot_be_removed_refuses_and_warns_by_role(self, harness, monkeypatch):
+        real_rmtree = harness.module.shutil.rmtree
+
+        def fail_for_the_scratch_directory(path, *args, **kwargs):
+            if Path(path).name.startswith(SETUP_SCRATCH_PREFIX):
+                raise OSError(errno.EIO, os.strerror(errno.EIO), str(path))
+            return real_rmtree(path, *args, **kwargs)
+
+        monkeypatch.setattr(harness.module.shutil, "rmtree", fail_for_the_scratch_directory)
+
+        run = harness.run("--default-folder")
+
+        assert run.returncode == 1
+        assert "the smoke-test scratch directory could not be removed" in run.stderr
+        assert "could not undo a step of the run: the smoke-test scratch directory may remain" in run.stderr
+        assert not os.path.lexists(harness.root)
+        assert len(list(harness.root.parent.glob(f"{SETUP_SCRATCH_PREFIX}*"))) == 1
 
     def test_permission_error_linking_the_archive_root_refuses_for_the_engineer_and_undoes_the_run(self, harness, monkeypatch):
         folder = make_empty_folder(harness.tmp_path)
