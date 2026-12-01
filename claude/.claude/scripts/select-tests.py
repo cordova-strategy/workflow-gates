@@ -535,7 +535,7 @@ GLOBAL_CLAUDE_MD = "claude/.claude/CLAUDE.md"
 # builds its corpus via REPO_ROOT.rglob("*.md") reading file content, the
 # same dependency GLOBAL_CLAUDE_MD cites above. test_hook_alignment.py
 # (HOOKS_TESTS_DIR) and SKILLS_TESTS_DIR's tests also read this one
-# by path, but only HOOKS_TESTS_DIR is selected.
+# by path.
 ROOT_CLAUDE_MD = "CLAUDE.md"
 
 # test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs both this directory
@@ -1121,7 +1121,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: _is_under(p, ROOT_SCRIPTS_DIR), (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: p == CLAUDE_SETTINGS_JSON, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: p == GLOBAL_CLAUDE_MD, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR)),
-    (lambda p: p == ROOT_CLAUDE_MD, (HOOKS_TESTS_DIR,)),
+    (lambda p: p == ROOT_CLAUDE_MD, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR)),
     (
         lambda p: _is_under(p, ROOT_RULES_DIR),
         (
