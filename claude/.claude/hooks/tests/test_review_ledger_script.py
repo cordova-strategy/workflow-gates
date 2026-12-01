@@ -379,7 +379,7 @@ class TestReviewLedgerAppendHappyPath:
         assert _git_output(git_repo, "rev-parse", "--verify", pin_ref) == reviewed_tree
 
     def test_an_address_append_without_source_exits_2_naming_the_flag_and_disposition(self, isolated_home, git_repo):
-        """An ADDRESS row's source is what the contradiction route's two-rewrites count reads."""
+        """An ADDRESS row's source is what the contradiction route's site count reads."""
         _seed_session(isolated_home, SID)
 
         result = _run(_without_source(_append_args()), cwd=git_repo, home=isolated_home)
@@ -2861,7 +2861,7 @@ class TestReviewLedgerLanes:
     def test_a_relog_reopen_without_the_decisions_source_exits_2_naming_the_flag_and_disposition_and_writes_no_row(
         self, isolated_home, git_repo
     ):
-        """A reopen's fix rewrites its decision's site, so the row must carry that site for the rewrite count."""
+        """A reopen's fix rewrites its decision's site, so the row must carry it for the contradiction route's site count."""
         decision_id = self._log_defer(isolated_home, git_repo)
 
         result = _run(
@@ -4171,6 +4171,41 @@ class TestReviewLedgerShowOut:
         assert target.read_text() == bare.stdout
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
         assert sorted(path.name for path in target.parent.iterdir()) == ["review-history-test.md"]
+
+    def test_show_out_prints_a_retired_consult_keep_beside_the_keep_that_retired_it(
+        self, isolated_home, feature_repo
+    ):
+        """The contradiction route's site count reads `show --out`, which lists a keep a later `--ref` retired."""
+        first_keep = _run(
+            _consult_args(
+                round="1", rationale="a first finding at the block", source="file.txt:1-2", decided_by="plan-architect"
+            ),
+            cwd=feature_repo, home=isolated_home,
+        )
+        assert first_keep.returncode == 0, first_keep.stderr
+        first_keep_id = _logged_id(isolated_home, feature_repo)
+
+        re_keep = _run(
+            _consult_args(
+                round="2", ref=first_keep_id, rationale="a second finding at the same block",
+                source="file.txt:1-2", decided_by="plan-architect",
+            ),
+            cwd=feature_repo, home=isolated_home,
+        )
+        assert re_keep.returncode == 0, re_keep.stderr
+        shown = _run(["show", "--out", self.OUT], cwd=feature_repo, home=isolated_home)
+
+        assert shown.returncode == 0, shown.stderr
+        shown_rows = [json.loads(line) for line in (feature_repo / self.OUT).read_text().splitlines()]
+        assert sorted(row["rationale"] for row in shown_rows) == [
+            "a first finding at the block", "a second finding at the same block",
+        ]
+        assert {row["decided_by"] for row in shown_rows} == {"plan-architect"}
+        assert {row["source"] for row in shown_rows} == {"file.txt:1-2"}
+        # The site count reads one round per printed row, so the rounds survive into the file as integers.
+        assert sorted(row["round"] for row in shown_rows) == [1, 2]
+        (re_keep_row,) = [row for row in shown_rows if row["rationale"] == "a second finding at the same block"]
+        assert re_keep_row["ref"] == first_keep_id
 
     def test_an_absent_agent_reviews_directory_is_created(self, isolated_home, seeded_repo):
         assert not (seeded_repo / "agent-reviews").exists()
