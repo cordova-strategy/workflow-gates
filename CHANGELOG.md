@@ -10,6 +10,14 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`/code-review` sends a finding at a settled or twice-rewritten site to the contradiction consult before the engineer.** A finding there used to go straight to the engineer with no consult. The new rules are text-pinned and unmeasured.
+  - Three kinds of such finding still go straight to the engineer: an invariant-class finding, a same-failure-mode repeat at a live engineer SETTLED that does not carry, and a finding at a site whose count is three or more or unknown.
+  - A fix that would make a change an earlier keep at the site declined, or break the rule an earlier fix there applied, is never applied. The finding is *keep current text* or *cannot choose*.
+  - The site count adds one for each earlier round holding an ADDRESS row, or a SETTLED row `plan-architect` decided, on the finding's path, and a count of three or more goes to the engineer.
+  - A consult *apply* verdict at a site holding a live engineer SETTLED is a blocking stop-and-ask that relays the consult's argument beside the engineer's quote.
+  - A consult keep now carries `--ref <id>` to any live earlier `plan-architect` decision on the same failure mode.
+  - `review-ledger.sh`'s four rejections of a carry now say where the finding goes. A `plan-architect` decision says "send the finding to the contradiction route", and an engineer decision without `--carry-forward` says "ask the engineer". A path-only settled decision, and a changed block under an engineer decision logged `--carry-forward`, get the matching wording for their decider.
+  - The change is live on `git pull`. Reverting this change is the off switch, and ledger rows written under it need no migration.
 - **`plugin-semver` 2.1.0 tells authors to refresh an installed plugin with `claude plugin update`, not `install`.** `install` stays for a first-time install.
 - **`/memory-store-audit` gains a fifth verdict, *remove*, and its origin check accepts any origin `_lib_origin_names_claude_config` accepts.** The verdict covers a memory file nothing covers that should not survive anywhere. Step 6 shows the engineer the file's content and quarantines it only on their approval. The origin check gates each filing and each migrate bound for the `claude-config` checkout. It used to require `claude-config` in the origin URL, so a checkout whose origin names `workflow-gates` downgraded both to *keep*.
 - **A new rule in `.claude/rules/changelog-entries.md` keeps a changelog entry to changes in this repo.**
