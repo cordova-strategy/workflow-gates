@@ -1597,9 +1597,9 @@ class TestSelectPytestTargets:
 
     def test_root_claude_md_change_selects_hooks_and_skills_tests(self):
         """SKILLS_TESTS_DIR's tests read the repo-root CLAUDE.md by path,
-        test_skill_citation_grammar.py among them. It's also picked up by
-        test_nudge_transcript_toolkit.py's TestNeverFiresOnMarkdown
-        (HOOKS_TESTS_DIR) repo-wide rglob("*.md") content scan."""
+        test_doc_cross_references.py and test_skill_citation_grammar.py
+        among them. It's also picked up by test_nudge_transcript_toolkit.py's
+        TestNeverFiresOnMarkdown (HOOKS_TESTS_DIR) repo-wide rglob scan."""
         result = _mod.select_pytest_targets([_mod.ROOT_CLAUDE_MD])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
