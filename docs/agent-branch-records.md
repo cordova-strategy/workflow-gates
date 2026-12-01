@@ -46,7 +46,10 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
 4. Run the real form, never with `sudo` (step 5 says what that leaves behind):
    - On `Root: none`, `~/.claude/scripts/setup-branch-records-archive.py --default-folder`, or `~/.claude/scripts/setup-branch-records-archive.py --folder '<dir>' --confirm-disk '<mount point>'`, with `<dir>` an absolute path and the mount point the engineer confirmed, copied unchanged from the `Folder:` line.
    - On `Root: ready`, `~/.claude/scripts/setup-branch-records-archive.py` with no folder option. A root built by hand that already has its readiness file but was never smoke-tested first gets the smoke-test block.
-   - Whatever the exit status, check that any `Account:` or `Archive: ready` line names the account the engineer approved, and on `Root: ready` that the run's `Root:` line names the resolved root the engineer approved. If a line differs, an agent reports the lines and stops. The setting of the account the run named may now be on, and turning it off goes through `docs/config-file.md` § "Writing a value". The approved account still needs its own run from step 1.
+   - Whatever the exit status, check that any `Account:` or `Archive: ready` line names the account the engineer approved, and on `Root: ready` that the run's `Root:` line names the resolved root the engineer approved. If a line differs:
+     - An agent reports the lines and stops.
+     - The setting of the account the run named may now be on, and turning it off goes through `docs/config-file.md` § "Writing a value".
+     - The approved account still needs its own run from step 1.
    - An `Archive: unavailable` line's reason is in "When a script refuses".
    - After `Archive: ready`, the engineer runs the smoke-test block on the resolved root from their own terminal, to check that terminal's own access. Then repeat from step 1 for the next account.
 5. On `Root: unusable`, or a refusal whose next step names step 5, an agent reports the line and stops. Never rerun the script with `sudo`, because a root-owned `~/.local/state` and a root-owned account config file follow. The rest of this step is the engineer's, from their own terminal:
@@ -91,14 +94,13 @@ Reading the block's result:
 
 ## What a run prints
 
-These bullets cover the worktree cleanup scripts, except the last, which covers the setup script. The review-ledger sweep's output is under "Ledger copies".
+These bullets cover the worktree cleanup scripts. The review-ledger sweep's output is under "Ledger copies".
 
 - `Archive: ready (<account directory>)` means the key is on and the root passed its checks. It does not promise that a copy will succeed.
 - `Archive: unavailable (<reason>)` on `--dry-run` previews the refusal and exits 0.
 - A real run that finds the archive unavailable prints the reason on stderr and exits 1 before removing anything in that repo. Under `--all-projects`, the sweep continues with the next repo and the overall exit is 1.
 - A worktree whose copy fails prints `kept (archive failed: <reason>)` and stays, and the script exits 1 after its summary. `cleanup-merged-branches.sh` also keeps that worktree's local and remote branch.
 - `cleanup-merged-branches.sh --list-removable` prints no `Archive:` line. When the archive is unavailable, it prints no list line for that repo, names the reason on stderr and exits 1.
-- When a setup script run prints an `Archive:` line, it is the run's last stdout line. An earlier line that starts with `Archive:` comes from a path holding a line break and is not a verdict.
 
 ## When a script refuses
 

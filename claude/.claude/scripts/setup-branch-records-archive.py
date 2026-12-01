@@ -30,56 +30,56 @@ Output, on stdout and in this order:
   Folder: <canonical dir> (disk mounted at <mount point>) | Folder: refused (<reason>)
   Root: created (<resolved root>)
   Archive: ready (<account directory>) | Archive: unavailable (<reason>)
-The `Archive:` line is review-ledger.sh `clear-stale --dry-run`'s own. A run prints at most one, from its last `clear-stale`
-call or, when the real form refuses an unreadable key, from the key read. That line is the run's last stdout line, and an
-earlier line that starts with `Archive:` comes from a path holding a line break and is not a verdict. A usage error (exit 2)
-and an environment refusal (exit 1) print none of these lines. Every other run prints `Account:` and `Root:`. A refusal ends
-a real run, and `--check` prints every line it reaches. `--check` prints no `Archive:` line when the key reads off or
-`clear-stale` failed.
-Every stderr line the script itself prints starts with `setup-branch-records-archive.py: `, and a refusal's reads
-`<reason>; <next step>. See docs/agent-branch-records.md § "Setup" and ask the engineer.` A failed `clear-stale`'s stderr is
-relayed unprefixed at once, and otherwise the last call's is relayed when the run does not end at `Archive: ready`.
+The `Archive:` line is review-ledger.sh `clear-stale --dry-run`'s own. Stdout:
+- A run prints at most one `Archive:` line, from its last `clear-stale` call or, when the real form refuses an unreadable key,
+  from the key read.
+- That line is the run's last stdout line. An earlier line that starts with `Archive:` comes from a path holding a line break
+  and is not a verdict.
+- A usage error (exit 2) and an environment refusal (exit 1) print none of these lines. Every other run prints `Account:` and
+  `Root:`.
+- A refusal ends a real run, and `--check` prints every line it reaches.
+- `--check` prints no `Archive:` line when the key reads off or `clear-stale` failed.
 
-`Root: unusable` reasons:
-  the archive root path cannot be examined; the archive root is a link to a path that does not exist; the archive root link
-  cannot be followed; the archive root is a link to something other than a directory; the archive root is neither a directory nor
-  a link to one; the archive root has no readiness marker; the readiness marker cannot be checked; the readiness marker is not a
-  regular file. Next step: an agent stops, and the engineer fixes it by hand (§ "Setup" step 5).
+Stderr:
+- Every line the script itself prints starts with `setup-branch-records-archive.py: `.
+- A refusal's stderr line reads `<reason>; <next step>. See docs/agent-branch-records.md § "Setup" and ask the engineer.`
+- A failed `clear-stale`'s stderr is relayed unprefixed at once. Otherwise the last call's is relayed when the run does not
+  end at `Archive: ready`.
+
+`Root: unusable` means the root path cannot be examined or followed, is not a directory or a link to one, or lacks a readiness
+marker that can be checked and is a regular file. Next step: an agent stops, and the engineer fixes it by hand (§ "Setup" step 5).
 
 Other refusals and their next steps:
-  environment (HOME or the config directory unset, relative, missing, not a directory or cannot be reached): set HOME, use an
-    absolute CLAUDE_CONFIG_DIR, name an existing config directory, or restore the running user's search access to that
-    directory and its parents.
+  environment (HOME or the config directory unusable): fix HOME or the config directory, or restore the running user's search
+    access to it and its parents.
   no archive root and no folder option: the engineer chooses the default folder or names one (step 2).
-  `Folder: refused`, each rule with its own reason (not an existing directory the running user can list, with the errno text;
-    not readable, writable and searchable; not empty, dotfiles included): the engineer chooses the default folder or names
-    one (step 2).
+  `Folder: refused`, each rule with its own reason: the engineer chooses the default folder or names one (step 2).
   a folder option that contradicts a ready root: rerun --check, since moving an archive is manual.
   a disk mismatch, at either comparison: preview again with `--check --folder` and ask the engineer.
   a failed `clear-stale`: its stderr is relayed above the refusal, then rerun `--check`.
   an unreadable key, or a last `clear-stale` that exits 0 without `Archive: ready`: that `Archive:` line's row in "When a
     script refuses", or, when no `Archive:` line printed, the stderr the run printed, then rerun `--check`.
-  any failed create or link in the real form (the state directory, the archive root, a readiness file, the scratch directory):
-    an agent stops, and the engineer fixes it by hand (step 5), unless an entry appeared at the root path or a readiness path,
-    which reruns `--check`. The reason names the step's role and the error's text, with no file name.
+  any failed create or link in the real form: an agent stops, and the engineer fixes it by hand (step 5), unless an entry
+    appeared at the root path or a readiness path, which reruns `--check`. The reason names the step's role and the error's
+    text, with no file name.
   a smoke-test failure: run § "Setup"'s smoke-test block on the staging folder to see the tool's own message, or choose another
-    folder. The reason names the tool and its status, or the step's role and the error's text (a missing smoke tool included),
-    and carries none of the tool's output.
+    folder. The reason carries none of the tool's output.
   a failed `config-set.sh`: its own stderr and docs/config-file.md § "Writing a value".
   a sibling script (config-get.sh, config-set.sh or review-ledger.sh) that cannot start: the reason is the exception's type
     name only. Repair the claude-config install so it can run, then rerun --check.
   a scratch directory that could not be removed, or any other unexpected exception (the reason names the exception's type
     name, with no file name and no traceback): rerun `--check` and follow step 6.
 
-Failure stages: before the archive goes live, a failed run, unless interrupted, removes the scratch directory, the readiness
-file in the named folder and the empty root it created, but not the ~/.local and ~/.local/state directories, which stay. An
-interrupt inside a create call or the scratch removal can leave what that call was creating or removing (see Known limits).
-Once the archive is live, a failed run leaves it live, because another account may already have copied into it. A run that
-called `config-set.sh` and does not end at `Archive: ready` leaves the key as it is and prints one stderr line saying the
-setting may now be on, what that does while the archive is unavailable, and how to turn it off. A failed undo step prints
-one stderr line naming what stayed by role.
-SIGINT, SIGTERM and SIGHUP end the run with exit 1, after that key line and any undo, and one stderr line saying the run was
-interrupted.
+Failure stages:
+- Before the archive goes live, a failed run, unless interrupted, removes the scratch directory, the readiness file in the named
+  folder and the empty root it created. It leaves the ~/.local and ~/.local/state directories. An interrupt inside a create
+  call or the scratch removal can leave what that call was creating or removing (see Known limits). A failed undo step prints
+  one stderr line naming what stayed by role.
+- Once the archive is live, a failed run leaves it live, because another account may already have copied into it.
+- A run that called `config-set.sh` and does not end at `Archive: ready` leaves the key as it is and prints one stderr line
+  saying the setting may now be on, what that does while the archive is unavailable, and how to turn it off.
+- SIGINT, SIGTERM and SIGHUP end the run with exit 1, after that key line and any undo, and one stderr line saying the run was
+  interrupted.
 
 Exit status: 0 only when the run printed `Archive: ready` and refused nothing, 1 otherwise, and 2 for bad arguments.
 `--check --folder` exits 1 while the root is absent, so its reader takes the `Folder:` line.
@@ -118,15 +118,13 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from _branch_records import ARCHIVE_ROOT_RELATIVE_PATH, SENTINEL_NAME
 from _config_dir import config_dir
 
 SCRIPT_NAME = "setup-branch-records-archive.py"
 STDERR_PREFIX = f"{SCRIPT_NAME}: "
 DOC_SUFFIX = 'See docs/agent-branch-records.md § "Setup" and ask the engineer.'
 SCRIPTS_DIR = Path(__file__).resolve().parent
-# _branch-records-lib.sh owns both values. A drift ends the `--default-folder` happy-path test at `Archive: unavailable`.
-ROOT_RELATIVE_PATH = Path(".local") / "state" / "agent-branch-records"
-READINESS_FILE_NAME = ".agent-branch-records-root"
 SCRATCH_PREFIX = ".agent-branch-records-setup."
 KEY_NAME = "agent_branch_records"
 ARCHIVE_LINE_PREFIX = "Archive: "
@@ -303,7 +301,7 @@ def classify_root(root: Path) -> RootState:
         return RootState(ROOT_UNUSABLE, "the archive root is neither a directory nor a link to one")
     # Not os.path.isfile, which reads every OSError as "missing" and so cannot tell an unreachable marker from an absent one.
     try:
-        marker_mode = os.stat(root / READINESS_FILE_NAME).st_mode
+        marker_mode = os.stat(root / SENTINEL_NAME).st_mode
     except FileNotFoundError:
         return RootState(ROOT_UNUSABLE, "the archive root has no readiness marker")
     except OSError as error:
@@ -339,7 +337,7 @@ def inspect_named_folder(raw_folder: str) -> tuple[str, str]:
 
 
 def create_readiness_marker(directory: Path) -> Path:
-    marker = directory / READINESS_FILE_NAME
+    marker = directory / SENTINEL_NAME
     os.close(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
     return marker
 
@@ -361,8 +359,8 @@ class ArchiveSetup:
     def __init__(self, args: argparse.Namespace, home: Path, account: Path):
         self.args = args
         self.account = account
-        self.state_directory = home / ROOT_RELATIVE_PATH.parent
-        self.root = home / ROOT_RELATIVE_PATH
+        self.state_directory = home / ARCHIVE_ROOT_RELATIVE_PATH.parent
+        self.root = home / ARCHIVE_ROOT_RELATIVE_PATH
         self.key_state = KEY_OFF
         self.ready = False
         self.refused = False
@@ -558,7 +556,7 @@ class ArchiveSetup:
                 raise
         if self.root_directory_created:
             try:
-                os.lstat(self.root / READINESS_FILE_NAME)
+                os.lstat(self.root / SENTINEL_NAME)
             except FileNotFoundError:
                 return False
             return True

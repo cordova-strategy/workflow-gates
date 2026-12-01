@@ -230,7 +230,6 @@ def _state_is_a_regular_file(tmp_path):
     return env
 
 
-# Each reason is what the script emits, so it is spelled out here and not read from the script.
 _UNUSABLE_ROOTS = [
     pytest.param(_dangling_link, "the archive root is a link to a path that does not exist", id="dangling-link"),
     pytest.param(_directory_without_marker, "the archive root has no readiness marker", id="directory-without-marker"),
@@ -280,7 +279,6 @@ class TestUsage:
         assert not run.wrote
 
 
-# Each reason is what the script emits, so it is spelled out here and not read from the script.
 _BROKEN_ENVIRONMENTS = [
     pytest.param(lambda tmp_path: {"HOME": "relative_home"}, SETUP_HOME_UNUSABLE_REASON, id="relative-home"),
     pytest.param(
@@ -591,6 +589,21 @@ class TestDefaultFolder:
         assert not second_run.wrote
         assert second_run.stderr == ""
         assert copy_log.read_text() == ""
+
+    @pytest.mark.parametrize("unrelated_row", [None, "handoff_nudge = false"], ids=["no-config-file", "no-archive-row"])
+    def test_account_without_an_archive_row_ends_ready_with_the_key_on_and_other_rows_kept(self, tmp_path, unrelated_row):
+        env = build_archive_env(tmp_path, key_line=unrelated_row, create_root=False)
+        if unrelated_row is None:
+            account_config_file(Path(env["CLAUDE_CONFIG_DIR"])).unlink()
+        unrelated_bytes = None if unrelated_row is None else toml_bytes(env)
+
+        run = run_script(tmp_path, env, "--default-folder")
+
+        assert run.lines[-1] == archive_ready_line(env)
+        assert run.returncode == 0
+        assert key_exit_status(env) == 0
+        if unrelated_bytes is not None:
+            assert unrelated_bytes in toml_bytes(env)
 
 
 def _missing_folder(tmp_path: Path) -> Path:

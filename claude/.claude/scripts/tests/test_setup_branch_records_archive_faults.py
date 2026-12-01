@@ -83,7 +83,10 @@ class Harness:
         if confine:
             assert_lib_env_confined(self.tmp_path, dict(os.environ), Path.cwd())
         self.capfd.readouterr()
-        returncode = self.module.main(list(arguments))
+        try:
+            returncode = self.module.main(list(arguments))
+        except KeyboardInterrupt:
+            pytest.fail(f"main({list(arguments)}) let a KeyboardInterrupt escape")
         captured = self.capfd.readouterr()
         assert_setup_output_contract(
             captured.out,
