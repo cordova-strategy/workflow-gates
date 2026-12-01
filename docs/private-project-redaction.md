@@ -402,6 +402,16 @@ A wrongly-scoped figure discovered already published is the owner's
 call, not the agent's. Stop and report what was published and where —
 do not rewrite history yourself, even if told to.
 
+## Account and seat ownership
+
+Never write whether a private project or a personal account runs or
+pays for something. Name an account or seat by its role instead, such
+as "the Cursor seat the run uses" or "the Claude account the session
+runs under". Word the option labels you write the same way, since a
+selected label is quoted verbatim. The owner's own spend on this
+repository's work, as "This repository, one account" above states it,
+is outside this rule.
+
 ## Why the blocklist can't be armed by default
 
 The blocklist *mechanism* is complete and correct; what's missing by default
