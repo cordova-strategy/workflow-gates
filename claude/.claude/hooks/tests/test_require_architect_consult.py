@@ -7,13 +7,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     HOOKS_DIR,
     agent_input,
     architect_consult_latch_path,
     assert_cap_engaged,
     bash_input,
-    enable_round2_pilot,
     init_git_repo_with_commit,
     reviewer_round_state_path,
     reviewer_round_state_value,
@@ -65,11 +65,9 @@ def _repo_at_cap(isolated_home: Path, tmp_path: Path, name: str) -> tuple[Path, 
 
 
 def _repo_at_one_state(isolated_home: Path, tmp_path: Path, name: str) -> tuple[Path, str]:
-    """Build a repo with exactly one distinct recorded round state -- "at
-    cap" under the round-2 pilot's cap=1 -- and return (repo, round1_value).
-    Repo is left at round1's exact state (its own staged diff reproduces
-    round1 exactly), one state short of _repo_at_cap's shape, since cap=1
-    trips at a single recorded state rather than two."""
+    """Build a repo with exactly one distinct recorded round state, and
+    return (repo, round1_value). Repo is left at round1's exact state, so
+    staging a further change produces a genuinely new second state."""
     repo = tmp_path / name
     _init_repo(repo)
     _stage_change(repo, "first\nround-one\n")
@@ -125,8 +123,8 @@ def _write_state_deleting_git_stub(stub_dir: Path, state_file: Path) -> None:
 
 class TestRequireArchitectConsult:
     def test_below_cap_allows(self, isolated_home, tmp_path):
-        """Fewer than 2 recorded round states: allow regardless of the
-        current state, and without needing to compute it."""
+        """One recorded round state is below the no-latch threshold of 2, so
+        the spawn is allowed without comparing the current state."""
         repo = tmp_path / "below-cap"
         _init_repo(repo)
         _stage_change(repo, "first\nonly-round\n")
@@ -135,6 +133,27 @@ class TestRequireArchitectConsult:
         assert run_hook(
             REQUIRE_ARCHITECT_CONSULT_HOOK,
             agent_input(session_id="s-below-cap", subagent_type=REVIEWER_PERSONA),
+            cwd=repo,
+        ) == "allow"
+
+    def test_one_recorded_state_new_state_allows(self, isolated_home, tmp_path):
+        """One recorded state plus a genuinely new second state allows,
+        because the no-latch threshold is 2."""
+        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "one-state-new")
+        _stage_change(repo, "first\nround-one\nround-two\n")
+        assert run_hook(
+            REQUIRE_ARCHITECT_CONSULT_HOOK,
+            agent_input(session_id="s-one-state-new", subagent_type=REVIEWER_PERSONA),
+            cwd=repo,
+        ) == "allow"
+
+    def test_no_state_file_allows(self, isolated_home, tmp_path):
+        repo = tmp_path / "no-state-file"
+        _init_repo(repo)
+        _stage_change(repo, "first\nonly-round\n")
+        assert run_hook(
+            REQUIRE_ARCHITECT_CONSULT_HOOK,
+            agent_input(session_id="s-no-state-file", subagent_type=REVIEWER_PERSONA),
             cwd=repo,
         ) == "allow"
 
@@ -159,27 +178,21 @@ class TestRequireArchitectConsult:
             cwd=repo,
         ) == "deny"
 
-    @pytest.mark.parametrize("pilot_enabled", [False, True], ids=["default", "pilot"])
-    def test_latch_present_two_states_plus_new_state_allows(self, isolated_home, tmp_path, pilot_enabled):
-        """With a latch the threshold is the re-arm interval (3), with or
-        without the round-2 pilot, so a new third state allows where
-        test_at_cap_new_state_denies denies the same shape without one."""
+    def test_latch_present_two_states_plus_new_state_allows(self, isolated_home, tmp_path):
+        """With a latch the threshold is the re-arm interval (3), so a new
+        third state allows where test_at_cap_new_state_denies denies the same
+        shape without one."""
         repo, _round1, _round2 = _repo_at_cap(isolated_home, tmp_path, "latch-two-plus-new")
         _stage_change(repo, "first\nround-one\nround-three\n")
         write_architect_consult_latch(isolated_home / ".claude", repo)
-        if pilot_enabled:
-            enable_round2_pilot(isolated_home / ".claude")
         assert _gate_decision(repo, "s-latch-two-plus-new") == "allow"
 
-    @pytest.mark.parametrize("pilot_enabled", [False, True], ids=["default", "pilot"])
-    def test_latch_present_three_states_plus_new_state_denies(self, isolated_home, tmp_path, pilot_enabled):
+    def test_latch_present_three_states_plus_new_state_denies(self, isolated_home, tmp_path):
         """A full re-arm window plus a genuinely new state denies even though
-        a latch exists -- the re-arm -- with or without the round-2 pilot."""
+        a latch exists -- the re-arm."""
         repo, _rounds = _repo_at_three_states(isolated_home, tmp_path, "latch-three-plus-new")
         _stage_change(repo, "first\nround-one\nround-two\nround-four\n")
         write_architect_consult_latch(isolated_home / ".claude", repo)
-        if pilot_enabled:
-            enable_round2_pilot(isolated_home / ".claude")
         assert _gate_decision(repo, "s-latch-three-plus-new") == "deny"
 
     def test_latch_present_three_states_repeated_state_allows(self, isolated_home, tmp_path):
@@ -187,14 +200,14 @@ class TestRequireArchitectConsult:
         write_architect_consult_latch(isolated_home / ".claude", repo)
         assert _gate_decision(repo, "s-latch-three-repeat") == "allow"
 
-    def test_latch_present_full_window_with_disable_sentinel_allows(self, isolated_home, tmp_path):
+    def test_latch_present_full_window_with_gate_row_false_allows(self, isolated_home, tmp_path):
         """Same otherwise-denying shape as
         test_latch_present_three_states_plus_new_state_denies, with the
         machine-wide kill switch present."""
         repo, _rounds = _repo_at_three_states(isolated_home, tmp_path, "latch-three-disabled")
         _stage_change(repo, "first\nround-one\nround-two\nround-four\n")
         write_architect_consult_latch(isolated_home / ".claude", repo)
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "round_consult_gate = false\n")
         assert _gate_decision(repo, "s-latch-three-disabled") == "allow"
 
     @pytest.mark.parametrize(
@@ -243,12 +256,12 @@ class TestRequireArchitectConsult:
             state_file.chmod(0o600)
         assert decision == expected_decision
 
-    def test_at_cap_new_state_with_disable_sentinel_allows(self, isolated_home, tmp_path):
+    def test_at_cap_new_state_with_gate_row_false_allows(self, isolated_home, tmp_path):
         """Same otherwise-denying state as test_at_cap_new_state_denies, but
         with the machine-wide kill switch present -- allow."""
         repo, _round1, _round2 = _repo_at_cap(isolated_home, tmp_path, "at-cap-disabled")
         _stage_change(repo, "first\nround-one\nround-three\n")
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
+        append_config_rows(isolated_home / ".claude", "round_consult_gate = false\n")
         assert run_hook(
             REQUIRE_ARCHITECT_CONSULT_HOOK,
             agent_input(session_id="s-disabled", subagent_type=REVIEWER_PERSONA),
@@ -472,15 +485,12 @@ class TestRequireArchitectConsult:
         assert "since the branch's last architect consult" not in reason
         assert "subagent" in reason
 
-    @pytest.mark.parametrize("pilot_enabled", [False, True], ids=["default", "pilot"])
-    def test_latch_present_deny_message_reports_the_rearm_window(self, isolated_home, tmp_path, pilot_enabled):
+    def test_latch_present_deny_message_reports_the_rearm_window(self, isolated_home, tmp_path):
         """A latched branch's deny text reports the re-arm window and the
-        since-last-consult wording under both pilot states."""
+        since-last-consult wording."""
         repo, _rounds = _repo_at_three_states(isolated_home, tmp_path, "latch-deny-message")
         _stage_change(repo, "first\nround-one\nround-two\nround-four\n")
         write_architect_consult_latch(isolated_home / ".claude", repo)
-        if pilot_enabled:
-            enable_round2_pilot(isolated_home / ".claude")
         reason = run_hook_reason(
             REQUIRE_ARCHITECT_CONSULT_HOOK,
             agent_input(session_id="s-latch-deny-message", subagent_type=REVIEWER_PERSONA),
@@ -499,160 +509,6 @@ class TestRequireArchitectConsult:
         assert "round_consult_gate" not in reason
         assert "claude-config.toml" not in reason
 
-    @pytest.mark.parametrize(
-        "pilot_enabled,expected_denial_states",
-        [(False, [3, 6, 9]), (True, [2, 5, 8])],
-        ids=["default", "pilot"],
-    )
-    def test_gate_demands_a_consult_every_three_reviewed_states(
-        self, isolated_home, tmp_path, pilot_enabled, expected_denial_states
-    ):
-        """The recorder never runs for a denied spawn, since a denied spawn
-        runs no PostToolUse. The expected states are literals, so a changed
-        interval or cap fails here."""
-        repo = tmp_path / "cadence"
-        _init_repo(repo)
-        if pilot_enabled:
-            enable_round2_pilot(isolated_home / ".claude")
-        reviewer_payload = agent_input(session_id="s-cadence", subagent_type=REVIEWER_PERSONA)
-        consult_payload = agent_input(
-            session_id="s-cadence", subagent_type="plan-architect", prompt="MODE=consult\nIs the foundation wrong?"
-        )
-
-        denial_states = []
-        for state_number in range(1, 11):
-            _stage_change(repo, f"first\nstate-{state_number}\n")
-            decision = run_hook(REQUIRE_ARCHITECT_CONSULT_HOOK, reviewer_payload, cwd=repo)
-            if decision == "deny":
-                denial_states.append(state_number)
-                run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, consult_payload, cwd=repo, home=isolated_home)
-                retry_decision = run_hook(REQUIRE_ARCHITECT_CONSULT_HOOK, reviewer_payload, cwd=repo)
-                assert retry_decision == "allow", f"state {state_number} still denied after its consult"
-            run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, reviewer_payload, cwd=repo, home=isolated_home)
-
-        assert denial_states == expected_denial_states
-
-
-class TestRound2PilotCap:
-    """The round-2 pilot sentinel (`.round-consult-round2-pilot`) lowers the
-    resolved cap from 2 to 1 -- see
-    docs/design-decisions/round2-consult-trigger-pilot.md. Every case here
-    pins that the sentinel changes only the cap-comparison outcome, never
-    the bypass-check ordering that precedes cap resolution."""
-
-    def test_one_recorded_state_new_state_denies_under_pilot(self, isolated_home, tmp_path):
-        """At cap=1 under the pilot, a single recorded state plus a
-        genuinely new second state denies -- the pilot's whole point, one
-        round earlier than the default cap=2's third-state trigger."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-one-state-new")
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id="s-pilot-new", subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "deny"
-
-    def test_one_recorded_state_new_state_allows_without_pilot_sentinel(self, isolated_home, tmp_path):
-        """Default-path regression guard: the identical one-recorded-state,
-        new-second-state setup that denies under the pilot
-        (test_one_recorded_state_new_state_denies_under_pilot) must still
-        allow with the sentinel absent -- the resolver's default branch
-        keeps the cap at 2, so a single recorded state stays below cap."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "no-pilot-one-state-new")
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id="s-no-pilot-new", subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "allow"
-
-    def test_one_recorded_state_repeated_state_allows_under_pilot(self, isolated_home, tmp_path):
-        """At cap=1 under the pilot, a current state equal to the single
-        recorded state (the rest of a parallel reviewer batch, once the first
-        member's recorder has run) allows -- the repeated-state exemption
-        does not depend on the cap."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-one-state-repeat")
-        enable_round2_pilot(isolated_home / ".claude")
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id="s-pilot-repeat", subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "allow"
-
-    def test_empty_state_file_allows_under_pilot(self, isolated_home, tmp_path):
-        """No recorded state yet -- even under cap=1, allow without paying
-        for the current state's own hash (the below-cap fast path is
-        unaffected by which cap is in effect)."""
-        repo = tmp_path / "pilot-empty-state"
-        _init_repo(repo)
-        _stage_change(repo, "first\nonly-round\n")
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id="s-pilot-empty", subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "allow"
-
-    def test_live_plan_review_active_marker_allows_under_pilot(self, isolated_home, tmp_path):
-        """Regression guard: under cap=1, the
-        active-bypass marker check must still run BEFORE cap resolution, or
-        the pilot silently degrades into the round-1 trigger design the
-        case study rejected. The sibling sentinel-absent test
-        (test_live_plan_review_active_marker_allows) never exercises the
-        pilot sentinel at all, so it would keep passing unchanged even if
-        the resolver's sentinel-present branch were wired in after the
-        marker check instead of before it -- this variant, with the
-        sentinel present and the fixture at cap=1, is the only one that
-        actually pins the ordering under pilot conditions."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-plan-review-active")
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        sid = "s-pilot-plan-review-active"
-        marker_dir = isolated_home / ".claude" / ".plan-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "allow"
-
-    def test_live_ready_for_review_active_marker_denies_under_pilot(self, isolated_home, tmp_path):
-        """Pilot variant of test_live_ready_for_review_active_marker_denies:
-        under cap=1 the /ready-for-review marker still does not exempt a
-        denied spawn."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-ready-for-review-active")
-        enable_round2_pilot(isolated_home / ".claude")
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        sid = "s-pilot-ready-for-review-active"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "deny"
-
-    def test_deny_message_singular_noun_under_pilot(self, isolated_home, tmp_path):
-        """Under the pilot with no latch (threshold 1), the deny message's
-        STATE_NOUN variable must read "state" (singular) rather than the
-        default's "states" (plural), name the literal threshold 1, and say
-        no consult is recorded for the branch."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-deny-message")
-        enable_round2_pilot(isolated_home / ".claude")
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        reason = run_hook_reason(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id="s-pilot-deny-message", subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        )
-        assert reason is not None
-        assert "1 distinct reviewed state " in reason
-        assert "no architect consult is recorded for this branch" in reason
-        assert "states" not in reason
-
     def test_directory_at_the_latch_path_denies_with_the_no_consult_wording(self, isolated_home, tmp_path):
         """A directory at the latch path is not a latch: with two recorded
         states and a new one the gate denies, and the deny text carries the
@@ -670,16 +526,26 @@ class TestRound2PilotCap:
         assert "no architect consult is recorded for this branch" in reason
         assert "since the branch's last architect consult" not in reason
 
-    def test_disable_sentinel_wins_even_with_pilot_sentinel_present(self, isolated_home, tmp_path):
-        """Precedence: the machine-wide kill switch is checked before any
-        git call or cap resolution, so it silences the gate even with the
-        pilot sentinel also present."""
-        repo, _round1 = _repo_at_one_state(isolated_home, tmp_path, "pilot-and-disabled")
-        (isolated_home / ".claude" / ".round-consult-round2-pilot").touch()
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
-        _stage_change(repo, "first\nround-one\nround-two\n")
-        assert run_hook(
-            REQUIRE_ARCHITECT_CONSULT_HOOK,
-            agent_input(session_id="s-pilot-and-disabled", subagent_type=REVIEWER_PERSONA),
-            cwd=repo,
-        ) == "allow"
+    def test_gate_demands_a_consult_every_three_reviewed_states(self, isolated_home, tmp_path):
+        """The recorder never runs for a denied spawn, since a denied spawn
+        runs no PostToolUse. The expected states are literals, so a changed
+        interval or cap fails here."""
+        repo = tmp_path / "cadence"
+        _init_repo(repo)
+        reviewer_payload = agent_input(session_id="s-cadence", subagent_type=REVIEWER_PERSONA)
+        consult_payload = agent_input(
+            session_id="s-cadence", subagent_type="plan-architect", prompt="MODE=consult\nIs the foundation wrong?"
+        )
+
+        denial_states = []
+        for state_number in range(1, 11):
+            _stage_change(repo, f"first\nstate-{state_number}\n")
+            decision = run_hook(REQUIRE_ARCHITECT_CONSULT_HOOK, reviewer_payload, cwd=repo)
+            if decision == "deny":
+                denial_states.append(state_number)
+                run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, consult_payload, cwd=repo, home=isolated_home)
+                retry_decision = run_hook(REQUIRE_ARCHITECT_CONSULT_HOOK, reviewer_payload, cwd=repo)
+                assert retry_decision == "allow", f"state {state_number} still denied after its consult"
+            run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, reviewer_payload, cwd=repo, home=isolated_home)
+
+        assert denial_states == [3, 6, 9]

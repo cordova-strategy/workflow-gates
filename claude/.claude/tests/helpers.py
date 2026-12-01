@@ -2610,15 +2610,6 @@ def write_architect_consult_latch(config_dir: Path, repo: Path) -> Path:
     return latch
 
 
-def enable_round2_pilot(config_dir: Path) -> Path:
-    """Create the round-2 pilot sentinel, which lowers the no-latch round-state
-    cap from 2 to 1."""
-    sentinel = config_dir / ".round-consult-round2-pilot"
-    sentinel.parent.mkdir(parents=True, exist_ok=True)
-    sentinel.touch()
-    return sentinel
-
-
 def write_reviewer_round_state(config_dir: Path, repo: Path, values: list[str]) -> Path:
     """Seed the round-state file directly with `values` (each already a
     "<head-sha> <staged-diff-sha256>" line), bypassing log-reviewer-round.sh
