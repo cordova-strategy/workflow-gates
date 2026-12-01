@@ -62,7 +62,14 @@ from ._cursor_payloads import (
     make_linked_worktree,
     worktree_lock_text,
 )
-from .conftest import _dead_pid, _seed_session
+from .conftest import (
+    _DEFER_TO_ENGINEER_TEXT,
+    _build_harness_lock_reason,
+    _dead_holder_deny_text,
+    _dead_pid,
+    _locked_file_bytes,
+    _seed_session,
+)
 from .test_lib_worktree_collision_guard import (
     _FIXED_START_TIME,
     _OTHER_CALLER_PID,
@@ -1305,7 +1312,7 @@ def _assert_live_holder_deny_text(
         assert f"session {holder_session_id}" in text
     assert "cursor" not in text.lower()
     assert "claude" not in text.lower()
-    assert "ask the engineer in chat" in text
+    assert _DEFER_TO_ENGINEER_TEXT in text
     assert "git worktree unlock" not in text
 
 
@@ -1420,18 +1427,34 @@ class TestSessionKeyedGuard:
         result = _guard(scene, worktree, common_dir, _cursor_payload(CONVERSATION_ID))
 
         assert result.returncode == 1
-        assert f"locked by pid {dead_pid}, which is no longer running" in result.stdout
+        assert _dead_holder_deny_text(dead_pid) in result.stdout
         assert worktree_lock_text(worktree) == f"claude-code pid {dead_pid} session {PARENT_CONVERSATION_ID}"
 
-    def test_a_live_old_format_holder_is_named_by_its_pid_alone(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("lock_text", "named_holder"),
+        [
+            pytest.param(
+                lambda pid: f"claude-code pid {pid} session {GUARD_LOCK_HOLDER_SESSION}",
+                lambda pid: f"pid {pid}, session {GUARD_LOCK_HOLDER_SESSION}",
+                id="guard-lock-with-session",
+            ),
+            pytest.param(lambda pid: f"claude-code pid {pid}", lambda pid: f"pid {pid}", id="guard-lock-without-session"),
+            pytest.param(_build_harness_lock_reason, lambda pid: f"pid {pid}", id="harness-lock"),
+        ],
+    )
+    def test_a_live_holder_is_named_in_a_deferring_deny_to_a_session_keyed_caller(self, tmp_path, lock_text, named_holder):
+        """A harness lock records no session, so the deny names the pid alone, as for an old-format guard lock."""
         scene = make_scene(tmp_path, ("Cursor",))
         worktree, common_dir = make_linked_worktree(tmp_path)
-        Path(_git_dir(worktree), "locked").write_text(f"claude-code pid {scene.tree.nearest_pid}\n")
+        holder_pid = scene.tree.nearest_pid
+        Path(_git_dir(worktree), "locked").write_text(f"{lock_text(holder_pid)}\n")
+        lock_before = _locked_file_bytes(worktree)
 
         result = _guard(scene, worktree, common_dir, _cursor_payload(CONVERSATION_ID))
 
-        assert result.returncode == 1, result
-        _assert_live_holder_deny_text(result.stdout, scene.tree.nearest_pid)
+        expected = f"this worktree is held by a live process ({named_holder(holder_pid)}) — {_DEFER_TO_ENGINEER_TEXT}"
+        assert (result.returncode, result.stdout) == (1, expected)
+        assert _locked_file_bytes(worktree) == lock_before
 
     @pytest.mark.parametrize(
         ("taker", "caller", "is_mine"),
@@ -1518,6 +1541,27 @@ class TestWorktreeGatesRunWhole:
 
         assert emitted_an_allow(result)
         assert worktree_lock_text(worktree) == f"claude-code pid {scene.tree.nearest_pid} session {REGISTERED_SESSION_ID}"
+
+    @pytest.mark.parametrize("gate", WORKTREE_GATES)
+    def test_a_harness_lock_held_by_the_cursor_host_pid_is_denied_with_text_that_defers_to_the_engineer(
+        self, tmp_path, gate
+    ):
+        gate_script, build_payload = WORKTREE_GATES[gate]
+        scene = make_scene(tmp_path, ("Cursor",))
+        worktree, _ = make_linked_worktree(tmp_path, opted_in=True)
+        lock_path = Path(_git_dir(worktree), "locked")
+        lock_path.write_text(f"{_build_harness_lock_reason(scene.tree.nearest_pid)}\n")
+        lock_before = _locked_file_bytes(worktree)
+
+        result = scene.run_command(
+            [str(gate_script)], stdin=payload_text(build_payload(worktree, CURSOR_PAYLOAD)), cwd=worktree
+        )
+
+        assert result.returncode == 0, result
+        deny_reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        assert f"held by a live process (pid {scene.tree.nearest_pid})" in deny_reason
+        assert _DEFER_TO_ENGINEER_TEXT in deny_reason
+        assert _locked_file_bytes(worktree) == lock_before
 
 
 # --- The allow emitter and the session hooks decline a Cursor payload -----------------------------------------

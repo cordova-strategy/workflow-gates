@@ -21,7 +21,18 @@ from helpers import (
     which_tool,
 )
 
-from .conftest import _dead_pid, _enable_worktree_required, _seed_session, _worktree_lock_reason
+from .conftest import (
+    _DEFER_TO_ENGINEER_TEXT,
+    _build_harness_lock_reason,
+    _dead_holder_deny_text,
+    _dead_pid,
+    _enable_worktree_required,
+    _live_claude_session_deny_text,
+    _locked_file_bytes,
+    _names_unlock_outside_the_deferral,
+    _seed_session,
+    _worktree_lock_reason,
+)
 
 WORKTREE_HOOK = HOOKS_DIR / "require-worktree-for-git-writes.sh"
 
@@ -1694,6 +1705,54 @@ exec "{real_git}" "$@"
         assert context is None, (
             "self-lock reentry via the slow path must allow silently, with no additionalContext"
         )
+
+    @pytest.mark.parametrize("path_label", ["fast", "slow"])
+    def test_harness_lock_naming_own_pid_allows_silently_and_leaves_lock_untouched(
+        self, isolated_home, opted_in_with_worktree, path_label
+    ):
+        """A harness lock names the Claude Code process hosting the isolated
+        subagent, which is this session's own pid, so the write is the lock
+        holder's own."""
+        opted_in_repo, worktree = opted_in_with_worktree
+        if path_label == "fast":
+            command, command_cwd = "git commit -m foo", worktree
+        else:
+            command, command_cwd = f"cd {worktree} && git commit -m foo", opted_in_repo
+        _lock_worktree(worktree, _build_harness_lock_reason(os.getpid()))
+        lock_before = _locked_file_bytes(worktree)
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=command_cwd) == "allow"
+        assert run_hook_context(WORKTREE_HOOK, bash_input(command), cwd=command_cwd) is None
+        assert _locked_file_bytes(worktree) == lock_before
+
+    def test_harness_lock_naming_live_foreign_pid_denies_naming_pid(
+        self, isolated_home, opted_in_with_worktree, live_pid
+    ):
+        _, worktree = opted_in_with_worktree
+        _lock_worktree(worktree, _build_harness_lock_reason(live_pid))
+        lock_before = _locked_file_bytes(worktree)
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree)
+
+        assert reason is not None
+        assert _live_claude_session_deny_text(live_pid) in reason
+        assert _locked_file_bytes(worktree) == lock_before
+
+    def test_harness_lock_naming_dead_pid_denies_deferring_to_engineer(
+        self, isolated_home, opted_in_with_worktree
+    ):
+        _, worktree = opted_in_with_worktree
+        dead_pid = _dead_pid()
+        _lock_worktree(worktree, _build_harness_lock_reason(dead_pid))
+        lock_before = _locked_file_bytes(worktree)
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree)
+
+        assert reason is not None
+        assert _dead_holder_deny_text(dead_pid) in reason
+        assert _DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_unlock_outside_the_deferral(reason, worktree)
+        assert _locked_file_bytes(worktree) == lock_before
 
     def test_slow_path_later_deny_folds_in_earlier_records_fresh_lock_context(
         self, isolated_home, opted_in_with_worktree

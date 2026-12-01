@@ -41,7 +41,7 @@ seam = "Writer half (`_config_set`, `_config_scaffold`, `_config_quote_value_for
 issue = 1117
 
 ["claude/.claude/hooks/_lib.sh"]
-ceiling = 6247
+ceiling = 6296
 verdict = "structural exception"
 reason = "In-file reorganization and the gate for moving any cluster are recorded in #1117, which governs this file's shape and ceiling. No further seam is assessed here."
 
@@ -76,7 +76,7 @@ verdict = "split pending"
 seam = "Test-class families `TestLaunchContract`, `TestMissingIdDecision`, `TestPayloadResolution`, `TestTrustLayerOne`, `TestMachineLevelSwitch` and `TestAuditLog`"
 
 ["claude/.claude/hooks/tests/test_check_claude_md_length.py"]
-ceiling = 1103
+ceiling = 1117
 verdict = "split pending"
 seam = "Test-class families `TestCheckClaudeMdLength` and `TestCheckClaudeMdLengthMergeAwareBase`, with the merge builders (`_build_clean_merge_growing_claude_md`) moving with the second"
 
@@ -138,7 +138,7 @@ seam = "Test families by concern: class headers (`TestHookClassHeader`), gate be
 issue = 1532
 
 ["claude/.claude/hooks/tests/test_lib_cursor_identity.py"]
-ceiling = 2136
+ceiling = 2180
 verdict = "split pending"
 seam = "Test-class families `TestAdapterIdentity`, `TestSessionKeyedLockRule`, `TestSessionKeyedGuard`, `TestCopyAllowSuppressed` and `TestCursorPayloadDecline`"
 
@@ -148,7 +148,7 @@ verdict = "split pending"
 seam = "Test-class families `TestLibResumeContextIndexDir`, `TestLibLinkedWorktreeRoot`, `TestLibContinuityFileResumeCwd` and `TestLibIsPendingContinuityFile`"
 
 ["claude/.claude/hooks/tests/test_lib_worktree_collision_guard.py"]
-ceiling = 2177
+ceiling = 2433
 verdict = "split pending"
 seam = "Test-class families `TestConcurrentLockRace`, `TestCollisionGuardBranches`, `TestDeadLockReclaim`, `TestWorktreeLockPid`, `TestResolveClaudePid` and `TestRegisteredLiveSid`"
 
@@ -209,7 +209,7 @@ verdict = "split pending"
 seam = "Test-class families `TestRequireSkillReview`, `TestSharedGateDiffBaseClosureResidual`, `TestSkillReviewGateMergeAwareVerdict`, `TestSkillReviewGateConflictMarkerHardDeny`, `TestSkillReviewPathspecParity` and `TestCorpusBudgetWarning`"
 
 ["claude/.claude/hooks/tests/test_require_worktree_for_git_writes.py"]
-ceiling = 1896
+ceiling = 1954
 verdict = "split pending"
 seam = "Test-class families `TestRequireWorktreeForGitWrites`, `TestMachineLevelMarker`, `TestMachineMarkerUnderConfigDir` and `TestWorktreeCollisionGuard`"
 
@@ -234,7 +234,7 @@ verdict = "split pending"
 seam = "Flag validation (`_review_ledger_validate_flags`, `_review_ledger_validate_lanes`), site hash and location (`_review_ledger_site_hash`, `_review_ledger_normalize_location`), tree pinning (`_review_ledger_reviewed_tree`, `_review_ledger_pin_tree`), carry checks (`_review_ledger_carry_line`), output and render (`_review_ledger_write_out`, `_review_ledger_render`)"
 
 ["claude/.claude/scripts/cleanup-merged-branches.sh"]
-ceiling = 1310
+ceiling = 1337
 verdict = "split pending"
 seam = "Branch classification (`classify_branch`, `merged_row_by_tip_ancestry`, `print_skip_reason_lines`, `checked_out_skip_line`) apart from root discovery (`discover_repo_roots`, `read_configured_roots`) and the per-repo body (`run_repo_cleanup`)"
 
@@ -280,12 +280,12 @@ verdict = "split pending"
 seam = "Credential-source families as plain test functions: token override (`test_checks_gh_token_override_applies_to_watch_and_json_only`), direnv probe and token resolution (`test_direnv_supplies_token_when_ambient_unset`), real-direnv end-to-end (`test_resolve_ci_checks_gh_token_against_real_direnv_end_to_end`), GH_HOST resolution (`test_direnv_supplies_gh_host_when_ambient_unset`), cross-host mismatch gate (`test_ghe_remote_with_no_gh_host_anywhere_still_withholds_ambient_token`)"
 
 ["claude/.claude/scripts/tests/test_cleanup_idle_open_pr_worktrees.py"]
-ceiling = 1011
+ceiling = 1155
 verdict = "split pending"
 seam = "Test-class families by behavior: idle boundary and candidate selection (`TestIdleHoursBoundary`, `TestStaleOpenPrRemoved`, `TestMultiRowBulkResponse`), safety skips (`TestWorktreeInUseSkipped`, `TestSelfWorktreeNeverRemoved`, `TestDirtyCandidateMidBatchDoesNotAbort`), gh failure and argument handling (`TestGhFailureModes`, `TestGhMissing`, `TestInvalidArgs`), archive (`TestBranchRecordsArchive`)"
 
 ["claude/.claude/scripts/tests/test_cleanup_merged_branches.py"]
-ceiling = 4951
+ceiling = 5119
 verdict = "split pending"
 seam = "Test-class families by subcommand and signal: Tier-B and ancestor classification (`TestTierBReachableNoMergedPR`, `TestAncestorOfMergedHeadCleaned`, `TestDescendantOfMergedHeadPromptsAsTierB`), worktree locks (`TestLockedWorktreeUnlockedAndRemoved`, `TestWorktreeInUseGuard`), direnv credentials (`TestDirenvAbsentBehaviorUnchanged`, `TestEnvrcRedirectionGuard`), all-projects sweep (`TestAllProjectsRootsFileParsing`, `TestAllProjectsDedupOverlappingRoots`), list-removable (`TestListRemovable`, `TestListRemovableFailsClosed`), archive (`TestBranchRecordsArchive`)"
 

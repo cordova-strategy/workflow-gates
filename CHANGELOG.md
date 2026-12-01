@@ -4,8 +4,14 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
+
 ### Changed
 
+- **The global `CLAUDE.md` gains an Agent Core rule, "Point only at content your reader received", that applies to every agent.** Before an agent refers to content ("above", "that example"), it confirms the content is in the current message or question or in text its reader received, and restates it otherwise. The change is live on `git pull`.
+- **The `CLAUDE.md`/`AGENTS.md` byte cap that `check-claude-md-length.sh` enforces rises from 31,744 to 31,872 bytes for every stow consumer.** A denial needs the staged size to exceed both the limit and the committed size, so the raise only removes denials: a file that grows to a size between 31,745 and 31,872 bytes is no longer denied. The cap is checked per file, and Codex's combined 32 KiB limit (`ai-instruction-and-memory-files/REFERENCES.md` § "OpenAI") still applies. The new figure is 31.125 KiB, leaving a single file 896 bytes below that limit. A consumer whose Codex chain has more than one file, one of them at the cap, now has 896 bytes below that limit for the rest of the chain, not 1,024.
 - **`/code-review` sends a finding at a settled or twice-rewritten site to the contradiction consult before the engineer.** A finding there used to go straight to the engineer with no consult. The new rules are text-pinned and unmeasured.
   - Three kinds of such finding still go straight to the engineer: an invariant-class finding, a same-failure-mode repeat at a live engineer SETTLED that does not carry, and a finding at a site whose count is three or more or unknown.
   - A fix that would make a change an earlier keep at the site declined, or break the rule an earlier fix there applied, is never applied. The finding is *keep current text* or *cannot choose*.
@@ -190,6 +196,19 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - With the key on, an `append` that finds a due file now makes filesystem calls on the archive volume, and a stalled volume can hang `append` while it holds its ledger lock. See the "Fail direction" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md).
   - A copy holds full ledger rows for every repo on the account, including the engineer's verbatim decision quotes, and carries no deletion bound.
   - See the "Ledger copies" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md).
+- **With the account's `agent_branch_records` key on, both cleanup scripts now copy a worktree's Claude Code session transcripts into the branch-records archive before they remove the worktree.**
+  - Each script prints one `transcripts` line for each copied worktree, ending with `(persists regardless of cleanupPeriodDays)`.
+  - An account that already has `agent_branch_records` on starts copying transcripts at its first cleanup run after the pull. The change is live on `git pull`.
+  - A copy holds prompts, replies, the tool output a transcript records and anything pasted. It persists regardless of `cleanupPeriodDays` and has no deletion bound.
+  - The archive volume grows by each removed worktree's transcript size.
+  - Re-check the sync and backup exclusion that the "Setup" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md) describes before the next cleanup run, because it now covers transcript content.
+  - On an archive root whose volume ignores POSIX modes, the transcript copy is readable by every local account that can read the volume and by anyone holding the drive. Run the by-hand POSIX-mode check in the "Setup" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md) before the next cleanup run, and set the key false if the volume ignores modes. An account already past setup re-runs step 4's block and reads the mode column it prints.
+  - A failed copy keeps the worktree, and for `cleanup-merged-branches.sh` its local and remote branch, and the script exits 1.
+  - With the key on, each worktree is checked again for a live process after each successful archive, and is skipped when in use or when its idle state cannot be verified. Its `archive` and `transcripts` lines still print, and a later run removes it.
+  - Setting `agent_branch_records = false` in the account's `claude-config.toml` stops it, along with snapshots and ledger copies. It also makes the next ledger sweep delete due ledger files with no copy, and lets the cleanup scripts remove worktrees with no `agent-reviews/` snapshot. The "Ledger copies" and "Fail direction" sections of [`docs/agent-branch-records.md`](docs/agent-branch-records.md) state both consequences.
+  - A session that started in the main checkout and later entered the worktree, as the repo's `branch-management` flow does through `EnterWorktree`, is possibly not copied, because Claude Code's filing of such a session is not confirmed.
+  - No `transcript-analysis.py` command reads the archive yet.
+  - See the "Transcript copies" section of [`docs/agent-branch-records.md`](docs/agent-branch-records.md) for space, run time, what is not copied and leftover `.archiving.*` directories.
 - **`check-skill-length.sh` gives `subagent-delegation/SKILL.md` a line cap of 218, above the 200-line default.** Splitting the skill's run-on `review-orchestrator` protocol lines into lists needed more lines than the default cap left, and the protocol could not move out of the skill. Other skills' caps are unchanged. The change is live on `git pull`.
 - **Autonomous shipping is now the only mode, for every stow consumer in every repository.** The agent commits, pushes the current feature branch and opens the PR without pausing, and still stops before merge. `block-gh-pr-merge.sh` blocks a direct `gh pr merge` but reads only the command text, so other merge paths, such as a `bash -c` or `eval` wrapper or the `gh api` merge endpoint, rely on server-side branch protection (see [`docs/security-hardening.md`](docs/security-hardening.md) § "Required server-side branch protection"). The diff-size gate, `require-diff-size-prompt.sh`, denies a large commit until you answer `Proceed anyway`; it is a cooperative-tier size prompt, not a security control (see [README](README.md) § "Autonomous shipping").
   - **Removed:** the machine-level `autonomous_shipping` config key and its `./install.sh` prompt, the per-repo `.claude/autonomous-shipping-optout` file, the `announce-autonomous-shipping.sh` SessionStart hook, and the `autonomous-shipping-active.sh` resolver script. The schema now has 21 keys.
@@ -1045,6 +1064,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **The worktree guard no longer denies an `isolation: worktree` subagent's Edit, Write and git writes in its own worktree.**
+  - **Cause:** the guard parsed only its own lock reasons, so the lock Claude Code writes on such a worktree got the deny for a reason the guard cannot parse.
+  - **Behavior:** the guard reads a lock reason of the form `claude agent <name> (pid <N>)`, with or without a `start` field after the pid, where `<name>` holds only letters, digits, `_` and `-`. The guard treats a lock with that reason as held by the Claude Code process `<N>` names. Any other lock reason the guard did not already read gets the same deny as before. The accepted gaps are listed under Known gaps in `_lib_worktree_collision_guard`'s header in `claude/.claude/hooks/_lib.sh` and in `require-worktree-for-git-writes.sh`'s header.
+  - A git write that the git-writes hook judges in such a worktree, but that the command sends to another tree, is now allowed, as it already was in a worktree the guard locked. That hook's Known gaps list the shapes that do so.
+  - A dead holder's deny now tells the agent to ask the engineer and not to unlock the worktree itself. The exception is the guard's own lock still naming that holder, whose deny still names `git worktree unlock`. The guard never clears a lock Claude Code wrote.
+  - The change is live on `git pull`.
 - **`_config.sh`'s two writers no longer replace a state path that is not absent or a readable regular file.**
   - **Cause:** `install.sh`'s opt-in prompt and `migrate-legacy-config.sh` both write through `_config.sh`, and an unreadable file or a dangling or looped symlink at the `claude-config.toml` path read as empty, so the rebuild replaced it with a new file.
   - **Behavior:** the writers now refuse and write nothing. The migrator's scaffold error for that case no longer suggests deleting the file, and its write warning names the unreadable and not-a-regular-file causes. `install.sh`'s opt-in prompt and the migrator now refuse a dangling or unresolvable symlink at the state path, where they used to replace it. `install.sh` prints its generic "could not write" line. `config-set.sh` exits 3 on it and writes nothing. The repair is to fix the path by hand and re-run.
