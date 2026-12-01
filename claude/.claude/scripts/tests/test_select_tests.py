@@ -1940,6 +1940,14 @@ class TestSelectPytestTargets:
             _mod.RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
         }
 
+    def test_branch_records_module_change_selects_review_ledger_script_test(self):
+        """_branch_records.py sits outside the transcript_analysis/ package, but review_ledger imports it, and
+        test_review_ledger_script.py reaches review_ledger through author_outcome."""
+        assert (_REPO_ROOT / _mod.BRANCH_RECORDS_MODULE).is_file()
+        result = _mod.select_pytest_targets([_mod.BRANCH_RECORDS_MODULE])
+        assert result.is_full_suite is False
+        assert _mod.REVIEW_LEDGER_SCRIPT_TEST_PATH in result.target_paths
+
     def test_transcript_analysis_package_module_change_selects_review_ledger_script_test(self):
         """TRANSCRIPT_ANALYSIS_PACKAGE_DIR's row covers the whole
         transcript_analysis/ package, not just author_outcome.py, so it
@@ -1965,8 +1973,9 @@ class TestSelectPytestTargets:
             "claude/.claude/scripts/transcript_analysis/friction_count.py",
             _mod.CONFIG_MODULE,
             _mod.CONFIG_DIR_MODULE,
+            _mod.BRANCH_RECORDS_MODULE,
         ],
-        ids=["script", "package-module", "config", "config-dir"],
+        ids=["script", "package-module", "config", "config-dir", "branch-records"],
     )
     def test_transcript_analysis_script_import_closure_selects_the_error_mode_nudge_test(self, changed_path):
         """test_nudge_error_mode_analysis.py runs the real transcript-analysis.py, and through it the script's
@@ -2591,6 +2600,7 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.CONFIG_ROWS_MODULE,
     _mod.CONFIG_MODULE,
     _mod.CONFIG_DIR_MODULE,
+    _mod.BRANCH_RECORDS_MODULE,
     _mod.SKILL_STRUCTURE_VALIDATOR_MODULE,
     *sorted(_mod.HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS),
     _mod.README_MD,

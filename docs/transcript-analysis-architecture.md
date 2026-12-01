@@ -327,11 +327,17 @@ shape, and documented scope gaps.
 
 ### `review_ledger.py`
 
-Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. A leaf: it imports no other
-package module. `_LedgerIndex` holds one config-dir root's parsed ledger files, refreshed on
+Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports `scope`
+by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
+config-dir root's parsed ledger files, refreshed on
 every session lookup, and attributes each row to a session by its `session_id` field or, for a row without one, by its
 filename. `_read_ledger_row_entries_for_session` returns one session's rows sorted by `event_time`.
 `_read_ledger_rows_from_file` prints the file's path on an open failure, with an `author-outcome:` prefix.
+It also reads the archived copies of a ledger stem as one history.
+`LEDGER_STEM_PATTERN` and the copy-name rule say which names are a stem and its copies, and `group_ledger_files` returns one
+`LedgerFile` per stem. `read_ledger_file` reads a `LedgerFile` through the caller's own one-file reader, so each caller
+keeps its failure policy. It also skips a copy whose rows another opened member begins with. `LedgerArchive` holds one run's
+per-root archive lookups and copy counts.
 `author_outcome.py` and `ledger_dispositions.py` import it by module.
 
 ### `denials.py`
@@ -965,8 +971,9 @@ live in `tests/test_author_outcome.py`. Most exercise the package module directl
 `from transcript_analysis import author_outcome as ao`. That alias is the exception to the
 unaliased rule, so the file is absent from `TEST_FILES`. A small `spec_from_file_location`-loaded
 shim copy is reserved for the argparse-wiring tests. `review_ledger.py`'s tests live in
-`tests/test_transcript_review_ledger.py` and `tests/test_transcript_review_ledger_decode_limits.py`.
-Both import `review_ledger` unaliased and are listed in `TEST_FILES`.
+`tests/test_transcript_review_ledger.py`, `tests/test_transcript_review_ledger_copies.py` and
+`tests/test_transcript_review_ledger_decode_limits.py`.
+All three import `review_ledger` unaliased and are listed in `TEST_FILES`.
 
 `fake_projects`, `cost_ledger_file`, and `cost_ledger_enabled` patch the package modules directly, so a
 test file that uses them needs no `transcript-analysis.py` loader of its own.

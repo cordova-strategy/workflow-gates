@@ -315,6 +315,10 @@ CONFIG_DIR_MODULE = "claude/.claude/scripts/_config_dir.py"
 # own imports change.
 TRANSCRIPT_ANALYSIS_PACKAGE_DIR = "claude/.claude/scripts/transcript_analysis"
 
+# Import dependency of HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
+# via transcript_analysis.review_ledger, which author_outcome and ledger_dispositions import.
+BRANCH_RECORDS_MODULE = "claude/.claude/scripts/_branch_records.py"
+
 # Import dependency of HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR's test files.
 SKILL_STRUCTURE_VALIDATOR_MODULE = "plugins/skill-management/scripts/validate_skill_structure.py"
 
@@ -406,8 +410,11 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_diff_size_ack.py",
     "claude/.claude/scripts/tests/test_review_ledger_lib.py",
     "claude/.claude/scripts/tests/test_review_pr_lib.py",
+    "claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py",
     "claude/.claude/scripts/tests/test_transcript_publication_scope.py",
     "claude/.claude/scripts/tests/test_transcript_review_ledger.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_copies.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_decode_limits.py",
 })
 
 CODE_REVIEW_SKILL_MD = "claude-skills/skills/code-review/SKILL.md"
@@ -843,6 +850,8 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # SKILL_STRUCTURE_VALIDATOR_MODULE: every
 # HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR member imports it by name or
 # through test_agent_roster.py.
+# BRANCH_RECORDS_MODULE: HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS's member and
+# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH reach it through transcript_analysis.review_ledger.
 # HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: every
 # SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES member imports one of these
 # hooks-test-tree modules by name, directly, through a SCRIPTS_TESTS_DIR helper module,
@@ -1049,9 +1058,12 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
             | SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER
         )),
     ),
-    (lambda p: _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR), tuple(sorted(HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS))),
     (
-        lambda p: p in (TRANSCRIPT_ANALYSIS_SCRIPT, CONFIG_MODULE, CONFIG_DIR_MODULE)
+        lambda p: p == BRANCH_RECORDS_MODULE or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
+        tuple(sorted(HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS)),
+    ),
+    (
+        lambda p: p in (TRANSCRIPT_ANALYSIS_SCRIPT, CONFIG_MODULE, CONFIG_DIR_MODULE, BRANCH_RECORDS_MODULE)
         or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
         (NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,),
     ),

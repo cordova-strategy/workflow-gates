@@ -4,7 +4,8 @@
 the marker name repeat `_branch-records-lib.sh`'s values, and `tests/test__branch_records.py` pins them
 to the lib. This module never reads `claude-config.toml` or the `agent_branch_records` key, because a
 reader serves archived data whether or not the key is still on. No function reads HOME or the environment,
-and none writes, lists or globs the archive root.
+and none writes, lists or globs the archive root. No call is time-capped, so a stat on a stalled archive
+volume blocks its caller.
 
 Only `archive_subtree` attests anything about a path, and only for the instant of the call. A caller reads the
 archive through it and re-validates each entry it opens, because the archive's contents are untrusted. A no-follow
