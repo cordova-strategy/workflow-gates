@@ -21,7 +21,7 @@ from helpers import (
     which_tool,
 )
 
-from .conftest import _dead_pid, _seed_session, _worktree_lock_reason
+from .conftest import _dead_pid, _enable_worktree_required, _seed_session, _worktree_lock_reason
 
 WORKTREE_HOOK = HOOKS_DIR / "require-worktree-for-git-writes.sh"
 
@@ -1142,7 +1142,7 @@ class TestGitVersionLiteral:
 
 
 class TestMachineLevelMarker:
-    """Tests for the machine-level ~/.claude/worktree-required marker."""
+    """Tests for the machine-level worktree_required switch."""
 
     def test_machine_marker_enforces_on_main_tree(self, non_opted_repo, user_marker_home):
         """Machine marker active + main tree → deny."""
@@ -1179,8 +1179,7 @@ class TestMachineMarkerUnderConfigDir:
 
     def test_machine_marker_under_config_dir_enforces(self, non_opted_repo, isolated_home, tmp_path):
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "worktree-required").write_text("# sentinel\n")
+        _enable_worktree_required(config_dir)
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -1191,15 +1190,21 @@ class TestMachineMarkerUnderConfigDir:
             == "deny"
         )
 
+    @pytest.mark.parametrize(
+        "arm_home",
+        [_enable_worktree_required, lambda claude_dir: (claude_dir / "worktree-required").write_text("# sentinel\n")],
+        ids=["config_row", "legacy_file"],
+    )
     def test_legacy_home_claude_marker_still_enforces_once_config_dir_set(
-        self, non_opted_repo, user_marker_home, tmp_path
+        self, non_opted_repo, isolated_home, tmp_path, arm_home
     ):
-        """A $HOME/.claude worktree-required marker still enforces even when
-        CLAUDE_CONFIG_DIR points elsewhere. This call site unions the two
+        """A worktree_required switch at $HOME/.claude, as a row or as the legacy file,
+        still enforces even when CLAUDE_CONFIG_DIR points elsewhere. This call site unions the two
         locations rather than letting CLAUDE_CONFIG_DIR replace the legacy
         check, pinning the same invariant test_require_worktree_for_file_writes.py's
         TestMachineLevelMarker.test_home_legacy_marker_overrides_disagreeing_config_dir_row
         pins for this hook's sibling consumer."""
+        arm_home(isolated_home / ".claude")
         empty_config_dir = tmp_path / "empty-profile"
         empty_config_dir.mkdir()
         assert (
@@ -1215,13 +1220,9 @@ class TestMachineMarkerUnderConfigDir:
     def test_config_dir_marker_takes_precedence_over_legacy(
         self, non_opted_repo, user_marker_home, tmp_path
     ):
-        """When the resolved config dir DOES hold its own worktree-required
-        marker, that arm short-circuits — the legacy $HOME/.claude fallback
-        is only consulted when the resolved config dir has no marker of its
-        own, not layered on top of it."""
+        """A `worktree_required = true` row in the config dir and in $HOME/.claude still enforces; the union hides which."""
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "worktree-required").write_text("# sentinel\n")
+        _enable_worktree_required(config_dir)
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -1235,17 +1236,16 @@ class TestMachineMarkerUnderConfigDir:
     def test_config_dir_marker_plus_optout_allows(self, repo_with_optout, isolated_home, tmp_path):
         """_lib.sh:629's config-dir-branch opt-out is a genuinely distinct
         code path from the legacy branch's opt-out at :633-634 — a
-        config-dir-resolved marker combined with .claude/worktree-optout
+        config-dir-resolved row combined with .claude/worktree-optout
         must still allow, not just enforce (this class's other tests) or
         allow via the legacy-marker branch (TestMachineLevelMarker). Pairs
         with test_machine_marker_under_config_dir_enforces above: that test
-        proves config-dir marker detection itself works (no opt-out, denies);
+        proves config-dir row detection itself works (no opt-out, denies);
         this one isolates the opt-out short-circuit on top of it — neither
-        test alone distinguishes "opt-out worked" from "marker detection
+        test alone distinguishes "opt-out worked" from "row detection
         silently broke," but the pair together does."""
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "worktree-required").write_text("# sentinel\n")
+        _enable_worktree_required(config_dir)
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -1262,8 +1262,8 @@ class TestMachineMarkerUnderConfigDir:
         """worktree_required's config-dir-or-home union, exercised through
         this hook rather than _config_value directly: an explicit
         `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
-        own claude-config.toml must not defeat $HOME/.claude's legacy
-        marker -- mirrors test_config_lib.py's own
+        own claude-config.toml must not defeat a `worktree_required = true`
+        row at $HOME/.claude -- mirrors test_config_lib.py's own
         TestUnionSemantics.test_explicit_false_in_config_dir_does_not_defeat_true_under_home_legacy,
         which pins the same invariant generically against _config_value, and
         test_require_worktree_for_file_writes.py's own

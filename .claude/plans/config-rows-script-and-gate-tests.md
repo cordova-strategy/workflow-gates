@@ -37,7 +37,7 @@ Exploration evidence (read-only agent, verified against the tree at `19dcd6ec`):
 `append_config_rows` gains its guard first. Then every test that arms `pr_cost_recording`, `cost_ledger_recording`, `pr_cost_disclosure` or the machine-level `worktree_required` by creating the key's legacy file writes the key's row instead. Each key keeps only the legacy-file tests that pin the legacy tier. A scratch run with the legacy read tier switched off, over every test tree that reads either reader, then shows that those pins and the PR 3 pin files are the only tests that still depend on it.
 
 The PR adds or changes five things:
-- **The guard** (M1, M2). `append_config_rows` refuses a relative `config_dir` and a `config_dir` that resolves to or under a real Claude config directory, the `~/.claude` and `$CLAUDE_CONFIG_DIR` the test process started with. The relative refusal gets one test and the real-directory refusal two.
+- **The guard** (M1, M2). `append_config_rows` refuses a relative `config_dir` and a `config_dir` that resolves to or under a real Claude config directory, the `~/.claude` and `$CLAUDE_CONFIG_DIR` the test process started with. The relative refusal gets one test, the real-directory refusal two, and the constant that refusal reads one.
 - **One row helper per key** (M3, M4, M5), defined beside what already arms that key. The existing arming helpers and fixtures call them, and every inline touch or unlink becomes a call to one.
 - **An append in `_write_noisy_config_state_file`** (M6). It overwrites `claude-config.toml` today, which would drop the opt-in row `_enable_pr_cost` now writes.
 - **Two `legacy_file` arms** (M8). `cost_ledger_recording` and `worktree_required` each keep a test that creates the legacy file by literal name until PR 3.
@@ -91,14 +91,14 @@ Alternatives weighed for names:
   The check refuses only the harm the root names, so a `--basetemp` or `TMPDIR` outside the real config directories needs no matching setting. A run whose temp directory lies inside a real config directory fails every row write with that message rather than writing there. The helper does not check `claude-config.toml` itself, so it writes through a symlinked one (row 37). Out of scope records that gap, the case-variant spelling a case-insensitive filesystem lets through (row 49), and the hand writes that bypass the helper.
 
   anchors: root, row1, row2, row3, row37, row45, row46, row49
-- **M2.** `test_config_rows.py` gains one test for the relative refusal and two for the real-directory refusal. Each test:
+- **M2.** `test_config_rows.py` gains one test for the relative refusal, two for the real-directory refusal, and one for the constant that refusal reads. Each refusal test:
   - isolates its own check, by the setup below;
   - matches a phrase that holds a space, so no `tmp_path` name can match it (row 39);
   - asserts that the call added nothing to `tmp_path`.
 
   The setups:
   - The relative test first changes the cwd to `tmp_path`, so the path would resolve inside it, away from every real config directory.
-  - The real-directory test points `HOME` at `tmp_path / "home"` and `CLAUDE_CONFIG_DIR` at `tmp_path / "account-link"`, a symlink it makes to `tmp_path / "account"`. It rebuilds `_REAL_CONFIG_DIRS` from them through `_real_config_dirs()`, so it tests what the constant holds as well as the comparison. Its cases fail on these regressions:
+  - The real-directory test points `HOME` at `tmp_path / "home"` and `CLAUDE_CONFIG_DIR` at `tmp_path / "account-link"`, a symlink it makes to `tmp_path / "account"`. It rebuilds `_REAL_CONFIG_DIRS` from them through `_real_config_dirs()`, so it tests the builder and the comparison, not the constant built at import. Its cases fail on these regressions:
     - every case: the builder returns no directory.
     - `home_claude`, which passes `tmp_path / "home" / ".claude"`: the builder drops or misspells the home entry.
     - `under_the_link_target`, which passes `tmp_path / "account" / "profile"`: the builder drops the `CLAUDE_CONFIG_DIR` entry or stops resolving it, or the loop checks only the first entry.
@@ -108,7 +108,9 @@ Alternatives weighed for names:
 
   A regression in either check therefore writes only inside `tmp_path`. The existing append test shows that the real constant accepts a `tmp_path` directory.
 
-  anchors: row2, row3, row39, row44
+  The constant test patches nothing. It asserts that `_REAL_CONFIG_DIRS` holds `(Path.home() / ".claude").resolve()`, so it fails when the import-time assignment holds no directory or lacks the home entry. Every `HOME` change sits in a monkeypatch scope that exits before the next test starts (row 46), so an unpatched test sees the `HOME` the module saw at import.
+
+  anchors: row2, row3, row39, row44, row46
 - **M3.** One helper per key holds that key's row text, beside what already arms the key:
   - `_opt_in_pr_cost` and `_revoke_pr_cost_opt_in` in `_pr_cost_helpers.py`, the home of `_enable_pr_cost`.
   - `_opt_in_cost_ledger` in `scripts/tests/conftest.py`, the home of `cost_ledger_enabled`. Its callers span the cost-ledger and ledger-common families, and `.claude/rules/transcript-analysis-tests.md` puts helpers several families share in `conftest.py`.
@@ -289,7 +291,7 @@ Alternatives weighed for names:
 44. `PurePath.is_relative_to` compares path segments as written: it returns `other == self or other in self.parents`, and `parents` lists a path's logical parents. So `<parent>/account-link/profile` does not count as under `<parent>/account` until the link is resolved. `resolve()` follows a symlinked component, and `os.path.abspath` keeps it. [verified: `pathlib/__init__.py:391-395` and `:498-503` in the Python 3.14.7 the contributor venv runs, the first range per staff-backend-engineer round 3; ciso-reviewer round-3 R2's probe, which refused a path through a symlinked parent by `resolve()` and not by `abspath`]
 45. The guard keeps its relative-path check and replaces its temp-root check with a refusal of the real config directories. [engineer-verified: "Swap the check (Recommended)"]
     anchors: root
-46. Every file that imports `config_rows` does so at module top, so the module loads at collection, before any fixture runs. `HOME` and `CLAUDE_CONFIG_DIR` change only inside function-scoped fixtures, through `monkeypatch` (`hooks/tests/conftest.py:515-516`, `scripts/tests/conftest.py:1414`, `:1765` and `:1817`, and `_cursor_install_helpers.py:115`). No test module, conftest or `pyproject.toml` sets either at import, and no conftest defines `pytest_configure`, `pytest_sessionstart` or `pytest_load_initial_conftests`. The checks behind this row:
+46. Every file that imports `config_rows` does so at module top, so the module loads at collection, before any fixture runs. Every `HOME` or `CLAUDE_CONFIG_DIR` change sits in a monkeypatch scope that exits before the next test starts. Function-scoped fixtures make those changes through `monkeypatch` at `hooks/tests/conftest.py:515-516`, `scripts/tests/conftest.py:1414`, `:1765` and `:1817`, and `_cursor_install_helpers.py:115`. Two module-scoped fixtures set `HOME` inside a `pytest.MonkeyPatch.context()` that exits before the fixture returns: `smoke_outcomes` (`evals/test_replay_bench_smoke.py:153`) and `shared_scenario` (`hooks/tests/test_deny_default_branch_push.py:90`). No test module, conftest or `pyproject.toml` sets either at import, and no conftest defines `pytest_configure`, `pytest_sessionstart` or `pytest_load_initial_conftests`. The checks behind this row:
     - a Grep of `config_rows` imports;
     - a Grep across every `.py` file in the repository for `os.environ` assignments, `update`, `setdefault`, `putenv` and the three hook names, whose hits outside the fixtures above set neither variable;
     - staff-sdet round 3's wider Grep, which adds `pop`, `unsetenv` and `patch.dict` and also hits a function-scoped `TZ` fixture at `test_transcript_session_pricing.py:73-83`, which sets neither variable;
@@ -300,6 +302,8 @@ Alternatives weighed for names:
 47. No file that calls `append_config_rows`, today or after this PR, symlinks a `claude-config.toml`. Three tests elsewhere do (`test_config_lib.py:1658`, `test_branch_records_lib.py:490`, `test_config_set.py:186`), and none of them calls the helper. [verified: Grep of `symlink_to` and `os.symlink` in the caller and converted files, and a multiline Grep pairing `claude-config.toml` with a symlink call in every `test*.py`]
 48. `docs/config-file.md` § "Per-account isolation" (`:295-306`) says a symlinked `claude-config.toml` merges every key between two accounts, and directs: "Create each account's `claude-config.toml` as its own regular file — never a symlink to another account's copy." [verified: read]
 49. On a case-insensitive filesystem, such as macOS's default, `resolve()` keeps the case a path is spelled in. With a directory named `RealClaude` as the real one, the guard's comparison did not refuse `realclaude/profile`. [verified: ciso-reviewer round-3 R3's probe]
+50. The eighth guard test, `test_the_constant_built_at_import_holds_the_real_home_config_directory`, stays in this plan's scope. [engineer-verified: "Keep the eighth test (Recommended)"]
+    anchors: root
 
 ## Critical files
 
@@ -357,7 +361,7 @@ def append_config_rows(config_dir: Path, rows: str) -> Path:
     return state_file
 ```
 
-`claude/.claude/tests/test_config_rows.py` gains `import config_rows`, `import pytest` and `from pathlib import Path`, where ruff sorts them, and these three tests after the existing one (M2):
+`claude/.claude/tests/test_config_rows.py` gains `import config_rows`, `import pytest` and `from pathlib import Path`, where ruff sorts them, and these four tests after the existing one (M2):
 
 ```python
 def test_a_relative_config_dir_is_refused_before_anything_is_written(tmp_path, monkeypatch):
@@ -402,6 +406,10 @@ def test_the_home_config_directory_is_refused_when_claude_config_dir_is_unset_or
     with pytest.raises(ValueError, match="lies in the real Claude config directory"):
         append_config_rows(tmp_path / "home" / ".claude", "handoff_nudge = false\n")
     assert not any(tmp_path.iterdir())
+
+
+def test_the_constant_built_at_import_holds_the_real_home_config_directory():
+    assert (Path.home() / ".claude").resolve() in config_rows._REAL_CONFIG_DIRS
 ```
 
 `claude/.claude/scripts/tests/_pr_cost_helpers.py` (M3, M4, M5):

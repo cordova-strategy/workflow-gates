@@ -49,11 +49,13 @@ from ._pr_cost_helpers import (
     _FrozenHeaderCase,
     _make_mkstemp_create_0644,
     _merged_pr,
+    _opt_in_pr_cost,
     _parse_pr_cost_export_row,
     _pr_cost_args,
     _pr_cost_export_args,
     _pre_model_row_line,
     _pre_review_rounds_row_line,
+    _revoke_pr_cost_opt_in,
     _round_dict,
     _rounds_pass_failure_line,
     _rounds_per_pr_line,
@@ -824,7 +826,7 @@ class TestPrCostRecordingConfigDirUnresolvable:
         aborting the whole run on the first account's unresolvable dir."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_b / ".pr-cost-enabled").touch()  # acct_a deliberately forced to None below
+        _opt_in_pr_cost(acct_b)  # acct_a deliberately forced to None below
         proj_b = roots[1] / "-home-user-testrepo"
         proj_b.mkdir(parents=True)
         _write_jsonl(proj_b / "sess.jsonl", [
@@ -2188,7 +2190,7 @@ class TestPrCostOlderLedgerIsNotTouchedOutsideAConsentedWrite:
     @pytest.mark.parametrize("case", _FROZEN_HEADER_CASES, ids=lambda case: case.case_id)
     def test_unconsented_record_leaves_the_file_unchanged(self, case, fake_projects, tmp_path, monkeypatch, capsys):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        (tmp_path / ".pr-cost-enabled").unlink()
+        _revoke_pr_cost_opt_in(tmp_path)
         before_bytes = self._seed_older_ledger(case, ledger_path)
 
         with pytest.raises(SystemExit):
