@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     REPO_ROOT,
+    SETTINGS_BASE_JSON,
     _timeout_binary_present,
     build_path_without,
     run_additional_context_session_start_hook,
@@ -551,7 +551,7 @@ class TestPinnedLiterals:
 
 class TestRegistration:
     def test_settings_registers_the_hook_once_with_no_matcher_and_the_sibling_timeout(self):
-        precompact_groups = json.loads((CLAUDE_DIR / "settings.json").read_text())["hooks"]["PreCompact"]
+        precompact_groups = json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]["PreCompact"]
 
         registering_groups = [
             group

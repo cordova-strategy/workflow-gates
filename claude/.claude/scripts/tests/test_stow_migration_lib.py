@@ -972,6 +972,36 @@ class TestStowUntrackedPackageEntries:
             f"physically present and untracked; got {names}"
         )
 
+    def test_render_output_names_are_never_reported_even_when_untracked(
+        self, tmp_path: Path
+    ) -> None:
+        """settings.json and its mktemp leftover settings.json.* are render
+        output, and settings.overlay.json is a gitignored hand-written
+        per-machine input that must stay in the checkout. None are stow
+        --adopt leftovers -- reporting them would make install.sh's un-adopt
+        loop `mv` them out of the checkout."""
+        home = tmp_path / "home"
+        repo = tmp_path / "repo"
+        package_dir = repo / "claude" / ".claude"
+        (package_dir / "settings.json").parent.mkdir(parents=True)
+        (package_dir / "settings.json").write_text("{}")
+        (package_dir / "settings.json.Ab3dEf").write_text("{}")
+        (package_dir / "settings.overlay.json").write_text("{}")
+        other_untracked = package_dir / "projects"
+        other_untracked.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        # Deliberately nothing `git add`ed -- settings.json and
+        # settings.overlay.json are never tracked (see .gitignore).
+
+        result = _run_untracked_entries(repo, home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        names = [n for n in result.stdout.split("\x00") if n]
+        assert names == ["projects"], (
+            f"settings.json/settings.json.*/settings.overlay.json must be excluded even "
+            f"though they are physically present and untracked; got {names}"
+        )
+
     def test_tracked_name_requiring_git_c_quoting_still_extracts_correctly(
         self, tmp_path: Path
     ) -> None:

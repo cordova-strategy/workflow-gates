@@ -256,7 +256,7 @@ The notice is the only per-call record of such a write, because nothing logs set
 
 `config-set.sh` is a convention, not a gate, because it adds no write an agent's Bash tool could not already make. The script asks for no confirmation, checks no TTY and refuses no permissive write, since a check inside the script cannot show that a human answered. The notice is a record in the transcript, not a control.
 
-The shipped `claude/.claude/settings.json` declares four `permissions.ask` rules, one exact command string per key:
+The shipped `claude/.claude/settings.base.json` declares four `permissions.ask` rules, one exact command string per key:
 
 - `Bash(~/.claude/scripts/config-set.sh worktree_required false)`
 - `Bash(~/.claude/scripts/config-set.sh round_consult_gate false)`

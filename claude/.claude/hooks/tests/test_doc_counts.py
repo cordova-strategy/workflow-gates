@@ -3,7 +3,7 @@
 Each fact registered here asserts that one or more sentences in project
 documentation claim a specific count (e.g., "eight reviewer personas",
 "Ten bundled skills are disabled"). The test computes the actual count
-from the canonical source (the agents roster list, the settings.json)
+from the canonical source (the agents roster list, the settings.base.json)
 and fails if the documentation claim diverges.
 
 Why hooks/tests/ instead of tests/ or skills/tests/:
@@ -36,7 +36,7 @@ from typing import NamedTuple
 
 import pytest
 import yaml
-from helpers import CLAUDE_DIR, SCRIPTS_DIR
+from helpers import CLAUDE_DIR, SCRIPTS_DIR, SETTINGS_BASE_JSON
 
 from .test_agent_roster import REVIEWER_AGENTS
 
@@ -117,9 +117,8 @@ def _count_reviewer_agents() -> int:
 
 
 def _count_skill_overrides_off() -> int:
-    """Return the count of skillOverrides entries set to "off" in settings.json."""
-    settings_path = CLAUDE_DIR / "settings.json"
-    settings = json.loads(settings_path.read_text())
+    """Return the count of skillOverrides entries set to "off" in settings.base.json."""
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     return sum(
         1
         for value in settings.get("skillOverrides", {}).values()
@@ -137,9 +136,8 @@ _BUILTIN_NAME_ONLY_SKILLS = {"loop", "simplify"}
 
 def _count_name_only_skills() -> int:
     """Return the count of skillOverrides entries set to "name-only" in
-    settings.json, excluding builtin skills with no repo SKILL.md."""
-    settings_path = CLAUDE_DIR / "settings.json"
-    settings = json.loads(settings_path.read_text())
+    settings.base.json, excluding builtin skills with no repo SKILL.md."""
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     return sum(
         1
         for name, value in settings.get("skillOverrides", {}).items()
@@ -151,7 +149,7 @@ def _name_only_skills_carrying_trigger_blocks() -> list[bool]:
     """Per name-only repo skill (builtins excluded), whether its SKILL.md
     description carries a TRIGGER block. A skill listed in skillOverrides without
     a repo SKILL.md raises, so the roster cannot drift silently."""
-    settings = json.loads((CLAUDE_DIR / "settings.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     names = [
         name
         for name, value in settings.get("skillOverrides", {}).items()
@@ -503,7 +501,7 @@ _REGISTERED_FACTS: list[DocCountFact] = [
     ),
     DocCountFact(
         ground_truth_fn=_count_skill_overrides_off,
-        label='count of skillOverrides == "off" in settings.json',
+        label='count of skillOverrides == "off" in settings.base.json',
         occurrences=[
             Occurrence(
                 rel_path="docs/skills.md",
@@ -529,7 +527,7 @@ _REGISTERED_FACTS: list[DocCountFact] = [
     ),
     DocCountFact(
         ground_truth_fn=_count_name_only_skills,
-        label='count of skillOverrides == "name-only" in settings.json (excluding builtin loop/simplify)',
+        label='count of skillOverrides == "name-only" in settings.base.json (excluding builtin loop/simplify)',
         occurrences=[
             Occurrence(
                 rel_path="docs/skills.md",

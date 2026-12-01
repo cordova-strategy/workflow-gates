@@ -34,6 +34,8 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_ZSH_INSTALL_STEP,
     CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -42,6 +44,7 @@ from helpers import (
     init_git_repo,
     install_shell_exec_guard,
     install_unwarmed_stub_guard,
+    require_real_binary,
 )
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, publication_scope, redaction, scope
@@ -131,19 +134,8 @@ _TOOLS_NEEDED_WITHOUT_DIRENV = (
 
 
 def require_direnv() -> None:
-    """Guard for a test that needs a real direnv binary, not a shim: skip
-    locally when direnv isn't installed, but hard-fail in this repo's own
-    CI.
-
-    Checks GITHUB_ACTIONS rather than the generic CI var because it's this
-    workflow's own install step being asserted. The hard-fail guarantee
-    depends on .github/workflows/tests.yml's "Install stow and direnv"
-    step, which installs direnv before tests run.
-    """
-    if not shutil.which("direnv"):
-        if os.environ.get("GITHUB_ACTIONS"):
-            pytest.fail("direnv missing in CI — .github/workflows/tests.yml must install it")
-        pytest.skip("direnv not installed")
+    """Guard for a test that needs a real direnv binary, not a shim."""
+    require_real_binary("direnv", CI_SHELL_TOOLS_INSTALL_STEP)
 
 
 def require_zsh() -> None:
@@ -153,10 +145,7 @@ def require_zsh() -> None:
     Checks only that a zsh is on PATH. It does not show that the workflow's
     pinned-zsh step ran, which a runner image that ships zsh would hide.
     """
-    if not shutil.which("zsh"):
-        if os.environ.get("GITHUB_ACTIONS"):
-            pytest.fail("zsh missing in CI — .github/workflows/tests.yml must install it")
-        pytest.skip("zsh not installed")
+    require_real_binary("zsh", CI_ZSH_INSTALL_STEP)
 
 
 def _curated_path_without_direnv(tmp_path: Path) -> str:

@@ -23,10 +23,10 @@ repo adds on top, see the [README](../README.md#auto-mode).
   5, Opus 4.7+, or Fable 5 qualify. Auto mode also anchors the session to one
   model for its entire lifetime — there's no plan-mode-to-execution switch the
   way `opusplan` provides, so `opusplan` itself isn't a valid session model for
-  it. This repo ships `sonnet` as the default, which already satisfies that
-  requirement; the `claude-auto` wrapper described below is still useful for
-  starting auto mode on a different model in one step, or if you've set
-  `opusplan` as your own default.
+  it. The `claude-auto` wrapper described below falls back to Sonnet, which
+  auto mode accepts on every provider. It is useful for starting auto mode on
+  a different model in one step or if you've set `opusplan` as your own
+  default.
 - **Claude Code:** a recent release — check `claude --version` against the
   [permission modes reference](https://code.claude.com/docs/en/permission-modes).
 
@@ -51,8 +51,6 @@ Claude API, and the cloud-provider surfaces listed above. It also plans to
 stop charging for classifier calls on those surfaces. The announcement gives
 no confirmed date. The [permission modes reference](https://code.claude.com/docs/en/permission-modes)
 still documented the Manual starting mode on these surfaces as of 2026-09-18.
-Until that reference changes, the `defaultMode` setting shown below remains
-how those accounts start in auto mode.
 
 To pick a specific model in one step, or to start auto mode explicitly where
 it isn't the built-in default, use the `claude-auto` wrapper shipped by this
@@ -71,25 +69,51 @@ auto` also works directly once your default is already a single eligible
 model.
 
 Where auto mode isn't the built-in default — Enterprise, a Claude Console API
-key account, an older Claude Code version, or another provider — make it the
-default for your own sessions by adding to `~/.claude/settings.json`:
+key account, an older Claude Code version, or another provider — the overlay
+cannot make auto mode your default. Start auto mode per session with
+`claude --permission-mode auto` (see "Activating" above) or `claude-auto`.
+
+The render checks `permissions.defaultMode` in `<config-dir>/settings.overlay.json`
+against a fixed set. `<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else
+`~/.claude`; see "What to put in `settings.overlay.json`" below. The
+`ACCEPTED_DEFAULT_MODES_JSON` comment in `render-settings.sh` is the code-side
+home for this set.
+
+- Accepted: `default` and `plan`.
+- Refused:
+  - `auto`, because the shipped `ask-review-permissions.sh`'s reason text is untested under it.
+  - `dontAsk`, because no live session has exercised it.
+  - `acceptEdits` and `bypassPermissions`, outright.
 
 ```json
 {
   "permissions": {
-    "defaultMode": "auto"
+    "defaultMode": "plan"
   }
 }
 ```
 
+For `acceptEdits` and `bypassPermissions`, use per-session
+`claude --permission-mode <mode>` or project-scope `.claude/settings.local.json`.
+`docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records how a `PreToolUse` hook's `ask` renders under `acceptEdits`, `bypassPermissions`, and `auto`.
+
 `defaultMode` sets the *mode*, not the *model* — the session-model requirement
 above still applies regardless of how auto mode is activated.
 
+A `permissions.defaultMode` in the live `settings.json` is not carried forward.
+Route by mode:
+
+- `default` and `plan`: set in the overlay.
+- `auto`: start a session with `claude --permission-mode auto` or `claude-auto`.
+- `acceptEdits` and `bypassPermissions`: use the per-session or project-scope routes above.
+- `dontAsk`: no route is documented, because no live session has exercised it.
+
 ## Hard-floor deny rules
 
-`settings.json` in this repo ships a `permissions.deny` list that runs *before*
-the classifier and cannot be overridden by any `autoMode.allow` entry. These
-close gaps the classifier's default block list doesn't cover:
+`settings.base.json` in this repo ships a `permissions.deny` list, rendered
+into `settings.json` by `render-settings.sh`. That rendered list runs
+*before* the classifier and cannot be overridden by any `autoMode.allow`
+entry. These close gaps the classifier's default block list doesn't cover:
 
 | Rule | What it closes |
 |---|---|
@@ -110,13 +134,127 @@ can't express — see the "network-install guard" section in
 
 These rules apply in all permission modes, not only auto mode.
 
-## What to put in `settings.local.json`
+Both the deny list and the hook registrations above live in the same
+`settings.base.json`, and `render-settings.sh` merges them into
+`settings.json` together. A missing render, or a failed first render, therefore
+loses both protections at once. A failed later render leaves the previous
+`settings.json` in place.
+
+## What to put in `settings.overlay.json`
 
 The classifier trusts only the working repo and its configured remotes by
-default. Add `autoMode.environment` to `<config-dir>/settings.local.json`
-(`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`;
-gitignored) to declare which infrastructure is yours, reducing false positives
-on routine operations:
+default. `autoMode` is read only from user-scope `settings.json` — declaring
+it in `<config-dir>/settings.local.json` (`<config-dir>` means
+`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`) is silently ignored. Add it
+to `<config-dir>/settings.overlay.json` (gitignored) instead:
+`render-settings.sh` merges this repo's tracked `settings.base.json` with
+your overlay into the `settings.json` the classifier actually reads. After
+editing the overlay, open a new shell or run
+`~/.claude/scripts/render-settings.sh` (prefix it with
+`CLAUDE_CONFIG_DIR=<config-dir>` for a non-default profile) — the classifier
+reads only the rendered file, never the overlay directly.
+
+The overlay's top-level keys are a closed set: `autoMode`, `env`,
+`skillListingBudgetFraction`, and a `permissions` object carrying only
+`defaultMode` (see "Activating" above). Any other top-level key, or a
+`permissions` object carrying any other key, is refused outright rather than
+silently dropped. Set a key outside that closed set that `settings.base.json`
+does not define, such as `model` or `enabledPlugins`, with `/config` or by
+editing `<config-dir>/settings.json`, where it carries forward. A key that
+`settings.base.json` defines, such as `hooks`, `statusLine`, or
+`skillOverrides`, is reverted on the next render (see "What a render does with
+each key" below). A personal hook can live in a project's
+`.claude/settings.local.json` or in a plugin's `hooks/hooks.json`, while
+`statusLine` and `skillOverrides` have no user-scope home.
+The render replaces a `settings.json` it cannot read as one JSON object, so
+after a hand edit, and before the next render (`docs/scripts.md`'s
+`ensure-settings-render.sh` entry says when one runs), confirm that
+`jq -e -s 'length == 1 and (.[0] | type) == "object"' <config-dir>/settings.json`
+exits 0.
+
+An `autoMode` value must be a JSON object and `skillListingBudgetFraction` a
+finite JSON number. The render refuses any other type, and leaves the previous
+`settings.json` in place. An overlay that is a symlink which does not resolve
+is refused the same way, rather than read as no overlay.
+
+The render checks only `autoMode`'s own type. A wrongly typed value inside it
+reaches `settings.json` unchecked, and how Claude Code handles one is
+unverified.
+
+An `env` key must be one of the exact names the render allows, each with a
+string value: `ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL`, and the telemetry
+variables listed under "Telemetry and external traffic" in
+[`docs/security-hardening.md`](security-hardening.md). The render refuses any
+other name and its message names the allowed set. Export any other variable
+from your shell profile before launching `claude`.
+For a credential, see `docs/security-hardening.md` § "Audit checklist".
+
+What a render does with each key:
+
+- `permissions`, `hooks`, `statusLine`, and `skillOverrides` come from
+  `settings.base.json` alone.
+- `autoMode`, `env`, and `skillListingBudgetFraction` come from the overlay
+  alone, so deleting one from the overlay clears it on the next render. The
+  exception is `env.CLAUDE_CODE_EFFORT_LEVEL` and `env.ANTHROPIC_MODEL`, which
+  carry forward as described below.
+- `permissions.defaultMode` is the one nested exception to base's ownership of
+  `permissions`. An overlay value, checked against the `default`/`plan` set
+  documented above, replaces base's. With no overlay value, the render keeps
+  whatever `settings.base.json` sets.
+- The render refuses when `settings.base.json` sets `autoMode`, `env`, or
+  `skillListingBudgetFraction` and the overlay does not set the same
+  top-level key. Any previous `settings.json` stays in place. A profile with
+  none stays without one. No base change reaches that profile until base
+  drops the key or the overlay sets it. For what that costs, see
+  `docs/security-hardening.md` § "Limitations".
+- Every other top-level key that neither file defines carries forward from the
+  live `settings.json` unchanged, so a Claude Code write such as `/config` or
+  `/theme` survives.
+- Carry-forward reads the live `settings.json` only when the render can read it
+  as one JSON object. An empty, unparseable, unreadable, or non-object file is
+  replaced with base plus overlay alone, and the render prints one stderr
+  warning that names the file but none of the lost keys. A missing or dangling
+  file gets no warning.
+- A top-level key that `settings.base.json` defines, today `attribution`,
+  `disableArtifact`, `disableWorkflows`, and `syncClaudeAiSkills`, takes
+  base's value, so a live edit to it is reverted without a message.
+  Removing one of those keys from `settings.base.json` does not clear it from
+  a profile that already rendered, because the next render carries the last
+  rendered value forward.
+- An edit under `hooks`, `statusLine`, or `skillOverrides` is reverted without
+  a message, because the disclosure does not look inside those keys. Whether
+  `/statusline` writes `statusLine` at user scope is unverified. If it does,
+  the next render reverts that write too.
+- An in-app edit to `autoMode`, including `claude auto-mode reset`, is
+  reverted on the next render whether or not the overlay carries `autoMode`.
+- A render that changes the file names on stderr each key it carried forward
+  and each top-level key, `permissions` entry, and `env` key it dropped.
+  When the whole `env` object is dropped, the line names `env` once, not each
+  key in it. It also names each overlay `env` key and each other overlay key
+  it applied or changed, and the `permissions.defaultMode` value when the
+  overlay sets one. The line names its config directory when that directory
+  is not `~/.claude`.
+- Top-level keys and `env` keys are named by key only, never by value. A
+  dropped `permissions` entry prints its rule text, which lets you recover a
+  dropped rule.
+- The render keeps no backup of the prior `settings.json`, so that stderr line
+  is the only record of a drop. Only the render that makes the change prints
+  it, so a drop has no record when nobody reads that render's stderr.
+
+Removing `env.CLAUDE_CODE_EFFORT_LEVEL` or `env.ANTHROPIC_MODEL` from the
+overlay does not remove either from the rendered `settings.json`.
+`render-settings.sh` re-applies whichever of those paths the prior render
+already carried, unless the overlay sets that path. The reason is that
+`/effort` and `/config` are assumed to write them directly into the live file
+(unverified). To clear one, edit or delete the value directly in
+`~/.claude/settings.json` (or re-run `/effort`) and re-render.
+
+Create `settings.overlay.json` with `umask 077` in effect, or run `chmod 600`
+on it immediately after creation, rather than relying on your editor's or
+shell's default permissions. A freshly created overlay is only as private as
+the permissions your editor or shell redirect left it with until the next
+render. `render-settings.sh` tightens the overlay, or the file it links to, to
+mode 600, but only at render time.
 
 ```json
 {
@@ -138,7 +276,7 @@ built-in block rules including force-push and `curl | bash` protection. See the
 [danger note in the config reference](https://code.claude.com/docs/en/auto-mode-config#override-the-block-and-allow-rules).
 
 Keep project names, internal hostnames, and private domain names in
-`settings.local.json`. Do not put them in the committed `settings.json`.
+`settings.overlay.json`. Do not put them in the tracked `settings.base.json`.
 
 Start minimal and expand reactively: run `claude auto-mode config` to see your
 effective config, and check `/permissions → Recently denied` after the first

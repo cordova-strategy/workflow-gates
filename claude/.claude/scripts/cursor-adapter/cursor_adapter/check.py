@@ -37,6 +37,7 @@ from .core import (
     OTHER_LABEL,
     PRINT_SET_MAX_ENTRIES,
     PYTHON_FLOOR,
+    RENDER_FIX_SENTENCE,
     RESTORE_CHECKOUT_SENTENCE,
     ROTATE_LOCK_NAME,
     ROTATED_LOG_FILE_NAME,
@@ -55,7 +56,7 @@ from .core import (
     probe_directory,
     read_json_object,
     record_directory,
-    settings_json_path,
+    settings_base_json_path,
     stow_hook_path,
 )
 from .hooks_json import (
@@ -316,24 +317,42 @@ def shim_refuses_record():
     return False
 
 
-def settings_link_findings(record):
-    tracked = os.path.realpath(settings_json_path())
-    findings = []
+def settings_render_findings(record):
+    """A rendered settings.json that is missing, unreadable, or whose `hooks` member differs from settings.base.json's.
+
+    The render takes `hooks` from the base alone, so on a current render the two members are equal whatever else the
+    rendered file carries."""
+    try:
+        base_hooks = read_json_object(settings_base_json_path()).get("hooks")
+        if not isinstance(base_hooks, dict):
+            raise AdapterError(f"The hooks member of {settings_base_json_path()} is not a JSON object.")
+    except AdapterError as error:
+        return [f"{error} The rendered settings.json files cannot be compared with it."]
     bare_path = os.path.join(home_directory(), ".claude", "settings.json")
     routed_path = os.path.join(record["routed_config_dir"], "settings.json")
     routed_fix_sentence = (
-        f"Re-link {routed_path} to the checkout's file. `./install.sh` covers only the bare ~/.claude."
+        f"Run `CLAUDE_CONFIG_DIR={record['routed_config_dir']} claude/.claude/scripts/render-settings.sh` from the checkout. "
+        "`./install.sh` renders only the bare ~/.claude."
     )
+    findings = []
     for label, path, fix_sentence in (
-        ("bare ~/.claude/settings.json", bare_path, STOW_FIX_SENTENCE),
+        ("bare ~/.claude/settings.json", bare_path, RENDER_FIX_SENTENCE),
         (
             "the routed config dir's settings.json",
             routed_path,
-            STOW_FIX_SENTENCE if routed_path == bare_path else routed_fix_sentence,
+            RENDER_FIX_SENTENCE if routed_path == bare_path else routed_fix_sentence,
         ),
     ):
-        if os.path.realpath(path) != tracked:
-            findings.append(f"{label} does not resolve to {tracked}. {fix_sentence}")
+        if not os.path.isfile(path):
+            findings.append(f"{label} is missing at {path}, so its hooks do not match settings.base.json. {fix_sentence}")
+            continue
+        try:
+            rendered_hooks = read_json_object(path).get("hooks")
+        except AdapterError as error:
+            findings.append(f"{label}: {error} {fix_sentence}")
+            continue
+        if rendered_hooks != base_hooks:
+            findings.append(f"{label} at {path} registers different hooks than settings.base.json. {fix_sentence}")
     return findings
 
 
@@ -409,7 +428,7 @@ def run_check(arguments):
             findings.append(str(error))
     elif not python_ok:
         findings.append("The self-check did not run, because the recorded python3 did not pass its floor probe.")
-    findings += settings_link_findings(record)
+    findings += settings_render_findings(record)
     comparison = compare_install(record, os.path.join(cursor_directory(), HOOKS_JSON_NAME))
     findings += comparison.findings
     if comparison.emitted is not None:

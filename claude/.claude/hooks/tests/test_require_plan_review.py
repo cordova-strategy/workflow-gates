@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     SKILLS_DIR,
     _make_blocking_merge_tree_git,
     _timeout_binary_present,
@@ -1760,14 +1760,13 @@ class TestRequirePlanReviewExitPlanMode:
 
 
 def test_settings_exitplanmode_matcher_exists_and_isolated():
-    """settings.json has ExitPlanMode in its own matcher block, not in Edit|Write|MultiEdit.
+    """settings.base.json has ExitPlanMode in its own matcher block, not in Edit|Write|MultiEdit.
 
     ExitPlanMode must be isolated from the Edit|Write|MultiEdit block because
     that block also runs ask-review-permissions.sh and
     require-worktree-for-file-writes.sh, which must not fire on ExitPlanMode.
     """
-    settings_path = CLAUDE_DIR / "settings.json"
-    settings = json.loads(settings_path.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     pre_tool_use = settings.get("hooks", {}).get("PreToolUse", [])
 
     # ExitPlanMode must have exactly one dedicated matcher block.

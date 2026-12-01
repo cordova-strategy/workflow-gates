@@ -1,6 +1,6 @@
 """Unit tests for evals/measure_main_session_rule_adherence.py.
 
-No test launches a live `claude` session or reads the live repo: the stage loop runs against a scripted launcher,
+No test launches a live `claude` session or reads the live repo's settings: the stage loop runs against a scripted launcher,
 streams are synthetic or recorded fixtures, and git behavior runs in temp repos. Lives beside the harness for the
 reason test_measure_explore_recall.py does: it imports a module that is never stowed.
 """
@@ -31,6 +31,7 @@ from pathlib import Path
 import measure_main_session_rule_adherence as m
 import measure_subagent_model_resolution as msmr
 import pytest
+from helpers import git_isolation_env
 from process_test_helpers import is_running
 from review_bench import runner as bench_runner
 from review_bench.identifiers import InvalidIdentifierError
@@ -1278,12 +1279,12 @@ def _build_repo(
 ) -> TempRepo:
     repo = _init_repo(tmp_path / "repo")
     _write(repo, m.GLOBAL_CLAUDE_MD_RELPATH, BASE_CLAUDE_MD)
-    _write(repo, m.SETTINGS_RELPATH, json.dumps({"model": "sonnet"}))
+    _write(repo, m.SETTINGS_BASE_RELPATH, json.dumps({}))
     base_sha = _commit(repo, "base")
     _git(repo, "update-ref", "refs/remotes/origin/main", base_sha)
     _write(repo, m.GLOBAL_CLAUDE_MD_RELPATH, CANDIDATE_CLAUDE_MD)
     _write(
-        repo, m.SETTINGS_RELPATH,
+        repo, m.SETTINGS_BASE_RELPATH,
         json.dumps(_settings_with(registrations)) if candidate_settings_text is None else candidate_settings_text,
     )
     hooks = f"{m.HOOKS_RELPATH}/"
@@ -1593,7 +1594,7 @@ class TestArms:
     ) -> None:
         repo = _build_repo(tmp_path, candidate_settings_text=settings_text)
 
-        with pytest.raises(m.PreflightError, match=m.SETTINGS_RELPATH):
+        with pytest.raises(m.PreflightError, match=m.SETTINGS_BASE_RELPATH):
             m.prepare_run(_prepare_args(repo, m.PHASE_GATE), tmp_path / "scratch", repo_root=repo.path)
 
     def test_the_gate_phase_refuses_when_the_candidate_has_no_emitter_file(self, tmp_path: Path) -> None:
@@ -2133,14 +2134,36 @@ class TestPreflight:
         with pytest.raises(m.PreflightError):
             m.abort_if_emitter_registered(tmp_path)
 
+    def test_a_config_dir_settings_base_registering_the_emitter_aborts_when_the_rendered_file_is_absent(
+        self, tmp_path: Path,
+    ) -> None:
+        (tmp_path / "settings.base.json").write_text(json.dumps(_settings_with(m.EXPECTED_REGISTRATIONS)))
+
+        with pytest.raises(m.PreflightError, match="settings.base.json"):
+            m.abort_if_emitter_registered(tmp_path)
+
+    def test_a_config_dir_settings_base_registering_the_emitter_aborts_when_the_rendered_file_is_stale(
+        self, tmp_path: Path,
+    ) -> None:
+        (tmp_path / "settings.json").write_text(json.dumps(_settings_with(())))
+        (tmp_path / "settings.base.json").write_text(json.dumps(_settings_with(m.EXPECTED_REGISTRATIONS)))
+
+        with pytest.raises(m.PreflightError, match=m.EMITTER_FILE):
+            m.abort_if_emitter_registered(tmp_path)
+
     def test_unrelated_hooks_and_absent_files_pass(self, tmp_path: Path) -> None:
         m.abort_if_emitter_registered(tmp_path)
-        (tmp_path / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [{"command": "other.sh"}]}]}}))
+        unrelated_hooks = json.dumps({"hooks": {"SessionStart": [{"hooks": [{"command": "other.sh"}]}]}})
+        (tmp_path / "settings.json").write_text(unrelated_hooks)
+        (tmp_path / "settings.base.json").write_text(unrelated_hooks)
 
         m.abort_if_emitter_registered(tmp_path)
 
-    def test_an_unparsable_settings_file_refuses_rather_than_assuming_the_emitter_is_absent(self, tmp_path: Path) -> None:
-        (tmp_path / "settings.json").write_text("{not json")
+    @pytest.mark.parametrize("filename", ["settings.json", "settings.base.json"])
+    def test_an_unparsable_settings_file_refuses_rather_than_assuming_the_emitter_is_absent(
+        self, tmp_path: Path, filename: str,
+    ) -> None:
+        (tmp_path / filename).write_text("{not json")
 
         with pytest.raises(m.PreflightError, match="not valid JSON"):
             m.abort_if_emitter_registered(tmp_path)
@@ -2162,25 +2185,24 @@ class TestPreflight:
         with pytest.raises(m.PreflightError, match="claude"):
             m.resolve_claude_binary()
 
-    def test_the_default_model_is_the_one_the_checkouts_settings_configure(self, tmp_path: Path) -> None:
-        _write(tmp_path, m.SETTINGS_RELPATH, json.dumps({"model": "configured-model"}))
 
-        assert m.default_model(repo_root=tmp_path) == "configured-model"
+class TestRepoPathsTheHarnessReadsFromGit:
+    @pytest.mark.parametrize(
+        "relpath",
+        [
+            m.GLOBAL_CLAUDE_MD_RELPATH, m.SETTINGS_BASE_RELPATH, m.HOOKS_RELPATH, f"{m.HOOKS_RELPATH}/{m.LIB_FILE}",
+        ],
+        ids=["global-claude-md", "settings-base", "hooks-dir", "hook-lib-file"],
+    )
+    def test_each_relpath_is_tracked_in_the_real_repo(self, relpath: str, tmp_path: Path) -> None:
+        """Every other test writes these paths into a scratch repo itself, so only this one fails when a layout move
+        leaves a constant naming a path git no longer tracks (the index counts: a staged file is tracked)."""
+        tracked = subprocess.run(
+            ["git", "-C", str(m.REPO_ROOT), "ls-files", "--", relpath], capture_output=True, text=True, check=True,
+            env={**os.environ, **git_isolation_env(tmp_path)},
+        ).stdout
 
-    @pytest.mark.parametrize("content", [None, "{not json", "[]"], ids=["missing-file", "not-json", "not-an-object"])
-    def test_a_settings_file_that_is_not_an_object_refuses_as_a_preflight_failure(self, tmp_path: Path, content) -> None:
-        if content is not None:
-            _write(tmp_path, m.SETTINGS_RELPATH, content)
-
-        with pytest.raises(m.PreflightError, match="pass --model"):
-            m.default_model(repo_root=tmp_path)
-
-    @pytest.mark.parametrize("settings", [{}, {"model": ""}, {"model": 3}])
-    def test_settings_with_no_usable_model_refuse_instead_of_guessing(self, tmp_path: Path, settings) -> None:
-        _write(tmp_path, m.SETTINGS_RELPATH, json.dumps(settings))
-
-        with pytest.raises(m.PreflightError, match="pass --model"):
-            m.default_model(repo_root=tmp_path)
+        assert tracked.strip(), f"{relpath} is not tracked by git in {m.REPO_ROOT}"
 
 
 # --- Run log, resume, output paths ------------------------------------------------------------------------------
@@ -4640,7 +4662,7 @@ class TestCli:
         monkeypatch.setattr(msmr, "_run_claude_to_completion", lambda *a, **k: pytest.fail("launched"))
         monkeypatch.setattr(m.mer, "_repo_roots_for_containment_check", lambda start_dir=None: ())
 
-        assert m.main(["--phase", "calibrate", "--run-log", str(tmp_path / "run.jsonl")]) == 2
+        assert m.main(["--phase", "calibrate", "--model", "sonnet", "--run-log", str(tmp_path / "run.jsonl")]) == 2
 
         err = capsys.readouterr().err
         assert m.EMITTER_FILE in err
@@ -5294,23 +5316,25 @@ class TestLiveRun:
         assert "no such run log" in capsys.readouterr().err
         assert not Path(f"{absent}.d").exists()
 
-    def test_a_model_that_cannot_be_resolved_is_refused_before_the_run_log_exists(
+    def test_a_live_run_without_a_model_is_refused_before_the_run_log_exists(
         self, kit: RunKit, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture,
     ) -> None:
         wire_live_run(monkeypatch, tmp_path, ScriptedLauncher())
-
-        def no_model(**kwargs: object) -> str:
-            raise m.PreflightError("no model configured; pass --model")
-
-        monkeypatch.setattr(m, "default_model", no_model)
         log_path = tmp_path / "live.jsonl"
 
         code = m.main(["--phase", "calibrate", "--run-log", str(log_path)])
 
         assert code == 2
-        assert "pass --model" in capsys.readouterr().err
+        error_text = capsys.readouterr().err
+        assert "--model is required" in error_text
+        assert "--resume" in error_text
         assert not log_path.exists()
         assert not Path(f"{log_path}.d").exists()
+
+    def test_the_schedule_preview_needs_no_model(self, capsys: pytest.CaptureFixture) -> None:
+        assert m.main(["--phase", "calibrate", "--dry-run"]) == 0
+        assert m.main(["--list"]) == 0
+        capsys.readouterr()
 
     def test_a_json_path_in_a_missing_directory_is_refused_before_the_run_log_exists(
         self, kit: RunKit, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture,

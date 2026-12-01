@@ -14,7 +14,7 @@ tiers` table gives that hook. Layer 1 also pins each gate-backed review skill to
 hook that gates it — both files present, and the hook still wired into a
 PreToolUse matcher group — asserts that same PreToolUse wiring for every
 hook-class: gate hook regardless of skill pairing, and pins standalone
-config-value invariants in settings.json unrelated to gate/skill pairing
+config-value invariants in settings.base.json unrelated to gate/skill pairing
 (e.g. the plan-mode-entry deny/defaultMode declarations). Further static
 shape checks:
 - Every `jq` invocation in claude/.claude/hooks/*.sh goes through a
@@ -39,12 +39,12 @@ shape checks:
   which does not define it, so it splits with another tool.
 - No hook config registers a helper library as a command.
 - Every hook entry object inside `hooks.<Event>[].hooks[]` in
-  claude/.claude/settings.json carries non-empty `type` and `command`
+  claude/.claude/settings.base.json carries non-empty `type` and `command`
   fields — catches an entry left with only a `timeout` key and no `type`
   or `command`, the shape a scripted edit produces when it writes to the
   wrong object.
 - record-session-end.sh's SessionEnd registration in
-  claude/.claude/settings.json carries an integer `timeout` between 10 and
+  claude/.claude/settings.base.json carries an integer `timeout` between 10 and
   60 — catches a deleted or corrupted `timeout` field silently
   reintroducing the "Hook cancelled" regression it exists to fix.
 
@@ -73,6 +73,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     _HEADER_SCAN_LINE_COUNT,
+    SETTINGS_BASE_JSON,
     _hook_class,
     _is_gate_hook,
     assert_cap_engaged,
@@ -205,23 +206,29 @@ def test_hook_documented_in_hooks_md(hook: Path) -> None:
 # ------------------------------------------------------------------ #
 
 _SKILLS_DIR = _REPO_ROOT / "claude-skills" / "skills"
-# _SETTINGS_PATH means the stow-source file here, the opposite of what
-# `SETTINGS_PATH` means in test_claude_md_excludes.py (repo-root) — don't
-# assume the two modules share a convention.
-_SETTINGS_PATH = _REPO_ROOT / "claude" / ".claude" / "settings.json"
 _REPO_LOCAL_SETTINGS_PATH = _REPO_ROOT / ".claude" / "settings.json"
-_ATTRIBUTION_SETTINGS_PATHS = (_SETTINGS_PATH, _REPO_LOCAL_SETTINGS_PATH)
+_ATTRIBUTION_SETTINGS_PATHS = (SETTINGS_BASE_JSON, _REPO_LOCAL_SETTINGS_PATH)
 
 
-def _tree_settings_paths() -> list[Path]:
-    """Return the `settings*.json` files directly under `claude/.claude/` and `.claude/`.
+# The render's output and the gitignored overlay sit beside the tracked
+# settings.base.json locally but never in a CI checkout, so discovery skips them.
+_GENERATED_SETTINGS_NAMES = frozenset({"settings.json", "settings.overlay.json"})
 
-    Reads the working tree. Excludes `*.local.json`.
+
+def _tree_settings_paths(repo_root: Path = _REPO_ROOT) -> list[Path]:
+    """Return the tracked `settings*.json` files directly under `claude/.claude/` and `.claude/`.
+
+    Reads the working tree. Excludes `*.local.json` and, under `claude/.claude/`,
+    the generated names, so a local run and CI collect the same files.
     A settings file in a subdirectory or under another name is not found.
     """
     candidates = [
-        *(_REPO_ROOT / "claude" / ".claude").glob("settings*.json"),
-        *(_REPO_ROOT / ".claude").glob("settings*.json"),
+        *(
+            path
+            for path in (repo_root / "claude" / ".claude").glob("settings*.json")
+            if path.name not in _GENERATED_SETTINGS_NAMES
+        ),
+        *(repo_root / ".claude").glob("settings*.json"),
     ]
     return sorted(path for path in candidates if not path.name.endswith(".local.json"))
 
@@ -245,7 +252,7 @@ def test_every_registered_hook_entry_has_type_and_command() -> None:
     """Every hook entry under `hooks.<Event>[].hooks[]` must carry
     non-empty `type` and `command` — see the module docstring's static
     checks list for what this guards against."""
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     for event_name, groups in settings.get("hooks", {}).items():
         for group in groups:
             if not isinstance(group, dict):
@@ -275,7 +282,7 @@ def test_record_session_end_timeout_stays_within_ceiling() -> None:
     "Hook cancelled" regression record-session-end.sh's own header
     documents.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     session_end_entries = [
         entry
         for group in settings.get("hooks", {}).get("SessionEnd", [])
@@ -290,7 +297,7 @@ def test_record_session_end_timeout_stays_within_ceiling() -> None:
     ]
     assert matching_entries, (
         "no SessionEnd hook entry with a command ending in "
-        f"'record-session-end.sh' found in {_SETTINGS_PATH.relative_to(_REPO_ROOT)}"
+        f"'record-session-end.sh' found in {SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)}"
     )
     timeout = matching_entries[0].get("timeout")
     # bool is an int subclass in Python, so a corrupted "timeout": true would
@@ -320,7 +327,7 @@ def test_nudge_memory_store_audit_timeout_stays_within_bounds() -> None:
     inner-cap kill only, not the cumulative worst case. The ceiling of 20
     is a chosen bound on the accepted first-response wait.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     session_start_entries = [
         entry
         for group in settings.get("hooks", {}).get("SessionStart", [])
@@ -372,7 +379,7 @@ def test_gate_backed_skill_has_a_live_gate(skill_name: str, hook_name: str) -> N
     `git commit`", "gates Write/Edit/MultiEdit/ExitPlanMode until this runs").
     That wording is a promise about whether an operation will be allowed, so
     it goes stale if the hook is renamed, deleted, or quietly unwired from
-    settings.json while the skill keeps advertising the gate.
+    settings.base.json while the skill keeps advertising the gate.
 
     Checking the hook file exists is not enough on its own: a require-*.sh
     left on disk but absent from every PreToolUse matcher group never fires,
@@ -407,7 +414,7 @@ def test_gate_backed_skill_has_a_live_gate(skill_name: str, hook_name: str) -> N
     wired = _pretooluse_command_for(hook_file)
     assert wired, (
         f"{hook_name}: present on disk but not wired into any PreToolUse "
-        f"matcher group in {_SETTINGS_PATH.name} — the gate never fires, yet "
+        f"matcher group in {SETTINGS_BASE_JSON.name} — the gate never fires, yet "
         f"{skill_name}/SKILL.md still describes itself as gate-backed"
     )
 
@@ -456,7 +463,7 @@ def test_architect_consult_deny_message_points_at_a_live_skill_section() -> None
 @pytest.mark.parametrize("hook", GATE_HOOKS, ids=[h.name for h in GATE_HOOKS])
 def test_gate_hook_registered_in_pretooluse_matcher(hook: Path) -> None:
     """Every hook-class: gate hook must be wired into a PreToolUse matcher
-    group in its owning config file — claude/.claude/settings.json for a
+    group in its owning config file — claude/.claude/settings.base.json for a
     main-hooks-dir hook, that plugin's own hooks/hooks.json for a
     plugin-dir hook.
 
@@ -493,7 +500,7 @@ def _matchers_spanning_edit_write_multiedit(matchers: list[str]) -> list[str]:
 @pytest.mark.parametrize("hook_name", _DUAL_SURFACE_WRITE_GATE_HOOKS)
 def test_write_gate_hook_wired_on_both_bash_and_edit_write_multiedit(hook_name: str) -> None:
     """Both dual-surface write-gate hooks must carry a bare `Bash` PreToolUse
-    entry AND an Edit|Write|MultiEdit-shaped one -- a settings.json edit
+    entry AND an Edit|Write|MultiEdit-shaped one -- a settings.base.json edit
     that drops either surface would still pass
     test_gate_hook_registered_in_pretooluse_matcher (which only checks "at
     least one") while silently reopening the direct-file-write or
@@ -511,7 +518,7 @@ def test_write_gate_hook_wired_on_both_bash_and_edit_write_multiedit(hook_name: 
 
 
 def test_ask_review_permissions_wired_on_edit_write_multiedit() -> None:
-    """settings.json must register ask-review-permissions.sh on a PreToolUse
+    """settings.base.json must register ask-review-permissions.sh on a PreToolUse
     matcher spanning Edit, Write and MultiEdit -- the hook is `informational`,
     so the gate-only registration check does not cover it. The hook and the
     `permissions.ask` entry (pinned by
@@ -521,12 +528,12 @@ def test_ask_review_permissions_wired_on_edit_write_multiedit() -> None:
     matchers = pretooluse_matcher_groups_for(_MAIN_HOOKS_DIR / "ask-review-permissions.sh")
     assert _matchers_spanning_edit_write_multiedit(matchers), (
         f"ask-review-permissions.sh: no PreToolUse matcher spanning "
-        f"Edit|Write|MultiEdit in settings.json (found {matchers!r})"
+        f"Edit|Write|MultiEdit in settings.base.json (found {matchers!r})"
     )
 
 
 def test_plan_writer_gate_wired_on_edit_write_multiedit() -> None:
-    """settings.json must register deny-plan-writer-off-plan-writes.sh on a
+    """settings.base.json must register deny-plan-writer-off-plan-writes.sh on a
     PreToolUse matcher spanning Edit, Write and MultiEdit. A matcher naming
     only some of the three leaves the rest unscoped for the plan-writer
     agent, whose only write tool is Edit.
@@ -534,7 +541,7 @@ def test_plan_writer_gate_wired_on_edit_write_multiedit() -> None:
     matchers = pretooluse_matcher_groups_for(_MAIN_HOOKS_DIR / "deny-plan-writer-off-plan-writes.sh")
     assert _matchers_spanning_edit_write_multiedit(matchers), (
         f"deny-plan-writer-off-plan-writes.sh: no PreToolUse matcher spanning "
-        f"Edit|Write|MultiEdit in settings.json (found {matchers!r}) -- Edit is "
+        f"Edit|Write|MultiEdit in settings.base.json (found {matchers!r}) -- Edit is "
         f"the confined agent's only write tool"
     )
 
@@ -552,12 +559,65 @@ def test_settings_file_edit_ask_rule_stays_declared_in_stow_source_settings() ->
     allowlisting — considered and rejected"; this test only pins the
     declaration so a future edit can't drop it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     ask_rules = settings.get("permissions", {}).get("ask", [])
     assert isinstance(ask_rules, list) and _SETTINGS_FILE_ASK_RULE in ask_rules, (
         f"'{_SETTINGS_FILE_ASK_RULE}' missing from permissions.ask in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — settings-file edits would no longer ask "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — settings-file edits would no longer ask "
         f"through the harness's own rule matching"
+    )
+
+
+# The sudo, credential-read, and package-install deny rules, written out here
+# independently of settings.base.json so deleting one from base fails this test.
+# EnterPlanMode and ScheduleWakeup have their own pins.
+_HARD_FLOOR_DENY_RULES = (
+    "Bash(sudo *)",
+    "Bash(sudo)",
+    "Read(**/.env)",
+    "Read(**/.env.local)",
+    "Read(**/.env.local.*)",
+    "Read(**/.env.production)",
+    "Read(**/.env.production.*)",
+    "Read(**/.env.development)",
+    "Read(**/.env.development.*)",
+    "Read(**/.env.staging)",
+    "Read(**/.env.staging.*)",
+    "Read(**/.env.test)",
+    "Read(**/.env.test.*)",
+    "Read(**/credentials.json)",
+    "Read(**/.credentials.json)",
+    "Bash(brew install *)",
+    "Bash(brew tap *)",
+    "Bash(brew reinstall *)",
+    "Bash(gem install *)",
+    "Bash(cargo install *)",
+    "Bash(go install *)",
+    "Bash(gh extension install *)",
+    "Bash(mas install *)",
+    "Bash(pipx install *)",
+    "Bash(apt-get install *)",
+    "Bash(apt install *)",
+    "Bash(yum install *)",
+    "Bash(dnf install *)",
+    "Bash(apk add *)",
+    "Bash(zypper install *)",
+)
+
+
+def test_hard_floor_deny_rules_stay_declared_in_stow_source_settings() -> None:
+    """The sudo, credential-read, and package-install deny rules are declared.
+
+    This proves the *declared* config state, not that the harness enforces it.
+    The expected list is independent of settings.base.json, because the render
+    test that compares a render to base itself passes after a deletion from base.
+    """
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
+    deny_rules = settings.get("permissions", {}).get("deny", [])
+    missing = [rule for rule in _HARD_FLOOR_DENY_RULES if rule not in deny_rules]
+    assert not missing, (
+        f"hard-floor deny rules missing from permissions.deny in "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)}: {missing}"
     )
 
 
@@ -571,11 +631,11 @@ def test_diff_size_ack_ask_rule_stays_declared_in_stow_source_settings() -> None
     runtime: the ask rule's behavior in auto mode and `bypassPermissions` is
     documented in `docs/security-hardening.md`, not observed here.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     ask_rules = settings.get("permissions", {}).get("ask", [])
     assert isinstance(ask_rules, list) and _DIFF_SIZE_ACK_ASK_RULE in ask_rules, (
         f"'{_DIFF_SIZE_ACK_ASK_RULE}' missing from permissions.ask in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the ack would no longer force a prompt"
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — the ack would no longer force a prompt"
     )
 
 
@@ -603,14 +663,14 @@ def test_plan_mode_entry_paths_stay_closed_in_settings() -> None:
     or log of it is committed. This test only pins the declaration so a
     future edit can't drop it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "EnterPlanMode" in settings.get("permissions", {}).get("deny", []), (
         f"'EnterPlanMode' missing from permissions.deny in "
-        f"{_SETTINGS_PATH.name} — agent-initiated harness plan-mode entry "
+        f"{SETTINGS_BASE_JSON.name} — agent-initiated harness plan-mode entry "
         f"is no longer blocked"
     )
     assert settings.get("permissions", {}).get("defaultMode") != "plan", (
-        f"permissions.defaultMode is 'plan' in {_SETTINGS_PATH.name} — this "
+        f"permissions.defaultMode is 'plan' in {SETTINGS_BASE_JSON.name} — this "
         f"reopens the same escalation state the EnterPlanMode deny closes, "
         f"via a config write rather than a tool call"
     )
@@ -625,10 +685,10 @@ def test_attribution_sessionurl_stays_false_in_stow_source_settings() -> None:
     outside pytest (see docs/design-decisions.md §63); this test only pins
     the declaration so a future edit can't drop it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert settings.get("attribution", {}).get("sessionUrl") is False, (
         f"attribution.sessionUrl is not `false` in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the Claude-Session URL "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — the Claude-Session URL "
         f"trailer is no longer suppressed on this machine's commits"
     )
 
@@ -694,6 +754,24 @@ def test_tree_settings_paths_include_the_known_settings_files() -> None:
     )
 
 
+def test_tree_settings_paths_skip_generated_and_local_names_but_keep_repo_root_settings_json(tmp_path: Path) -> None:
+    """The render's output and overlay under `claude/.claude/` and any `*.local.json` are skipped.
+    The tracked repo-root `.claude/settings.json` shares the generated name but is kept.
+    """
+    stow_dir = tmp_path / "claude" / ".claude"
+    repo_local_dir = tmp_path / ".claude"
+    stow_dir.mkdir(parents=True)
+    repo_local_dir.mkdir()
+    for name in ("settings.base.json", "settings.json", "settings.overlay.json", "settings.local.json"):
+        (stow_dir / name).write_text("{}")
+    for name in ("settings.json", "settings.local.json"):
+        (repo_local_dir / name).write_text("{}")
+
+    found = _tree_settings_paths(tmp_path)
+
+    assert found == [repo_local_dir / "settings.json", stow_dir / "settings.base.json"]
+
+
 @pytest.mark.parametrize(
     "path",
     _TREE_SETTINGS_PATHS,
@@ -745,10 +823,10 @@ def test_schedulewakeup_stays_denied_in_settings() -> None:
     on the exact bare string also catches a later weakening into the parenthesized
     `"ScheduleWakeup(*)"` form, which leaves the tool visible in context.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "ScheduleWakeup" in settings.get("permissions", {}).get("deny", []), (
         f"'ScheduleWakeup' missing from permissions.deny in "
-        f"{_SETTINGS_PATH.name} — out-of-/loop wakeup scheduling is no "
+        f"{SETTINGS_BASE_JSON.name} — out-of-/loop wakeup scheduling is no "
         f"longer prevented"
     )
 
@@ -774,7 +852,7 @@ def test_schedulewakeup_adjacent_tools_stay_allowed_in_settings() -> None:
     this same bare-tool-name-deny mechanism removes it from this list on
     purpose, not as an accidental widening this test should catch.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     deny = settings.get("permissions", {}).get("deny", [])
     documented_unaffected = (
         "design-decisions.md §49's Blast-radius section claims this tool "
@@ -798,7 +876,7 @@ def test_schedulewakeup_adjacent_tools_stay_allowed_in_settings() -> None:
     for tool_name, why in rationale.items():
         assert tool_name not in deny, (
             f"'{tool_name}' present in permissions.deny in "
-            f"{_SETTINGS_PATH.name} — {why}"
+            f"{SETTINGS_BASE_JSON.name} — {why}"
         )
 
 
@@ -813,10 +891,10 @@ def test_syncclaudeaiskills_stays_disabled_in_stow_source_settings() -> None:
     this test only pins the declaration so a future edit can't drop it
     silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert settings.get("syncClaudeAiSkills") is False, (
         f"syncClaudeAiSkills is not `false` in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — claude.ai skill sync "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — claude.ai skill sync "
         f"is no longer disabled by default"
     )
 
@@ -831,10 +909,10 @@ def test_promptcachettl_stays_unset_in_stow_source_settings() -> None:
     docs/design-decisions/main-bucket-prompt-cache-ttl-unset.md); this test
     only pins the declaration so a future edit can't reintroduce it silently.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "promptCacheTtl" not in settings, (
         f"promptCacheTtl is present in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — the main-conversation "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — the main-conversation "
         f"prompt-cache bucket is no longer left at the vendor default"
     )
 
@@ -849,10 +927,10 @@ def test_subagentpromptcachettl_stays_unset_in_stow_source_settings() -> None:
     outrank and disable that per-agent lever for every subagent dispatch.
     See docs/design-decisions/main-bucket-prompt-cache-ttl-5m.md.
     """
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     assert "subagentPromptCacheTtl" not in settings, (
         f"subagentPromptCacheTtl is present in "
-        f"{_SETTINGS_PATH.relative_to(_REPO_ROOT)} — this outranks and "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} — this outranks and "
         f"disables per-agent experimental.cacheTtl frontmatter for every "
         f"subagent dispatch, which was deliberately left available"
     )
@@ -878,7 +956,7 @@ def test_promptcachettl_stays_unset_in_repo_local_settings() -> None:
 
 # Gates whose headers declare intentional unconditional (no-`if`) PreToolUse
 # dispatch: each self-filters on its own tool_input rather than relying on
-# a settings.json `if`-condition glob for coverage. Unlike _EXPLICIT_GATES
+# a settings.base.json `if`-condition glob for coverage. Unlike _EXPLICIT_GATES
 # above (a static naming exception), this set is expected to grow — the
 # cross-hook `if`-dispatch audit tracked in
 # https://github.com/cordova-strategy/workflow-gates/issues/774 is expected to add
@@ -908,7 +986,7 @@ _SELF_FILTERING_BASH_GATES: tuple[str, ...] = (
 def test_self_filtering_bash_gate_has_no_if_matcher(hook_name: str) -> None:
     """Each self-filtering gate's PreToolUse entries carry no `if` key.
 
-    This proves the *declared* config state: settings.json wires the hook
+    This proves the *declared* config state: settings.base.json wires the hook
     with no `if`-condition. It does not prove the harness actually invokes
     the hook for every wrapped/indirected shape at runtime. A post-merge
     smoke check (attempt a gated command from a fresh session and confirm
@@ -3496,7 +3574,7 @@ def test_blocks_when_timeout_rejects_dash_k_flag(tmp_path: Path) -> None:
 
 # Gate hooks (both stow and plugin) discovered by an independent header regex.
 _GATE_HOOK_COUNT = 35
-# Gate handlers registered in claude/.claude/settings.json (a gate under two
+# Gate handlers registered in claude/.claude/settings.base.json (a gate under two
 # matchers or `if` filters registers once per handler) and across plugins/*/hooks/hooks.json.
 _SETTINGS_GATE_HANDLER_COUNT = 36
 _PLUGIN_GATE_HANDLER_COUNT = 4
@@ -3742,8 +3820,8 @@ def test_gate_ends_with_column_zero_exit_0(hook: Path) -> None:
 
 
 def _hook_config_files() -> list[tuple[Path, frozenset[str]]]:
-    """(config file, script names its commands may resolve to) for settings.json and each plugin hooks.json."""
-    configs = [(_SETTINGS_PATH, frozenset(p.name for p in _MAIN_HOOKS_DIR.glob("*.sh")))]
+    """(config file, script names its commands may resolve to) for settings.base.json and each plugin hooks.json."""
+    configs = [(SETTINGS_BASE_JSON, frozenset(p.name for p in _MAIN_HOOKS_DIR.glob("*.sh")))]
     for hooks_dir in _PLUGIN_HOOKS_DIRS:
         configs.append((hooks_dir / "hooks.json", frozenset(p.name for p in hooks_dir.glob("*.sh"))))
     return configs
@@ -3758,12 +3836,12 @@ def test_gate_handlers_register_with_on_failure_block() -> None:
         config = json.loads(config_path.read_text())
         problems, gate_handler_count = _gate_registration_problems(config, known_scripts, gate_scripts)
         assert problems == [], f"{config_path.relative_to(_REPO_ROOT)}: {problems}"
-        if config_path == _SETTINGS_PATH:
+        if config_path == SETTINGS_BASE_JSON:
             settings_gate_handlers += gate_handler_count
         else:
             plugin_gate_handlers += gate_handler_count
     assert settings_gate_handlers == _SETTINGS_GATE_HANDLER_COUNT, (
-        f"settings.json registers {settings_gate_handlers} gate handlers, expected {_SETTINGS_GATE_HANDLER_COUNT}"
+        f"settings.base.json registers {settings_gate_handlers} gate handlers, expected {_SETTINGS_GATE_HANDLER_COUNT}"
     )
     assert plugin_gate_handlers == _PLUGIN_GATE_HANDLER_COUNT, (
         f"plugin hooks.json files register {plugin_gate_handlers} gate handlers, expected {_PLUGIN_GATE_HANDLER_COUNT}"

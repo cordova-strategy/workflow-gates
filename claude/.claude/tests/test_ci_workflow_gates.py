@@ -6,8 +6,9 @@ Two structural checks read the parsed workflow and a behavior test executes the 
 The invariants:
 
 - both jobs' keys equal one expected literal, apart from `test-slice`'s steps and the aggregate step's `run:` body;
-- each pytest step's `if:` is the install step's condition plus its own leg test, because conftest.py's
-  require_direnv() hard-fails a pytest step that runs without the install step;
+- each pytest step's `if:` is the install step's condition plus its own leg test, because
+  helpers.py's require_real_binary (which conftest.py's require_direnv() wraps) hard-fails a pytest step that runs
+  without the install step;
 - the five work steps equal one expected literal, so a changed command, `shell:` or `env:` cannot turn a
   failed pass green. Keys: the install step by name, the jq presence step by its `jq` command, a pytest step
   by its `-m` marker expression, Lint by `ruff check`;
@@ -41,7 +42,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from helpers import CI_TEST_SLICE_JOB_ID, ci_test_slice_job, ci_tests_workflow_jobs, install_shell_exec_guard
+from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_TEST_SLICE_JOB_ID,
+    CI_ZSH_INSTALL_STEP,
+    ci_test_slice_job,
+    ci_tests_workflow_jobs,
+    install_shell_exec_guard,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +59,7 @@ def _guard_shell_exec(monkeypatch):
 
 
 _AGGREGATE_JOB_ID = "tests"
-_INSTALL_STEP_NAME = "Install stow and direnv"
+_INSTALL_STEP_NAME = CI_SHELL_TOOLS_INSTALL_STEP
 _JQ_STEP_IDENTITY = "jq"
 _PIN_GIT_STEP_ID = "pin-git"
 _DETECT_STEP_ID = "detect"
@@ -401,6 +409,23 @@ def test_the_gate_check_rejects_a_workflow_where_a_failed_pass_could_report_gree
 
     with pytest.raises(AssertionError, match=re.escape(expected_message)):
         _assert_work_steps_gate_their_legs(test_slice_job)
+
+
+@pytest.mark.parametrize(
+    "install_step_name",
+    [
+        pytest.param(CI_SHELL_TOOLS_INSTALL_STEP, id="shell-tools-install-step"),
+        pytest.param(CI_ZSH_INSTALL_STEP, id="zsh-install-step"),
+    ],
+)
+def test_each_install_step_constant_names_exactly_one_real_workflow_step(install_step_name: str) -> None:
+    """`require_real_binary` names the install step in its failure message, so a stale constant would misdirect."""
+    matching_steps = [step for step in ci_test_slice_job()["steps"] if step.get("name") == install_step_name]
+
+    assert len(matching_steps) == 1, (
+        f"expected one tests.yml step named {install_step_name!r}, found {len(matching_steps)}; "
+        "update the constant in helpers.py or the step name so they match"
+    )
 
 
 def test_the_gate_check_accepts_a_changed_install_step_run_body() -> None:

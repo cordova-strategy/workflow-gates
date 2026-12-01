@@ -29,13 +29,19 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, _installed_utf8_locale_names, locale_that_widens_ascii_ranges
+from helpers import (
+    HOOKS_DIR,
+    REPO_ROOT,
+    SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
+    _installed_utf8_locale_names,
+    locale_that_widens_ascii_ranges,
+)
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
 _CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
 _INSTALL_SH = REPO_ROOT / "install.sh"
-_STOW_SOURCE_SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.json"
 _REPO_LOCAL_SETTINGS_PATH = REPO_ROOT / ".claude" / "settings.json"
 
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -1487,23 +1493,23 @@ class TestConfigSetAskRules:
     runtime: the ask rules' behavior is documented in docs/security-hardening.md, not observed here."""
 
     def test_each_permissive_enforcement_critical_command_has_an_ask_rule(self) -> None:
-        ask_rules = json.loads(_STOW_SOURCE_SETTINGS_PATH.read_text())["permissions"]["ask"]
+        ask_rules = json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["ask"]
         missing = [
             rule
             for key, safe_value in _critical_key_safe_values().items()
             if (rule := _permissive_ask_rule(key, safe_value)) not in ask_rules
         ]
-        assert not missing, f"missing from permissions.ask in claude/.claude/settings.json: {missing!r}"
+        assert not missing, f"missing from permissions.ask in claude/.claude/settings.base.json: {missing!r}"
 
     def test_the_config_set_ask_entries_are_exactly_the_permissive_commands(self) -> None:
-        ask_rules = json.loads(_STOW_SOURCE_SETTINGS_PATH.read_text())["permissions"]["ask"]
+        ask_rules = json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["ask"]
         declared = sorted(rule for rule in ask_rules if "config-set.sh" in rule)
         expected = sorted(_permissive_ask_rule(key, value) for key, value in _critical_key_safe_values().items())
         assert declared == expected
 
     @pytest.mark.parametrize(
         "settings_path",
-        [_STOW_SOURCE_SETTINGS_PATH, _REPO_LOCAL_SETTINGS_PATH],
+        [SETTINGS_BASE_JSON, _REPO_LOCAL_SETTINGS_PATH],
         ids=lambda path: str(path.relative_to(REPO_ROOT)),
     )
     def test_no_permissions_allow_entry_names_config_set(self, settings_path: Path) -> None:

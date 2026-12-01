@@ -267,7 +267,7 @@ REVIEW_PR_SKILL_MD = "claude-skills/skills/review-pr/SKILL.md"
 PERIOD_COST_REPORT_SKILL_MD = "claude-skills/skills/period-cost-report/SKILL.md"
 
 # test_doc_counts.py reads the SKILL.md frontmatter of every name-only skill
-# in settings.json. The path is built in a function body, so
+# in settings.base.json. The path is built in a function body, so
 # TestCrossDomainReadCompleteness cannot see it.
 DOC_COUNTS_TEST_PATH = "claude/.claude/hooks/tests/test_doc_counts.py"
 
@@ -461,7 +461,7 @@ CONFIG_KEYS_PSV = "claude/.claude/hooks/config-keys.psv"
 # test_review_orchestrator_protocol_marker_check_is_the_whole_allowlisted_command.
 # test_claude_enable_tool.py (SCRIPTS_TESTS_DIR) reads it by path to assert
 # which settings payload backs a re-enabled session.
-CLAUDE_SETTINGS_JSON = "claude/.claude/settings.json"
+CLAUDE_SETTINGS_JSON = "claude/.claude/settings.base.json"
 
 # No test reads any file under this directory by path or subprocess.
 PLANS_DIR = ".claude/plans"
@@ -481,6 +481,10 @@ PRIVATE_PROJECT_REDACTION_DOC_MD = "docs/private-project-redaction.md"
 SESSION_CONFIG_KEYS_LOG_DOC_MD = "docs/session-config-keys-log.md"
 PR_COST_DOC_MD = "docs/pr-cost.md"
 AGENT_BRANCH_RECORDS_DOC_MD = "docs/agent-branch-records.md"
+
+# test_render_settings.py (SCRIPTS_TESTS_DIR) reads this file's headings to
+# check the section names that render-settings.sh's hints cite.
+AUTO_MODE_DOC_MD = "docs/auto-mode.md"
 
 # Blanket for every file under docs/, rather than one exact-match constant
 # per file: test_hook_alignment.py reads docs/hooks.md, test_doc_counts.py
@@ -935,8 +939,9 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD: test_transcript_analysis_architecture_doc.py
 # (SCRIPTS_TESTS_DIR) reads this exact file by path, in addition to the
 # DOCS_DIR blanket below.
-# TRANSCRIPT_ANALYSIS_DOC_MD, PRIVATE_PROJECT_REDACTION_DOC_MD, SESSION_CONFIG_KEYS_LOG_DOC_MD,
-# AGENT_BRANCH_RECORDS_DOC_MD and PR_COST_DOC_MD: see their own comment above for citation.
+# TRANSCRIPT_ANALYSIS_DOC_MD, PRIVATE_PROJECT_REDACTION_DOC_MD, AUTO_MODE_DOC_MD,
+# SESSION_CONFIG_KEYS_LOG_DOC_MD, AGENT_BRANCH_RECORDS_DOC_MD and PR_COST_DOC_MD: see their own
+# comment above for citation.
 # DOCS_DIR, README_MD, INSTALL_SH, INSTALL_DEV_SH, ROOT_SCRIPTS_DIR, and CLAUDE_SETTINGS_JSON:
 # see each constant's own comment above for its citation.
 # GLOBAL_CLAUDE_MD, ROOT_CLAUDE_MD, ROOT_RULES_DIR, ROOT_SKILLS_DIR, and
@@ -1008,6 +1013,12 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # The row is standalone because the review_bench predicate already includes this
 # file, and folding this target in would run test_select_tests.py on every
 # review_bench edit.
+# MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST (the GLOBAL_CLAUDE_MD, CLAUDE_SETTINGS_JSON and HOOKS_SHARED_LIB_SH rows):
+# TestRepoPathsTheHarnessReadsFromGit asks `git ls-files` whether each of these
+# paths is tracked, from a function body TestCrossDomainReadCompleteness cannot
+# see. The HOOKS_SHARED_LIB_SH row names the one file under HOOKS_DIR that test asks
+# about, because selecting it for every HOOKS_DIR path would run the gate's
+# whole test file on every hook edit.
 CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
     (_is_hooks_or_skills_change, (TRANSCRIPT_ANALYSIS_TEST_GLOB, TRANSCRIPT_DENIALS_TEST_PATH)),
     (lambda p: p in _REVIEW_BENCH_SCRIPTS_DEPENDENCIES, EVALS_TEST_TARGETS),
@@ -1088,6 +1099,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         in (
             TRANSCRIPT_ANALYSIS_DOC_MD,
             PRIVATE_PROJECT_REDACTION_DOC_MD,
+            AUTO_MODE_DOC_MD,
             SESSION_CONFIG_KEYS_LOG_DOC_MD,
             AGENT_BRANCH_RECORDS_DOC_MD,
             PR_COST_DOC_MD,
@@ -1099,8 +1111,15 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == INSTALL_SH, (HOOKS_TESTS_DIR,)),
     (lambda p: p == INSTALL_DEV_SH, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: _is_under(p, ROOT_SCRIPTS_DIR), (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
-    (lambda p: p == CLAUDE_SETTINGS_JSON, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
-    (lambda p: p == GLOBAL_CLAUDE_MD, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR)),
+    (
+        lambda p: p == CLAUDE_SETTINGS_JSON,
+        (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST),
+    ),
+    (
+        lambda p: p == GLOBAL_CLAUDE_MD,
+        (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST),
+    ),
+    (lambda p: p == HOOKS_SHARED_LIB_SH, (MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,)),
     (lambda p: p == ROOT_CLAUDE_MD, (HOOKS_TESTS_DIR,)),
     (lambda p: _is_under(p, ROOT_RULES_DIR), (SKILLS_TESTS_DIR, HOOKS_TESTS_DIR)),
     (lambda p: _is_under(p, ROOT_SKILLS_DIR), (SKILLS_TESTS_DIR,)),

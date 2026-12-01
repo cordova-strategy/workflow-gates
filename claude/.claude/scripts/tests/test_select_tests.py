@@ -283,9 +283,7 @@ class TestModuleLevelRepoPathResolver:
         assert resolved["X"] == "claude/.claude/scripts/x.py"
 
     def test_embedded_slash_literal_appended_in_one_truediv(self):
-        """Mirrors test_check_claude_md_length.py's real
-        `Path(__file__).resolve().parents[4] / "claude/.claude/settings.json"`
-        -- the appended literal may itself contain '/'."""
+        """The appended literal may itself contain '/'."""
         source = 'X = Path(__file__).resolve().parents[4] / "claude/.claude/settings.json"\n'
         resolved = _resolve_module_level_repo_paths(
             source, test_file_relpath="claude/.claude/hooks/tests/test_example.py",
@@ -584,7 +582,8 @@ class TestSelectPytestTargets:
         hooks-dir shell script change. _lib.sh is covered because
         test_cursor_adapter_translate.py runs its fragment splitter.
         _lib.sh also selects MEMORY_SKILL_TEST_PATH, for the reason the
-        HOOKS_SHARED_LIB_SH comment in select-tests.py gives."""
+        HOOKS_SHARED_LIB_SH comment in select-tests.py gives, and
+        MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST."""
         hooks_dir_shell_script_targets = {
             _mod.HOOKS_TESTS_DIR, _mod.TRANSCRIPT_ANALYSIS_TEST_GLOB, _mod.TRANSCRIPT_DENIALS_TEST_PATH,
             _mod.SCRIPTS_TESTS_DIR,
@@ -592,13 +591,27 @@ class TestSelectPytestTargets:
         for changed_path, expected_targets in (
             ("claude/.claude/hooks/deny-example.sh", hooks_dir_shell_script_targets),
             (
-                "claude/.claude/hooks/_lib.sh",
-                hooks_dir_shell_script_targets | {_mod.MEMORY_SKILL_TEST_PATH},
+                _mod.HOOKS_SHARED_LIB_SH,
+                hooks_dir_shell_script_targets
+                | {_mod.MEMORY_SKILL_TEST_PATH, _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST},
             ),
         ):
             result = _mod.select_pytest_targets([changed_path])
             assert result.is_full_suite is False
             assert set(result.target_paths) == expected_targets, changed_path
+
+    @pytest.mark.parametrize(
+        "changed_path", ["CLAUDE_SETTINGS_JSON", "GLOBAL_CLAUDE_MD", "HOOKS_SHARED_LIB_SH"],
+    )
+    def test_a_path_the_main_session_gate_asks_git_to_track_selects_the_gates_tests(self, changed_path):
+        """TestRepoPathsTheHarnessReadsFromGit runs `git ls-files` on each of these paths from a function body."""
+        result = _mod.select_pytest_targets([getattr(_mod, changed_path)])
+        assert result.is_full_suite is False
+        assert _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST in result.target_paths
+
+    def test_a_hook_file_other_than_the_library_does_not_select_the_main_session_gates_tests(self):
+        result = _mod.select_pytest_targets(["claude/.claude/hooks/deny-example.sh"])
+        assert _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST not in result.target_paths
 
     def test_scripts_change_also_selects_ticket_reference_discipline_test(self):
         """test_ticket_reference_discipline.py statically scans every
@@ -1482,6 +1495,16 @@ class TestSelectPytestTargets:
             _mod.SCRIPTS_TESTS_DIR, _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR,
         }
 
+    def test_auto_mode_doc_md_change_selects_scripts_hooks_and_skills_tests(self):
+        """test_render_settings.py (SCRIPTS_TESTS_DIR) reads
+        docs/auto-mode.md's headings by path, in addition to the docs/
+        blanket's HOOKS_TESTS_DIR and SKILLS_TESTS_DIR."""
+        result = _mod.select_pytest_targets([_mod.AUTO_MODE_DOC_MD])
+        assert result.is_full_suite is False
+        assert set(result.target_paths) == {
+            _mod.SCRIPTS_TESTS_DIR, _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR,
+        }
+
     def test_pr_cost_doc_md_change_selects_scripts_hooks_and_skills_tests(self):
         """test_transcript_review_cost_by_size.py (SCRIPTS_TESTS_DIR) reads
         docs/pr-cost.md's content by path, in addition to the docs/ blanket's
@@ -1577,6 +1600,7 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
             _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR,
+            _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,
         }
 
     def test_global_claude_md_change_selects_hooks_and_skills_tests(self):
@@ -1588,7 +1612,9 @@ class TestSelectPytestTargets:
         repo-wide rglob("*.md") content scan."""
         result = _mod.select_pytest_targets([_mod.GLOBAL_CLAUDE_MD])
         assert result.is_full_suite is False
-        assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
+        assert set(result.target_paths) == {
+            _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR, _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,
+        }
 
     def test_root_claude_md_change_selects_hooks_tests(self):
         """SKILLS_TESTS_DIR's tests read the repo-root CLAUDE.md by
@@ -2600,6 +2626,7 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD,
     _mod.TRANSCRIPT_ANALYSIS_DOC_MD,
     _mod.PRIVATE_PROJECT_REDACTION_DOC_MD,
+    _mod.AUTO_MODE_DOC_MD,
     _mod.PR_COST_DOC_MD,
     _mod.GLOBAL_CLAUDE_MD,
     _mod.ROOT_CLAUDE_MD,
@@ -2665,8 +2692,8 @@ _FILE_TARGETS: frozenset[str] = frozenset({
 })
 
 # Add a pair only for a SKILL.md path read from a HOOKS_TESTS_DIR test, a
-# SKILL.md path read from a SCRIPTS_TESTS_DIR test, or the settings.json read
-# from test_claude_enable_tool.py. Each pair was hand-checked against its
+# SKILL.md path read from a SCRIPTS_TESTS_DIR test, or the settings.base.json
+# read from test_claude_enable_tool.py. Each pair was hand-checked against its
 # citing test's own read call. The list is not derived from
 # SKILL_FILES_READ_BY_HOOK_TESTS or the CLAUDE_SETTINGS_JSON row, so it is DAMP
 # test data (CLAUDE.md's named exception) rather than a DRY violation.
@@ -2700,7 +2727,7 @@ _KNOWN_CROSS_DOMAIN_READS: tuple[tuple[str, str], ...] = (
     ("claude/.claude/hooks/tests/test_resume_command_template_contract.py",
      "claude-skills/skills/brief/SKILL.md"),
     ("claude/.claude/scripts/tests/test_claude_enable_tool.py",
-     "claude/.claude/settings.json"),
+     "claude/.claude/settings.base.json"),
     ("claude/.claude/scripts/tests/test_findings_path_suffix.py",
      "claude-skills/skills/code-review/SKILL.md"),
     ("claude/.claude/scripts/tests/test_findings_path_suffix.py",

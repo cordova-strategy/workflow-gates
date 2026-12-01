@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Mutates $HOME (stow symlinks) and this repo's tracked settings (marketplace
-# registration) -- never `source`/`.` this file; to exercise one block in
-# isolation, extract it via its INSTALL_TEST_FIXTURE markers instead (see
-# claude/.claude/hooks/tests/test_python_floor.py for the pattern).
+# Mutates $HOME (stow symlinks, the rendered ~/.claude/settings.json,
+# marketplace registration) -- never `source`/`.` this file; to exercise one
+# block in isolation, extract it via its INSTALL_TEST_FIXTURE markers instead
+# (see claude/.claude/hooks/tests/test_python_floor.py for the pattern).
 set -e
 
 echo "=== claude-config Setup ==="
@@ -376,26 +376,20 @@ fi
 # suite's extraction of this block sources it again itself rather than
 # repeating that line here, which confuses shellcheck's forward-reference
 # analysis for the calls above.
+#
 # --ignore values are anchored Perl regexes matched against each item's path
 # relative to the package root (claude/), not its basename — '^plans$' never
 # matches '.claude/plans' and silently fails to protect it once '.claude'
-# itself is unfolded (forced real by the mkdir -p above). No --adopt here any
-# more: without it, stow refuses the whole invocation outright if a tracked
-# package path collides with a real, non-symlink file at the target, so these
-# --ignore args exist only to keep a not-yet-migrated (or declined-deletion)
-# entry from aborting stow for every other package entry too. A git failure
-# here degrades to an empty --ignore list rather than skipping the stow call
-# outright: at worst stow then refuses (a loud, safe failure), never a
-# silent one.
+# itself is unfolded (forced real by the mkdir -p above). There is no --adopt:
+# without it, stow refuses the whole invocation outright if a tracked package
+# path collides with a real, non-symlink file at the target, so these --ignore
+# args keep one such entry from aborting stow for every other package entry
+# too. A git failure here degrades to an empty --ignore list rather than
+# skipping the stow call outright: at worst stow then refuses (a loud, safe
+# failure), never a silent one.
 #
-# plans/handoffs/briefs seeded explicitly, not derived from
-# stow_untracked_package_entries: that function deliberately never reports
-# these three (they have their own dedicated migration path above, and must
-# stay off the generic un-adopt loop's reach), but a declined-deletion or
-# not-yet-migrated package-side leftover for one of them still needs the
-# same --ignore protection every other entry gets here, or stow would walk
-# into it and adopt it file-by-file.
-stow_ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$')
+# Seeded explicitly, because stow_untracked_package_entries (_stow_migration_lib.sh) never reports these names.
+stow_ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$' --ignore='^\.claude/settings\.json$' --ignore='^\.claude/settings\.json\.[^/]*$' --ignore='^\.claude/settings\.overlay\.json$')
 if untracked_entries_file="$(mktemp)" && stow_untracked_package_entries "$REPO_DIR" > "$untracked_entries_file"; then
   while IFS= read -r -d '' name; do
     [ -n "$name" ] || continue
@@ -459,26 +453,7 @@ if [ -z "$claude_package_seen" ]; then
   echo "[install] error: stow-packages.sh's manifest has no row named 'claude' -- refusing to continue without stowing the mandatory package" >&2
   exit 1
 fi
-if [ -n "$skills_migration_blocks_adopt" ]; then
-  echo "[install] error: claude-skills was not stowed -- ~/.claude/skills is real, non-stow-managed content (see the warning printed above); move or remove it, then re-run install.sh" >&2
-  exit 1
-fi
 # INSTALL_TEST_FIXTURE: stow-adopt-ignore — end
-
-# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
-# markers below and runs them under an isolated $HOME. Keep both markers on
-# their own line, wrapping the whole block.
-# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start
-# Record this checkout's location so relocate-claude-config can find it
-# later without depending on a live ~/.claude symlink (which its own repair
-# mode may need to work around). Single-line, idempotent overwrite.
-printf '%s\n' "$REPO_DIR" > "$HOME/.claude-config-source"
-
-# Real file copy (not stow) — relocate-claude-config's whole purpose is to
-# keep working when the exact symlink chain it repairs has already failed,
-# so it cannot itself be a stow-managed symlink into this checkout.
-install -m 755 -- "$REPO_DIR/claude/.claude/scripts/relocate-claude-config.sh" "$HOME/.local/bin/relocate-claude-config"
-# INSTALL_TEST_FIXTURE: repo-relocation-manifest — end
 
 # Harden ~/.claude and ~/.claude.json against other local accounts. $HOME is
 # commonly 755 (set once at account creation, not by umask), and under the
@@ -499,7 +474,10 @@ install -m 755 -- "$REPO_DIR/claude/.claude/scripts/relocate-claude-config.sh" "
 # chmod is skipped when ~/.claude is a symlink: chmod dereferences, so a
 # tree-folded ~/.claude left by an earlier install would narrow this
 # checkout's own directory rather than a private one. Failures only warn, so
-# hardening never blocks the plugin registration below.
+# hardening never blocks the render step below.
+#
+# Runs before the render step so hardening still applies even when render
+# aborts (a hard, unguarded failure).
 #
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them under an isolated $HOME. Keep both markers on
@@ -514,6 +492,242 @@ if [ -f "$HOME/.claude.json" ]; then
   chmod 600 "$HOME/.claude.json" || echo "[install] warning: could not chmod 600 ~/.claude.json" >&2
 fi
 # INSTALL_TEST_FIXTURE: continuity-hardening — end
+
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them under an isolated $HOME. Keep both markers on
+# their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: repo-relocation-manifest — start
+# Record this checkout's location so relocate-claude-config can find it
+# later without depending on a live ~/.claude symlink (which its own repair
+# mode may need to work around). Single-line, idempotent overwrite.
+# Both writes warn instead of aborting: this is recovery tooling, and a failed
+# write must not stop the render that delivers permissions.deny.
+printf '%s\n' "$REPO_DIR" > "$HOME/.claude-config-source" \
+  || echo "[install] warning: could not write $HOME/.claude-config-source -- re-run ./install.sh after fixing that path" >&2
+
+# Real file copy (not stow) — relocate-claude-config's whole purpose is to
+# keep working when the exact symlink chain it repairs has already failed,
+# so it cannot itself be a stow-managed symlink into this checkout.
+install -m 755 -- "$REPO_DIR/claude/.claude/scripts/relocate-claude-config.sh" "$HOME/.local/bin/relocate-claude-config" \
+  || echo "[install] warning: could not install relocate-claude-config into $HOME/.local/bin -- re-run ./install.sh after fixing that directory" >&2
+# INSTALL_TEST_FIXTURE: repo-relocation-manifest — end
+
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them under an isolated $HOME. Keep both markers on
+# their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: rc-block-helpers — start
+# Bash does not hoist function definitions, and ensure_settings_render (next
+# block) must call _ensure_rc_block before render-settings-invoke runs, so
+# these helpers must be defined above that call.
+#
+# Whether $1 already has a non-comment line mentioning $2 — excludes
+# comment-only lines (same reason check_private_projects_file above excludes
+# comment/blank lines) so a stale "# TODO: add ~/.local/bin" note doesn't
+# false-positive as already-configured.
+_file_has_active_reference() {
+  local file="$1" needle="$2"
+  [ -f "$file" ] && grep -v '^[[:space:]]*#' -- "$file" 2>/dev/null | grep -Fq -- "$needle"
+}
+
+# Shared by every failure branch in _ensure_rc_block below: undoes the
+# just-written append, preferring the pre-append backup over a bare rm so a
+# first-run failure (no backup exists yet) doesn't leave a half-written rc
+# file behind either.
+_undo_rc_append() {
+  local rc_file="$1" backup="$2" message="$3"
+  if [ -n "$backup" ]; then
+    mv -- "$backup" "$rc_file"
+    echo "[install] warning: $message; restored from backup." >&2
+  else
+    rm -f -- "$rc_file"
+    echo "[install] warning: $message; removed the file." >&2
+  fi
+}
+
+# Shared rc-mutation safety net for every caller that appends a marked block
+# to a shell startup file: $1=shell_name, $2=needle (idempotency substring),
+# $3=description (used only in log/warning text), $4=hint_line (the single
+# line shown when a symlinked rc file can't be written through), $5=
+# block_content (the full BEGIN/END-wrapped text to append, including its
+# own leading/trailing newlines).
+#
+# A symlinked rc file is managed via its .local-suffixed companion when that
+# companion is already sourced, or left untouched with a warning otherwise.
+# Backs up before writing, validates $shell_name -n syntax after, and
+# restores from backup (or removes a newly-created file with no backup) if
+# either step fails.
+_ensure_rc_block() {
+  local shell_name="$1" needle="$2" description="$3" hint_line="$4" block_content="$5"
+  local rc_file resolved companion backup
+
+  rc_file="$HOME/.${shell_name}rc"
+
+  if [ -L "$rc_file" ]; then
+    # BSD readlink -f (macOS) can print a partial path to stdout AND exit
+    # non-zero for a dangling symlink, unlike GNU readlink — check the exit
+    # status of the assignment itself rather than trusting a non-empty
+    # capture, so a dangling link falls back to the symlink's own path
+    # instead of keeping BSD's partial garbage.
+    if ! resolved="$(readlink -f -- "$rc_file" 2>/dev/null)"; then
+      resolved="$rc_file"
+    fi
+    companion="${rc_file}.local"
+    # Direct-match checked before the companion heuristic: a resolved
+    # target that already has $needle needs nothing further, regardless of
+    # whether it also happens to mention the companion's basename (e.g. in
+    # a comment).
+    if _file_has_active_reference "$resolved" "$needle"; then
+      echo "  ✓ $HOME/.${shell_name}rc already has $description (via $resolved)"
+      return 0
+    elif [ ! -L "$companion" ] && _file_has_active_reference "$resolved" "$(basename "$companion")"; then
+      rc_file="$companion"
+      echo "  → managing $description in $companion (sourced by $HOME/.${shell_name}rc)"
+    else
+      echo "[install] warning: $HOME/.${shell_name}rc is a symlink to $resolved — not writing $description through it. Add '$hint_line' to whichever file manages your $shell_name startup, then restart your shell." >&2
+      return 0
+    fi
+  fi
+
+  if _file_has_active_reference "$rc_file" "$needle"; then
+    echo "  ✓ $rc_file already has $description"
+    return 0
+  fi
+
+  command -v "$shell_name" >/dev/null 2>&1 || return 0
+
+  backup=""
+  if [ -f "$rc_file" ]; then
+    backup="${rc_file}.bak.$(date +%Y%m%d%H%M%S)"
+    if ! cp -- "$rc_file" "$backup"; then
+      echo "[install] warning: could not back up $rc_file; skipping $description for it" >&2
+      return 0
+    fi
+  fi
+
+  # Negating a redirected `{ }` group directly (`if ! { ...; } >> file`)
+  # does not propagate the group's own redirect-open failure on bash —
+  # verified on both macOS system bash 3.2 and bash 5.3. Using the
+  # un-negated group as the if-condition itself detects the failure
+  # correctly and is still exempt from `set -e` as an if-condition.
+  if { printf '%s' "$block_content"; } >> "$rc_file"; then
+    :
+  else
+    _undo_rc_append "$rc_file" "$backup" "could not append to $rc_file"
+    return 0
+  fi
+
+  if ! "$shell_name" -n "$rc_file" 2>/dev/null; then
+    _undo_rc_append "$rc_file" "$backup" "appending to $rc_file produced invalid $shell_name syntax"
+    return 0
+  fi
+  if [ -n "$backup" ]; then
+    rm -f -- "$backup"
+  fi
+}
+# INSTALL_TEST_FIXTURE: rc-block-helpers — end
+
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them under an isolated $HOME. Keep both markers on
+# their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: settings-render-rc — start
+# Reuses _ensure_rc_block (defined in the rc-block-helpers block above) so
+# this rc-file mutation gets the same backup/syntax-check/undo safety net as
+# the ~/.local/bin PATH export.
+ensure_settings_render() {
+  # The sentinel is set in the script's environment only. The script is itself
+  # a bash that sources BASH_ENV before its body, so a BASH_ENV naming an rc
+  # file that carries this block would otherwise re-enter it without bound.
+  # The trailing `|| :` ends the block with status 0 whatever the `&&` chain in
+  # render_invocation returns, including when the script is absent or exits
+  # non-zero.
+  # A changed text here never reaches an rc file that already carries this
+  # block, because `_ensure_rc_block` matches on the script name alone, so a
+  # text change must ship its own replacement of the old block.
+  # shellcheck disable=SC2016 # single-quoted deliberately — $HOME must stay
+  # unexpanded here so it resolves at each new shell's own startup, not once
+  # at install time.
+  local render_invocation='[ -z "${CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE:-}" ] && [ -x "$HOME/.claude/scripts/ensure-settings-render.sh" ] && CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE=1 "$HOME/.claude/scripts/ensure-settings-render.sh" || :'
+  local block_content shell_name
+
+  printf -v block_content '\n# BEGIN claude-config: ensure settings.json render\n%s\n# END claude-config: ensure settings.json render\n' "$render_invocation"
+
+  for shell_name in zsh bash; do
+    _ensure_rc_block "$shell_name" 'ensure-settings-render.sh' 'the settings.json render check' "$render_invocation" "$block_content"
+  done
+}
+# INSTALL_TEST_FIXTURE: settings-render-rc — end
+
+# The rc block must be installed before a render failure can abort the rest of
+# install.sh under set -e, or a fresh install that fails its first render would
+# never get the rc line that repairs it on the next new shell.
+ensure_settings_render
+
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them after a real stow, to pin invocation order and
+# CLAUDE_CONFIG_DIR resolution against a $HOME whose settings.json is a
+# dangling symlink. Keep both
+# markers on their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: render-settings-invoke — start
+# Render $HOME/.claude/settings.json from the just-stowed settings.base.json
+# (plus any settings.overlay.json already present). CLAUDE_CONFIG_DIR is
+# pinned to $HOME/.claude here regardless of the invoking shell's own value,
+# since the stow above always targets $HOME.
+#
+# Deliberately not warn-and-continue like the rest of this script: settings.json
+# carries the security hard-floor deny rules and hook registrations, so a
+# broken render must abort rather than leave those silently unenforced.
+#
+# Capped through _lib_capped_for in hooks/_lib.sh, which documents the probe
+# order and -k escalation. The cap does not bound a call blocked in
+# uninterruptible kernel I/O, or a run with neither timeout nor gtimeout on
+# PATH; see the "Bound" bullets there. A genuine render failure, including a
+# timeout kill, still exits non-zero and aborts.
+# shellcheck source=claude/.claude/hooks/_lib.sh
+. "$REPO_DIR/claude/.claude/hooks/_lib.sh"
+render_cap_seconds=5
+render_status=0
+_lib_capped_for "$render_cap_seconds" env CLAUDE_CONFIG_DIR="$HOME/.claude" "$REPO_DIR/claude/.claude/scripts/render-settings.sh" || render_status=$?
+if [ "$render_status" -ne 0 ]; then
+  # A cap-kill leaves no error output from the render, so the retry advice
+  # must not point at one.
+  if _lib_status_consistent_with_cap_kill "$render_status"; then
+    echo "[install] error: render-settings.sh most likely did not finish within its ${render_cap_seconds}s cap (exit $render_status) -- $HOME/.claude/settings.json was not rendered" >&2
+    retry_advice="Re-run ./install.sh"
+  else
+    echo "[install] error: render-settings.sh failed (exit $render_status) -- $HOME/.claude/settings.json was not rendered" >&2
+    retry_advice="Fix the error above, then re-run ./install.sh"
+  fi
+  if [ ! -f "$HOME/.claude/settings.json" ]; then
+    echo "[install] no deny rules or hooks are active until the render succeeds, so do not start a Claude Code session first" >&2
+  fi
+  echo "[install] stopped before the legacy config migration, machine-level opt-ins, marketplace and project-plugin registration, and ~/.local/bin PATH wiring. $retry_advice" >&2
+  exit "$render_status"
+fi
+echo "[install] rendered $HOME/.claude/settings.json"
+# The call above renders only ~/.claude. -ef compares the files themselves, so
+# a CLAUDE_CONFIG_DIR that spells ~/.claude differently stays quiet. A profile
+# without settings.base.json has nothing to render, so it stays quiet too.
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claude" ] && [ -f "$CLAUDE_CONFIG_DIR/settings.base.json" ]; then
+  # -f matches ensure-settings-render.sh: a missing or dangling settings.json holds no rules to keep.
+  if [ -f "$CLAUDE_CONFIG_DIR/settings.json" ]; then
+    profile_rules_gap="no new permissions.deny or hooks"
+  else
+    profile_rules_gap="no permissions.deny or hooks at all"
+  fi
+  printf '[install] warning: CLAUDE_CONFIG_DIR=%s holds a settings.base.json, but install.sh rendered only %s/.claude -- that profile gets %s until a new shell that inherits it renders it (ensure-settings-render.sh) or you run: CLAUDE_CONFIG_DIR=%q ~/.claude/scripts/render-settings.sh\n' "$CLAUDE_CONFIG_DIR" "$HOME" "$profile_rules_gap" "$CLAUDE_CONFIG_DIR" >&2
+fi
+# INSTALL_TEST_FIXTURE: render-settings-invoke — end
+
+# The hard exit for an unstowed claude-skills waits until after the render,
+# because the render needs only the claude package. An earlier exit would leave
+# a settings.json symlink dangling with no deny rules or hooks and no message
+# saying so.
+# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — start
+if [ -n "$skills_migration_blocks_adopt" ]; then
+  echo "[install] error: claude-skills was not stowed -- ~/.claude/skills is real, non-stow-managed content (see the warning printed above); move or remove it, then re-run install.sh" >&2
+  exit 1
+fi
+# INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them under an isolated $HOME. Keep both markers on
@@ -904,104 +1118,22 @@ check_transcript_config_dirs() {
 # markers below and runs them under an isolated $HOME. Keep both markers on
 # their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: local-bin-path — start
-# Whether $1 already has a non-comment line mentioning $2 — excludes
-# comment-only lines (same reason check_private_projects_file above excludes
-# comment/blank lines) so a stale "# TODO: add ~/.local/bin" note doesn't
-# false-positive as already-configured.
-_file_has_active_reference() {
-  local file="$1" needle="$2"
-  [ -f "$file" ] && grep -v '^[[:space:]]*#' -- "$file" 2>/dev/null | grep -Fq -- "$needle"
-}
-
-# Shared by every failure branch below: undoes the just-written append,
-# preferring the pre-append backup over a bare rm so a first-run failure
-# (no backup exists yet) doesn't leave a half-written rc file behind either.
-_undo_local_bin_append() {
-  local rc_file="$1" backup="$2" message="$3"
-  if [ -n "$backup" ]; then
-    mv -- "$backup" "$rc_file"
-    echo "[install] warning: $message; restored from backup." >&2
-  else
-    rm -f -- "$rc_file"
-    echo "[install] warning: $message; removed the file." >&2
-  fi
-}
-
+# Calls _ensure_rc_block, defined in this file's earlier rc-block-helpers
+# block -- extracting this block in isolation needs rc-block-helpers
+# alongside it (see test_install_sh_local_bin_path.py's own extraction).
 ensure_local_bin_on_path() {
   # shellcheck disable=SC2016 # single-quoted deliberately — $HOME must stay
   # unexpanded here so it is evaluated when the rc file is later sourced, not
   # when install.sh runs.
   local export_line='export PATH="$HOME/.local/bin:$PATH"'
-  local shell_name rc_file resolved companion backup
+  local block_content shell_name
+
+  printf -v block_content '\n# BEGIN claude-config: ensure ~/.local/bin on PATH\n%s\n# END claude-config: ensure ~/.local/bin on PATH\n' "$export_line"
 
   for shell_name in zsh bash; do
-    rc_file="$HOME/.${shell_name}rc"
-
-    if [ -L "$rc_file" ]; then
-      # BSD readlink -f (macOS) can print a partial path to stdout AND exit
-      # non-zero for a dangling symlink, unlike GNU readlink — check the exit
-      # status of the assignment itself rather than trusting a non-empty
-      # capture, so a dangling link falls back to the symlink's own path
-      # instead of keeping BSD's partial garbage.
-      if ! resolved="$(readlink -f -- "$rc_file" 2>/dev/null)"; then
-        resolved="$rc_file"
-      fi
-      companion="${rc_file}.local"
-      # Direct-match checked before the companion heuristic: a resolved
-      # target that already has ~/.local/bin needs nothing further,
-      # regardless of whether it also happens to mention the companion's
-      # basename (e.g. in a comment).
-      if _file_has_active_reference "$resolved" '.local/bin'; then
-        echo "  ✓ $HOME/.${shell_name}rc already has ~/.local/bin on PATH (via $resolved)"
-        continue
-      elif [ ! -L "$companion" ] && _file_has_active_reference "$resolved" "$(basename "$companion")"; then
-        rc_file="$companion"
-        echo "  → managing ~/.local/bin PATH setup in $companion (sourced by $HOME/.${shell_name}rc)"
-      else
-        echo "[install] warning: $HOME/.${shell_name}rc is a symlink to $resolved — not writing PATH setup through it. Add '$export_line' to whichever file manages your $shell_name startup, then restart your shell." >&2
-        continue
-      fi
-    fi
-
-    if _file_has_active_reference "$rc_file" '.local/bin'; then
-      echo "  ✓ $rc_file already has ~/.local/bin on PATH"
-      continue
-    fi
-
-    command -v "$shell_name" >/dev/null 2>&1 || continue
-
-    backup=""
-    if [ -f "$rc_file" ]; then
-      backup="${rc_file}.bak.$(date +%Y%m%d%H%M%S)"
-      if ! cp -- "$rc_file" "$backup"; then
-        echo "[install] warning: could not back up $rc_file; skipping PATH setup for it" >&2
-        continue
-      fi
-    fi
-
-    # Negating a redirected `{ }` group directly (`if ! { ...; } >> file`)
-    # does not propagate the group's own redirect-open failure on bash —
-    # verified on both macOS system bash 3.2 and bash 5.3. Using the
-    # un-negated group as the if-condition itself detects the failure
-    # correctly and is still exempt from `set -e` as an if-condition.
-    if {
-      printf '\n# BEGIN claude-config: ensure ~/.local/bin on PATH\n'
-      printf '%s\n' "$export_line"
-      printf '# END claude-config: ensure ~/.local/bin on PATH\n'
-    } >> "$rc_file"; then
-      :
-    else
-      _undo_local_bin_append "$rc_file" "$backup" "could not append to $rc_file"
-      continue
-    fi
-
-    if ! "$shell_name" -n "$rc_file" 2>/dev/null; then
-      _undo_local_bin_append "$rc_file" "$backup" "appending to $rc_file produced invalid $shell_name syntax"
-      continue
-    fi
-    if [ -n "$backup" ]; then
-      rm -f -- "$backup"
-    fi
+    # shellcheck disable=SC2088 # single-quoted deliberately -- '~/.local/bin
+    # on PATH' is display text for log messages, not a path to expand.
+    _ensure_rc_block "$shell_name" '.local/bin' '~/.local/bin on PATH' "$export_line" "$block_content"
   done
 }
 # INSTALL_TEST_FIXTURE: local-bin-path — end
@@ -1049,7 +1181,7 @@ if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1
   # shellcheck disable=SC2016 # single-quoted for literal display text — the
   # backtick-quoted tokens are markdown-style formatting, not command
   # substitution; there is no shell expansion intended in either message.
-  printf '[install] warning: GNU coreutils `timeout` not in PATH; guard hooks will run jq and git checks (e.g. the agent-reviews/ ignore-state check) without timeout protection.\n' >&2
+  printf '[install] warning: GNU coreutils `timeout` not in PATH; guard hooks will run jq and git checks (e.g. the agent-reviews/ ignore-state check) without timeout protection, and every new shell will also run the settings.json render check (ensure-settings-render.sh, wired into ~/.bashrc and ~/.zshrc) uncapped -- not just inside a Claude Code session.\n' >&2
   # shellcheck disable=SC2016 # single-quoted for literal display text — the
   # backtick-quoted tokens are markdown-style formatting, not command
   # substitution; there is no shell expansion intended in this message.

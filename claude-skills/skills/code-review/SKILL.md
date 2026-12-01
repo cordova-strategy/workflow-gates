@@ -214,9 +214,9 @@ For `.claude/skills/**/SKILL.md` review, invoke `skill-review`. For `claude/.cla
 
 For `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`, and `<config-dir>/projects/*/memory/` (`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`) review, invoke `ai-instruction-and-memory-files`. It owns placement (which surface), duplication, length cap, and behavior test for instruction and memory files.
 
-35. **Permission scope** — Do `permissions.allow` rules in settings.json follow least-privilege? Flag blanket allows (`"Bash"`) where scoped (`"Bash(git:*)"`) would suffice. If permissions.allow rules were added or modified, invoke `/review-permissions` for deep security analysis.
+35. **Permission scope** — Do `permissions.allow` rules in settings.json or `settings.base.json` follow least-privilege? Flag blanket allows (`"Bash"`) where scoped (`"Bash(git:*)"`) would suffice. If permissions.allow rules were added or modified, invoke `/review-permissions` for deep security analysis.
 
-For hook reviews (`claude/.claude/hooks/*.sh`, hook entries in `settings.json`), invoke the `claude-hook-review` skill.
+For hook reviews (`claude/.claude/hooks/*.sh`, hook entries in `settings.json` or `settings.base.json`), invoke the `claude-hook-review` skill.
 
 When changed files are inside a plugin directory (identified by `.claude-plugin/plugin.json` present in the plugin's tree), or when `.claude-plugin/marketplace.json` is modified, invoke `plugin-semver` for version-bump discipline (hook-enforced at commit time by `require-plugin-version-bump.sh`, which ships with the `plugin-semver` plugin).
 

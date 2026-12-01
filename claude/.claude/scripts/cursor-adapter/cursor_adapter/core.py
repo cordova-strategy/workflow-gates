@@ -20,7 +20,7 @@ BASH_FLOOR = (5, 2)
 # A project choice: how long one version or floor probe may run. The same bound ends every probe in every entry point.
 # It equals the 2-second probe cap in claude/.claude/hooks/check-python-floor.sh.
 PROBE_BOUND_SECONDS = 2
-# A project choice, equal to the timeout of the SessionStart check-python-floor.sh registration in claude/.claude/settings.json.
+# A project choice, equal to the timeout of the SessionStart check-python-floor.sh registration in settings.base.json.
 CHECK_ENTRY_TIMEOUT_SECONDS = 10
 # A project choice: how long the sessionStart entry's host walk may run.
 # With the stdin read and the three probes at their bound, it keeps the entry inside CHECK_ENTRY_TIMEOUT_SECONDS.
@@ -239,6 +239,7 @@ SELF_CHECK_FIX_SENTENCE = (
 STOW_FIX_SENTENCE = (
     "Run `./install.sh` from the claude-config checkout, which stows it under the bare ~/.claude, or restore the file."
 )
+RENDER_FIX_SENTENCE = "Run `./install.sh` from the claude-config checkout, which renders it, or run render-settings.sh there."
 PATH_FIX_SENTENCE = (
     "Remove that entry from PATH, or put the tool's directory, absolute and without `..`, first on PATH, then re-run `install`."
 )
@@ -348,8 +349,9 @@ def checkout_claude_directory():
     return os.path.dirname(os.path.dirname(adapter_directory()))
 
 
-def settings_json_path():
-    return os.path.join(checkout_claude_directory(), "settings.json")
+def settings_base_json_path():
+    """The tracked source of every hook registration. `settings.json` is rendered from it and gitignored."""
+    return os.path.join(checkout_claude_directory(), "settings.base.json")
 
 
 def stow_shim_path():

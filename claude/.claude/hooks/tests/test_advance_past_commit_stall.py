@@ -26,8 +26,8 @@ from helpers import (
     AUTONOMOUS_SHIPPING_STATEMENT_LEAD,
     CANARY_CONTENT,
     HOOKS_DIR,
-    REPO_ROOT,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     TRAVERSAL_SESSION_ID,
     assert_ignored_by_repo_gitignore,
     build_path_without,
@@ -821,7 +821,6 @@ _REASON_LEAD_AFTER_CONFIG_DIR = (
 )
 _QUALIFIER_VARIABLE = "_CONFIG_SETTER_ENGINEER_ONLY_QUALIFIER"
 _DISABLE_COMMAND = "~/.claude/scripts/config-set.sh commit_stall_block false"
-_STOW_SOURCE_SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.json"
 
 
 @functools.cache
@@ -852,7 +851,7 @@ def _disable_command_from(reason: str, hook_config_dir: Path) -> str:
     qualifier_and_lead, disable_command = reason.split(lead, 1)
     assert qualifier_and_lead.endswith(f"{_engineer_only_qualifier()} ")
     assert disable_command == _DISABLE_COMMAND
-    ask_rules = json.loads(_STOW_SOURCE_SETTINGS_PATH.read_text())["permissions"]["ask"]
+    ask_rules = json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["ask"]
     assert f"Bash({disable_command})" in ask_rules
     assert ">>" not in reason
     assert ".commit-stall-block-disabled" not in reason

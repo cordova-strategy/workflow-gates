@@ -20,9 +20,9 @@ from typing import Any
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     REPO_ROOT,
+    SETTINGS_BASE_JSON,
     _build_subprocess_env,
     assert_ignored_by_repo_gitignore,
     build_isolated_hook,
@@ -37,7 +37,6 @@ from .test_bash_floor import SUB_FLOOR_BASH, requires_sub_floor_bash
 
 HOOK = HOOKS_DIR / "record-session-config-keys.sh"
 REGISTERED_COMMAND = "~/.claude/hooks/record-session-config-keys.sh"
-SETTINGS_JSON = CLAUDE_DIR / "settings.json"
 SCHEMA_PATH = HOOKS_DIR / "config-keys.psv"
 READER_DOC = REPO_ROOT / "docs/session-config-keys-log.md"
 
@@ -479,7 +478,7 @@ def assert_seam_intercepted(intercept_log: Path, *, guard: str, calls: int = 1) 
 
 class TestRegistration:
     def test_one_session_start_group_registers_the_hook_with_no_matcher_if_or_timeout(self):
-        hooks_by_event = json.loads(SETTINGS_JSON.read_text())["hooks"]
+        hooks_by_event = json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]
 
         events_registering_hook = [
             event

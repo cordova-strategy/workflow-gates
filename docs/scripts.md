@@ -436,7 +436,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   - `fetch-failed` with git's `couldn't find remote ref` line above it: `origin/HEAD` still names a default branch the remote has renamed or removed. Clear it with the `fetch` and `remote set-head origin -a` pair from the `no-origin-head` item.
   - `fetch-failed`: if the network and credentials check out, look recursively for `*.lock` under `refs/remotes/origin/` in the git common directory, which `git rev-parse --git-common-dir` prints. If one is there, first confirm no git process is running in that repository, then remove it. A killed fetch may leave such a lock, and it blocks the fetch only once the remote's default branch has advanced.
 
-- **`claude-auto.sh`** — starts an interactive Claude Code session in auto mode on a model auto mode accepts. Auto mode anchors a session to one concrete model for its whole lifetime, so `opusplan` (a plan-mode/execution pair) is not a valid session model for it — resolving that mismatch, for whoever has `opusplan` set as their own default, is the script's job; the repo's own default, `sonnet`, is already valid. It takes the same `--model` flag as `claude` and passes a caller-supplied one through untouched rather than injecting a competing second flag; with no flag it uses `ANTHROPIC_MODEL`, and with neither it falls back to `sonnet`, whose alias resolves to a model every provider accepts for auto mode. That final fallback is flat rather than a compatibility check — the script cannot read which model the user's settings resolve to, so it also fires when the configured default was already eligible. Scanning stops at a literal `--`, since everything after it is positional text rather than a flag to defer to. See [`docs/auto-mode.md`](auto-mode.md) for the eligible-model set and the rest of auto mode's setup.
+- **`claude-auto.sh`** — starts an interactive Claude Code session in auto mode on a model auto mode accepts. Auto mode anchors a session to one concrete model for its whole lifetime, so `opusplan` (a plan-mode/execution pair) is not a valid session model for it — resolving that mismatch, for whoever has `opusplan` set as their own default, is the script's job; a configured `sonnet` is already valid. It takes the same `--model` flag as `claude` and passes a caller-supplied one through untouched rather than injecting a competing second flag; with no flag it uses `ANTHROPIC_MODEL`, and with neither it falls back to `sonnet`, whose alias resolves to a model every provider accepts for auto mode. That final fallback is flat rather than a compatibility check — the script cannot read which model the user's settings resolve to, so it also fires when the configured default was already eligible. Scanning stops at a literal `--`, since everything after it is positional text rather than a flag to defer to. See [`docs/auto-mode.md`](auto-mode.md) for the eligible-model set and the rest of auto mode's setup.
 
   ```bash
   claude-auto                       # auto mode on Sonnet
@@ -468,10 +468,62 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   relocate-claude-config --allow-outside-home <new-path>   # permit a destination outside $HOME
   ```
 
-- **`register-marketplace.sh`** — registers the `claude-config` marketplace and installs the user-scope plugins declared in `enabledPlugins`, for one Claude Code config profile at a time. Resolves `<config-dir>/settings.json` through `_lib_config_dir()` in `claude/.claude/hooks/_lib.sh`, the same helper `marker.sh` uses — `CLAUDE_CONFIG_DIR` replaces the whole `~/.claude` directory, not just `$HOME` — exiting 0 with an explanatory message if that profile has no `settings.json` yet, rather than erroring. A **relative** `CLAUDE_CONFIG_DIR` is refused (non-zero exit) — unlike the `claude` CLI, which accepts one — because it resolves against the invocation cwd, so a caller needing a cwd-relative profile path must expand it to absolute before invoking. An unset-or-empty `$HOME` with no `CLAUDE_CONFIG_DIR` override is refused the same way, by its own message. Refuses to proceed if its resolved checkout root has no `.claude-plugin/marketplace.json`, rather than registering the wrong directory. `install.sh` calls this script once, unparameterized, for its own profile; a machine running multiple Claude Code config profiles can invoke it again per profile via `CLAUDE_CONFIG_DIR`. Each of its three registration steps (self-registration, `extraKnownMarketplaces`, `enabledPlugins` install) is independently idempotent, but the whole invocation aborts on the first failing step — `set -euo pipefail` (stricter than `install.sh`'s plain `set -e`: a `claude ... | jq ...` pipeline stage failing now aborts immediately too, not just the pipeline's last stage) — a caller retrying a failed profile from the top is safe, not merely convenient.
+- **`render-settings.sh`** — generates `<config-dir>/settings.json` (`$CLAUDE_CONFIG_DIR`, else `~/.claude`) from the tracked `settings.base.json`, an optional untracked `settings.overlay.json`, and the prior `settings.json`. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) states the contract: which keys base owns, which the overlay owns, what carries forward, what the stderr disclosure names, and what the render refuses.
+
+  - A prior `settings.json` the render cannot read as one JSON object counts as no prior state and gets a stderr warning that the render replaced it without carrying forward keys outside base and the overlay. A missing or dangling one gets none. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists the individual cases.
+  - The file's mode depends on render history. An unchanged render leaves the existing mode alone. A changed render writes the mode-600 file `mktemp` creates.
+  - A refusal or failure before the write leaves the previous `settings.json` in place, so an overlay defect holds back base changes until it is fixed.
+  - A base that sets an overlay-owned key the overlay does not override is also refused, so it holds back base changes the same way. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists the overlay-owned keys.
+  - `install.sh` renders `~/.claude` only. A new shell renders only the profile it resolves; the `ensure-settings-render.sh` entry below states which.
+  - A profile's `settings.base.json` comes from whatever stows claude-config into it, an out-of-repo mechanism that consumes `stow-packages.sh`'s rows. `install.sh` stows only into `$HOME`.
+  - Whatever stows claude-config into another profile should run the command below for it after each stow, and after each pull that changes `settings.base.json`. When nothing does, run it by hand at those times.
+  - A profile with no `settings.base.json` makes the command exit with a "settings.base.json not found" message that points at the stow.
+  - Whatever stows claude-config into a profile must not register or launch it until a render of it exits 0, because `register-marketplace.sh` exits 0 on a missing `settings.json` (see its entry below).
 
   ```bash
-  register-marketplace                                        # register for $HOME's own profile
+  CLAUDE_CONFIG_DIR=<absolute dir> ~/.claude/scripts/render-settings.sh   # render a non-default profile
+  ```
+
+  A profile whose `settings.json` is a dangling symlink at its first render silently loses every key base does not ship. CHANGELOG's "Migration, other profiles" bullet gives the steps. Render a profile before registering it, because `register-marketplace.sh` does nothing until the profile has a `settings.json`.
+
+  A profile whose `settings.json` lacks base's `permissions.deny` and `hooks` runs without them; [`docs/security-hardening.md`](security-hardening.md#limitations)'s Limitations section states the requirement on whatever stows a profile.
+
+  Copy any value you still want out of `claude/.claude/settings.json`, then delete it, if that file exists in the checkout as a gitignored stray. A session that writes through a dangling `~/.claude/settings.json` symlink recreates it there. A pull is not blocked by it and may replace it silently, and `install.sh` leaves it in place. The render reads it while `~/.claude/settings.json` still symlinks to it, then replaces the symlink.
+
+- **`ensure-settings-render.sh`** — runs `render-settings.sh` in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`, so a missing, dangling, or corrupted `settings.json` is repaired without a Claude Code session. A `settings.base.json` change therefore reaches `settings.json` at the next such shell or the next `./install.sh` or `render-settings.sh` run, not on `git pull`. These cases never render on their own, and a case not listed, such as zsh with `ZDOTDIR` set (which reads `$ZDOTDIR/.zshrc`, not `~/.zshrc`) or an IDE or desktop launch, may not render either:
+
+  - fish, which `install.sh` does not wire.
+  - An rc file that is a symlink with no already-sourced `.local` companion, where `install.sh` warns instead of writing the block.
+  - A bash login shell whose profile does not source `~/.bashrc`.
+  - A non-interactive launch that reads no rc file (cron, a launchd or systemd unit, or a headless `claude -p` under one).
+  - A shell installed after `install.sh` ran, since `install.sh` writes no block for a shell that is absent.
+  - A profile selected after the rc file ran, by direnv or a `CLAUDE_CONFIG_DIR=<dir> claude` prefix.
+
+  In those cases run `~/.claude/scripts/render-settings.sh` by hand, prefixed with `CLAUDE_CONFIG_DIR=<dir>` for a non-default profile. When it changes `settings.json` it prints a line naming any key it carried forward, dropped, or applied from the overlay.
+
+  - `install.sh` wires the block with the same rc-file handling as the `~/.local/bin` PATH export.
+  - The rc block carries no interactivity guard of its own. A non-interactive bash runs it when the user's `~/.bashrc` lacks an early return for non-interactive shells:
+    - `ssh host cmd`, for a bash built to source `~/.bashrc` under sshd, as Ubuntu's is. This is unverified for Homebrew or source builds.
+    - A `BASH_ENV` pointing at the rc file.
+    - A `bash -lc` whose profile sources `~/.bashrc`.
+  - These shells skip the block:
+    - A bash whose distro skeleton `~/.bashrc` returns early for non-interactive shells (Debian's does).
+    - A non-interactive zsh, which reads no `~/.zshrc`.
+  - Each non-interactive run costs one render pass and can print a failed-render hint on stderr.
+  - The block exports `CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE` to the script only, and skips itself when that variable is already set to a non-empty value. The script is itself a bash that sources `BASH_ENV` before its body, so a `BASH_ENV` naming an rc file that carries the block runs the script once instead of re-entering without bound.
+  - The block ends with status 0 whether the script is present, absent, or failing, so sourcing the rc file never fails the caller.
+  - The script renders only the profile the shell resolves, `$CLAUDE_CONFIG_DIR` else `~/.claude`. It renders `~/.claude` without checking for a `settings.base.json`. It renders any other profile only when that profile holds one, and stays silent otherwise.
+  - A failed render prints a hint on stderr that names the profile directory and the command that re-renders it, and says an existing `settings.json` keeps its previous deny rules and hooks, or that no deny rules or hooks are active when `settings.json` is missing or dangling.
+  - A render killed by its cap says so instead of pointing at an error, since it printed none.
+  - With neither `timeout` nor `gtimeout` on PATH the render runs uncapped and prints no note.
+  - The script sources no library and runs under whatever bash its `#!/usr/bin/env bash` shebang resolves, with no bash floor check. Whether `render-settings.sh` succeeds under a bash older than the floor is unverified.
+  - The profile gate compares directories, so a trailing slash or a symlink spelling of `~/.claude` still counts as the default profile.
+  - A failing render exits 0 after its warning, but an unset `HOME` (`set -u`) or a closed stderr pipe (SIGPIPE, under its default disposition) ends the script non-zero. The rc block's `|| :` keeps the script's non-zero exit from failing a shell start.
+
+- **`register-marketplace.sh`** — registers the `claude-config` marketplace and installs the user-scope plugins declared in `enabledPlugins`, for one Claude Code config profile at a time. Resolves `<config-dir>/settings.json` through `_lib_config_dir()` in `claude/.claude/hooks/_lib.sh`, the same helper `marker.sh` uses — `CLAUDE_CONFIG_DIR` replaces the whole `~/.claude` directory, not just `$HOME` — exiting 0 with an explanatory message if that profile has no `settings.json` yet, rather than erroring. A **relative** `CLAUDE_CONFIG_DIR` is refused (non-zero exit) — unlike the `claude` CLI, which accepts one — because it resolves against the invocation cwd, so a caller needing a cwd-relative profile path must expand it to absolute before invoking. An unset-or-empty `$HOME` with no `CLAUDE_CONFIG_DIR` override is refused the same way, by its own message. Refuses to proceed if its resolved checkout root has no `.claude-plugin/marketplace.json`, rather than registering the wrong directory. `install.sh` calls this script once, unparameterized, so it registers the profile an inherited `CLAUDE_CONFIG_DIR` names, else `~/.claude`; a machine running multiple Claude Code config profiles can invoke it again per profile via `CLAUDE_CONFIG_DIR`. Each of its three registration steps (self-registration, `extraKnownMarketplaces`, `enabledPlugins` install) is independently idempotent, but the whole invocation aborts on the first failing step — `set -euo pipefail` (stricter than `install.sh`'s plain `set -e`: a `claude ... | jq ...` pipeline stage failing now aborts immediately too, not just the pipeline's last stage) — a caller retrying a failed profile from the top is safe, not merely convenient.
+
+  ```bash
+  register-marketplace                                        # register the profile an inherited CLAUDE_CONFIG_DIR names, else ~/.claude
   CLAUDE_CONFIG_DIR=~/.claude-work register-marketplace        # register for a different profile
   ```
 
@@ -497,7 +549,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   ~/.claude/scripts/ensure-account-dir.sh briefs
   ```
 
-- **`config-set.sh`** — writes one `claude-config.toml` key (`config-set.sh <key> <value>`, value passed bare) and reads it back; `config-get.sh` is its read counterpart. The four `permissions.ask` entries in `claude/.claude/settings.json` name the permissive command for each enforcement-critical key. See `docs/config-file.md` § "Writing a value".
+- **`config-set.sh`** — writes one `claude-config.toml` key (`config-set.sh <key> <value>`, value passed bare) and reads it back; `config-get.sh` is its read counterpart. The four `permissions.ask` entries in `claude/.claude/settings.base.json` name the permissive command for each enforcement-critical key. See `docs/config-file.md` § "Writing a value".
 
   ```bash
   ~/.claude/scripts/config-set.sh commit_stall_block false

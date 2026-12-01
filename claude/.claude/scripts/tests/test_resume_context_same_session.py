@@ -22,6 +22,7 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     SHELL_COMMAND_PREFIX,
     SKILLS_DIR,
     SLASH_COMMAND_BARE,
@@ -46,7 +47,6 @@ _FIND_CONSUMED_SCRIPT = SCRIPTS_DIR / "find-consumed-continuity-file.sh"
 _ANNOUNCE_HOOK = HOOKS_DIR / "announce-resume-command.sh"
 _CONSUME_HOOK = HOOKS_DIR / "consume-durable-continuity-file-on-read.sh"
 _LIB_SH = HOOKS_DIR / "_lib.sh"
-_SETTINGS_PATH = HOOKS_DIR.parent / "settings.json"
 _SKILL_MD = SKILLS_DIR / "resume-context" / "SKILL.md"
 
 # The single list of stdout keys the script emits. This module ties it to the
@@ -1625,7 +1625,7 @@ def _hook_matcher_applies_to_tool(matcher: str | None, tool_name: str) -> bool:
 
 
 def _registered_pre_tool_use_read_hooks() -> list[Path]:
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     hooks = []
     for group in settings["hooks"]["PreToolUse"]:
         if not _hook_matcher_applies_to_tool(group.get("matcher"), "Read"):

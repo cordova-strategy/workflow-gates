@@ -36,7 +36,7 @@ from .core import (
     parse_json_bytes,
     read_bytes_or_refuse,
     read_json_object,
-    settings_json_path,
+    settings_base_json_path,
     stow_adapter_path,
     stow_hook_path,
     stow_shim_path,
@@ -84,7 +84,7 @@ def is_settings_hooks_object(hooks):
 
 
 def read_registrations(settings_path):
-    """Every settings.json hook registration, deduplicated by (event, matcher, script) once `if:` is dropped.
+    """Every settings.base.json hook registration, deduplicated by (event, matcher, script) once `if:` is dropped.
 
     Raises AdapterError, naming it, for a hook that is not a command hook and for two registrations of one key that differ in
     `timeout` or `onFailure`, because either would silently drop or weaken a gate. It raises too for a `hooks` member that is
@@ -103,7 +103,7 @@ def read_registrations(settings_path):
                 command = hook.get("command")
                 if hook.get("type", "command") != "command" or not isinstance(command, str):
                     raise AdapterError(
-                        f"A hook under {event}|{group.get('matcher') or '*'} in settings.json is not a command hook, "
+                        f"A hook under {event}|{group.get('matcher') or '*'} in settings.base.json is not a command hook, "
                         "which the adapter does not translate."
                     )
                 registration = Registration(
@@ -112,7 +112,7 @@ def read_registrations(settings_path):
                 first = seen.setdefault(registration.key, registration)
                 if (first.timeout, first.fail_closed) != (registration.timeout, registration.fail_closed):
                     raise AdapterError(
-                        f"The registration {registration.key} appears twice in settings.json with a different `timeout` or "
+                        f"The registration {registration.key} appears twice in settings.base.json with a different `timeout` or "
                         "`onFailure`, so the adapter cannot tell which one applies."
                     )
     return list(seen.values())
@@ -344,7 +344,7 @@ def generate_entries(*, python_path, registrations=None, listed_keys=None, shim_
 
     `only_key` renders one registration's entries and nothing else, ignoring the listed exceptions."""
     shim = load_shim()
-    registrations = registrations if registrations is not None else read_registrations(settings_json_path())
+    registrations = registrations if registrations is not None else read_registrations(settings_base_json_path())
     listed = (
         listed_keys if listed_keys is not None else exception_keys(os.path.join(adapter_directory(), PARITY_EXCEPTIONS_FILE_NAME))
     )
@@ -382,7 +382,7 @@ def generate_entries(*, python_path, registrations=None, listed_keys=None, shim_
             emitted.append(EmittedEntry(cursor_event, label, entry, fail_closed, registration.key, deadline))
     if only_key is not None:
         if not emitted:
-            raise AdapterError(f"No settings.json registration has the key {only_key}.")
+            raise AdapterError(f"No settings.base.json registration has the key {only_key}.")
         return emitted
     emitted += adapter_only_entries(shim, python_path, shim_script)
     assert_generation_invariants(shim, emitted)

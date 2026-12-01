@@ -35,9 +35,9 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     _build_subprocess_env,
     _sourced_value,
     ambient_umask,
@@ -87,7 +87,6 @@ AUDIT_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # A timezone far from UTC, so a local-time timestamp cannot pass as UTC.
 NON_UTC_TIMEZONE = "Pacific/Auckland"
 AUDIT_TIMESTAMP_MAX_AGE_SECONDS = 120
-SETTINGS_JSON = CLAUDE_DIR / "settings.json"
 
 
 class Sandbox:
@@ -1626,7 +1625,7 @@ class TestRegistration:
 
     def test_session_start_entry_is_startup_matched_literal_command_with_no_timeout(self):
         """No timeout: the hook spawns no `claude`, so the harness default applies as it does to the sibling entries."""
-        session_start_groups = json.loads(SETTINGS_JSON.read_text())["hooks"]["SessionStart"]
+        session_start_groups = json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]["SessionStart"]
         matching_groups = [
             group
             for group in session_start_groups

@@ -137,7 +137,7 @@ Two bundled skills are name-only instead of fully disabled — they are availabl
 | `/run` | Launches and drives "this project's app" — claude-config is dotfiles, no app to drive. Out of scope. |
 | `/schedule` | Cron-scheduled remote agents (routines). Not part of this repo's skill-authoring / review-pipeline workflow. |
 | `/security-review` | Superseded by `/code-review` specialist routing (ciso-reviewer agent fires automatically). |
-| `/update-config` | Bundled generic settings.json editor. Redundant with `/review-permissions` (permissions.allow), `/claude-hook-review` (hooks), `/skill-review` (skill bodies), and `/agent-review` (agent bodies); remaining env/model/theme edits are trivial direct file changes. |
+| `/update-config` | Bundled generic settings.json editor. Redundant with `/review-permissions` (permissions.allow), `/claude-hook-review` (hooks), `/skill-review` (skill bodies), and `/agent-review` (agent bodies); `model`/`theme` are set via `/config`/`/theme` and persist automatically across renders, and `settings.overlay.json` accepts only a short allowlist of `env` names (see [Auto mode](auto-mode.md#what-to-put-in-settingsoverlayjson)). |
 | `/verify` | Manual-verification skill that drives the app to confirm a change. Same scope mismatch as `/run` — claude-config skills and hooks are verified via `pytest claude/.claude/`. |
 
 ### Re-enable for your session
@@ -154,7 +154,7 @@ Persistent per-project: add to the repository's own `.claude/settings.local.json
 }
 ```
 
-`.claude/settings.local.json` is per-repository, not per-user — there is no untracked settings file at the user's home config directory, only `~/.claude/settings.json` (tracked, shared by every stow consumer). A re-enable added this way applies to sessions in this one repository. It overrides `settings.json` at the same scope, so the repo's `"off"` entry does not win. Remove the entry (or set to `"on"`) to restore. Reference: [Claude Code skills — Override skill visibility from settings](https://code.claude.com/docs/en/skills.md).
+`.claude/settings.local.json` is per-repository, not per-user — a re-enable added this way applies to sessions in this one repository. It overrides `settings.json` at the same scope, so the repo's `"off"` entry does not win. Remove the entry (or set to `"on"`) to restore. This repo's untracked, home-config-directory `settings.overlay.json` (see [Auto mode](auto-mode.md#what-to-put-in-settingsoverlayjson)) does not cover `skillOverrides`, so a global re-enable still has no untracked home outside per-repo `.claude/settings.local.json`. Reference: [Claude Code skills — Override skill visibility from settings](https://code.claude.com/docs/en/skills.md).
 
 ## Skill evals
 
@@ -239,11 +239,11 @@ Stowed skills from claude-config use a small fraction of the skill-listing budge
 }
 ```
 
-`.claude/settings.local.json` overrides `settings.json` at the same (repository) scope, so this raise applies only to that one project without forking the stowed config — there is no untracked settings file at the user's home config directory to raise it globally in. Reference: [Claude Code settings — skillListingBudgetFraction](https://code.claude.com/docs/en/settings).
+`.claude/settings.local.json` overrides `settings.json` at the same (repository) scope, so this raise applies only to that one project without forking the stowed config. To raise it globally, set `skillListingBudgetFraction` in the untracked `settings.overlay.json` in your home config directory (see [Auto mode](auto-mode.md#what-to-put-in-settingsoverlayjson)); `render-settings.sh` merges it into the `settings.json` Claude Code reads. Reference: [Claude Code settings — skillListingBudgetFraction](https://code.claude.com/docs/en/settings).
 
-Tools have an analogous per-tool lever — `disableArtifact`/`disableWorkflows` — for the two largest eagerly-loaded built-in tool schemas, both disabled by default in the shared `settings.json`: see `design-decisions.md` §31.
+Tools have an analogous per-tool lever — `disableArtifact`/`disableWorkflows` — for the two largest eagerly-loaded built-in tool schemas, both disabled by default in the shared `settings.base.json`: see `design-decisions.md` §31.
 
-claude.ai skill sync is also disabled by default in the shared `settings.json`: see `docs/design-decisions/claude-ai-skill-sync-disabled-by-default.md` for the recovery path and scope details.
+claude.ai skill sync is also disabled by default in the shared `settings.base.json`: see `docs/design-decisions/claude-ai-skill-sync-disabled-by-default.md` for the recovery path and scope details.
 
 ## Project-specific layers
 

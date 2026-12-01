@@ -40,8 +40,9 @@
 #
 # No dedup state and no enable/disable sentinel: every qualifying mention
 # fires, including a repeat within one prompt or across a conversation, and
-# there is no per-machine kill switch short of editing settings.json —
+# the only kill switch is removing its settings.base.json registration —
 # both deliberate engineer decisions, not oversights.
+# The next render reverts a removal made only in the live settings.json.
 #
 # Prompt text is partly untrusted — pasted issues, logs, and web content
 # reach this hook verbatim — so the token grammar is the trust boundary; the

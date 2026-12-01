@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
+from ._install_sh_blocks import RC_HELPERS_END, RC_HELPERS_START, extract_install_sh_block
+
 _BASH = shutil.which("bash") or "/bin/bash"
 
 
@@ -18,24 +19,19 @@ _FIXTURE_END = "# INSTALL_TEST_FIXTURE: local-bin-path — end"
 
 
 def _extract_local_bin_block() -> str:
-    """Return the ensure_local_bin_on_path function body from install.sh.
+    """Return the rc-block-helpers block (_ensure_rc_block and its two
+    siblings) followed by ensure_local_bin_on_path's own definition.
 
-    Same extraction strategy as test_install_sh_continuity_hardening.py:
-    delimited by marker comments rather than shell-syntax matching, so a
-    future reorder or nested conditional can't silently pick up the wrong
-    text while the test keeps passing.
+    ensure_local_bin_on_path calls _ensure_rc_block, which the separate
+    rc-block-helpers block defines (shared with ensure_settings_render), so
+    extracting local-bin-path alone would fail with "command not found" for
+    _ensure_rc_block. The helpers are therefore extracted first and the
+    local-bin-path block second, mirroring how install.sh itself defines both
+    before either function is ever called.
     """
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
-    assert "ensure_local_bin_on_path" in block, (
-        f"extracted block is missing the function; markers in {_INSTALL_SH} are "
-        f"probably misplaced. Got: {block!r}"
-    )
-    return block
+    return extract_install_sh_block(
+        RC_HELPERS_START, RC_HELPERS_END, "_ensure_rc_block"
+    ) + extract_install_sh_block(_FIXTURE_START, _FIXTURE_END, "ensure_local_bin_on_path")
 
 
 def _run_local_bin_block(test_home: Path, path: str | None = None) -> subprocess.CompletedProcess:

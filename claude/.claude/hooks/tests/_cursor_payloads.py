@@ -27,11 +27,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, init_git_repo_with_commit, write_prewarmed_stub
+from helpers import HOOKS_DIR, REPO_ROOT, SETTINGS_BASE_JSON, init_git_repo_with_commit, write_prewarmed_stub
 
 from ._cursor_adapter_namespace import ADAPTER_PACKAGE_NAME, AdapterNamespace
 
-SETTINGS_JSON = CLAUDE_DIR / "settings.json"
 ADAPTER_DIR = REPO_ROOT / "claude" / ".claude" / "scripts" / "cursor-adapter"
 LIB_SH = HOOKS_DIR / "_lib.sh"
 SHIM = ADAPTER_DIR / "hook-shim.py"
@@ -66,14 +65,14 @@ DELIVERED_PHASE_NUMBER = 4
 
 
 def registration_key(event: str, matcher: str, script: str) -> str:
-    """The key `event|matcher|script` that names one settings.json hook registration. An absent matcher is `*`."""
+    """The key `event|matcher|script` that names one settings.base.json hook registration. An absent matcher is `*`."""
     return f"{event}|{matcher or '*'}|{script}"
 
 
 def settings_registrations() -> list[tuple[str, str, str]]:
-    """(event, matcher, script) for every hook command in settings.json, in file order. An absent matcher is `*`."""
+    """(event, matcher, script) for every hook command in settings.base.json, in file order. An absent matcher is `*`."""
     triples = []
-    for event, entries in load_json(SETTINGS_JSON)["hooks"].items():
+    for event, entries in load_json(SETTINGS_BASE_JSON)["hooks"].items():
         for entry in entries:
             for hook in entry["hooks"]:
                 triples.append((event, entry.get("matcher") or "*", hook["command"].rsplit("/", 1)[-1]))

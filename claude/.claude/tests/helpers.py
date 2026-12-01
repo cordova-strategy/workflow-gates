@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import pytest
 
 CLAUDE_DIR = Path(__file__).resolve().parent.parent
+SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 REPO_ROOT = CLAUDE_DIR.parent.parent
 
 HOOKS_DIR = CLAUDE_DIR / "hooks"
@@ -445,6 +446,36 @@ def link_bash_into(bin_dir: Path) -> Path:
     return link
 
 
+def run_with_open_stdin(
+    argv: list[str], *, env: dict[str, str], timeout: float = 5
+) -> subprocess.CompletedProcess:
+    """Run `argv` with stdin as a pipe that is never written to or closed.
+
+    A child that reads stdin blocks on it, so it raises `subprocess.TimeoutExpired`
+    instead of exiting. `subprocess.run(stdin=PIPE)` is unsuitable because its
+    `communicate()` closes stdin and hands the child EOF.
+
+    Stdout and stderr go to temporary files, not pipes, so output larger than a
+    pipe buffer cannot stall the child and a grandchild that outlives it cannot
+    delay the return.
+    """
+    with (
+        tempfile.TemporaryFile("w+") as stdout_file,
+        tempfile.TemporaryFile("w+") as stderr_file,
+        subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=stdout_file, stderr=stderr_file, env=env) as process,
+    ):
+        try:
+            returncode = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        completed = subprocess.CompletedProcess(argv, returncode, stdout_file.read(), stderr_file.read())
+    check_shell_exec(argv, env, None, completed)
+    return completed
+
+
 def _shell_exec_argv_strings(argv) -> list[str]:
     """`argv` as `str` elements. Accepts `str`, `bytes` and `Path` elements, or a single such value."""
     if isinstance(argv, str | bytes | os.PathLike):
@@ -600,6 +631,7 @@ def install_shell_exec_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     A `shell=True` call is not inspected: its argv is one command string with no
     argv[0] to inspect, so the guard cannot tell which file the shell execs.
     `Popen`, `call` and `check_call` bypass the guard: it wraps `subprocess.run` only.
+    `run_with_open_stdin` is built on `Popen` and applies `check_shell_exec` itself.
     """
     real_run = subprocess.run
 
@@ -1003,13 +1035,13 @@ def session_start_additional_context(result: subprocess.CompletedProcess) -> str
 
 
 def session_start_registrations() -> list[tuple[str, dict]]:
-    """Returns (matcher, hook entry) for every settings.json SessionStart hook, with "" for a matcher-less group."""
-    groups = json.loads((CLAUDE_DIR / "settings.json").read_text())["hooks"]["SessionStart"]
+    """Returns (matcher, hook entry) for every settings.base.json SessionStart hook, with "" for a matcher-less group."""
+    groups = json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]["SessionStart"]
     return [(group.get("matcher", ""), hook) for group in groups for hook in group["hooks"]]
 
 
 def session_start_registered_timeouts(script_name: str) -> list[int | None]:
-    """Returns the `timeout` of every settings.json SessionStart entry whose command ends in `/script_name`."""
+    """Returns the `timeout` of every settings.base.json SessionStart entry whose command ends in `/script_name`."""
     return [
         hook.get("timeout")
         for _, hook in session_start_registrations()
@@ -1018,7 +1050,7 @@ def session_start_registered_timeouts(script_name: str) -> list[int | None]:
 
 
 def session_start_matchers_registering(script_name: str) -> list[str]:
-    """Returns the matcher of every settings.json SessionStart entry whose command ends in `/script_name`."""
+    """Returns the matcher of every settings.base.json SessionStart entry whose command ends in `/script_name`."""
     return [
         matcher
         for matcher, hook in session_start_registrations()
@@ -1306,7 +1338,7 @@ def pretooluse_wired_entries(hook: Path) -> list[tuple[str, dict]]:
     convention is a coincidence of current data, not a guarantee.
     """
     if hook.parent == HOOKS_DIR:
-        config_path = CLAUDE_DIR / "settings.json"
+        config_path = SETTINGS_BASE_JSON
         expected_invocation = f"~/.claude/hooks/{hook.name}"
     else:
         config_path = hook.parent / "hooks.json"
@@ -2328,7 +2360,7 @@ def stage_settings(repo: Path, settings_file: Path, content: str) -> None:
     """Write `content` to `settings_file` and stage it."""
     settings_file.write_text(content)
     subprocess.run(
-        ["git", "add", "claude/.claude/settings.json"],
+        ["git", "add", "claude/.claude/settings.base.json"],
         cwd=repo, check=True,
     )
 
@@ -3038,7 +3070,8 @@ def path_with_failing_tool_shim(
     `arg_pattern` the shim exits `exit_status` on every call. With one, it exits `exit_status` only when an
     argument matches the shell `case` pattern (e.g. `-s`, `*sort_by*`) and proxies every other call to the
     real tool, which isolates the failure to one call shape. `exit_status` defaults to 1, which `grep` reads
-    as "no match"; pass 2 to fake a `grep` engine error. The caller skips a test that needs a tool the host lacks."""
+    as "no match"; pass 2 to fake a `grep` engine error. With an `arg_pattern`, asserts the real tool exists
+    on the host."""
     shim = bin_dir / tool
     if arg_pattern is None:
         bin_dir.mkdir(parents=True, exist_ok=True)
@@ -3049,6 +3082,18 @@ def path_with_failing_tool_shim(
         assert real_tool is not None, f"{tool} not found in PATH"
         _write_arg_matching_exit_shim(shim, shlex.quote(real_tool), arg_pattern, exit_status)
     return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
+def write_prelude_then_exec_real_shim(bin_dir: Path, tool: str, prelude_body: str) -> None:
+    """The real `tool` is resolved at write time, so the shim never recurses into itself. The prelude
+    may `exit` to stand in for the tool. Asserts the tool exists on the host rather than skipping."""
+    real_tool = shutil.which(tool)
+    assert real_tool is not None, f"{tool} must be installed to run this test"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    shim = bin_dir / tool
+    prelude_terminator = "" if prelude_body.endswith("\n") else "\n"
+    shim.write_text(f'#!/bin/bash\n{prelude_body}{prelude_terminator}exec {shlex.quote(real_tool)} "$@"\n')
+    shim.chmod(0o755)
 
 
 def _make_git_recording_argv(bin_dir: Path, log_file: Path, action: str = "") -> Path:
@@ -3801,6 +3846,25 @@ def installed_locale_where(bash_condition: str, probe_argument: str, *, absent_m
     if os.environ.get("CI"):
         pytest.fail(f"{absent_message}; CI must provide one")
     pytest.skip(absent_message)
+
+
+# Must equal the name of the step in .github/workflows/tests.yml that installs stow and direnv.
+CI_SHELL_TOOLS_INSTALL_STEP = "Install stow and direnv"
+# Must equal the name of the step in .github/workflows/tests.yml that installs the pinned zsh.
+CI_ZSH_INSTALL_STEP = "Install the pinned zsh package"
+
+
+def require_real_binary(name: str, install_step: str) -> str:
+    """Path of the real `name` binary; skips when absent locally.
+    Fails under GITHUB_ACTIONS, not the generic CI var, because the assertion is about this workflow's own `install_step`."""
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    binary_path = shutil.which(name)
+    if binary_path is None:
+        if os.environ.get("GITHUB_ACTIONS"):
+            pytest.fail(f'{name} missing in CI — .github/workflows/tests.yml step "{install_step}" must install it')
+        pytest.skip(f"{name} not installed")
+    return binary_path
 
 
 def locale_that_widens_ascii_ranges() -> str:

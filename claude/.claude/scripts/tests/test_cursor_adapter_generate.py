@@ -246,7 +246,7 @@ class TestGeneratedEntries:
         hooks: object,
     ) -> None:
         settings = self._settings(tmp_path, hooks)
-        monkeypatch.setattr(adapter, "settings_json_path", lambda: settings)
+        monkeypatch.setattr(adapter, "settings_base_json_path", lambda: settings)
 
         status = adapter.main(["generate"])
 
@@ -266,7 +266,7 @@ class TestGeneratedEntries:
     def test_every_settings_registration_is_emitted_or_listed_and_no_listed_one_is_emitted(
         self, adapter: types.ModuleType
     ) -> None:
-        registrations = adapter.read_registrations(adapter.settings_json_path())
+        registrations = adapter.read_registrations(adapter.settings_base_json_path())
         listed = adapter.exception_keys(str(ADAPTER_DIR / "parity-exceptions.json"))
         emitted_keys = {item.registration_key for item in all_entries(adapter)}
         keys = {registration.key for registration in registrations}
@@ -300,7 +300,7 @@ class TestGeneratedEntries:
 
     def test_print_entry_with_an_unknown_key_refuses(self, adapter: types.ModuleType, capsys: pytest.CaptureFixture) -> None:
         assert adapter.main(["generate", "--print-entry", "PreToolUse|Nope|nothing.sh", "--shim", "/s"]) == 1
-        assert "No settings.json registration" in capsys.readouterr().err
+        assert "No settings.base.json registration" in capsys.readouterr().err
 
     def test_print_entry_without_a_shim_path_refuses_and_prints_no_document(
         self, adapter: types.ModuleType, capsys: pytest.CaptureFixture
@@ -409,7 +409,7 @@ class TestReadGateBothEvents:
     def test_every_pre_tool_use_read_gate_registers_on_pre_tool_use_and_before_read_file(self, adapter: types.ModuleType) -> None:
         registrations = [
             registration
-            for registration in adapter.read_registrations(adapter.settings_json_path())
+            for registration in adapter.read_registrations(adapter.settings_base_json_path())
             if registration.event == "PreToolUse" and "Read" in registration.matcher.split("|")
         ]
         assert registrations

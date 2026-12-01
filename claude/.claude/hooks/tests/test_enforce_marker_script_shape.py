@@ -11,10 +11,10 @@ import time
 
 import pytest
 from helpers import (
-    CLAUDE_DIR,
     HOOKS_DIR,
     LARGE_MULTILINE_TAIL,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     build_path_without,
     run_hook,
     run_hook_reason,
@@ -4276,7 +4276,7 @@ class TestPrescriptionAllowlistAlignment:
 
     @staticmethod
     def _allowed_bash_commands() -> set[str]:
-        settings = json.loads((CLAUDE_DIR / "settings.json").read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
         allow_entries = settings.get("permissions", {}).get("allow", [])
         commands = set()
         for entry in allow_entries:

@@ -270,6 +270,7 @@ Untested:
 - Headless `-p` runs.
 - Older Claude Code versions.
 - The shipped hook's reason text in any configuration.
+- `dontAsk` in a live session.
 
 Separately, OWASP's [GenAI Security Project — LLM01:2025 Prompt
 Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) gives a
@@ -549,7 +550,7 @@ CLAUDE.md's Shipping bullet tells the agent to commit, push the current branch a
 - **The blocklist scan and the PII scan wait on files.** The project-name blocklist scan needs a populated `<config-dir>/private-projects.md`, and the PII tier of `deny-pii-in-commits.sh` needs `<config-dir>/pii-patterns.md`. Each file is read from `<config-dir>` and, when absent there, from `~/.claude`. In an ungated repo the blocklist scan never runs, whatever `private-projects.md` holds.
 - **Only the credential-value scan fires in every repo.** It is the credential-value tier of `deny-pii-in-commits.sh`, and it covers the commit-concluding forms only: `git commit` and `git merge`, `rebase`, `cherry-pick` or `revert` with `--continue`. In an ungated repo, a PR or issue body goes unscanned by `deny-private-project-refs.sh`.
 - **The compact hook's statement defers to CLAUDE.md for its limits.** The statement states no default-branch, merge, force-push or fork limit of its own. CLAUDE.md's Shipping bullet carries the push scope and the force-push limit, and Agent Core carries the human-only merge and the rule that a fork or subagent returns its work. Whether CLAUDE.md stays in the agent's context after compaction is not verified.
-- **The Stop hook's block reason hands the agent a config write.** When `_config.sh` defines the engineer-only qualifier text, the reason prints a `config-set.sh` command, to run only on the engineer's explicit instruction, that writes the permissive value `commit_stall_block = false` and turns the hook off for the whole config dir. One of the four `permissions.ask` rules in `claude/.claude/settings.json` names that command, not a Bash append. The setter is a named exception to the rule in [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md) that every enforcement-critical write path be one where impersonating the human buys nothing, and `docs/config-file.md` § "Writing a value" states the exception, what gates an agent write to the file and what is not established.
+- **The Stop hook's block reason hands the agent a config write.** When `_config.sh` defines the engineer-only qualifier text, the reason prints a `config-set.sh` command, to run only on the engineer's explicit instruction, that writes the permissive value `commit_stall_block = false` and turns the hook off for the whole config dir. One of the four `permissions.ask` rules in `claude/.claude/settings.base.json` names that command, not a Bash append. The setter is a named exception to the rule in [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md) that every enforcement-critical write path be one where impersonating the human buys nothing, and `docs/config-file.md` § "Writing a value" states the exception, what gates an agent write to the file and what is not established.
 - **A PR body can carry engineer quotes to whatever repository the PR is opened against.** The review-narrative ledger logs engineer quotes at review stops, and `review-ledger.sh render` puts the live decisions, quotes included, into the PR body when given `--pr-json`. See [`hooks.md`](hooks.md)'s `session-marker-dashboard.sh` entry and [`scripts.md`](scripts.md)'s `review-ledger.sh` entry.
 
 ## Required server-side branch protection
@@ -633,15 +634,34 @@ variables include:
 - `DISABLE_TELEMETRY` — disable usage telemetry.
 - `CLAUDE_CODE_ENABLE_TELEMETRY` — OpenTelemetry export (off unless set).
 - `DISABLE_ERROR_REPORTING` — disable error reporting to Anthropic.
-- `DISABLE_BUG_COMMAND` — disable the `/bug` command.
-- `DISABLE_NON_ESSENTIAL_TRAFFIC` — block non-essential external calls.
+- `DISABLE_FEEDBACK_COMMAND` — set to `1` to disable the `/feedback` command. Claude Code's [env-var reference](https://code.claude.com/docs/en/env-vars) says it also disables `/bug` and `/share`, and also accepts `DISABLE_BUG_COMMAND` as an alias. The overlay allowlist accepts both names.
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` — block non-essential external calls.
 
 Verify exact names against the docs before relying on them — the set
-evolves. Set the chosen values in the `env` block of `settings.json` (or
-enforce them via managed settings, below).
+evolves. Set the chosen values under `env` in
+`<config-dir>/settings.overlay.json` (gitignored), not the tracked
+`settings.base.json`, or enforce them via managed settings, below.
+`render-settings.sh` merges the overlay into the live `settings.json`. The
+overlay accepts only the variables above plus `ANTHROPIC_MODEL` and
+`CLAUDE_CODE_EFFORT_LEVEL`;
+[`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists
+the allowlist.
+Export any other variable from a shell profile. For a credential, prefer a
+credential helper that reads from a secret store over any file, because the
+credential read gates cover no shell profile, overlay, or rendered
+`settings.json`. A credential exported into the shell environment is readable
+by any Bash call (`printenv`, `env`, `/proc/self/environ`).
+`ensure-settings-render.sh` re-renders on every new bash or zsh shell that
+reads an rc file with the render block installed, which overwrites an `env`
+value hand-edited into the generated `~/.claude/settings.json`; see its
+entry in [`docs/scripts.md`](scripts.md). `env.CLAUDE_CODE_EFFORT_LEVEL`
+and `env.ANTHROPIC_MODEL` are the exceptions: a render keeps their prior value
+unless the overlay sets that path.
 
-**`permissions.allow` review.** Audit the allow rules in every
-`settings.json` / `settings.local.json` in scope. Each rule widens what
+**`permissions.allow` review.** Audit the allow rules and `permissions.defaultMode` in every
+`settings.base.json`, `settings.json`, and `settings.local.json` in scope.
+`settings.overlay.json` holds `autoMode` and `permissions.defaultMode` but no
+allow rules, and `review-permissions` covers its `autoMode`. Each allow rule widens what
 Claude can do without a prompt. The `review-permissions` skill in this repo
 covers the checklist — over-broad globs, command chaining, and shell-
 expansion surface.
@@ -654,8 +674,10 @@ An adopter who does not want their hardening posture visible upstream can
 maintain a **private fork** of claude-config. All four config files
 (`pii-patterns.md`, `data-file-read-guard.md`, `credential-file-guard.md`,
 `credential-value-patterns.md`) stay user-local in either case and are
-never part of the repo. A fork lets the adopter also pin `settings.json`
-`env` values and `permissions` without contributing them back. Pull
+never part of the repo. A fork lets the adopter also pin `settings.base.json`
+`permissions` entries without contributing them back. `env` values already
+have a private, non-fork home in `<config-dir>/settings.overlay.json` (see
+[`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson)). Pull
 upstream changes into the fork on the adopter's own cadence.
 
 ## Enterprise rollout: managed settings
@@ -673,18 +695,69 @@ precedence over user and project settings and cannot be overridden by them:
 
 Deploy this file via the organization's existing device-management tooling.
 It is the right place to enforce telemetry env vars, `permissions.deny`
-rules, and MCP restrictions org-wide. The hooks themselves still arm
-per-machine via the user-local config files — managed settings govern the
-Claude Code surfaces, not these two hooks. Verify the current paths against
-the [settings docs](https://code.claude.com/docs/en/settings) before
-deploying; the legacy Windows path under `C:\ProgramData\` is no longer
-supported.
+rules, and MCP restrictions org-wide. An organization can also enforce this
+repo's `settings.base.json` hook *registrations* directly via
+`managed-settings.json`'s own `hooks` key.
+The hooks themselves still arm per-machine via the user-local config files
+(`pii-patterns.md`, `private-projects.md`, and similar).
+Managed settings can force a hook to run, but not supply the per-machine data
+that arms it.
+`managed-settings.json` lives outside `settings.base.json` and
+`settings.overlay.json`, so it survives a failed or missing
+`render-settings.sh` run.
+[`docs/auto-mode.md`](auto-mode.md#hard-floor-deny-rules) states what a broken
+render costs the render-derived `permissions.deny` and hooks.
+Verify the current paths against the [settings
+docs](https://code.claude.com/docs/en/settings) before deploying; the legacy
+Windows path under `C:\ProgramData\` is no longer supported.
 
 ## Limitations
 
 These hooks reduce *accidental* exposure. They do not make a machine safe
 to hold PII/PHI or live credentials:
 
+- A non-default `CLAUDE_CONFIG_DIR` profile can run with zero
+  `permissions.deny`/hook enforcement and no diagnostic.
+  Whatever stows claude-config into a profile places its
+  `settings.base.json` there.
+  `install.sh` renders `~/.claude` only. A new shell renders only the profile
+  it resolves; `docs/scripts.md`'s `ensure-settings-render.sh` entry states
+  which.
+  Any other profile is rendered only by a command run for it, either by
+  whatever stows it or by hand; `docs/scripts.md`'s `render-settings.sh`
+  entry covers when to run it.
+  `install.sh` warns when its own `CLAUDE_CONFIG_DIR` names another profile
+  that holds a `settings.base.json`, and `ensure-settings-render.sh` prints a
+  hint when that profile's render fails.
+  - Before its first render, a profile whose `settings.json` is a regular
+    file copied from the old tracked `settings.json` keeps that file's
+    `permissions.deny` and hooks. A regular file with other content keeps
+    whatever `permissions.deny` and hooks it carries, possibly none. A profile
+    with no `settings.json` has no deny rules or hooks active. Claude Code's
+    silence for a dangling `settings.json` is confirmed only for
+    `claude doctor` and `claude auto-mode reset`. Interactive startup is
+    untested.
+  - After a `settings.base.json` change, a profile that nothing renders again
+    keeps its previous `permissions.deny` and hooks, again with no diagnostic.
+  - Whatever stows a profile must see a render of it exit 0 before the profile
+    is first launched, and the profile's `settings.json` must then carry
+    base's `permissions.deny` and `hooks`. When no render has exited 0,
+    including when the tool skipped the render, the tool exits non-zero.
+    Hooks are registered at user scope in `settings.json`, so no such hook can
+    fail closed when that file is missing, dangling, or lacks base's
+    `permissions.deny` and `hooks`.
+  - A launch check in whatever stows claude-config into the profile, such as
+    refusing to start `claude` unless `settings.json` resolves to a regular
+    file whose `permissions.deny` and `hooks` match base's, misses
+    direnv and `CLAUDE_CONFIG_DIR=<dir> claude` launches. Managed settings
+    is the one documented mechanism that applies to a bare `claude`. This
+    repo documents managed settings but does not deploy it; see "Enterprise
+    rollout: managed settings".
+- Every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc` with the
+  render block installed runs `ensure-settings-render.sh` from this
+  repo's checkout through the stow symlink, so a commit pulled into the
+  checkout executes at the next such shell start, with no Claude Code session or
+  `install.sh` run involved.
 - The data-file read hook only intercepts the `Read` tool. `Bash`-based
   reads (`cat`, `head`, `grep`), text a subagent returns to the session
   that dispatched it, and content pasted into a prompt do not cross that

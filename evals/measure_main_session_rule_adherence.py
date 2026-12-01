@@ -51,7 +51,7 @@ TEMP_PROJECT_FIXTURE = FIXTURES_DIR / "temp-project"
 TEMP_PROJECT_STAGED_PATCH = FIXTURES_DIR / "temp-project.staged.patch"
 
 GLOBAL_CLAUDE_MD_RELPATH = "claude/.claude/CLAUDE.md"
-SETTINGS_RELPATH = "claude/.claude/settings.json"
+SETTINGS_BASE_RELPATH = "claude/.claude/settings.base.json"
 HOOKS_RELPATH = "claude/.claude/hooks"
 
 PHASE_CALIBRATE = "calibrate"
@@ -1528,9 +1528,10 @@ def _strings_in(value: object) -> Iterable[str]:
 
 def abort_if_emitter_registered(config_dir: Path) -> None:
     """Once the ambient settings register the emitter, every arm receives Main session through the hook, so `memory`
-    and `none` would carry it too. The harness refuses then."""
-    for name in ("settings.json", "settings.local.json"):
-        path = config_dir / name
+    and `none` would carry it too. The harness refuses then.
+    The ambient config dir's settings.base.json is read too, because it is what the next render delivers into
+    settings.json."""
+    for path in (config_dir / "settings.json", config_dir / "settings.base.json", config_dir / "settings.local.json"):
         try:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -1554,17 +1555,6 @@ def resolve_claude_binary() -> str:
     if found is None:
         raise PreflightError("the `claude` binary is not on PATH")
     return os.path.realpath(found)
-
-
-def default_model(*, repo_root: Path = REPO_ROOT) -> str:
-    try:
-        settings = json.loads((repo_root / SETTINGS_RELPATH).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise PreflightError(f"cannot read the model from {SETTINGS_RELPATH}: {exc}; pass --model") from exc
-    model = settings.get("model") if isinstance(settings, dict) else None
-    if not isinstance(model, str) or not model:
-        raise PreflightError(f"{SETTINGS_RELPATH} sets no `model`; pass --model")
-    return model
 
 
 def collect_input_hashes(
@@ -2881,7 +2871,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list", action="store_true", help="Print the observables and wordings and exit")
     parser.add_argument("--dry-run", action="store_true", help="Print the schedule and launch nothing")
     parser.add_argument("--seed", type=int, default=1, help="Seed for the sample shuffle (default 1)")
-    parser.add_argument("--model", help="Session model (default: the `model` in this checkout's claude/.claude/settings.json)")
+    parser.add_argument("--model", help="Session model, recorded in the run header (required for a live run)")
     parser.add_argument(
         "--base-ref", help="Ref whose CLAUDE.md still holds the `# Main session` section (default: merge-base with origin/main)",
     )
@@ -2961,15 +2951,17 @@ def prepare_run(args: argparse.Namespace, scratch_dir: Path, *, repo_root: Path 
         candidate_ref = validate_base_ref(args.candidate_ref)
         refs["candidate_ref_sha"] = resolve_commit_sha(repo_root, candidate_ref)
         try:
-            settings = json.loads(git_show(repo_root, candidate_ref, SETTINGS_RELPATH))
+            settings = json.loads(git_show(repo_root, candidate_ref, SETTINGS_BASE_RELPATH))
         except ValueError as exc:
-            raise PreflightError(f"the gate phase refuses: the candidate's {SETTINGS_RELPATH} is not valid JSON: {exc}") from exc
+            raise PreflightError(
+                f"the gate phase refuses: the candidate's {SETTINGS_BASE_RELPATH} is not valid JSON: {exc}"
+            ) from exc
         if not isinstance(settings, dict):
-            raise PreflightError(f"the gate phase refuses: the candidate's {SETTINGS_RELPATH} is not a JSON object")
+            raise PreflightError(f"the gate phase refuses: the candidate's {SETTINGS_BASE_RELPATH} is not a JSON object")
         handlers, missing = extract_main_session_handlers(settings)
         if missing:
             raise PreflightError(
-                "the gate phase refuses: the candidate's settings.json lacks the registration(s) "
+                f"the gate phase refuses: the candidate's {SETTINGS_BASE_RELPATH} lacks the registration(s) "
                 + "; ".join(f"{m.event} {m.matcher or '(no matcher)'} {m.command}" for m in missing)
             )
         frozen = freeze_hooks_dir(repo_root, candidate_ref, scratch_dir / "frozen")
@@ -3064,12 +3056,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _live_run(args: argparse.Namespace) -> int:
+    if not args.model:
+        raise PreflightError(
+            "--model is required for a live run; a --resume run needs the --model recorded in the run log header"
+        )
     config_dir = run_skill_evals.config_dir()
     abort_if_emitter_registered(config_dir)
     claude_path = resolve_claude_binary()
     log_path = Path(args.resume or args.run_log)
-    # No file is created until the refusals that read the arguments, the config directory, the claude binary and the
-    # repo's settings.json have passed. The --keep-artifacts directory, scratch directory, <log>.d store and lock come
+    # No file is created until the refusals that read the arguments, the config directory and the claude binary
+    # have passed. The --keep-artifacts directory, scratch directory, <log>.d store and lock come
     # next, then prepare_run's refusals. The run log opens last, so a fresh run's existing --run-log is refused there.
     if args.resume is not None and not log_path.is_file():
         raise ResumeRefused(f"--resume {log_path}: no such run log")
@@ -3079,7 +3075,6 @@ def _live_run(args: argparse.Namespace) -> int:
         refuse_existing_outputs(args)
     else:
         refuse_keep_artifacts_that_is_not_a_directory(args)
-    model = args.model or default_model()
     if args.keep_artifacts:
         Path(args.keep_artifacts).mkdir(parents=True, exist_ok=True, mode=0o700)
     scratch: Path | None = None
@@ -3093,7 +3088,7 @@ def _live_run(args: argparse.Namespace) -> int:
         log = RunLog(log_path, resume=args.resume is not None)
         projects_root = config_dir / "projects"
         config = RunConfig(
-            phase=args.phase, seed=args.seed, model=model, workers=args.workers,
+            phase=args.phase, seed=args.seed, model=args.model, workers=args.workers,
             timeout_s=args.timeout_s, budget_cap_usd=args.budget_cap_usd, cumulative_stop_usd=args.cumulative_stop_usd,
             projects_root=projects_root, log_path=log_path,
             keep_artifacts_dir=Path(args.keep_artifacts).resolve() if args.keep_artifacts else None,

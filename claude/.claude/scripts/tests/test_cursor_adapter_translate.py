@@ -22,7 +22,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402
     FIELD_TABLE_JSON,
     LIB_SH,
     PARITY_EXCEPTIONS_JSON,
-    SETTINGS_JSON,
+    SETTINGS_BASE_JSON,
     SPEC_CLAUDE_EVENT,
     SPEC_IDS,
     TOOL_MAP_JSON,
@@ -1275,7 +1275,7 @@ class TestParityExceptions:
     def test_every_entry_has_a_kind_a_reason_and_a_key_that_resolves_for_its_kind(self) -> None:
         exceptions = load_json(PARITY_EXCEPTIONS_JSON)
         registrations = _settings_registrations()
-        denies = set(load_json(SETTINGS_JSON)["permissions"]["deny"])
+        denies = set(load_json(SETTINGS_BASE_JSON)["permissions"]["deny"])
         tool_map = load_json(TOOL_MAP_JSON)
         seen = set()
         for entry in exceptions["entries"]:

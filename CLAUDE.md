@@ -54,7 +54,7 @@ per the `branch-management` skill (or an agent with `isolation:
 worktree`) satisfies it.
 
 `claude/` is stowed into `$HOME`. Edits to existing files under `claude/.claude/**`, and new files nested under a directory `~/.claude` already links into this checkout, go live on `git pull`.
-A new top-level entry needs `./install.sh`; see `README.md` § "Updating after git pull".
+A new top-level entry needs `./install.sh`; see `README.md` § "Updating after git pull". Exception: `settings.json` is generated from `settings.base.json`, so a `settings.base.json` change reaches it at the next new bash or zsh shell, or the next `./install.sh` or `render-settings.sh` run, not on pull. `docs/scripts.md`'s `render-settings.sh` and `ensure-settings-render.sh` entries describe the render and name the shells that never render.
 
 **Footgun: never recommend `>>` writes through stow-symlinked files pointing
 at a git-tracked target.**
