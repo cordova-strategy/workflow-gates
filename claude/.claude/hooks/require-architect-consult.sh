@@ -5,7 +5,7 @@
 # entering a new reviewed state beyond the round-state threshold without a
 # recent `plan-architect MODE=consult`. The threshold is resolved by _lib.sh's
 # _lib_architect_consult_threshold. "Entry to round 3" -- the gate's first
-# trigger by default -- is the measured, discontinuous jump in the case study
+# trigger -- is the measured, discontinuous jump in the case study
 # this gate exists to interrupt (docs/case-studies/opus-frontload-review-rounds.md
 # lines 158-269). See docs/design-decisions/round3-plan-architect-consult-gate.md
 # for the full design rationale.
@@ -132,12 +132,10 @@ if [ "$GREP_STATUS" -gt 1 ]; then
   [ "$LATCH_PRESENT" -eq 1 ] && exit 0
 fi
 
-STATE_NOUN="states"
-[ "$THRESHOLD" -eq 1 ] && STATE_NOUN="state"
 if [ "$LATCH_PRESENT" -eq 1 ]; then
-  RECORDED_CLAUSE="this branch has recorded $THRESHOLD distinct reviewed $STATE_NOUN since the branch's last architect consult"
+  RECORDED_CLAUSE="this branch has recorded $THRESHOLD distinct reviewed states since the branch's last architect consult"
 else
-  RECORDED_CLAUSE="this branch has already recorded $THRESHOLD distinct reviewed $STATE_NOUN and no architect consult is recorded for this branch"
+  RECORDED_CLAUSE="this branch has already recorded $THRESHOLD distinct reviewed states and no architect consult is recorded for this branch"
 fi
 emit_deny "$RECORDED_CLAUSE, and the current one is new. Dispatch \`plan-architect MODE=consult\` first (unspecialized -- 'is the foundation wrong?'), then route its return by the three verdicts in code-review/SKILL.md's 'Round-cap architect consult' section before retrying this reviewer spawn. If you already dispatched that consult for this denial, report this block to the engineer instead of consulting again. If dispatching that consult is genuinely not workable in this session, report this block to the engineer rather than resolving it unilaterally -- do not attempt to disable this gate yourself, since that is a persistent, machine-wide behavioral change no agent should self-authorize. If you are a subagent, report this denial to your dispatcher rather than attempting to resolve it yourself."
 

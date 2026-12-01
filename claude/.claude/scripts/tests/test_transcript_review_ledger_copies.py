@@ -14,11 +14,11 @@ from transcript_analysis import review_ledger
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
-    FIRST_MTIME,
-    FIRST_MTIME_STAMP,
     LEDGER_DIRNAME,
     SECOND_MTIME,
     SECOND_MTIME_STAMP,
+    TRANSCRIPT_MTIME_SECONDS,
+    TRANSCRIPT_STAMP,
     build_archive_env,
     ledger_copy_name,
     ledger_copy_path,
@@ -583,7 +583,7 @@ class TestLedgerArchive:
 
         _append_finding(repo, append_home, 1)
         (live_file,) = (append_home / ".claude" / LEDGER_DIRNAME).glob("*.jsonl")
-        os.utime(live_file, (FIRST_MTIME, FIRST_MTIME))
+        os.utime(live_file, (TRANSCRIPT_MTIME_SECONDS, TRANSCRIPT_MTIME_SECONDS))
         first_archive = run_archive_ledger(tmp_path, env, str(live_file), in_ready_account=True)
         _append_finding(repo, append_home, 2)
         os.utime(live_file, (SECOND_MTIME, SECOND_MTIME))
@@ -598,7 +598,7 @@ class TestLedgerArchive:
         assert review_ledger.LEDGER_STEM_PATTERN.fullmatch(stem)
         assert ledger_file.name == live_file.name
         assert [copy_file.name for copy_file in ledger_file.copies] == [
-            ledger_copy_name(stem, FIRST_MTIME_STAMP), ledger_copy_name(stem, SECOND_MTIME_STAMP),
+            ledger_copy_name(stem, TRANSCRIPT_STAMP), ledger_copy_name(stem, SECOND_MTIME_STAMP),
         ]
         assert [(stamp, row["round"]) for stamp, row in history.rows] == [
             (SECOND_MTIME_STAMP, 1), (SECOND_MTIME_STAMP, 2),

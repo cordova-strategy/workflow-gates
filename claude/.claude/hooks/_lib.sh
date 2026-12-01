@@ -3248,9 +3248,8 @@ _lib_staged_length_gate() {
   fi
 
   # base_status is intentionally not checked -- ${base:-HEAD} below already
-  # falls back to plain HEAD on status 1 or 2 alike, an over-strict rather
-  # than permissive failure direction. Captured for parity with this
-  # function's other _lib_gate_diff_base callers and for a future log line.
+  # falls back to plain HEAD on status 1 or 2 alike. base_status is captured
+  # for a future log line.
   local base base_status
   base=$(_lib_gate_diff_base "$repo_root")
   # shellcheck disable=SC2034 # base_status is captured for a future log line, not consumed today -- see the comment above.
@@ -5233,29 +5232,8 @@ _lib_is_reviewer_persona() {
 # (docs/case-studies/opus-frontload-review-rounds.md:260-263) -- so the cap
 # is 2 recorded rounds, with the 3rd distinct state tripping the gate.
 _LIB_REVIEWER_ROUND_STATE_CAP=2
-# Pilot override: see _lib_reviewer_round_state_cap below and
-# docs/design-decisions/round2-consult-trigger-pilot.md.
 
-# _lib_reviewer_round_state_cap
-# Prints the round-state cap: 1 when round_consult_round2_pilot resolves
-# enabled per its config-keys.psv schema row (presence-enables legacy
-# polarity), else $_LIB_REVIEWER_ROUND_STATE_CAP.
-# Contract: always echoes a valid integer to stdout, including on an
-# unresolvable config dir -- callers compare it as an integer, which errors
-# on empty stdout. Unlike _lib_round_consult_gate_disabled's boolean-exit-code
-# shape below. Zero-arity, same machine-global scope as the kill switch
-# below.
-_lib_reviewer_round_state_cap() {
-  # Uncapped by design, like every other config-key lookup -- see _config.sh's header for why _config_enabled can't use _lib_capped.
-  if _config_enabled round_consult_round2_pilot; then
-    printf '1\n'
-  else
-    printf '%s\n' "$_LIB_REVIEWER_ROUND_STATE_CAP"
-  fi
-}
-
-# Reviewed states a branch records between consults once its first consult has
-# run, independent of the round-2 pilot.
+# Reviewed states a branch records between consults once its first consult has run.
 _LIB_ARCHITECT_CONSULT_REARM_INTERVAL=3
 
 # _lib_reviewer_round_state_file CONFIG_DIR STATE_KEY
@@ -5289,7 +5267,7 @@ _lib_diff_size_latch_file() {
 # _lib_architect_consult_threshold CONFIG_DIR STATE_KEY
 # Prints the number of distinct reviewed states at which the gate demands the
 # next consult: $_LIB_ARCHITECT_CONSULT_REARM_INTERVAL when this branch's
-# latch is a regular file, else _lib_reviewer_round_state_cap's value.
+# latch is a regular file, else $_LIB_REVIEWER_ROUND_STATE_CAP.
 # Contract: always echoes a valid integer and returns 0, including for an
 # empty CONFIG_DIR or STATE_KEY (unresolvable config dir, detached HEAD).
 # A latch that is not a regular file (e.g. a directory) reads as no latch,
@@ -5300,7 +5278,7 @@ _lib_architect_consult_threshold() {
     && [ -f "$latch_file" ]; then
     printf '%s\n' "$_LIB_ARCHITECT_CONSULT_REARM_INTERVAL"
   else
-    _lib_reviewer_round_state_cap
+    printf '%s\n' "$_LIB_REVIEWER_ROUND_STATE_CAP"
   fi
 }
 

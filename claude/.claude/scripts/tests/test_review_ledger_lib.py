@@ -1815,6 +1815,16 @@ class TestCheckRef:
         assert result.returncode == 1
         assert "only an ADDRESS or an engineer SETTLED" in result.stderr
 
+    def test_a_consult_settled_may_supersede_a_live_consult_decision(self, ledger):
+        _write_ledger(ledger, [_consult_decision(_DECISION_ID)])
+
+        assert _check_ref(ledger, "SETTLED", "plan-architect").returncode == 0
+
+    def test_an_address_may_supersede_a_live_consult_decision(self, ledger):
+        _write_ledger(ledger, [_consult_decision(_DECISION_ID)])
+
+        assert _check_ref(ledger, "ADDRESS").returncode == 0
+
     @pytest.mark.parametrize(("disposition", "decided_by"), [("ADDRESS", ""), ("SETTLED", "engineer")])
     def test_address_and_engineer_settled_may_supersede_an_engineer_decision(self, ledger, disposition, decided_by):
         _write_ledger(ledger, [_engineer_decision(_DECISION_ID)])
@@ -1837,18 +1847,29 @@ class TestCheckRef:
         assert _check_ref(ledger, "ADDRESS").returncode == 0
 
     @pytest.mark.parametrize(
-        ("successor", "label"),
+        ("predecessor", "successor", "label"),
         [
-            pytest.param(_defer(_SUCCESSOR_ID, ref=_DECISION_ID), "a fresh DEFER", id="fresh DEFER"),
             pytest.param(
-                _engineer_decision(_SUCCESSOR_ID, ref=_DECISION_ID), "a fresh engineer SETTLED", id="fresh engineer SETTLED",
+                _defer(_DECISION_ID), _defer(_SUCCESSOR_ID, ref=_DECISION_ID), "a fresh DEFER", id="fresh DEFER",
+            ),
+            pytest.param(
+                _defer(_DECISION_ID),
+                _engineer_decision(_SUCCESSOR_ID, ref=_DECISION_ID),
+                "a fresh engineer SETTLED",
+                id="fresh engineer SETTLED",
+            ),
+            pytest.param(
+                _consult_decision(_DECISION_ID),
+                _consult_decision(_SUCCESSOR_ID, ref=_DECISION_ID),
+                "a fresh consult SETTLED",
+                id="fresh consult SETTLED",
             ),
         ],
     )
     def test_a_decision_superseded_by_a_fresh_decision_is_no_longer_live_and_names_its_successor(
-        self, ledger, successor, label
+        self, ledger, predecessor, successor, label
     ):
-        _write_ledger(ledger, [_defer(_DECISION_ID), successor])
+        _write_ledger(ledger, [predecessor, successor])
 
         result = _check_ref(ledger)
 
@@ -2105,6 +2126,7 @@ class TestCheckRefForCarries:
 
         assert result.returncode == 1
         assert "--carry-forward" in result.stderr
+        assert "ask the engineer" in result.stderr
 
     def test_an_invariant_labelled_decision_never_carries(self, ledger):
         _write_ledger(ledger, [_engineer_decision(_DECISION_ID, enforcement_invariant=True)])
@@ -2118,6 +2140,7 @@ class TestCheckRefForCarries:
 
         assert result.returncode == 1
         assert "plan-architect" in result.stderr
+        assert "contradiction route" in result.stderr
 
     def test_a_decision_with_a_path_only_source_never_carries(self, ledger):
         _write_ledger(ledger, [_defer(_DECISION_ID, source="a.py", site_hash="")])
@@ -2126,6 +2149,31 @@ class TestCheckRefForCarries:
 
         assert result.returncode == 1
         assert "path-only source" in result.stderr
+        assert "fresh disposition" in result.stderr
+
+    @pytest.mark.parametrize(
+        ("decision", "routing_words"),
+        [
+            pytest.param(
+                _engineer_decision(_DECISION_ID, source="a.py", site_hash=""), "ask the engineer", id="engineer SETTLED",
+            ),
+            pytest.param(
+                _consult_decision(_DECISION_ID, source="a.py", site_hash=""), "contradiction route",
+                id="plan-architect SETTLED",
+            ),
+        ],
+    )
+    def test_a_path_only_settled_decision_names_its_route_not_a_fresh_disposition(
+        self, ledger, decision, routing_words
+    ):
+        _write_ledger(ledger, [decision])
+
+        result = _check_ref(ledger, "SETTLED", "carry")
+
+        assert result.returncode == 1
+        assert "path-only source" in result.stderr
+        assert routing_words in result.stderr
+        assert "fresh disposition" not in result.stderr
 
     def test_a_superseded_or_closed_decision_never_carries(self, ledger):
         _write_ledger(ledger, [_defer(_DECISION_ID), _address(_SUCCESSOR_ID, ref=_DECISION_ID)])
@@ -2219,15 +2267,35 @@ class TestCheckCarry:
         assert "not inside the carry's --source" in result.stderr
         assert "no longer matches" not in result.stderr
 
-    def test_an_edit_inside_the_range_is_rejected(self, repo, ledger):
+    @pytest.mark.parametrize(
+        ("disposition", "criterion", "build_decision", "routing_words", "forbidden_words"),
+        [
+            pytest.param(
+                "SETTLED", "", lambda repo: _settled_at(repo, "a.py", 1, 2), "ask the engineer", "fresh disposition",
+                id="engineer SETTLED with --carry-forward",
+            ),
+            pytest.param(
+                "DEFER", _CRITERION,
+                lambda repo: _defer(_DECISION_ID, source="a.py:1-2", site_hash=_hash_of(repo, "a.py", 1, 2)),
+                "fresh disposition", "ask the engineer", id="DEFER",
+            ),
+        ],
+    )
+    def test_a_changed_block_names_the_route_for_its_decision_kind(
+        self, repo, ledger, disposition, criterion, build_decision, routing_words, forbidden_words
+    ):
         _write(repo, "a.py", _BLOCK_TEXT)
-        decision = _settled_at(repo, "a.py", 1, 2)
+        decision = build_decision(repo)
         _write(repo, "a.py", "def settled_block():\n    return 2\n")
 
-        result = _carry_check(repo, ledger, decision, source="a.py:1-2", cited_line="a.py:1")
+        result = _carry_check(
+            repo, ledger, decision, source="a.py:1-2", cited_line="a.py:1", disposition=disposition, criterion=criterion,
+        )
 
         assert result.returncode == 1
         assert "no longer matches the decided block" in result.stderr
+        assert routing_words in result.stderr
+        assert forbidden_words not in result.stderr
 
     def test_lines_inserted_above_are_accepted_when_the_carry_names_the_new_range(self, repo, ledger):
         _write(repo, "a.py", _BLOCK_TEXT)

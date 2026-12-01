@@ -22,12 +22,13 @@ from helpers import (
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
-    FIRST_MTIME,
-    FIRST_MTIME_STAMP,
     LEDGER_DIRNAME,
     SECOND_MTIME,
     SECOND_MTIME_STAMP,
+    TRANSCRIPT_MTIME_SECONDS,
+    TRANSCRIPT_STAMP,
     account_directory,
+    assert_no_group_or_other_permission_bits,
     build_archive_env,
     ledger_copy_path,
     requires_non_root,
@@ -47,7 +48,9 @@ _ROWS = '{"round":1}\n{"round":2}\n'
 _ZONE_AHEAD_OF_UTC = "<+09>-9"
 
 
-def _write_ledger_file(tmp_path: Path, text: str = _ROWS, mtime: int = FIRST_MTIME, stem: str = _LEDGER_STEM) -> Path:
+def _write_ledger_file(
+    tmp_path: Path, text: str = _ROWS, mtime: int = TRANSCRIPT_MTIME_SECONDS, stem: str = _LEDGER_STEM
+) -> Path:
     ledger_dir = tmp_path / "ledger_dir"
     ledger_dir.mkdir(exist_ok=True)
     ledger_file = ledger_dir / f"{stem}.jsonl"
@@ -57,14 +60,8 @@ def _write_ledger_file(tmp_path: Path, text: str = _ROWS, mtime: int = FIRST_MTI
     return ledger_file
 
 
-def _copy_path(env: dict[str, str], stamp: str = FIRST_MTIME_STAMP) -> Path:
+def _copy_path(env: dict[str, str], stamp: str = TRANSCRIPT_STAMP) -> Path:
     return ledger_copy_path(env, _LEDGER_STEM, stamp)
-
-
-def _assert_no_group_or_other_permission_bits(account_dir: Path) -> None:
-    for path in [account_dir, *account_dir.rglob("*")]:
-        mode = stat.S_IMODE(path.lstat().st_mode)
-        assert mode & 0o077 == 0, f"{path} has mode {oct(mode)}"
 
 
 class TestCopy:
@@ -102,7 +99,7 @@ class TestCopy:
         )
 
         assert report.rc == 0, report.reason
-        _assert_no_group_or_other_permission_bits(account_directory(env))
+        assert_no_group_or_other_permission_bits(account_directory(env))
 
     def test_second_call_on_an_unchanged_file_returns_the_same_path_and_leaves_one_copy(
         self, tmp_path, status_shell_options
