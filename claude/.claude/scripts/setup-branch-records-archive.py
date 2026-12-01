@@ -21,8 +21,10 @@ will live in, makes the archive live, turns the account's key on with config-set
   creates or removes that folder. `--check --folder <dir>` prints the mount point of the disk the folder is on, and the real
   form refuses unless `--confirm-disk` equals the mount point it finds before its first write in the folder and again just
   before the archive goes live.
-- A root that already holds its readiness file, linked or not, is used as it is. A matching folder option is accepted, and a
-  contradicting one is refused. Anything else at the root path is refused, a dangling link included.
+- A root that already holds its readiness file, linked or not, is used as it is.
+  - A matching folder option is accepted.
+  - A contradicting folder option is refused.
+- Anything else at the root path is refused, a dangling link included.
 
 Output, on stdout and in this order:
   Account: <canonical config directory>
@@ -226,7 +228,6 @@ def run_child(argv: list[str], *, cwd: Path | None = None, capture_stderr: bool 
 
 
 def run_sibling_script(script_name: str, *arguments: str) -> ChildResult:
-    """Runs a script beside this one. An OSError starting it is a refusal that names only the exception type."""
     try:
         return run_child([str(SCRIPTS_DIR / script_name), *arguments])
     except OSError as error:
@@ -510,7 +511,7 @@ class ArchiveSetup:
         say(f"Root: created ({os.path.realpath(self.root)})")
 
     def smoke_test(self, staging_folder: Path) -> None:
-        """Mirrors the writers' `cp -RPp`, `diff -r` and `mv` in a scratch directory that is removed whatever the outcome."""
+        """Mirrors the writers' `cp -RPp`, `diff -r` and `mv`."""
         with step_role("creating the smoke-test scratch directory"):
             scratch = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=staging_folder))
         try:

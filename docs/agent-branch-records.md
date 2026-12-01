@@ -53,7 +53,7 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
    - An agent goes on only after the engineer's own message says so.
 4. Run the real form, never with `sudo` (step 5 says what that leaves behind):
    - On `Root: none`, `~/.claude/scripts/setup-branch-records-archive.py --default-folder`, or `~/.claude/scripts/setup-branch-records-archive.py --folder '<dir>' --confirm-disk '<mount point>'`, with `<dir>` an absolute path and the mount point the engineer confirmed, copied unchanged from the `Folder:` line.
-   - On `Root: ready`, `~/.claude/scripts/setup-branch-records-archive.py` with no folder option. A root built by hand that already has its readiness file but was never smoke-tested first gets the smoke-test block.
+   - On `Root: ready`, `~/.claude/scripts/setup-branch-records-archive.py` with no folder option. For a root built by hand that already has its readiness file and was never smoke-tested, the engineer runs the smoke-test block on it before this step.
    - Whatever the exit status, check that any `Account:` or `Archive: ready` line names the account the engineer approved, and on `Root: ready` that the run's `Root:` line names the resolved root the engineer approved. If a line differs:
      - An agent reports the lines and stops.
      - The setting of the account the run named may now be on, and turning it off goes through `docs/config-file.md` § "Writing a value".
@@ -79,7 +79,7 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
    - `Root: none`: with the volume mounted, remove each listed `.agent-branch-records-setup.*` scratch directory from `~/.local/state` or the named folder with `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, and any readiness file left in the named folder with plain `rm '<folder>/.agent-branch-records-root'`, then rerun from step 1.
    - `Root: unusable` for an empty root directory, or one holding only `.agent-branch-records-setup.*` entries: remove the listed entries with `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, then the directory with `rmdir ~/.local/state/agent-branch-records`, and rerun from step 1. Never complete it with `touch`.
    - `Root: ready`: remove any listed `.agent-branch-records-setup.*` scratch directory left in the root with `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, then rerun from step 1.
-   - After a stderr line saying the archive setting may be on, or a killed run, `--check` prints an `Archive:` line unless the setting reads off or `clear-stale` failed. Turning it off goes through `docs/config-file.md` § "Writing a value", after which the next sweep deletes due ledger files with no copy (see "Ledger copies").
+   - To turn the setting off, follow `docs/config-file.md` § "Writing a value". The next sweep then deletes due ledger files with no copy (see "Ledger copies"). After a stderr line saying the archive setting may be on, or a killed run, `--check` prints an `Archive:` line unless the setting reads off or `clear-stale` failed.
 
 The smoke-test block is the hand form of the script's own smoke test. It takes a target folder, written as an absolute path because `~` does not expand inside the quotes. It creates nothing when the folder does not exist and never creates the root. The engineer runs it from their own terminal as their own user, because `Archive: ready` does not check that `cp -RPp`, `diff -r` and `mv` work there:
 
@@ -104,7 +104,7 @@ Reading the block's result:
 - A block that prints nothing passed, provided no shell alias or function shadows `cp`, `mv`, `rm` or `diff`.
 - A failing command's message names the cause. It does not show that the volume cannot hold the archive.
 - A pass in the engineer's terminal beside the script's smoke-test failure points at the agent session's own access, which the ledger sweep also runs with, or at a different `cp`, `diff` or `mv` on the agent's PATH. The engineer then chooses another folder or gives the agent session's processes that access or tool.
-- The script's smoke test uses the `cp -RPp`, `diff -r` and `mv` that its process's PATH finds, like the archive writers, so it is authoritative for the roots it creates only for that process's tool choice and access.
+- The script's smoke test shows only the access and tool choice of its own process, because it runs the `cp -RPp`, `diff -r` and `mv` its PATH finds, as the archive writers do.
 
 ## What a run prints
 

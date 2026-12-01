@@ -640,6 +640,25 @@ class TestNamedFolder:
         assert os.listdir(folder) == [SENTINEL_NAME]
         assert list(folder.glob(f"{SETUP_SCRATCH_PREFIX}*")) == []
 
+    def test_folder_and_config_dir_names_with_a_space_and_an_accent_are_printed_and_linked_intact(self, tmp_path):
+        env = off_env(tmp_path, config_dir=tmp_path / "Café config")
+        folder = make_empty_folder(tmp_path, "My Drivé")
+        preview = run_script(tmp_path, env, "--check", "--folder", str(folder))
+        folder_in_line, mount_point = parse_folder_line(preview.lines[2])
+
+        run = run_script(tmp_path, env, "--folder", str(folder), "--confirm-disk", mount_point)
+
+        assert folder_in_line == str(folder.resolve())
+        assert run.lines == [
+            account_line(env),
+            SETUP_ROOT_NONE_LINE,
+            f"{SETUP_FOLDER_LABEL} {folder.resolve()} (disk mounted at {mount_point})",
+            f"{SETUP_ROOT_CREATED_PREFIX}{folder.resolve()})",
+            archive_ready_line(env),
+        ]
+        assert run.returncode == 0
+        assert os.readlink(archive_root(env)) == str(folder.resolve())
+
     def test_symlinked_alias_links_the_realpath_and_a_rerun_naming_the_alias_matches(self, tmp_path):
         env = off_env(tmp_path)
         folder = make_empty_folder(tmp_path)
