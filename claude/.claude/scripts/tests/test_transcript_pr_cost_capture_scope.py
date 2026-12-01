@@ -374,6 +374,22 @@ class TestCaptureScopeOfARecordRun:
         assert row["earliest_surviving_activity_at"] == ""
         assert row["turn_count"] == 0
 
+    def test_a_branch_whose_valid_turns_all_lack_a_parseable_timestamp_records_turns_and_no_earliest_activity(
+        self, tmp_path, monkeypatch,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "undated", [
+            _branch_turn("feature-a", ts="not-a-timestamp"),
+            _branch_turn("feature-a", ts=""),
+        ])
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")]))
+
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, pr=1, projects=None), _NOW, [root])
+
+        (row,) = _ledger_rows(_ledger_path_of(root))
+        assert row["turn_count"] == 2
+        assert row["earliest_surviving_activity_at"] == ""
+
     def test_a_repo_scope_holding_only_unbranched_priced_turns_prints_no_empty_scope_line(
         self, tmp_path, monkeypatch, capsys,
     ):

@@ -118,7 +118,7 @@ After the plan was committed, a data-engineer review and an analytics-engineer r
 - An explicit `--projects` glob still records, as `glob`, which the `--projects` help states.
 - On both entry paths the writer refuses a PR that is cross-repository or whose head branch is a default-branch candidate, a detached `HEAD` or a `worktree-agent-*` name.
 - A merged-PR payload that is not a list of objects, each with an integer `number`, a string `headRefName`, a string `mergedAt` and a boolean `isCrossRepository`, exits 1.
-- `--force` may replace a non-`repo` row with a `repo` row holding fewer rounds. Whether it may replace a `repo` row with a `glob` one is left to the reader PR (row 40).
+- `--force` may replace a non-`repo` row with a `repo` row holding fewer rounds. Whether a `glob` row may replace a `repo` one, through `--force` or through the unforced re-record exception, is left to the reader PR (rows 40, 66).
 
 This is one PR, writer side only; the reader rule follows in its own PR (row 6).
 
@@ -228,7 +228,15 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
    - Case 4 carries a comment, verbatim: "# A move to the repo class may shrink the series, because the prior row's rounds can hold another repository's sessions. This also passes a shrink from aged-out transcripts."
    - The call site (`:1118`) passes `already["capture_scope"]` and the new row's.
    - The refusal line and the exit handling do not change.
-   - A `glob` re-capture over a `repo` row falls through to today's same-rule guard; refusing it is the reader PR's question (row 40).
+   - The already-captured line, at both `_print_already_captured` call sites, ends in a re-scope hint from `pr_cost_ledger._rescope_hint_for_captured_scope`, chosen by the captured row's `capture_scope` (row 68):
+     - `glob`: `_PR_COST_GLOB_RESCOPE_HINT`;
+     - empty `capture_scope`: `_PR_COST_LEGACY_RESCOPE_HINT`;
+     - `repo`: no hint.
+
+     Sources: `pr_cost_ledger.py:147-163`; `pr_cost.py:734-740,1160,1189`.
+   - The duplicate-key `ValueError` in `_append_pr_cost_ledger_row` carries the same hint (`pr_cost_ledger.py:683`). It is a backstop for a direct caller, not operator-visible surface. The CLI's locked check prints the already-captured line and skips first, so the append never sees a duplicate key without `overwrite_captured` (`pr_cost.py:1184-1192,1280-1282`).
+   - The `--force` help gains one sentence, verbatim: "A row captured with --projects, or before capture scope was recorded, needs the same --projects (--projects '*' for the latter), or the new row is scoped to this repo." (`pr_cost.py:1410-1412`, row 68).
+   - Under `--force`, a `glob` re-capture over a `repo` row falls through to today's same-rule guard (rows 40, 66).
 
 **Export: `claude/.claude/scripts/transcript_analysis/pr_cost_export.py` (dispatch 2).**
 - `_redact_pr_cost_row_for_export` applies the unchanged `_pr_cost_export_date_only` to `earliest_surviving_activity_at`, beside `merged_at` and `captured_at`. The parser's strict check guarantees that cell a `T`, so today's truncation reduces it to a date (row 52).
@@ -252,15 +260,24 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
       - counted: a subagent file under an in-repo session, whatever repository the subagent worked in;
       - scoped to the checkout that ran `--record`: `capture_scope` names that checkout's scope;
       - the row's `repo` column comes from that checkout's `origin`, so a reader also matches the row's repository to the publishing one;
-      - zero-valued: a `repo` row whose `review_rounds_absence` is `no-local-activity` and whose `earliest_surviving_activity_at` is empty holds zero because the scope read nothing for the branch. That is either a PR built without Claude Code or work the scope does not read, and the row cannot tell the two apart;
-      - joined by name to the wrong PR: sessions on a local branch of a fork PR that was never merged, whose head name a merged same-repository PR also used, because the discovery list holds merged PRs only, up to the cap `docs/transcript-analysis.md:1510` documents. The row keeps its `high` or `medium` grade;
+      - zero-valued: a `repo` row whose `review_rounds_absence` is `no-local-activity` and whose `earliest_surviving_activity_at` is empty holds zero because the scope read nothing for the branch. Such a row is a PR built without Claude Code or work the scope does not read. The row cannot tell the two apart;
+      - joined by name to the wrong PR: sessions on a local branch of a never-merged fork PR land in the row of a merged same-repository PR that used the same head name. The discovery list holds merged PRs only, up to the cap `docs/transcript-analysis.md:1510` documents, so the fork PR never enters the match. The row keeps its `high` or `medium` grade;
       - asserted, not authenticated: `capture_scope` records the scope of the run that wrote it, and the ledger file has no checksum, so a hand edit to the cell leaves no trace.
 
       The subsection lists the known residuals of a `repo` row and does not claim to be complete. It does not say how a figure from such a row could meet the publication bar, which stays `docs/private-project-redaction.md`'s to say. The PR body links to the subsection (Shipping).
     - `glob`: an explicit `--projects` glob, `*` included, whatever it matched. A glob that matches only this repository's directories still records `glob`.
     - An empty `capture_scope` means the row predates the column, and a new class arrives under a new header.
-    - `review_rounds_absence` holds a reason code whenever the writer leaves `review_rounds` empty, each mapped to its stderr reason. An empty reason beside an empty `review_rounds` cell means unknown: the row predates the column, or an operator blanked a cell that failed to parse. The only test for a legacy row is an empty `capture_scope`. A newer checkout may add a code, and readers tolerate one they do not know.
-    - `earliest_surviving_activity_at` is the earliest first-valid-usage-turn timestamp among the sessions the dollar pass attributed to the branch, in UTC to the second, as `YYYY-MM-DDTHH:MM:SSZ`. It is not a measured start of the work, and a span from it bounds the work's duration in neither direction. Sessions deleted before capture are not counted, and neither are sessions outside the capture scope. A span from it to `captured_at` near the capturing account's `cleanupPeriodDays` means older sessions may have aged out. A shorter span shows no evidence of truncation but does not rule it out.
+    - `review_rounds_absence`:
+      - it holds a reason code whenever the writer leaves `review_rounds` empty, and each code maps to its stderr reason;
+      - an empty reason beside an empty `review_rounds` cell means unknown: the row predates the column, or an operator blanked a cell that failed to parse;
+      - the only test for a legacy row is an empty `capture_scope`;
+      - a newer checkout may add a code, and readers tolerate one they do not know.
+    - `earliest_surviving_activity_at` is the earliest first-valid-usage-turn timestamp among the sessions the dollar pass attributed to the branch, in UTC to the second, as `YYYY-MM-DDTHH:MM:SSZ`. What it does not show:
+      - a measured start of the work;
+      - a bound on the work's duration in either direction, for a span from it;
+      - sessions deleted before capture;
+      - sessions outside the capture scope;
+      - whether retention truncated the branch's sessions. A span from it to `captured_at` near the capturing account's `cleanupPeriodDays` means older sessions may have aged out. A shorter span shows no evidence of truncation but does not rule it out.
   - The header paragraph (`:37`): six headers and the three empty defaults.
   - The hint bullets (`:41-44`): the rule by default and shortfall, with a column outside the defaults map giving no hint.
   - "Trailing cell" (`:89`): `capture_scope` is last and never empty on a row this checkout writes, and a row recorded earlier ends in four empty cells.
@@ -276,11 +293,13 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
   - "`--record`'s capture" (`:250-254`):
     - the repo default and its removed-worktree reach, the fail-closed exits, and the `glob` class;
     - the empty-scope line, quoted verbatim, followed by one sentence: "When it prints, a session started in a subdirectory is read by the prefix glob in docs/transcript-analysis.md's `--this-repo` section, which records glob, and an account with no work on this repository inside the retention window needs nothing.";
-    - fork PRs and PRs whose head is a default-branch candidate, a detached `HEAD` or a `worktree-agent-*` name record nothing. The review spend of a local checkout of a merged fork PR stays out of the ledger unless a same-repository PR used the same head name, and then it lands in that PR's row at `low` (cite "Join confidence"):
+    - fork PRs and PRs whose head is a default-branch candidate, a detached `HEAD` or a `worktree-agent-*` name record nothing:
       - the walk skips each with its own line;
       - `--pr N` exits 1 for one;
       - there is no override;
-      - `cost --branches <branch>` gives an ad hoc figure;
+      - `cost --branches <branch>` gives an ad hoc figure.
+
+      The review spend of a local checkout of a merged fork PR stays out of the ledger unless a same-repository PR used the same head name. Then it lands in that PR's row at `low` (cite "Join confidence");
     - a merged-PR payload that is not a list of objects, each with an integer `number`, a string `headRefName`, a string `mergedAt` and a boolean `isCrossRepository`, exits 1 before any account work, in read mode too. The paragraph then says why read mode refuses and gives the next step the stderr line points at, as `docs/pr-cost.md:323` reads, verbatim: "because both modes join. Update `gh`. Report a repeat on claude-config's GitHub Issues (linked from README.md)."
   - "The re-record contract", the opening caveat (`:270`) and the `model_breakdown` re-capture paragraph (`:272`): a bare `--force` re-capture of a row whose `capture_scope` is empty reads the repo scope only, and `--projects '*'` reproduces the original scan.
   - "The re-record contract", the guard (`:282-305`):
@@ -349,7 +368,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 - A third class for the widened scope: the contamination it would mark needs an improbable precondition (row 48).
 - A second copy of routing-guard's prefix rule in pr_cost.py: two homes for one rule.
 - Widening inside `_iter_scoped_sessions`: that iterator serves every `--this-repo` caller.
-- A `--force` refusal for a `glob` re-capture over a `repo` row: deferred to the reader PR (row 40).
+- A refusal for a `glob` re-capture over a `repo` row, forced or through the unforced re-record exception: deferred to the reader PR (rows 40, 66).
 - A stderr line on a glob `--record`: replaced by the `--projects` help (row 41).
 - A `--record` that refuses a wider-than-repo capture outright, as `cost --this-repo --summary` refuses (`docs/private-project-redaction.md:105-113`): every row would be repo-scoped by construction. The engineer's selection "Repo default, glob allowed (Recommended)" rules it out (row 4).
 - A `_resolve_branch_pr` keyword carrying the unfiltered match count: it changes a signature seven unit calls use, where one line at the call site sets the same grade (row 63).
@@ -363,13 +382,20 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 - The plan prescribes no edit to any GitHub issue.
 - A revert does not restore an upgraded ledger: once a `--record` from this PR rewrites it, a checkout from before the PR refuses it. Roll forward, as `CHANGELOG.md:194` says of the previous column.
 - The later reader PR (row 6) starts from the `repo` residuals in `docs/pr-cost.md`'s "Capture scope, rounds absence and earliest activity" subsection, their one home. The PR body links there instead of restating them.
+- The PR body says the reader PR should land before the next `REVIEW_ROUND_RULE` bump, which makes the unforced route reachable (row 67).
 
 ### Assumption ledger
 
 **Root:** `pr-cost --record` joins each row's dollars and `review_rounds` cell to a PR by head-branch name alone. It reads every project directory in the account by default and records nothing about the scope it read. No reader can therefore tell a row that may hold another repository's same-named-branch sessions from one that cannot.
 
 **Givens:**
-- G1. The ledger header is a persisted contract. A new column arrives only under a new header, the outgoing header is frozen, an older checkout refuses the upgraded file, and there is no supported downgrade. Ledgers already on every stow consumer's disk carry this contract, so changing it is outside this plan. [verified: `pr_cost_ledger.py:25-92,480-493`; `docs/pr-cost.md:37,47,206-208`]
+- G1. The ledger header is a persisted contract:
+  - a new column arrives only under a new header;
+  - the outgoing header is frozen;
+  - an older checkout refuses the upgraded file;
+  - there is no supported downgrade.
+
+  Ledgers already on every stow consumer's disk carry this contract, so changing it is outside this plan. [verified: `pr_cost_ledger.py:25-92,480-493`; `docs/pr-cost.md:37,47,206-208`]
 - G2. Claude Code deletes transcripts older than `cleanupPeriodDays`. A legacy row's scope therefore cannot be reconstructed, and a capture cannot see sessions already deleted. The vendor owns this. [verified: `docs/pr-cost.md:3,87`]
 - G3. A session's transcript sits in a project directory slugged from its starting directory. `--this-repo` therefore finds this repository's sessions only through `git worktree list`, and a removed worktree's directory is no longer listed. Claude Code's layout and git own this. [verified: `scope.py:96-118,203`; `docs/transcript-analysis.md:67`]
 - G4. `isCrossRepository` is a boolean field of `gh pr list --json`, and gh owns it. [verified: `period_cost.py:85,764-769` requests it and classifies a non-boolean as an unexpected payload; `claude/.claude/scripts/_review-pr-lib.sh:170,193` does the same] That gh always returns a field the argv requests is [unverified].
@@ -537,6 +563,22 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
     - discovery lists merged PRs only, so a never-merged fork PR never enters the count [verified: `gh_cli.py:483`].
 64. [engineer-verified: "Raise rows, split the scope test (Recommended)"] After the sync with `origin/main`, the code-file size check fails on this branch. The raised row ceilings and the split of `tests/test_transcript_scope.py` stay in this PR. [engineer-verified: "Yes, record them in the plan (Recommended)"] This fix adds two entries to Critical files, `code-file-size-exceptions.toml` and `tests/test_transcript_scope_repo_scope.py`. The projected-diff line grows past row 49's about 1,350 lines, and the option the engineer selected named that growth.
 65. [engineer-verified: "Yes, add them to the plan (Recommended)"] A second sync with `origin/main` took `tests/test_transcript_pr_cost_export.py` to 1,021 lines. This branch's export tests move to a new `tests/test_transcript_pr_cost_export_capture_scope.py`, and the helper `_export_ledger_rows` moves to `tests/_pr_cost_helpers.py`. Critical files names both, and the pr-cost test-family paragraph of `docs/transcript-analysis-architecture.md` names the new file.
+66. The unforced re-record exception is a second route to a `glob` current row over a `repo` row, beside row 40's `--force --pr N`:
+    - an unforced `--record`, with no `--pr` and no `--force`, re-records a row whose `review_rounds` rule is below `REVIEW_ROUND_RULE` when the run reproduces its scalars [verified: `pr_cost.py:507-522,1157-1160,1184-1192`];
+    - the new row carries the run's own `capture_scope` [verified: `pr_cost.py:798-800,1242,1255`; `docs/pr-cost.md:346`];
+    - one `--record --projects '*'` therefore appends a `glob` row over every such `repo` row in one run;
+    - the route is unreachable today, because every `repo` row this checkout writes carries the current rule or an empty `review_rounds` cell, and the exception refuses both [verified: `pr_cost.py:369,511-513`]. The next round-rule bump makes it reachable;
+    - on this route the new rule exceeds the prior one, so the force table's same-rule shrink check never runs and case 4 cannot change the outcome [verified: `pr_cost.py:485-504,1252-1256`];
+    - [engineer-verified: "Yes, reader PR owns both routes (Recommended)"] The reader PR decides both routes to a `glob` current row over a `repo` row, and this PR builds no refusal on the unforced route. The label answers the session's question, in the session's wording: should the reader PR also own the unforced re-record exception, a second bulk route to a `glob` current row over `repo` rows, beyond row 40's `--force --pr N --projects <glob>`?
+67. [unverified] This plan's reasoning on row 66, not the engineer's words:
+    - a reader that collapses to the current row would lose every `repo` row one unforced `--projects '*'` run supersedes, which is why the reader PR's decision has to cover the unforced route;
+    - no code or test in this PR orders the reader PR before the next `REVIEW_ROUND_RULE` bump (`review_rounds.py:58`);
+    - the PR body states that ordering for the reader PR, and review of the bump's own diff is the only other guard (Shipping).
+68. [unverified] This plan's choice: the two re-scope hints and the `--force` help sentence ship as Design states. Row 41's selection covers the `--projects` help only.
+    - Both strings give `--projects '*'` for a row whose `capture_scope` is empty [verified: `pr_cost_ledger.py:151-154`; `pr_cost.py:1410-1412`].
+    - That reproduces the original scan only when a bare run recorded the row. After a `--this-repo` or explicit-glob original, `--projects '*'` can read more than the original did, and the guard refuses only a loss [verified: `docs/pr-cost.md:339`].
+    - `docs/pr-cost.md:364` states that limit for the help sentence. The legacy hint hedges with "by default" and states no limit.
+    - The imprecision is an accepted residual. The branch's review ledger already decided this wording, in SETTLED 9072d9c855dd and DEFER c475b6e726fb, so this plan does not reopen the copy [verified: the branch's review-ledger digest, by row id].
 
 **Mechanisms.**
 - M1. Repo default through the `repo_scope_default` and `projects_help` keywords, with the default applied inline in `_pr_cost_report`. anchors: row4, row11, row12, row28, row41, row46. Lighter options set aside: (a) a pr-cost-only scope group, as skill-invocation has, which copies the group a third time; (b) `set_defaults(this_repo=True)`, which keeps the repo arm under an explicit `--projects`.
@@ -545,7 +587,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 - M4. Short-row hint keyed on defaults and shortfall. anchors: row21, row22.
 - M5. Joinability: the payload check, `_branch_never_joins_a_pr` in scope.py and `_pr_is_joinable` in pr_cost.py, applied at each call site in the walk, the `--pr N` arm and read mode, with one line per skip cause. anchors: row2, row3, row7, row15, row16, row17, row53, row54, row57, row62, row63, G4. Lighter option set aside: the filter inside `_direct_headref_matches`, which would merge the fork skip into the no-match skip (row 54).
 - M6. `earliest_surviving_activity_at` from `session_starts`. anchors: G2, row19, row20.
-- M7. The force table's re-scope case. anchors: row26, row27, row40.
+- M7. The force table's re-scope case, with its re-scope hints and `--force` help. anchors: row26, row27, row40, row66, row67, row68.
 - M8. The wording edits this PR makes necessary. anchors: row1, row6, row25, row61.
 - M9. Export triage: `earliest_surviving_activity_at` truncated by the unchanged `_pr_cost_export_date_only`, `capture_scope` passed through, and `review_rounds_absence` filtered to the writer's set. anchors: row24, row51, row52, row59.
 - M10. The zero-valued `--pr N` row, kept and marked. anchors: row14, row29.
@@ -559,7 +601,14 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/scripts/`.
 
 **Dispatch 1 (`code-writer`): the scope primitives.** It shares no file with dispatch 2, and dispatch 2 calls what it adds, so it runs first.
-- `transcript_analysis/scope.py`: the `repo_scope_default` and `projects_help` keywords, `_branch_never_joins_a_pr`, `_WORKTREE_SLUG_INFIX`, `_with_removed_worktree_slugs`, the `include_removed_worktrees` keyword, and the two docstring edits in Design.
+- `transcript_analysis/scope.py`:
+  - the `repo_scope_default` and `projects_help` keywords;
+  - `_branch_never_joins_a_pr`;
+  - `_WORKTREE_SLUG_INFIX`;
+  - `_with_removed_worktree_slugs`;
+  - the `include_removed_worktrees` keyword;
+  - the two docstring edits in Design;
+  - the `_path_to_project_slug` docstring's two sentences (`scope.py:92-94`). The first limits the slug rule to paths of ASCII letters, digits, `/`, `.` and `-`. The second points at the "Nothing read" bullet in `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
 - `transcript_analysis/period_cost.py`: two call sites repointed to the new helper.
 - `transcript_analysis/routing_guard.py`: `_capture_scope` and the `:1353` refusal call the moved helper and constant. `tests/test_transcript_routing_guard_capture.py:2386` already pins the behavior and does not change.
 - `transcript_analysis/gh_cli.py`: one requested field.
@@ -698,7 +747,7 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
 
 **Flagged by exploration, left untouched.** `tests/test_transcript_cli_bootstrap.py:258-264` seeds a pre-`model_breakdown` header, which stays recognized. `tests/test_transcript_ledger_rounds.py:461` builds rows through `_current_line_with_cell`, which follows the live tuple. [verified: Read of both]
 
-Projected diff: about 1,295 lines: about 205 production, 910 test, and 180 docs and changelog. Moving the five helpers accounts for about 150 of the test lines, each moved line counted once removed and once added. Dispatch 1 is about 145 of them, dispatch 2 about 970 and dispatch 3 about 180. The size-check fix adds about 100 more changed lines (14 in the toml, 40 removed and 47 added in the move, a registry line and a doc clause), counted from its staged diff. The total is past row 49's about 1,350 lines.
+Projected diff: about 1,395 lines, the size-check fix included, which is past row 49's about 1,350. The three dispatches account for about 1,295 of them: about 205 production, 910 test, and 180 docs and changelog. By dispatch, those 1,295 split into about 145 for dispatch 1, 970 for dispatch 2 and 180 for dispatch 3. Moving the five helpers accounts for about 150 of the test lines, each moved line counted once removed and once added. The size-check fix adds the other 100 or so (14 in the toml, 40 removed and 47 added in the move, a registry line and a doc clause), counted from its staged diff.
 
 ## Verification
 
@@ -721,8 +770,10 @@ No live `--record` smoke runs, because it needs `gh` auth and writes a permanent
   - An explicit `--projects '*'` run therefore still reads every repository on the account.
   - The reader PR corrects it with the publication text, and this PR's `:139-141` sentence does not touch it.
 - Re-scoping legacy rows in bulk. Each needs its own `--force --pr N` inside retention (G2).
-- Whether `--force` may replace a `repo` row with a `glob` one (row 40).
-  - That is the reader PR's question.
+- Whether a `glob` row may become current over a `repo` row (rows 40, 66).
+  - That is the reader PR's question, and its decision covers both routes:
+    - `--force --pr N --projects <glob>` (row 40);
+    - the unforced re-record exception (row 66).
   - A refusal would also block the documented prefix-glob remedy for a session started in a subdirectory of the main checkout (`docs/transcript-analysis.md:60-66`), which the repo scope does not read.
 - Widening `--this-repo` in subcommands other than pr-cost (row 36).
 - Reaching a worktree removed from outside `.claude/worktrees/` (rows 14, 35). Nothing records such a worktree's path once git forgets it.

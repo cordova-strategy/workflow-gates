@@ -345,7 +345,11 @@ An unforced `--record` re-records a captured row whose `review_rounds` cell is b
 
 A re-record under this exception records the run's own `capture_scope`. An unforced `--projects '*'` run over a `repo` row below the round rule therefore appends a `glob` row carrying the same scalars. A bare unforced run over a row that reproduces its scalars and whose `capture_scope` is empty or `glob` appends a `repo` row.
 
-A row the exception skips, or refuses because a cell of the new row failed, needs no command: the next plain `--record` retries it. Forcing a row the exception leaves below the rule is the aged-transcript judgment the `cleanupPeriodDays` caveat above warns about.
+A row the exception skips, or refuses because a cell of the new row failed, needs no command when the cause is transient: the next plain `--record` retries it. A skip caused by the scope change persists, because a bare run reads the repo scope. A legacy or `glob` row below the round rule whose machine-wide totals include sessions the repo scope does not read never reproduces its scalars under that scope, so every later plain run skips it again. Two commands clear it:
+- An unforced run repeating the row's original scope, `--projects '*'` for a legacy row recorded by a bare run, when that scope still reproduces the row's scalars. The exception then appends a `glob` row.
+- `--force --pr N` with the same flags, as the already-captured line advises, within the `cleanupPeriodDays` caveat above.
+
+Forcing a row the exception leaves below the rule is the aged-transcript judgment the `cleanupPeriodDays` caveat above warns about.
 
 An unforced run that skips an already-captured PR, because the row does not meet the exception, prints this to stderr, where `<hint>` depends on the captured row's `capture_scope`:
 
@@ -374,8 +378,8 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
 - P is not captured (empty): allowed, because that row holds no rounds.
 - N is empty: refused, with the reason the absence gives. A P whose lists are all empty is a recorded zero, so it refuses here too.
 - N's `rule` is lower than P's: refused.
-- P's `capture_scope` is not `repo` (empty included) and N's is `repo`: allowed, whatever the counts. The guard cannot tell why N is smaller: P's rounds held another repository's sessions, transcripts aged out, or the repo scope does not read sessions P's wider scope did (a session started in a subdirectory of the main checkout, see "Capture scope, rounds absence and earliest activity"). The new row's `earliest_surviving_activity_at` shows an aged-out loss only after the append. Repeating a `glob` row's `--projects` glob keeps its sessions.
-- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone or the re-run's scope is narrower, and its summed `agents` falls when a dispatch transcript is gone or the scope is narrower. A later session that adds rounds raises the round count and lowers neither figure, so this check never refuses it.
+- P's `capture_scope` is not `repo` (empty included) and N's is `repo`: allowed, whatever the counts. To keep a `glob` row's sessions, repeat its `--projects` glob. The guard cannot tell why N is smaller. P's rounds held another repository's sessions, or transcripts aged out, or the repo scope does not read sessions P's wider scope did (a session started in a subdirectory of the main checkout, see "Capture scope, rounds absence and earliest activity"). The new row's `earliest_surviving_activity_at` shows an aged-out loss only after the append.
+- Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone, and its summed `agents` falls when a dispatch transcript is gone. A narrower re-run scope does both. A later session that adds rounds raises the round count and lowers neither figure, so this check never refuses it.
 - Otherwise allowed, a higher N `rule` included.
 
 A `glob` re-capture over a `repo` row meets no scope check, so the cases above decide it. When they allow it, the appended `glob` row becomes the current row.

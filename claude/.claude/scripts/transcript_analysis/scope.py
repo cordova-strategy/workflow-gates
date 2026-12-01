@@ -579,9 +579,9 @@ def _add_project_scope_args(
     _repo_scoped_project_slugs(), an identity-based minimization control. --projects defaults to the
     glob "*", which matches every project directory under each scanned root, unless repo_scope_default is set.
 
+    A caller that sets repo_scope_default must set args.this_repo before resolving.
     With repo_scope_default set, args.projects is None when no flag is given.
-    _resolve_project_scope reads None as the glob "*".
-    The caller must therefore set args.this_repo before resolving, or the run scans every project directory.
+    _resolve_project_scope reads None as the glob "*", so skipping that step scans every project directory.
     """
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
