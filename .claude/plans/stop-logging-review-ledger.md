@@ -12,24 +12,30 @@ Not in this plan: a rerunnable analysis tool. The engineer doubted that such a t
 
 ## Approach
 
-Every blocking stop-and-ask `/code-review` sends to the engineer leaves a ledger record of the rule that raised it. The row that already logs the engineer's answer about a finding gains a `--stop <rule id>` field. A stop no such row records appends a new `STOP` row instead: a stop about a file or the round, or one whose answer appends no finding row. Ids come from a closed, rule-level list in the ledger library. A stop that sets an architect return's position against the orchestrator's also records which side the engineer chose, as `--architect-matched yes|no|neither`. No record reaches the PR body or adds a stop. STOP rows and `architect_matched` do reach later `plan-architect` dispatches on the branch, through the history files `show --out` writes. The decision record documents that exposure and the limits it puts on reading agreement, and no filter keeps the records out. Later PRs read the records by query from `show` rather than through a new reader.
+Every blocking stop-and-ask `/code-review` sends to the engineer leaves a ledger record of the rule that raised it. The row that already logs the engineer's answer about a finding gains a `--stop <rule id>` field. A stop no such row records appends a new `STOP` row instead: a stop about a file or the round, or one after which no new finding row records the answer. Ids come from a closed, rule-level list in the ledger library. A stop that sets an architect return's position against the orchestrator's also records which side the engineer chose, as `--architect-matched yes|no|neither`. No record reaches the PR body or adds a stop. STOP rows and `architect_matched` do reach later `plan-architect` dispatches on the branch, through the history files `show --out` writes. The decision record documents that exposure and the limits it puts on reading agreement, and no filter keeps the records out. Later PRs read the records by query from `show` rather than through a new reader.
 
 **M1. The answer's own row names the stop — anchors: root, row1, row5, row6, row12, row25, row29, row45, row50.**
 - An ADDRESS, DEFER or SETTLED row that the engineer's answer about a finding appends at a blocking stop passes `--stop '<rule id>'`. A stop that decides several findings marks each of their rows.
 - Such a SETTLED row is `--decided-by engineer` even when the engineer chose an architect's verdict, as `:394` logs a human keep, never as `:390` logs a consult's keep (row45).
 - `review-ledger.sh` stores a `stop` field on every row, empty when unset, as it does every other field (row5). The field sits after `site_hash` in the built object, and M6's `architect_matched` follows it, so the noise count's adjacent `"disposition":"CONSULT","rationale":"noise"` run is unchanged (row12). Both join the dedup projection at `review-ledger.sh:772`.
-- The library rejects `--stop` on every row that records no engineer's answer. M4 lists the cases and the message on a `plan-architect` decision.
+- The library rejects `--stop` on CLEAN, CONSULT, a carry and a `plan-architect` decision, and M4 gives the message on the last. On an ADDRESS or DEFER row, `stop` is the orchestrator's claim that an engineer answered, which the library cannot check.
 - `render` builds its rows from named fields (row6), so neither new field reaches the PR body and `render` needs no change. A test pins that (**Critical files**).
 
 Set aside:
 - *A `stop:<id>:` prefix on `--rationale`*, the way the disposition challenge prefixes its rows. It needs no script change. But `render` publishes a DEFER or SETTLED row's rationale in the PR body's Rationale column (row6), so the id would reach the public body, and nothing could validate a prefix.
 - *A STOP row for every stop.* It would count stops directly, one row per stop, and finding rows would carry no `--stop`, which would drop that flag's rejection rules and the landed-row rule (M2). It loses a join. A finding row that supersedes a `plan-architect` decision would no longer show the stop that decided it, and M6's quality stand-in reads that join. A STOP row could be matched to that finding row only by session, round and time. The engineer kept both mechanisms (row50).
 
-**M2. A STOP row records a stop no finding row records — anchors: row1, row4, row6, row7, row8, row9, row15, row22, row23, row26, row29, row41, row45, row46, row56, row59.**
+**M2. A STOP row records a stop no finding row records — anchors: row1, row4, row6, row7, row8, row9, row15, row22, row23, row26, row29, row41, row45, row46, row56, row59, row62, row63, row64.**
 These stops append one:
 - Step 1.5's out-of-scope-file stop (`code-review/SKILL.md:76`), which is about a file.
 - The round-cap consult's second-noise-verdict stop (`:327`) and its no-verdict or disagreement stop (`:333`), which are about the round. Each appends its row even when the answer ends the round, as a re-plan does. A stop after a `/ready-for-review` step-4 consult appends none, because that consult appends no CONSULT row and runs in no `/code-review` round (row46).
-- A stop about findings whose answer appends no new ADDRESS, DEFER or SETTLED row. A no-in-repo-file stop (`:444`) the engineer drops is one. The heavier-mechanism disagreement stop (`:374`) is another: its finding is ADDRESS from disposition time, and its answer picks only the follow-up (row41). A fix answer at a stop asked after its finding's ADDRESS row landed, such as `:359` or `:382`, is a third (row45). A landed row is never appended again to carry `--stop`, because `stop` is in the dedup key and the copy would land as a second ADDRESS row.
+- A stop about findings after which no new ADDRESS, DEFER or SETTLED row records the engineer's answer:
+  - a no-in-repo-file stop (`:444`) whose finding the engineer drops;
+  - the heavier-mechanism disagreement stop (`:374`), whose finding is ADDRESS from disposition time and whose answer picks only the follow-up (row41);
+  - a fix answer at a stop asked after its finding's ADDRESS row landed, such as `:359` or `:382` (row45);
+  - the disposition challenge's no-verdict stop (`:426`) when the engineer decides no row, because each row then lands with the disposition it was tagged with (row63).
+
+  A landed row is never appended again to carry `--stop`, because `stop` is in the dedup key and the copy would land as a second ADDRESS row. The trigger is the absence of a row recording the answer, not an unchanged disposition. An apply answer on the contradiction route, or a flip stop answered with the row's original ADDRESS, appends an ADDRESS row that records the answer and changes no disposition, so that row carries `--stop`.
 
 A STOP row:
 - takes no `--finding`, `--source`, lanes or `--ref`, as a CONSULT row does;
@@ -37,13 +43,25 @@ A STOP row:
 - holds in its rationale the offered option's label, or `other` and the orchestrator's one-line paraphrase of the answer, never the engineer's words, which only an engineer SETTLED row's `--engineer-quote` records (row15);
 - at a stop about a file or a finding, also names it after the option, so two such stops in one round stay two rows under the dedup key.
 
-Accepted residual: no test pins the rule that a STOP rationale never holds the engineer's words, so a `/skill-review` tightening can drop it (M7, row59). Nothing treats that rationale as the engineer's: `render` never publishes a STOP row (row6), and a later PR corroborates only against quoted engineer SETTLED rows or the engineer's own answers in the transcript (M6).
+Accepted residual: no test pins the rule that a STOP rationale never holds the engineer's words, so a `/skill-review` tightening can drop it (M7, row59). Nothing treats that rationale as the engineer's: `render` never publishes a STOP row (row6), and a later PR corroborates a stop's records against the engineer's answers in the transcript, or a keep's against its quoted engineer SETTLED row (M6).
 
 A row logged because of an answer a STOP row records, such as each human keep a *ship* answer logs, passes no `--stop`, so the stop is marked once. A gate-denial recovery row passes none either, because a stop that relays a failure is not logged.
 
-A STOP append that still fails after one retry is reported and never stops the review. A failed ADDRESS, DEFER or SETTLED append is a blocking stop (`:453`), because later rounds and the PR body rely on that row. Nothing relies on a stop record, and a stop over a measurement write would add the kind of question the Ask wants fewer of (row22, row23). So a rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are dropped, and never reaches `:453`. Dropping both together also clears an older script's unknown-argument rejection of either flag.
+A failed or rejected stop record never stops the review:
+- A STOP append that still fails after one retry is reported.
+- A rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are dropped, and never reaches `:453`.
+- Dropping both together also clears an older script's unknown-argument rejection of either flag.
 
-Existing readers already skip a STOP row: `render` publishes only DEFER and SETTLED decisions, the dashboard counts only ADDRESS, DEFER and SETTLED rows (row6), and a `--ref` naming one is rejected (row7). `--trend` needs the exclusion M4 adds, and the transcript-analysis readers the one M5 adds (row8, row9). A `show --out` copy holds STOP rows, and neither count that reads a copy counts one (row56).
+A failed ADDRESS, DEFER or SETTLED append is a blocking stop (`:453`), because later rounds and the PR body rely on that row. Nothing relies on a stop record, and a stop over a measurement write would add the kind of question the Ask wants fewer of (row22, row23).
+
+How each reader treats a STOP row:
+- `render` publishes only DEFER and SETTLED decisions (row6).
+- The dashboard counts only ADDRESS, DEFER and SETTLED rows (row6).
+- A `--ref` naming a STOP row is rejected (row7).
+- `require-code-review.sh` logs the ledger as present when any row names the session, as it does for a CONSULT row, and that log decides nothing (row64).
+- `--trend` needs the exclusion M4 adds (row8).
+- The transcript-analysis readers need the one M5 adds (row9).
+- A `show --out` copy holds STOP rows, and neither count that reads a copy counts one (row56).
 
 Lighter primitives checked:
 - *`--stop` on the round's CONSULT row.* The CONSULT row is appended before the noise count reads the ledger, and its `--rationale` must be a verdict word, so it cannot hold the answer (row4). Step 1.5's stop has no CONSULT row.
@@ -51,22 +69,22 @@ Lighter primitives checked:
 - *A CLEAN row carrying `--stop`.* CLEAN records a round with no finding, which the author-outcome reader scores as a pass (row9).
 - *`--stop` on the heavier-mechanism finding's ADDRESS row.* That row is appended once dispositions are final and stands whatever the engineer answers, so it does not record the answer (row41).
 
-**M3. Rule-level stop ids — anchors: row2, row3, row32, row33, row36, row54.**
+**M3. Rule-level stop ids — anchors: row2, row3, row19, row32, row33, row36, row54, row63.**
 The library holds the closed list `_REVIEW_LEDGER_STOP_RULES`: the five `DISPOSITION_RULE` block names in `code-review/SKILL.md` (row2), plus `code-review-out-of-scope-file-edits`, `code-review-review-narrative-ledger` and `code-review-project-layer`. The skill names the id as the first of these that applies:
 1. `code-review-defer-invariant`, for a stop about a finding the enforcement-invariant rule covers, counting a finding as covered when unsure, as the contradiction route and the disposition challenge already count it (row54).
 2. `code-review-project-layer`, for a stop a loaded project layer raises (row3).
 3. `code-review-out-of-scope-file-edits` for Step 1.5's stop, and `code-review-review-narrative-ledger` for the no-in-repo-file stop.
-4. Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop.
+4. Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop. A stop about a finding on the contradiction route takes that route's block name, the disagreement stop it borrows from the heavier-mechanism rule included.
 
 Under that order:
 - Every stop about an invariant-class finding takes `code-review-defer-invariant`: the contradiction route's stop that sends such a finding straight to the human, and the stops at `:359`, `:382`, `:390` and `:412`.
-- The contradiction route's stops about any other finding share `code-review-contradiction-route` (row32): its site-count, unknown-count, engineer-repeat, disagreement, cannot-choose, no-verdict and engineer-site-apply stops. The route sends an invariant-class finding to the human before any consult (row54), so its site-count-of-three and cannot-choose stops share that id whenever the site-count stop's finding is outside that class.
-- The heavier-mechanism disagreement stop at `:374` takes `code-review-new-primitive-route` unless its finding is invariant-class.
+- The contradiction route's stops about any other finding share `code-review-contradiction-route` (row32): its site-count, unknown-count, engineer-repeat, disagreement, cannot-choose, no-verdict and engineer-site-apply stops. The route sends an invariant-class finding to the human before any consult (row54). Its cannot-choose stop therefore always takes `code-review-contradiction-route`. Its site-count-of-three stop takes `code-review-contradiction-route` only when the finding is outside the invariant class.
+- The heavier-mechanism disagreement stop at `:374` takes `code-review-new-primitive-route` unless its finding is invariant-class. The same stop about a contradiction-route finding, which `:388` borrows from `:374`'s text (row19), takes `code-review-contradiction-route`, as the fourth rule's second sentence says.
 - The round-cap stops take `code-review-round-cap-consult-verdict`, and the challenge's flip and no-verdict stops take `code-review-disposition-challenge`.
 
-The invariant class goes first because the enforcement-invariant rule keeps those stops with the engineer on every route, so one id groups the stops a later PR must not move (row33). The grouping is advisory (M6): a later PR takes the stops it must keep from the enforcement-invariant rule and from engineer SETTLED rows carrying `--enforcement-invariant`, never from the id partition alone. A location-only id would count an invariant-class finding on the contradiction route as a contradiction-route stop. A project layer's rules differ by project, so the base list names them with one id. Each id outside the blocks names one rule: Step 1.5's, the ledger section's no-in-repo-file rule, or a loaded layer's.
+The invariant class goes first because the enforcement-invariant rule keeps those stops with the engineer on every route, so one id groups the stops a later PR must not move (row33). The grouping is advisory (M6): a later PR takes the stops it must keep from the enforcement-invariant rule and from engineer SETTLED rows carrying `--enforcement-invariant`, never from the id partition alone. A location-only id would count an invariant-class finding on the contradiction route as a contradiction-route stop. A project layer's rules differ by project, so the base list names them with one id. Each id outside the blocks names one rule: Step 1.5's, the ledger section's no-in-repo-file rule, or a loaded layer's. The fourth rule keys a contradiction-route finding on its route because a reader groups `architect_matched` by id, and the heavier-mechanism question must not share an id with the contradiction route's per-finding verdict.
 
-A wiring test keeps the list in step with the skill. It reads the array by sourcing the library and asserts it equals the `DISPOSITION_RULE` anchor names in `code-review/SKILL.md` plus the backticked `code-review-…` ids in the skill's id list, which a prose control pins verbatim, order included. A renamed, added or removed block fails the test until the list follows, and no anchor block is added. The writer rejects an id the list no longer holds. A reader groups by the stored string, so a retired id in an old row stays readable.
+A wiring test keeps the list in step with the skill. It reads the array by sourcing the library and asserts, as sets, that it equals the `DISPOSITION_RULE` anchor names in `code-review/SKILL.md` plus the backticked `code-review-…` ids in the skill's id list. A prose control pins that list verbatim, order included, from its lead-in sentence through the opening words of the paragraph after it, so a bullet added at either end fails the pin. A renamed, added or removed block fails the test until the list follows, and no anchor block is added. The writer rejects an id the list no longer holds. A reader groups by the stored string, so a retired id in an old row stays readable.
 
 Set aside:
 - *A free-text `--stop`.* One typo splits a count.
@@ -107,8 +125,8 @@ In `claude/.claude/scripts/review-ledger.sh`:
   - The `--ref` (`:94`), lane (`:116`) and `--trend` (`:162`) sentences name STOP beside CLEAN and CONSULT.
 
 Size budgets (G3, row43):
-- `_review-ledger-lib.sh` ends near 1,400 lines. Its exception row's ceiling takes the final count, and an exact ceiling sets no bar on growth (row49).
-- `review-ledger.sh` stays at or under 1,000 lines, with the `--help` growth, rewraps included, within about ten lines. If an edit would cross, the dispatch first cuts that prose to the synopsis entries and one sentence citing `docs/scripts.md`'s Stop records bullet. If it still would, the dispatch moves `_is_uint` and `_reject_missing_round` (`review-ledger.sh:278-308`) into the library unchanged. Neither path adds an exception row.
+- `_review-ledger-lib.sh` ends near 1,400 lines, or near 1,430 after the move below. Its exception row's ceiling takes the final count, and an exact ceiling sets no bar on growth (row49).
+- `review-ledger.sh` stays at or under 1,000 lines, with the `--help` growth, rewraps included, within about ten lines. If an edit would cross, the dispatch moves `_is_uint` and `_reject_missing_round` (`review-ledger.sh:278-308`, 31 lines) into the library unchanged. The move cuts no `--help` text the tests pin and adds no exception row. Row43 leaves four lines of margin, so the move may well run.
 - Each changed test file in the exception table takes its final count as its ceiling.
 - The three rules above bind every later edit of these files too, a `/code-review` fix or a sync from `main` included, and the session that briefs that edit puts them in its brief. `select-tests.py` selects `test_code_file_size.py` for every code-file change (row55), so a stale ceiling or a crossing fails before the push.
 
@@ -118,7 +136,7 @@ Size budgets (G3, row43):
 - `docs/scripts.md:252` leaves CONSULT and STOP rows out of round formation, because neither records a finding.
 - `docs/transcript-analysis.md:1989`, `:2067` and `:2127` name STOP beside CONSULT.
 
-**M6. How the records are read, the architect-match field, and what is not recorded — anchors: row15, row17, row19, row21, row24, row27, row28, row29, row30, row31, row34, row39, row40, row41, row42, row44, row47, row51, row52, row56, row57, row58, row59.**
+**M6. How the records are read, the architect-match field, and what is not recorded — anchors: row15, row17, row19, row21, row24, row27, row28, row29, row30, row31, row34, row39, row40, row41, row42, row44, row47, row51, row52, row56, row57, row58, row59, row62.**
 - *Boundary (row59).* The records gate nothing: no hook denies and no review step stops on what they hold. Their reading rules below bind a later PR only through that PR's own plan and review, and through the one reading rule a test pins, the corroboration sentence in `docs/scripts.md` (M8). The skill's pinned sentences govern what a review does at a stop (M7), not how the records are read.
 - *Stop counts.* A later PR reads them from `review-ledger.sh show`. One stop is one distinct (`session_id`, `round`, `stop`) across finding rows and STOP rows, retired rows included, because a retired row's stop was still asked. A finding row also counts one engineer-decided finding. The stop count runs low in three ways:
   - Two stops of one id in one round count as one.
@@ -127,7 +145,10 @@ Size budgets (G3, row43):
 
   It runs high only when a row carries a `--stop` the skill withholds, such as a gate-denial recovery logged in a later round.
 - *Rates.* No share or rate from these rows, `architect_matched` agreement included, may drive removing a stop until a later PR has checked logging coverage against a denominator: the stops the same sessions' transcripts show the engineer was asked. A failed record is reported only in chat, so the rows alone cannot tell a stop that never happened from a record that failed.
-- *Who can write them (row15, row51).* The append gate bars roster agents from every append and every subagent from `--engineer-quote`. A non-roster subagent or the main session can therefore write `--stop`, `--architect-matched` and a STOP row, and only an engineer SETTLED row carries words the gate keeps from subagents. The counts can rank stops. A later PR that removes an engineer-facing stop corroborates against the quoted engineer SETTLED rows or the engineer's own answers in the transcript, never against STOP counts or `architect_matched` alone.
+- *What corroborates them (row15, row51, row62).* A later PR that removes a stop corroborates each record it relies on against the engineer's answer in the transcript, or a keep's record against the quoted engineer SETTLED row that logs that keep, never against STOP counts or `architect_matched` alone.
+  - Coverage: the transcript covers every STOP row and every `--stop` or `architect_matched` on a finding row. A quoted SETTLED row covers only the keep it records, so it corroborates no other answer and no other stop's records.
+  - Retention: transcripts age out under Claude Code's `cleanupPeriodDays` setting, 30 days by default, and the branch-records archive keeps none. Records read after that window can rank stops but cannot justify removing one.
+  - Reason: the append gate bars roster agents from every append and every subagent from `--engineer-quote`. A non-roster subagent or the main session can therefore write `--stop`, `--architect-matched` and a STOP row, and only an engineer SETTLED row carries words the gate keeps from subagents.
 - *The invariant id is advisory where nothing cross-checks it.* Only an engineer SETTLED row's `--enforcement-invariant` records the class independently. On ADDRESS, DEFER and STOP rows, `code-review-defer-invariant` rests on the orchestrator's judgment, which takes it when unsure (M3).
 - *Publication (G1).* Ledger files span every repository on the account, so a later PR's figure from them meets `docs/private-project-redaction.md` § "Publishing a tooling measurement".
 - *Quality stand-in (row30).* A later PR that moves stops off the engineer reads quality from later supersession of `plan-architect` decisions and from `--carry-forward` withdrawals. The decision record states both row shapes (row31), so no reader code ships.
@@ -139,14 +160,14 @@ Size budgets (G3, row43):
   - Carrier: whichever row carries the stop's `--stop`, a finding row or a STOP row.
   - Absent: everywhere else, including at `:333` when the return read as no verdict, and on a challenge flip's row, whose `escalated-architect` or `escalated-orchestrator` outcome already records the side.
   - Reason to keep it: it holds disagreements no other row records. After an override at the round-cap consult, the CONSULT row holds the verdict the round acts on (row42), and the heavier-mechanism stop's answer appends no finding row (row41).
-  - Limit: the orchestrator is the other side at each of the three stops and also scores the answer, so the field records agreement as the orchestrator read it (row47). A reader groups it by stop id rather than pooling it, because each id's question differs. It never reads the field as general architect accuracy, because the field exists only at stops where the two positions already differ.
+  - Reading: a reader groups it by stop id rather than pooling it, because each id's question differs. It never reads the field as general architect accuracy, because the field exists only at stops where the two positions already differ. The orchestrator is the other side at each of the three stops and also scores the answer, so the field records agreement as the orchestrator read it (row47).
 - *Reaching the architect (row52, row56, row57, row58).* `show --out` copies STOP rows and `architect_matched` as it copies every row and field (M4). The engineer chose documenting that over filtering it (row57).
-  - The history hook writes a fresh copy when each `plan-architect` dispatch starts, and the contradiction route writes its own before its consult. A record is written only after the engineer answers a stop, which comes after the dispatch whose return the stop relays has returned, so that dispatch never reads that stop's record. A later dispatch on the branch can, and a round-cap consult greps the history file (row58).
+  - The history hook writes a fresh copy when each `plan-architect` dispatch starts, and the contradiction route writes its own before its consult. A record is written only after the engineer answers a stop, which comes after the dispatch whose return the stop relays has returned. That dispatch therefore never reads that stop's record. A later dispatch on the branch can. A round-cap consult greps the history file (row58).
   - `MODE=challenge` ignores the history line, and the challenge's prompt carries no ledger file (row56, row58).
   - Neither count that reads a `show --out` copy counts a STOP row or reads `architect_matched` (row56).
   - The decision record states the timing limit and the selection bias that follow (M8).
 - *No general recommended-option field, and no rule that every stop states one (row19, row27, row29).* Most stops name no recommended option (row19), so the orchestrator would have no stated position to match against and would have to supply one after the fact. A rule requiring a recommendation would lengthen every question.
-- *No tally or analysis tool.* **Out of scope** gives the reason. A ledger file idle 30 days is swept (row21), so a later PR reads within that window or from the archive.
+- *No tally or analysis tool.* **Out of scope** gives the reason. A ledger file idle 30 days is swept (row21), so a later PR reads within that window, or from the archive, whose records can rank stops but cannot justify removing one (row62).
 
 Set aside for the architect-match field:
 - *A library check that keeps it off challenge rows.* The `challenge:` rationale prefix lives only in the skill, and naming the challenge id's literal in the library would add a second copy of it.
@@ -158,28 +179,28 @@ Set aside for the architect-match field:
 Set aside for the history-file exposure:
 - *Keeping the records out of the history files*, by a `show --out` filter, a filter in `announce-branch-review-history.sh` or a `show` flag both callers pass. The engineer chose documenting the exposure instead (row57), which reverses an earlier choice to keep them out (row53). The cost is a smaller unanchored measure: only a branch's first `architect_matched` row is sure to come from a dispatch that could read no earlier one. A hook filter would also miss the contradiction route's copy (row56), and a flag that route passes would sit in a `DISPOSITION_RULE` block this plan leaves unchanged (row20).
 
-**M7. Skill text — anchors: root, row1, row13, row15, row16, row20, row35, row40, row41, row45, row46, row49, row54.**
+**M7. Skill text — anchors: root, row1, row13, row15, row16, row19, row20, row35, row40, row41, row45, row46, row49, row54, row63.**
 In `claude-skills/skills/code-review/SKILL.md`:
 - At `:441`, insert `--stop '<rule id>' --architect-matched yes|no|neither` between `--carry-forward` and `--defer-criterion` in the append template, which keeps both pinned template runs intact (row13). "CLEAN and CONSULT take no lanes" becomes "CLEAN, CONSULT and STOP take no lanes".
-- After `:448`, add a blank line, then one paragraph and a list worded as below. `/skill-review` may tighten the wording, but not the sentences and the list the wiring tests pin (**Critical files**). The sentence that keeps a row logged because of a STOP row's answer, or a gate-denial recovery row, from passing `--stop` is free to lose, because M6's counting rule counts a same-round extra mark as the same stop.
+- After `:448`, add a blank line, then one paragraph and a list worded as below. `/skill-review` may tighten the wording, but not the sentences and the list the wiring tests pin (**Critical files**). In the sentence that keeps a row logged because of a STOP row's answer, or a gate-denial recovery row, from passing `--stop`, the first clause is free to lose, because M6's counting rule counts a same-round extra mark as the same stop. The recovery clause is not, because a recovery logged in a later round would count a second stop (M6).
 
-  > **Stop records.** Once the engineer answers a blocking stop-and-ask, or the no-in-repo-file stop above, the ADDRESS, DEFER or SETTLED row their answer appends about a finding passes `--stop '<rule id>'`. Such a SETTLED row is `--decided-by engineer`, even when the engineer chose an architect's verdict. A stop about a file or the round, such as Step 1.5's out-of-scope-file stop and the round-cap consult's stops, appends `~/.claude/scripts/review-ledger.sh append code-review --disposition STOP --stop '<rule id>' --rationale '<the option chosen>' --round <N>` instead, even in a round its answer ends. So does a stop whose answer appends no new row, such as the heavier-mechanism disagreement stop or a fix answer about a finding whose ADDRESS row already landed. A landed row is never appended again to carry `--stop`. A STOP row's rationale is the offered option's label, or `other` and a one-line paraphrase in the orchestrator's own words, never the engineer's words, followed by the file or finding its stop is about. At the round-cap consult's stop over a verdict the orchestrator disagrees with, and at the heavier-mechanism and contradiction-route disagreement stops, the row carrying `--stop` also passes `--architect-matched yes` when the engineer chose the architect's position, `--architect-matched no` when they chose the orchestrator's, and `--architect-matched neither` otherwise. The architect's position is the one stated in the return the stop relays. A row logged because of an answer a STOP row records passes no `--stop`, and neither does a gate-denial recovery row. A rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are dropped, and never becomes a stop. A STOP append that still fails after one retry is reported, never a stop. Neither a stop that relays a failure nor a stop after a `/ready-for-review` step-4 consult is logged. The rule id is the first of these that applies:
+  > **Stop records.** Once the engineer answers a blocking stop-and-ask, or the no-in-repo-file stop above, the ADDRESS, DEFER or SETTLED row their answer appends about a finding passes `--stop '<rule id>'`. Such a SETTLED row is `--decided-by engineer`, even when the engineer chose an architect's verdict. A stop about a file or the round, such as Step 1.5's out-of-scope-file stop and the round-cap consult's stops, appends `~/.claude/scripts/review-ledger.sh append code-review --disposition STOP --stop '<rule id>' --rationale '<the option chosen>' --round <N>` instead, even in a round its answer ends. So does a stop after which no new row records the engineer's answer, such as the heavier-mechanism disagreement stop, a fix answer about a finding whose ADDRESS row already landed, and the disposition challenge's no-verdict stop when the engineer decides no row. A landed row is never appended again to carry `--stop`. A STOP row's rationale is the offered option's label, or `other` and a one-line paraphrase in the orchestrator's own words, never the engineer's words, followed by the file or finding its stop is about. At the round-cap consult's stop over a verdict the orchestrator disagrees with, and at the heavier-mechanism and contradiction-route disagreement stops, the row carrying `--stop` also passes `--architect-matched yes` when the engineer chose the architect's position, `--architect-matched no` when they chose the orchestrator's, and `--architect-matched neither` otherwise. The architect's position is the one stated in the return the stop relays. A row logged because of an answer a STOP row records passes no `--stop`, and neither does a gate-denial recovery row. A rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are dropped, and never becomes a stop. A STOP append that still fails after one retry is reported, never a stop. Neither a stop that relays a failure nor a stop after a `/ready-for-review` step-4 consult is logged. The rule id is the first of these that applies:
   > - `code-review-defer-invariant`, for a stop about a finding the enforcement-invariant rule covers, counting a finding as covered when unsure.
   > - `code-review-project-layer`, for a stop a loaded project layer raises.
   > - `code-review-out-of-scope-file-edits` for Step 1.5's stop, and `code-review-review-narrative-ledger` for the no-in-repo-file stop.
-  > - Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop.
+  > - Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop. A stop about a finding on the contradiction route takes that route's block name, the disagreement stop it borrows from the heavier-mechanism rule included.
 - The STOP template passes no `--authoring-effort`, so that literal's count stays at three (row13).
 - No `DISPOSITION_RULE` block, region pin or challenge-pilot span changes (row20).
 - The file grows by six lines, to 544 of its 550 (G2). The paragraph is one physical line, so the words it holds cost no further line (row49). A split `/skill-review` asks for costs two lines, so at most two splits fit, to 548. A change that would pass 548 stops and reports.
 
 In `claude-skills/skills/subagent-delegation/SKILL.md:215`, "with its keep logged as that rule says" becomes "with its answer logged as that rule and `code-review/SKILL.md` § "Review-narrative ledger" say, under the newest round number `review-ledger.sh show` reports". The dispatcher asks that enforcement-invariant stop itself, outside any `/code-review` round, so it may never read the ledger section (row16). A fix answer there logs a STOP row in the halted round, which is the newest. A later round number would shift the next inline round's own (row46). The edit stays on its line.
 
-**M8. Records — anchors: row10, row11, row15, row37, row40, row47, row50, row51, row52, row56, row57, row58, row59.**
+**M8. Records — anchors: row10, row11, row15, row37, row40, row47, row50, row51, row52, row56, row57, row58, row59, row62.**
 - `docs/design-decisions/review-ledger-stop-records.md` (new) holds an H1, a blank line and an italic date line with the ISO date the dispatch writes it. It then records:
   - the decision, citing `code-review/SKILL.md` § "Review-narrative ledger" for the rule, `review-ledger.sh --help` for the flags, and `branch-scoped-review-ledger.md` as the ledger's own decision;
-  - why the answer's own row carries the id and a STOP row appears only where no such row records the stop, the heavier-mechanism stop and a stop asked after its finding's row landed included, with M1's and M2's alternatives, among them a STOP row for every stop and the supersession join that set it aside;
+  - why the answer's own row carries the id and a STOP row appears only where no new row records the answer, the heavier-mechanism stop, a stop asked after its finding's row landed and the challenge's no-verdict stop when the engineer decides no row included, with M1's and M2's alternatives, among them a STOP row for every stop and the supersession join that set it aside;
   - why a STOP rationale holds the offered option's label or the orchestrator's paraphrase, never the engineer's words (M2);
-  - why ids are rule-level, why the invariant class and project layers each take one id, why the invariant id is taken when unsure, and how the list stays in step with the skill (M3);
+  - why ids are rule-level, why the invariant class and project layers each take one id, why the invariant id is taken when unsure, why a contradiction-route finding takes that route's id even at the disagreement stop it borrows from the heavier-mechanism rule, and how the list stays in step with the skill (M3);
   - the architect-match field: what `yes`, `no` and `neither` mean, which three stops set it and why the enforcement-invariant stop after a plan revision and the apply at an engineer-settled site do not, and that the architect's position comes from the return the stop relays (M6);
   - why the field is narrow: it records only a position the stop already put before the engineer, it holds the disagreement the CONSULT row and the heavier-mechanism stop leave unrecorded, and a challenge flip already records its side (M6);
   - why there is no general recommended-option field and no recommendation rule (M6);
@@ -187,7 +208,8 @@ In `claude-skills/skills/subagent-delegation/SKILL.md:215`, "with its keep logge
   - how the records are read (M6):
     - the counting rule, and which way each error runs;
     - that no share or rate, `architect_matched` agreement included, may drive removing a stop until logging coverage is checked against the stops the same sessions' transcripts show;
-    - who can write the records, that only an engineer SETTLED row's quote is kept from subagents, and that a later PR removing a stop corroborates against those rows or the engineer's own answers in the transcript, never against STOP counts or `architect_matched` alone;
+    - M6's corroboration rule, which surface covers which record, and that records read after the transcript window can rank stops but cannot justify removing one;
+    - as that rule's reason, who can write the records, that only an engineer SETTLED row's quote is kept from subagents, and that `stop` on an ADDRESS or DEFER row is the orchestrator's claim the library cannot check;
     - that the invariant id is advisory on rows with no flag to cross-check it, so the stops a later PR must keep come from the enforcement-invariant rule and engineer SETTLED rows carrying `--enforcement-invariant`, never from the id partition alone;
     - the publication bar, citing `docs/private-project-redaction.md` § "Publishing a tooling measurement";
     - the timing limit, each of these its own sentence:
@@ -219,15 +241,15 @@ In `claude-skills/skills/subagent-delegation/SKILL.md:215`, "with its keep logge
       - `show --out` copies it, as it copies every row.
       - Its round counts toward `max_round`.
     - From schema 7 every row stores `stop` and `architect_matched`, and older rows have neither key.
-    - The append gate bars roster agents from every append and every subagent from `--engineer-quote`. A non-roster subagent or the main session can therefore write `--stop`, `--architect-matched` and a STOP row, and only an engineer SETTLED row's quote is kept from subagents. The counts can rank stops. A later PR that removes a stop corroborates against quoted engineer SETTLED rows or the engineer's own answers in the transcript, never against STOP counts or `architect_matched` alone.
+    - A later PR that removes a stop corroborates each record it relies on against the engineer's answer in the transcript, or a keep's record against the quoted engineer SETTLED row that logs that keep, never against STOP counts or `architect_matched` alone. Transcripts age out under Claude Code's `cleanupPeriodDays` setting, and the branch-records archive keeps none, so records read after that window can rank stops but cannot justify removing one. The reason is the append gate, which bars roster agents from every append and every subagent from `--engineer-quote`. A non-roster subagent or the main session can therefore write `--stop`, `--architect-matched` and a STOP row, and only an engineer SETTLED row's quote is kept from subagents.
     - The decision record states how they are read.
 
     A wiring test pins the corroboration sentence, so the requirement cannot be edited out silently (**Critical files**).
   - `:190-191` name STOP beside CLEAN and CONSULT.
   - `:252`, per M5.
-- `CHANGELOG.md` `[Unreleased]` → `### Added` gets an entry led by "**`/code-review` records the rule behind each blocking stop in the review ledger.**" Its body covers `--stop`, the STOP row, rule-level ids from the library's list, `--architect-matched` at a stop that sets an architect's position against the orchestrator's, that none of them reaches the PR body, that STOP rows and `architect_matched` reach the history files later `plan-architect` dispatches on the branch read, with the limits the decision record states, that a failed or rejected stop record never stops a review, and schema 7. It ends "The change is live on `git pull`."
+- `CHANGELOG.md` `[Unreleased]` → `### Added` gets an entry led by "**`/code-review` records the rule behind each blocking stop in the review ledger.**" Its body covers `--stop`, the STOP row, rule-level ids from the library's list, `--architect-matched` at a stop that sets an architect's position against the orchestrator's, that none of them reaches the PR body, that STOP rows and `architect_matched` reach the history files later `plan-architect` dispatches on the branch read, with the limits the decision record states, that a failed or rejected stop record never stops a review, schema 7, and what a revert leaves in existing ledgers until they are swept, as Verification 5's revert unit lists it. It ends "The change is live on `git pull`."
 
-**M9. One `code-writer` dispatch — anchors: row13, row14, row38.** The ids, the STOP template, the architect-match wording, the usage text, the library messages and the pins must agree word for word across the skill, the library, the docs and the tests. A split would restate that wording in every prompt, and the engineer chose to go ahead without one (row38).
+**M9. One `code-writer` dispatch — anchors: row13, row14, row38, row61.** The ids, the STOP template, the architect-match wording, the usage text, the library messages and the pins must agree word for word across the skill, the library, the docs and the tests. A split would restate that wording in every prompt, and the engineer chose to go ahead without one (row38).
 
 **Root:** `/code-review`'s blocking stops leave no ledger record of the rule that raised them, so the later PRs that move stops off the engineer have no per-stop baseline to choose from, and nothing to check a removed stop against.
 
@@ -286,7 +308,7 @@ In `claude-skills/skills/subagent-delegation/SKILL.md:215`, "with its keep logge
 37. `[engineer-verified: "Design-decision record"]` anchors: root. The new `docs/design-decisions/review-ledger-stop-records.md` stays in this plan's scope.
 38. `[engineer-verified: "Proceed anyway"]` anchors: root. This plan goes ahead at its `Projected diff:` without a split. The question it answered named about 480 lines, before row39 raised the projection.
 39. `[engineer-verified: "Adopt, then Fable reviews"]` anchors: root. The narrow `--architect-matched yes|no` field is adopted. The question set it only at a stop that relays an architect position, and row40 holds the rest of its shape. The label also asks for Fable's review after adoption.
-40. `[unverified]` The field's shape began as the architect's advice as the session relayed it, made exact here and revised after Fable's review under row44. M6 states it: an optional `--architect-matched yes|no|neither` on any row carrying `--stop`, set only at the three stops row19 names. The architect's position comes from the return the stop relays: the verdict at `:333`, the recommendation at `:374` and the consult's per-finding verdict at `:388`. These stops set no field:
+40. `[unverified]` The field's shape began as the architect's advice as the session relayed it, made exact here and revised after Fable's review under row44. M6 states the shape and where it is set. At each of the three stops, the architect's position is the one in the return the stop relays: the verdict at `:333`, the recommendation at `:374` and the consult's per-finding verdict at `:388`. These stops set no field:
    - `:327`, which asks what to do about repeated noise verdicts.
    - `:382`, which asks fix or keep, a question the return's endorsement or rejection of a mechanism does not answer.
    - `:359`, which follows a return that states no keep (row19).
@@ -313,20 +335,47 @@ In `claude-skills/skills/subagent-delegation/SKILL.md:215`, "with its keep logge
    - the contradiction route, which writes its own copy, Greps it for the finding's path, counts sites from its ADDRESS rows and `plan-architect` SETTLED rows, and hands that copy to the consult by path (`:388`);
    - the noise count, which greps a copy for `"disposition":"CONSULT","rationale":"noise"` (`:327`).
 
-   Neither count counts a STOP row or reads `architect_matched`. The round-cap consult's prompt bars `review-history-` files and carries the `render` digest (`:324`), and the challenge's prompt carries no ledger file (`:423`). The grep control already reads a `show --out` file, `test_review_ledger_script.py:4171` pins that file equal to bare `show`'s stdout, and the hook's tests read only each line's `finding` and the series. Downstream: M2, M6, M8, **Critical files**' unchanged list, Verification 2.
+   Neither count counts a STOP row or reads `architect_matched`. Two prompts carry no history file:
+   - the round-cap consult's prompt bars `review-history-` files and carries the `render` digest (`:324`);
+   - the challenge's prompt carries no ledger file (`:423`).
+
+   Existing tests touch a `show --out` file this way:
+   - the grep control reads one;
+   - `test_review_ledger_script.py:4171` pins that file equal to bare `show`'s stdout;
+   - the hook's tests read only each line's `finding` and the series.
+
+   Downstream: M2, M6, M8, **Critical files**' unchanged list, Verification 2.
 57. `[engineer-verified: "Document only (Recommended)"]` anchors: root. The plan documents the history-file exposure and adds no filter, so STOP rows and `architect_matched` reach the history files later `plan-architect` dispatches read. The label answered a question proposing exactly that, reversing row53's choice. The label chooses no mechanism and no wording: the timing-limit and selection-bias sentences M8 prescribes are this plan's design. Downstream: M4, M6, M8, **Out of scope**, Verification 2.
 58. `[verified: claude/.claude/hooks/announce-branch-review-history.sh:40, :59, :72; claude/.claude/agents/plan-architect.md:195-219, :221-227; code-review/SKILL.md:324; review-ledger.sh:148-153]` The history hook runs at SubagentStart and writes its file through `show --out`, which deletes the target and writes it afresh from the rows that exist at that moment. A consult on whether a branch's foundation is wrong greps that file's SETTLED and DEFER rows, and the round-cap consult asks exactly that question. `MODE=challenge` ignores the history line. Downstream: M6, M8.
-59. `[engineer-verified: "Follow the architect (Recommended)"]` anchors: root. The plan adds a boundary statement saying the records gate nothing and their reading rules bind a later PR only through its own plan and review and the one pinned corroboration sentence. It adds no new pin, records as an accepted residual that the rule on a STOP rationale's content is unpinned, and leaves `docs/hooks.md:505` out of scope with a follow-up. The label answered a question proposing to add the boundary statement, decline two review findings that asked for pins, and leave the `docs/hooks.md` finding as a follow-up. It follows the architect's advice as the session relayed it, which recorded the second of those findings as an accepted residual. The label chooses no wording: the boundary and residual sentences are this plan's design. Downstream: M2, M6, M8, **Out of scope**, Verification 5.
+59. `[engineer-verified: "Follow the architect (Recommended)"]` anchors: root. The plan:
+   - adds a boundary statement saying the records gate nothing and their reading rules bind a later PR only through its own plan and review and the one pinned corroboration sentence;
+   - adds no new pin;
+   - records as an accepted residual that the rule on a STOP rationale's content is unpinned;
+   - leaves `docs/hooks.md:505` out of scope with a follow-up.
+
+   The label answered a question that proposed three things:
+   - add the boundary statement;
+   - decline two review findings that asked for pins;
+   - leave the `docs/hooks.md` finding as a follow-up.
+
+   The label follows the architect's advice as the session relayed it. That advice recorded one of the two declined findings as the accepted residual: the one asking for a pin on the rule that a STOP rationale never holds the engineer's words. The label chooses no wording: the boundary and residual sentences are this plan's design. Downstream: M2, M6, M8, **Out of scope**, Verification 5.
+60. `[unverified]` The Context's statement that the engineer doubted a rerunnable analysis tool is worth building comes from a handoff, and no engineer answer this session confirms it. Downstream: **Out of scope**'s first entry.
+61. `[verified: claude/.claude/agents/code-writer.md:37-50]` `code-writer` may run narrowly-scoped, read-only checks such as the single test file it touched, and not the full suite. It fixes a red check in the code, not the test, unless the dispatch prompt states that the expected behavior changed. Downstream: M9, **Critical files**' dispatch steps, Verification 1 and 2.
+62. `[verified: docs/pr-cost.md:3; docs/agent-branch-records.md:108; review-ledger.sh:192-195; _branch-records-lib.sh:2, :13-14]` Claude Code deletes transcripts after its `cleanupPeriodDays` setting, 30 days by default. `append` sweeps a ledger file idle 30 days, and `clear-stale` sweeps at that setting floored at 30. The branch-records archive copies a worktree's `agent-reviews/` and stale ledger files, never transcripts. Downstream: M2, M6, M8.
+63. `[verified: code-review/SKILL.md:418, :421, :426, :428, :441]` The disposition challenge runs once dispositions are tagged, before any finding row lands. It challenges no row whose finding the enforcement-invariant rule or a loaded layer bars from DEFER, counting a finding as barred when unsure. At its no-verdict stop, a row the human does not decide keeps its disposition. A row the human decides at a challenge stop is logged ADDRESS when it is to be fixed, and otherwise as the contradiction route logs a human keep. Downstream: M2, M3, M7.
+64. `[verified: claude/.claude/hooks/require-code-review.sh:168-199]` `require-code-review.sh` logs the ledger as present when any row names the session, in a compliance log that never affects the gate's decision. Downstream: M2.
+65. `[engineer-verified: "Add file to the plan"]` anchors: root. The `TEST_FILES` entry in `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py` stays in this plan's scope, because the full `select-tests.py` run fails without it. The label chooses no wording for the entry. Downstream: **Critical files**, **Verification** 1.
 
 ## Critical files
 
-**One `code-writer` dispatch (M9).** Its brief gives these steps, in order:
-1. Write the test edits below, the dedup-key tables included, and set each changed test file's ceiling in `code-file-size-exceptions.toml` to its new count.
+**One `code-writer` dispatch (M9).** The dispatch runs only checks its charter allows: each touched test file by path, one control by id, `test_code_file_size.py`, `wc -l` and `git` reads (row61). The parent runs `select-tests.py`, ShellCheck and ruff after the return (Verification 2). The brief carries Verification 1's fail and pass lists. It states that this change alters the behavior the failing tests pin, so a red test there is the expected state, not one to edit green. Its steps, in order:
+1. Write the test edits below, the dedup-key tables included.
 2. Run Verification 1 against the unchanged production and doc files.
 3. Only then edit the library, the script, the two readers, both `SKILL.md` files, the docs, the decision record and `CHANGELOG.md`, writing the record's date as the ISO date it writes it.
-4. Set the ceiling of every exception-table file it changed to that file's final `wc -l` count.
-5. Run Verification 2 to 4.
-6. Return the test ids that failed in the red run, whether the seeded grep-control failure failed, and the final line counts of `_review-ledger-lib.sh`, `review-ledger.sh` and `code-review/SKILL.md`.
+4. Run Verification 2's dispatch half: each touched test file again, then the seeded grep control.
+5. Finish the self-review and its fixes.
+6. As the last acts, after the self-review's final edit, set the ceiling of every exception-table file it changed to that file's final `wc -l` count, then run Verification 3 and 4.
+7. Return the test ids that failed in the red run, the grep control's result with the seed and after the restore, and the final line counts of `_review-ledger-lib.sh`, `review-ledger.sh` and `code-review/SKILL.md`.
 
 Production, docs and records:
 - `claude-skills/skills/code-review/SKILL.md`: `:441` and the paragraph after `:448` (M7).
@@ -358,33 +407,41 @@ Tests:
   - the seven CONSULT cases of `_review_ledger_validate_flags` (`:195-206`) run for STOP too, with the disposition in each expected fragment;
   - `_review_ledger_validate_lanes` rejects STOP with `--reviewer` or `--relog` and accepts it bare;
   - the trend over a round-1 ADDRESS row and a round-2 STOP and CONSULT pair prints `round 1: 1`;
+  - an import of `author_outcome` and `ledger_dispositions` from `transcript_analysis`, for a new class `TestKindsTakingNoFindingAreSkippedByTheReaders`. The class takes the kinds `--help`'s `--disposition` list names, checks them against the disposition rejection message, and keeps those that M4's predicate for the kinds that take no finding, `_review_ledger_takes_no_finding`, accepts. It asserts:
+    - `--trend` and `author_outcome._round_blocks` skip each kept kind except CLEAN, which both show as a round;
+    - `ledger_dispositions._tally_file` counts none of the kept kinds as a terminal, unknown or id-less row;
+    - each of those three readers still counts a kind that takes a finding;
   - a ledger holding a STOP row, and a DEFER and an engineer SETTLED row both carrying `stop` and `architect_matched`, renders the same digest as the two decision rows without those fields, and the digest names neither value;
   - `_row()` (`:616-626`) gains `stop` and `architect_matched` at schema 7, and `_RETIRER_KEY_FIELD_CHANGES` (`:1983`) gains a differing value for each;
   - the pins at `:264`, `:1312` and `:1441` name STOP.
 - `claude/.claude/hooks/tests/test_review_ledger_script.py`:
   - `_DEDUP_KEY_CHANGES` (`:3052`) gains a differing `stop` and `architect_matched`, so the key-set test at `:3190` and the per-field cases at `:3198` and `:3338` cover both fields;
   - a STOP append lands one row with `disposition` `STOP`, its `stop` and `rationale`, `finding` `""`, `source` `"n/a"`, `site_hash` `""`, `reviewers` `[]` and `schema_version` 7;
-  - an ADDRESS append with `--stop` stores it, `--stop ''` is rejected as an empty value, and an unlisted `--stop` exits 2;
+  - an ADDRESS append with `--stop` stores it, `--stop ''` is rejected as an empty value, and an unlisted `--stop` exits 2 with stderr listing the ids;
+  - a `--decided-by plan-architect` SETTLED append with a listed `--stop`, and a STOP append without `--stop`, each exits 2 with the library's message for that rule and writes no row;
   - a STOP append with `--architect-matched no` stores `architect_matched` `no`, and `--architect-matched ''` is rejected as an empty value;
+  - a trailing `--stop`, and a trailing `--architect-matched`, each exits 2 with `<flag> requires a value` and writes no row, as the `--reviewer` case at `:2953` does;
   - a repeated identical STOP append lands once;
+  - over a ledger holding a STOP row appended with `--architect-matched yes` and a DEFER row appended with `--stop` and `--architect-matched no`, bare `show` and `show --out` each print both rows with those `stop` and `architect_matched` values, and the file equals bare `show`'s stdout, so a `--out` write that drops a STOP row or either field fails;
   - `test_show_counts_the_verdicts_round_in_max_round` (`:1548`) runs for CONSULT and STOP;
   - `--help` states STOP's shape, the `--stop` rules and that `--architect-matched` needs `--stop`;
   - pins that follow: the built-row shape and envelope (`:170-176`, `:351-370`) with `"stop": ""` and then `"architect_matched": ""` after `site_hash` and schema 7, schema 7 at `:983`, `:1002`, `:1546` and `:3889`, the disposition message at `:920`, and the lane phrases at `:2185` and `:2984`.
 - `claude/.claude/scripts/tests/test_author_outcome.py`: the two round-cap tests at `:697-714` run for CONSULT and STOP.
 - `claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py`: STOP joins the parametrize at `:312`, whose test name then covers every row that takes no finding. The left-out parametrize at `:426-436` gains no STOP case, because `_reduce_row` leaves a row out under `ref` before it reads the disposition (`ledger_dispositions.py:100-110`).
+- `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`: `TEST_FILES` (`:67`) gains `test_review_ledger_lib.py` as its last entry. That file imports `author_outcome` and `ledger_dispositions` from `transcript_analysis`, as its bullet above lists, and loads no shim copy. Without the entry, `test_loader_free_package_importing_test_files_are_in_test_files` fails.
 - `claude-skills/skills/tests/test_review_ledger_wiring.py`:
-  - a class asserting the sourced `_REVIEW_LEDGER_STOP_RULES` equals the `DISPOSITION_RULE` anchor names in `code-review/SKILL.md` plus the backticked `code-review-…` ids in the pinned id list below, with a non-empty guard on each side;
+  - a class asserting, as sets, that the sourced `_REVIEW_LEDGER_STOP_RULES` equals the `DISPOSITION_RULE` anchor names in `code-review/SKILL.md` plus the backticked `code-review-…` ids in the pinned id list below, with a non-empty guard on each side;
   - `_REVIEW_LEDGER_PROSE_CONTROLS` pins, each in § "Review-narrative ledger":
     - `--carry-forward --stop '<rule id>' --architect-matched yes|no|neither --defer-criterion`;
     - `--disposition STOP --stop '<rule id>' --rationale '<the option chosen>' --round <N>`;
     - the architect-match sentence, from "At the round-cap consult's stop over a verdict the orchestrator disagrees with" through "and `--architect-matched neither` otherwise.";
-    - "A landed row is never appended again to carry `--stop`.";
+    - the run from "So does a stop after which no new row records the engineer's answer" through "A landed row is never appended again to carry `--stop`.";
     - "A rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are dropped, and never becomes a stop.";
     - "A STOP append that still fails after one retry is reported, never a stop.";
     - "Neither a stop that relays a failure nor a stop after a `/ready-for-review` step-4 consult is logged.";
-    - the id list's four bullets, in order, as one whitespace-collapsed run, held in one constant the class above also reads;
+    - the id list as one whitespace-collapsed run, from its lead-in "The rule id is the first of these that applies:" through its four bullets, in order, to the opening words "If the review is clean" of the paragraph after it, held in one constant the class above also reads, so a bullet added at either end fails it;
   - the pin at `:242` reads "CLEAN, CONSULT and STOP take no lanes";
-  - a test asserting `docs/scripts.md`, whitespace-collapsed, carries exactly once the sentence "A later PR that removes a stop corroborates against quoted engineer SETTLED rows or the engineer's own answers in the transcript, never against STOP counts or `architect_matched` alone." The module docstring names doc bodies beside skill and agent bodies.
+  - a test asserting `docs/scripts.md`, whitespace-collapsed, carries exactly once the sentence "A later PR that removes a stop corroborates each record it relies on against the engineer's answer in the transcript, or a keep's record against the quoted engineer SETTLED row that logs that keep, never against STOP counts or `architect_matched` alone." The module docstring names doc bodies beside skill and agent bodies.
 - `claude-skills/skills/tests/_skill_md_helpers.py`: gains `_DISPOSITION_RULE_ANCHOR_RE`, moved from `test_skills.py:697`.
 - `claude-skills/skills/tests/test_skills.py`: imports `_DISPOSITION_RULE_ANCHOR_RE` in place of its own copy.
 - `claude-skills/skills/tests/test_plan_architect_routing_contracts.py`: the `subagent-delegation-halt-dispatch` phrase (`:167-168`) follows M7's edit.
@@ -414,28 +471,31 @@ Checked and unchanged:
 - `test_code_review_disposition_rules.py` and `test_code_review_challenge_and_round_cap.py`: no block text changes (row20).
 - `docs/design-decisions/branch-scoped-review-ledger.md` and `docs/design-decisions/settled-site-findings-take-the-contradiction-consult.md`: no claim in either becomes false.
 
-Projected diff: about 700 lines (additions plus deletions), most of them in the two ledger test files (about 250), the library and script (about 160), the decision record (about 120) and the wiring test (about 80).
+Projected diff: about 770 lines (additions plus deletions), or about 830 when M4's fallback moves two helpers, most of them in the two ledger test files (about 320), the library and script (about 160, or about 220 with that move), the decision record (about 120) and the wiring test (about 80).
 
 ## Verification
 
-1. Red first, inside the dispatch. With the test edits, the dedup-key tables and the test-file ceilings written and no other file edited, run `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`.
+1. Red first, inside the dispatch. With the test edits and the dedup-key tables written and no other file edited, run `scripts/venv-run.sh pytest <path>` once for each `test_*.py` file **Critical files** lists under Tests, at the path it gives. The near-full `select-tests.py` run is the parent's, in Verification 2, because the dispatch's charter allows a touched test file and not the full suite (row61).
    - These fail: every new behavior test, every pin that follows, `test_the_dedup_key_field_tables_name_every_field_of_a_row_the_append_writes`, and the `stop` and `architect_matched` cases of `test_a_row_differing_in_a_key_field_is_a_new_row`.
-   - These pass, because they guard behavior the change keeps: the lib file's mirrored fixture and table checks and its new `TestCheckNotRetired` cases, the new cases of `test_a_retirer_differing_in_a_dedup_key_field_is_not_a_retry`, and the render test over a STOP row and decision rows carrying both fields. The retry check already compares every field it does not exclude, `render` already builds from named fields, and no row carries `architect_matched` before the change.
+   - These pass, because they guard behavior the change keeps: the lib file's mirrored fixture and table checks and its new `TestCheckNotRetired` cases, the new cases of `test_a_retirer_differing_in_a_dedup_key_field_is_not_a_retry`, the render test over a STOP row and decision rows carrying both fields, and the three cases of `TestKindsTakingNoFindingAreSkippedByTheReaders` that a reader still counts a kind that takes a finding. The retry check already compares every field it does not exclude, `render` already builds from named fields, and no row carries `architect_matched` before the change.
+   - `test_transcript_package_module_prefixes.py` passes in full, because it guards test-file structure that no production edit alters. Step 1 writes the `TEST_FILES` entry beside the import that needs it, and every package attribute `TestKindsTakingNoFindingAreSkippedByTheReaders` reads exists before any production edit.
    - The dispatch returns the failing test ids. Any other failure, or a listed failure that passes, is a defect in the test edits, or pre-existing drift if it also fails at the merge-base.
-2. Green. After the production and doc edits:
+2. Green, after the production and doc edits. Inside the dispatch:
+   - Each touched test file passes, the new `show` and `show --out` case included, so no filter entered `show --out` (row56, row57).
+   - Two untouched controls stay green:
+     - `TestRoundCapVerdictSkillParity::test_the_grep_literal_the_skill_names_is_a_substring_of_a_shown_noise_row`, for the placement of both new fields (row12);
+     - `TestReviewLedgerAuthoringEffortLiteral::test_authoring_effort_literal_matches_code_writer_frontmatter` (row13).
+   - The grep control is seeded once: build `stop` between `disposition` and `rationale`, confirm the control fails, restore the build, and re-run the control, which passes.
+
+   In the parent, after the return:
    - `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes, and selects `claude/.claude/tests/test_code_file_size.py` for the toml change (row55).
    - `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck` is clean, and `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/` is clean.
-   - Three untouched controls stay green:
-     - `TestRoundCapVerdictSkillParity::test_the_grep_literal_the_skill_names_is_a_substring_of_a_shown_noise_row`, for the placement of both new fields (row12);
-     - `TestReviewLedgerAuthoringEffortLiteral::test_authoring_effort_literal_matches_code_writer_frontmatter` (row13);
-     - `test_the_rows_bare_show_prints_are_written_at_mode_0600_and_stdout_reads_changed` (`test_review_ledger_script.py:4160`), which pins a `show --out` file equal to bare `show`'s stdout, so no filter entered `show --out` (row56, row57).
-   - The grep control is seeded once: build `stop` between `disposition` and `rationale`, confirm the control fails, and restore the build.
 3. Sizes and spans:
    - `wc -l claude-skills/skills/code-review/SKILL.md` prints 544, or at most 548 when `/skill-review` split the paragraph (M7, row49).
    - `wc -l claude/.claude/scripts/review-ledger.sh` prints at most 1000, with about 991 to 996 expected (row43).
    - `test_code_file_size.py` passes with each changed exception row at its file's count.
    - The hunk headers of `git diff -U0 HEAD -- claude-skills/skills/code-review/SKILL.md` name only line 441 and the lines inserted after line 448 (row20).
-4. Stale wording: `git grep -n -e "CLEAN and CONSULT" -e "CLEAN, or CONSULT" -e "other than a CONSULT row" -e "one row per finding disposition" -e "finding-disposition event" -e "_review_ledger_validate_consult" -e "_review_ledger_is_consult_verdict" -e "_review_ledger_is_criterion" -- claude/ claude-skills/ docs/scripts.md docs/transcript-analysis.md` prints nothing. Records under `docs/design-decisions/` and past `CHANGELOG.md` entries keep their wording by design.
+4. Stale wording: `git grep -n -e "CLEAN and CONSULT" -e "CLEAN, or CONSULT" -e "other than a CONSULT row" -e "one row per finding disposition" -e "finding-disposition event" -e "_review_ledger_validate_consult" -e "_review_ledger_is_consult_verdict" -e "_review_ledger_is_criterion" -e "CONSULT rows are left out" -e "CONSULT and carry rows" -e "CONSULT. and carry rows" -e "CONSULT. rows are neither" -- claude/ claude-skills/ docs/scripts.md docs/transcript-analysis.md` prints nothing. The last four patterns match M5's sites at `docs/scripts.md:252`, `ledger_dispositions.py:54` and `docs/transcript-analysis.md:1989` and `:2067` today. The CONSULT sentences at `author_outcome.py:249` and `docs/transcript-analysis.md:2127` stay true beside the STOP clause M5 adds, so no pattern checks them. Records under `docs/design-decisions/` and past `CHANGELOG.md` entries keep their wording by design.
 5. The PR body carries:
    - The evidence limits. This branch's own review rounds run the stow checkout's skill and script, a clone separate from this worktree's repository, and a pull in that clone makes the change live (G4). No eval covers stop logging, so the tests are the evidence. Nothing reads the records until a later PR's query.
    - No figure from any ledger (G1).
@@ -453,7 +513,7 @@ Projected diff: about 700 lines (additions plus deletions), most of them in the 
 
 ## Out of scope
 
-- A tally across branches or a rerunnable analysis tool. The session, the architect and Fable advised deferring it until stop rows exist to count, and the engineer did not object (row34). The Context records the engineer's own doubt about such a tool.
+- A tally across branches or a rerunnable analysis tool. The session, the architect and Fable advised deferring it until stop rows exist to count, and the engineer did not object (row34). The Context also reports, from a handoff, the engineer's doubt about such a tool, which no answer this session confirms (row60).
 - A general recommended-option field on stop rows, beyond M6's architect-match field, and a rule that every stop states a recommendation (M6, row19, row27).
 - Stops other skills raise, such as `/plan-review`'s `plan-review-fix-or-ask` stop and `/ready-for-review`'s own halts. The goal names `/code-review`'s stops. A stop after `/ready-for-review`'s step-4 round-cap consult is one of these, because that consult logs no CONSULT row and runs in no `/code-review` round (row46).
 - Stops that relay a script, gate or tool failure (row1). They ask no routing question, and the ledger can be what is failing.
@@ -464,6 +524,7 @@ Projected diff: about 700 lines (additions plus deletions), most of them in the 
 - Skill text that treats a retired-ref rejection of a retry across the schema-7 upgrade as landed. The window needs a pull between a landed append and its retry, and the rejection names the landed row (row48).
 - A field that tells an engineer's reopen from a later consult's ADDRESS of a repeat (row17). The quality query over-counts overturns instead (M6).
 - Splitting `_review-ledger-lib.sh`, whose exception row is split pending.
+- Moving `TestKindsTakingNoFindingAreSkippedByTheReaders` from `test_review_ledger_lib.py`, with the `TEST_FILES` entry following it, into a `tests/test_transcript_analysis_<invariant>.py` file, where `.claude/rules/transcript-analysis-tests.md` puts "an invariant several modules share". It is a candidate follow-up, because one of the class's three readers is the ledger library's `--trend`, which no arm of that rule names.
 - Any change to a `DISPOSITION_RULE` block or a challenge-pilot span (row20).
 - Accepted residual: two stops of one id in one round count as one stop (M6).
 - Accepted residual: a ledger file idle 30 days is swept, and survives only in the archive when `agent_branch_records` is on (row21).
