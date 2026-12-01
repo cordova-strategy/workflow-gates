@@ -35,8 +35,9 @@ module's `go` directive before applying advice that names a Go version.
     similar synchronizing field.
 - **Put a server's logic packages in `internal/`.** The module layout guide
   (`go.dev/doc/modules/layout`) recommends it, since a server typically has
-  no packages to export. It also calls keeping all Go commands together in
-  `cmd/` a good idea.
+  no packages to export.
+- **Keep all Go commands together in `cmd/`.** The module layout guide calls
+  it a good idea.
 - **Aim for a useful zero value, and document it when it isn't obvious.**
 - **Give every exported name a doc comment that begins with that name.**
 - **Begin a package comment's first sentence with `Package <name>`.**
@@ -70,9 +71,10 @@ module's `go` directive before applying advice that names a Go version.
 - **Interfaces generally belong in the package that uses them,** not the
   package that implements them. The implementing package should return
   concrete (usually pointer or struct) types.
-- **Don't define an interface on the implementor side "for mocking",**
-  and don't define one before it is used. Design the API so it can be
-  tested through the real implementation's public API.
+- **Don't define an interface on the implementor side "for mocking".**
+  Design the API so it can be tested through the real implementation's
+  public API.
+- **Don't define an interface before it is used.**
 
 **Concurrency and context**
 
@@ -118,8 +120,8 @@ module's `go` directive before applying advice that names a Go version.
   - Print the actual value before the expected one.
   - A usual format is `YourFunc(%v) = %v, want %v`.
 - **Call `t.Helper()` in a test helper that takes a `*testing.T`** so
-  failures are attributed to the helper's call site. Don't use it to
-  implement assert libraries.
+  failures are attributed to the helper's call site.
+  - Don't use it to implement assert libraries.
 - **Call `t.FailNow` and `t.Fatal` only from the goroutine running the
   test.** `FailNow` does not stop goroutines the test created.
 - **`t.Cleanup` registers a function to run when the test and its subtests
@@ -136,8 +138,8 @@ module's `go` directive before applying advice that names a Go version.
 
 **Modules and tooling**
 
-- **Include `go.mod` and `go.sum` in the repository.** `go mod tidy` adds
-  missing modules and removes unused ones.
+- **Include `go.mod` and `go.sum` in the repository.**
+- **`go mod tidy` adds missing modules and removes unused ones.**
 - **`replace` points Go tools at a local copy or fork of a required
   module.**
   - It applies only in the main module's `go.mod` and is ignored in other
@@ -152,7 +154,7 @@ module's `go` directive before applying advice that names a Go version.
   exist.**
 - **A module's major version number signals backward-incompatible public API
   changes.**
-- **Let Go tools generate pseudo-versions rather than writing your own.** It
-  is a best practice.
+- **As a best practice, let Go tools generate pseudo-versions rather than
+  writing your own.**
 - **A tool dependency can be added with `go get -tool` (Go 1.24+),** which
   adds a `tool` directive to `go.mod`.
