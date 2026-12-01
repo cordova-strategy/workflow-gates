@@ -147,6 +147,7 @@ _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: frozenset[str] = frozenset({
     "claude/.claude/scripts/_config_dir.py",
     "claude/.claude/scripts/transcript_analysis/__init__.py",
     "claude/.claude/scripts/transcript_analysis/corpus.py",
+    "claude/.claude/scripts/transcript_analysis/denials.py",
     "claude/.claude/scripts/transcript_analysis/pricing.py",
     "claude/.claude/scripts/transcript_analysis/redaction.py",
     "claude/.claude/scripts/transcript_analysis/render.py",
@@ -235,6 +236,10 @@ SKILL_AUXILIARY_FILES_MODULE = "claude/.claude/scripts/_skill_auxiliary_files.py
 # Import dependency of PYTEST_COLLECTION_CONFIG_TEST_PATH's timing-marker guard, which calls its scan and marker expressions.
 TIMING_SPLIT_MODULE = "claude/.claude/scripts/_timing_split.py"
 PYTEST_COLLECTION_CONFIG_TEST_PATH = "claude/.claude/tests/test_pytest_collection_config.py"
+
+# Tests import this module by name, which path-constant scanning cannot see.
+# Its row selects HOOKS_TESTS_DIR and SCRIPTS_TESTS_DIR whole, so a new importer in either needs no entry here.
+CONFIG_ROWS_MODULE = "claude/.claude/tests/config_rows.py"
 
 # marker.sh's `clear-stale` arm shells out to this script; its end-to-end
 # coverage (TestMarkerScriptClearStale) lives in HOOKS_TESTS_DIR's
@@ -412,6 +417,8 @@ SUBAGENT_DELEGATION_SKILL_MD = "claude-skills/skills/subagent-delegation/SKILL.m
 RESUME_CONTEXT_SKILL_MD = "claude-skills/skills/resume-context/SKILL.md"
 PLAN_IT_SKILL_MD = "claude-skills/skills/plan-it/SKILL.md"
 PLAN_SHAPE_TEST_PATH = "claude/.claude/scripts/tests/test_plan_shape.py"
+HOOKS_SHARED_LIB_SH = "claude/.claude/hooks/_lib.sh"
+MEMORY_SKILL_TEST_PATH = "claude-skills/skills/tests/test_memory_skill_and_global_instructions.py"
 AI_INSTRUCTION_AND_MEMORY_FILES_SKILL_MD = "claude-skills/skills/ai-instruction-and-memory-files/SKILL.md"
 SKILL_REVIEW_SKILL_MD = "plugins/skill-management/skills/skill-review/SKILL.md"
 BRIEF_SKILL_MD = "claude-skills/skills/brief/SKILL.md"
@@ -807,6 +814,7 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # module, and that import is invisible to path-constant scanning.
 # TIMING_SPLIT_MODULE: PYTEST_COLLECTION_CONFIG_TEST_PATH imports the module
 # by name, which path-constant scanning cannot see.
+# CONFIG_ROWS_MODULE: see that constant's own comment above.
 # CONFIG_MODULE: every HOOKS_TESTS_IMPORTING_CONFIG and
 # SKILLS_TESTS_IMPORTING_CONFIG member imports it by name.
 # CONFIG_DIR_MODULE: same shape as CONFIG_MODULE's row, but each group
@@ -877,6 +885,9 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # PLAN_IT_SKILL_MD: PLAN_SHAPE_TEST_PATH (SCRIPTS_TESTS_DIR) reads plan-it/SKILL.md
 # by path, to tie the keys and codes Step 5 names to the script's. It is the only
 # test under SCRIPTS_TESTS_DIR that reads the file, so the row selects that file alone.
+# HOOKS_SHARED_LIB_SH: MEMORY_SKILL_TEST_PATH (SKILLS_TESTS_DIR) sources it by path
+# to confirm the origin-check helper memory-store-audit/SKILL.md Step 4 names is
+# defined there.
 # HANDOFF_SKILL_MD: test_check_handoff.py (SCRIPTS_TESTS_DIR) and
 # test_restore_authorization_boundary_on_compact.py (HOOKS_TESTS_DIR) each
 # read this exact file by path.
@@ -1010,6 +1021,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (_is_skill_management_or_evals_change, (SKILLS_TESTS_DIR,)),
     (lambda p: p == SKILL_AUXILIARY_FILES_MODULE, (SKILLS_TESTS_DIR,)),
     (lambda p: p == TIMING_SPLIT_MODULE, (PYTEST_COLLECTION_CONFIG_TEST_PATH,)),
+    (lambda p: p == CONFIG_ROWS_MODULE, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (
         lambda p: p == CONFIG_MODULE,
         tuple(sorted(HOOKS_TESTS_IMPORTING_CONFIG | SKILLS_TESTS_IMPORTING_CONFIG)),
@@ -1052,6 +1064,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == PLAN_REVIEW_SKILL_MD, (TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH,)),
     (lambda p: p == RESUME_CONTEXT_SKILL_MD, (SCRIPTS_TESTS_DIR,)),
     (lambda p: p == PLAN_IT_SKILL_MD, (PLAN_SHAPE_TEST_PATH,)),
+    (lambda p: p == HOOKS_SHARED_LIB_SH, (MEMORY_SKILL_TEST_PATH,)),
     (lambda p: p == HANDOFF_SKILL_MD, (SCRIPTS_TESTS_DIR, HOOKS_TESTS_DIR)),
     (_is_skill_md_change, (DOC_COUNTS_TEST_PATH,)),
     (lambda p: p == MARKER_CLEAR_STALE_PY, (HOOKS_TESTS_DIR,)),
