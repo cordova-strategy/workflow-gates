@@ -131,7 +131,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - `du -sh` and `find <config dir>/projects/<slug> -type f | wc -l` on `<config dir>/projects/<slug>/` give an upper bound.
   - Run time grows with the file count, and a rerun reads both sides of every file.
 - Time: a run prints nothing while copying, and `cleanup-merged-branches.sh` names the branch first.
-  - The only sign is a `copy` file in an `.archiving.*` directory under `<account directory>`, which grows while one file is being copied.
+  - A `copy` file in an `.archiving.*` directory under `<account directory>` grows while one file is being copied, and each finished file appears under `<account directory>/projects/<slug>/`.
   - A run that finds every file already archived makes no such directory.
   - A first run can outlast a Bash tool call, so start it in the background or from a terminal.
   - An interrupted run is safe to rerun.

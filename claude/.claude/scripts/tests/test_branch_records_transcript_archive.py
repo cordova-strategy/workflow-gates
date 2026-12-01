@@ -124,6 +124,7 @@ _FAITHFUL_FILES = {
     "[a].jsonl": b"bracket\n",
     "naïve-é.jsonl": b"non-ascii\n",
     "empty.jsonl": b"",
+    "binary-bytes.jsonl": b"\x00\xff\r\n\x00\xfe",
 }
 
 
@@ -821,8 +822,20 @@ class TestByteIsPrefix:
             (b"", b"abcd", 0),
             (b"abcd", b"ab", 1),
             (b"abd", b"abcd", 1),
+            (b"a\x00", b"ab", 1),
+            (b"a\x00b", b"ab\x00", 1),
+            (b"\x00\xff\r\n", b"\x00\xff\r\nz", 0),
         ],
-        ids=["equal", "proper-prefix", "empty-short", "short-longer-than-long", "last-byte-differs"],
+        ids=[
+            "equal",
+            "proper-prefix",
+            "empty-short",
+            "short-longer-than-long",
+            "last-byte-differs",
+            "nul-byte-differs",
+            "nul-position-differs",
+            "nul-high-byte-and-crlf-prefix",
+        ],
     )
     def test_answers_by_the_bytes(self, tmp_path, status_shell_options, short, long, expected_rc):
         assert self._answer(tmp_path, status_shell_options, short, long) == expected_rc

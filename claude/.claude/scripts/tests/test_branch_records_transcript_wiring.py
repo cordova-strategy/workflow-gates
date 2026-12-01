@@ -154,6 +154,7 @@ class TestArchiveWorktreeCopiesTranscripts:
         ).only
 
         assert (report.rc, report.reason, report.transcripts) == (1, reason["SENTINEL"], None)
+        assert not account_directory(env).exists()
 
     def test_a_failed_copy_returns_one_and_leaves_no_snapshot(self, tmp_path, archive_worktree, reason):
         env = build_archive_env(tmp_path)
