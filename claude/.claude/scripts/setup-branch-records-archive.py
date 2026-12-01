@@ -43,7 +43,9 @@ The `Archive:` line is review-ledger.sh `clear-stale --dry-run`'s own. Stdout:
 Stderr:
 - Every line the script itself prints starts with `setup-branch-records-archive.py: `.
 - A refusal's stderr line reads `<reason>; <next step>. See docs/agent-branch-records.md § "Setup" and ask the engineer.`
-- A sibling script's own stderr passes through unprefixed.
+- A sibling script's own stderr passes through unprefixed. A good run can print routine warnings there, such as
+  `_ledger_sweep_window_days:` or `skipping malformed line`, each once per sibling process that reads it. The verdict is
+  the exit status and the last `Archive:` line, never an empty stderr.
 
 `Root: unusable` means the root path cannot be examined or followed, is not a directory or a link to one, or lacks a readiness
 marker that can be checked and is a regular file. Next step: an agent stops, and the engineer fixes it by hand (§ "Setup" step 5).
@@ -207,7 +209,7 @@ def warn_refusal(refusal: Refusal) -> None:
 
 
 def run_child(argv: list[str], *, cwd: Path | None = None, capture_stderr: bool = False) -> ChildResult:
-    """Runs every child process, so the in-process tests patch this one seam. stdout is always captured."""
+    """Runs every child process, so the in-process tests patch this one seam."""
     completed = subprocess.run(
         argv,
         cwd=cwd,
@@ -470,7 +472,7 @@ class ArchiveSetup:
         return next((line for line in result.stdout.splitlines() if line.startswith(ARCHIVE_LINE_PREFIX)), None)
 
     def read_key_state(self) -> str | None:
-        """Sets `key_state` and returns the `Archive:` line. Exit 1 of config-get.sh also covers an unreadable key."""
+        """Exit 1 of config-get.sh also covers an unreadable key, so `clear-stale` is read first."""
         archive_line = self.clear_stale_archive_line()
         returncode = run_sibling_script("config-get.sh", KEY_NAME).returncode
         if returncode == 0:
@@ -557,7 +559,6 @@ class ArchiveSetup:
         return False
 
     def undo_unfinished_archive(self) -> None:
-        """Before the archive is live, removes what this run created by path. Once live, removes nothing."""
         try:
             went_live = self.archive_went_live()
         except OSError:

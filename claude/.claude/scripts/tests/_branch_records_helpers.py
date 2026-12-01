@@ -557,7 +557,7 @@ KEY_OFF_LINE = "agent_branch_records = false"
 
 
 def setup_line_labels(lines: list[str]) -> list[str]:
-    """Each stdout line's first word (`Account:`, `Root:`, `Folder:`, `Archive:`), so a case pins the line order."""
+    """Lets a case pin the line order."""
     return [line.split(" ")[0] for line in lines]
 
 
