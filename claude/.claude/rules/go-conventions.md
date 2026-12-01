@@ -47,16 +47,18 @@ module's `go` directive before applying advice that names a Go version.
 
 **Errors**
 
-- **Don't discard an error with `_`.** Don't use `panic` for normal error
-  handling; use `error` and multiple return values.
+- **Don't discard an error with `_`.**
+- **Don't use `panic` for normal error handling;** use `error` and multiple
+  return values.
 - **Error strings should not be capitalized (unless beginning with proper
   nouns or acronyms) or end with punctuation,** since they are usually
   printed following other context.
 - **Try to keep the normal code path at minimal indentation:** handle the
   error first.
 - **Wrap an error with `%w` to expose it to callers; don't wrap when that
-  would expose implementation details.** Which to do depends on context.
-  `%w` is otherwise identical to `%v`.
+  would expose implementation details.**
+  - Which to do depends on context.
+  - `%w` is otherwise identical to `%v`.
 - **`errors.Is` and `errors.As` are usually better than calling `Unwrap` by
   hand,** since they examine the entire chain in a single call (Go 1.13+).
   `Unwrap` also does not unwrap errors returned by `errors.Join`.
@@ -104,16 +106,17 @@ module's `go` directive before applying advice that names a Go version.
 **Testing**
 
 - **Use table-driven tests when many cases share similar testing logic.**
-  Don't use a case's index as a substitute for naming it or printing its
-  inputs.
+  - Don't use a case's index as a substitute for naming it or printing its
+    inputs.
 - **Avoid assert libraries.**
   - Prefer `t.Error` over `t.Fatal`, which is usually appropriate only when
     test setup fails.
   - Compare with `cmp.Equal`/`cmp.Diff` from `github.com/google/go-cmp/cmp`,
     a package outside the standard library that the Go team maintains.
 - **In most tests, failure messages should include the function name and,
-  when they are short, the inputs.** Print the actual value before the
-  expected one. A usual format is `YourFunc(%v) = %v, want %v`.
+  when they are short, the inputs.**
+  - Print the actual value before the expected one.
+  - A usual format is `YourFunc(%v) = %v, want %v`.
 - **Call `t.Helper()` in a test helper that takes a `*testing.T`** so
   failures are attributed to the helper's call site. Don't use it to
   implement assert libraries.
@@ -136,8 +139,10 @@ module's `go` directive before applying advice that names a Go version.
 - **Include `go.mod` and `go.sum` in the repository.** `go mod tidy` adds
   missing modules and removes unused ones.
 - **`replace` points Go tools at a local copy or fork of a required
-  module.** It applies only in the main module's `go.mod` and is ignored in
-  other modules. Go tools don't authenticate external modules it replaces.
+  module.**
+  - It applies only in the main module's `go.mod` and is ignored in other
+    modules.
+  - Go tools don't authenticate external modules it replaces.
 - **The `go` directive is a mandatory minimum since Go 1.21,** and the
   compiler rejects language features introduced after it.
 - **`govulncheck` scans code for vulnerabilities.**

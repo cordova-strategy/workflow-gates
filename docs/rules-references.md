@@ -259,19 +259,23 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
 2026-11-29 and 2026-11-30; re-verify by 2027-02-28. `go.dev` and
 `pkg.go.dev` are the Go project's first-party domains.
 
-- **Effective Go is frozen** — `go.dev/doc/effective_go`: "This document
-  was written for Go's release in 2009 and is not actively updated. While
-  it remains a good guide for using the core language, it does not cover
-  significant changes to the language (generics), ecosystem (modules), or
-  libraries added since." Used only for package names, getters, and
-  zero-value usefulness. Package names: "By convention, packages are given
-  lower case, single-word names; there should be no need for underscores or
-  mixedCaps." Getters: "it's neither idiomatic nor necessary to put Get into
-  the getter's name. If you have a field called owner (lower case,
-  unexported), the getter method should be called Owner (upper case,
-  exported), not GetOwner." Zero value: "it's helpful to arrange when
-  designing your data structures that the zero value of each type can be
-  used without further initialization".
+- **Effective Go is not actively updated** — `go.dev/doc/effective_go`:
+  "This document was written for Go's release in 2009 and is not actively
+  updated. While it remains a good guide for using the core language, it
+  does not cover significant changes to the language (generics), ecosystem
+  (modules), or libraries added since." Used only for package names,
+  getters, and zero-value usefulness:
+  - Package names (rule bullet "Package names are lowercase single words by
+    convention"): "By convention, packages are given lower case,
+    single-word names; there should be no need for underscores or
+    mixedCaps."
+  - Getters (rule bullet "Putting `Get` in a getter's name"): "it's neither
+    idiomatic nor necessary to put Get into the getter's name. If you have
+    a field called owner (lower case, unexported), the getter method should
+    be called Owner (upper case, exported), not GetOwner."
+  - Zero value (rule bullet "Aim for a useful zero value"): "it's helpful
+    to arrange when designing your data structures that the zero value of
+    each type can be used without further initialization".
 - **Naming, receivers, errors, interfaces** — `go.dev/wiki/CodeReviewComments`
   (self-described as "a laundry list of common style issues, not a
   comprehensive style guide"):
@@ -312,15 +316,23 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
     API “for mocking”; instead, design the API so that it can be tested using
     the public API of the real implementation."; "Do not define interfaces
     before they are used".
-- **Doc comments** — `go.dev/wiki/CodeReviewComments`: "Comments should
-  begin with the name of the thing being described and end in a period".
-  `go.dev/doc/comment`: "Every exported (capitalized) name should have a doc
-  comment."; "the first sentence begins with “Package ”."; "By default,
-  programmers should expect that a type is safe for use only by a single
-  goroutine at a time. If a type provides stronger guarantees, the doc
-  comment should state them."; "Go types should also aim to make the zero
-  value have a useful meaning. If it isn’t obvious, that meaning should be
-  documented."
+- **Doc comments**:
+  - Exported names (rule bullet "Give every exported name a doc comment") —
+    `go.dev/wiki/CodeReviewComments`: "Comments should begin with the name
+    of the thing being described and end in a period". `go.dev/doc/comment`:
+    "Every exported (capitalized) name should have a doc comment."
+  - Package comments (rule bullet "Begin a package comment's first
+    sentence") — `go.dev/doc/comment`: "the first sentence begins with
+    “Package ”."
+  - Goroutine safety (rule bullet "Expect a type to be safe for only one
+    goroutine at a time") — `go.dev/doc/comment`: "By default, programmers
+    should expect that a type is safe for use only by a single goroutine at
+    a time. If a type provides stronger guarantees, the doc comment should
+    state them."
+  - Zero value (rule bullet "Aim for a useful zero value") —
+    `go.dev/doc/comment`: "Go types should also aim to make the zero value
+    have a useful meaning. If it isn’t obvious, that meaning should be
+    documented."
 - **Module layout** — `go.dev/doc/modules/layout` (which says it provides
   "some guidelines"): "Server projects typically won’t have packages for
   export, since a server is usually a self-contained binary (or a group of
@@ -485,15 +497,23 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
     1.24 and above, you can add a tool dependency with: $ go get -tool
     golang.org/x/tools/cmd/stringer This will add a tool directive to your
     go.mod file".
-- **Vulnerabilities, vet, support window** — `go.dev/doc/security/best-practices`:
-  "You can use govulncheck, backed by the Go vulnerability database, to scan
-  your code for vulnerabilities"; "Go’s vet command is designed to analyze
-  your source code and flag potential issues that might not necessarily be
-  syntax errors, but could lead to problems during runtime."; "To run go vet
-  for a specified project, run: go vet ./..."; "Be sure to update to the
-  latest minor Go version to ensure you have the latest security fixes."
-  `go.dev/doc/devel/release#policy`: "Each major Go release is supported
-  until there are two newer major releases."
+- **Vulnerabilities, vet, support window**:
+  - `govulncheck` (rule bullet "`govulncheck` scans code for
+    vulnerabilities") — `go.dev/doc/security/best-practices`: "You can use
+    govulncheck, backed by the Go vulnerability database, to scan your code
+    for vulnerabilities"
+  - `go vet` (rule bullet "`go vet ./...` flags potential issues") —
+    `go.dev/doc/security/best-practices`: "Go’s vet command is designed to
+    analyze your source code and flag potential issues that might not
+    necessarily be syntax errors, but could lead to problems during
+    runtime."; "To run go vet for a specified project, run: go vet ./..."
+  - Minor version (rule bullet "Update to the latest minor Go version") —
+    `go.dev/doc/security/best-practices`: "Be sure to update to the latest
+    minor Go version to ensure you have the latest security fixes."
+  - Support window (rule bullet "Each major Go release is supported until
+    two newer major releases exist") — `go.dev/doc/devel/release#policy`:
+    "Each major Go release is supported until there are two newer major
+    releases."
 - **Sources for bullets not covered above** (fetched 2026-11-30). Each entry
   is a first-party source keyed to the rule bullet it grounds:
   - Rule bullet "Avoid package names that clients commonly use as variable
