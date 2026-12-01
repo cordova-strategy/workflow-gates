@@ -15,8 +15,9 @@ module's `go` directive before applying advice that names a Go version.
 **Naming and layout**
 
 - **Avoid meaningless package names** like `util`, `common`, `misc`, `api`,
-  `types`, `interfaces`. By convention, package names are lowercase single
-  words, with no need for underscores or mixedCaps.
+  `types`, `interfaces`.
+- **Package names are lowercase single words by convention,** with no need
+  for underscores or mixedCaps.
 - **Avoid package names that clients commonly use as variable names.** The
   buffered I/O package is `bufio`, not `buf`.
 - **Identifiers need not repeat the package name.** `chubby.File`, not
@@ -105,10 +106,11 @@ module's `go` directive before applying advice that names a Go version.
 - **Use table-driven tests when many cases share similar testing logic.**
   Don't use a case's index as a substitute for naming it or printing its
   inputs.
-- **Avoid assert libraries.** Prefer `t.Error` over `t.Fatal`, which is
-  usually appropriate only when test setup fails. Compare with
-  `cmp.Equal`/`cmp.Diff` from `github.com/google/go-cmp/cmp`, a package
-  outside the standard library that the Go team maintains.
+- **Avoid assert libraries.**
+  - Prefer `t.Error` over `t.Fatal`, which is usually appropriate only when
+    test setup fails.
+  - Compare with `cmp.Equal`/`cmp.Diff` from `github.com/google/go-cmp/cmp`,
+    a package outside the standard library that the Go team maintains.
 - **In most tests, failure messages should include the function name and,
   when they are short, the inputs.** Print the actual value before the
   expected one. A usual format is `YourFunc(%v) = %v, want %v`.
@@ -138,13 +140,14 @@ module's `go` directive before applying advice that names a Go version.
   other modules. Go tools don't authenticate external modules it replaces.
 - **The `go` directive is a mandatory minimum since Go 1.21,** and the
   compiler rejects language features introduced after it.
-- **`govulncheck` scans code for vulnerabilities, and `go vet ./...` flags
-  potential issues in your source code.**
+- **`govulncheck` scans code for vulnerabilities.**
+- **`go vet ./...` flags potential issues in your source code.**
 - **Update to the latest minor Go version** for the latest security fixes.
 - **Each major Go release is supported until two newer major releases
   exist.**
 - **A module's major version number signals backward-incompatible public API
-  changes.** As a best practice, let Go tools generate pseudo-versions rather
-  than writing your own.
+  changes.**
+- **Let Go tools generate pseudo-versions rather than writing your own.** It
+  is a best practice.
 - **A tool dependency can be added with `go get -tool` (Go 1.24+),** which
   adds a `tool` directive to `go.mod`.

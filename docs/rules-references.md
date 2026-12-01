@@ -336,48 +336,69 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
   entire chain in a single call." The sentence follows the page's
   description of the `Unwrap` function, so the rule contrasts
   `errors.Is`/`errors.As` with calling `Unwrap` by hand.
-- **Context** — `pkg.go.dev/context`: "Do not store Contexts inside a struct
-  type; instead, pass a Context explicitly to each function that needs it.";
-  "The Context should be the first parameter, typically named ctx"; "Canceling
-  this context releases resources associated with it, so code should call
-  cancel as soon as the operations running in this Context complete." The
-  last sentence appears under `WithCancel`, `WithDeadline`, and `WithTimeout`,
-  and the `WithTimeout` example uses `defer cancel()`.
-  `go.dev/wiki/CodeReviewComments` agrees: "Most functions that use a Context
-  should accept it as their first parameter".
-  `go.dev/blog/context-and-structs` (Go 1.7+ `context`): "when you store the
-  context in a struct, you obscure lifetime to the callers"; for an API that
-  predates `context`, "The duplicate approach should be preferred over the
-  context-in-struct". The page defines the duplicate approach as "duplicating
-  functions, with duplicates accepting context.Context and having Context as
-  their function name suffix". It adds: "in some cases it’s impractical: for
-  example, if your API exposes a large number of functions, then duplicating
-  them all might be infeasible."
-- **Goroutine lifetime** — `go.dev/wiki/CodeReviewComments`: "When you spawn
-  goroutines, make it clear when - or whether - they exit."; "Goroutines can
-  leak by blocking on channel sends or receives: the garbage collector will
-  not terminate a goroutine even if the channels it is blocked on are
-  unreachable." `go.dev/blog/pipelines`: "Goroutines are not garbage
-  collected; they must exit on their own."; "main can unblock all the
-  senders simply by closing the done channel."; "Sends on a closed channel
-  panic, so it’s important to ensure all sends are done before calling
-  close." The post is from 2014 and predates `context`. `go.dev/blog/context`:
-  "When a request is canceled or times out, all the goroutines working on
-  that request should exit quickly so the system can reclaim any resources
-  they are using."
-- **Synchronization** — `go.dev/ref/mem` (version of June 6, 2022):
-  "Programs that modify data being simultaneously accessed by multiple
-  goroutines must serialize such access."; "To serialize access, protect the
-  data with channel operations or other synchronization primitives such as
-  those in the `sync` and `sync/atomic` packages." `go.dev/doc/articles/race_detector`:
-  "To use it, add the -race flag to the go command" (its usage list includes
-  `go test -race mypkg`); "Concurrent reads and writes of the same map are
-  not safe"; "The race detector only finds races that happen at runtime, so
-  it can't find races in code paths that are not executed."
-  `go.dev/doc/security/best-practices`, under the heading "Check for race
-  conditions with Go’s race detector": "Identify potential race conditions in
-  your Go code using the built-in race detector, which can help you ensure
-  the safety and reliability of your concurrent programs."
+- **Context**:
+  - Context as first parameter, not in a struct (rule bullet "Pass
+    `context.Context` as the first parameter") — `pkg.go.dev/context`: "Do
+    not store Contexts inside a struct type; instead, pass a Context
+    explicitly to each function that needs it."; "The Context should be the
+    first parameter, typically named ctx".
+    `go.dev/wiki/CodeReviewComments` agrees: "Most functions that use a
+    Context should accept it as their first parameter".
+  - Calling `cancel` (rule bullet "Call `cancel` as soon as") —
+    `pkg.go.dev/context`: "Canceling this context releases resources
+    associated with it, so code should call cancel as soon as the operations
+    running in this Context complete." The sentence appears under
+    `WithCancel`, `WithDeadline`, and `WithTimeout`, and the `WithTimeout`
+    example uses `defer cancel()`.
+  - Stored context (rule bullet "A stored context obscures lifetime from
+    callers") — `go.dev/blog/context-and-structs` (Go 1.7+ `context`): "when
+    you store the context in a struct, you obscure lifetime to the callers".
+  - APIs that predate `context` (rule bullet "For an API that predates
+    `context`") — `go.dev/blog/context-and-structs`: "The duplicate approach
+    should be preferred over the context-in-struct". The page defines the
+    duplicate approach as "duplicating functions, with duplicates accepting
+    context.Context and having Context as their function name suffix". It
+    adds (rule bullet "Duplicating a large API can be infeasible"): "in some
+    cases it’s impractical: for example, if your API exposes a large number
+    of functions, then duplicating them all might be infeasible."
+- **Goroutine lifetime**:
+  - Goroutine exit (rule bullet "Make it clear when, or whether, each
+    goroutine exits") — `go.dev/wiki/CodeReviewComments`: "When you spawn
+    goroutines, make it clear when - or whether - they exit."; "Goroutines
+    can leak by blocking on channel sends or receives: the garbage collector
+    will not terminate a goroutine even if the channels it is blocked on are
+    unreachable." `go.dev/blog/pipelines` (the post is from 2014 and
+    predates `context`): "Goroutines are not garbage collected; they must
+    exit on their own."
+  - Done channel (rule bullet "Closing a done channel can unblock all the
+    senders") — `go.dev/blog/pipelines`: "main can unblock all the senders
+    simply by closing the done channel."
+  - Canceled requests (rule bullet "When a request is canceled or times
+    out") — `go.dev/blog/context`: "When a request is canceled or times out,
+    all the goroutines working on that request should exit quickly so the
+    system can reclaim any resources they are using."
+  - Closing a channel (rule bullet "Close a channel only after every send to
+    it is done") — `go.dev/blog/pipelines`: "Sends on a closed channel
+    panic, so it’s important to ensure all sends are done before calling
+    close."
+- **Synchronization**:
+  - Serializing access (rule bullet "A program that modifies data being
+    simultaneously accessed") — `go.dev/ref/mem` (version of June 6, 2022):
+    "Programs that modify data being simultaneously accessed by multiple
+    goroutines must serialize such access."; "To serialize access, protect
+    the data with channel operations or other synchronization primitives
+    such as those in the `sync` and `sync/atomic` packages."
+    `go.dev/doc/articles/race_detector`: "Concurrent reads and writes of the
+    same map are not safe".
+  - Race detector (rule bullet "Use the race detector") —
+    `go.dev/doc/articles/race_detector`: "To use it, add the -race flag to
+    the go command" (its usage list includes `go test -race mypkg`); "The
+    race detector only finds races that happen at runtime, so it can't find
+    races in code paths that are not executed."
+    `go.dev/doc/security/best-practices`, under the heading "Check for race
+    conditions with Go’s race detector": "Identify potential race conditions
+    in your Go code using the built-in race detector, which can help you
+    ensure the safety and reliability of your concurrent programs."
 - **`log/slog`** — `go.dev/blog/slog` (22 August 2023): "The new log/slog
   package in Go 1.21 brings structured logging to the standard library.";
   "We added a vet check to catch common mistakes, but did not change the
@@ -435,24 +456,35 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
     marked "added in go1.24.0").
 - **Fuzzing** — `go.dev/doc/security/best-practices`: "Fuzzing can often
   reach edge cases that programmers miss, or deem too improbable to test."
-- **Modules** — `go.dev/doc/modules/managing-dependencies`: "Include the
-  go.mod and go.sum files in your repository with your code."; "To keep
-  your managed dependency set tidy, use the go mod tidy command. Using the
-  set of packages imported in your code, this command edits your go.mod file
-  to add modules that are necessary but missing. It also removes unused
-  modules that don’t provide any relevant packages."; "To tell Go commands
-  to use the local copy of the module’s code, use the replace directive in
-  your go.mod file to replace the module path given in a require
-  directive."; "You do this by using a replace directive in your go.mod file
-  to replace the external module’s original module path with a path to the
-  fork in your repository."; "When you use the replace directive, Go tools
-  don’t authenticate external modules"; "In Go 1.24 and above, you can add a
-  tool dependency with: $ go get -tool golang.org/x/tools/cmd/stringer This
-  will add a tool directive to your go.mod file". `go.dev/ref/mod`: "The go
-  directive sets the minimum version of Go required to use this module.
-  Before Go 1.21, the directive was advisory only; now it is a mandatory
-  requirement"; "replace directives only apply in the main module’s go.mod
-  file and are ignored in other modules."
+- **Modules**:
+  - `go.mod`, `go.sum` and `go mod tidy` (rule bullet "Include `go.mod` and
+    `go.sum` in the repository") — `go.dev/doc/modules/managing-dependencies`:
+    "Include the go.mod and go.sum files in your repository with your
+    code."; "To keep your managed dependency set tidy, use the go mod tidy
+    command. Using the set of packages imported in your code, this command
+    edits your go.mod file to add modules that are necessary but missing. It
+    also removes unused modules that don’t provide any relevant packages."
+  - `replace` (rule bullet "`replace` points Go tools at a local copy or
+    fork of a required module") — `go.dev/doc/modules/managing-dependencies`:
+    "To tell Go commands to use the local copy of the module’s code, use the
+    replace directive in your go.mod file to replace the module path given
+    in a require directive."; "You do this by using a replace directive in
+    your go.mod file to replace the external module’s original module path
+    with a path to the fork in your repository."; "When you use the replace
+    directive, Go tools don’t authenticate external modules".
+    `go.dev/ref/mod`: "replace directives only apply in the main module’s
+    go.mod file and are ignored in other modules."
+  - The `go` directive (rule bullet "The `go` directive is a mandatory
+    minimum since Go 1.21") — `go.dev/ref/mod`: "The go directive sets the
+    minimum version of Go required to use this module. Before Go 1.21, the
+    directive was advisory only; now it is a mandatory requirement". The
+    compiler-rejects clause is quoted in the Testing entry's Loop variables
+    sub-bullet.
+  - Tool dependencies (rule bullet "A tool dependency can be added with
+    `go get -tool`") — `go.dev/doc/modules/managing-dependencies`: "In Go
+    1.24 and above, you can add a tool dependency with: $ go get -tool
+    golang.org/x/tools/cmd/stringer This will add a tool directive to your
+    go.mod file".
 - **Vulnerabilities, vet, support window** — `go.dev/doc/security/best-practices`:
   "You can use govulncheck, backed by the Go vulnerability database, to scan
   your code for vulnerabilities"; "Go’s vet command is designed to analyze
@@ -518,14 +550,11 @@ Source for `claude/.claude/rules/go-conventions.md`. Pages fetched
     repeating the same code for each test and makes it straightforward to
     add more test cases."; "Note that we need to capture the range variable
     to ensure that tc gets bound to the correct instance."
-  - The `go` directive — `go.dev/doc/modules/gomod-ref`: "Before Go 1.21, the
-    directive was advisory only; now it is a mandatory requirement: Go
-    toolchains refuse to use modules declaring newer Go versions."; "For
-    packages within the module, the compiler rejects use of language
-    features introduced after the version specified by the go directive."
   - No second source was found for the `internal/` layout bullet, the
-    `t.Cleanup`, `t.TempDir`, `t.Setenv` and `B.Loop` bullets, or the
-    `replace` "ignored in other modules" claim.
+    `t.Cleanup`, `t.TempDir`, `t.Setenv` and `B.Loop` bullets, the `go`
+    directive bullet, or the `replace` "ignored in other modules" claim.
+    `go.dev/doc/modules/gomod-ref` repeats `go.dev/ref/mod`'s wording for
+    the `go` directive, so it does not count as independent.
 - **Google's Go style guide, as corroboration only.**
   `google.github.io/styleguide/go/decisions` ("normative but not canonical")
   and `google.github.io/styleguide/go/best-practices` were fetched and
