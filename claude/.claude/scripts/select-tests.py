@@ -355,6 +355,9 @@ HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS: frozenset[str] = frozenset({
     REVIEW_LEDGER_SCRIPT_TEST_PATH,
 })
 
+# test_global_claude_md_groups.py reads claude/.claude/rules/settings-json-conventions.md.
+GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH = "claude/.claude/hooks/tests/test_global_claude_md_groups.py"
+
 # HOOKS_TESTS_DIR test files that import SKILL_STRUCTURE_VALIDATOR_MODULE by
 # name or through test_agent_roster.py.
 HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
@@ -362,7 +365,7 @@ HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_announce_branch_review_history.py",
     DOC_COUNTS_TEST_PATH,
     "claude/.claude/hooks/tests/test_deny_reviewer_tree_mutation.py",
-    "claude/.claude/hooks/tests/test_global_claude_md_groups.py",
+    GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
     "claude/.claude/hooks/tests/test_send_back_skipped_self_review.py",
 })
 
@@ -539,9 +542,28 @@ ROOT_CLAUDE_MD = "CLAUDE.md"
 # and RULES_DIR (claude/.claude/rules/) for frontmatter validation —
 # distinct from RULES_DIR's own exception below, since the two directories
 # are separate trees with the same test dependency.
-# test_claude_md_excludes.py (HOOKS_TESTS_DIR) rglobs both directories as
-# well.
+# The HOOKS_TESTS_DIR readers are the individual targets
+# CLAUDE_MD_EXCLUDES_TEST_PATH (rglobs both directories),
+# DESIGN_DECISION_FILES_TEST_PATH (reads design-decisions.md by path), and
+# NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH, not the whole directory.
 ROOT_RULES_DIR = ".claude/rules"
+
+# HOOKS_TESTS_DIR tests that read rule files, selected by a RULES_DIR or
+# ROOT_RULES_DIR change in place of the whole directory.
+# TestCrossDomainReadCompleteness resolves only module-level `/` chains rooted in
+# a seeded name or `Path(__file__)`, stepping with `.parent` or `.parents[int]`.
+# test_design_decision_files.py and test_nudge_transcript_toolkit.py read rule
+# files outside that grammar, so the completeness test misses them today.
+# A new reader outside that grammar must be added here by hand.
+# GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH, the fourth such test, is defined earlier
+# because HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR also names it.
+# test_claude_md_excludes.py rglobs claude/.claude/rules and .claude/rules.
+CLAUDE_MD_EXCLUDES_TEST_PATH = "claude/.claude/hooks/tests/test_claude_md_excludes.py"
+# test_design_decision_files.py reads .claude/rules/design-decisions.md.
+DESIGN_DECISION_FILES_TEST_PATH = "claude/.claude/hooks/tests/test_design_decision_files.py"
+# test_nudge_transcript_toolkit.py's TestNeverFiresOnMarkdown content-scans every
+# REPO_ROOT.rglob("*.md") file, rule files included.
+NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH = "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py"
 
 # SKILLS_TESTS_DIR's _all_skill_md_files() globs
 # .claude/skills/*/SKILL.md by path, one of three SKILL.md-glob roots
@@ -929,9 +951,10 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH is also a target. Its test file reads
 # the directory through a module-level _AGENTS_DIR constant, so
 # TestCrossDomainReadCompleteness verifies it.
-# RULES_DIR: test_rules_frontmatter.py (SKILLS_TESTS_DIR) and
-# test_claude_md_excludes.py (HOOKS_TESTS_DIR) each rglob
-# claude/.claude/rules/*.md by path.
+# RULES_DIR: test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs
+# claude/.claude/rules/*.md by path. The HOOKS_TESTS_DIR readers are the
+# individual targets CLAUDE_MD_EXCLUDES_TEST_PATH, GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH, and
+# NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH, not the whole directory.
 # TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD: test_transcript_analysis_architecture_doc.py
 # (SCRIPTS_TESTS_DIR) reads this exact file by path, in addition to the
 # DOCS_DIR blanket below.
@@ -1081,7 +1104,13 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
             TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH, REPLAY_BENCH_ARMS_TEST_PATH,
         ),
     ),
-    (lambda p: _is_under(p, RULES_DIR), (SKILLS_TESTS_DIR, HOOKS_TESTS_DIR)),
+    (
+        lambda p: _is_under(p, RULES_DIR),
+        (
+            SKILLS_TESTS_DIR, CLAUDE_MD_EXCLUDES_TEST_PATH, GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
+            NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH,
+        ),
+    ),
     (lambda p: p == TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD, (SCRIPTS_TESTS_DIR,)),
     (
         lambda p: p
@@ -1102,7 +1131,13 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == CLAUDE_SETTINGS_JSON, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: p == GLOBAL_CLAUDE_MD, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR)),
     (lambda p: p == ROOT_CLAUDE_MD, (HOOKS_TESTS_DIR,)),
-    (lambda p: _is_under(p, ROOT_RULES_DIR), (SKILLS_TESTS_DIR, HOOKS_TESTS_DIR)),
+    (
+        lambda p: _is_under(p, ROOT_RULES_DIR),
+        (
+            SKILLS_TESTS_DIR, CLAUDE_MD_EXCLUDES_TEST_PATH, DESIGN_DECISION_FILES_TEST_PATH,
+            NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH,
+        ),
+    ),
     (lambda p: _is_under(p, ROOT_SKILLS_DIR), (SKILLS_TESTS_DIR,)),
     (lambda p: p == ROOT_SETTINGS_JSON, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: p == RGIGNORE, (HOOKS_TESTS_DIR,)),
