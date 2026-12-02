@@ -12,7 +12,7 @@ def _real_config_dirs() -> tuple[Path, ...]:
     return tuple(real_dir.resolve() for real_dir in real_dirs)
 
 
-# Every test tree imports this module at collection, before any fixture points HOME or CLAUDE_CONFIG_DIR at a sandbox.
+# Every importing test module loads this at collection, before any fixture points HOME or CLAUDE_CONFIG_DIR at a sandbox.
 _REAL_CONFIG_DIRS = _real_config_dirs()
 
 

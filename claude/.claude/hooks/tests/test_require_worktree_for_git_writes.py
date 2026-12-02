@@ -1210,12 +1210,10 @@ class TestMachineMarkerUnderConfigDir:
         self, non_opted_repo, isolated_home, tmp_path, arm_home
     ):
         """A worktree_required switch at $HOME/.claude, as a row or as the legacy file,
-        still enforces even when CLAUDE_CONFIG_DIR points elsewhere. This call site unions the two
-        locations rather than letting CLAUDE_CONFIG_DIR replace the legacy
-        check, pinning the same union (CLAUDE_CONFIG_DIR does not replace $HOME/.claude)
-        as test_require_worktree_for_file_writes.py's
-        TestMachineLevelMarker.test_home_row_overrides_disagreeing_config_dir_row
-        does for this hook's sibling consumer."""
+        still enforces when CLAUDE_CONFIG_DIR points elsewhere, because this call site
+        unions the two locations. The sibling consumer's equivalent is
+        test_require_worktree_for_file_writes.py's
+        TestMachineLevelMarker.test_home_row_overrides_disagreeing_config_dir_row."""
         arm_home(isolated_home / ".claude")
         empty_config_dir = tmp_path / "empty-profile"
         empty_config_dir.mkdir()
