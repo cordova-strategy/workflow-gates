@@ -271,6 +271,28 @@ _REVIEW_LEDGER_PROSE_CONTROLS = [
     ),
     pytest.param(
         "code-review", "## Review-narrative ledger",
+        "Once the engineer answers a blocking stop-and-ask, or the no-in-repo-file stop above, the ADDRESS, "
+        "DEFER or SETTLED row their answer appends about a finding passes `--stop '<rule id>'`.",
+        id="a-finding-row-logging-a-stop-answer-passes-stop",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "A stop about a file or the round, such as Step 1.5's out-of-scope-file stop and the round-cap "
+        "consult's stops, appends `~/.claude/scripts/review-ledger.sh append code-review --disposition STOP",
+        id="a-stop-about-a-file-or-the-round-appends-a-stop-row",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "and neither does a gate-denial recovery row.",
+        id="a-gate-denial-recovery-row-passes-no-stop",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "instead, even in a round its answer ends.",
+        id="a-round-cap-stop-appends-its-stop-row-even-when-the-answer-ends-the-round",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
         "At the round-cap consult's stop over a verdict the orchestrator disagrees with, and at the "
         "heavier-mechanism and contradiction-route disagreement stops, the row carrying `--stop` also passes "
         "`--architect-matched yes` when the engineer chose the architect's position, `--architect-matched no` "

@@ -858,7 +858,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Neither field reaches the PR body, and neither adds a stop.
   - STOP rows and `architect_matched` do reach the history files that later `plan-architect` dispatches on the branch read, with the limits `docs/design-decisions/review-ledger-stop-records.md` states.
   - A failed or rejected stop record never stops a review.
-  - Rows carry schema 7. A revert leaves STOP rows and the two new fields in existing ledgers until they are swept, and three reverted readers mishandle them. The two transcript-analysis readers count a STOP row as an unknown disposition and as a round row, which skews only their figures. `--trend` counts a round holding only STOP and CONSULT rows as `clean`, and `announce-branch-review-history.sh` hands that series to every `plan-architect` dispatch as a decision input. No row needs a migration.
+  - Rows carry schema 7, and no row needs a migration.
+  - A revert leaves STOP rows and the two new fields in existing ledgers until they are swept, and three reverted readers mishandle them:
+    - The two transcript-analysis readers count a STOP row as an unknown disposition and as a round row, which skews only their figures.
+    - `--trend` counts a round holding only STOP and CONSULT rows as `clean`.
+    - `announce-branch-review-history.sh` hands the `--trend` series to every `plan-architect` dispatch as a decision input.
   - The change is live on `git pull`.
 - **`claude-hook-review` 2.7.0 adds a Review checklist item: a choice to deny or over-deny a command shape rests on how often agents actually emit it.** The count comes from session transcripts, and the user is asked only when the counts cannot settle it. Run `claude plugin update claude-hook-review@claude-config --scope project` from the consuming repository's root directory, then `/reload-plugins` (or restart Claude Code), to refresh it.
 - **`transcript-analysis.py reviewer-reads --this-repo --since DATE --until DATE` measures how reviewer subagents' whole-file Reads came back.**

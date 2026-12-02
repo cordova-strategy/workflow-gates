@@ -51,12 +51,7 @@ No test pins that rule, so a later wording change to the skill can drop it.
 
 The ids sit at the level of the skill's rule ids, so two stops of one rule share an id.
 The closed list is `_REVIEW_LEDGER_STOP_RULES` in `_review-ledger-lib.sh`: the five `DISPOSITION_RULE` block names in `code-review/SKILL.md`, plus `code-review-out-of-scope-file-edits`, `code-review-review-narrative-ledger` and `code-review-project-layer`.
-The skill names the id as the first of these that applies:
-
-1. `code-review-defer-invariant`, for a stop about a finding the enforcement-invariant rule covers.
-2. `code-review-project-layer`, for a stop a loaded project layer raises.
-3. `code-review-out-of-scope-file-edits` for the out-of-scope-file stop, and `code-review-review-narrative-ledger` for the no-in-repo-file stop.
-4. Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop.
+`code-review/SKILL.md` § "Review-narrative ledger" states the order in which the skill picks the id.
 
 Reasons for the shape:
 
@@ -106,20 +101,14 @@ Counting:
 
 - One stop is one distinct (`session_id`, `round`, `stop`) across finding rows and STOP rows, retired rows included, because a retired row's stop was still asked. A finding row also counts one engineer-decided finding.
 - The count runs low when two stops of one id fall in one round, when a STOP append fails or the orchestrator drops a rejected flag, and when the orchestrator does not log a stop.
-- The count runs high only when a row carries a `--stop` the skill withholds, such as a gate-denial recovery logged in a later round.
+- The count runs high when a row carries a `--stop` the skill withholds, such as a gate-denial recovery logged in a later round, and through any row no engineer answer produced, because the library cannot tell who wrote a row. Corroboration against the transcript is the control.
 
 No share or rate from these rows, `architect_matched` agreement included, may drive removing a stop until logging coverage is checked against the stops the same sessions' transcripts show the engineer was asked.
 A failed record is reported only in chat, so the rows alone cannot tell a stop that never happened from a record that failed.
 
-A later change that removes a stop corroborates each record it relies on against the engineer's answer in the transcript, or a keep's record against the quoted engineer SETTLED row that logs that keep, never against STOP counts or `architect_matched` alone.
+The `docs/scripts.md` Stop records bullet states the corroboration rule, its retention limit and its reason.
 The transcript covers every STOP row and every `--stop` or `architect_matched` on a finding row.
 A quoted SETTLED row covers only the keep it records.
-Transcripts age out under Claude Code's `cleanupPeriodDays` setting, 30 days by default, and the branch-records archive keeps none, so records read after that window can rank stops but cannot justify removing one.
-
-The reason is who can write the records.
-The append gate bars roster agents from every append and every subagent from `--engineer-quote`.
-That bar is best-effort, and the header comment of `claude/.claude/hooks/enforce-marker-script-shape.sh` lists its residuals.
-A non-roster subagent or the main session can therefore write `--stop`, `--architect-matched` and a STOP row, and only an engineer SETTLED row carries words the gate keeps from subagents.
 On an ADDRESS or DEFER row, `stop` is the orchestrator's claim that an engineer answered, which the library cannot check.
 The invariant id is advisory on rows with no flag to cross-check it.
 The stops a later change must keep come from the enforcement-invariant rule and from engineer SETTLED rows carrying `--enforcement-invariant`, never from the id partition alone.
@@ -131,8 +120,10 @@ A figure drawn from ledgers spans every repository on the account, so it meets `
 `show --out` copies STOP rows and `architect_matched` as it copies every row and field, and no filter keeps them out of the history files.
 
 - STOP rows and `architect_matched` are written after the engineer answers, so they reach only later `plan-architect` dispatches on the same branch, through `announce-branch-review-history.sh`'s history file and the contradiction route's own `show --out` copy.
+- That timing limit assumes dispatches run one at a time.
+- The hook rewrites the history file at each dispatch start, so a dispatch still running that opens the file late could read a row written after it began.
 - A round-cap consult can grep them in the history file.
-- A `MODE=challenge` dispatch ignores the history line.
+- A `MODE=challenge` dispatch is told to ignore the history line, but the hook gives it the file path all the same.
 - A later change treats agreement recorded after a branch's first `architect_matched` row as possibly anchored on an earlier record, and reports it apart or drops it.
 
 Keeping the records out was set aside.
@@ -159,7 +150,7 @@ No field tells an engineer's reopen from a later consult's ADDRESS of a repeat, 
 ## No tally ships
 
 No tally across branches or analysis tool ships with this change.
-A later change reads the records by query from `review-ledger.sh show`, within the 30-day window a ledger file idle that long is swept after, or from the branch-records archive, whose records can rank stops but cannot justify removing one.
+A later change reads the records by query from `review-ledger.sh show`, within the 30-day window a ledger file idle that long is swept after, or from the branch-records archive. The Stop records bullet of `docs/scripts.md` states the corroboration rule and its retention limit.
 
 ## Accepted residuals
 

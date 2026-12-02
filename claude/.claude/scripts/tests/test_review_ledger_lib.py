@@ -3901,11 +3901,37 @@ _DISPOSITION_FLAG_KINDS = re.compile(r"--disposition ([A-Z]+(?:\|[A-Z]+)+)")
 _ACCEPTED_DISPOSITIONS = re.findall(r"[A-Z]{2,}", _DISPOSITION_LIST_MESSAGE)
 
 
-def _kinds_taking_no_finding(tmp_path: Path) -> list[str]:
+def _kinds_in_usage(tmp_path: Path) -> list[str]:
     usage = _run(["--help"], cwd=tmp_path, home=tmp_path).stderr
     listed_kinds = _DISPOSITION_FLAG_KINDS.search(usage).group(1).split("|")
     assert sorted(listed_kinds) == sorted(_ACCEPTED_DISPOSITIONS), "the usage text's --disposition list drifted"
-    return [kind for kind in listed_kinds if _call("_review_ledger_takes_no_finding", kind).returncode == 0]
+    return listed_kinds
+
+
+def _kinds_taking_no_finding(tmp_path: Path) -> list[str]:
+    return [kind for kind in _kinds_in_usage(tmp_path) if _call("_review_ledger_takes_no_finding", kind).returncode == 0]
+
+
+# Whether --stop is accepted on each kind the usage lists. A kind missing here fails the test below until someone decides it.
+_STOP_ACCEPTED_BY_KIND = {
+    "ADDRESS": True,
+    "DEFER": True,
+    "SETTLED": True,
+    "STOP": True,
+    "CLEAN": False,
+    "CONSULT": False,
+}
+
+
+class TestStopFlagAcceptanceIsDecidedForEveryKind:
+    def test_every_kind_the_usage_lists_has_a_stop_expectation_and_none_is_stale(self, tmp_path):
+        assert sorted(_kinds_in_usage(tmp_path)) == sorted(_STOP_ACCEPTED_BY_KIND)
+
+    @pytest.mark.parametrize(("kind", "accepted"), _STOP_ACCEPTED_BY_KIND.items())
+    def test_a_listed_stop_is_accepted_or_rejected_on_each_kind_as_decided(self, kind, accepted):
+        result = _validate_stop(kind, "engineer", _STOP_RULE)
+
+        assert (result.returncode == 0) is accepted, result.stderr
 
 
 class TestKindsTakingNoFindingAreSkippedByTheReaders:

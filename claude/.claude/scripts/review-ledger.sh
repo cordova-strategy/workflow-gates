@@ -754,8 +754,8 @@ case "$SUBCOMMAND" in
     # A retry after HEAD or the index moved is therefore still a no-op, and the landed row keeps the first attempt's state.
     # The dedup key includes session_id, so two sessions on one branch file each
     # keep their own copy.
-    # A row written before schema 5 or 7 lacks a key the projection names, so a retry against it lands a second row,
-    # or is rejected as retired when it names a --ref.
+    # A row before schema 7 lacks stop and architect_matched, and one before schema 5 also lacks reviewers,
+    # so a retry against it lands a second row, or is rejected as retired when it names a --ref.
 
     # Call tally: the calls that can run without a timeout, which are the points where an append can hang.
     # Hashing is an in-memory pipe that cannot hang, so the sha256sum and awk
