@@ -83,14 +83,15 @@ def _projects_dir() -> Path:
 
 
 def _path_to_project_slug(path: str) -> str:
-    """Map an absolute path to Claude Code's project-directory slug.
+    """The name Claude Code gives the project directory of a session started in `path`.
 
-    Claude Code names each project dir under ~/.claude/projects/ by taking the
-    session's cwd and replacing every '/' and '.' with '-'. Verified against real
-    dirs: /home/<user>/repo -> -home-<user>-repo;
-    /home/<user>/repo/.claude/worktrees/b -> -home-<user>-repo--claude-worktrees-b.
+    `_branch-records-lib.sh` writes the same rule.
+    `test_transcript_scope.py` and the transcript-archive tests pin this function and that writer to one set of shared names.
+    The `--projects` fallback recipe in the "Scoping to this repo" section of `docs/transcript-analysis.md`
+    computes the rule a third time, and no test pins it.
+    Claude Code shortens a name past 200 characters with a suffix this function does not compute.
     """
-    return re.sub(r"[/.]", "-", path)
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
 def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[str]:
@@ -387,10 +388,8 @@ def _iter_scoped_sessions(
     each root in `roots` (default: PROJECTS_DIR alone, so every caller other
     than cost's --config-dir is unaffected) and keep only those whose name is
     string-equal to one of the scoped slugs. This deliberately does NOT route
-    the slug through Path.glob — a slug containing a glob metacharacter (a
-    `*`/`?`/`[` in the machine's home or username path) would otherwise be
-    interpreted as a wildcard and could widen the match beyond this repo's own
-    worktrees. Visiting each directory at most once (by resolved real path,
+    the slug through Path.glob, so a name is never read as a wildcard.
+    Visiting each directory at most once (by resolved real path,
     spanning every root — covers a root nested inside another, not just two
     identical roots) also makes double-counting impossible.
 

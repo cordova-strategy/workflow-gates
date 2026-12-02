@@ -294,9 +294,9 @@ CONFIG_MODULE = "claude/.claude/scripts/_config.py"
 CONFIG_DIR_MODULE = "claude/.claude/scripts/_config_dir.py"
 
 # Import dependency of REVIEW_LEDGER_SCRIPT_TEST_PATH, via its import of
-# transcript_analysis.author_outcome. Covers the whole package rather than
-# just author_outcome.py, so the predicate stays correct when author_outcome's
-# own imports change.
+# transcript_analysis.author_outcome, and of SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER,
+# via run_skill_evals' import of transcript_analysis.scope. Covers the whole package rather than
+# just those modules, so the predicate stays correct when their own imports change.
 TRANSCRIPT_ANALYSIS_PACKAGE_DIR = "claude/.claude/scripts/transcript_analysis"
 
 # Import dependency of HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
@@ -357,7 +357,7 @@ HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
 })
 
 # SKILLS_TESTS_DIR test files that import run_skill_evals by name, which in
-# turn imports CONFIG_DIR_MODULE.
+# turn imports CONFIG_DIR_MODULE and TRANSCRIPT_ANALYSIS_PACKAGE_DIR's scope module.
 SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER: frozenset[str] = frozenset({
     "claude-skills/skills/tests/test_skills.py",
     "claude-skills/skills/tests/test_trigger_detector.py",
@@ -898,6 +898,10 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
             | {REVIEW_LEDGER_SCRIPT_TEST_PATH}
             | SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER
         )),
+    ),
+    (
+        lambda p: _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
+        tuple(sorted(SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER)),
     ),
     (
         lambda p: p == BRANCH_RECORDS_MODULE or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),

@@ -853,6 +853,24 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `local`-scope entries are now filtered to the current repo like `project`-scope ones, unless `--all-projects` is passed.
   - Every project- or local-scope update now runs from inside the entry's `projectPath`, with or without `--all-projects`.
   - A failed update at any scope, user scope included, now warns and the run exits 1 at the end instead of aborting.
+- **The transcript readers now name a project directory as Claude Code does, writing a character other than an ASCII letter or digit as `-`, a rule confirmed only for `/ . space _ @ + ~` and `é`.** The change is live on `git pull`.
+  - `--this-repo`, `skill-invocation`'s default scope, `routing-guard --capture`, `reviewer-reads` and the review bench's round mining can read more sessions for a checkout whose path holds a character such as `_` or a space.
+  - Other punctuation, such as parentheses, apostrophes and ampersands, was not probed and is assumed to follow the same rule. If Claude Code keeps one, a checkout whose path holds it reads as zero sessions.
+  - `--this-repo` includes the publication-scoped `cost --summary`, `read-cost` and `cost-counts`, so their counts and cost figures for such a checkout can grow.
+  - `--this-repo`'s figures can also take in any checkout, of this repo or not, whose path maps to the same project-directory name as one of this repo's worktrees, such as `/w/my_repo` beside `/w/my-repo`.
+    - `pr-cost-section.sh` runs `cost --this-repo --branches --summary` and `cost-counts --this-repo --branches` for each PR body on an account whose `pr-cost-disclosure` is `dollars`.
+    - `/pr-description` embeds that output without per-PR approval.
+    - The summary's "Transcript files scanned" count includes every file in such a directory whatever the branch filter, so a colliding project adds to a published figure.
+    - Its dollars and review-round counts can include the sibling too, when the sibling has a branch named like one in the filter.
+    - A colliding checkout shares one project directory with the worktree it collides with, so it shows no second directory.
+  - `cost-ledger --record --this-repo` and `pr-cost --record --this-repo` append durable local rows from the widened scope, so a row recorded before the change keeps its figures, as a capture file does.
+  - `routing-guard --capture`:
+    - A file captured after the upgrade can include such a sibling checkout's sessions, its linked worktrees' included. `docs/transcript-analysis.md` § "Known gaps" lists what else capture reads.
+    - A capture file is never rebuilt, so a file published before the change keeps its figures (`docs/transcript-analysis.md` § "The captures directory").
+  - `analyze-context.py` with no session ID now finds the sessions of any working directory whose path holds such a character, a linked worktree's included.
+  - `run_skill_evals.py`'s cleanup, `measure_explore_recall.py` and `measure_subagent_model_resolution.py` now find a temp project's store whose path holds a character such as `_`, whether its random name drew one or its temp root holds one, so their results from before and after the change are not like-for-like.
+  - On macOS, `run_skill_evals.py`'s cleanup still leaves its store, because its temp path runs through the `/var` symlink.
+  - The documented `--projects` fallback command changed, and it covers an ASCII path only.
 
 ### Removed
 

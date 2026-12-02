@@ -1134,9 +1134,8 @@ class TestComputeSessionStoreDir:
     def test_resolves_under_claude_config_dir_env_var(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """CLAUDE_CONFIG_DIR set to a tmp_path dir -> session store computed under it, not ~/.claude."""
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-        project_dir = Path("/tmp/claude-eval-bd-abc123")
-        hashed_name = str(project_dir).replace("/", "-")
-        assert compute_session_store_dir(project_dir) == tmp_path / "projects" / hashed_name
+        project_dir = Path("/tmp/claude-eval-bd-abc_123")
+        assert compute_session_store_dir(project_dir) == tmp_path / "projects" / "-tmp-claude-eval-bd-abc-123"
 
     def test_cleanup_removes_only_the_run_session_dir_not_a_sibling(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1150,13 +1149,12 @@ class TestComputeSessionStoreDir:
         projects_dir = tmp_path / "projects"
         projects_dir.mkdir()
 
-        dispatch_project = Path("/tmp/claude-eval-bd-run123")
-        run_session_dir = projects_dir / str(dispatch_project).replace("/", "-")
+        dispatch_project = Path("/tmp/claude-eval-bd-run_123")
+        run_session_dir = projects_dir / "-tmp-claude-eval-bd-run-123"
         run_session_dir.mkdir()
         (run_session_dir / "session.jsonl").write_text("{}")
 
-        sibling_project = Path("/tmp/some-unrelated-project")
-        sibling_session_dir = projects_dir / str(sibling_project).replace("/", "-")
+        sibling_session_dir = projects_dir / "-tmp-some-unrelated-project"
         sibling_session_dir.mkdir()
         (sibling_session_dir / "session.jsonl").write_text("{}")
 

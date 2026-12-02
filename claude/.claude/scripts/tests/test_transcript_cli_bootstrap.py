@@ -21,11 +21,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from helpers import REPO_ROOT, init_git_repo_with_commit
+from helpers import REPO_ROOT, init_git_repo_with_commit, project_slug
 
 from ._pr_cost_helpers import _opt_in_pr_cost
 from ._review_round_helpers import _marker_write_use
-from ._routing_guard_helpers import _capture_file_text, _note_line
+from ._routing_guard_helpers import _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL, _capture_file_text, _note_line
 from .conftest import _asst, _bash_use, _priced, _skill_block, _table_cols, _tool_result, _user_msg, _write_jsonl
 
 SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
@@ -1323,10 +1323,10 @@ def test_transcript_analysis_handoff_signal_response_subprocess_dispatches_on_se
 _ROUTING_GUARD_BRANCH = "bootstrap-branch"
 
 
-def _routing_guard_fixture(tmp_path: Path, project_slug: str) -> tuple[Path, Path]:
+def _routing_guard_fixture(tmp_path: Path, project_dir_name: str) -> tuple[Path, Path]:
     """(account config dir, owner-only note)."""
     account = tmp_path / "account"
-    project_dir = account / "projects" / project_slug
+    project_dir = account / "projects" / project_dir_name
     project_dir.mkdir(parents=True)
     _opt_in_pr_cost(account)
     records = [
@@ -1378,9 +1378,8 @@ def test_transcript_analysis_routing_guard_capture_subprocess_publishes_one_file
     """No `_CHECKOUT_ROOT` patch reaches this process, so the run passes the checkout check only when the
     `parents[4]` depth reaches the checkout root.
     """
-    # Same mapping as scope._path_to_project_slug, copied so a change to that function fails this test instead of being followed.
-    project_slug = re.sub(r"[/.]", "-", _listed_worktree_path(REPO_ROOT))
-    account, note = _routing_guard_fixture(tmp_path, project_slug)
+    checkout_project_name = project_slug(_listed_worktree_path(REPO_ROOT))
+    account, note = _routing_guard_fixture(tmp_path, checkout_project_name)
 
     result = _run(
         str(SCRIPTS_DIR / "transcript-analysis.py"), "--config-dir", str(account), "routing-guard", "--capture",
@@ -1403,7 +1402,7 @@ def test_transcript_analysis_routing_guard_capture_subprocess_publishes_one_file
 
 def test_transcript_analysis_routing_guard_capture_subprocess_from_another_repo_exits_1_and_creates_nothing(tmp_path):
     other_repo = init_git_repo_with_commit(tmp_path / "other-repo")
-    account, note = _routing_guard_fixture(tmp_path, re.sub(r"[/.]", "-", _listed_worktree_path(other_repo)))
+    account, note = _routing_guard_fixture(tmp_path, project_slug(_listed_worktree_path(other_repo)))
 
     result = _run(
         str(SCRIPTS_DIR / "transcript-analysis.py"), "--config-dir", str(account), "routing-guard", "--capture",
@@ -1411,7 +1410,7 @@ def test_transcript_analysis_routing_guard_capture_subprocess_from_another_repo_
     )
 
     assert result.returncode == 1
-    assert "must run from a worktree of the checkout holding this script" in result.stderr
+    assert _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL in result.stderr
     assert not (account / "routing-guard-captures").exists()
 
 
