@@ -36,7 +36,9 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
    The engineer chooses one of two folders. The script shows no disk for the default folder, which lands wherever those paths resolve. Nothing prunes the archive (see "Known limits").
    - The default folder, `~/.local/state/agent-branch-records`, only when neither is a link or a mount point. Go to step 3.
    - Their own folder, the only choice when either is a link or a mount point:
-     1. The engineer creates it empty with `mkdir -m 700` while the volume is mounted. The script does not check that the engineer owns it or that group and other are shut out, but it refuses a folder the running user cannot read, write and search. An entry Finder adds, such as `.DS_Store`, counts as an entry.
+     1. The engineer creates it empty with `mkdir -m 700` while the volume is mounted. The script does not check that the engineer owns it or that group and other are shut out, but it refuses a folder the running user cannot read, write and search.
+        The engineer does not name `~/.local/state` itself, because the archive root would then link to the folder that holds it.
+        An entry Finder adds, such as `.DS_Store`, counts as an entry.
      2. Run `~/.claude/scripts/setup-branch-records-archive.py --check --folder '<dir>'`, with `<dir>` an absolute path because a `~` does not expand inside the single quotes, and show the `Folder:` line. Read that line, not the exit status, because the check exits 1 while the root is absent.
      3. The engineer confirms that the line names the mount point they expect.
         - For a folder meant to be on another volume, that is the volume's own mount point.

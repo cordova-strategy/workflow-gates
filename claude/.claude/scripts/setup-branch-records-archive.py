@@ -107,6 +107,8 @@ Known limits:
 - One interrupt landing inside a create call or the scratch removal can leave that call's entry, or part of the scratch
   directory, because an entry is recorded for the undo only after its creating call returns.
 - The named folder's owner is not checked, nor whether group and other are shut out of it.
+- The named folder is not checked against the root's own path. An empty `~/.local/state` passes, and the root then links to
+  the folder that holds it.
 - The default folder's disk is neither shown nor confirmed, and a link or a mount point at ~/.local or ~/.local/state moves it
   (§ "Setup" step 2).
 - The real form does not compare the account with the engineer's approval (§ "Setup" step 4).
