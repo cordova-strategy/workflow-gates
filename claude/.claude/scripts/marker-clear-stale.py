@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Sweeps orphaned session markers under $CONFIG_DIR/.*-active.d/, called by
-marker.sh's `clear-stale` arm. One process for the whole sweep, not one per
-entry.
+marker.sh's `clear-stale` arm. The sweep is one process, not one per entry.
+marker.sh's `status` arm calls it only for `--pid-alive`.
 
 Usage: marker-clear-stale.py CONFIG_DIR DRY_RUN
+       marker-clear-stale.py --pid-alive PID
 
 DRY_RUN is "1" or "0". Prints one line per evicted entry in both modes, and
 one line per kept entry in dry-run mode only. A real run also prints one
@@ -14,8 +15,13 @@ failed. A "failed:" line also names each active directory that cannot be
 listed, and the sweep continues with the remaining directories. A summary line
 follows.
 
-Exit status: 0 after a completed sweep, 2 on a wrong argument count, and 1 when
-any "failed:" line was printed or an unhandled exception escaped.
+`--pid-alive PID` sweeps nothing. It prints `alive` when `pid_alive` is true for
+PID, which includes a process `kill -0` cannot signal, and `dead` otherwise.
+`marker.sh status` calls it after its own `kill -0` fails.
+
+Exit status: 0 after a completed sweep or a `--pid-alive` answer, 2 on a wrong
+argument count, and 1 when any "failed:" line was printed or an unhandled
+exception escaped.
 """
 from __future__ import annotations
 
@@ -58,8 +64,8 @@ def pid_alive(pid_text: str | None) -> bool:
     currently exists. ProcessLookupError (ESRCH) means the PID is genuinely
     dead, and so is a PID too large for the C pid type (OverflowError) or past
     Python's int-conversion digit limit (ValueError), which no process can
-    hold. PermissionError (EPERM) means the process exists but
-    is owned by another user, so it reports alive rather than being misread
+    hold. PermissionError (EPERM) means the process exists but the caller
+    cannot signal it, so it reports alive rather than being misread
     as an eviction candidate."""
     if not re.match(r"^[1-9][0-9]*$", pid_text or ""):
         return False
@@ -265,8 +271,17 @@ def sweep(config_dir: str, dry_run: bool) -> tuple[int, int, list[str], int]:
 
 
 def main(argv: list[str]) -> int:
+    # Tested before the sweep's arity check: `--pid-alive PID` has the sweep's
+    # two-argument length and would otherwise sweep a directory named `--pid-alive`.
+    if len(argv) == 3 and argv[1] == "--pid-alive":
+        print("alive" if pid_alive(argv[2]) else "dead")
+        return 0
     if len(argv) != 3:
-        print("marker-clear-stale.py: usage: marker-clear-stale.py CONFIG_DIR DRY_RUN", file=sys.stderr)
+        print(
+            "marker-clear-stale.py: usage: marker-clear-stale.py CONFIG_DIR DRY_RUN"
+            " | marker-clear-stale.py --pid-alive PID",
+            file=sys.stderr,
+        )
         return 2
     _, config_dir, dry_run_arg = argv
     dry_run = dry_run_arg == "1"

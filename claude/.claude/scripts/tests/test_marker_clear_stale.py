@@ -13,7 +13,16 @@ import sys
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR, write_review_pr_provenance
+from helpers import (
+    PID_ALIVE_PROBE_ALIVE,
+    PID_ALIVE_PROBE_DEAD,
+    PID_ALIVE_PROBE_FLAG,
+    SCRIPTS_DIR,
+    pid_one_signal_raises_eperm,
+    write_review_pr_provenance,
+)
+
+from .conftest import _dead_pid
 
 SCRIPT_PATH = SCRIPTS_DIR / "marker-clear-stale.py"
 
@@ -50,7 +59,7 @@ class TestPidAlive:
     def test_false_for_none(self):
         assert _clear_stale.pid_alive(None) is False
 
-    def test_true_for_eperm_a_live_process_owned_by_another_user(self, monkeypatch):
+    def test_true_for_eperm_a_live_process_the_caller_cannot_signal(self, monkeypatch):
         """os.kill raising PermissionError means the process exists and is
         merely inaccessible -- not the same as ProcessLookupError's genuinely
         dead PID, so it must not be misread as an eviction candidate."""
@@ -628,6 +637,74 @@ class TestUsageErrors:
         )
         assert result.returncode == 2
         assert "usage" in result.stderr.lower()
+
+
+def _run_pid_alive_cli(*arguments: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), *arguments], capture_output=True, text=True
+    )
+
+
+class TestPidAliveMode:
+    """`--pid-alive PID` is the probe `marker.sh status` runs after its own
+    `kill -0` fails. It must print exactly `alive` or `dead` and exit 0, and it
+    must never reach the sweep."""
+
+    def test_prints_alive_for_a_live_pid_with_empty_stderr(self):
+        result = _run_pid_alive_cli(PID_ALIVE_PROBE_FLAG, str(os.getpid()))
+        assert (result.returncode, result.stdout, result.stderr) == (0, f"{PID_ALIVE_PROBE_ALIVE}\n", "")
+
+    def test_prints_dead_for_a_dead_pid_with_empty_stderr(self):
+        result = _run_pid_alive_cli(PID_ALIVE_PROBE_FLAG, str(_dead_pid()))
+        assert (result.returncode, result.stdout, result.stderr) == (0, f"{PID_ALIVE_PROBE_DEAD}\n", "")
+
+    @pytest.mark.skipif(
+        not pid_one_signal_raises_eperm(), reason="needs a host where signalling PID 1 raises EPERM"
+    )
+    def test_prints_alive_for_pid_one_where_signalling_it_raises_eperm(self):
+        result = _run_pid_alive_cli(PID_ALIVE_PROBE_FLAG, "1")
+        assert (result.returncode, result.stdout) == (0, f"{PID_ALIVE_PROBE_ALIVE}\n")
+
+    def test_prints_alive_when_os_kill_raises_eperm_in_process(self, monkeypatch, capsys):
+        def fake_kill(pid, sig):
+            raise PermissionError("synthetic EPERM")
+
+        monkeypatch.setattr(_clear_stale.os, "kill", fake_kill)
+        exit_status = _clear_stale.main(["marker-clear-stale.py", PID_ALIVE_PROBE_FLAG, "4242"])
+        captured = capsys.readouterr()
+        assert (exit_status, captured.out, captured.err) == (0, f"{PID_ALIVE_PROBE_ALIVE}\n", "")
+
+    @pytest.mark.parametrize(
+        "arguments",
+        [
+            pytest.param([], id="no-arguments"),
+            pytest.param([PID_ALIVE_PROBE_FLAG], id="flag-without-pid"),
+            pytest.param([PID_ALIVE_PROBE_FLAG, "1234", "extra"], id="extra-argument"),
+        ],
+    )
+    def test_wrong_arity_exits_two_without_a_sweep(self, arguments):
+        result = _run_pid_alive_cli(*arguments)
+        assert result.returncode == 2
+        assert "usage" in result.stderr.lower()
+        assert result.stdout == ""
+
+    def test_does_not_sweep_a_directory_named_like_the_flag(self, tmp_path):
+        """`--pid-alive PID` has the sweep's two-argument length; the mode is
+        tested first, so a directory of that name beside the caller is not swept."""
+        decoy_dir = tmp_path / PID_ALIVE_PROBE_FLAG
+        stale_dir = decoy_dir / ".respond-pr-active.d"
+        stale_dir.mkdir(parents=True)
+        dead_pid = _dead_pid()
+        stale_entry = stale_dir / "decoy-session"
+        stale_entry.write_text(f"{dead_pid}\n")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), PID_ALIVE_PROBE_FLAG, str(dead_pid)],
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+        )
+        assert (result.returncode, result.stdout) == (0, f"{PID_ALIVE_PROBE_DEAD}\n")
+        assert stale_entry.exists()
 
 
 class TestMainExitStatusReflectsFailures:

@@ -3461,6 +3461,8 @@ _lib_valid_session_id_component() {
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
 # gap this leaves open and why 60 minutes matches
 # session-marker-dashboard.sh's own staleness threshold.
+# marker.sh's _status_report_active_bypass repeats this function's PID read,
+# `^[0-9]+$` grammar and 60-minute window, so they must change together.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live() {
@@ -3516,8 +3518,10 @@ _lib_active_bypass_marker_live() {
 #     only, inside its otherwise status-only marker-family enumeration.
 # - Every other status-only reader (marker.sh status's
 #   _status_report_active_bypass; nudge-handoff-near-context-cap.sh's other
-#   four enumerated labels) must keep calling the unrefreshing predicate
-#   directly — see its own docstring for why the refresh can't live there.
+#   four enumerated labels) must never call this wrapper — see the
+#   predicate's own docstring for why the refresh can't live there. `status`
+#   reads the unrefreshing predicate, after a probe that keeps a marker whose
+#   PID exists but `kill -0` fails on (EPERM is inferred).
 #
 # Usage: if _lib_active_bypass_marker_live_and_touch ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live_and_touch() {

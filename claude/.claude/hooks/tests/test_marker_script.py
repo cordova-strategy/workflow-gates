@@ -1,6 +1,7 @@
 """Tests for claude/.claude/scripts/marker.sh."""
 from __future__ import annotations
 
+import collections
 import hashlib
 import json
 import os
@@ -14,6 +15,9 @@ import pytest
 from helpers import (
     CANARY_CONTENT,
     HOOKS_DIR,
+    PID_ALIVE_PROBE_ALIVE,
+    PID_ALIVE_PROBE_DEAD,
+    PID_ALIVE_PROBE_FLAG,
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
     absolute_git_dir,
@@ -23,9 +27,11 @@ from helpers import (
     bash_input,
     build_conflicted_merge_via_origin_with_upstream_skill_edit,
     build_conflicted_revert_with_clean_gated_removal,
+    build_path_without,
     edit_input,
     git_toplevel,
     head_sha,
+    pid_one_signal_raises_eperm,
     plan_review_marker_path,
     plant_traversal_canary,
     push_conflicting_edit_to_origin,
@@ -48,7 +54,7 @@ from helpers import (
     write_skill_review_marker,
 )
 
-from .conftest import _seed_session
+from .conftest import _dead_pid, _seed_session
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -5732,6 +5738,261 @@ class TestMarkerScriptStatusActiveBypass:
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert f"{label}: absent" in result.stdout
+
+
+def _fake_pid_alive_sweeper(record_path, behavior_code: str) -> str:
+    """Source of a stand-in `marker-clear-stale.py` that appends its argv and
+    `sys.flags.isolated` to `record_path` as one JSON line, then runs
+    `behavior_code`. It behaves the same whatever its argv was, so a wrong
+    argument fails a row on the record and not as a marker eviction."""
+    return (
+        "import json, sys, time\n"
+        f"with open({str(record_path)!r}, 'a') as record:\n"
+        "    record.write(json.dumps({'argv': sys.argv[1:], 'isolated': sys.flags.isolated}) + '\\n')\n"
+        f"{behavior_code}\n"
+    )
+
+
+_StatusRun = collections.namedtuple("_StatusRun", ["result", "marker", "record_path", "mtime_ns_before_status"])
+
+
+class TestMarkerScriptStatusActiveBypassProbe:
+    """`status` asks `marker-clear-stale.py --pid-alive` only after its own
+    `kill -0` fails on a fresh marker, and trusts only the exact output
+    `alive`. Every row drives `_status_report_active_bypass` by sourcing
+    marker.sh from a synthetic install whose scripts directory holds a fake
+    sweeper, because sourcing is what tells `BASH_SOURCE[0]` from `$0` (the
+    install's symlinks make the two resolve alike)."""
+
+    SID = "test-session-status-probe"
+    LABEL = "plan-review"
+    DIR_NAME = ".plan-review-active.d"
+
+    def _status_line(self, tmp_path, isolated_home, sweeper_source, stored_pid_text, *, age_seconds=0, path=None):
+        """Run the function once over one marker and return a `_StatusRun`.
+
+        An all-digit `stored_pid_text` is written with the trailing newline
+        `marker.sh activate` writes. Any other text is written raw."""
+        config_dir = isolated_home / ".claude"
+        marker_dir = config_dir / self.DIR_NAME
+        marker_dir.mkdir(parents=True, exist_ok=True)
+        marker = marker_dir / self.SID
+        marker.write_text(f"{stored_pid_text}\n" if stored_pid_text.isdigit() else stored_pid_text)
+        if age_seconds:
+            aged = time.time() - age_seconds
+            os.utime(marker, (aged, aged))
+        mtime_ns_before_status = marker.stat().st_mtime_ns
+        record_path = tmp_path / "sweeper-record.jsonl"
+        marker_sh = _marker_sh_in_synthetic_install(
+            tmp_path, {} if sweeper_source is None else {"marker-clear-stale.py": sweeper_source}
+        )
+        result = subprocess.run(
+            [
+                "bash", "-c",
+                '. "$1"; CONFIG_DIR="$2"; _status_report_active_bypass "$3" "$4" "$5"; echo "rc=$?"',
+                "bash", marker_sh, str(config_dir), self.LABEL, self.DIR_NAME, self.SID,
+            ],
+            env={**os.environ, "HOME": str(isolated_home), "CLAUDE_CONFIG_DIR": str(config_dir),
+                 **({"PATH": path} if path else {})},
+            capture_output=True,
+            text=True,
+        )
+        return _StatusRun(result, marker, record_path, mtime_ns_before_status)
+
+    @staticmethod
+    def _second_environment(tmp_path, name):
+        """A fresh directory and home under `tmp_path`, so a control run shares no marker or sweeper record with the first."""
+        environment_dir = tmp_path / name
+        environment_dir.mkdir()
+        environment_home = environment_dir / "home"
+        environment_home.mkdir()
+        return environment_dir, environment_home
+
+    def _records(self, record_path):
+        if not record_path.exists():
+            return []
+        return [json.loads(line) for line in record_path.read_text().splitlines()]
+
+    def _fake(self, tmp_path, behavior_code):
+        return _fake_pid_alive_sweeper(tmp_path / "sweeper-record.jsonl", behavior_code)
+
+    def test_probe_alive_keeps_a_dead_pid_marker_and_prints_live_without_touching_it(self, tmp_path, isolated_home):
+        dead_pid = str(_dead_pid())
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"), dead_pid, age_seconds=600
+        )
+        assert status_run.result.stdout == f"  {self.LABEL}: live (bypass marker present for this session)\nrc=0\n"
+        assert status_run.result.stderr == ""
+        assert status_run.marker.read_text() == f"{dead_pid}\n"
+        assert status_run.marker.stat().st_mtime_ns == status_run.mtime_ns_before_status
+        assert self._records(status_run.record_path) == [{"argv": [PID_ALIVE_PROBE_FLAG, dead_pid], "isolated": 1}]
+
+    def test_probe_alive_keeps_a_dead_pid_marker_aged_inside_the_sixty_minute_window(self, tmp_path, isolated_home):
+        """55 minutes is inside the 60-minute window the gates share, so the probe still runs and keeps the marker."""
+        status_run = self._status_line(
+            tmp_path,
+            isolated_home,
+            self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"),
+            str(_dead_pid()),
+            age_seconds=55 * 60,
+        )
+        assert f"  {self.LABEL}: live" in status_run.result.stdout
+        assert status_run.marker.exists()
+        assert len(self._records(status_run.record_path)) == 1  # the fake was reached
+
+    def test_probe_kept_marker_prints_the_same_line_as_a_live_pid_marker(self, tmp_path, isolated_home):
+        """`handoff` pastes the line verbatim, so a kept marker must not print differently."""
+        dead_pid = str(_dead_pid())
+        kept = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"), dead_pid
+        )
+        live_dir, live_home = self._second_environment(tmp_path, "live-control")
+        live = self._status_line(live_dir, live_home, None, str(os.getpid()))
+        assert kept.result.stdout == live.result.stdout
+
+    @pytest.mark.parametrize(
+        "behavior_code",
+        [
+            pytest.param(f"print({PID_ALIVE_PROBE_DEAD!r})", id="dead"),
+            pytest.param(f"print('{PID_ALIVE_PROBE_ALIVE} but with extra text')", id="alive-plus-extra-text"),
+            pytest.param("pass", id="no-output"),
+            pytest.param(f"print({PID_ALIVE_PROBE_ALIVE!r}); sys.exit(1)", id="alive-then-nonzero-exit"),
+            pytest.param(f"sys.stderr.write('noise\\n'); print({PID_ALIVE_PROBE_DEAD!r})", id="stderr-and-dead"),
+        ],
+    )
+    def test_any_probe_result_but_exact_alive_leaves_the_dead_pid_marker_evicted(
+        self, tmp_path, isolated_home, behavior_code
+    ):
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), str(_dead_pid())
+        )
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+        assert status_run.result.stdout.endswith("rc=0\n")
+        assert not status_run.marker.exists()
+        assert len(self._records(status_run.record_path)) == 1  # the fake was reached
+        assert "noise" not in status_run.result.stdout and "noise" not in status_run.result.stderr
+        assert "kill:" not in status_run.result.stderr
+
+    def test_idle_expired_dead_pid_marker_never_starts_the_probe(self, tmp_path, isolated_home):
+        """Freshness is tested before the probe; the fresh control with the
+        same fake writes the sentinel, so the fake is shown to be reachable."""
+        dead_pid = str(_dead_pid())
+        sentinel = tmp_path / "probe-ran"
+        behavior_code = f"open({str(sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        stale_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), dead_pid, age_seconds=3700
+        )
+        assert f"  {self.LABEL}: stale" in stale_run.result.stdout
+        assert not stale_run.marker.exists()
+        assert not sentinel.exists()
+
+        control_dir, control_home = self._second_environment(tmp_path, "fresh-control")
+        control_sentinel = control_dir / "probe-ran"
+        control_code = f"open({str(control_sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        self._status_line(
+            control_dir, control_home, _fake_pid_alive_sweeper(control_dir / "sweeper-record.jsonl", control_code), dead_pid
+        )
+        assert control_sentinel.exists()
+
+    @pytest.mark.parametrize(
+        "age_seconds,expected_state",
+        [pytest.param(0, "live", id="fresh"), pytest.param(3700, "stale", id="idle-expired")],
+    )
+    def test_live_pid_marker_never_starts_the_probe(self, tmp_path, isolated_home, age_seconds, expected_state):
+        sentinel = tmp_path / "probe-ran"
+        behavior_code = f"open({str(sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), str(os.getpid()), age_seconds=age_seconds
+        )
+        assert not sentinel.exists()
+        assert self._records(status_run.record_path) == []
+        assert f"  {self.LABEL}: {expected_state}" in status_run.result.stdout
+
+    @pytest.mark.parametrize("stored_pid_text", ["not-a-pid", "", "12ab"], ids=["word", "empty", "mixed"])
+    def test_malformed_pid_marker_skips_the_probe_and_is_evicted(self, tmp_path, isolated_home, stored_pid_text):
+        sentinel = tmp_path / "probe-ran"
+        behavior_code = f"open({str(sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), stored_pid_text
+        )
+        assert not sentinel.exists()
+        assert not status_run.marker.exists()
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+
+    def test_missing_python3_falls_back_to_the_predicate_and_evicts_a_dead_pid_marker(self, tmp_path, isolated_home):
+        farm_dir = tmp_path / "path-farm"
+        farm_dir.mkdir()
+        no_python_path = build_path_without("python3", farm_dir)
+        status_run = self._status_line(
+            tmp_path,
+            isolated_home,
+            self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"),
+            str(_dead_pid()),
+            path=no_python_path,
+        )
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+        assert not status_run.marker.exists()
+
+        control_dir, control_home = self._second_environment(tmp_path, "live-control")
+        control_run = self._status_line(control_dir, control_home, None, str(os.getpid()), path=no_python_path)
+        assert f"  {self.LABEL}: live" in control_run.result.stdout
+
+    @pytest.mark.timing
+    def test_hung_probe_is_capped_and_falls_back_to_eviction(self, tmp_path, isolated_home):
+        skip_without_timeout_binary()
+        stub_dir = tmp_path / "stub-bin"
+        stub_dir.mkdir()
+        write_scaled_timeout_shim(stub_dir)
+        sleeper = self._fake(tmp_path, f"time.sleep({scaled_shim_sleep(10)})")
+        with assert_cap_engaged(stub_dir, production_cap=5, command="python3"):
+            status_run = self._status_line(
+                tmp_path, isolated_home, sleeper, str(_dead_pid()), path=f"{stub_dir}:{os.environ['PATH']}"
+            )
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+        assert not status_run.marker.exists()
+
+    @pytest.mark.skipif(
+        not pid_one_signal_raises_eperm(), reason="needs a host where signalling PID 1 raises EPERM"
+    )
+    def test_full_status_keeps_a_pid_one_marker_through_the_real_sweeper(self, tmp_path, isolated_home, git_repo):
+        _seed_session(isolated_home, self.SID)
+        marker_dir = isolated_home / ".claude" / self.DIR_NAME
+        marker_dir.mkdir(parents=True)
+        marker = marker_dir / self.SID
+        marker.write_text("1\n")
+        result = _run(["status"], cwd=git_repo, home=isolated_home)
+        assert result.returncode == 0, result.stderr
+        assert f"{self.LABEL}: live" in result.stdout
+        assert marker.exists()
+
+    def test_gate_predicate_evicts_the_marker_status_kept(self, tmp_path, isolated_home):
+        """Keep-versus-evict asymmetry without PID 1: the keep row's fake
+        runs the real sweeper's own `__main__` with `os.kill` raising EPERM,
+        and the gates' own predicate, which never probes, then evicts the
+        same marker."""
+        real_sweeper_path = SCRIPTS_DIR / "marker-clear-stale.py"
+        behavior_code = (
+            "import os, runpy\n"
+            "def eperm(pid, sig):\n"
+            "    raise PermissionError('synthetic EPERM')\n"
+            "os.kill = eperm\n"
+            f"runpy.run_path({str(real_sweeper_path)!r}, run_name='__main__')\n"
+        )
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), str(_dead_pid())
+        )
+        assert f"  {self.LABEL}: live" in status_run.result.stdout
+        marker = status_run.marker
+        assert marker.exists()
+        gate_check = subprocess.run(
+            ["bash", "-c", '. "$1"; _lib_active_bypass_marker_live "$2" "$3"', "bash",
+             str(HOOKS_DIR / "_lib.sh"), self.DIR_NAME, self.SID],
+            env={**os.environ, "HOME": str(isolated_home), "CLAUDE_CONFIG_DIR": str(isolated_home / ".claude")},
+            capture_output=True,
+            text=True,
+        )
+        assert gate_check.returncode == 1
+        assert not marker.exists()
 
 
 class TestMarkerScriptStatusUsageBannerCompleteness:
