@@ -1212,9 +1212,10 @@ class TestMachineMarkerUnderConfigDir:
         """A worktree_required switch at $HOME/.claude, as a row or as the legacy file,
         still enforces even when CLAUDE_CONFIG_DIR points elsewhere. This call site unions the two
         locations rather than letting CLAUDE_CONFIG_DIR replace the legacy
-        check, pinning the same invariant test_require_worktree_for_file_writes.py's
-        TestMachineLevelMarker.test_home_legacy_marker_overrides_disagreeing_config_dir_row
-        pins for this hook's sibling consumer."""
+        check, pinning the same union (CLAUDE_CONFIG_DIR does not replace $HOME/.claude)
+        as test_require_worktree_for_file_writes.py's
+        TestMachineLevelMarker.test_home_row_overrides_disagreeing_config_dir_row
+        does for this hook's sibling consumer."""
         arm_home(isolated_home / ".claude")
         empty_config_dir = tmp_path / "empty-profile"
         empty_config_dir.mkdir()
@@ -1245,11 +1246,8 @@ class TestMachineMarkerUnderConfigDir:
         )
 
     def test_config_dir_marker_plus_optout_allows(self, repo_with_optout, isolated_home, tmp_path):
-        """_lib.sh:629's config-dir-branch opt-out is a genuinely distinct
-        code path from the legacy branch's opt-out at :633-634 — a
-        config-dir-resolved row combined with .claude/worktree-optout
-        must still allow, not just enforce (this class's other tests) or
-        allow via the legacy-marker branch (TestMachineLevelMarker). Pairs
+        """A `worktree_required` row at the resolved CLAUDE_CONFIG_DIR combined
+        with .claude/worktree-optout allows. Pairs
         with test_machine_marker_under_config_dir_enforces above: that test
         proves config-dir row detection itself works (no opt-out, denies);
         this one isolates the opt-out short-circuit on top of it — neither
@@ -1267,19 +1265,14 @@ class TestMachineMarkerUnderConfigDir:
             == "allow"
         )
 
-    def test_home_legacy_marker_overrides_disagreeing_config_dir_row(
+    def test_home_row_overrides_disagreeing_config_dir_row(
         self, non_opted_repo, user_marker_home, tmp_path
     ):
         """worktree_required's config-dir-or-home union, exercised through
         this hook rather than _config_value directly: an explicit
         `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
         own claude-config.toml must not defeat a `worktree_required = true`
-        row at $HOME/.claude -- mirrors test_config_lib.py's own
-        TestUnionSemantics.test_explicit_false_in_config_dir_does_not_defeat_true_under_home_legacy,
-        which pins the same invariant generically against _config_value, and
-        test_require_worktree_for_file_writes.py's own
-        TestMachineLevelMarker.test_home_legacy_marker_overrides_disagreeing_config_dir_row,
-        which pins the same invariant against this hook's sibling consumer."""
+        row at $HOME/.claude."""
         config_dir = tmp_path / "profile"
         config_dir.mkdir()
         (config_dir / "claude-config.toml").write_text("worktree_required = false\n")

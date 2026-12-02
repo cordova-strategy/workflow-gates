@@ -308,7 +308,7 @@ class TestMachineIdentity:
     def test_consent_gate_skipped_account_gets_no_machine_id_file(self, tmp_path, monkeypatch):
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -331,7 +331,7 @@ class TestMachineIdentity:
     ):
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_b = roots[1].parent
-        # acct_a (roots[0].parent) deliberately left without a sentinel, so
+        # acct_a (roots[0].parent) deliberately left without an opt-in, so
         # this run reaches acct_b (which carries the malformed identity
         # file) without also needing acct_a's own corpus data.
         _opt_in_pr_cost(acct_b)

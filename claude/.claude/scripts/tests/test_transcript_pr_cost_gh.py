@@ -522,7 +522,7 @@ class TestPrCostAllAccounts:
     ):
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -566,7 +566,7 @@ class TestPrCostAllAccounts:
         denominator is "declared accounts", not "rows written"."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a = roots[0].parent
-        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -601,7 +601,7 @@ class TestPrCostAllAccounts:
         branch loop, not from a branch-loop increment."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -703,7 +703,7 @@ class TestPrCostAllAccounts:
         single-account --pr N does at the same guard."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a = roots[0].parent
-        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -778,7 +778,7 @@ class TestPrCostAllAccounts:
         covered by the two tests above."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a = roots[0].parent
-        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
