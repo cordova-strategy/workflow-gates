@@ -22,9 +22,9 @@
 # surfaces when extending coverage.
 #
 # Scope:
-# - Fires only when `_lib_origin_names_claude_config` in _lib.sh accepts the
-#   origin, the same test deny-private-project-refs.sh applies without its
-#   .claude/private-projects-optin marker arm.
+# - Fires only where the checked-out tree holds `.claude/claude-config-identity`
+#   at the toplevel. claude-config commits that file and its forks inherit it.
+# - That file's own comment lists its readers and the one rule they follow.
 # - Detects a path added under `claude/.claude/` between `main` and `HEAD`
 #   (`git diff --diff-filter=A`) whose first path component does not exist
 #   on `main` (`git cat-file -e`).
@@ -34,8 +34,14 @@
 # - A failed or killed added-path diff counts only the complete paths it printed
 #   before the failure.
 # - The rest of the added paths go uncounted (fail-open).
-# - The added-path diff and the `git cat-file` probe are each time-capped by
-#   `_lib_capped`.
+# - A failed or killed `install.sh` diff reads as unchanged (fail-open).
+# - The added-path diff, the `install.sh` diff and the `git cat-file` probe are
+#   each time-capped by `_lib_capped` only when `timeout` or `gtimeout` is on
+#   PATH, per `_lib_capped_for` in `_lib.sh`.
+# - Each cap bounds one call and every other git call is uncapped, so a stalled
+#   git holds the call until the harness's hook timeout.
+#   `docs/hooks.md` § "Bash version" and
+#   `docs/hooks.md` § "Gate deadlock recovery" state what a gate timeout does.
 # - Reads the added paths NUL-delimited, so a non-ASCII name is not
 #   git-quoted into a path the prefix strip would drop.
 # - GH-465: also fires when `install.sh` itself differs between `main`
@@ -85,9 +91,9 @@
 #   and `claude/.claude/scripts/relocate-claude-config.sh`.
 #   A PR making such an edit gets no reminder.
 #   The only modified path the gate checks is `install.sh`.
-# - A status other than 0 or 1 from `_lib_origin_names_claude_config` fails open: the hook exits 0.
-# - The origin test's own gaps are listed in _lib_origin_names_claude_config's
-#   header in _lib.sh.
+# - An absent marker exits 0 (fail-open). That covers a branch cut before the
+#   marker commit or one that deletes it, a sparse checkout without `.claude/`,
+#   and a filesystem error on the `-f` test.
 
 # grep -q reads a here-string, never a pipe: see test_no_pipe_into_early_exit_grep in hooks/tests/test_hook_alignment.py.
 set -uo pipefail
@@ -132,10 +138,8 @@ if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi
 
-# Scope: claude-config only. Other repos don't use stow this way.
-if ! _lib_origin_names_claude_config "$REPO_ROOT"; then
-  exit 0
-fi
+# Scope: a repo that commits the identity marker. Other repos don't use stow this way.
+[[ -f "$REPO_ROOT/.claude/claude-config-identity" ]] || exit 0
 
 # Need a `main` ref to compute the new-top-level diff. If absent, fail
 # open — see "Known gaps" in the header.

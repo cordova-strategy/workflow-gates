@@ -420,8 +420,6 @@ SUBAGENT_DELEGATION_SKILL_MD = "claude-skills/skills/subagent-delegation/SKILL.m
 RESUME_CONTEXT_SKILL_MD = "claude-skills/skills/resume-context/SKILL.md"
 PLAN_IT_SKILL_MD = "claude-skills/skills/plan-it/SKILL.md"
 PLAN_SHAPE_TEST_PATH = "claude/.claude/scripts/tests/test_plan_shape.py"
-HOOKS_SHARED_LIB_SH = "claude/.claude/hooks/_lib.sh"
-MEMORY_SKILL_TEST_PATH = "claude-skills/skills/tests/test_memory_skill_and_global_instructions.py"
 AI_INSTRUCTION_AND_MEMORY_FILES_SKILL_MD = "claude-skills/skills/ai-instruction-and-memory-files/SKILL.md"
 SKILL_REVIEW_SKILL_MD = "plugins/skill-management/skills/skill-review/SKILL.md"
 BRIEF_SKILL_MD = "claude-skills/skills/brief/SKILL.md"
@@ -571,6 +569,12 @@ ROOT_SETTINGS_JSON = ".claude/settings.json"
 # test_design_decision_files.py (HOOKS_TESTS_DIR) checks that a
 # docs/design-decisions link to this file resolves.
 RGIGNORE = ".rgignore"
+
+# test_deny_private_project_refs.py (HOOKS_TESTS_DIR) asserts this file exists.
+ROOT_PRIVATE_PROJECTS_OPTIN = ".claude/private-projects-optin"
+
+# test_require_stow_reminder.py (HOOKS_TESTS_DIR) asserts this file exists.
+ROOT_CLAUDE_CONFIG_IDENTITY = ".claude/claude-config-identity"
 
 # test_statusline_command.py (CLAUDE_TESTS_DIR) reads this file by path.
 # test_shellcheck.py (HOOKS_TESTS_DIR) also lints it as part of its
@@ -900,9 +904,6 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # PLAN_IT_SKILL_MD: PLAN_SHAPE_TEST_PATH (SCRIPTS_TESTS_DIR) reads plan-it/SKILL.md
 # by path, to tie the keys and codes Step 5 names to the script's. It is the only
 # test under SCRIPTS_TESTS_DIR that reads the file, so the row selects that file alone.
-# HOOKS_SHARED_LIB_SH: MEMORY_SKILL_TEST_PATH (SKILLS_TESTS_DIR) sources it by path
-# to confirm the origin-check helper memory-store-audit/SKILL.md Step 4 names is
-# defined there.
 # HANDOFF_SKILL_MD: test_check_handoff.py (SCRIPTS_TESTS_DIR) and
 # test_restore_authorization_boundary_on_compact.py (HOOKS_TESTS_DIR) each
 # read this exact file by path.
@@ -953,8 +954,9 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # AGENT_BRANCH_RECORDS_DOC_MD and PR_COST_DOC_MD: see their own comment above for citation.
 # DOCS_DIR, README_MD, INSTALL_SH, INSTALL_DEV_SH, ROOT_SCRIPTS_DIR, and CLAUDE_SETTINGS_JSON:
 # see each constant's own comment above for its citation.
-# GLOBAL_CLAUDE_MD, ROOT_CLAUDE_MD, ROOT_RULES_DIR, ROOT_SKILLS_DIR, and
-# ROOT_SETTINGS_JSON: see each constant's own comment above for its citation.
+# GLOBAL_CLAUDE_MD, ROOT_CLAUDE_MD, ROOT_RULES_DIR, ROOT_SKILLS_DIR,
+# ROOT_SETTINGS_JSON, ROOT_PRIVATE_PROJECTS_OPTIN, and ROOT_CLAUDE_CONFIG_IDENTITY:
+# see each constant's own comment above for its citation.
 # STATUSLINE_COMMAND_SH: see its own comment above for citation.
 # CONFIG_KEYS_PSV: see its own comment above for citation.
 # RGIGNORE: see its own comment above for citation.
@@ -1078,7 +1080,6 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == PLAN_REVIEW_SKILL_MD, (TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH,)),
     (lambda p: p == RESUME_CONTEXT_SKILL_MD, (SCRIPTS_TESTS_DIR,)),
     (lambda p: p == PLAN_IT_SKILL_MD, (PLAN_SHAPE_TEST_PATH,)),
-    (lambda p: p == HOOKS_SHARED_LIB_SH, (MEMORY_SKILL_TEST_PATH,)),
     (lambda p: p == HANDOFF_SKILL_MD, (SCRIPTS_TESTS_DIR, HOOKS_TESTS_DIR)),
     (_is_skill_md_change, (DOC_COUNTS_TEST_PATH,)),
     (lambda p: p == MARKER_CLEAR_STALE_PY, (HOOKS_TESTS_DIR,)),
@@ -1132,6 +1133,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: _is_under(p, ROOT_SKILLS_DIR), (SKILLS_TESTS_DIR,)),
     (lambda p: p == ROOT_SETTINGS_JSON, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: p == RGIGNORE, (HOOKS_TESTS_DIR,)),
+    (lambda p: p in (ROOT_PRIVATE_PROJECTS_OPTIN, ROOT_CLAUDE_CONFIG_IDENTITY), (HOOKS_TESTS_DIR,)),
     (lambda p: p == STATUSLINE_COMMAND_SH, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR, CLAUDE_TESTS_DIR)),
     (lambda p: p == CONFIG_KEYS_PSV, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR, SKILLS_TESTS_DIR)),
     (_is_py_source_under_claude_or_plugins, (TICKET_REFERENCE_DISCIPLINE_TEST_PATH,)),
