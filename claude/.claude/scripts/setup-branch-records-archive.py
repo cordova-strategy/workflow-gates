@@ -88,6 +88,8 @@ Failure stages:
 
 Exit status: 0 only when the run printed `Archive: ready` and refused nothing, 1 otherwise, and 2 for bad arguments.
 `--check --folder` exits 1 while the root is absent, so its reader takes the `Folder:` line.
+A run that prints neither an `Account:` line nor a prefixed stderr line did not start (for example an import failure,
+which prints a raw Python traceback and exits 1 before any write), and its reader reports it and stops.
 
 Known limits:
 - No call is time-capped, so a stalled volume hangs the run until it is interrupted. A call stuck in uninterruptible I/O can
@@ -96,7 +98,7 @@ Known limits:
   and a volume that drops and returns between the readiness file's create and the recheck can pass it.
 - When the disk recheck fails after the volume changed, the undo unlinks the readiness file by path and does not prove it is
   the file this run created.
-- A SIGKILL, or a second signal during the key line or the undo, can leave:
+- A SIGKILL, or any signal, first or later, during the key line or the undo, can leave:
   - a scratch directory;
   - a readiness file in the named folder;
   - an empty root that reads unusable;
