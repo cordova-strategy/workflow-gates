@@ -4,6 +4,7 @@ Each case builds its own HOME and config dir under `tmp_path`. `run_script` repo
 changed around the run, and each case that expects no write asserts it. The faults that need a patched seam are in
 test_setup_branch_records_archive_faults.py. The doc's § "Setup" and the module docstring own the output.
 """
+
 from __future__ import annotations
 
 import errno
@@ -98,11 +99,14 @@ class ScriptRun:
         return [line for line in self.stderr.splitlines() if line.startswith(SETUP_STDERR_PREFIX)]
 
 
+CALLER_CWD_NAME = "caller_cwd"
+
+
 def run_script(
     tmp_path: Path, env: dict[str, str], *arguments: str, key_line_expected: bool = False, track_writes: bool = True
 ) -> ScriptRun:
     """Runs the script under `CALLER_UMASK`, then applies the output contract. `wrote` compares `tmp_path` around the run."""
-    caller_cwd = tmp_path / "caller_cwd"
+    caller_cwd = tmp_path / CALLER_CWD_NAME
     caller_cwd.mkdir(exist_ok=True)
     assert_lib_env_confined(tmp_path, env, caller_cwd)
     before = snapshot_tree(tmp_path) if track_writes else None
@@ -313,19 +317,6 @@ class TestEnvironment:
         assert not (tmp_path / "missing_config").exists()
         assert not (tmp_path / "missing_home").exists()
 
-    def test_unset_config_dir_acts_on_the_dot_claude_directory_of_home(self, tmp_path):
-        default_config_dir = tmp_path / "unset_home" / ".claude"
-        env = build_archive_env(tmp_path, config_dir=default_config_dir, home_name="unset_home")
-        expected_lines = [account_line(env), ready_root_line(env), archive_ready_line(env)]
-        env.pop("CLAUDE_CONFIG_DIR")
-
-        run = run_script(tmp_path, env, "--check")
-
-        assert run.lines == expected_lines
-        assert run.lines[0] == f"{SETUP_ACCOUNT_PREFIX}{default_config_dir.resolve()}"
-        assert run.returncode == 0
-        assert not run.wrote
-
     @pytest.mark.parametrize(
         ("arguments", "key_line", "writes_expected"),
         [(["--check"], ENABLING_LINE, False), ([], KEY_OFF_LINE, True)],
@@ -347,6 +338,47 @@ class TestEnvironment:
         assert run.wrote == writes_expected
         assert account_config_file(target).read_text() == ENABLING_LINE + "\n"
         assert os.path.islink(link)
+
+    @pytest.mark.parametrize(
+        ("spell_config_dir", "account_is_home_default"),
+        [
+            pytest.param(lambda config_dir: None, True, id="unset"),
+            pytest.param(lambda config_dir: "", True, id="empty"),
+            pytest.param(lambda config_dir: str(config_dir), False, id="plain"),
+            pytest.param(lambda config_dir: f"{config_dir}/", False, id="trailing-slash"),
+            pytest.param(lambda config_dir: f"{config_dir}//", False, id="doubled-trailing-slash"),
+        ],
+    )
+    def test_each_config_dir_spelling_writes_only_the_account_it_names(
+        self, tmp_path, spell_config_dir, account_is_home_default
+    ):
+        home_name = "spelled_home"
+        home_default_config_dir = tmp_path / home_name / ".claude"
+        config_dir = home_default_config_dir if account_is_home_default else tmp_path / "named_config"
+        env = off_env(tmp_path, create_root=True, config_dir=config_dir, home_name=home_name)
+        assert home_default_config_dir == Path(env["HOME"]) / ".claude"
+        home_default_config_file = account_config_file(home_default_config_dir)
+        if not account_is_home_default:
+            home_default_config_dir.mkdir()
+            home_default_config_file.write_text(KEY_OFF_LINE + "\n")
+        # run_script creates its working directory, so create it first to keep it out of the changed paths.
+        (tmp_path / CALLER_CWD_NAME).mkdir()
+        before = snapshot_tree(tmp_path)
+
+        spelling = spell_config_dir(config_dir)
+        run_env = {name: value for name, value in env.items() if name != "CLAUDE_CONFIG_DIR"}
+        if spelling is not None:
+            run_env["CLAUDE_CONFIG_DIR"] = spelling
+
+        run = run_script(tmp_path, run_env)
+
+        after = snapshot_tree(tmp_path)
+        changed_paths = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
+        assert run.lines[0] == f"{SETUP_ACCOUNT_PREFIX}{config_dir.resolve()}"
+        assert run.lines[-1] == f"{SETUP_ARCHIVE_READY_PREFIX}{archive_root(env) / account_component(config_dir)})"
+        assert run.returncode == 0
+        assert account_config_file(config_dir).read_text() == ENABLING_LINE + "\n"
+        assert changed_paths == {str(account_config_file(config_dir).relative_to(tmp_path))}
 
 
 class TestCheck:
@@ -450,6 +482,20 @@ class TestCheck:
         sixty_days_ago = ledger.stat().st_mtime - 60 * 24 * 3600
         os.utime(ledger, (sixty_days_ago, sixty_days_ago))
 
+        control_env = build_archive_env(tmp_path, config_dir=tmp_path / "control_config", home_name="control_home")
+        control_ledger = Path(control_env["CLAUDE_CONFIG_DIR"]) / "review-narrative-ledger" / ledger.name
+        control_ledger.parent.mkdir()
+        shutil.copy2(ledger, control_ledger)
+        assert_lib_env_confined(tmp_path, control_env, tmp_path)
+        sweep = subprocess.run(
+            [str(SETUP_SCRIPT.parent / "review-ledger.sh"), "clear-stale"],
+            env=control_env,
+            capture_output=True,
+            check=True,
+            timeout=SUBPROCESS_TIMEOUT_SECONDS,
+        )
+        assert not control_ledger.exists(), f"the control sweep kept the aged file: {sweep.stdout!r} {sweep.stderr!r}"
+
         run = run_script(tmp_path, env, "--check")
 
         assert run.lines == [account_line(env), ready_root_line(env), archive_ready_line(env)]
@@ -474,28 +520,29 @@ class TestRealFormRefusals:
         assert not run.wrote
         assert toml_bytes(env) == before
 
-    def test_directory_without_a_marker_is_unusable_under_the_default_folder_too(self, tmp_path):
-        env = _directory_without_marker(tmp_path)
-
-        run = run_script(tmp_path, env, "--default-folder")
-
-        assert run.lines[1] == f"{SETUP_ROOT_UNUSABLE_PREFIX}the archive root has no readiness marker)"
-        assert not run.wrote
-
-    def test_dangling_link_is_unusable_under_a_named_folder_with_the_correct_confirmation(self, tmp_path):
-        env = _dangling_link(tmp_path)
+    @pytest.mark.parametrize(
+        ("build_env", "named", "reason"),
+        [
+            pytest.param(_directory_without_marker, False, "the archive root has no readiness marker", id="default-folder"),
+            pytest.param(
+                _dangling_link, True, "the archive root is a link to a path that does not exist", id="named-folder-confirmed"
+            ),
+        ],
+    )
+    def test_unusable_root_is_refused_under_the_default_folder_and_a_confirmed_named_folder(
+        self, tmp_path, build_env, named, reason
+    ):
+        env = build_env(tmp_path)
         folder = make_empty_folder(tmp_path)
-        _, mount_point = preview_folder(tmp_path, folder)
+        arguments = real_form_arguments(folder, named, partial(preview_mount_point, tmp_path))
 
-        run = run_script(tmp_path, env, "--folder", str(folder), "--confirm-disk", mount_point)
+        run = run_script(tmp_path, env, *arguments)
 
-        assert run.lines == [
-            account_line(env),
-            f"{SETUP_ROOT_UNUSABLE_PREFIX}the archive root is a link to a path that does not exist)",
-        ]
+        assert run.lines == [account_line(env), f"{SETUP_ROOT_UNUSABLE_PREFIX}{reason})"]
         assert run.returncode == 1
         assert not run.wrote
-        assert os.listdir(folder) == []
+        if named:
+            assert os.listdir(folder) == []
 
     def test_dangling_link_at_the_state_directory_reads_none_and_the_real_form_refuses_to_create_it(self, tmp_path):
         env = off_env(tmp_path)
@@ -643,12 +690,10 @@ class TestNamedFolder:
     def test_folder_and_config_dir_names_with_a_space_and_an_accent_are_printed_and_linked_intact(self, tmp_path):
         env = off_env(tmp_path, config_dir=tmp_path / "Café config")
         folder = make_empty_folder(tmp_path, "My Drivé")
-        preview = run_script(tmp_path, env, "--check", "--folder", str(folder))
-        folder_in_line, mount_point = parse_folder_line(preview.lines[2])
+        _, mount_point = preview_folder(tmp_path, folder)
 
         run = run_script(tmp_path, env, "--folder", str(folder), "--confirm-disk", mount_point)
 
-        assert folder_in_line == str(folder.resolve())
         assert run.lines == [
             account_line(env),
             SETUP_ROOT_NONE_LINE,
@@ -742,19 +787,18 @@ class TestNamedFolder:
 
 
 class TestReadyRoot:
-    def test_matching_default_folder_option_exits_0_and_writes_nothing(self, tmp_path):
-        env = build_archive_env(tmp_path)
+    @pytest.mark.parametrize(
+        ("linked", "arguments"),
+        [
+            pytest.param(False, ["--default-folder"], id="matching-default-folder"),
+            pytest.param(True, ["--folder", "{volume}", "--confirm-disk", _NOT_A_MOUNT], id="matching-folder-without-the-disk"),
+        ],
+    )
+    def test_ready_root_with_key_on_and_no_contradicting_option_exits_0_and_writes_nothing(self, tmp_path, linked, arguments):
+        volume = tmp_path / "volume"
+        env = build_archive_env(tmp_path, root_symlink_target=volume if linked else None)
 
-        run = run_script(tmp_path, env, "--default-folder")
-
-        assert run.lines == [account_line(env), ready_root_line(env), archive_ready_line(env)]
-        assert run.returncode == 0
-        assert not run.wrote
-
-    def test_matching_folder_option_exits_0_without_comparing_the_disk(self, tmp_path):
-        env = build_archive_env(tmp_path, root_symlink_target=tmp_path / "volume")
-
-        run = run_script(tmp_path, env, "--folder", str(tmp_path / "volume"), "--confirm-disk", _NOT_A_MOUNT)
+        run = run_script(tmp_path, env, *(argument.format(volume=volume) for argument in arguments))
 
         assert run.lines == [account_line(env), ready_root_line(env), archive_ready_line(env)]
         assert run.returncode == 0
@@ -801,23 +845,6 @@ class TestLaterAccount:
         assert copy_log.read_text() == ""
         assert rerun.returncode == 0
         assert not rerun.wrote
-
-    def test_only_the_account_the_environment_names_is_changed(self, tmp_path):
-        config_a = tmp_path / "config_a"
-        env = off_env(tmp_path, create_root=True, config_dir=config_a)
-        default_account = Path(env["HOME"]) / ".claude"
-        default_account.mkdir()
-        default_account_config = account_config_file(default_account)
-        default_account_config.write_text(KEY_OFF_LINE + "\n")
-        default_account_before = default_account_config.read_bytes()
-
-        run = run_script(tmp_path, env)
-
-        assert run.lines[0] == f"{SETUP_ACCOUNT_PREFIX}{config_a.resolve()}"
-        assert run.lines[-1] == f"{SETUP_ARCHIVE_READY_PREFIX}{archive_root(env) / account_component(config_a)})"
-        assert run.returncode == 0
-        assert key_exit_status(env) == 0
-        assert default_account_config.read_bytes() == default_account_before
 
 
 def _write_failing_tool_shim(shim_dir: Path, scenario: str) -> None:
