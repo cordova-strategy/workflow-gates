@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 from helpers import REPO_ROOT, init_git_repo_with_commit
 
+from ._pr_cost_helpers import _opt_in_pr_cost
 from ._review_round_helpers import _marker_write_use
 from ._routing_guard_helpers import _capture_file_text, _note_line
 from .conftest import _asst, _bash_use, _priced, _skill_block, _table_cols, _tool_result, _user_msg, _write_jsonl
@@ -255,12 +256,12 @@ def test_transcript_analysis_pr_cost_help_exits_zero():
 def _seed_pr_cost_export_account(config_dir: Path) -> None:
     """Build one pr-cost-export account: a `projects/` subdirectory
     (declared_transcript_roots' own is_valid check requires it, even though
-    pr-cost-export never scans it), the .pr-cost-enabled opt-in sentinel, and
+    pr-cost-export never scans it), a `pr_cost_recording = true` row, and
     a single-row pr-cost ledger. The header and row are literal here rather
     than derived from the module under test -- this test invokes it as an
     opaque subprocess, so it can't import _PR_COST_LEDGER_COLUMNS."""
     (config_dir / "projects").mkdir(parents=True)
-    (config_dir / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(config_dir)
     header = (
         "host\trepo\tpr_number\tmachine\thead_branch\tmerged_at\trate_stamp\tcaptured_at"
         "\tjoin_confidence\tsupersedes\tstatus\tcache_read_usd\tcache_write_5m_usd\tcache_write_1h_usd"
@@ -1327,7 +1328,7 @@ def _routing_guard_fixture(tmp_path: Path, project_slug: str) -> tuple[Path, Pat
     account = tmp_path / "account"
     project_dir = account / "projects" / project_slug
     project_dir.mkdir(parents=True)
-    (account / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(account)
     records = [
         _priced("claude-sonnet-5", input=100_000, branch=_ROUTING_GUARD_BRANCH, ts="2026-08-01T10:00:00.000Z",
                 content=[_skill_block("sk-1", "code-review")]),
@@ -1425,7 +1426,7 @@ def _routing_guard_compute_fixture(tmp_path: Path, branches_per_arm: int) -> tup
     account = tmp_path / "compute-account"
     captures_dir = account / "routing-guard-captures"
     captures_dir.mkdir(parents=True)
-    (account / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(account)
     note_lines = []
     for arm, base_million_tokens in (("on", 40), ("off", 5)):
         for index in range(branches_per_arm):

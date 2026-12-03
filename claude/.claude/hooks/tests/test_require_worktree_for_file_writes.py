@@ -300,7 +300,7 @@ class TestRequireWorktreeForFileWritesConfigDirExemption:
 
 
 class TestMachineLevelMarker:
-    """Tests for the machine-level ~/.claude/worktree-required marker."""
+    """Tests for the machine-level worktree_required switch."""
 
     def test_machine_marker_enforces_on_main_tree(self, non_opted_repo, user_marker_home):
         """Machine marker active + main tree → deny."""
@@ -341,16 +341,14 @@ class TestMachineLevelMarker:
         path = str(user_marker_home / ".claude" / "some-file.txt")
         assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "allow"
 
-    def test_home_legacy_marker_overrides_disagreeing_config_dir_row(
+    def test_home_row_overrides_disagreeing_config_dir_row(
         self, non_opted_repo, user_marker_home, monkeypatch
     ):
         """worktree_required's config-dir-or-home union, exercised through
         this hook rather than _config_value directly: an explicit
         `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
-        own claude-config.toml must not defeat $HOME/.claude's legacy
-        marker -- mirrors test_config_lib.py's own
-        TestUnionSemantics.test_explicit_false_in_config_dir_does_not_defeat_true_under_home_legacy,
-        which pins the same invariant generically against _config_value."""
+        own claude-config.toml must not defeat a `worktree_required = true`
+        row at $HOME/.claude."""
         config_dir = user_marker_home.parent / "profile-config"
         config_dir.mkdir()
         (config_dir / "claude-config.toml").write_text("worktree_required = false\n")

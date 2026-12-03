@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     absolute_git_dir,
     git_toplevel,
@@ -627,16 +628,14 @@ def non_opted_repo(tmp_path):
     return init_git_repo_with_commit(tmp_path / "non-opted")
 
 
+def _enable_worktree_required(config_dir: Path) -> None:
+    append_config_rows(config_dir, "worktree_required = true\n")
+
+
 @pytest.fixture
 def user_marker_home(isolated_home):
-    """Sandboxed $HOME with ~/.claude/worktree-required present.
-    Builds on isolated_home so $HOME is set to a temp dir; this fixture
-    adds the machine-level marker file. The assertion verifies the write
-    succeeded so a typo in the path cannot yield a silently-inert marker.
-    """
-    marker = isolated_home / ".claude" / "worktree-required"
-    marker.write_text("# machine-level sentinel\n")
-    assert marker.exists(), f"user_marker_home: marker not written at {marker}"
+    """Sandboxed $HOME whose ~/.claude/claude-config.toml sets worktree_required = true."""
+    _enable_worktree_required(isolated_home / ".claude")
     return isolated_home
 
 

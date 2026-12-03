@@ -26,7 +26,7 @@ import pytest
 from helpers import REPO_ROOT, add_linked_worktree, heading_texts, normalize_heading
 from transcript_analysis import ledger_common, pricing, routing_guard, scope
 
-from ._pr_cost_helpers import _enable_pr_cost
+from ._pr_cost_helpers import _enable_pr_cost, _revoke_pr_cost_opt_in
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
     _ORCHESTRATOR_AGENT_TYPE,
@@ -2747,7 +2747,7 @@ class TestStore:
 
         def sessions_then_revoke_the_opt_in(*args, **kwargs):
             yield from real_iter_scoped_sessions(*args, **kwargs)
-            (world.config_dir / ".pr-cost-enabled").unlink()
+            _revoke_pr_cost_opt_in(world.config_dir)
 
         monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions_then_revoke_the_opt_in)
 
@@ -3777,7 +3777,7 @@ class TestOutput:
             monkeypatch.setattr(os, "fsync", fsync_failing_on_the_second_publish)
         elif scenario == "not-opted-in-refusal":
             _write_session(world, _clean_loop(_BRANCH), log=_KEYS_OFF)
-            (world.config_dir / ".pr-cost-enabled").unlink()
+            _revoke_pr_cost_opt_in(world.config_dir)
             _write_note(world, _note_line(world.config_dir, _BRANCH))
             consent_spies = _install_path_spies(monkeypatch)
         elif scenario == "unlisted-account-refusal":
@@ -4022,7 +4022,7 @@ class TestOutput:
         elif refusal == "unlisted-config-dir":
             overrides["config_dir"] = str(world.config_dir.parent / "acct-elsewhere")
         elif refusal == "not-opted-in":
-            (world.config_dir / ".pr-cost-enabled").unlink()
+            _revoke_pr_cost_opt_in(world.config_dir)
         else:
             monkeypatch.setattr(
                 scope, "_iter_scoped_sessions",
