@@ -13,8 +13,16 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cost_ledger, ledger_common, pr_cost, pr_cost_ledger, scope
 
-from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _pr_cost_args, _sample_pr_cost_row
-from .conftest import _clean_env, _cost_ledger_args, _cost_ledger_row, _priced, _two_declared_roots, _write_jsonl
+from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _opt_in_pr_cost, _pr_cost_args, _sample_pr_cost_row
+from .conftest import (
+    _clean_env,
+    _cost_ledger_args,
+    _cost_ledger_row,
+    _opt_in_cost_ledger,
+    _priced,
+    _two_declared_roots,
+    _write_jsonl,
+)
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module
@@ -38,7 +46,7 @@ class TestMachineIdentity:
     ):
         cfg_dir = tmp_path / "isolated-claude-config"
         cfg_dir.mkdir()
-        (cfg_dir / ".cost-ledger-enabled").touch()
+        _opt_in_cost_ledger(cfg_dir)
         monkeypatch.setattr(ledger_common, "config_dir", lambda: cfg_dir)
         assert not (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).exists()
         _write_jsonl(fake_projects / "sess.jsonl", [
@@ -53,7 +61,7 @@ class TestMachineIdentity:
         assert rows[0]["machine"] == content
 
     def test_generate_on_first_use_pr_cost_record(self, fake_projects, tmp_path, monkeypatch):
-        (tmp_path / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
         assert not (tmp_path / ledger_common._MACHINE_IDENTITY_FILENAME).exists()
@@ -91,7 +99,7 @@ class TestMachineIdentity:
         assert rows[0]["machine"] == before.decode()
 
     def test_reuse_across_two_record_invocations_pr_cost(self, fake_projects, tmp_path, monkeypatch):
-        (tmp_path / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
         merged_prs = [{
@@ -155,9 +163,9 @@ class TestMachineIdentity:
     def test_shared_across_subcommands(self, fake_projects, cost_ledger_file, tmp_path, monkeypatch):
         """One identity, resolved through the same config dir, is shared
         by both subcommands rather than each minting its own."""
-        (tmp_path / ".cost-ledger-enabled").touch()
-        (tmp_path / ".pr-cost-enabled").touch()
-        # _cost_ledger_report's own sentinel check reads config_dir()
+        _opt_in_cost_ledger(tmp_path)
+        _opt_in_pr_cost(tmp_path)
+        # _cost_ledger_report's own opt-in check reads config_dir()
         # directly via _config.py's own binding, not through fake_projects'
         # mod.cost_ledger.config_dir patch above. pr-cost's own gate check instead
         # derives its config_dir_override from `roots`, independent of
@@ -300,7 +308,7 @@ class TestMachineIdentity:
     def test_consent_gate_skipped_account_gets_no_machine_id_file(self, tmp_path, monkeypatch):
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -323,10 +331,10 @@ class TestMachineIdentity:
     ):
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_b = roots[1].parent
-        # acct_a (roots[0].parent) deliberately left without a sentinel, so
+        # acct_a (roots[0].parent) deliberately left without an opt-in, so
         # this run reaches acct_b (which carries the malformed identity
         # file) without also needing acct_a's own corpus data.
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         (acct_b / ledger_common._MACHINE_IDENTITY_FILENAME).write_text("not-hex!!")
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[]))
 
@@ -380,7 +388,7 @@ class TestMachineIdentity:
     def test_cross_machine_notice_names_row_count_and_stops_after_first_matching_row_pr_cost(
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
-        (tmp_path / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
         seeded_legacy_rows = [_sample_pr_cost_row(pr_number=1, machine="legacy1")]
@@ -429,7 +437,7 @@ class TestMachineIdentity:
     ):
         cfg_dir = tmp_path / "isolated-claude-config"
         cfg_dir.mkdir()
-        (cfg_dir / ".cost-ledger-enabled").touch()
+        _opt_in_cost_ledger(cfg_dir)
         monkeypatch.setattr(ledger_common, "config_dir", lambda: cfg_dir)
         overridden_ledger_dir = tmp_path / "elsewhere"
         overridden_ledger_dir.mkdir()
@@ -446,7 +454,7 @@ class TestMachineIdentity:
     def test_identity_path_independent_of_overridden_ledger_path_pr_cost(
         self, fake_projects, tmp_path, monkeypatch,
     ):
-        (tmp_path / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(tmp_path)
         overridden_ledger_dir = tmp_path / "elsewhere"
         overridden_ledger_dir.mkdir()
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(overridden_ledger_dir / "pr-cost-ledger.tsv"))

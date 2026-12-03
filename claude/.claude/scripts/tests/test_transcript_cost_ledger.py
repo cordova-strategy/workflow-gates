@@ -26,6 +26,7 @@ from .conftest import (
     _cost_ledger_row,
     _edit_use,
     _hook_deny,
+    _opt_in_cost_ledger,
     _opus,
     _priced,
     _priced_opus,
@@ -784,7 +785,12 @@ class TestCostLedgerConcurrency:
 
 
 class TestCostLedgerDefaultPathCliWiring:
-    def test_cmd_cost_ledger_record_lands_at_config_dir_default_path(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize(
+        "opt_in",
+        [_opt_in_cost_ledger, lambda config_dir: (config_dir / ".cost-ledger-enabled").touch()],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_cmd_cost_ledger_record_lands_at_config_dir_default_path(self, monkeypatch, tmp_path, opt_in):
         """cmd_cost_ledger's own dispatch wiring -- not just a direct
         _cost_ledger_report() call -- resolves the ledger's default
         location through config_dir() when COST_LEDGER_PATH is unset.
@@ -797,7 +803,7 @@ class TestCostLedgerDefaultPathCliWiring:
         cfg_dir = tmp_path / "fresh-claude-config"
         cfg_dir.mkdir()
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
-        (cfg_dir / ".cost-ledger-enabled").touch()
+        opt_in(cfg_dir)
         expected_path = cfg_dir / "cost-ledger.md"
         expected_path.write_text(
             cost_ledger._COST_LEDGER_HEADER_LINE + "\n" + cost_ledger._COST_LEDGER_SEPARATOR_LINE + "\n"

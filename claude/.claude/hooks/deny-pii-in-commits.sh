@@ -12,7 +12,7 @@
 # Fires on every repo (no origin scoping) — a PII commit gate is only
 # useful if it covers the repos that actually hold PII. This is the
 # deliberate opposite of deny-private-project-refs.sh, whose content scans run
-# only in claude-config and in repos that commit .claude/private-projects-optin.
+# only in repos that commit .claude/private-projects-optin, claude-config among them.
 #
 # Dispatch: wired on the PreToolUse `Bash` matcher with NO `if`-condition,
 # so it runs for every Bash tool call and filters internally. A narrowing

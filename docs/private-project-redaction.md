@@ -9,9 +9,8 @@ enforcement. For the high-level three-tier overview, see the
 
 ## The three scans
 
-The hook runs in claude-config and its forks (origin URL contains
-`claude-config` or `workflow-gates`), and in any other repo that
-commits `.claude/private-projects-optin`; see
+The hook runs in any repo that commits `.claude/private-projects-optin` at
+its toplevel, as claude-config and its forks do; see
 [Opting in another repository](#opting-in-another-repository). Its content
 scans are silent everywhere else.
 
@@ -19,7 +18,7 @@ Each gated operation's scan target reaches beyond the content a reviewer
 would think to check. For `git commit`, the target is the staged diff's
 added lines plus the commit message (an inline `-m` value or a `-F`/`--file`
 path's contents) and the invoking Bash command's own text — the message and
-the command text only when the staged diff is non-empty. For `gh pr create`/`gh pr edit`
+the command text only when the commit stages a change. For `gh pr create`/`gh pr edit`
 and a mutating `gh api` call, the target is the command's own text plus any
 referenced-file contents: `--body-file`/`--template` (or `-F`/`-T`) for
 `gh pr`, `--input` or a `-f`/`-F key=@path` field value for `gh api`. For
@@ -450,8 +449,8 @@ silently skippable.
 # matching):
 cat > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/private-projects.md" <<'EOF'
 # Project names blocked from commits / PR titles / PR bodies in
-# claude-config and its forks (origin URL contains `claude-config` or `workflow-gates`), and
-# repos opted in via .claude/private-projects-optin. Match semantics +
+# repos that commit .claude/private-projects-optin, claude-config
+# included. Match semantics +
 # what to put in this file: see docs/private-project-redaction.md in the
 # claude-config repo.
 
@@ -594,16 +593,16 @@ GH-1371).
 
 ## Opting in another repository
 
-In a repo whose origin URL contains neither `claude-config` nor `workflow-gates`, the content scans
-are silent by default.
-Committing `.claude/private-projects-optin` at the repo's toplevel runs the
-whole hook there: all three scans, with no per-scan switch.
+In a repo without `.claude/private-projects-optin` at its toplevel, the content
+scans are silent. claude-config commits the marker itself. Committing it in
+another repo runs the whole hook there: all three scans, with no per-scan
+switch.
 
 **What denies there.**
 
 - Any off-allowlist tracker-ID token, including the repo's own, in an added
   diff line, in PR/issue text, or in a commit message whose commit stages a
-  non-empty diff. The scan covers the text typed into the gated command, so a
+  change. The scan covers the text typed into the gated command, so a
   tracker-shaped branch name or path typed there denies too, and dropping it
   from the command is the only remedy. This scan does not deny a repo whose
   own tracker key equals an `OSS_ALLOWLIST` prefix. A bare-word blocklist entry
@@ -617,9 +616,16 @@ whole hook there: all three scans, with no per-scan switch.
   [The five structural detectors](#the-five-structural-detectors).
 - Every entry in `<config-dir>/private-projects.md`.
 
-The hook has no per-repo or per-path exclusion and no bypass. For content that
-cannot be reworded, such as a lockfile, removing the marker is the only
-in-hook remedy, and it disarms every scan.
+The hook has two limits:
+
+- No per-repo exclusion and no bypass.
+- One path exclusion, `claude/.claude/hooks/tests/`, where claude-config's hook
+  fixtures live. It applies in every armed repo and covers staged content only,
+  so the commit message is still scanned.
+
+For content that cannot be reworded, such as a lockfile, the agent stops and
+asks the human. The agent never removes the marker to get past a deny; see
+[Opt out](#opting-in-another-repository) below.
 
 **Suitability.** Opt in only a repo whose commits and PRs don't cite its own
 tracker IDs or carry hex digests, unless you accept rewording them. The tracker
@@ -653,8 +659,8 @@ the `branch.<branch>.gh-merge-base` value unscanned; the hook header's Known
 gaps list states the conditions. The backstop is a repo-owned pre-commit or
 server-side check; see [Limitations](security-hardening.md#limitations).
 
-Four narrower gaps also leave content unscanned: the message of a commit with
-an empty staged diff, a binary file that a textconv driver maps to text, an
+Four narrower gaps also leave content unscanned: the message of a commit whose
+index matches HEAD, a binary file that a textconv driver maps to text, an
 added line that begins with `++`, and an added line holding a byte invalid in
 the active locale. The hook header's Known gaps states each.
 
@@ -689,14 +695,19 @@ stays ungated until it is rebased onto a commit that has the marker. The hook
 header's Known gaps lists the other shapes that leave it silent. A claude-config
 checkout whose hook predates marker support leaves committed markers silently
 inert. The positive signal is a content-match deny whose message names
-`.claude/private-projects-optin`.
+`.claude/private-projects-optin`. To list each registered worktree whose tree
+lacks the marker, run this from inside the repo. It also lists a registered
+worktree whose directory was deleted.
+
+```bash
+git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r worktree_path; do [ -f "$worktree_path/.claude/private-projects-optin" ] || printf '%s\n' "$worktree_path"; done
+```
 
 **Remedies.** Reword the content. If it cannot be reworded, stop and ask the
-human. Never add the repo's own tracker prefix to `OSS_ALLOWLIST`, because it
-ships in the public repo. An open-source prefix that is a false positive goes
-to the human, who fixes it upstream in claude-config. In an opted-in repo, the
-deny message carries these prohibitions and leaves out the `OSS_ALLOWLIST`
-remedy.
+human. Never add a tracker prefix to `OSS_ALLOWLIST` to get past a deny, because
+the file ships in the public repo. Only the human extends `OSS_ALLOWLIST`,
+upstream in claude-config. Every armed repo, claude-config included, gets the
+same deny message, which carries these prohibitions.
 
 **Blocklist.** `<config-dir>/private-projects.md` is one user-wide file, and an
 entry naming the opted-in repo's own project blocks that repo from naming
@@ -711,11 +722,17 @@ repo controls activation. Activation can only add denies. Activation also
 exposes blocklist entries through the deny echo, and the hook header's
 Known-gaps bullet on the blocklist echo states its scope.
 
-**Opt out.** `git rm` the marker and commit. The change reaches each checkout
+**Opt out.** Removing the marker disarms every scan, so opting out is the
+human's decision, never an agent's remedy for a deny, in any armed repo,
+claude-config included. `git rm` the marker and commit. The change reaches each checkout
 when it pulls or rebases. A local-only delete disarms that checkout too.
 It is an unsupported shape, not a per-user disable.
 The hook header's Known-gaps bullet on the marker needing to be present at that
 exact path covers it.
+Removing `.claude/claude-config-identity` likewise turns off each reader that
+file's own comment lists. `/memory-store-audit` Step 4 reads the marker at HEAD,
+so only a committed removal turns Step 4 off.
+That removal is also the human's decision, never an agent's remedy for a deny.
 
 **Deny pointer.** The deny messages cite the repo's CLAUDE.md section
 "Redact private-project-identifying content". Add a section with exactly that
@@ -724,13 +741,12 @@ marker.
 
 ## For fork contributors
 
-Forks of `claude-config` inherit the same hook (the scoping check passes for
-any `claude-config` or `workflow-gates` substring in the origin URL), so a fork whose origin URL
-contains either needs no marker. A fork renamed so its URL lacks both
-substrings gets silent content scans. The marker is no substitute, because the
-marker arm also scans `claude/.claude/hooks/tests/`, so a commit adding those
-tests' synthetic tokens (tracker IDs, a private-range IPv4 literal, other
-structural fixtures) denies. Keep `claude-config` or `workflow-gates` in a fork's origin URL.
+Forks of `claude-config` inherit its committed `.claude/private-projects-optin`
+and `.claude/claude-config-identity` markers, so both hooks run in a fork
+whatever its name, with the same `claude/.claude/hooks/tests/` exclusion. A
+checkout of a commit that predates the markers is unscanned until it is
+rebased. A fork that contributes back keeps the markers; removing one is
+covered by [Opt out](#opting-in-another-repository).
 A fork user can drop their own `<config-dir>/private-projects.md` and
 contribute back without their project names ever ending up in a PR they open
 against the upstream. `install-dev.sh` requires that file to exist before it
