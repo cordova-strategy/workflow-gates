@@ -266,7 +266,7 @@ For each finding, state:
 2. **Which plan section or phase** the finding applies to
 3. **What the issue is** (one sentence)
 4. **Why it matters** (one sentence)
-5. **Suggested resolution** (concrete, not "consider improving"): the lightest fix that closes the gap, where a recurring manual step for the engineer counts as heavy.
+5. **Suggested resolution** (concrete, not "consider improving"): the lightest fix that closes the gap.
 
 If any items were flagged by B7 (scope creep), include an **Out of Scope** section listing them. The reviewer can decide whether to bring them into scope or create follow-up tickets.
 
