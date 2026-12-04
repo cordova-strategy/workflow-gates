@@ -20,10 +20,11 @@
 #
 # Threat model: this is a developer-machine guardrail against *accidental*
 # main-tree writes, not an adversarial boundary — the agent is cooperative,
-# not attacking the gate. When a command's effective working directory for a
-# git write is genuinely ambiguous, this hook denies rather than guesses;
+# not attacking the gate. When the hook can tell that a git write's effective
+# working directory is ambiguous, it denies rather than guesses;
 # the fallback (anchor cwd with a separate `cd` call, or work in a worktree)
 # is cheap for a cooperative agent.
+# The Known gaps below include git writes this hook allows unchecked.
 #
 # Mechanism: `parse-git-command.py` (co-located) tokenizes the raw command
 # with the stdlib shlex module — quote- and heredoc-aware, unlike a
@@ -37,8 +38,9 @@
 #     repo. Anything that keeps that resolution from being clean — a cd/-C
 #     target needing shell expansion (~, $VAR, $(...), glob), a write inside
 #     a subshell/command-substitution/backtick group, a write reached via
-#     `||`, or more than one global `-C` — denies the write outright rather
-#     than guessing which cwd it would actually run in.
+#     `||` or `&`, or more than one global `-C` — denies the write when the
+#     command is fully parsed, rather than guessing which cwd it would run in.
+#     The fast path below skips that parsing (see the `||`/`&` Known gap).
 # See parse-git-command.py's module docstring for the exact record grammar.
 #
 # python3 is a hard precondition for this hook (present or absent is
@@ -61,6 +63,25 @@
 #     record and is allowed, same as any non-git command. A command word
 #     supplied by a `$(...)` or backtick substitution in front of a `git` segment is not seen, so
 #     `$(echo rm) git --version` is judged on `git --version` alone and allowed.
+#   - A write is judged in the directory given by the session's working
+#     directory, a `-C` after the `git` word, and a `cd` that is the first word
+#     of the command or of a part after `;`, `&&`, `||`, `|` or `&`. A write the
+#     command sends to another tree in any other way, the main working tree
+#     included, is allowed whenever the judged directory is a linked worktree
+#     the collision guard allows. Shapes that do so include:
+#     - A `cd` after `then`, `else`, `do`, `{`, `!`, `builtin`, `command` or a
+#       `VAR=` prefix, or after a line break that no `;`, `&&`, `||`, `|` or `&`
+#       precedes.
+#     - A `cd` that leaves the shell's directory unchanged but is still
+#       followed: one that `&&` or `||` skips, one in a pipeline, or one sent to
+#       the background with `&`.
+#     - `pushd`, `env -C`, `env --chdir=`, or a sourced script that changes
+#       directory.
+#     - `--git-dir`, `--work-tree`, a `GIT_DIR=` or `GIT_WORK_TREE=` assignment,
+#       or `-c core.worktree=`.
+#     This is permanent debt until an agent is observed attempting a git write
+#     through one of these shapes against a checkout holding real work, not a
+#     throwaway test repo (docs/hooks.md § "Threat-model tiers").
 #   - The `cd`/`git rev-parse` resolution calls below have no timeout of
 #     their own (unlike the `python3` parser spawn) — a path backed by a
 #     stalled network filesystem could hang the call. Accepted for a
@@ -81,15 +102,17 @@
 #     degrading gracefully.
 #   - The collision guard's liveness check (`kill -0` on a stored PID) can
 #     rarely false-deny if that PID is reused by an unrelated process after
-#     the original session exited. The false deny is bounded and
-#     self-clearing once the process holding that PID number exits, not
-#     closed outright. `_lib_worktree_lock_is_mine` in `_lib.sh` decides which
-#     locks reach that check.
+#     the original session exited. For the guard's own lock, the false deny is
+#     bounded and self-clearing once the process holding that PID number exits,
+#     not closed outright. The guard never clears a lock Claude Code wrote for
+#     an `isolation: worktree` subagent, so a deny on one does not clear when
+#     that process exits. `_lib_worktree_lock_is_mine` in `_lib.sh` decides
+#     which locks reach that check.
 #   - A `locked` file write killed mid-write (the 5s `_lib_capped` timeout)
 #     can leave a truncated lock. A truncated lock reason that still matches
-#     the regex in `_lib_worktree_lock_pid` (`_lib.sh`) parses and is judged
-#     like any other lock. Any other truncation is unparseable and denied,
-#     matching the guard's fail-closed default.
+#     the guard-format regex in `_lib_worktree_lock_pid` (`_lib.sh`) parses and
+#     is judged like any other lock. Any other truncation is unparseable and
+#     denied, matching the guard's fail-closed default.
 #   - A resumed session can be denied a worktree its own earlier process
 #     locked, while that process's PID is a live registered Claude Code
 #     process, whatever session it runs. See `_lib.sh`'s
@@ -161,6 +184,8 @@
 #   - A `||`/`&`-chained git write from a worktree with an absent lock
 #     denies until this session's first lock acquisition — see
 #     docs/design-decisions.md §32.
+#     With a lock present that the guard allows, the fast path allows it
+#     unparsed if it has no `cd` word, `-C`, `(` or backtick.
 #   - A python3-less machine cannot complete a first git operation, read or
 #     write, against a never-locked worktree — see
 #     docs/design-decisions.md §32.

@@ -11,6 +11,7 @@ under test.
 from __future__ import annotations
 
 import ast
+import functools
 import importlib.util
 import json
 import os
@@ -179,6 +180,10 @@ def _selection_covers(target_paths: tuple[str, ...], path: str) -> bool:
     )
 
 
+def _importers_outside_selection(importers: set[str], target_paths: tuple[str, ...]) -> list[str]:
+    return sorted(importer for importer in importers if not _selection_covers(target_paths, importer))
+
+
 def _imported_module_basenames(source: str) -> set[str]:
     """The last dotted segment of every module and imported name in `source`'s
     import statements. A mention in a comment or string does not count."""
@@ -191,6 +196,14 @@ def _imported_module_basenames(source: str) -> set[str]:
                 basenames.add(node.module.rsplit(".", 1)[-1])
             basenames.update(alias.name for alias in node.names)
     return basenames
+
+
+@functools.cache
+def _corpus_imported_module_basenames() -> dict[str, frozenset[str]]:
+    return {
+        relpath: frozenset(_imported_module_basenames((_REPO_ROOT / relpath).read_text()))
+        for relpath in _test_corpus(_REPO_ROOT)
+    }
 
 
 def _skill_structure_validator_importers(sources: dict[str, str]) -> set[str]:
@@ -490,9 +503,7 @@ class TestSkillStructureValidatorSelection:
         )
         result = _mod.select_pytest_targets([_mod.SKILL_STRUCTURE_VALIDATOR_MODULE])
         assert result.is_full_suite is False
-        uncovered = sorted(
-            importer for importer in importers if not _selection_covers(result.target_paths, importer)
-        )
+        uncovered = _importers_outside_selection(importers, result.target_paths)
         assert not uncovered, (
             f"select_pytest_targets([{_mod.SKILL_STRUCTURE_VALIDATOR_MODULE!r}]) selects "
             f"{result.target_paths!r}, which does not cover these importers: {uncovered}"
@@ -571,23 +582,15 @@ class TestSelectPytestTargets:
         claude/.claude/hooks/.
         Without this cross-domain exception, that check goes unrun on a
         hooks-dir shell script change. _lib.sh is covered because
-        test_cursor_adapter_translate.py runs its fragment splitter.
-        _lib.sh also selects MEMORY_SKILL_TEST_PATH, for the reason the
-        HOOKS_SHARED_LIB_SH comment in select-tests.py gives."""
+        test_cursor_adapter_translate.py runs its fragment splitter."""
         hooks_dir_shell_script_targets = {
             _mod.HOOKS_TESTS_DIR, _mod.TRANSCRIPT_ANALYSIS_TEST_GLOB, _mod.TRANSCRIPT_DENIALS_TEST_PATH,
             _mod.SCRIPTS_TESTS_DIR,
         }
-        for changed_path, expected_targets in (
-            ("claude/.claude/hooks/deny-example.sh", hooks_dir_shell_script_targets),
-            (
-                "claude/.claude/hooks/_lib.sh",
-                hooks_dir_shell_script_targets | {_mod.MEMORY_SKILL_TEST_PATH},
-            ),
-        ):
+        for changed_path in ("claude/.claude/hooks/deny-example.sh", "claude/.claude/hooks/_lib.sh"):
             result = _mod.select_pytest_targets([changed_path])
             assert result.is_full_suite is False
-            assert set(result.target_paths) == expected_targets, changed_path
+            assert set(result.target_paths) == hooks_dir_shell_script_targets, changed_path
 
     def test_scripts_change_also_selects_ticket_reference_discipline_test(self):
         """test_ticket_reference_discipline.py statically scans every
@@ -1410,13 +1413,18 @@ class TestSelectPytestTargets:
             f"expected only self"
         )
 
-    def test_rules_dir_change_also_selects_hooks_and_skills_tests(self):
-        """test_rules_frontmatter.py (SKILLS_TESTS_DIR) and
-        test_claude_md_excludes.py (HOOKS_TESTS_DIR) both rglob
-        claude/.claude/rules/*.md by path, not by import."""
+    def test_rules_dir_change_selects_skills_tests_and_only_the_hooks_tests_that_read_rules(self):
+        """test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs
+        claude/.claude/rules/*.md by path. The hooks side is a hand-picked set
+        of the individual tests that read rule files, not HOOKS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["claude/.claude/rules/shell-script-conventions.md"])
         assert result.is_full_suite is False
-        assert set(result.target_paths) == {_mod.SKILLS_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
+        assert set(result.target_paths) == {
+            _mod.SKILLS_TESTS_DIR,
+            "claude/.claude/hooks/tests/test_claude_md_excludes.py",
+            "claude/.claude/hooks/tests/test_global_claude_md_groups.py",
+            "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py",
+        }
 
     def test_plans_dir_change_selects_no_tests(self):
         """No test reads any file under .claude/plans/ by path or
@@ -1579,15 +1587,14 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
 
-    def test_root_claude_md_change_selects_hooks_tests(self):
-        """SKILLS_TESTS_DIR's tests read the repo-root CLAUDE.md by
-        path, but only HOOKS_TESTS_DIR is selected -- the accepted
-        under-selection ROOT_CLAUDE_MD's comment records. It's also picked
-        up by test_nudge_transcript_toolkit.py's TestNeverFiresOnMarkdown
-        (HOOKS_TESTS_DIR) repo-wide rglob("*.md") content scan."""
+    def test_root_claude_md_change_selects_hooks_and_skills_tests(self):
+        """SKILLS_TESTS_DIR's tests read the repo-root CLAUDE.md by path,
+        test_doc_cross_references.py and test_skill_citation_grammar.py
+        among them. It's also picked up by test_nudge_transcript_toolkit.py's
+        TestNeverFiresOnMarkdown (HOOKS_TESTS_DIR) repo-wide rglob scan."""
         result = _mod.select_pytest_targets([_mod.ROOT_CLAUDE_MD])
         assert result.is_full_suite is False
-        assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
+        assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
 
     def test_rgignore_change_selects_hooks_tests(self):
         """test_design_decision_files.py (HOOKS_TESTS_DIR) checks that a
@@ -1596,14 +1603,19 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
 
-    def test_root_rules_dir_change_selects_hooks_and_skills_tests(self):
+    def test_root_rules_dir_change_selects_skills_tests_and_only_the_hooks_tests_that_read_rules(self):
         """test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs both this
         directory and RULES_DIR (claude/.claude/rules/) for frontmatter
-        validation. test_claude_md_excludes.py (HOOKS_TESTS_DIR) rglobs both
-        directories too."""
-        result = _mod.select_pytest_targets([".claude/rules/settings-json-conventions.md"])
+        validation. The hooks side is a hand-picked set of the individual
+        tests that read rule files, not HOOKS_TESTS_DIR."""
+        result = _mod.select_pytest_targets([".claude/rules/design-decisions.md"])
         assert result.is_full_suite is False
-        assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
+        assert set(result.target_paths) == {
+            _mod.SKILLS_TESTS_DIR,
+            "claude/.claude/hooks/tests/test_claude_md_excludes.py",
+            "claude/.claude/hooks/tests/test_design_decision_files.py",
+            "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py",
+        }
 
     def test_root_skills_dir_change_selects_skills_tests(self):
         """SKILLS_TESTS_DIR's _all_skill_md_files() globs
@@ -1621,6 +1633,22 @@ class TestSelectPytestTargets:
         result = _mod.select_pytest_targets([_mod.ROOT_SETTINGS_JSON])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR}
+
+    @pytest.mark.parametrize(
+        "marker_path",
+        [
+            pytest.param(".claude/private-projects-optin", id="private_projects_optin"),
+            pytest.param(".claude/claude-config-identity", id="claude_config_identity"),
+        ],
+    )
+    def test_root_hook_arming_marker_change_selects_only_hooks_tests(self, marker_path):
+        """test_deny_private_project_refs.py and test_require_stow_reminder.py
+        (HOOKS_TESTS_DIR) assert that the repo-root marker that arms their hook
+        exists. A marker with no rule is an unmapped path, which selects the
+        full suite."""
+        result = _mod.select_pytest_targets([marker_path])
+        assert result.is_full_suite is False
+        assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
 
     def test_review_pr_skill_md_change_also_selects_scripts_tests(self):
         """test_review_pr_post.py (SCRIPTS_TESTS_DIR) reads review-pr/SKILL.md
@@ -1855,6 +1883,14 @@ class TestSelectPytestTargets:
         result = _mod.select_pytest_targets(["claude/.claude/tests/fixture.json"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.CLAUDE_TESTS_DIR,)
+
+    def test_config_rows_module_selects_the_hooks_and_scripts_test_dirs(self):
+        result = _mod.select_pytest_targets([_mod.CONFIG_ROWS_MODULE])
+
+        assert result.is_full_suite is False
+        assert _mod.HOOKS_TESTS_DIR in result.target_paths
+        # Tests import config_rows by name, which path scanning cannot see, so the rule selects both suites whole.
+        assert _mod.SCRIPTS_TESTS_DIR in result.target_paths
 
     def test_non_py_file_under_claude_or_plugins_does_not_select_hooks_tests_via_the_new_predicate(self):
         """Scoped to .py only, matching test_ticket_reference_discipline.py's
@@ -2559,6 +2595,7 @@ class TestPytestSubprocessEnv:
 _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.SKILL_AUXILIARY_FILES_MODULE,
     _mod.TIMING_SPLIT_MODULE,
+    _mod.CONFIG_ROWS_MODULE,
     _mod.CONFIG_MODULE,
     _mod.CONFIG_DIR_MODULE,
     _mod.SKILL_STRUCTURE_VALIDATOR_MODULE,
@@ -2576,7 +2613,6 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     *_mod.HOOK_HELPERS_RUN_BY_SCRIPTS_TESTS,
     _mod.RESUME_CONTEXT_SKILL_MD,
     _mod.PLAN_IT_SKILL_MD,
-    _mod.HOOKS_SHARED_LIB_SH,
     _mod.TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD,
     _mod.TRANSCRIPT_ANALYSIS_DOC_MD,
     _mod.PRIVATE_PROJECT_REDACTION_DOC_MD,
@@ -2585,6 +2621,8 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.ROOT_CLAUDE_MD,
     _mod.ROOT_SETTINGS_JSON,
     _mod.RGIGNORE,
+    _mod.ROOT_PRIVATE_PROJECTS_OPTIN,
+    _mod.ROOT_CLAUDE_CONFIG_IDENTITY,
     _mod.STATUSLINE_COMMAND_SH,
     _mod.CONFIG_KEYS_PSV,
     _mod.CHANGELOG_MD,
@@ -2618,6 +2656,10 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     _mod.TICKET_REFERENCE_DISCIPLINE_TEST_PATH,
     _mod.CODE_FILE_SIZE_TEST_PATH,
     _mod.PYTEST_COLLECTION_CONFIG_TEST_PATH,
+    _mod.CLAUDE_MD_EXCLUDES_TEST_PATH,
+    _mod.GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
+    _mod.DESIGN_DECISION_FILES_TEST_PATH,
+    _mod.NUDGE_TRANSCRIPT_TOOLKIT_TEST_PATH,
     _mod.SELECT_TESTS_TEST_PATH,
     _mod.TRANSCRIPT_DENIALS_TEST_PATH,
     _mod.TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH,
@@ -2639,7 +2681,6 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     _mod.NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
     _mod.RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
     _mod.PLAN_SHAPE_TEST_PATH,
-    _mod.MEMORY_SKILL_TEST_PATH,
     _mod.TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH,
     _mod.ROUTING_GUARD_CAPTURE_TEST_PATH,
 })
@@ -2853,6 +2894,69 @@ class TestSupplementaryTargets:
         assert result.is_full_suite is False
         assert _mod.SELECT_TESTS_TEST_PATH in result.target_paths
         assert _mod.CODE_FILE_SIZE_TEST_PATH in result.target_paths
+
+    # A GLOBAL_TRIGGER_PATHS member's change selects the full suite, which covers every importer.
+    # Imports match by basename, hiding which conftest.py one names. For any module, a same-named import counts as an importer.
+    _RULE_SELECTED_CLAUDE_TESTS_MODULES = tuple(
+        str(path.relative_to(_REPO_ROOT))
+        for path in sorted((_REPO_ROOT / _mod.CLAUDE_TESTS_DIR).glob("*.py"))
+        if not path.name.startswith("test_")
+        and path.name != "conftest.py"
+        and str(path.relative_to(_REPO_ROOT)) not in _mod.GLOBAL_TRIGGER_PATHS
+    )
+
+    def test_the_module_scan_includes_the_size_check_and_config_rows_modules(self):
+        """An empty module tuple would make pytest skip the scan below instead of failing it."""
+        assert {_mod.CODE_FILE_SIZE_MODULE_PATH, _mod.CONFIG_ROWS_MODULE} <= set(self._RULE_SELECTED_CLAUDE_TESTS_MODULES)
+
+    @pytest.mark.parametrize("module_path", _RULE_SELECTED_CLAUDE_TESTS_MODULES)
+    def test_a_claude_tests_module_change_selects_every_test_that_imports_it(self, module_path):
+        # Gaps:
+        # - evals/ is unscanned.
+        # - conftest.py files and other non-test modules are unscanned, so a module only they import fails this scan.
+        # - importlib loads are unseen.
+        # - Transitive importers through another test module are unseen.
+        # - The module glob skips subdirectories of claude/.claude/tests/.
+        module_basename = Path(module_path).stem
+        importers = {
+            relpath for relpath, basenames in _corpus_imported_module_basenames().items() if module_basename in basenames
+        }
+        assert importers, (
+            f"no test imports {module_path}: give it a test importer, or add a condition "
+            f"to the filter that builds _RULE_SELECTED_CLAUDE_TESTS_MODULES "
+            f"if only conftest.py or other non-test modules import it"
+        )
+        result = self._selection_with_supplements([module_path])
+        assert result.is_full_suite is False
+        assert _importers_outside_selection(importers, result.target_paths) == []
+
+    @pytest.mark.parametrize(
+        ("importers", "target_paths", "expected_uncovered"),
+        [
+            pytest.param(
+                {"claude/.claude/hooks/tests/test_agent_roster.py", "claude/.claude/scripts/tests/test_select_tests.py"},
+                ("claude/.claude/hooks/tests",),
+                ["claude/.claude/scripts/tests/test_select_tests.py"],
+                id="reports-only-the-importer-outside-the-targets",
+            ),
+            pytest.param(
+                {"claude/.claude/hooks/tests/test_agent_roster.py"},
+                ("claude/.claude/hooks/tests",),
+                [],
+                id="reports-nothing-when-every-importer-is-covered",
+            ),
+            pytest.param(
+                {"claude/.claude/hooks/tests/test_agent_roster.py"},
+                (),
+                ["claude/.claude/hooks/tests/test_agent_roster.py"],
+                id="reports-every-importer-when-nothing-is-selected",
+            ),
+        ],
+    )
+    def test_importers_outside_selection_reports_each_uncovered_importer(
+        self, importers, target_paths, expected_uncovered
+    ):
+        assert _importers_outside_selection(importers, target_paths) == expected_uncovered
 
     def test_code_file_change_predicate_matches_py_and_sh_only(self):
         assert _mod._is_code_file_change("install.sh")

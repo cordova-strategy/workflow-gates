@@ -33,6 +33,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
@@ -1758,9 +1759,13 @@ def cost_ledger_file(tmp_path, monkeypatch):
     return ledger_path
 
 
+def _opt_in_cost_ledger(config_dir: Path) -> None:
+    append_config_rows(config_dir, "cost_ledger_recording = true\n")
+
+
 @pytest.fixture()
 def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
-    """Isolated config dir carrying the cost-ledger opt-in sentinel and a
+    """Isolated config dir carrying a `cost_ledger_recording = true` row and a
     seeded machine identity. Shared by test_transcript_cost_ledger.py's and
     test_transcript_cost_ledger_record_gates.py's own cost-ledger tests and
     test_transcript_ledger_common.py's TestMachineIdentity.
@@ -1782,7 +1787,7 @@ def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
     """
     cfg_dir = tmp_path / "isolated-claude-config"
     cfg_dir.mkdir()
-    (cfg_dir / ".cost-ledger-enabled").touch()
+    _opt_in_cost_ledger(cfg_dir)
     (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text("7e57c0de")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
     monkeypatch.setattr(cost_ledger, "config_dir", lambda: cfg_dir)

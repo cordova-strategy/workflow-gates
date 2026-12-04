@@ -24,6 +24,7 @@ from helpers import (
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
     account_directory,
+    assert_no_group_or_other_permission_bits,
     build_archive_env,
     requires_non_root,
     run_archive_ledger,
@@ -58,12 +59,6 @@ def _write_ledger_file(tmp_path: Path, text: str = _ROWS, mtime: int = _FIRST_MT
 
 def _copy_path(env: dict[str, str], stamp: str = _FIRST_STAMP) -> Path:
     return account_directory(env) / "review-narrative-ledger" / f"{_LEDGER_STEM}.{stamp}.jsonl"
-
-
-def _assert_no_group_or_other_permission_bits(account_dir: Path) -> None:
-    for path in [account_dir, *account_dir.rglob("*")]:
-        mode = stat.S_IMODE(path.lstat().st_mode)
-        assert mode & 0o077 == 0, f"{path} has mode {oct(mode)}"
 
 
 class TestCopy:
@@ -101,7 +96,7 @@ class TestCopy:
         )
 
         assert report.rc == 0, report.reason
-        _assert_no_group_or_other_permission_bits(account_directory(env))
+        assert_no_group_or_other_permission_bits(account_directory(env))
 
     def test_second_call_on_an_unchanged_file_returns_the_same_path_and_leaves_one_copy(
         self, tmp_path, status_shell_options

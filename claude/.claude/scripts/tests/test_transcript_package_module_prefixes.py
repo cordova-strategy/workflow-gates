@@ -89,6 +89,7 @@ TEST_FILES = (
     "test_transcript_cache_rebuild_ttl_accumulation.py",
     "test_transcript_cache_rebuild_ttl_footing.py",
     "test_transcript_denials.py",
+    "test_transcript_denials_tool_use_ids.py",
     "test_transcript_gh_cli.py",
     "test_transcript_pr_cost.py",
     "test_transcript_pr_cost_read_mode.py",
@@ -158,6 +159,7 @@ TEST_FILES = (
     "test_transcript_reviewer_reads.py",
     "test_transcript_reviewer_reads_report.py",
     "test_transcript_reviewer_reads_command.py",
+    "test_transcript_reviewer_reads_denied_calls.py",
     "test_transcript_scope_active_account.py",
     "test_transcript_scope_no_redact.py",
     "test_transcript_reviewer_yield_redaction.py",
@@ -168,6 +170,7 @@ TEST_FILES = (
     "test_transcript_analysis_multi_root_scope.py",
     "test_transcript_analysis_listing_scope.py",
     "test_transcript_subagents_format_drift.py",
+    "test_review_ledger_lib.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --
