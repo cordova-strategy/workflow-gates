@@ -167,11 +167,11 @@ def _row_envelope_bytes(session_id: str, *, object_id_digits: int, **row_overrid
     replace fields, for a row of another disposition. The two reviewed-state
     ids are as wide as the repository's object ids."""
     row = {
-        "schema_version": 6, "round": 1, "finding": "", "disposition": "ADDRESS", "rationale": "",
+        "schema_version": 7, "round": 1, "finding": "", "disposition": "ADDRESS", "rationale": "",
         "source": "", "authoring_agent": "", "authoring_effort": "", "reviewers": ["staff-sdet"],
         "session_id": session_id,
         "decided_by": "", "engineer_quote": "", "enforcement_invariant": False, "carry_forward": False,
-        "defer_criterion": "", "ref": "", "cited_line": "", "site_hash": "",
+        "defer_criterion": "", "ref": "", "cited_line": "", "site_hash": "", "stop": "", "architect_matched": "",
         "reviewed_head": "0" * object_id_digits, "reviewed_tree": "0" * object_id_digits,
         "event_time": "2026-01-01T00:00:00Z", "id": "0" * 12,
     }
@@ -223,6 +223,8 @@ def _append_args(
     carry_forward: bool = False,
     reviewers: Sequence[str] = ("staff-sdet",),
     relog: bool = False,
+    stop: str | None = None,
+    architect_matched: str | None = None,
 ) -> list[str]:
     if source is None and disposition == "ADDRESS":
         source = _ADDRESS_SOURCE
@@ -246,6 +248,8 @@ def _append_args(
         ("--defer-criterion", defer_criterion),
         ("--ref", ref),
         ("--cited-line", cited_line),
+        ("--stop", stop),
+        ("--architect-matched", architect_matched),
     ]
     for flag, value in optional_valued_flags:
         if value is not None:
@@ -349,7 +353,7 @@ class TestReviewLedgerAppendHappyPath:
         reviewed_head = record.pop("reviewed_head")
         reviewed_tree = record.pop("reviewed_tree")
         assert record == {
-            "schema_version": 6,
+            "schema_version": 7,
             "round": 1,
             "finding": "Missing error handling in foo()",
             "disposition": "ADDRESS",
@@ -367,6 +371,8 @@ class TestReviewLedgerAppendHappyPath:
             "ref": "",
             "cited_line": "",
             "site_hash": "",
+            "stop": "",
+            "architect_matched": "",
         }
         assert re.fullmatch(r"[0-9a-f]{12}", id_)
         # UTC, second-resolution, Z-suffixed -- e.g. 2026-08-01T10:00:00Z.
@@ -568,6 +574,9 @@ class TestReviewLedgerAppendHappyPath:
 
 _STATE_NOTE = "the reviewed state was not fully recorded"
 _PIN_NOTE = "the reviewed tree was recorded but not pinned"
+# Text the library emits that both ledger test files assert.
+_NO_LANE_KINDS_HINT = "CLEAN, CONSULT and STOP take neither --reviewer nor --relog"
+_DISPOSITION_LIST_MESSAGE = "--disposition must be ADDRESS, DEFER, SETTLED, CLEAN, CONSULT, or STOP"
 
 
 def _lines_containing(text: str, needle: str) -> list[str]:
@@ -913,11 +922,11 @@ class TestReviewLedgerCleanDisposition:
         assert result.returncode == 2
         assert not _ledger_path(isolated_home, git_repo).exists()
 
-    def test_invalid_disposition_message_lists_clean_and_consult(self, isolated_home, git_repo):
+    def test_invalid_disposition_message_lists_clean_consult_and_stop(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)
         result = _run(_append_args(disposition="MAYBE"), cwd=git_repo, home=isolated_home)
         assert result.returncode == 2
-        assert "must be ADDRESS, DEFER, SETTLED, CLEAN, or CONSULT" in result.stderr
+        assert _DISPOSITION_LIST_MESSAGE in result.stderr
 
     def test_clean_disposition_with_authoring_fields_lands_all_four(self, isolated_home, git_repo):
         """Production code (code-review/SKILL.md's Step 0.1 short-circuit)
@@ -980,7 +989,7 @@ class TestReviewLedgerRoundScopedDedup:
 
         assert result.returncode == 0, result.stderr
         rows = [json.loads(line) for line in ledger.read_text().splitlines()]
-        assert [row["schema_version"] for row in rows] == [2, 6]
+        assert [row["schema_version"] for row in rows] == [2, 7]
 
     def test_clean_row_matching_an_existing_v4_row_on_every_other_field_lands_as_a_second_row(
         self, isolated_home, git_repo
@@ -999,7 +1008,7 @@ class TestReviewLedgerRoundScopedDedup:
         result = _run(clean_args, cwd=git_repo, home=isolated_home)
 
         assert result.returncode == 0, result.stderr
-        assert [stored.get("schema_version") for stored in _ledger_rows(ledger)] == [4, 6]
+        assert [stored.get("schema_version") for stored in _ledger_rows(ledger)] == [4, 7]
 
     def test_retried_identical_call_within_same_round_still_dedups(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)
@@ -1522,12 +1531,28 @@ def _consult_args(**overrides) -> list[str]:
 _ENGINEER_SETTLED_ROW_OVERRIDES = {**_ENGINEER_SETTLED_ROW_FIELDS, "site_hash": "0" * 12}
 
 
-def _round_cap_verdict_args(verdict: str = "noise", round: str = "2", **extra_flags: str) -> list[str]:
-    """A CONSULT append: the verdict is the rationale, and no finding, source or lane is passed."""
-    args = ["append", "code-review", "--disposition", "CONSULT", "--rationale", verdict, "--round", round]
+def _non_finding_args(disposition: str, rationale: str, round: str, **extra_flags: str) -> list[str]:
+    """An append of a kind that records no finding: no finding, source or lane is passed."""
+    args = ["append", "code-review", "--disposition", disposition, "--rationale", rationale, "--round", round]
     for flag, value in extra_flags.items():
         args += [f"--{flag.replace('_', '-')}", value]
     return args
+
+
+def _round_cap_verdict_args(verdict: str = "noise", round: str = "2", **extra_flags: str) -> list[str]:
+    """A CONSULT append: the verdict is the rationale."""
+    return _non_finding_args("CONSULT", verdict, round, **extra_flags)
+
+
+_STOP_RULE_ID = "code-review-round-cap-consult-verdict"
+
+
+def _stop_args(
+    rationale: str = "re-plan", round: str = "2", stop: str | None = _STOP_RULE_ID, **extra_flags: str
+) -> list[str]:
+    """A STOP append: the offered option is the rationale."""
+    stop_flag = {} if stop is None else {"stop": stop}
+    return _non_finding_args("STOP", rationale, round, **stop_flag, **extra_flags)
 
 
 class TestReviewLedgerRoundCapVerdictAppend:
@@ -1543,13 +1568,14 @@ class TestReviewLedgerRoundCapVerdictAppend:
         (row,) = _ledger_rows(_ledger_path(isolated_home, git_repo))
         assert (row["disposition"], row["rationale"], row["round"]) == ("CONSULT", "noise", 2)
         assert (row["finding"], row["source"], row["reviewers"], row["site_hash"]) == ("", "n/a", [], "")
-        assert row["schema_version"] == 6
+        assert row["schema_version"] == 7
 
-    def test_show_counts_the_verdicts_round_in_max_round(self, isolated_home, git_repo):
+    @pytest.mark.parametrize("make_args", [_round_cap_verdict_args, _stop_args], ids=["CONSULT", "STOP"])
+    def test_show_counts_the_verdicts_round_in_max_round(self, isolated_home, git_repo, make_args):
         _git(git_repo, "checkout", "-q", "-b", "feature")
         _seed_session(isolated_home, SID)
         ignore_agent_reviews(git_repo)
-        assert _run(_round_cap_verdict_args("noise"), cwd=git_repo, home=isolated_home).returncode == 0
+        assert _run(make_args(), cwd=git_repo, home=isolated_home).returncode == 0
         out_path = git_repo / "agent-reviews" / "review-history-verdict.md"
 
         result = _run(["show", "--out", str(out_path)], cwd=git_repo, home=isolated_home)
@@ -1646,6 +1672,131 @@ class TestReviewLedgerRoundCapVerdictAppend:
         # order between them is not pinned.
         assert sorted(noise_rounds) == [2, 5]
         assert shown_text.count(literal) == 2, "only the two noise CONSULT rows may match the literal"
+
+
+class TestReviewLedgerStopAppend:
+    """One subprocess case per branch of the STOP arm and of --stop and --architect-matched. The flag matrix
+    lives in scripts/tests/test_review_ledger_lib.py."""
+
+    def test_a_stop_row_is_stored_with_its_stop_and_rationale_and_no_finding_source_lanes_or_hash(
+        self, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_stop_args("ship"), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        (row,) = _ledger_rows(_ledger_path(isolated_home, git_repo))
+        assert (row["disposition"], row["stop"], row["rationale"], row["round"]) == (
+            "STOP", _STOP_RULE_ID, "ship", 2,
+        )
+        assert (row["finding"], row["source"], row["site_hash"], row["reviewers"]) == ("", "n/a", "", [])
+        assert (row["architect_matched"], row["schema_version"]) == ("", 7)
+
+    def test_an_address_row_with_a_stop_stores_it(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_append_args(stop="code-review-defer-invariant"), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        (row,) = _ledger_rows(_ledger_path(isolated_home, git_repo))
+        assert (row["stop"], row["architect_matched"]) == ("code-review-defer-invariant", "")
+
+    def test_an_empty_stop_is_rejected_as_an_empty_value_and_writes_no_row(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_append_args(stop=""), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "--stop was given an empty value" in result.stderr
+        assert not _ledger_path(isolated_home, git_repo).exists()
+
+    def test_an_unlisted_stop_exits_2_listing_the_ids_and_writes_no_row(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_append_args(stop="code-review-not-a-rule"), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "code-review-not-a-rule" in result.stderr
+        assert _STOP_RULE_ID in result.stderr
+        assert not _ledger_path(isolated_home, git_repo).exists()
+
+    def test_a_plan_architect_settled_with_a_stop_exits_2_and_writes_no_row(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_consult_args(stop=_STOP_RULE_ID), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "--stop" in result.stderr
+        assert not _ledger_path(isolated_home, git_repo).exists()
+
+    def test_a_stop_row_without_a_stop_exits_2_and_writes_no_row(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_stop_args(stop=None), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "--stop" in result.stderr
+        assert not _ledger_path(isolated_home, git_repo).exists()
+
+    def test_a_stop_row_with_architect_matched_stores_it(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_stop_args(architect_matched="no"), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        (row,) = _ledger_rows(_ledger_path(isolated_home, git_repo))
+        assert row["architect_matched"] == "no"
+
+    def test_an_empty_architect_matched_is_rejected_as_an_empty_value_and_writes_no_row(
+        self, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_stop_args(architect_matched=""), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "--architect-matched was given an empty value" in result.stderr
+        assert not _ledger_path(isolated_home, git_repo).exists()
+
+    @pytest.mark.parametrize("flag", ["--stop", "--architect-matched"])
+    def test_a_trailing_flag_is_rejected_as_missing_its_value(self, isolated_home, git_repo, flag):
+        _seed_session(isolated_home, SID)
+
+        result = _run(_stop_args(stop=None) + [flag], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert f"{flag} requires a value" in result.stderr
+        assert not _ledger_path(isolated_home, git_repo).exists()
+
+    def test_a_repeated_identical_stop_append_lands_once(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+        assert _run(_stop_args(), cwd=git_repo, home=isolated_home).returncode == 0
+
+        result = _run(_stop_args(), cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        assert len(_ledger_rows(_ledger_path(isolated_home, git_repo))) == 1
+
+    def test_show_and_show_out_each_print_the_stop_row_and_the_defer_row_with_both_new_fields(
+        self, isolated_home, git_repo
+    ):
+        _git(git_repo, "checkout", "-q", "-b", "feature")
+        _seed_session(isolated_home, SID)
+        ignore_agent_reviews(git_repo)
+        assert _run(_stop_args(architect_matched="yes"), cwd=git_repo, home=isolated_home).returncode == 0
+        defer_args = _defer_args(stop="code-review-new-primitive-route", architect_matched="no")
+        assert _run(defer_args, cwd=git_repo, home=isolated_home).returncode == 0
+        out_path = git_repo / "agent-reviews" / "review-history-stop-records.md"
+
+        bare = _run(["show"], cwd=git_repo, home=isolated_home)
+        written = _run(["show", "--out", str(out_path)], cwd=git_repo, home=isolated_home)
+
+        assert bare.returncode == 0 and written.returncode == 0, bare.stderr + written.stderr
+        expected = {("STOP", _STOP_RULE_ID, "yes"), ("DEFER", "code-review-new-primitive-route", "no")}
+        for rows in (_shown_rows(bare), [json.loads(line) for line in out_path.read_text().splitlines()]):
+            assert {(row["disposition"], row["stop"], row["architect_matched"]) for row in rows} == expected
+        assert out_path.read_text() == bare.stdout
 
 
 class TestReviewLedgerSettledAndDeferAppend:
@@ -2182,11 +2333,19 @@ class TestReviewLedgerUsageStatesTheCarryRules:
             "A DEFER carry restates the decision's --defer-criterion.",
             "These two lines and show print it with control and format characters (zero-width, bidi, line separators) "
             "shown as spaces.",
-            "CLEAN and CONSULT take no lanes; ADDRESS, DEFER and SETTLED take at least one lane (--reviewer) or --relog, "
+            "CLEAN, CONSULT and STOP take no lanes; ADDRESS, DEFER and SETTLED take at least one lane (--reviewer) or --relog, "
             "never both.",
             "--relog copies the --ref decision's lanes",
+            "STOP records a blocking stop no finding row records: --stop and --rationale (the option chosen) are required, "
+            "and --finding, --source, --reviewer and --relog must be omitted.",
+            "It is accepted on STOP and on an ADDRESS, DEFER or engineer SETTLED row that records an engineer's answer, "
+            "never on CLEAN, CONSULT, a carry or a plan-architect decision.",
+            "--architect-matched yes|no|neither needs --stop.",
         ],
-        ids=["shape", "acceptance", "defer-criterion", "display-cleaning", "lane-rule", "relog-copy"],
+        ids=[
+            "shape", "acceptance", "defer-criterion", "display-cleaning", "lane-rule", "relog-copy",
+            "stop-shape", "stop-accept-and-reject", "architect-matched-needs-stop",
+        ],
     )
     def test_help_states_the_rule(self, isolated_home, tmp_path, phrase):
         usage = _run(["--help"], cwd=tmp_path, home=isolated_home).stderr
@@ -2678,6 +2837,81 @@ class TestReviewLedgerRejectsAnEmptyValueFlag:
         assert len(_ledger_rows(_ledger_path(isolated_home, git_repo))) == 1
 
 
+_HOSTILE_VALUE = "bad\x1b[31m\nvalue"
+_CLEANED_HOSTILE_VALUE = "bad [31m value"
+
+
+class TestReviewLedgerEchoesNoControlCharacterFromARejectedValue:
+    """Each rejection that echoes a caller value prints it with the escape and the line break replaced."""
+
+    @pytest.mark.parametrize(
+        ("args", "message", "usage_follows"),
+        [
+            pytest.param(
+                _append_args(round=_HOSTILE_VALUE),
+                f"--round <N> is required and missing (or invalid: got '{_CLEANED_HOSTILE_VALUE}').",
+                True,
+                id="--round",
+            ),
+            pytest.param(
+                _append_args(disposition=_HOSTILE_VALUE),
+                f"{_DISPOSITION_LIST_MESSAGE}, got '{_CLEANED_HOSTILE_VALUE}'",
+                False,
+                id="--disposition",
+            ),
+            pytest.param(
+                _append_args(authoring_agent=_HOSTILE_VALUE),
+                "--authoring-agent must be one of code-writer, inline, mixed, unknown, "
+                f"got '{_CLEANED_HOSTILE_VALUE}'",
+                False,
+                id="--authoring-agent",
+            ),
+            pytest.param(
+                _append_args(authoring_effort=_HOSTILE_VALUE),
+                f"--authoring-effort must be one of low, medium, high, xhigh, got '{_CLEANED_HOSTILE_VALUE}'",
+                False,
+                id="--authoring-effort",
+            ),
+            pytest.param(
+                [*_append_args(), _HOSTILE_VALUE],
+                f"unknown argument '{_CLEANED_HOSTILE_VALUE}'",
+                True,
+                id="append unknown argument",
+            ),
+            pytest.param(
+                ["append", _HOSTILE_VALUE],
+                f"'append {_CLEANED_HOSTILE_VALUE}' is not valid. 'append' supports: code-review",
+                True,
+                id="unknown append gate",
+            ),
+            pytest.param(
+                ["render", _HOSTILE_VALUE],
+                f"unknown argument '{_CLEANED_HOSTILE_VALUE}'",
+                True,
+                id="render unknown argument",
+            ),
+            pytest.param(
+                [_HOSTILE_VALUE],
+                f"unknown subcommand '{_CLEANED_HOSTILE_VALUE}'",
+                True,
+                id="unknown subcommand",
+            ),
+        ],
+    )
+    def test_a_value_holding_an_escape_and_a_newline_is_echoed_with_neither(
+        self, isolated_home, git_repo, args, message, usage_follows
+    ):
+        _seed_session(isolated_home, SID)
+
+        result = _run(args, cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "\x1b" not in result.stderr
+        assert result.stderr.splitlines()[0] == f"review-ledger.sh: {message}"
+        if not usage_follows:
+            assert result.stderr.count("\n") == 1, "only the message's own line break may remain"
+
+
 def _accepted_lanes() -> list[str]:
     """Every lane --reviewer accepts, read from the libraries as review-ledger.sh sources them."""
     return sorted([*reviewer_persona_agents(), *review_ledger_non_agent_lanes()])
@@ -2981,7 +3215,7 @@ class TestReviewLedgerLanes:
         assert "needs at least one lane" in result.stderr
         for lane in _accepted_lanes():
             assert lane in result.stderr
-        for phrase in ("CLEAN and CONSULT take neither --reviewer nor --relog", "a reopen, a gate-denial recovery"):
+        for phrase in (_NO_LANE_KINDS_HINT, "a reopen, a gate-denial recovery"):
             assert phrase in result.stderr
         assert not _ledger_path(isolated_home, git_repo).exists()
 
@@ -3055,7 +3289,7 @@ _DEDUP_KEY_CHANGES = {
     "session_id": "other-session",
     "decided_by": "plan-architect", "engineer_quote": "other quote", "enforcement_invariant": True,
     "carry_forward": False, "defer_criterion": _DEFER_CRITERION, "ref": "f" * 12, "cited_line": "file.txt:1",
-    "site_hash": "f" * 12,
+    "site_hash": "f" * 12, "stop": "code-review-defer-invariant", "architect_matched": "yes",
 }
 # The fields the dedup key leaves out, because they vary on every attempt.
 _DEDUP_KEY_EXEMPT_CHANGES = {
@@ -3140,6 +3374,23 @@ class TestReviewLedgerRefRetry:
         assert "no longer live" in result.stderr
         assert len(_ledger_rows(ledger)) == 2
 
+    def test_a_retry_whose_landed_retirer_has_neither_stop_key_is_rejected_as_no_longer_live(
+        self, isolated_home, git_repo
+    ):
+        decision_id = self._log_decision(isolated_home, git_repo)
+        ledger = _ledger_path(isolated_home, git_repo)
+        retirer_args = _engineer_args(ref=decision_id, round="2")
+        assert _run(retirer_args, cwd=git_repo, home=isolated_home).returncode == 0
+        decision, retirer = _ledger_rows(ledger)
+        del retirer["stop"], retirer["architect_matched"]
+        ledger.write_text("".join(json.dumps(row) + "\n" for row in (decision, retirer)))
+
+        result = _run(retirer_args, cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "no longer live" in result.stderr
+        assert len(_ledger_rows(ledger)) == 2
+
     def test_the_same_content_from_another_session_is_still_rejected(self, isolated_home, git_repo):
         decision_id = self._log_decision(isolated_home, git_repo)
         args = _append_args(ref=decision_id, round="2", rationale="fixed inline")
@@ -3216,17 +3467,16 @@ class TestReviewLedgerRefRetry:
         assert result.returncode == 0, result.stderr
         assert len(_ledger_rows(ledger)) == 3
 
-    def test_a_retry_against_a_pre_schema_6_retirer_that_has_no_reviewed_state_adds_no_row(
+    def test_a_retry_against_a_retirer_lacking_only_the_reviewed_fields_adds_no_row(
         self, isolated_home, git_repo
     ):
-        """A retirer landed before the upgrade carries neither reviewed-state key, and the retry's own two keys
-        must pass both the retry check's deny-list and the dedup key."""
+        """A stored retirer without the reviewed_* keys still matches the retry, whose own two keys must pass both
+        the retry check's deny-list and the dedup key."""
 
-        def as_schema_5_row(retirer: dict) -> dict:
-            pre_upgrade = {key: value for key, value in retirer.items() if not key.startswith("reviewed_")}
-            return {**pre_upgrade, "schema_version": 5}
+        def without_reviewed_fields(retirer: dict) -> dict:
+            return {key: value for key, value in retirer.items() if not key.startswith("reviewed_")}
 
-        result, ledger = self._retry_against_rewritten_retirer(isolated_home, git_repo, as_schema_5_row)
+        result, ledger = self._retry_against_rewritten_retirer(isolated_home, git_repo, without_reviewed_fields)
 
         assert result.returncode == 0, result.stderr
         assert len(_ledger_rows(ledger)) == 3
@@ -3886,7 +4136,7 @@ class TestReviewLedgerShow:
         result = _run(["show"], cwd=git_repo, home=isolated_home)
 
         rows = _shown_rows(result)
-        assert [(row["schema_version"], row["finding"]) for row in rows] == [(2, "v2 row"), (6, "current row")]
+        assert [(row["schema_version"], row["finding"]) for row in rows] == [(2, "v2 row"), (7, "current row")]
         assert "session_id" not in rows[0]
         assert rows[1]["session_id"] == SID
         assert _show_header(result)["rows"] == "2"

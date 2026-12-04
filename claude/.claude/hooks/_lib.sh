@@ -826,35 +826,6 @@ _lib_case_insensitive_ne() {
   return "$result"
 }
 
-# _lib_origin_names_claude_config REPO_ROOT
-# Returns 0 when any `remote.origin.url` value, read across every git config scope
-# (system, global, local, worktree and command-line) for the repository at REPO_ROOT,
-# contains `claude-config` or `workflow-gates`, in any letter case.
-# The match is a substring over the whole URL, so it accepts a fork and also an
-# unrelated repository whose name merely contains either string.
-# REPO_ROOT must be non-empty, because `git -C ""` reads the caller's working directory.
-# A missing REPO_ROOT argument aborts the caller under `set -u`.
-# The function returns only 0 or 1, and a failed read of the origin counts as 1.
-# Known gaps:
-# - A failed `git config` read (git exit 128 or higher) returns 1, so the deny
-#   gate treats the repository as not claude-config.
-# - An origin written as a `url.<base>.insteadOf` alias that hides the
-#   repository name does not match, because `git config` returns the URL
-#   unrewritten.
-# - A repository with no remote named `origin` does not match.
-# - An origin that names neither string, such as a renamed fork or a mirror
-#   under another name, does not match; see docs/private-project-redaction.md
-#   "For fork contributors".
-_lib_origin_names_claude_config() {
-  # glibc's tr_TR and az_AZ lowercase `I` to dotless `ı`, so `CLAUDE-CONFIG` would not match.
-  # Pinned by `test_returns_zero_for_an_upper_case_origin_under_a_locale_that_folds_i_to_a_dotless_letter` in `test_lib_gh.py`.
-  local LC_ALL=C
-  local repo_root="$1" origin_urls
-  origin_urls=$(git -C "$repo_root" config --get-all remote.origin.url 2>/dev/null)
-  origin_urls="${origin_urls,,}"
-  [[ "$origin_urls" == *claude-config* || "$origin_urls" == *workflow-gates* ]]
-}
-
 # _lib_parse_pr_identity PR_IDENTITY
 # Splits a <owner>/<repo>#<number> PR identity into owner/repo and number,
 # printing owner/repo then number on two lines, and returns 0. Returns 1
@@ -3248,9 +3219,8 @@ _lib_staged_length_gate() {
   fi
 
   # base_status is intentionally not checked -- ${base:-HEAD} below already
-  # falls back to plain HEAD on status 1 or 2 alike, an over-strict rather
-  # than permissive failure direction. Captured for parity with this
-  # function's other _lib_gate_diff_base callers and for a future log line.
+  # falls back to plain HEAD on status 1 or 2 alike. base_status is captured
+  # for a future log line.
   local base base_status
   base=$(_lib_gate_diff_base "$repo_root")
   # shellcheck disable=SC2034 # base_status is captured for a future log line, not consumed today -- see the comment above.
@@ -3924,12 +3894,15 @@ _lib_resolve_session_id() {
 # _lib_worktree_collision_guard writes) and returns 0 — session_id is empty
 # for an old-format, pre-session-id lock, but the separating space is always
 # printed, so a caller splits with `read -r pid session_id <<< "$output"`
-# with no dependency on a trailing token actually being present. Prints
-# nothing and returns 1 when WORKTREE_ROOT has no `locked` line in this
-# capture (unlocked, or the capture is stale and no longer lists it at all);
-# prints nothing and returns 2 when locked but the reason isn't that exact
-# shape (e.g. a human-authored reason for an unrelated purpose, or a session
-# field truncated to just the `session` keyword) — matched on the full
+# with no dependency on a trailing token actually being present. It also reads
+# `claude agent <name> (pid <N> start <time>)`, with or without its `start`
+# field, and prints `<N>` with an empty session_id. Claude Code writes that
+# reason on an `isolation: worktree` subagent's worktree. Prints nothing and
+# returns 1 when WORKTREE_ROOT has no `locked` line in this capture (unlocked,
+# or the capture is stale and no longer lists it at all); prints nothing and
+# returns 2 when locked but the reason isn't one of those exact shapes (e.g. a
+# human-authored reason for an unrelated purpose, or a session field truncated
+# to just the `session` keyword) — matched on the full
 # reason, not a loose `pid <N>` substring search, so an unrelated reason that
 # happens to mention "pid" can't be misread as a Claude-session lock. The
 # `worktree <path>` line is always the first line of each porcelain record,
@@ -3955,6 +3928,8 @@ _lib_worktree_lock_pid() {
           if [[ "$line" =~ ^locked\ claude-code\ pid\ ([0-9]+)(\ session\ ([A-Za-z0-9_-]+))?$ ]]; then
             pid="${BASH_REMATCH[1]}"
             session_id="${BASH_REMATCH[3]}"
+          elif [[ "$line" =~ ^locked\ claude\ agent\ [A-Za-z0-9_-]+\ \(pid\ ([1-9][0-9]*)(\ start\ [^()[:space:]][^()]*)?\)$ ]]; then
+            pid="${BASH_REMATCH[1]}"
           fi
         fi
         ;;
@@ -4021,6 +3996,12 @@ _lib_worktree_acquire_lock() {
   return 2
 }
 
+# _lib_worktree_guard_lock_reason PID [SESSION_ID]
+_lib_worktree_guard_lock_reason() {
+  local pid="$1" session_id="${2:-}"
+  printf 'claude-code pid %s%s' "$pid" "${session_id:+ session $session_id}"
+}
+
 # _lib_worktree_reclaim_dead_lock WORKTREE_ROOT WT_GIT_DIR DEAD_PID DEAD_SESSION_ID MY_PID MY_SESSION_ID
 # Claims a once-only, per-lock-identity right to evict a worktree lock the
 # caller has already proven dead via `kill -0`, then evicts it and
@@ -4042,8 +4023,8 @@ _lib_worktree_reclaim_dead_lock() {
   # Double-quoting would open a shell-injection surface via $claim_path.
   _lib_capped bash -c 'set -o noclobber; printf "claimed by claude-code pid %s\n" "$1" > "$2"' _ "$my_pid" "$claim_path" 2>/dev/null || return 1
 
-  local expected_reason="claude-code pid ${dead_pid}"
-  [ -n "$dead_session_id" ] && expected_reason="${expected_reason} session ${dead_session_id}"
+  local expected_reason
+  expected_reason=$(_lib_worktree_guard_lock_reason "$dead_pid" "$dead_session_id")
   # shellcheck disable=SC2016 # single-quoted on purpose: $1/$2 must resolve as the inner bash's own positional parameters, not expand in this shell before exec.
   # Double-quoting would open a shell-injection surface via $expected_reason.
   _lib_capped bash -c 'content=$(cat "$1" 2>/dev/null); [ "$content" = "$2" ] && rm -f "$1"' _ "$wt_git_dir/locked" "$expected_reason" 2>/dev/null || return 1
@@ -4056,6 +4037,11 @@ _lib_worktree_reclaim_dead_lock() {
 # _lib_worktree_lock_is_mine's fifth argument. That function treats any other
 # value as not keyed, so every site compares against this constant, never a copy of the string.
 _LIB_WORKTREE_LOCK_KEYING_SESSION="session-keyed"
+
+# The instruction that ends every worktree-lock deny that defers to the engineer.
+# No hook blocks `git worktree unlock` except for review-only agents, so this is advice.
+# The permission prompt, which varies with permission mode, is the only other layer.
+_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER="ask the engineer in chat, and do not unlock it yourself"
 
 # _lib_worktree_lock_is_mine LOCKED_PID LOCKED_SESSION_ID MY_PID MY_SESSION_ID [KEYING]
 # Returns 0 when a parsed worktree lock belongs to the caller and 1 otherwise.
@@ -4076,7 +4062,7 @@ _LIB_WORKTREE_LOCK_KEYING_SESSION="session-keyed"
 # Such a lock stops being the caller's only when `_lib_config_dir` fails or
 # while `_lib_registered_live_sid` confirms its PID as a live registered
 # process, whatever session that process runs.
-# An old-format lock with no session_id matches by PID alone.
+# A lock with no session_id, an old-format guard lock or a harness lock, matches by PID alone.
 _lib_worktree_lock_is_mine() {
   local locked_pid="$1" locked_session_id="$2" my_pid="$3" my_session_id="$4"
   local lock_keying="${5:-}"
@@ -4124,7 +4110,9 @@ _lib_worktree_lock_is_mine() {
 # states the rule. A failed write (contended) re-reads porcelain to
 # diagnose the holder: a live holder denies; a dead holder gets one
 # claim-gated reclaim attempt (_lib_worktree_reclaim_dead_lock) before
-# falling back to today's manual-unlock deny. This function still never
+# falling back to a deny. That deny names `git worktree unlock` only while the
+# lock still holds the guard's reason for the holder diagnosed dead, and
+# otherwise defers to the engineer. This function still never
 # calls `git worktree unlock` itself (verified empirically to have no
 # ownership check) -- eviction removes the raw lock file directly, guarded
 # by an exclusive-create-only claim that is never released, which is what
@@ -4146,9 +4134,9 @@ _lib_worktree_lock_is_mine() {
 #   but couldn't confirm) into a single failure -- a code-2 outcome (the
 #   lock was actually just removed and rewritten as this caller's own,
 #   unconfirmed lock) gets the same "no longer running, and could not be
-#   cleared automatically" deny message as a genuine failure, which could
-#   mislead a user into running `git worktree unlock` and stripping their
-#   own freshly-written lock.
+#   cleared automatically" deny message as a genuine failure. That deny
+#   defers to the engineer, because the rewritten lock no longer holds the
+#   reason diagnosed dead.
 # - A write killed mid-write (the 5s `_lib_capped` timeout) can leave a
 #   truncated `locked` file that `_lib_worktree_lock_pid` cannot parse,
 #   misdiagnosed as a foreign manual lock instead of our own timed-out write.
@@ -4158,11 +4146,11 @@ _lib_worktree_lock_is_mine() {
 # - A claim burnt by an interrupted eviction permanently disables
 #   auto-eviction for that one lock identity in that one worktree.
 # - Claim files are not garbage-collected.
-# - If the harness kills the hook, or `_lib_capped`'s own 5s timeout fires,
-#   after the lock removal succeeds but before reacquisition is confirmed,
-#   the worktree is left fully unlocked with an orphaned, permanently-burnt
-#   claim file. This is the one path that skips the deny-plus-manual-unlock
-#   fallback every other failure mode in this list otherwise guarantees.
+# - If the harness kills the hook after the lock removal succeeds but before
+#   reacquisition is confirmed, the worktree can be left fully unlocked with
+#   an orphaned, permanently-burnt claim file. This is the one path that skips
+#   the deny fallback every other reclaim failure in this list otherwise
+#   guarantees.
 # - The reclaim path's aggregate `_lib_capped` call count is not a fixed
 #   constant across successful reclaims: it varies with
 #   `_lib_resolve_claude_pid`'s depth-dependent ancestor-PID-walk.
@@ -4183,8 +4171,11 @@ _lib_worktree_lock_is_mine() {
 # - Narrows but does not eliminate the residual race described in
 #   docs/design-decisions.md §36 (a manual unlock racing this
 #   subprocess's own read-then-unlink).
-# - A resumed session is denied while the lock's old PID is a live Claude Code
-#   process, whatever session that process runs.
+# - A caller that loses the eviction claim can read the lock before the winner
+#   removes it, and so gets the `git worktree unlock` advice. Followed after
+#   the winner re-acquires, that advice strips the winner's lock.
+# - A resumed session is denied while its own guard lock's old PID is a live
+#   Claude Code process, whatever session that process runs.
 #   - Shapes that cause it include:
 #     - The old process was cleared and still runs.
 #     - The old process still runs the same conversation.
@@ -4200,14 +4191,37 @@ _lib_worktree_lock_is_mine() {
 # - A process whose PID equals the lock's PID is the lock's holder whatever
 #   session it runs. A new Claude Code process that reuses the PID of an
 #   exited holder can therefore write into the worktree, and can overwrite the
-#   uncommitted work of a resumed session already working there. The lock
-#   records no process start time, and `sessions/<pid>` is rewritten at every
+#   uncommitted work of a resumed session already working there. The guard's
+#   own lock records no process start time, and `sessions/<pid>` is rewritten at every
 #   SessionStart. No single read of either tells a process that locked before
 #   `/clear` from an earlier process that held the same PID. Closing this
 #   takes a lock format that carries the holder's start time, a `sessions/*`
 #   scan (which would also deny a cleared process that holds the lock), or an
 #   elapsed-time comparison of the process against the lock file's age, whose
 #   availability in BSD `ps` is unverified.
+# - Harness lock: it records no session_id, so every caller the guard resolves
+#   to the lock's PID is its holder, unless the caller is session-keyed.
+#   That rule covers the isolated subagent, its parent session and its sibling
+#   subagents. It also covers a descendant Claude Code process whose own
+#   registry entry is not confirmed, because the PID resolution falls through
+#   to the nearest confirmed ancestor.
+# - Harness lock: the guard does not compare its `start` field with the
+#   process's start time. A later Claude Code process that reuses its exited
+#   holder's PID is its holder until someone clears the lock by hand.
+# - Harness lock: the guard assumes it names the Claude Code process that hosts
+#   the isolated subagent. That equality was observed from a Bash call inside
+#   one foreground `isolation: worktree` dispatch on Claude Code 2.1.332. A hook
+#   the harness spawns is assumed to reach the same process through
+#   `_lib_resolve_claude_pid`'s ancestor walk. Wherever the lock names a process
+#   other than the one the hook resolves, the subagent is denied.
+# - Harness lock: the guard never removes a dead holder's lock, because it never
+#   holds the reason the guard writes. The first call that finds it dead leaves a
+#   `claude-evicted-lock-<pid>-nosession` claim file beside it.
+# - Harness lock: `_lib_worktree_lock_pid` reads only the `claude agent` shape
+#   its header names. A reason of any other shape Claude Code writes, such as
+#   kind `session` or one a later release adds, gets the deny for a lock reason
+#   the guard cannot parse, which names `git worktree unlock`. So does a reason
+#   git quotes in its porcelain, by default one holding a non-ASCII byte.
 # - Two live Claude Code processes in different PID namespaces that share one
 #   worktree directory and hold the same PID each treat the other's lock as
 #   their own. The guard assumes one PID namespace per worktree.
@@ -4305,7 +4319,7 @@ _lib_worktree_collision_guard() {
     return 1
   fi
 
-  local acquire_status
+  local acquire_status raw_lock
   _lib_worktree_acquire_lock "$worktree_root" "$wt_git_dir" "$my_pid" "$my_session_id" && acquire_status=0 || acquire_status=$?
   if [ "$acquire_status" -eq 0 ]; then
     return 0
@@ -4335,15 +4349,21 @@ _lib_worktree_collision_guard() {
     0)
       if kill -0 "$locked_pid" 2>/dev/null; then
         if [ "$lock_keying" = "$_LIB_WORKTREE_LOCK_KEYING_SESSION" ]; then
-          printf 'this worktree is held by a live process (pid %s%s) — ask the engineer in chat, and do not unlock it yourself' "$locked_pid" "${locked_session_id:+, session $locked_session_id}"
+          printf 'this worktree is held by a live process (pid %s%s) — %s' "$locked_pid" "${locked_session_id:+, session $locked_session_id}" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
         else
           printf 'this worktree is already in use by a live Claude Code session (pid %s) — wait for it to finish, or work in a different worktree' "$locked_pid"
         fi
       elif _lib_worktree_reclaim_dead_lock "$worktree_root" "$wt_git_dir" "$locked_pid" "$locked_session_id" "$my_pid" "$my_session_id"; then
         return 0
       else
-        # shellcheck disable=SC2016 # single-quoted on purpose: the backticks are literal markdown-style code formatting in the deny message, not command substitution.
-        printf 'this worktree is locked by pid %s, which is no longer running, and could not be cleared automatically — clear it with `git worktree unlock %s` and retry' "$locked_pid" "$worktree_root"
+        raw_lock=$(_lib_capped cat "$wt_git_dir/locked" 2>/dev/null) || raw_lock=""
+        # Unlock advice only for the guard's own lock still naming the holder diagnosed dead, which the reclaim would have removed itself.
+        if [ "$raw_lock" = "$(_lib_worktree_guard_lock_reason "$locked_pid" "$locked_session_id")" ]; then
+          # shellcheck disable=SC2016 # single-quoted on purpose: the backticks are literal markdown-style code formatting in the deny message, not command substitution.
+          printf 'this worktree is locked by pid %s, which is no longer running, and could not be cleared automatically — clear it with `git worktree unlock %s` and retry' "$locked_pid" "$worktree_root"
+        else
+          printf 'this worktree (%s) is locked by pid %s, which is no longer running, and could not be cleared automatically — %s' "$worktree_root" "$locked_pid" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
+        fi
       fi
       ;;
   esac
@@ -5233,29 +5253,8 @@ _lib_is_reviewer_persona() {
 # (docs/case-studies/opus-frontload-review-rounds.md:260-263) -- so the cap
 # is 2 recorded rounds, with the 3rd distinct state tripping the gate.
 _LIB_REVIEWER_ROUND_STATE_CAP=2
-# Pilot override: see _lib_reviewer_round_state_cap below and
-# docs/design-decisions/round2-consult-trigger-pilot.md.
 
-# _lib_reviewer_round_state_cap
-# Prints the round-state cap: 1 when round_consult_round2_pilot resolves
-# enabled per its config-keys.psv schema row (presence-enables legacy
-# polarity), else $_LIB_REVIEWER_ROUND_STATE_CAP.
-# Contract: always echoes a valid integer to stdout, including on an
-# unresolvable config dir -- callers compare it as an integer, which errors
-# on empty stdout. Unlike _lib_round_consult_gate_disabled's boolean-exit-code
-# shape below. Zero-arity, same machine-global scope as the kill switch
-# below.
-_lib_reviewer_round_state_cap() {
-  # Uncapped by design, like every other config-key lookup -- see _config.sh's header for why _config_enabled can't use _lib_capped.
-  if _config_enabled round_consult_round2_pilot; then
-    printf '1\n'
-  else
-    printf '%s\n' "$_LIB_REVIEWER_ROUND_STATE_CAP"
-  fi
-}
-
-# Reviewed states a branch records between consults once its first consult has
-# run, independent of the round-2 pilot.
+# Reviewed states a branch records between consults once its first consult has run.
 _LIB_ARCHITECT_CONSULT_REARM_INTERVAL=3
 
 # _lib_reviewer_round_state_file CONFIG_DIR STATE_KEY
@@ -5289,7 +5288,7 @@ _lib_diff_size_latch_file() {
 # _lib_architect_consult_threshold CONFIG_DIR STATE_KEY
 # Prints the number of distinct reviewed states at which the gate demands the
 # next consult: $_LIB_ARCHITECT_CONSULT_REARM_INTERVAL when this branch's
-# latch is a regular file, else _lib_reviewer_round_state_cap's value.
+# latch is a regular file, else $_LIB_REVIEWER_ROUND_STATE_CAP.
 # Contract: always echoes a valid integer and returns 0, including for an
 # empty CONFIG_DIR or STATE_KEY (unresolvable config dir, detached HEAD).
 # A latch that is not a regular file (e.g. a directory) reads as no latch,
@@ -5300,7 +5299,7 @@ _lib_architect_consult_threshold() {
     && [ -f "$latch_file" ]; then
     printf '%s\n' "$_LIB_ARCHITECT_CONSULT_REARM_INTERVAL"
   else
-    _lib_reviewer_round_state_cap
+    printf '%s\n' "$_LIB_REVIEWER_ROUND_STATE_CAP"
   fi
 }
 

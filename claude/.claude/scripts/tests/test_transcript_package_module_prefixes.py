@@ -168,6 +168,7 @@ TEST_FILES = (
     "test_transcript_analysis_multi_root_scope.py",
     "test_transcript_analysis_listing_scope.py",
     "test_transcript_subagents_format_drift.py",
+    "test_review_ledger_lib.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --

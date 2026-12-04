@@ -1,6 +1,6 @@
 # Agent branch records
 
-With the `agent_branch_records` key on, `cleanup-merged-branches.sh` and `cleanup-idle-open-pr-worktrees.sh` copy a worktree's gitignored `agent-reviews/` directory into an archive before `git worktree remove` deletes it. The review-ledger retention sweep in `review-ledger.sh` is the archive's third writer: it copies each stale `review-narrative-ledger/*.jsonl` file before it deletes the file. The key is a per-account `bool` in `claude-config.toml` and defaults to `false`. The archive root is `~/.local/state/agent-branch-records/`, fixed in code.
+With the `agent_branch_records` key on, `cleanup-merged-branches.sh` and `cleanup-idle-open-pr-worktrees.sh` copy a worktree's Claude Code session transcripts, and its gitignored `agent-reviews/` directory, into an archive before `git worktree remove` deletes the worktree. See "Transcript copies" for the transcripts. The review-ledger retention sweep in `review-ledger.sh` is the archive's third writer: it copies each stale `review-narrative-ledger/*.jsonl` file before it deletes the file. The key is a per-account `bool` in `claude-config.toml` and defaults to `false`. The archive root is `~/.local/state/agent-branch-records/`, fixed in code.
 
 ## Setup
 
@@ -45,7 +45,7 @@ The review-ledger sweep writes the archive from whichever process runs `review-l
         - A parent folder or `/` means the folder is not on it, usually because the volume is unmounted.
         - For a folder on the main disk, that disk's mount point, `/` or a separate home partition, is the expected answer.
         - On macOS the internal disk previews as `/` even though `df` shows `/System/Volumes/Data`.
-3. Before any real run, the engineer excludes the chosen folder from every sync or backup client that copies off the machine, or says none does.
+3. Before any real run, the engineer excludes the chosen folder from every sync or backup client that copies off the machine, or says none does. The archive holds transcript copies, which carry full prompts, replies and tool output.
    - The folder to exclude:
      - the named folder, and also the root path `~/.local/state/agent-branch-records`, which links to it, so a client that matches exclusions against the unresolved path does not walk `~/.local/state` and follow the link;
      - on `Root: ready`, the resolved root the line names, and also the root path `~/.local/state/agent-branch-records` when it is a link;
@@ -116,6 +116,14 @@ Reading the block's result:
 These bullets cover the worktree cleanup scripts. The review-ledger sweep's output is under "Ledger copies".
 
 - `Archive: ready (<account directory>)` means the key is on and the root passed its checks. It does not promise that a copy will succeed.
+- A worktree whose transcripts were copied prints one more line, ending with the fixed suffix `(persists regardless of cleanupPeriodDays)`. `<destination>` is `<account directory>/projects/<slug>`:
+  - `cleanup-merged-branches.sh` prints `    transcripts:    <destination> (persists regardless of cleanupPeriodDays)` after its `archive:` line.
+  - `cleanup-idle-open-pr-worktrees.sh` prints `  <branch>: transcripts archived to <destination> (persists regardless of cleanupPeriodDays)` after its `archived to` line.
+  - With the key on, a worktree that prints neither a `transcripts` line nor a `kept` line had no transcript copied.
+- With the key on, each worktree is checked again for a live process after each successful archive and skipped when it is in use or its idle state cannot be verified:
+  - `cleanup-merged-branches.sh` prints `    worktree:       skipped (in use by a live process)` or `    worktree:       skipped (cannot verify it is idle)`.
+  - `cleanup-idle-open-pr-worktrees.sh` prints `  <branch>: skipped (in use or cannot be verified idle)`.
+  - The worktree's `archive` and `transcripts` lines still print, and a later run removes it once it is idle.
 - `Archive: unavailable (<reason>)` on `--dry-run` previews the refusal and exits 0.
 - A real run that finds the archive unavailable prints the reason on stderr and exits 1 before removing anything in that repo. Under `--all-projects`, the sweep continues with the next repo and the overall exit is 1.
 - A worktree whose copy fails prints `kept (archive failed: <reason>)` and stays, and the script exits 1 after its summary. `cleanup-merged-branches.sh` also keeps that worktree's local and remote branch.
@@ -129,25 +137,27 @@ A cleanup script that cannot archive a worktree keeps it and exits 1. The review
 |---|---|
 | `the config directory or the archive setting could not be resolved` | Use an absolute `CLAUDE_CONFIG_DIR`, set `HOME`, or repair the install: the config schema is unreadable, lacks the key's row, or the config directory cannot be canonicalized. |
 | `the archive root is missing its readiness marker` | Run § "Setup" from step 1.<br>If the root is a dangling link, mount the volume first.<br>If `HOME` is unset, set it. |
-| `a filesystem call under the archive root did not answer in time` | A call hit the 5-second cap, usually a stalled mount: check the volume and rerun.<br>A ledger copy that outlives the cap also shows it, and it ends archiving for that sweep. |
+| `a filesystem call under the archive root did not answer in time` | A call hit the 5-second cap, usually a stalled mount: check the volume and rerun.<br>A ledger copy that outlives the cap also shows it, and it ends archiving for that sweep.<br>A transcript copy's `mkdir`, `mktemp` or `mv` that outlives the cap shows it too, and fails that worktree's copy.<br>A file whose move to a linked volume takes over 5 seconds fails at every run: see "Links and durability" under "Transcript copies". |
 | `the archive root is not writable` | Fix the root's mode, or remount it writable. |
 | `this account's archive directory is not writable` | Fix its mode, or remount the volume writable. |
 | `the worktree's repository root or ledger key could not be resolved` | Repair the worktree so `git rev-parse --show-toplevel` succeeds, then rerun. |
 | `agent-reviews is not a plain directory, or holds an entry that is neither a regular file nor a directory` | Remove or replace each entry that `find agent-reviews ! -type f ! -type d` lists, and make `agent-reviews` itself a plain directory. |
-| `an archive directory could not be created` | Check the volume's space and permissions. |
+| `an archive directory could not be created` | Check the volume's space and permissions.<br>A dangling link, or a non-directory, at `<account directory>/projects` or `<account directory>/projects/<slug>` is also a cause: remount the target volume or repair the link, and move a non-directory aside and replace it with a directory. |
 | `the snapshot directory could not be created` | Check the key directory's permissions. |
 | `copying agent-reviews failed` | Free space, fix an unreadable file, or rerun § "Setup"'s smoke test. |
 | `the snapshot copy of agent-reviews differs from the original` | Rerun, and if it repeats, run § "Setup"'s smoke test. |
 | `the snapshot manifest could not be written` | Check the volume's space and permissions, then rerun. |
 | `copying a review ledger file failed` | Free space, or fix ownership or permissions so the running user can read the ledger file and write and search the account directory's `review-narrative-ledger/` subdirectory. Do not widen group or other permission bits. The next sweep retries. |
 | `the archived copy of a review ledger file differs from the original` | The volume returned different bytes than were written: run § "Setup"'s smoke test. The next sweep retries. |
+| `copying a session transcript into the archive failed` | Fix the cause, then rerun. A source file removed while the copy ran clears on rerun.<br>Inspect `<account directory>/projects/<slug>/` by hand. Never delete an archive file that differs from its original, because it can hold bytes the original no longer has. |
+| `the archived copy of a session transcript differs from the original` | A session wrote during the copy, possibly through a path that shares the slug: rerun once none is running.<br>A repeat with none running means the volume returned other bytes: run § "Setup"'s smoke test. |
 | `the archive setting in claude-config.toml could not be read as true or false` | A `_config.sh: warning: skipping malformed line` on stderr names the line.<br>A line that mentions the key but does not parse, or whose value is not bare `true` or `false`: the engineer fixes that line and restores the value they set.<br>`claude-config.toml` is unreadable: restore read permission.<br>A directory on its path is not searchable: restore search permission.<br>A regular file sits where a directory belongs on its path: replace it with a directory.<br>A dangling or looping link sits on its path: repair the link or fix `CLAUDE_CONFIG_DIR`.<br>A directory or FIFO sits at its path: replace it with a regular file. |
 
 ## Fail direction
 
 - Key off: the cleanup scripts and `review-ledger.sh clear-stale` print no `Archive:` line and refuse nothing, though `_config.sh` still warns on stderr about any bad line in `claude-config.toml`. That warning can also appear on an `append` with a due ledger file. A config directory or schema that cannot be resolved is the exception and refuses regardless of the key (the first table row, except its canonicalization cause, which refuses only with the key on). For the ledger sweep, a config schema that is unreadable or lacks the key's row keeps the due ledger files and warns. An unresolvable config directory makes `review-ledger.sh` exit 2 before any sweep.
 - A key that cannot be read as on or off refuses: a malformed or non-boolean `agent_branch_records` line, or a `claude-config.toml` that cannot be read (see the last table row).
-- Some failures read as off and remove worktrees with no snapshot, and a missing `Archive: ready` line is the sign of each. The cases:
+- Some failures read as off and remove worktrees with no snapshot and no transcript copy, and a missing `Archive: ready` line is the sign of each. The cases:
   - A misspelled key name, including `agent-branch-records`, is not detected, and only `_config.sh`'s stderr warning marks the line.
   - A transient read failure inside the config reader reads as off.
   - A stat error such as EIO, ESTALE or ETIMEDOUT under a searchable parent directory reads as off.
@@ -155,7 +165,8 @@ A cleanup script that cannot archive a worktree keeps it and exits 1. The review
   - The `append` sweep prints no `Archive:` line, so for the misspelled key only `_config.sh`'s stderr warning marks it.
   - `review-ledger.sh clear-stale --dry-run` detects only a persistent cause, such as the misspelled key.
   - A transient config-reader or stat failure leaves no sign for `append`.
-- The snapshot copy steps are not time-capped. A stalled volume hangs the run but never reaches removal.
+- Snapshot and transcript calls run under the 5-second cap only where `timeout` or `gtimeout` is on PATH, and only the calls the rule in the header of `claude/.claude/scripts/_branch-records-lib.sh` names. A cap kill in the transcript copy fails it with the stalled-call reason.
+- An uncapped call on a stalled volume hangs the run but never reaches removal.
 - A ledger copy's calls on the archive are capped at 5 seconds where `timeout` or `gtimeout` is on PATH. A stall ends archiving for that sweep and keeps the due files. The cap bounds each call, not the sweep, so a volume that answers slowly within it has no sweep-level bound. A kept file is due again on every later `append`, which pays a stalled call's cap again. Some calls stay uncapped. A call blocked in uninterruptible I/O ignores the cap. Either can hang `append` while it holds its ledger lock.
 - An `unavailable` archive keeps every due ledger file. A file the sweep can never copy stays and warns on every `append` until someone removes it.
 
@@ -168,6 +179,56 @@ A cleanup script that cannot archive a worktree keeps it and exits 1. The review
 To find one, search `<account directory>/branches/*/*/manifest.json`, using the directory the `Archive: ready (...)` line prints, for the `branch` and `main_worktree_path` fields. No script restores a snapshot, so restoring is a manual `cp -R` of its `agent-reviews/`.
 
 Account directories are not an access boundary, because every account runs as the same OS user. Snapshots and ledger copies are created owner-only, which a volume that ignores POSIX modes does not enforce. The manifest is a plain JSON file that any process of the same OS user can write.
+
+For transcript copies:
+- New directories under `projects/` are created 0700.
+- The staging directory is 0700 from `mktemp -d`.
+- The account directory's 0700 is best-effort, because its `chmod` ends `|| true`.
+- Each copy is created with no group or other mode bit.
+- No run verifies any of these.
+- A volume that ignores POSIX modes exposes the transcripts to every local account that can read it and to anyone holding the drive. That volume is the one holding `<account directory>` or, when `<account directory>/projects/` is a link, the one it points to.
+
+## Transcript copies
+
+With the key on, each cleanup script copies a worktree's session transcripts into the archive before it removes the worktree. No original is deleted.
+
+- Layout and content: `<account directory>/projects/<slug>/`, where `<slug>` is the worktree path that `git worktree list --porcelain` prints, with every character other than an ASCII letter or digit written as `-`.
+  - A path with a non-ASCII character is not confirmed to match the slug Claude Code uses, so its sessions can be missed with no message.
+  - The copy holds every regular file under `<config dir>/projects/<slug>/` except that directory's own `memory/` and every `tool-results/` directory: each `<id>.jsonl`, each subagent transcript under `<id>/subagents/` and each `.meta.json`.
+  - These files hold prompts, replies, the tool output a transcript records and anything pasted. They persist regardless of `cleanupPeriodDays`.
+  - Tool output over the harness's inline limit is saved to a file under `tool-results/`, which the copy omits. Depending on the tool, a transcript records all or nearly all of it, or only part, and the `cleanupPeriodDays` sweep may delete the part it lacks.
+  - A file already archived byte-equal needs no copy. A session that grew since its last copy replaces the archive copy when that copy's bytes all begin the new one.
+  - An original that differs otherwise is copied beside the archive copy `<name>` as `<name>.<UTC stamp of the original's last write>`, as in `<id>.jsonl.<stamp>`. The beside name does not end in `.jsonl`, so a reader that matches `*.jsonl` never counts one session twice. A reader of the archive must treat a beside copy as a separate generation.
+  - A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, and its newest bytes are only in the newest beside copy.
+- Permissions: the "For transcript copies:" list under [Snapshots](#snapshots) says which owner-only modes the copy sets and what a volume that ignores POSIX modes exposes.
+- Coverage: the copy reads only `<config dir>/projects/<slug>/`, and a `transcripts` line means at least one file was found there, not that every session was.
+  - Not copied:
+    - Sessions filed under another slug: a subdirectory start, a slug Claude Code spells differently (see "Known limits"), and possibly a session that entered the worktree partway through, where Claude Code's filing is not confirmed.
+    - Another account's sessions, and sessions already swept.
+    - Links and non-regular entries.
+  - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. A worktree removed while the key was off or before the key existed has no copy.
+  - Writes a session makes during the run may not be copied, and the worktree is still removed once the re-check finds no live process.
+- A path that differs from the worktree's only in characters the rule writes as `-` shares its slug, so removing one worktree also copies the other path's sessions.
+- Space and cost: originals stay, so the archive volume grows by each removed worktree's transcript size.
+  - `Archive: ready` checks no free space, and `--dry-run` previews no copy.
+  - `du -sh` and `find <config dir>/projects/<slug> -type f | wc -l` on `<config dir>/projects/<slug>/` give an upper bound.
+  - Run time grows with the file count, and a rerun reads both sides of every file.
+- Time: a run prints nothing while copying, and `cleanup-merged-branches.sh` names the branch first.
+  - A `copy` file in an `.archiving.*` directory under `<account directory>` grows while one file is being copied, and each finished file appears under `<account directory>/projects/<slug>/`.
+  - A run that finds every file already archived makes no such directory.
+  - A first run can outlast a Bash tool call, so start it in the background or from a terminal.
+  - An interrupted run is safe to rerun.
+- Failure and ways out: a failed copy keeps the worktree, for `cleanup-merged-branches.sh` its local and remote branch, and the script exits 1. The next run retries. Fix the cause in the reason table, or set the key false as the stop bullet under "Ledger copies" says, which removes the blocked worktree on the next run with no snapshot and no transcript copy. A hand removal leaves no snapshot and no copy.
+- Leftovers: a killed run, a failed cleanup `rm` or `rmdir`, or a `mktemp -d` that made its directory and then failed leaves an `.archiving.*` directory holding zero or one `copy`, whole, partial or differing. Killed reruns accumulate them.
+  - List them with `find <account directory> -maxdepth 1 -name '.archiving.*'`, and treat them as transcript content.
+  - A leftover holding no `copy` holds no transcript bytes, and `rmdir` removes it.
+  - A leftover holding a `copy` stays until an archive file for that session equals it or begins with it. Never place it over an existing archive file, because a leftover records neither its session nor its file name, and it can hold the last copy once the `cleanupPeriodDays` sweep removes the original.
+- Links and durability: links under the account directory are followed, so a cross-volume `mv` is a copy and a removal.
+  - A cap kill can leave a truncated file, which the next completed run repairs.
+  - A transcript whose move takes over 5 seconds fails at every run, and the cap kill leaves a truncated file at the archive name, so the repair above never completes.
+  - One exit: keep `projects/` on the account directory's volume, as linking the whole archive root in Setup does, so the move is a rename.
+  - "Verified" means the staging copy read back equal to the original before the move, not durable on disk.
+- No script restores from or backfills the archive, and no `transcript-analysis.py` command reads the location.
 
 ## Ledger copies
 
@@ -194,7 +255,7 @@ With the key on, the retention sweep copies each stale regular `review-narrative
 - `append` sweeps at a fixed 30 days, and `clear-stale` sweeps at Claude Code's `cleanupPeriodDays` setting, floored at 30. When the setting is above 30, `clear-stale` lists only files older than that window. To list the files `append` is keeping, run `find <config-dir>/review-narrative-ledger -name '*.jsonl' -mtime +30`.
 - `--dry-run` copies nothing and prints no stderr line. It previews the archive state and the files due, not whether each copy will succeed.
 - A copy holds every field of each ledger row, including the finding text, the rationale and the engineer's verbatim decision quote, for every repo on the account. A copy has no 30-day deletion bound. Once the sweep removes a source, the archive holds the only copy, and only a hand removal clears it.
-- To stop ledger copies, set `agent_branch_records` to false. There is no ledger-only switch, and the same key stops worktree snapshots. Copies already made stay until removed by hand. With the key false, the next sweep deletes every due ledger file with no copy, including files kept because the archive was unavailable, so fix the archive instead if those rows matter.
+- To stop ledger copies, set `agent_branch_records` to false. There is no ledger-only or transcript-only switch, and the same key stops worktree snapshots and transcript copies. Copies already made stay until removed by hand. With the key false, the next sweep deletes every due ledger file with no copy, including files kept because the archive was unavailable, so fix the archive instead if those rows matter.
 - See "Fail direction" for how the key is read.
 
 ## Known limits
@@ -202,7 +263,9 @@ With the key on, the retention sweep copies each stale regular `review-narrative
 - The ledger sweep checks that a copy matches its source and that the source is still stale, then removes it. An `append` that lands between that staleness check and the removal is lost with the file.
 - Two sweeps can run on one file at once. If one sweep's `cp` rewrites a copy in place and fails partway after the other has removed the source, the archive keeps a truncated copy.
 - A failed or cap-killed `cp`, or a `cmp` mismatch, leaves the incomplete or differing file at the copy's final name, because the sweep's copy step removes nothing under the archive. Once the source is gone, nothing can prove a copy complete, and the sweep prints nothing about a truncated one. A truncated copy can be empty, cut mid-row or cut at a row boundary.
-- The archive is not crash-consistent, because nothing flushes the copy to disk before removal. A power loss, a kernel panic or an unflushed volume unplugged without ejecting it, soon after a run, can leave empty files in a snapshot or ledger copy that reads as complete. Eject the volume only while no review or cleanup runs.
-- A worktree removed by other means gets no snapshot, such as a `--list-removable` consumer or a manual `git worktree remove`.
-- `cleanup-merged-branches.sh` reads the key and account from each repo's own environment, so a repo on a key-off account is removed with no snapshot and no output.
-- Nothing prunes the archive. Delete old snapshot directories and ledger copies by hand.
+- The archive is not crash-consistent, because nothing flushes the copy to disk before removal. A power loss, a kernel panic or an unflushed volume unplugged without ejecting it, soon after a run, can leave empty files in a snapshot, ledger copy or transcript copy that reads as complete. Eject the volume only while no review or cleanup runs.
+- A worktree removed by other means gets no snapshot and no transcript copy, such as a `--list-removable` consumer or a manual `git worktree remove`.
+- `cleanup-merged-branches.sh` reads the key and account from each repo's own environment, so a repo on a key-off account is removed with no snapshot, no transcript copy and no output.
+- A worktree whose slug the harness shortens gets no transcript copy and no message. The harness shortens a slug past 200 characters, so the copy finds no source directory.
+- The transcript step reads `find`'s exit status through `wait "$!"` on a process substitution, which was verified on bash 5.2 only.
+- Nothing prunes the archive, so any removal from it is by hand and permanent.

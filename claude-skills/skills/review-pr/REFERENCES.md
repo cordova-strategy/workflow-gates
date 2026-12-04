@@ -710,10 +710,9 @@ Two other designs fail here:
     IDs, or entries in the operator's private-projects blocklist.
   - `deny-private-project-refs.sh` does not gate `gh pr review`, and it
     never sees the `gh` call inside `review-pr-post.sh`.
-  - Its redaction policy also short-circuits unless the clone's `origin.url`
-    contains `claude-config` or `workflow-gates` in any letter case, or the clone
-    commits `.claude/private-projects-optin`, while `/review-pr` runs in any
-    repository.
+  - Its redaction policy also short-circuits unless the clone commits
+    `.claude/private-projects-optin`, as claude-config does, while `/review-pr`
+    runs in any repository.
   - The control is the Step 8 human approval of the exact body to post.
 - **The ticket read in Step 4 trusts the engineer's confirmation.**
   - The session guesses the ticket from PR-authored text, and the PR author

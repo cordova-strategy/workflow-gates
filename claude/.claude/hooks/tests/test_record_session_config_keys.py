@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
@@ -712,8 +713,7 @@ class TestRowContent:
             SHIPPED_SCHEMA_TEXT, resolution="config-dir-or-home", legacy_polarity="presence-enables"
         )
         sentinel_dir = sandbox.home / ".claude" if sentinel_location == "under-home-claude-only" else sandbox.config_dir
-        sentinel_dir.mkdir(parents=True, exist_ok=True)
-        (sentinel_dir / union_row["legacy_filename"]).write_text("")
+        append_config_rows(sentinel_dir, f'{union_row["key"]} = true\n')
         expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), union_row["key"]: "true"}
 
         run = run_hook(sandbox)
@@ -1095,7 +1095,7 @@ class TestLogFile:
         union_row = first_row(
             SHIPPED_SCHEMA_TEXT, resolution="config-dir-or-home", legacy_polarity="presence-enables"
         )
-        (sandbox.config_dir / union_row["legacy_filename"]).write_text("")
+        append_config_rows(sandbox.config_dir, f'{union_row["key"]} = true\n')
         expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), union_row["key"]: "true"}
 
         run = run_hook(sandbox, unset=("HOME",))

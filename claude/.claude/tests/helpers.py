@@ -1069,13 +1069,40 @@ def run_autonomous_shipping_root_for_cwd(
 
 
 def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature") -> Path:
-    """Adds `destination` as a linked worktree of `repo` on a new `branch`."""
+    """Adds `destination` as a linked worktree of `repo` on a new `branch`.
+
+    The branch is cut from `repo`'s current HEAD commit, so the worktree carries only files committed there.
+    """
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", branch, str(destination)],
         cwd=repo,
         check=True,
     )
     return destination
+
+
+# Repo-relative paths of the committed marker files, whose own comments name what reads them.
+REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
+IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
+
+
+def write_arming_marker(repo: Path, marker_relative_path: str) -> Path:
+    """Write an empty file at `marker_relative_path` under the directory `repo` and return its path.
+
+    Does not stage the file or check whether it is tracked.
+    `repo` need not be a toplevel or exist.
+    Raises ValueError when the resolved destination is at or under the checkout running the tests (`REPO_ROOT`).
+    That guard does not cover sibling worktrees of that checkout.
+    """
+    marker = repo / marker_relative_path
+    resolved_marker = marker.resolve()
+    if resolved_marker.is_relative_to(REPO_ROOT):
+        raise ValueError(f"refusing to write a marker into the live checkout {REPO_ROOT}")
+    if not resolved_marker.is_relative_to(repo.resolve()):
+        raise ValueError(f"marker path must stay inside the repo, got {marker_relative_path!r}")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
+    return marker
 
 
 def posttooluse_input(file_path: str) -> dict:
@@ -2608,15 +2635,6 @@ def write_architect_consult_latch(config_dir: Path, repo: Path) -> Path:
     latch.parent.mkdir(parents=True, exist_ok=True)
     latch.touch()
     return latch
-
-
-def enable_round2_pilot(config_dir: Path) -> Path:
-    """Create the round-2 pilot sentinel, which lowers the no-latch round-state
-    cap from 2 to 1."""
-    sentinel = config_dir / ".round-consult-round2-pilot"
-    sentinel.parent.mkdir(parents=True, exist_ok=True)
-    sentinel.touch()
-    return sentinel
 
 
 def write_reviewer_round_state(config_dir: Path, repo: Path, values: list[str]) -> Path:
