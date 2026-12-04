@@ -593,23 +593,34 @@ class TestMalformedInput:
 
     _CANARY_FIELDS = {"path": PATH_CANARY, "content": CONTENT_CANARY}
     _BAD_SHAPES_CARRYING_CANARIES = {
-        "non-object-record": [CONTENT_CANARY, [PATH_CANARY]],
-        "non-object-attachment": [{"type": "attachment", "attachment": PATH_CANARY}],
-        "skills-not-a-list": [
-            boundary("b2"), {"type": "attachment", "attachment": {"type": "invoked_skills", "skills": CONTENT_CANARY}},
-        ],
-        "non-object-skill-entry": [boundary("b2"), attachment(PATH_CANARY)],
-        "name-missing": [boundary("b2"), attachment(_CANARY_FIELDS)],
-        "name-not-a-string": [boundary("b2"), attachment({"name": 7, **_CANARY_FIELDS})],
-        "content-missing": [boundary("b2"), attachment({"name": UNTRACKED_SKILL, "path": PATH_CANARY})],
-        "unpaired-attachment": [attachment(skill_entry(UNTRACKED_SKILL, CONTENT_CANARY))],
-        "boundary-without-uuid": [boundary(UNSET), attachment(skill_entry(UNTRACKED_SKILL, CONTENT_CANARY))],
-        "unmarked-long-copy": [boundary("b2"), attachment(skill_entry(UNTRACKED_SKILL, CONTENT_CANARY * 500))],
+        "non-object-record": ([CONTENT_CANARY, [PATH_CANARY]], {"non_object_records": 2}),
+        "non-object-attachment": ([{"type": "attachment", "attachment": PATH_CANARY}], {"non_object_attachments": 1}),
+        "skills-not-a-list": (
+            [boundary("b2"), {"type": "attachment", "attachment": {"type": "invoked_skills", "skills": CONTENT_CANARY}}],
+            {"bad_skills_lists": 1},
+        ),
+        "non-object-skill-entry": ([boundary("b2"), attachment(PATH_CANARY)], {"non_object_skill_entries": 1}),
+        "name-missing": ([boundary("b2"), attachment(_CANARY_FIELDS)], {"bad_skill_fields": 1}),
+        "name-not-a-string": ([boundary("b2"), attachment({"name": 7, **_CANARY_FIELDS})], {"bad_skill_fields": 1}),
+        "content-missing": (
+            [boundary("b2"), attachment({"name": UNTRACKED_SKILL, "path": PATH_CANARY})], {"bad_skill_fields": 1},
+        ),
+        "unpaired-attachment": ([attachment(skill_entry(UNTRACKED_SKILL, CONTENT_CANARY))], {"unpaired_attachments": 1}),
+        "boundary-without-uuid": (
+            [boundary(UNSET), attachment(skill_entry(UNTRACKED_SKILL, CONTENT_CANARY))], {"boundaries_without_uuid": 1},
+        ),
+        "uuid-not-a-string": ([boundary([CONTENT_CANARY])], {"boundaries_without_uuid": 1}),
+        "unmarked-long-copy": (
+            [boundary("b2"), attachment(skill_entry(UNTRACKED_SKILL, CONTENT_CANARY * 500))], {"unmarked_long_copies": 1},
+        ),
+        "unconvertible-timestamp": ([boundary("b2", CONTENT_CANARY)], {"unconvertible_timestamps": 1}),
     }
 
-    @pytest.mark.parametrize("bad_records", _BAD_SHAPES_CARRYING_CANARIES.values(), ids=_BAD_SHAPES_CARRYING_CANARIES.keys())
-    def test_each_bad_shape_prints_none_of_its_canaries_and_still_prints_the_good_counts(
-        self, fake_projects, capsys, monkeypatch, bad_records,
+    @pytest.mark.parametrize(
+        ("bad_records", "printed_gaps"), _BAD_SHAPES_CARRYING_CANARIES.values(), ids=_BAD_SHAPES_CARRYING_CANARIES.keys(),
+    )
+    def test_each_bad_shape_prints_its_gap_and_none_of_its_canaries_and_still_prints_the_good_counts(
+        self, fake_projects, capsys, monkeypatch, bad_records, printed_gaps,
     ):
         captured = _run_report(
             fake_projects, capsys, [*self._GOOD, *bad_records], tracked=(TRACKED_SKILL,), monkeypatch=monkeypatch,
@@ -618,6 +629,7 @@ class TestMalformedInput:
         output = captured.out + captured.err
         for canary in (SESSION_ID_CANARY, DIRECTORY_CANARY, CONTENT_CANARY, UNTRACKED_SKILL, _PROJECT_SLUG):
             assert canary not in output
+        assert labelled_counts(captured.out, "scan gaps:") == {**_NO_GAPS, **printed_gaps}
         assert f"{TRACKED_SKILL}: reattached=1 truncated=1" in captured.out
 
 
