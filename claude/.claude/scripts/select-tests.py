@@ -536,9 +536,9 @@ ROOT_RULES_DIR = ".claude/rules"
 # can alter, selected by a RULES_DIR or ROOT_RULES_DIR change in place of the
 # whole directory.
 # Reading rule files alone does not qualify a test.
-# Add a qualifying test here by hand when TestCrossDomainReadCompleteness, whose
-# grammar _resolve_module_level_repo_paths owns, cannot see its read, such as
-# a function-local path or an rglob over the repo.
+# Add a qualifying test here by hand when TestCrossDomainReadCompleteness cannot
+# see the test's read, such as a function-local path or an rglob over the repo.
+# _resolve_module_level_repo_paths owns that audit's path grammar.
 # test_claude_md_excludes.py rglobs claude/.claude/rules and .claude/rules.
 CLAUDE_MD_EXCLUDES_TEST_PATH = "claude/.claude/hooks/tests/test_claude_md_excludes.py"
 # test_design_decision_files.py reads .claude/rules/design-decisions.md.
