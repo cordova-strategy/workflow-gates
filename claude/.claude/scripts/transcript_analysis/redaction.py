@@ -248,9 +248,9 @@ def _root_scoped_display_label(
     return _assign_root_scoped_redact_label(kind, ordinal, value, redact_map)
 
 
-# The variables `git rev-parse --local-env-vars` lists that locate a repository, its index, its objects or its
-# worktree. An inherited one overrides `git -C <dir>`. The GIT_CONFIG* variables are left out because they set
-# configuration, not the repository.
+# Every variable `git rev-parse --local-env-vars` lists except the GIT_CONFIG* ones. git-rev-parse(1) calls them
+# "local to the repository". An inherited GIT_DIR or GIT_INDEX_FILE, per git(1), points `git -C <dir>` at another
+# repository or index. The GIT_CONFIG* variables are left out because they set configuration, not the repository.
 _REPOSITORY_LOCATING_GIT_VARIABLES = frozenset({
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
     "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
