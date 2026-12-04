@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Sweeps orphaned session markers under $CONFIG_DIR/.*-active.d/, called by
 marker.sh's `clear-stale` arm. The sweep is one process, not one per entry.
-marker.sh's `status` arm calls it only for `--pid-alive`.
 
 Usage: marker-clear-stale.py CONFIG_DIR DRY_RUN
        marker-clear-stale.py --pid-alive PID
@@ -16,8 +15,7 @@ listed, and the sweep continues with the remaining directories. A summary line
 follows.
 
 `--pid-alive PID` sweeps nothing. It prints `alive` when `pid_alive` is true for
-PID, which includes a process `kill -0` cannot signal, and `dead` otherwise.
-`marker.sh status` calls it after its own `kill -0` fails.
+PID and `dead` otherwise. `marker.sh status` calls it only in this mode.
 
 Exit status: 0 after a completed sweep or a `--pid-alive` answer, 2 on a wrong
 argument count, and 1 when any "failed:" line was printed or an unhandled
@@ -240,8 +238,8 @@ def sweep(config_dir: str, dry_run: bool) -> tuple[int, int, list[str], int]:
                             failed += 1
                 continue
 
-            # Equivalent to _lib_active_bypass_marker_live's two-part staleness
-            # definition: PID alive AND mtime within the 60-minute idle window.
+            # Same 60-minute idle window as _lib_active_bypass_marker_live.
+            # Unlike that predicate, a PID this process cannot signal counts as alive.
             stored_content = read_file_bytes(entry)
             stored_pid = stored_content.decode("utf-8", "replace").strip() if stored_content is not None else ""
             alive = pid_alive(stored_pid)

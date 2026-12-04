@@ -3574,7 +3574,7 @@ PID_ALIVE_PROBE_ALIVE = "alive"
 PID_ALIVE_PROBE_DEAD = "dead"
 
 
-def pid_one_signal_raises_eperm() -> bool:
+def _pid_one_signal_raises_eperm() -> bool:
     """True where `os.kill(1, 0)` raises PermissionError, so PID 1 is a live process the caller cannot signal."""
     try:
         os.kill(1, 0)
@@ -3583,6 +3583,13 @@ def pid_one_signal_raises_eperm() -> bool:
     except OSError:
         return False
     return False
+
+
+def skip_unless_pid_one_signal_raises_eperm() -> None:
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if not _pid_one_signal_raises_eperm():
+        pytest.skip("needs a host where signalling PID 1 raises EPERM")
 
 
 def record_subprocess_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple, dict]]:

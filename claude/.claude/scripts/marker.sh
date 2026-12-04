@@ -322,25 +322,20 @@ _status_reconciliation_flag() {
 # _status_report_active_bypass LABEL DIR_NAME SESSION_ID
 # Prints "  LABEL: live|stale|absent (...)" for `status`. Existence is
 # captured BEFORE calling _lib_active_bypass_marker_live, which evicts a
-# stale marker as a side effect (see that function's own docstring for its
-# two eviction triggers) -- otherwise "stale" and "absent" would be
+# stale marker as a side effect (see that function's own docstring for what
+# it evicts) -- otherwise "stale" and "absent" would be
 # indistinguishable after the call evicts the file out from under us. This
 # is a status-only read: it never calls
 # _lib_active_bypass_marker_live_and_touch, so enumerating status here can
 # never itself extend a marker's life.
-# When the predicate's `kill -0` would fail on a fresh marker, a first probe
-# asks marker-clear-stale.py --pid-alive whether the PID is a live process that
-# `kill -0` could not signal, which under a sandbox includes same-user
-# processes. `alive` keeps the marker and prints live, because a sandboxed
-# `status`'s `kill -0` failed on a live host process, and EPERM as the cause is
-# inferred. Every other probe result falls through to the predicate, which is
-# the verdict a gate reaches.
+# A bypass-release check reaches only the predicate's verdict, never the --pid-alive probe's.
+# `docs/cursor-adapter.md` § "Limitations" records the sandbox case the probe serves.
 # The PID read, the `^[0-9]+$` grammar and the 60-minute window repeat
 # _lib_active_bypass_marker_live's, so they must change together.
 # Session-id validity is the caller's contract here, while the predicate checks
 # it itself.
-# Known bound: a dead session's PID that such a process reuses within the
-# window also prints live here; see `docs/cursor-adapter.md` § "Limitations".
+# Known bound: if a process `kill -0` cannot signal reuses a dead session's PID
+# within the window, its marker prints live here.
 # Known bound: a hung probe costs the _lib_capped cap (5 seconds plus the
 # 2-second grace) per fresh dead-PID marker.
 _status_report_active_bypass() {

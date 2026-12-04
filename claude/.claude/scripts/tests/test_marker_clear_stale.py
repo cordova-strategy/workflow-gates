@@ -18,7 +18,7 @@ from helpers import (
     PID_ALIVE_PROBE_DEAD,
     PID_ALIVE_PROBE_FLAG,
     SCRIPTS_DIR,
-    pid_one_signal_raises_eperm,
+    skip_unless_pid_one_signal_raises_eperm,
     write_review_pr_provenance,
 )
 
@@ -646,10 +646,6 @@ def _run_pid_alive_cli(*arguments: str) -> subprocess.CompletedProcess:
 
 
 class TestPidAliveMode:
-    """`--pid-alive PID` is the probe `marker.sh status` runs after its own
-    `kill -0` fails. It must print exactly `alive` or `dead` and exit 0, and it
-    must never reach the sweep."""
-
     def test_prints_alive_for_a_live_pid_with_empty_stderr(self):
         result = _run_pid_alive_cli(PID_ALIVE_PROBE_FLAG, str(os.getpid()))
         assert (result.returncode, result.stdout, result.stderr) == (0, f"{PID_ALIVE_PROBE_ALIVE}\n", "")
@@ -658,10 +654,8 @@ class TestPidAliveMode:
         result = _run_pid_alive_cli(PID_ALIVE_PROBE_FLAG, str(_dead_pid()))
         assert (result.returncode, result.stdout, result.stderr) == (0, f"{PID_ALIVE_PROBE_DEAD}\n", "")
 
-    @pytest.mark.skipif(
-        not pid_one_signal_raises_eperm(), reason="needs a host where signalling PID 1 raises EPERM"
-    )
     def test_prints_alive_for_pid_one_where_signalling_it_raises_eperm(self):
+        skip_unless_pid_one_signal_raises_eperm()
         result = _run_pid_alive_cli(PID_ALIVE_PROBE_FLAG, "1")
         assert (result.returncode, result.stdout) == (0, f"{PID_ALIVE_PROBE_ALIVE}\n")
 
@@ -689,8 +683,6 @@ class TestPidAliveMode:
         assert result.stdout == ""
 
     def test_does_not_sweep_a_directory_named_like_the_flag(self, tmp_path):
-        """`--pid-alive PID` has the sweep's two-argument length; the mode is
-        tested first, so a directory of that name beside the caller is not swept."""
         decoy_dir = tmp_path / PID_ALIVE_PROBE_FLAG
         stale_dir = decoy_dir / ".respond-pr-active.d"
         stale_dir.mkdir(parents=True)
