@@ -4,93 +4,39 @@ With the `agent_branch_records` key on, `cleanup-merged-branches.sh` and `cleanu
 
 ## Setup
 
-`~/.claude/scripts/setup-branch-records-archive.py` sets up one account's archive per run. Its module docstring owns the output lines, the refusal reasons and the exit status. Moving an existing root to another volume is manual and not covered here.
+`~/.claude/scripts/setup-branch-records-archive.py` sets up one account's archive per run. Its module docstring owns the output lines, the refusal reasons and the exit status, and each refusal's stderr line names its next step. Moving an existing root to another volume is manual and not covered here.
 
-- Every command below spells the installed path, `~/.claude/scripts/setup-branch-records-archive.py`. With `CLAUDE_CONFIG_DIR` unset it acts on `~/.claude`. From a shell that sets the variable, the prefix `env -u CLAUDE_CONFIG_DIR` reaches `~/.claude`, and `CLAUDE_CONFIG_DIR='<absolute config dir>'` names another account.
-- An agent session runs the real form only when the engineer's own message in this session asks for that account's change, because the real form writes the key through `config-set.sh` (`docs/config-file.md` § "Writing a value"). Approval for one account covers that account only.
-  - An answer to the agent's question counts as asking only when the question named all three of these:
-    - that account's `Account:` line from its `--check`;
-    - that the real form turns that account's archive setting on, and that turning it off later lets the next ledger sweep delete due ledger files with no copy (see "Ledger copies");
-    - on `Root: ready`, the resolved root that `--check`'s `Root:` line names, which the real form uses as the archive.
-  - The agent runs the real form with the same account prefix as the `--check` whose `Account:` line it showed, because the script does not compare the account with that approval.
-- An agent passes a folder option or `--confirm-disk` only on the engineer's own message:
-  - a folder option, only when the engineer's own message names that choice;
-  - `--confirm-disk`, only after the engineer's own message confirms the mount point on a `Folder:` line the agent showed;
-  - relayed or quoted text counts as neither.
-- After a disk mismatch or a `Folder: refused`, an agent follows the refusal's next step and never takes a mount point from a refusal.
-- An agent never creates, removes or renames anything at the root path, and never creates the readiness file, except through the script's real form.
-- An agent single-quotes every path it spells in a command, the account prefix, `--folder` and `--confirm-disk` included. A volume's name, and so its mount point, can hold shell syntax.
-  - When a value holds a single quote, the agent stops and tells the engineer which account and folder it concerns.
-  - The agent shows the value only as plain text.
-  - The agent never writes the value inside a runnable command.
-  - The engineer then types that account's commands in their own terminal, quoting the values themselves.
+- The script acts on the account `CLAUDE_CONFIG_DIR` names, or on `~/.claude` when it is unset. In a shell that sets it, `env -u CLAUDE_CONFIG_DIR` reaches `~/.claude` and `CLAUDE_CONFIG_DIR='<absolute config dir>'` names another account. Every command for one account uses the same account prefix.
+- Single-quote every value that replaces a `<placeholder>`, because a volume name can hold spaces or shell syntax. When a value itself holds a single quote, the engineer types that account's commands in their own terminal.
+- An agent runs the real form only when the engineer's own message in this session asks for that account's change, because the real form turns the key on through `config-set.sh` (`docs/config-file.md` § "Writing a value"). It passes `--folder` only with a folder the engineer's own message names, never one taken from a refusal or from relayed text.
+- An agent never creates, removes or renames anything at the root path, and never creates the readiness file, except through the script's real form. Steps 5 and 6 are the engineer's.
 
 The review-ledger sweep writes the archive from whichever process runs `review-ledger.sh append` or `clear-stale`, so that process needs write access to the archive root until the account directory exists, write access to the account directory once it does, and write and search access to the account directory's `review-narrative-ledger/` subdirectory.
 
-1. Run `~/.claude/scripts/setup-branch-records-archive.py --check`, and check that the `Account:` line names the account the engineer meant. Its exit 1 is normal before setup, so read its lines. `Archive: ready` with exit 0 means the account is already set up. An agent shows the engineer that check's `Account:` and `Archive:` lines. The flow for that account then ends, and the next account starts from step 1.
-2. On `Root: none`, before offering the default folder, run both checks:
-   - `ls -ld ~/.local ~/.local/state` shows that neither is a link.
-   - `df -P ~ ~/.local ~/.local/state` shows the same `Mounted on` value on all three lines, so neither `~/.local` nor `~/.local/state` is a mount point.
-   - An `ls` or `df` error saying a path does not exist passes for that path, because the real form creates it. `df` still prints a line for each path that exists, so a mount at `~/.local` shows whether or not `state` exists.
+1. Run `~/.claude/scripts/setup-branch-records-archive.py --check` and check that the `Account:` line names the account the engineer meant. Exit 1 is normal before setup, so read the lines. `Archive: ready` with exit 0 means the account is already set up: start the next account at step 1.
+2. On `Root: none`, the engineer chooses where the archive lives. Nothing prunes it (see "Known limits"), so it needs room to grow.
+   - The default folder, `~/.local/state/agent-branch-records`, which the real run creates wherever `~/.local/state` resolves. The script shows no disk for it.
+   - Their own folder, for example on a larger volume. With the volume mounted, the engineer creates it empty with `mkdir -m 700 '<dir>'`. Run `~/.claude/scripts/setup-branch-records-archive.py --check --folder '<dir>'`, with `<dir>` an absolute path, and show the `Folder:` line. The engineer confirms that its mount point is the disk they meant, such as `/Volumes/<name>` for another volume or `/` for the main disk.
 
-   The engineer chooses one of two folders. The script shows no disk for the default folder, which lands wherever those paths resolve. Nothing prunes the archive (see "Known limits").
-   - The default folder, `~/.local/state/agent-branch-records`, only when neither is a link or a mount point. Go to step 3.
-   - Their own folder, the only choice when either is a link or a mount point:
-     1. The engineer creates it empty with `mkdir -m 700` while the volume is mounted. The script does not check that the engineer owns it or that group and other are shut out, but it refuses a folder the running user cannot read, write and search.
-        The engineer does not name `~/.local/state` itself, because the archive root would then link to the folder that holds it.
-        An entry Finder adds, such as `.DS_Store`, counts as an entry.
-     2. Run `~/.claude/scripts/setup-branch-records-archive.py --check --folder '<dir>'`, with `<dir>` an absolute path because a `~` does not expand inside the single quotes, and show the `Folder:` line. Read that line, not the exit status, because the check exits 1 while the root is absent.
-     3. The engineer confirms that the line names the mount point they expect.
-        - For a folder meant to be on another volume, that is the volume's own mount point.
-        - A parent folder or `/` means the folder is not on it, usually because the volume is unmounted.
-        - For a folder on the main disk, that disk's mount point, `/` or a separate home partition, is the expected answer.
-        - On macOS the internal disk previews as `/` even though `df` shows `/System/Volumes/Data`.
-3. Before any real run, the engineer excludes the chosen folder from every sync or backup client that copies off the machine, or says none does. The archive holds transcript copies, which carry full prompts, replies and tool output.
-   - The folder to exclude:
-     - the named folder, and also the root path `~/.local/state/agent-branch-records`, which links to it, so a client that matches exclusions against the unresolved path does not walk `~/.local/state` and follow the link;
-     - on `Root: ready`, the resolved root the line names, and also the root path `~/.local/state/agent-branch-records` when it is a link;
-     - for the default folder, `~/.local/state/agent-branch-records`.
-   - A client that can exclude only an existing folder needs a named folder, so the engineer goes back to step 2 and chooses their own. Excluding `~/.local/state` instead would also exclude every other tool's state there.
-   - A client that can exclude only an existing path excludes the root link as soon as the real run creates it.
-   - An agent goes on only after the engineer's own message says so.
-4. Run the real form, never with `sudo` (step 5 says what that leaves behind):
-   - On `Root: none`, `~/.claude/scripts/setup-branch-records-archive.py --default-folder`, or `~/.claude/scripts/setup-branch-records-archive.py --folder '<dir>' --confirm-disk '<mount point>'`, with `<dir>` an absolute path and the mount point the engineer confirmed, copied unchanged from the `Folder:` line.
-   - On `Root: ready`, `~/.claude/scripts/setup-branch-records-archive.py` with no folder option. For a root built by hand that already has its readiness file and was never smoke-tested, the engineer runs the smoke-test block on it before this step.
-   - Whatever the exit status, check that any `Account:` or `Archive: ready` line names the account the engineer approved, and on `Root: ready` that the run's `Root:` line names the resolved root the engineer approved. If a line differs:
-     - An agent reports the lines and stops.
-     - The setting of the account the run named may now be on, and turning it off goes through `docs/config-file.md` § "Writing a value".
-     - The approved account still needs its own run from step 1.
-   - An `Archive: unavailable` line's reason is in "When a script refuses".
-   - After `Archive: ready`, the engineer runs the smoke-test block on the resolved root from their own terminal, to check that terminal's own access. Then repeat from step 1 for the next account.
-5. On `Root: unusable`, or a refusal whose next step names step 5, an agent reports the line and stops. Never rerun the script with `sudo`, because a root-owned `~/.local/state` and a root-owned account config file follow. The rest of this step is the engineer's, from their own terminal:
-   - Inspect first, with `ls -ld` on the root path and `ls -lA` on what it holds or links to.
-   - A link to an unmounted volume: mount it and rerun step 1.
-   - A folder above the root that is not a directory, a dangling link included: fix that entry, which other tools may use, then rerun step 1.
-   - A link or an empty directory no longer needed: remove a link with plain `rm` on the root path, with no `-r` and no trailing slash, and an empty directory with `rmdir ~/.local/state/agent-branch-records`. Then rerun from step 1, so the script smoke-tests the new root.
-   - A directory that holds anything: never delete it while it holds account directories, because it may hold the only copies of archived records (see "Ledger copies").
-   - A root built by hand on the intended, mounted volume, from the engineer's own terminal and never from an agent session:
-     1. Run the smoke-test block on it.
-     2. Confirm the volume is mounted, because a readiness file on a bare mountpoint passes the check while the volume is absent.
-     3. Create the readiness file with `touch ~/.local/state/agent-branch-records/.agent-branch-records-root`.
-     4. Rerun this section's step 1, so `Root: ready` leads to step 3 and step 4's real form.
-   - Any other reason: fix the entry the reason names, then rerun step 1.
-     - For a permission error, restore search and write access to the folder the failed step names, and to `~/.local/state` and `~/.local`, owner included, from the engineer's own terminal and never with `sudo`.
-     - For an I/O error, check that the volume grants access to the process that ran the script.
-6. After an interrupted run of the script or of the smoke-test block, a stderr line about a failed undo step, or a refusal that says to follow step 6, an agent reruns `--check` and reports its lines. It removes nothing. Every removal below is the engineer's, from their own terminal:
-   - Every removal below, `rm` and `rmdir` included, follows `ls -lA '<folder>'`, with the folder an absolute path in single quotes as in the smoke-test block. Each `rm -r` names only the entries that listing showed, each spelled in full, so no glob reaches `rm -r`.
-   - `Root: none`: with the volume mounted, remove each listed `.agent-branch-records-setup.*` scratch directory from `~/.local/state` or the named folder with `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, and any readiness file left in the named folder with plain `rm '<folder>/.agent-branch-records-root'`, then rerun from step 1.
-   - `Root: unusable` for an empty root directory, or one holding only `.agent-branch-records-setup.*` entries: remove the listed entries with `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, then the directory with `rmdir ~/.local/state/agent-branch-records`, and rerun from step 1. Never complete it with `touch`.
-   - `Root: ready`: remove any listed `.agent-branch-records-setup.*` scratch directory left in the root with `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, then rerun from step 1.
-   - After a stderr line saying the archive setting may be on, or a killed run, `--check` prints an `Archive:` line unless the setting reads off or `clear-stale` failed.
-   - To turn the setting off, follow `docs/config-file.md` § "Writing a value". The next sweep then deletes due ledger files with no copy (see "Ledger copies").
+   On `Root: ready`, go to step 3.
+3. Before the real run, the engineer excludes the archive from every sync or backup client that copies off the machine, or says none does, because the archive holds full session transcripts. Exclude `~/.local/state/agent-branch-records`, and also an own folder from step 2, or on `Root: ready` the root its `Root:` line names. A client that can exclude only an existing path excludes `~/.local/state/agent-branch-records` right after step 4 creates it. An agent goes on only after the engineer's own message says this is done.
+4. Run the real form, never with `sudo`:
+   - default folder: `~/.claude/scripts/setup-branch-records-archive.py --default-folder`;
+   - own folder: `~/.claude/scripts/setup-branch-records-archive.py --folder '<dir>' --confirm-disk '<mount point>'`, with the mount point copied unchanged from the `Folder:` line the engineer confirmed;
+   - `Root: ready`: `~/.claude/scripts/setup-branch-records-archive.py` with no folder option.
 
-The engineer runs the smoke-test block from their own terminal as their own user, because `Archive: ready` does not check that `cp -RPp`, `diff -r` and `mv` work there:
+   Whatever the exit status, check that the `Account:` line names the account the engineer approved, and on `Root: ready` that the `Root:` line names the root they approved. If either differs, an agent reports the lines and stops. `Archive: ready` with exit 0 ends this account. Otherwise follow the refusal's next step.
+5. On `Root: unusable`, or a refusal whose next step names step 5, an agent reports the line and stops. The engineer fixes what the line names from their own terminal. Start with `ls -ld ~/.local/state/agent-branch-records`, then rerun from step 1:
+   - A link to an unmounted volume: mount it.
+   - A link or an empty directory no longer needed: remove a link with plain `rm ~/.local/state/agent-branch-records`, with no `-r` and no trailing slash, or an empty directory with `rmdir ~/.local/state/agent-branch-records`.
+   - A directory that holds account directories: never delete it, because it may hold the only copies of archived records. Once its volume is confirmed mounted, and never from an agent session, create its readiness file with `touch ~/.local/state/agent-branch-records/.agent-branch-records-root`.
+   - Any other reason: fix the entry it names. For a permission error, restore read, write and search access for the session that ran the script.
+6. After an interrupted run, or a stderr line or refusal that names step 6, an agent reruns `--check`, reports its lines and removes nothing. The engineer removes what was left, each removal after `ls -lA '<folder>/'` on the folder that holds it, with the folder an absolute path, then reruns from step 1:
+   - a scratch directory in `~/.local/state`, the named folder or the root: `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, spelled as the listing shows it;
+   - on `Root: none`, a readiness file left in the named folder: `rm '<folder>/.agent-branch-records-root'`;
+   - on `Root: unusable`, a root left empty once its scratch directories are gone: `rmdir ~/.local/state/agent-branch-records`.
 
-- on the resolved root after step 4's `Archive: ready`, to show their terminal's own access;
-- on a root built by hand, before its `touch`, or before step 4 when its readiness file already exists;
-- after a smoke-test refusal, on the folder that failed, `~/.local/state` for the default folder or the named folder, to see the tool's own message.
-
-The smoke-test block is the hand form of the script's own smoke test. It takes a target folder, written as an absolute path because `~` does not expand inside the quotes. It creates nothing when the folder does not exist and never creates the root.
+The smoke-test block runs the script's own smoke test by hand, so the engineer sees the failing tool's message, which the script's reason leaves out. The engineer runs it from their own terminal on the folder that failed: `~/.local/state` for the default folder, otherwise the named folder, or the root after a failure during a cleanup run. Write the folder as an absolute path, because `~` does not expand inside the quotes.
 
 ```bash
 folder='<folder to test>'
@@ -104,12 +50,7 @@ mkdir -m 700 "$scratch" && {
 }
 ```
 
-Reading the block's result:
-
-- A block that prints nothing passed, provided no shell alias or function shadows `cp`, `mv`, `rm` or `diff`.
-- A failing command's message names the cause. It does not show that the volume cannot hold the archive.
-- A pass in the engineer's terminal beside the script's smoke-test failure points at the agent session's own access, which the ledger sweep also runs with, or at a different `cp`, `diff` or `mv` on the agent's PATH. The engineer then chooses another folder or gives the agent session's processes that access or tool.
-- The script's smoke test shows only the access and tool choice of its own process, because it runs the `cp -RPp`, `diff -r` and `mv` its PATH finds, as the snapshot writer does.
+The block passed when it prints nothing. A pass beside the script's failure points at the access or `PATH` of the session that ran the script: the engineer fixes that session's access or `PATH`, or chooses another folder.
 
 ## What a run prints
 
