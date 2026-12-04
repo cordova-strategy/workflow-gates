@@ -1,7 +1,6 @@
 """Subprocess tests for setup-branch-records-archive.py, run against real sibling scripts and the real archive lib.
 
-Each case builds its own HOME and config dir under `tmp_path`. `run_script` reports in `wrote` whether `tmp_path`
-changed around the run, and each case that expects no write asserts it. The faults that need a patched seam are in
+Each case builds its own HOME and config dir under `tmp_path`. The faults that need a patched seam are in
 test_setup_branch_records_archive_faults.py. The doc's § "Setup" and the module docstring own the output.
 """
 

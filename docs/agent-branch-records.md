@@ -109,7 +109,7 @@ Reading the block's result:
 - A block that prints nothing passed, provided no shell alias or function shadows `cp`, `mv`, `rm` or `diff`.
 - A failing command's message names the cause. It does not show that the volume cannot hold the archive.
 - A pass in the engineer's terminal beside the script's smoke-test failure points at the agent session's own access, which the ledger sweep also runs with, or at a different `cp`, `diff` or `mv` on the agent's PATH. The engineer then chooses another folder or gives the agent session's processes that access or tool.
-- The script's smoke test shows only the access and tool choice of its own process, because it runs the `cp -RPp`, `diff -r` and `mv` its PATH finds, as the archive writers do.
+- The script's smoke test shows only the access and tool choice of its own process, because it runs the `cp -RPp`, `diff -r` and `mv` its PATH finds, as the snapshot writer does.
 
 ## What a run prints
 

@@ -515,7 +515,7 @@ class ArchiveSetup:
         say(f"Root: created ({os.path.realpath(self.root)})")
 
     def smoke_test(self, staging_folder: Path) -> None:
-        """Mirrors the writers' `cp -RPp`, `diff -r` and `mv`."""
+        """Mirrors the snapshot writer's `cp -RPp`, `diff -r` and `mv`."""
         with step_role("creating the smoke-test scratch directory"):
             scratch = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=staging_folder))
         try:

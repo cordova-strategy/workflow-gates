@@ -647,7 +647,11 @@ def snapshot_tree(root: Path) -> dict[str, tuple]:
 def assert_setup_output_contract(
     stdout: str, stderr: str, *, returncode: int, is_check_run: bool, key_line_expected: bool = False
 ) -> None:
-    """The output rules every `setup-branch-records-archive.py` run obeys, whatever the case asserts besides."""
+    """The output rules a `setup-branch-records-archive.py` run obeys, whatever the case asserts besides.
+
+    The stdout rules hold only when no printed path holds a line break, which can split a stdout line into one with
+    any prefix, `Archive:` included.
+    """
     lines = stdout.splitlines()
     if not is_check_run:
         prefixed_stderr_lines = [line for line in stderr.splitlines() if line.startswith(SETUP_STDERR_PREFIX)]
