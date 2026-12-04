@@ -309,8 +309,8 @@ class TestSupersessionEdges:
 
         assert ledger.count() == _expect(terminal_by_disposition=expected_terminal, sessions_with_disposition_row=1)
 
-    @pytest.mark.parametrize("neutral_disposition", ["CONSULT", "CLEAN"])
-    def test_a_consult_or_clean_row_is_neither_terminal_nor_a_superseder(self, ledger, neutral_disposition):
+    @pytest.mark.parametrize("neutral_disposition", ["CONSULT", "CLEAN", "STOP"])
+    def test_a_row_that_takes_no_finding_is_neither_terminal_nor_a_superseder(self, ledger, neutral_disposition):
         neutral = _row(neutral_disposition, "n1", ref="d1", session_id="session-neutral")
         ledger.write("session-a", [_row(_DEFER, "d1"), neutral])
 

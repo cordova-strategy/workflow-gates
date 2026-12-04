@@ -49,6 +49,7 @@ import yaml
 # path, where the production config-keys.psv parser lives.
 from _config import schema as config_schema
 from _skill_md_helpers import (
+    _DISPOSITION_RULE_ANCHOR_RE,
     _IMPOSSIBLE_DATE_SKILL,
     _MALFORMED_YAML_SKILL,
     _PLUGINS_DIR,
@@ -693,8 +694,6 @@ class TestTotalListingBudgetUnderSonnet:
         violations = corpus_budget_violations(skill_paths, SKILL_LISTING_BUDGET_CHARS)
         assert not violations, "\n".join(violations)
 
-
-_DISPOSITION_RULE_ANCHOR_RE = re.compile(r"<!-- DISPOSITION_RULE:(\S+) (start|end) -->")
 
 # The DISPOSITION_RULE anchor regions in the corpus. Asserted as an
 # exact set, not just "each found anchor is non-trivial" — a corpus scan
