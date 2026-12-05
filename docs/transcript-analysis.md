@@ -1978,13 +1978,13 @@ Run this repository's copy of the script from this repository's checkout. Sessio
 - Each compaction pairs with the first `invoked_skills` attachment after it and before the next compaction in the same session file. An unpaired attachment counts only as a scan gap.
 - A compaction copied into a resumed or forked session counts once, with its attachment, by its `uuid`.
 - **Re-attached** counts copies of a skill in paired attachments. **Truncated** counts those that end in Claude Code's truncation marker, matched as one fixed text.
-- A copy over 20,000 code points without the marker records a scan gap. After Claude Code rewords the marker, a cut copy of 20,000 code points or fewer shows in neither Truncated nor a gap, so `truncated=0` does not show that nothing was cut.
+- A copy over 20,000 code points without the marker records a scan gap. If Claude Code rewords the marker, a cut copy of 20,000 code points or fewer shows in neither Truncated nor a gap, so `truncated=0` does not show that nothing was cut.
 - Most other `scan gaps:` counts are records, attachments or skill entries of an unexpected shape, which the counts skip. An attachment whose skill list is malformed leaves its compaction without an attachment.
 
 **Output.** Aggregates only: no session id, project name, path or skill content.
 - A skill prints by name only when this repository tracks it. A plugin skill prints as `<plugin>:<skill>` (unverified: no recorded plugin-skill attachment confirms that spelling). Every other name folds into one `(withheld — untracked skill)` row.
 - "Tracks" means the running checkout's git index, so a staged or local-only skill prints by name too.
-- Names match by attachment name alone, so a same-named copy from any repository counts in its row and can set the range.
+- Names match by attachment name alone, so a same-named copy from any source counts in its row and can set the range.
 - The cut-length range gives the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes. Only tracked skill names set it. Each unit's extreme is taken separately, so one line's three numbers can come from different copies.
 - When the tracked skills cannot be listed, every name is withheld and the range shows as unavailable. The causes are a failed `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
 
