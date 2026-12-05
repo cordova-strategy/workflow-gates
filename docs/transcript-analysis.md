@@ -1972,7 +1972,7 @@ The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir
 
 It reads the active config dir's `projects/` directory and follows any symlink under it. It counts the main thread only. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2).
 
-Run this repository's copy of the script from this repository's checkout. Sessions come from the working directory's repository, and skill names from the checkout whose copy of the script runs. A stowed copy counts as the checkout it is stowed from. From another repository's working directory, every printed figure, dates and cut-length range included, comes from that repository's sessions. From another checkout's copy, that checkout's skill names print.
+Sessions come from the working directory's repository, and skill names from the checkout whose copy of the script runs. A stowed copy counts as the checkout it is stowed from. From another repository's working directory, every printed figure, dates and cut-length range included, comes from that repository's sessions. From another checkout's copy, that checkout's skill names print.
 
 **Counts.**
 - Each compaction pairs with the first `invoked_skills` attachment after it and before the next compaction in the same session file. An unpaired attachment counts only as a scan gap.
