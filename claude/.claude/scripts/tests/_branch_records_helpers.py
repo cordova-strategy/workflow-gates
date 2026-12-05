@@ -628,8 +628,9 @@ def real_form_arguments(folder: Path, named: bool, mount_point_of: Callable[[Pat
 
 
 def snapshot_tree(root: Path) -> dict[str, tuple]:
-    """The no-write oracle for a refusal or a `--check`: equal snapshots before and after mean nothing changed.
+    """Equal snapshots mean no entry was added, removed or changed in kind, mode, link target or content.
 
+    An entry created and then removed, or rewritten with the same bytes, leaves the snapshots equal.
     An absent `root` gives an empty snapshot.
     """
     entries: dict[str, tuple] = {}
