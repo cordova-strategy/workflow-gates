@@ -17,16 +17,21 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, init_git_repo_with_commit
+from helpers import HOOKS_DIR, init_git_repo_with_commit, isolated_git_env
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
+    _GIT_WORKTREE_UNLOCK_TEXT,
     _build_harness_lock_reason,
     _dead_pid,
+    _guard_lock_file_bytes,
+    _guard_lock_reason,
     _live_claude_session_deny_text,
+    _lock_file_bytes,
     _locked_file_bytes,
     _names_unlock_outside_the_deferral,
     _seed_session,
+    _worktree_lock_file,
     _worktree_lock_reason,
 )
 
@@ -91,9 +96,10 @@ def _git_dir(worktree: Path) -> str:
     ).stdout.strip()
 
 
-def _lock_worktree(worktree: Path, reason: str) -> None:
+def _lock_worktree(worktree: Path, reason: str | None) -> None:
+    reason_args = [] if reason is None else ["--reason", reason]
     subprocess.run(
-        ["git", "-C", str(worktree), "worktree", "lock", str(worktree), "--reason", reason],
+        ["git", "-C", str(worktree), "worktree", "lock", str(worktree), *reason_args],
         check=True,
     )
 
@@ -104,10 +110,14 @@ def _run_collision_guard(
     home: Path,
     extra_env: dict | None = None,
     prelude: str = "",
+    empty_xdg_config_home: Path | None = None,
 ) -> subprocess.CompletedProcess:
-    """`prelude` is shell text run before sourcing _lib.sh, e.g. `set -u;`."""
+    """`prelude` is shell text run before sourcing _lib.sh, e.g. `set -u;`.
+    `empty_xdg_config_home`, when given, keeps ambient git config out of the guard's git calls (see isolated_git_env)."""
     env = {**os.environ, "HOME": str(home)}
     env.pop("CLAUDE_CONFIG_DIR", None)
+    if empty_xdg_config_home is not None:
+        env = isolated_git_env(env, empty_xdg_config_home)
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
@@ -232,7 +242,7 @@ def _install_porcelain_counting_git(
     --porcelain` calls against WT_PATH. Returns the extra_env for
     _run_collision_guard and the file holding the running count.
 
-    LOCK_REWRITE, when given, is written verbatim (plus a newline) to
+    LOCK_REWRITE, when given, is written as a `locked` file's bytes to
     WT_PATH's `locked` file during the LOCK_REWRITE_AT_READ-th counted call.
     That models a racing writer landing between two of the guard's reads. By
     default the rewriting call echoes the output it captured before the
@@ -254,8 +264,7 @@ def _install_porcelain_counting_git(
             mutate_lock = f'    rm -f "{_git_dir(wt_path)}/locked"\n'
         else:
             mutate_lock = (
-                f"""    printf '%s' "{lock_rewrite}" > "{_git_dir(wt_path)}/locked"\n"""
-                f"""    printf '\\n' >> "{_git_dir(wt_path)}/locked"\n"""
+                f"""    printf '%s' "{_lock_file_bytes(lock_rewrite).decode()}" > "{_git_dir(wt_path)}/locked"\n"""
             )
         rewrite_block = (
             f'  if [ "$count" -eq {lock_rewrite_at_read} ]; then\n'
@@ -605,14 +614,13 @@ exec "{real_git}" "$@"
         common_dir = _git_common_dir(repo)
         _seed_session(isolated_home, "self-race-session")
 
-        counting_env, counter_file = _install_porcelain_counting_git(
-            tmp_path, wt_path, lock_rewrite=f"claude-code pid {os.getpid()}"
-        )
+        racer_lock = _guard_lock_reason(os.getpid())
+        counting_env, counter_file = _install_porcelain_counting_git(tmp_path, wt_path, lock_rewrite=racer_lock)
 
         result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
         assert result.returncode == 0, result.stdout
         assert result.stdout == ""
-        assert _locked_file_bytes(wt_path) == f"claude-code pid {os.getpid()}\n".encode()
+        assert _locked_file_bytes(wt_path) == _lock_file_bytes(racer_lock)
         assert int(counter_file.read_text()) == 2, (
             "the wrapper's own counter must have observed both the "
             "self-lock-check read and the diagnostic reread for this to be "
@@ -639,7 +647,7 @@ exec "{real_git}" "$@"
 
         assert result.returncode == 0, result.stdout
         assert result.stdout == ""
-        assert _locked_file_bytes(wt_path) == f"{harness_lock}\n".encode()
+        assert _locked_file_bytes(wt_path) == _lock_file_bytes(harness_lock)
         claims = list(Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
         assert claims == [], f"recognizing the lock must not reclaim it, found {claims}"
         assert int(counter_file.read_text()) == 2, (
@@ -670,7 +678,7 @@ exec "{real_git}" "$@"
         assert result.returncode == 1
         assert _live_claude_session_deny_text(live_pid) in result.stdout, result.stdout
         assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
-        assert _locked_file_bytes(wt_path) == f"{harness_lock}\n".encode()
+        assert _locked_file_bytes(wt_path) == _lock_file_bytes(harness_lock)
         claims = list(Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
         assert claims == [], f"a live-holder deny must create no claim file, found {claims}"
         assert int(counter_file.read_text()) == 2, (
@@ -782,17 +790,13 @@ exec "{real_git}" "$@"
         common_dir = _git_common_dir(repo)
         _seed_session(isolated_home, "cleared-successor-session")
 
-        counting_env, counter_file = _install_porcelain_counting_git(
-            tmp_path, wt_path,
-            lock_rewrite=f"claude-code pid {os.getpid()} session cleared-predecessor-session",
-        )
+        racer_lock = _guard_lock_reason(os.getpid(), "cleared-predecessor-session")
+        counting_env, counter_file = _install_porcelain_counting_git(tmp_path, wt_path, lock_rewrite=racer_lock)
 
         result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
         assert result.returncode == 0, result.stdout
         assert result.stdout == ""
-        assert _worktree_lock_reason(wt_path) == (
-            f"locked claude-code pid {os.getpid()} session cleared-predecessor-session"
-        )
+        assert _locked_file_bytes(wt_path) == _lock_file_bytes(racer_lock)
         assert int(counter_file.read_text()) == 2, (
             "the wrapper's own counter must have observed both the "
             "self-lock-check read and the diagnostic reread for this to be "
@@ -820,16 +824,14 @@ exec "{real_git}" "$@"
             isolated_home, "cleared-successor-session", pid=dead_pid, start_time=_FIXED_START_TIME
         )
         _seed_session(isolated_home, "resumed-session")
-        rewritten_lock = f"claude-code pid {dead_pid} session resumed-session"
-        counting_env, counter_file = _install_porcelain_counting_git(
-            tmp_path, wt_path, lock_rewrite=rewritten_lock
-        )
+        racer_lock = _guard_lock_reason(dead_pid, "resumed-session")
+        counting_env, counter_file = _install_porcelain_counting_git(tmp_path, wt_path, lock_rewrite=racer_lock)
 
         result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
 
         assert result.returncode == 0, result.stdout
         assert result.stdout == ""
-        assert _locked_file_bytes(wt_path) == f"{rewritten_lock}\n".encode()
+        assert _locked_file_bytes(wt_path) == _lock_file_bytes(racer_lock)
         claims = list(Path(_git_dir(wt_path)).glob("claude-evicted-lock-*"))
         assert claims == [], f"recognizing the lock must not reclaim it, found {claims}"
         assert int(counter_file.read_text()) == 2, (
@@ -1019,9 +1021,7 @@ class TestCollisionGuardBranches:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 0
         assert result.stdout == ""
-        reason = _worktree_lock_reason(wt_path)
-        assert reason is not None
-        assert f"pid {os.getpid()}" in reason
+        assert _locked_file_bytes(wt_path) == _guard_lock_file_bytes(os.getpid(), "acquire-session")
 
     def test_self_lock_returns_immediately_without_reattempting_lock(self, isolated_home, tmp_path):
         """Pre-locking as self (bypassing the guard) and then calling the
@@ -1293,26 +1293,6 @@ class TestCollisionGuardBranches:
         assert result.returncode == 0
         assert result.stdout == ""
 
-    def test_truncated_session_token_lock_denies_with_manual_remedy(self, isolated_home, tmp_path):
-        """A lock reason whose session field is truncated to just the
-        `session` keyword (e.g. a `locked` file write killed mid-flight
-        by the 5s _lib_capped timeout) is unparseable -- denies with the
-        same manual remedy as any other malformed reason, never a false
-        self-match even though the pid field alone matches this
-        session's own pid."""
-        repo = tmp_path / "truncated-session-repo"
-        init_git_repo_with_commit(repo)
-        wt_path = tmp_path / "truncated-session-worktree"
-        _add_worktree(repo, wt_path, "truncated-session")
-        common_dir = _git_common_dir(repo)
-        _seed_session(isolated_home, "truncated-session-session")
-        _lock_worktree(wt_path, f"claude-code pid {os.getpid()} session")
-
-        result = _run_collision_guard(wt_path, common_dir, isolated_home)
-        assert result.returncode == 1
-        assert "git worktree unlock" in result.stdout
-        assert _worktree_lock_reason(wt_path) is not None, "guard must not auto-evict"
-
     def test_foreign_live_lock_denies_naming_pid(self, isolated_home, tmp_path, live_pid):
         repo = tmp_path / "foreign-live-repo"
         init_git_repo_with_commit(repo)
@@ -1370,19 +1350,53 @@ class TestCollisionGuardBranches:
         assert reason is not None
         assert f"pid {os.getpid()}" in reason
 
-    def test_unparseable_reason_lock_denies_with_manual_remedy(self, isolated_home, tmp_path):
+    @pytest.mark.parametrize(
+        ("make_reason", "absent_token"),
+        [
+            (lambda _pid: "reviewing", "reviewing"),
+            (lambda pid: _build_harness_lock_reason(pid, kind="session"), "claude session"),
+            (lambda _pid: 'reviewing "draft"', "draft"),
+            # Unquoted, this reason is a harness lock naming this process, which the guard would allow.
+            (lambda pid: _build_harness_lock_reason(pid, start="Mon Jan 01 00:00:00 2001 café"), "claude agent"),
+            # A truncated guard lock that names this process's own pid must never self-match.
+            (lambda pid: f"{_guard_lock_reason(pid)} session", "claude-code pid"),
+            (lambda _pid: None, "claude-code pid"),
+        ],
+        ids=[
+            "hand-set",
+            "harness-session-kind",
+            "quoted-porcelain-line-still-reads-as-locked",
+            "non-ascii-harness-reason-git-quotes",
+            "truncated-guard-session-field",
+            "no-reason",
+        ],
+    )
+    def test_unparseable_reason_lock_denies_deferring_to_engineer(
+        self, isolated_home, tmp_path, make_reason, absent_token
+    ):
+        """An unreadable lock reason, or none, denies deferring to the engineer
+        and naming the worktree and its lock file, never advising an unlock
+        that would strip a live holder's lock (GH-1621)."""
         repo = tmp_path / "unparseable-repo"
         init_git_repo_with_commit(repo)
         wt_path = tmp_path / "unparseable-worktree"
         _add_worktree(repo, wt_path, "unparseable")
         common_dir = _git_common_dir(repo)
         _seed_session(isolated_home, "unparseable-session")
-        _lock_worktree(wt_path, "reviewing")
+        _lock_worktree(wt_path, make_reason(os.getpid()))
+        lock_before = _locked_file_bytes(wt_path)
 
-        result = _run_collision_guard(wt_path, common_dir, isolated_home)
+        # The non-ASCII row needs git's default core.quotePath=true, which ambient config can turn off.
+        result = _run_collision_guard(
+            wt_path, common_dir, isolated_home, empty_xdg_config_home=tmp_path / "empty-xdg-config-home"
+        )
         assert result.returncode == 1
-        assert "git worktree unlock" in result.stdout
-        assert _worktree_lock_reason(wt_path) is not None, "guard must not auto-evict"
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
+        assert _DEFER_TO_ENGINEER_TEXT in result.stdout, result.stdout
+        assert absent_token not in result.stdout, result.stdout
+        assert _locked_file_bytes(wt_path) == lock_before, result.stdout
+        assert str(wt_path) in result.stdout, result.stdout
+        assert str(_worktree_lock_file(wt_path)) in result.stdout, result.stdout
 
     def test_missing_worktree_root_fails_closed(self, isolated_home, tmp_path):
         """A target_path that resolves to nothing (never existed, or was
@@ -1657,7 +1671,7 @@ class TestDeadLockReclaim:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
         assert "could not be cleared automatically" in result.stdout, result.stdout
-        assert "git worktree unlock" in result.stdout, result.stdout
+        assert _GIT_WORKTREE_UNLOCK_TEXT in result.stdout, result.stdout
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {dead_pid}" in reason, "a burnt claim must leave the original lock untouched"
@@ -1683,7 +1697,7 @@ class TestDeadLockReclaim:
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
         assert "could not be cleared automatically" in result.stdout, result.stdout
-        assert "git worktree unlock" in result.stdout, result.stdout
+        assert _GIT_WORKTREE_UNLOCK_TEXT in result.stdout, result.stdout
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {dead_pid}" in reason, "a burnt claim must leave the original lock untouched"

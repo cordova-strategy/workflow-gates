@@ -11,12 +11,20 @@
 # race — e.g. one session's `git reset --hard` silently wipes another's
 # uncommitted edits. Working in linked worktrees (`git worktree add`)
 # isolates each session's state — but only if each session gets its own
-# worktree. A git command that resolves into a linked worktree passes
-# through `_lib_worktree_collision_guard` (see _lib.sh) whenever that
-# worktree's lock is already held, denying when a *different* live session
-# holds it. Only a write can cause the guard to freshly acquire the lock,
-# closing the gap where two sessions independently anchor into the
-# identical worktree with no isolation between them at all.
+# worktree. `_lib_worktree_collision_guard` (see _lib.sh) judges every
+# write the full-parsing path resolves into a linked worktree. On the fast
+# path below, it also judges any command, read or write, when the session's
+# worktree lock is already present. That function's header states when it
+# denies. A read is allowed whatever the guard decides, because a fast-path
+# guard deny falls through to full parsing, which allows every read. A read
+# the hook cannot judge, for example when python3, the parser or the hook's
+# session git-dir query fails, is denied instead.
+# The guard taking the lock closes the gap where two sessions independently
+# anchor into the identical worktree with no isolation between them at all.
+# On the full-parsing path only a write can take it. On the fast path a read
+# can take it too, by reclaiming a dead holder's lock, or when the lock is
+# cleared between the pre-check and the guard's lock-file create. The Known
+# gaps below cover both routes.
 #
 # Threat model: this is a developer-machine guardrail against *accidental*
 # main-tree writes, not an adversarial boundary — the agent is cooperative,
@@ -82,11 +90,19 @@
 #     This is permanent debt until an agent is observed attempting a git write
 #     through one of these shapes against a checkout holding real work, not a
 #     throwaway test repo (docs/hooks.md § "Threat-model tiers").
-#   - The `cd`/`git rev-parse` resolution calls below have no timeout of
-#     their own (unlike the `python3` parser spawn) — a path backed by a
-#     stalled network filesystem could hang the call. Accepted for a
-#     developer-machine guardrail; not guarded against network-mount
-#     hangs the way the parser spawn is guarded against a runaway parse.
+#   - When the session's working directory is outside every repository, or in
+#     a working tree where enforcement is off (such as a linked worktree
+#     checked out before its repository committed the enforcement sentinel),
+#     the hook allows before parsing.
+#     - So a git write the command sends into any other working tree, a main
+#       working tree included, goes unjudged, by `cd`, `-C` or any other shape.
+#   - The `cd` builtins below that resolve a directory have no timeout,
+#     unlike the `_lib_capped` calls, so a path on a stalled network
+#     filesystem can hang the hook.
+#     - On Claude Code 2.1.295 or later, this hook's `onFailure: "block"`
+#       registration makes such a hang block the call once the harness
+#       timeout fires.
+#     - This is accepted for a developer-machine guardrail.
 #   - A newline does not split segments in the parser, so a command followed
 #     by a newline and a git write is judged as one segment. After a
 #     read-only subcommand or `cd <dir>` the write is never judged.
@@ -96,10 +112,19 @@
 #   - No cap on the size of the command string handed to the parser —
 #     bounded in practice by the 5s parser timeout, not by an explicit
 #     size check.
-#   - The four _lib_capped-wrapped git/python3 calls in this file run
+#   - The _lib_capped-wrapped git/python3 calls in this file run
 #     uncapped on a machine lacking both timeout(1) and gtimeout(1), so a
 #     stalled call (locked index, network mount) hangs this gate rather than
 #     degrading gracefully.
+#   - A failed or cap-killed repo-root query at the `REPO_ROOT=` line leaves
+#     the root empty, so the hook allows the command as if it ran outside a repo.
+#     - This holds for any non-zero exit status.
+#     - A timeout kill exits 124, 137 or 143.
+#     - GNU timeout's own failure exits 125.
+#     - git found but not invocable exits 126.
+#     - git missing from the hook's PATH exits 127.
+#     - So with git missing from the hook's PATH, this hook allows every git
+#       write in every enforced repo.
 #   - The collision guard's liveness check (`kill -0` on a stored PID) can
 #     rarely false-deny if that PID is reused by an unrelated process after
 #     the original session exited. For the guard's own lock, the false deny is
@@ -121,11 +146,35 @@
 #     See `_lib.sh`'s `_lib_worktree_collision_guard` known-gaps list.
 #   - A dead-PID lock the collision guard detects gets one claim-gated
 #     reclaim attempt (`_lib_worktree_reclaim_dead_lock` in `_lib.sh`) before
-#     falling back to a deny. A claim burnt by an interrupted eviction
-#     permanently disables auto-eviction for that one lock identity, and the
-#     deny message then names the manual `git worktree unlock <path>`
-#     remedy instead. See `_lib.sh`'s own Known-gaps list for the full
-#     bound.
+#     falling back to a deny.
+#     - A claim burnt by an interrupted eviction permanently disables
+#       auto-eviction for that one lock identity.
+#     - The deny then names the manual `git worktree unlock <path>` remedy
+#       only while the lock still holds the guard's own reason for the holder
+#       diagnosed dead.
+#     - Otherwise it defers to the engineer.
+#     - See `_lib.sh`'s own Known-gaps list for the full bound.
+#   - No worktree hook judges `git worktree unlock`, `git worktree remove -f -f`
+#     or `git worktree move -f -f`, which the read-only allowlist admits, or a
+#     write to or removal of `<git-dir>/locked`.
+#     - A deny's instruction not to unlock the worktree or edit or remove its
+#       lock file is therefore advice only.
+#     - Git's own refusal to remove or move a locked worktree advises `-f -f`
+#       or an unlock.
+#     - This is permanent debt until an agent is observed unlocking, or
+#       removing or moving with `-f -f`, a worktree whose lock another live
+#       process holds.
+#   - On a call whose guard allows a write after the pre-check found the lock
+#     file absent, this hook sends its note with an allow for the whole command.
+#     - So the permission prompt does not stop any other command on that call,
+#       before or after the write, an unlock included.
+#     - Deny and ask rules still apply to those commands.
+#     - Whether that allow also skips the auto-mode classifier is undocumented
+#       (docs/design-decisions/code-writer-self-review-send-back.md § "The `allow` on a spent marker").
+#     - So in auto mode such a command may get no review beyond deny and ask
+#       rules.
+#     - That allow is accepted debt, with no issue filed, until a risky command
+#       chained on that call is observed (docs/hooks.md § "Threat-model tiers").
 #   - The collision guard's liveness check can't distinguish a dead PID from
 #     one owned by a different user on a shared machine — out of scope for
 #     this guardrail's single-developer-machine threat model.
@@ -139,7 +188,9 @@
 #     session pair. For Claude Code the session file comes from
 #     capture-session-id.sh's SessionStart hook, and SessionStart necessarily
 #     precedes any PreToolUse in the same session.
-#     Reads stay an unconditional allow regardless of collision state.
+#     Reads stay allowed regardless of collision state, except a read full
+#     parsing denies (top of this header).
+#     The fast path allows such a read unparsed when the guard allows.
 #   - A fast-path collision denial falls through to full parsing rather
 #     than denying directly, so a denied write now costs roughly double
 #     the collision guard's git-subprocess calls plus a python3 spawn
@@ -155,18 +206,21 @@
 #     wrong message. On the fast path, this pre-check gates whether the
 #     guard runs at all.
 #   - The opposite-direction race also exists: a concurrent
-#     `git worktree unlock` between the pre-check and the guard's own read
-#     causes a real fresh acquisition that gets no message. On the fast
-#     path this race is the only route to an unmessaged fresh acquisition,
-#     since the guard is reached only when the lock is already present.
+#     `git worktree unlock` between the pre-check and the guard's lock-file
+#     create causes a real fresh acquisition that gets no message.
+#   - A dead holder's lock that the guard reclaims gets no note on either
+#     path, because the lock file was present at the pre-check.
+#   - The fast path's guard runs only when the lock file is present, so the
+#     concurrent-unlock race above and a reclaim are its only routes to
+#     taking the lock, for a read as well as a write.
 #   - Two near-simultaneous calls from the SAME session (e.g. two parallel
 #     subagents sharing this worktree) can both see "unlocked" before
 #     either write lands, firing the note twice for one real acquisition.
-#     This applies to the slow path's own pre-check and to
-#     require-worktree-for-file-writes.sh's identical-shaped pre-check; the
-#     fast path above runs no pre-check and emits no note. Low stakes: both
-#     calls belong to the same session, and the note's substance stays true
-#     either way, just possibly reported twice instead of once.
+#     - This applies to the slow path's own pre-check and to
+#       require-worktree-for-file-writes.sh's identical-shaped pre-check.
+#     - The fast path above emits no note.
+#     - The stakes are low, because both calls belong to the same session and
+#       the note stays true when reported twice.
 #   - That pre-check is a bash builtin `[ -e ... ]` (a single `stat(2)`),
 #     not wrapped in `_lib_capped`, because capping it would add a
 #     `timeout`+`test` subprocess spawn to the fast path's steady-state
@@ -469,7 +523,9 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
           exit 0
         }
         if $WAS_UNLOCKED; then
-          FRESH_LOCK_CONTEXT="Running 'git $subcmd' re-acquired the worktree lock for $effective_cwd, since worktree discipline allows only one live session per linked worktree at a time. If this was unintended, run 'git worktree unlock $effective_cwd' again."
+          # Repeats the guard's own root query, so the fallback needs a failure after that query succeeded, such as a cap kill or a worktree removed mid-hook.
+          fresh_lock_root=$(_lib_capped git -C "$effective_cwd" rev-parse --show-toplevel 2>/dev/null) || fresh_lock_root="$effective_cwd"
+          FRESH_LOCK_CONTEXT=$(_lib_worktree_fresh_lock_note "Running 'git $subcmd'" "$fresh_lock_root")
         fi
         continue
       fi

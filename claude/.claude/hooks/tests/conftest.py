@@ -194,12 +194,22 @@ def _worktree_lock_reason(worktree: Path) -> str | None:
     return None
 
 
+def _worktree_lock_file(worktree: Path) -> Path:
+    return absolute_git_dir(worktree) / "locked"
+
+
 def _locked_file_bytes(worktree: Path) -> bytes:
-    return (absolute_git_dir(worktree) / "locked").read_bytes()
+    return _worktree_lock_file(worktree).read_bytes()
 
 
-# Fixed text the worktree guard's denies emit, spelled out rather than read from _lib.sh.
-_DEFER_TO_ENGINEER_TEXT = "ask the engineer in chat, and do not unlock it yourself"
+# Fixed text the worktree guard and hooks emit, spelled out rather than read from _lib.sh or the hooks.
+_DEFER_TO_ENGINEER_TEXT = "ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself"
+_GIT_WORKTREE_UNLOCK_TEXT = "git worktree unlock"
+
+
+def _quoted_unlock_command(worktree_root: Path) -> str:
+    """The unlock command as the fresh-lock note quotes it; the closing quote keeps a path below the root from matching."""
+    return f"'{_GIT_WORKTREE_UNLOCK_TEXT} {worktree_root}'"
 
 
 def _live_claude_session_deny_text(pid: int) -> str:
@@ -212,8 +222,9 @@ def _dead_holder_deny_text(pid: int) -> str:
 
 def _names_unlock_outside_the_deferral(text: str, worktree_path: Path) -> bool:
     """Whether `text` mentions unlocking anywhere but the deferral instruction
-    and `worktree_path`, which is stripped because a temp path can contain "unlock"."""
-    without_path = text.replace(str(worktree_path), "")
+    and `worktree_path` and its lock file, which are stripped because a temp path can contain "unlock"."""
+    without_lock_file = text.replace(str(_worktree_lock_file(worktree_path)), "")
+    without_path = without_lock_file.replace(str(worktree_path), "")
     return "unlock" in without_path.replace(_DEFER_TO_ENGINEER_TEXT, "").lower()
 
 
@@ -226,6 +237,22 @@ def _build_harness_lock_reason(
     Tests that use it guard the fix for GH-1621."""
     start_field = "" if start is None else f" start {start}"
     return f"claude {kind} {name} (pid {pid}{start_field})"
+
+
+def _guard_lock_reason(pid: int | str, session_id: str | None = None) -> str:
+    """The reason the worktree guard writes in a lock it takes, spelled out rather than read from _lib.sh."""
+    session_field = f" session {session_id}" if session_id else ""
+    return f"claude-code pid {pid}{session_field}"
+
+
+def _lock_file_bytes(reason: str) -> bytes:
+    """A worktree `locked` file's bytes for REASON: the reason followed by one newline."""
+    return f"{reason}\n".encode()
+
+
+def _guard_lock_file_bytes(pid: int | str, session_id: str | None = None) -> bytes:
+    """The `locked` file bytes the worktree guard writes when it takes a lock, spelled out rather than read from _lib.sh."""
+    return _lock_file_bytes(_guard_lock_reason(pid, session_id))
 
 
 # A name review-pr-checkout.sh's worktree template could expand to.
@@ -649,6 +676,9 @@ def repo_with_optout(tmp_path):
     return repo
 
 
+_OPTED_IN_WORKTREE_SESSION_ID = "opted-in-with-worktree-session"
+
+
 @pytest.fixture
 def opted_in_with_worktree(opted_in_repo, tmp_path, isolated_home):
     """Opted-in repo with a linked worktree at a path that does NOT contain
@@ -663,5 +693,5 @@ def opted_in_with_worktree(opted_in_repo, tmp_path, isolated_home):
         cwd=opted_in_repo,
         check=True,
     )
-    _seed_session(isolated_home, "opted-in-with-worktree-session")
+    _seed_session(isolated_home, _OPTED_IN_WORKTREE_SESSION_ID)
     return opted_in_repo, wt_path

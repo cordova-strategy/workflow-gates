@@ -64,6 +64,7 @@ from ._cursor_payloads import (
 )
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
+    _GIT_WORKTREE_UNLOCK_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
@@ -1313,7 +1314,7 @@ def _assert_live_holder_deny_text(
     assert "cursor" not in text.lower()
     assert "claude" not in text.lower()
     assert _DEFER_TO_ENGINEER_TEXT in text
-    assert "git worktree unlock" not in text
+    assert _GIT_WORKTREE_UNLOCK_TEXT not in text
 
 
 def _guard(scene: Scene, worktree: Path, common_dir: str, payload: dict, *, claudecode: bool = False):
