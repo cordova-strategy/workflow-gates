@@ -560,10 +560,6 @@ _HAND_AUDITED_AGENTS_DIR_READERS: tuple[tuple[str, str], ...] = (
 
 class TestSelectPytestTargets:
     def test_hooks_change_selects_hooks_tests_and_transcript_analysis(self):
-        """TICKET_REFERENCE_DISCIPLINE_TEST_PATH is also selected: this is a
-        .py file under claude/, which that test statically scans.
-        The helper HOOK_HELPERS_RUN_BY_SCRIPTS_TESTS names also selects
-        SCRIPTS_TESTS_DIR, which runs it through the hook that calls it."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/deny-example.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -577,12 +573,6 @@ class TestSelectPytestTargets:
             assert {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR} <= set(helper_result.target_paths), helper_path
 
     def test_hooks_dir_shell_script_change_also_selects_scripts_tests(self):
-        """test_default_branch_resolution_is_shared.py (SCRIPTS_TESTS_DIR)
-        recursively globs claude/.claude/ for *.sh files, picking up
-        claude/.claude/hooks/.
-        Without this cross-domain exception, that check goes unrun on a
-        hooks-dir shell script change. _lib.sh is covered because
-        test_cursor_adapter_translate.py runs its fragment splitter."""
         hooks_dir_shell_script_targets = {
             _mod.HOOKS_TESTS_DIR, _mod.TRANSCRIPT_ANALYSIS_TEST_GLOB, _mod.TRANSCRIPT_DENIALS_TEST_PATH,
             _mod.SCRIPTS_TESTS_DIR,
@@ -593,9 +583,6 @@ class TestSelectPytestTargets:
             assert set(result.target_paths) == hooks_dir_shell_script_targets, changed_path
 
     def test_scripts_change_also_selects_ticket_reference_discipline_test(self):
-        """test_ticket_reference_discipline.py statically scans every
-        tracked .py file under claude/, including this one, for
-        ticket-prefixed identifiers and plan-phase-qualified labels."""
         result = _mod.select_pytest_targets(["claude/.claude/scripts/mark-terminal.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -603,12 +590,6 @@ class TestSelectPytestTargets:
         }
 
     def test_scripts_dir_shell_script_change_also_selects_hooks_and_skills_tests(self):
-        """test_shellcheck.py (HOOKS_TESTS_DIR) lints every tracked shell
-        script in the repo, including claude/.claude/scripts/*.sh.
-        SKILLS_TESTS_DIR's test_scripts_are_executable also
-        globs SCRIPTS_DIR/*.sh for an executable-bit check. Without these
-        cross-domain exceptions, SCRIPTS_DIR's domain rule claims the path
-        first and both checks go unrun."""
         result = _mod.select_pytest_targets(["claude/.claude/scripts/new-migration.sh"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.SCRIPTS_TESTS_DIR, _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
@@ -651,8 +632,6 @@ class TestSelectPytestTargets:
         assert result.reason == "unmatched-path"
 
     def test_skill_md_change_selects_skills_tests_transcript_analysis_and_doc_counts(self):
-        """test_doc_counts.py reads every name-only skill's SKILL.md frontmatter
-        (_name_only_skills_carrying_trigger_blocks), so any SKILL.md edit selects it."""
         result = _mod.select_pytest_targets(["claude-skills/skills/test-conventions/SKILL.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -661,10 +640,6 @@ class TestSelectPytestTargets:
         }
 
     def test_skill_auxiliary_md_change_selects_skills_tests(self):
-        """test_skill_citations_resolve_to_real_headings (SKILLS_TESTS_DIR)
-        scans every auxiliary sibling of a SKILL.md (SKILL_AUXILIARY_MD_NAMES),
-        not just SKILL.md itself -- a REFERENCES.md-only diff must domain-select
-        rather than fall open to the full suite."""
         result = _mod.select_pytest_targets(["claude-skills/skills/test-conventions/REFERENCES.md"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
@@ -680,24 +655,16 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {_mod.SKILLS_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
 
     def test_skill_default_template_md_change_selects_skills_tests(self):
-        """Same _is_skill_auxiliary_md_change rule as the REFERENCES.md and
-        ROUTING.md cases above, for the third filename in
-        SKILL_AUXILIARY_MD_NAMES -- a DEFAULT_TEMPLATE.md-only diff must
-        domain-select rather than fall open to the full suite."""
         result = _mod.select_pytest_targets(["claude-skills/skills/pr-description/DEFAULT_TEMPLATE.md"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
 
     def test_skill_auxiliary_files_module_change_also_selects_skills_tests(self):
-        """The row is hand-declared; without it SCRIPTS_DIR's domain rule
-        claims the path alone and skips the SKILLS_TESTS_DIR importers."""
         result = _mod.select_pytest_targets([_mod.SKILL_AUXILIARY_FILES_MODULE])
         assert result.is_full_suite is False
         assert _mod.SKILLS_TESTS_DIR in result.target_paths
 
     def test_timing_split_module_change_also_selects_the_pytest_collection_config_test(self):
-        """The row is hand-declared; test_pytest_collection_config.py imports the module by name, which
-        path-constant scanning cannot see."""
         result = _mod.select_pytest_targets([_mod.TIMING_SPLIT_MODULE])
         assert result.is_full_suite is False
         assert _mod.PYTEST_COLLECTION_CONFIG_TEST_PATH in result.target_paths
@@ -711,9 +678,6 @@ class TestSelectPytestTargets:
         assert _selection_covers(result.target_paths, _mod.PYTEST_COLLECTION_CONFIG_TEST_PATH)
 
     def test_non_skill_auxiliary_file_under_skills_is_unmatched_and_falls_open(self):
-        """A skill-directory file that is not SKILL.md or one of the
-        SKILL_AUXILIARY_MD_NAMES (REFERENCES.md, ROUTING.md,
-        DEFAULT_TEMPLATE.md) matches no skills domain rule and falls open."""
         result = _mod.select_pytest_targets(["claude-skills/skills/test-conventions/scratch.md"])
         assert result.is_full_suite is True
         assert result.reason == "unmatched-path"
@@ -724,20 +688,14 @@ class TestSelectPytestTargets:
         assert result.target_paths == (_mod.LOVABLE_CLOUD_TESTS_DIR,)
 
     def test_lovable_cloud_plugin_manifest_change_also_selects_skills_tests(self):
-        """test_plugin_manifests.py (in SKILLS_TESTS_DIR, not the
-        lovable-cloud domain) globs every plugin's .claude-plugin/plugin.json
-        by path. Without this cross-domain exception, LOVABLE_CLOUD_DIR's
-        broad domain rule claims the path first and the dependent test goes
-        unrun."""
         result = _mod.select_pytest_targets(["plugins/lovable-cloud/.claude-plugin/plugin.json"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.LOVABLE_CLOUD_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
 
     def test_other_plugin_manifest_change_also_selects_skills_tests(self):
-        """test_plugin_manifests.py globs every plugin's plugin.json, not
-        only lovable-cloud's. A plugin with no directory-wide DOMAIN_RULES
-        entry of its own must still match _is_plugin_manifest_change rather
-        than falling through to unmatched-path."""
+        """A plugin with no directory-wide DOMAIN_RULES entry of its own must
+        still match _is_plugin_manifest_change rather than falling through to
+        unmatched-path."""
         result = _mod.select_pytest_targets(["plugins/claude-hook-review/.claude-plugin/plugin.json"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
@@ -772,28 +730,18 @@ class TestSelectPytestTargets:
         assert not _mod._is_plugin_manifest_change("vendor/claude-hook-review/.claude-plugin/plugin.json")
 
     def test_lovable_cloud_hooks_change_also_selects_hooks_tests(self):
-        """test_hook_alignment.py and test_lib_session_identity.py both glob
-        plugins/*/hooks/*.sh into HOOKS_TESTS_DIR's checks. Without this
-        cross-domain exception, LOVABLE_CLOUD_DIR's broad domain rule claims
-        the path first and those checks go unrun."""
         result = _mod.select_pytest_targets(["plugins/lovable-cloud/hooks/deny-example.sh"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.LOVABLE_CLOUD_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
 
     def test_lovable_cloud_skills_change_also_selects_skills_tests(self):
-        """SKILLS_TESTS_DIR's tests glob plugins/*/skills/*/SKILL.md and
-        plugins/*/skills/**/REFERENCES.md into their checks.
-        Same cross-domain shape as the hooks and plugin-manifest cases
-        above."""
         result = _mod.select_pytest_targets(["plugins/lovable-cloud/skills/lovable-cloud-knowledge/SKILL.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.LOVABLE_CLOUD_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
 
     def test_lovable_cloud_agents_change_also_selects_skills_and_hooks_tests(self):
-        """SKILLS_TESTS_DIR's tests glob plugins/*/agents/*.md into their
-        checks. test_agent_roster.py (HOOKS_TESTS_DIR) globs the same path
-        for a cross-scope agent-name-collision check. plugins/lovable-cloud/agents/
-        doesn't exist on disk today, but both rules must hold the moment it's added."""
+        """plugins/lovable-cloud/agents/ need not exist on disk: this selection
+        must hold the moment it's added."""
         result = _mod.select_pytest_targets(["plugins/lovable-cloud/agents/reviewer.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -801,10 +749,6 @@ class TestSelectPytestTargets:
         }
 
     def test_lovable_cloud_scripts_shell_file_change_also_selects_hooks_tests(self):
-        """test_shellcheck.py lints every tracked shell script in the repo,
-        not just claude/.claude/hooks/. plugins/lovable-cloud/scripts/ and
-        plugins/lovable-cloud/lib/ both hold real shell scripts it covers,
-        so a change there must also select HOOKS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["plugins/lovable-cloud/scripts/new-migration"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.LOVABLE_CLOUD_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
@@ -814,13 +758,6 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {_mod.LOVABLE_CLOUD_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
 
     def test_skill_management_scripts_change_also_selects_hooks_tests(self):
-        """test_ticket_reference_discipline.py statically scans every
-        tracked .py file under plugins/ too, so this .py change now selects
-        TICKET_REFERENCE_DISCIPLINE_TEST_PATH alongside SKILLS_TESTS_DIR.
-        This path is also SKILL_STRUCTURE_VALIDATOR_MODULE, so it selects
-        HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR's test files, none of
-        which sits under SKILLS_TESTS_DIR, so declaring the row is the only
-        way any of them gets selected."""
         result = _mod.select_pytest_targets(["plugins/skill-management/scripts/validate_skill_structure.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -839,14 +776,11 @@ class TestSelectPytestTargets:
         assert result.reason == "unmatched-path"
 
     def test_skill_evals_runner_change_selects_skills_tests(self):
-        """Also selects every evals test in EVALS_TEST_TARGETS (see the SKILL_EVALS_RUNNER comment on
-        CROSS_DOMAIN_EXCEPTIONS)."""
         result = _mod.select_pytest_targets([_mod.SKILL_EVALS_RUNNER])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.SKILLS_TESTS_DIR, *_mod.EVALS_TEST_TARGETS}
 
     def test_evals_readme_change_selects_skills_tests_rather_than_falling_open(self):
-        """SKILLS_TESTS_DIR's tests read evals/README.md by path (their state-path doc scan)."""
         result = _mod.select_pytest_targets([_mod.EVALS_README_MD])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.SKILLS_TESTS_DIR}
@@ -862,38 +796,26 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
     def test_review_bench_fixtures_dir_change_selects_every_evals_test_target(self):
-        """evals/fixtures/review-bench/ selects the review_bench tests rather than falling open."""
         result = _mod.select_pytest_targets([f"{_mod.REVIEW_BENCH_FIXTURES_DIR}/normal-success/session-1.jsonl"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
     def test_review_bench_test_glob_member_change_selects_itself(self):
-        """A test_review_bench*.py file selects itself rather than falling open."""
         result = _mod.select_pytest_targets(["evals/test_review_bench_mining.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
     def test_explore_recall_fixture_change_selects_every_evals_test_target(self):
-        """evals/fixtures/explore-recall-cases.json is a sibling of
-        REVIEW_BENCH_FIXTURES_DIR, not a path under it. It selects the same
-        six-member EVALS_TEST_TARGETS set as the review_bench rows above rather
-        than falling open to FULL_SUITE_TARGETS, whose evals/ root runs every
-        evals test."""
         result = _mod.select_pytest_targets([_mod.MEASURE_EXPLORE_RECALL_FIXTURE])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
     def test_measure_subagent_model_resolution_test_change_also_selects_test_select_tests(self):
-        """An edit to evals/test_measure_subagent_model_resolution.py also
-        selects test_select_tests.py, because the hand-audited-reader test
-        reads that file by path."""
         result = _mod.select_pytest_targets([_mod.MEASURE_SUBAGENT_MODEL_RESOLUTION_TEST])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {*_mod.EVALS_TEST_TARGETS, _mod.SELECT_TESTS_TEST_PATH}
 
     def test_replay_bench_arms_test_change_also_selects_its_own_domain_and_test_select_tests(self):
-        """evals/test_replay_bench_arms.py lies outside the claude/ and plugins/ test trees, so
-        _is_test_source_change does not select test_select_tests.py for it; a standalone row does."""
         result = _mod.select_pytest_targets([_mod.REPLAY_BENCH_ARMS_TEST_PATH])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.REPLAY_BENCH_TEST_GLOB, _mod.SELECT_TESTS_TEST_PATH}
@@ -902,15 +824,11 @@ class TestSelectPytestTargets:
     def test_a_hand_audited_agents_dir_reader_change_selects_test_select_tests(
         self, target_attribute, _reader_test_name,
     ):
-        """test_hand_audited_agents_dir_target_defines_one_reader_taking_only_self reads each listed file by
-        path, so an edit to one must select test_select_tests.py or a scoped run misses a renamed reader."""
         result = _mod.select_pytest_targets([getattr(_mod, target_attribute)])
         assert result.is_full_suite is False, f"{target_attribute} selects the full suite, which hides a missing row"
         assert _mod.SELECT_TESTS_TEST_PATH in result.target_paths
 
     def test_measure_explore_recall_test_change_selects_its_own_test(self):
-        """The recall scorer's own test file selects itself and every other test in
-        EVALS_TEST_TARGETS rather than falling through to the full suite."""
         result = _mod.select_pytest_targets([_mod.MEASURE_EXPLORE_RECALL_TEST])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
@@ -926,7 +844,6 @@ class TestSelectPytestTargets:
         assert len(_mod.EVALS_TEST_TARGETS) == 6
 
     def test_evals_conftest_change_selects_every_test_it_applies_to(self):
-        """evals/conftest.py applies to every test in EVALS_TEST_TARGETS."""
         result = _mod.select_pytest_targets([_mod.EVALS_CONFTEST])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
@@ -939,16 +856,12 @@ class TestSelectPytestTargets:
         ],
     )
     def test_main_session_adherence_gate_tests_are_selected_by_its_module_its_tests_and_its_imports(self, changed_path):
-        """The gate's module imports measure_subagent_model_resolution, the explore-recall gate, run_skill_evals and
-        review_bench.runner."""
         result = _mod.select_pytest_targets([getattr(_mod, changed_path)])
         assert result.is_full_suite is False
         assert _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST in result.target_paths
         assert _mod.MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST in result.target_paths
 
     def test_main_session_adherence_module_change_also_selects_test_select_tests(self):
-        """test_select_tests.py reads the gate's module by path in its import-closure test, which
-        TestCrossDomainReadCompleteness cannot see."""
         result = _mod.select_pytest_targets([_mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {*_mod.EVALS_TEST_TARGETS, _mod.SELECT_TESTS_TEST_PATH}
@@ -974,8 +887,6 @@ class TestSelectPytestTargets:
         ids=["temp_project_file", "temp_project_staged_patch"],
     )
     def test_a_temp_project_fixture_change_selects_the_evals_tests_and_the_trigger_detector_test(self, path):
-        """test_trigger_detector.py seeds its project from these fixtures through run_skill_evals, an edge
-        no import row models."""
         result = _mod.select_pytest_targets([path])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {*_mod.EVALS_TEST_TARGETS, *_mod.SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER}
@@ -987,41 +898,29 @@ class TestSelectPytestTargets:
         assert _mod.MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST in result.target_paths
 
     def test_measure_subagent_model_resolution_change_selects_its_own_test(self):
-        """Selects its own test rather than the full suite. Also selects
-        MEASURE_EXPLORE_RECALL_TEST: the recall scorer imports this module
-        directly."""
         result = _mod.select_pytest_targets([_mod.MEASURE_SUBAGENT_MODEL_RESOLUTION])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
     def test_measure_explore_recall_change_selects_its_own_test_and_the_sibling_pair(self):
-        """Vice versa of the row above: an edit to the recall scorer itself
-        also re-selects measure_subagent_model_resolution's own test, since
-        both files fold into the same review_bench predicate."""
         result = _mod.select_pytest_targets([_mod.MEASURE_EXPLORE_RECALL])
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
     def test_review_bench_scripts_dependency_change_also_selects_review_bench_tests(self):
-        """Every _REVIEW_BENCH_SCRIPTS_DEPENDENCIES member also selects REVIEW_BENCH_TEST_GLOB
-        (see that constant's comment on CROSS_DOMAIN_EXCEPTIONS). Membership rather than
-        set equality, so the generic scripts-directory row can gain or lose its own targets
-        without invalidating this row's assertion."""
+        """Membership rather than set equality, so the generic scripts-directory row can gain or lose its own
+        targets without invalidating this row's assertion."""
         for dependency in sorted(_mod._REVIEW_BENCH_SCRIPTS_DEPENDENCIES):
             result = _mod.select_pytest_targets([dependency])
             assert result.is_full_suite is False, dependency
             assert _mod.REVIEW_BENCH_TEST_GLOB in result.target_paths, dependency
 
     def test_replay_bench_package_change_selects_the_replay_tests_and_test_select_tests(self):
-        """test_select_tests.py reads the replay package's files by path from a function body, which
-        TestCrossDomainReadCompleteness cannot see."""
         result = _mod.select_pytest_targets([f"{_mod.REPLAY_BENCH_DIR}/tasks.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.REPLAY_BENCH_TEST_GLOB, _mod.SELECT_TESTS_TEST_PATH}
 
     def test_replay_bench_runner_change_selects_the_replay_bench_target_set(self):
-        """The runner joins the scanned set of the guards in test_select_tests.py, so a scoped run
-        after a runner edit must include that file."""
         result = _mod.select_pytest_targets([_mod.REPLAY_BENCH_RUNNER])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.REPLAY_BENCH_TEST_GLOB, _mod.SELECT_TESTS_TEST_PATH}
@@ -1065,17 +964,12 @@ class TestSelectPytestTargets:
                 assert _selection_covers(result.target_paths, replay_test_path), (relative_path, replay_test_path)
 
     def test_replay_bench_scripts_dependency_change_also_selects_replay_bench_tests(self):
-        """Every _REVIEW_BENCH_SCRIPTS_DEPENDENCIES member also selects REPLAY_BENCH_TEST_GLOB:
-        evals/replay_bench imports review_bench, which imports each of them."""
         for dependency in sorted(_mod._REVIEW_BENCH_SCRIPTS_DEPENDENCIES):
             result = _mod.select_pytest_targets([dependency])
             assert result.is_full_suite is False, dependency
             assert _mod.REPLAY_BENCH_TEST_GLOB in result.target_paths, dependency
 
     def test_config_dir_module_change_also_selects_the_measure_subagent_test(self):
-        """measure_subagent_model_resolution.py reaches _config_dir.py through
-        run_skill_evals.py, and measure_explore_recall.py reaches it the same
-        way by importing measure_subagent_model_resolution directly."""
         result = _mod.select_pytest_targets(["claude/.claude/scripts/_config_dir.py"])
         assert result.is_full_suite is False
         assert _mod.MEASURE_SUBAGENT_MODEL_RESOLUTION_TEST in result.target_paths
@@ -1166,12 +1060,6 @@ class TestSelectPytestTargets:
         assert self._relative_import_line_numbers("from replay_bench import tasks\n") == []
 
     def test_handoff_skill_md_change_also_selects_scripts_and_hooks_tests(self):
-        """test_check_handoff.py (SCRIPTS_TESTS_DIR) reads HANDOFF_SKILL_MD's
-        exact file by path, not by import.
-        test_restore_authorization_boundary_on_compact.py (HOOKS_TESTS_DIR)
-        also reads it by path, asserting hook-named tokens are a subset of
-        its §3.5 list. Without these cross-domain exceptions, the skills
-        domain rule claims the path first and both checks go unrun."""
         result = _mod.select_pytest_targets([_mod.HANDOFF_SKILL_MD])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1180,11 +1068,6 @@ class TestSelectPytestTargets:
         }
 
     def test_marker_clear_stale_py_change_also_selects_hooks_tests(self):
-        """TestMarkerScriptClearStale (HOOKS_TESTS_DIR's test_marker_script.py)
-        exercises marker-clear-stale.py end-to-end only via `marker.sh
-        clear-stale`'s subprocess call, never by import or by-path read.
-        Without this cross-domain exception, the scripts domain rule claims
-        the path first and that HOOKS_TESTS_DIR coverage goes unrun."""
         result = _mod.select_pytest_targets([_mod.MARKER_CLEAR_STALE_PY])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1193,11 +1076,6 @@ class TestSelectPytestTargets:
         }
 
     def test_review_pr_audit_script_change_also_selects_scripts_tests(self):
-        """test_review_pr_lib.py (SCRIPTS_TESTS_DIR) runs the audit script and
-        compares its stdout byte-for-byte to the clean-document constant, by a
-        function-local path read. Without this cross-domain exception, the
-        review-pr domain rule claims the path first and that coverage goes
-        unrun."""
         result = _mod.select_pytest_targets([_mod.REVIEW_PR_AUDIT_SCRIPT])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1206,36 +1084,21 @@ class TestSelectPytestTargets:
         }
 
     def test_skill_files_read_by_hook_tests_each_also_select_hooks_tests(self):
-        """Every SKILL_FILES_READ_BY_HOOK_TESTS member is read by exact path
-        from a test under HOOKS_TESTS_DIR -- e.g.
-        test_reconciliation_block_consistency.py reads CODE_REVIEW_SKILL_MD
-        to diff its Reconciliation block against PLAN_REVIEW_ROUTING_MD.
-        Without this cross-domain exception, the skills domain rule (or a
-        plugin rule, for SKILL_REVIEW_SKILL_MD) claims the path first and the
-        HOOKS_TESTS_DIR check goes unrun."""
         for skill_md_path in _mod.SKILL_FILES_READ_BY_HOOK_TESTS:
             result = _mod.select_pytest_targets([skill_md_path])
             assert result.is_full_suite is False, skill_md_path
             assert _mod.HOOKS_TESTS_DIR in result.target_paths, skill_md_path
 
     def test_plan_review_routing_md_change_also_selects_hooks_tests(self):
-        """test_reconciliation_block_consistency.py (HOOKS_TESTS_DIR) reads
-        PLAN_REVIEW_ROUTING_MD's exact file by path to diff its
-        Reconciliation block against CODE_REVIEW_SKILL_MD. Pinned directly
-        here (GH-847) rather than only implied by frozenset membership."""
+        """Pinned directly here (GH-847) rather than only implied by
+        SKILL_FILES_READ_BY_HOOK_TESTS membership."""
         result = _mod.select_pytest_targets([_mod.PLAN_REVIEW_ROUTING_MD])
         assert result.is_full_suite is False
         assert _mod.HOOKS_TESTS_DIR in result.target_paths
 
     def test_skill_management_hooks_and_skills_change_selects_matching_domain_tests(self):
-        """test_hook_alignment.py and test_lib_session_identity.py glob plugins/*/hooks/*.sh
-        generically, across every plugin, not only lovable-cloud, so a
-        skill-management hooks change selects HOOKS_TESTS_DIR.
-        SKILLS_TESTS_DIR's tests glob plugins/*/skills/*/SKILL.md just as generically,
-        so a skill-management skills change selects SKILLS_TESTS_DIR too.
-        This exact SKILL.md is also SKILL_REVIEW_SKILL_MD, which
-        test_require_skill_review.py reads by path from HOOKS_TESTS_DIR, so
-        HOOKS_TESTS_DIR is selected as well."""
+        """plugins/skill-management/skills/skill-review/SKILL.md is also SKILL_REVIEW_SKILL_MD, so its change
+        selects HOOKS_TESTS_DIR as well."""
         result = _mod.select_pytest_targets(["plugins/skill-management/hooks/require-skill-review.sh"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
@@ -1245,9 +1108,6 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {_mod.SKILLS_TESTS_DIR, _mod.HOOKS_TESTS_DIR}
 
     def test_npm_semver_hooks_and_skills_change_selects_matching_domain_tests(self):
-        """Same plugin-generic plugins/*/hooks/*.sh and
-        plugins/*/skills/*/SKILL.md globs as skill-management, for
-        npm-semver."""
         result = _mod.select_pytest_targets(["plugins/npm-semver/hooks/require-npm-version-bump.sh"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
@@ -1257,9 +1117,6 @@ class TestSelectPytestTargets:
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
 
     def test_plugin_semver_hooks_and_skills_change_selects_matching_domain_tests(self):
-        """Same plugin-generic plugins/*/hooks/*.sh and
-        plugins/*/skills/*/SKILL.md globs as skill-management, for
-        plugin-semver."""
         result = _mod.select_pytest_targets(["plugins/plugin-semver/hooks/require-plugin-version-bump.sh"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
@@ -1269,12 +1126,8 @@ class TestSelectPytestTargets:
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
 
     def test_claude_hook_review_skills_change_selects_skills_tests(self):
-        """Same plugin-generic plugins/*/skills/*/SKILL.md glob as
-        skill-management, for claude-hook-review.
-
-        This plugin has no hooks/ directory of its own, only skills/, so
-        only the SKILL.md case applies.
-        """
+        """This plugin has no hooks/ directory of its own, only skills/, so
+        only the SKILL.md case applies."""
         result = _mod.select_pytest_targets(["plugins/claude-hook-review/skills/claude-hook-review/SKILL.md"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
@@ -1366,10 +1219,6 @@ class TestSelectPytestTargets:
         assert result.target_paths == _mod.FULL_SUITE_TARGETS
 
     def test_agents_dir_change_selects_the_declared_agents_dir_readers(self):
-        """Tests that read claude/.claude/agents/*.md by path, not by import,
-        are selected by the cross-domain exception; without it a change there
-        falls open to the full suite. _HAND_AUDITED_AGENTS_DIR_READERS carries
-        the hand-audited targets."""
         result = _mod.select_pytest_targets(["claude/.claude/agents/code-writer.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1450,9 +1299,6 @@ class TestSelectPytestTargets:
         assert result.target_paths == ()
 
     def test_transcript_analysis_doc_md_change_selects_scripts_hooks_and_skills_tests(self):
-        """test_transcript_review_rounds.py (SCRIPTS_TESTS_DIR) reads
-        docs/transcript-analysis.md's content by path, in addition to the
-        docs/ blanket's HOOKS_TESTS_DIR and SKILLS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["docs/transcript-analysis.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1460,9 +1306,6 @@ class TestSelectPytestTargets:
         }
 
     def test_private_project_redaction_doc_md_change_selects_scripts_hooks_and_skills_tests(self):
-        """test_transcript_review_rounds.py (SCRIPTS_TESTS_DIR) reads
-        docs/private-project-redaction.md's content by path, in addition to
-        the docs/ blanket's HOOKS_TESTS_DIR and SKILLS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["docs/private-project-redaction.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1470,9 +1313,6 @@ class TestSelectPytestTargets:
         }
 
     def test_pr_cost_doc_md_change_selects_scripts_hooks_and_skills_tests(self):
-        """test_transcript_review_cost_by_size.py (SCRIPTS_TESTS_DIR) reads
-        docs/pr-cost.md's content by path, in addition to the docs/ blanket's
-        HOOKS_TESTS_DIR and SKILLS_TESTS_DIR."""
         result = _mod.select_pytest_targets(["docs/pr-cost.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1480,11 +1320,6 @@ class TestSelectPytestTargets:
         }
 
     def test_transcript_analysis_architecture_doc_md_change_selects_scripts_hooks_and_skills_tests(self):
-        """test_transcript_analysis_architecture_doc.py (SCRIPTS_TESTS_DIR)
-        reads this exact file's content by path to pin its module list, in
-        addition to the docs/ blanket's HOOKS_TESTS_DIR and SKILLS_TESTS_DIR,
-        since SKILLS_TESTS_DIR's test_doc_has_no_state_path also parametrizes
-        over it."""
         result = _mod.select_pytest_targets([_mod.TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1492,10 +1327,6 @@ class TestSelectPytestTargets:
         }
 
     def test_docs_dir_change_selects_hooks_and_skills_tests(self):
-        """The docs/ blanket covers any file directly under docs/:
-        test_hook_alignment.py, test_doc_counts.py (both HOOKS_TESTS_DIR),
-        and SKILLS_TESTS_DIR's test_doc_has_no_state_path
-        all read docs/*.md files by path."""
         result = _mod.select_pytest_targets(["docs/some-guide.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
@@ -1512,11 +1343,6 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
 
     def test_readme_md_change_selects_hooks_skills_and_routing_guard_capture_tests(self):
-        """test_doc_counts.py (HOOKS_TESTS_DIR) pins reviewer-agent and
-        token-cap counts in README.md. SKILLS_TESTS_DIR's
-        test_doc_has_no_state_path also reads it for the
-        per-account state-path contract. test_transcript_routing_guard_capture.py
-        reads it for a heading a printed message cites."""
         result = _mod.select_pytest_targets([_mod.README_MD])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1524,26 +1350,16 @@ class TestSelectPytestTargets:
         }
 
     def test_install_sh_change_selects_hooks_tests(self):
-        """The eleven test_install_sh_*.py modules and test_shellcheck.py,
-        both in HOOKS_TESTS_DIR, read install.sh by path."""
         result = _mod.select_pytest_targets([_mod.INSTALL_SH])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
 
     def test_install_dev_sh_change_selects_hooks_and_scripts_tests(self):
-        """test_install_dev.py (SCRIPTS_TESTS_DIR) reads install-dev.sh by
-        path. test_shellcheck.py (HOOKS_TESTS_DIR) also lints it, and
-        test_deny_network_installs.py and
-        test_install_sh_contributor_intent_prompt.py (both HOOKS_TESTS_DIR)
-        each reference it."""
         result = _mod.select_pytest_targets([_mod.INSTALL_DEV_SH])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR}
 
     def test_root_scripts_dir_script_selects_hooks_and_scripts_tests(self):
-        """test_shellcheck.py and test_shell_lib_function_liveness.py
-        (HOOKS_TESTS_DIR) lint or scan every tracked shell file under scripts/;
-        test_venv_run.py (SCRIPTS_TESTS_DIR) runs scripts/venv-run.sh by path."""
         result = _mod.select_pytest_targets(["scripts/venv-run.sh"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR}
@@ -1554,12 +1370,6 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR}
 
     def test_claude_settings_json_change_selects_hooks_skills_and_scripts_tests(self):
-        """test_hook_alignment.py and test_doc_counts.py (HOOKS_TESTS_DIR)
-        read this file's permissions and skillOverrides entries by path.
-        test_skills.py (SKILLS_TESTS_DIR) reads it for the
-        skillOverrides-to-docs/skills.md cross-check.
-        test_claude_enable_tool.py:199 (SCRIPTS_TESTS_DIR) reads it by path
-        to assert which settings payload backs a re-enabled session."""
         result = _mod.select_pytest_targets([_mod.CLAUDE_SETTINGS_JSON])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1577,8 +1387,6 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
 
     def test_rgignore_change_selects_hooks_tests(self):
-        """test_design_decision_files.py (HOOKS_TESTS_DIR) checks that a
-        docs/design-decisions link to .rgignore resolves."""
         result = _mod.select_pytest_targets([".rgignore"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
@@ -1593,18 +1401,11 @@ class TestSelectPytestTargets:
         }
 
     def test_root_skills_dir_change_selects_skills_tests(self):
-        """SKILLS_TESTS_DIR's _all_skill_md_files() globs
-        .claude/skills/*/SKILL.md by path, one of three SKILL.md-glob roots
-        alongside SKILLS_DIR and plugins/*/skills/*/SKILL.md."""
         result = _mod.select_pytest_targets([".claude/skills/code-review-claude-config/SKILL.md"])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.SKILLS_TESTS_DIR,)
 
     def test_root_settings_json_change_selects_hooks_and_scripts_tests(self):
-        """test_claude_md_excludes.py (HOOKS_TESTS_DIR) reads the repo-root
-        .claude/settings.json's claudeMdExcludes entry by path, and
-        test_review_pr_post.py (SCRIPTS_TESTS_DIR) reads its permissions.allow
-        entries."""
         result = _mod.select_pytest_targets([_mod.ROOT_SETTINGS_JSON])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR}
@@ -1617,19 +1418,11 @@ class TestSelectPytestTargets:
         ],
     )
     def test_root_hook_arming_marker_change_selects_only_hooks_tests(self, marker_path):
-        """test_deny_private_project_refs.py and test_require_stow_reminder.py
-        (HOOKS_TESTS_DIR) assert that the repo-root marker that arms their hook
-        exists. A marker with no rule is an unmapped path, which selects the
-        full suite."""
         result = _mod.select_pytest_targets([marker_path])
         assert result.is_full_suite is False
         assert result.target_paths == (_mod.HOOKS_TESTS_DIR,)
 
     def test_review_pr_skill_md_change_also_selects_scripts_tests(self):
-        """test_review_pr_post.py (SCRIPTS_TESTS_DIR) reads review-pr/SKILL.md
-        by path. Without this cross-domain exception, a SKILL.md change
-        selects none of SCRIPTS_TESTS_DIR, so that coverage goes unrun. A
-        different skill's SKILL.md is the contrast case."""
         review_pr_result = _mod.select_pytest_targets([_mod.REVIEW_PR_SKILL_MD])
         other_skill_result = _mod.select_pytest_targets(["claude-skills/skills/test-conventions/SKILL.md"])
         assert review_pr_result.is_full_suite is False
@@ -1638,11 +1431,6 @@ class TestSelectPytestTargets:
         assert _mod.SCRIPTS_TESTS_DIR not in other_skill_result.target_paths
 
     def test_period_cost_report_skill_md_change_also_selects_scripts_tests(self):
-        """test_transcript_period_cost.py (SCRIPTS_TESTS_DIR) reads
-        period-cost-report/SKILL.md by path, for its notice-tag and prose
-        tripwire. Without this cross-domain exception, a SKILL.md change
-        selects none of SCRIPTS_TESTS_DIR, so that coverage goes unrun. A
-        different skill's SKILL.md is the contrast case."""
         period_cost_result = _mod.select_pytest_targets([_mod.PERIOD_COST_REPORT_SKILL_MD])
         other_skill_result = _mod.select_pytest_targets(["claude-skills/skills/test-conventions/SKILL.md"])
         assert period_cost_result.is_full_suite is False
@@ -1654,11 +1442,7 @@ class TestSelectPytestTargets:
         """`_is_under(p, SKILLS_TESTS_DIR)` mirrors the hooks and scripts
         domains' own blanket `_is_under()` rules, so a file anywhere under
         the skills test tree -- not just a literal `SKILL.md` -- selects
-        `SKILLS_TESTS_DIR`. TICKET_REFERENCE_DISCIPLINE_TEST_PATH is also
-        selected: this is a .py file under claude-skills/, which that test's
-        scan covers. SELECT_TESTS_TEST_PATH is selected too: test_skills.py
-        is itself in _test_corpus(), so a change to it can introduce a
-        module-level constant the completeness scan must see."""
+        `SKILLS_TESTS_DIR`."""
         result = _mod.select_pytest_targets(["claude-skills/skills/tests/test_skills.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1667,11 +1451,8 @@ class TestSelectPytestTargets:
         }
 
     def test_non_lovable_cloud_plugin_agents_change_selects_hooks_and_skills_tests(self):
-        """test_agent_roster.py (HOOKS_TESTS_DIR) and SKILLS_TESTS_DIR's
-        tests both glob plugins/*/agents/*.md generically, not
-        just lovable-cloud's. npm-semver doesn't need an agents/ directory
-        to exist on disk for this -- select_pytest_targets is a pure
-        path-string mapping."""
+        """npm-semver doesn't need an agents/ directory to exist on disk for
+        this -- select_pytest_targets is a pure path-string mapping."""
         result = _mod.select_pytest_targets(["plugins/npm-semver/agents/reviewer.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {_mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR}
@@ -1815,7 +1596,7 @@ class TestSelectPytestTargets:
 
     def test_claude_tests_dir_py_change_is_domain_selected(self):
         """Every .py file under claude/.claude/tests/ matches CLAUDE_TESTS_DIR's
-        own domain rule, so a change to either of its two real test modules
+        own domain rule, so a change to any of its test modules
         resolves through DOMAIN_RULES rather than the unmatched-path
         fallback."""
         result = _mod.select_pytest_targets(["claude/.claude/tests/test_statusline_command.py"])
@@ -1827,12 +1608,6 @@ class TestSelectPytestTargets:
         assert result.reason == "domain-selected"
 
     def test_statusline_command_test_module_change_selects_exactly_three_targets(self):
-        """test_statusline_command.py matches three predicates at once:
-        CLAUDE_TESTS_DIR's own domain rule, _is_py_source_under_claude_or_plugins
-        (a .py file under claude/), and _is_test_source_change (a test_*.py
-        file directly inside a tests/ directory). CLAUDE_TESTS_DIR's own
-        domain rule is the only one of the three that contributes
-        CLAUDE_TESTS_DIR here."""
         result = _mod.select_pytest_targets(["claude/.claude/tests/test_statusline_command.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1840,11 +1615,6 @@ class TestSelectPytestTargets:
         }
 
     def test_statusline_command_sh_change_selects_hooks_scripts_and_claude_tests(self):
-        """test_statusline_command.py (CLAUDE_TESTS_DIR) reads this exact
-        file by path. test_shellcheck.py (HOOKS_TESTS_DIR) lints every
-        tracked shell script, and
-        test_default_branch_resolution_is_shared.py (SCRIPTS_TESTS_DIR)
-        recursively globs claude/.claude/ for *.sh files."""
         result = _mod.select_pytest_targets([_mod.STATUSLINE_COMMAND_SH])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1864,7 +1634,6 @@ class TestSelectPytestTargets:
 
         assert result.is_full_suite is False
         assert _mod.HOOKS_TESTS_DIR in result.target_paths
-        # Tests import config_rows by name, which path scanning cannot see, so the rule selects both suites whole.
         assert _mod.SCRIPTS_TESTS_DIR in result.target_paths
 
     def test_non_py_file_under_claude_or_plugins_does_not_select_hooks_tests_via_the_new_predicate(self):
@@ -1883,10 +1652,6 @@ class TestSelectPytestTargets:
         assert _mod._is_py_source_under_claude_or_plugins(_mod.SKILL_EVALS_RUNNER) is False
 
     def test_config_module_change_selects_its_declared_importers(self):
-        """HOOKS_TESTS_IMPORTING_CONFIG's and SKILLS_TESTS_IMPORTING_CONFIG's
-        test files import CONFIG_MODULE by name, invisible to path-constant
-        scanning, so its declared CROSS_DOMAIN_EXCEPTIONS row is the only
-        thing that selects them for this change."""
         result = _mod.select_pytest_targets([_mod.CONFIG_MODULE])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1900,15 +1665,6 @@ class TestSelectPytestTargets:
         assert "claude-skills/skills/tests/test_skills.py" in result.target_paths
 
     def test_config_dir_module_change_selects_all_four_declared_importer_sets(self):
-        """CONFIG_DIR_MODULE's own row selects four declared importer sets:
-        - HOOKS_TESTS_IMPORTING_CONFIG's test files, via _config.py's own import
-        - SKILLS_TESTS_IMPORTING_CONFIG's test files, via _config.py's own import
-        - REVIEW_LEDGER_SCRIPT_TEST_PATH, via transcript_analysis.author_outcome -> scope -> _config_dir
-        - SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER's test files, via run_skill_evals
-        A fifth contributor, the _REVIEW_BENCH_SCRIPTS_DEPENDENCIES row, adds every test in EVALS_TEST_TARGETS.
-        A sixth contributor, the TRANSCRIPT_ANALYSIS_SCRIPT row, adds NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH.
-        A seventh, the COMPACTION_CONTEXT_SCRIPT row, adds RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH.
-        """
         result = _mod.select_pytest_targets([_mod.CONFIG_DIR_MODULE])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1962,10 +1718,7 @@ class TestSelectPytestTargets:
         ids=["script", "package-module", "config", "config-dir", "branch-records"],
     )
     def test_transcript_analysis_script_import_closure_selects_the_error_mode_nudge_test(self, changed_path):
-        """test_nudge_error_mode_analysis.py runs the real transcript-analysis.py, and through it the script's
-        first-party imports, as a subprocess of nudge-error-mode-analysis.sh. It builds that path inside a
-        function body, which TestCrossDomainReadCompleteness cannot see, so only this row selects it for
-        these paths. The test path is hand-typed so a constant retyped to another existing file fails here."""
+        """The test path is hand-typed so a constant retyped to another existing file fails here."""
         assert (_REPO_ROOT / changed_path).is_file()
         result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
@@ -1981,19 +1734,14 @@ class TestSelectPytestTargets:
         ids=["script", "package-module", "config-dir"],
     )
     def test_compaction_context_import_closure_selects_the_session_state_hook_test(self, changed_path):
-        """test_restore_session_state_on_compact.py runs the real compaction-context.py, and through it the script's
-        first-party imports, as a subprocess of restore-session-state-on-compact.sh. Those imports load at run
-        time, which TestCrossDomainReadCompleteness cannot see, so only this row selects it for these paths.
-        The test path is hand-typed so a constant retyped to another existing file fails here."""
+        """The test path is hand-typed so a constant retyped to another existing file fails here."""
         assert (_REPO_ROOT / changed_path).is_file()
         result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
         assert "claude/.claude/hooks/tests/test_restore_session_state_on_compact.py" in result.target_paths
 
     def test_compaction_context_test_helpers_change_selects_the_session_state_hook_test(self):
-        """test_restore_session_state_on_compact.py imports its record builders from the scripts-tests helper module,
-        which TestCrossDomainReadCompleteness cannot see, so only this row selects it for a helper edit.
-        The test path is hand-typed so a constant retyped to another existing file fails here."""
+        """The test path is hand-typed so a constant retyped to another existing file fails here."""
         changed_path = "claude/.claude/scripts/tests/_compaction_context_helpers.py"
         assert (_REPO_ROOT / changed_path).is_file()
         result = _mod.select_pytest_targets([changed_path])
@@ -2011,9 +1759,7 @@ class TestSelectPytestTargets:
         assert "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py" in result.target_paths
 
     def test_skill_md_change_selects_the_multi_root_scope_test_file(self):
-        """The multi-root scope test file reads SKILL.md inside test bodies, which TestCrossDomainReadCompleteness
-        cannot see, so only the TRANSCRIPT_ANALYSIS_TEST_GLOB row selects it for a skill edit. The path is
-        hand-typed, so any rename of the file fails here and must update this pin."""
+        """The path is hand-typed, so any rename of the file fails here and must update this pin."""
         changed_path = "claude-skills/skills/transcript-analysis/SKILL.md"
         assert (_REPO_ROOT / changed_path).is_file()
         result = _mod.select_pytest_targets([changed_path])
@@ -2022,13 +1768,6 @@ class TestSelectPytestTargets:
         assert "claude/.claude/scripts/tests/test_transcript_analysis_multi_root_scope.py" in expanded_paths
 
     def test_hooks_tests_module_imported_by_scripts_tests_selects_its_importers(self):
-        """test_config_lib.py is a HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS
-        member, so this change
-        also selects SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES's test
-        files by module path -- invisible to path-constant scanning. They
-        sit under SCRIPTS_TESTS_DIR, which nothing else here selects, so
-        they survive as their own file targets alongside the other rules
-        this HOOKS_TESTS_DIR path already matches."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/test_config_lib.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -2053,16 +1792,7 @@ class TestSelectPytestTargets:
         and test_review_ledger_script_test_change_selects_review_ledger_lib_test.
         Without this coverage, a member dropped from the row or retyped to a
         different existing file would change what these paths select with no
-        dedicated test noticing. All parametrized paths resolve to the same target set,
-        contributed by five rows:
-        - DOMAIN_RULES' HOOKS_DIR entry adds HOOKS_TESTS_DIR
-        - CROSS_DOMAIN_EXCEPTIONS' _is_hooks_or_skills_change row adds the transcript-analysis pair
-        - CROSS_DOMAIN_EXCEPTIONS' _is_py_source_under_claude_or_plugins row adds TICKET_REFERENCE_DISCIPLINE_TEST_PATH
-        - CROSS_DOMAIN_EXCEPTIONS' _is_test_tree_packaging_change row adds only CLAUDE_TESTS_DIR
-          (hooks/__init__.py matches that predicate through its __init__.py leg alone)
-        - CROSS_DOMAIN_EXCEPTIONS' HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS row adds
-          SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES's files
-        """
+        dedicated test noticing."""
         result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -2072,9 +1802,7 @@ class TestSelectPytestTargets:
         }
 
     def test_review_ledger_script_test_change_selects_review_ledger_lib_test(self):
-        """test_review_ledger_lib.py imports from
-        hooks.tests.test_review_ledger_script, so a change to that module must
-        select it. The lib test is spelled as a literal rather than derived
+        """The lib test is spelled as a literal rather than derived
         from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping the
         hooks test from HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS or the
         lib test from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES fails here."""
@@ -2088,9 +1816,9 @@ class TestSelectPytestTargets:
         }
 
     def test_shared_lib_sh_test_helpers_change_selects_the_diff_size_ack_test(self):
-        """test_diff_size_ack.py imports its repository builders from hooks.tests._lib_sh_helpers.
-        The ack test is spelled as a literal rather than derived from
-        SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping either set member fails here."""
+        """The ack test is spelled as a literal rather than derived from
+        SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping the helper module or the ack test from its set
+        fails here."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_lib_sh_helpers.py"])
         assert result.is_full_suite is False
         assert "claude/.claude/scripts/tests/test_diff_size_ack.py" in result.target_paths
@@ -2109,7 +1837,6 @@ class TestCursorAdapterSelection:
         ],
     )
     def test_any_path_under_the_adapter_directory_selects_the_reading_hooks_tests_and_the_scripts_tests(self, changed_path):
-        """The whole hooks tests tree is not selected. The scripts tests come from the blanket SCRIPTS_DIR domain rule."""
         result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
         assert set(_mod.CURSOR_ADAPTER_READING_TESTS) <= set(result.target_paths)
@@ -2125,7 +1852,6 @@ class TestCursorAdapterSelection:
         assert (_REPO_ROOT / _mod.CURSOR_ADAPTER_DIR).is_dir()
 
     def test_the_shared_payload_builder_selects_the_scripts_tests_that_import_it(self):
-        """_cursor_payloads.py is imported by name from the scripts tests, which a path-constant scan cannot see."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_cursor_payloads.py"])
         assert result.is_full_suite is False
         assert "claude/.claude/scripts/tests/test_cursor_adapter_translate.py" in result.target_paths
@@ -2133,7 +1859,6 @@ class TestCursorAdapterSelection:
         assert _mod.HOOKS_TESTS_DIR in result.target_paths
 
     def test_the_identity_fixtures_module_selects_every_scripts_test(self):
-        """The scripts conftest.py imports it, so a break there fails every scripts test."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_cursor_identity_fixtures.py"])
         assert result.is_full_suite is False
         assert _mod.SCRIPTS_TESTS_DIR in result.target_paths
@@ -2683,14 +2408,15 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     _mod.ROUTING_GUARD_CAPTURE_TEST_PATH,
 })
 
-# Add a pair only for a SKILL.md path read from a HOOKS_TESTS_DIR test, a
-# SKILL.md path read from a SCRIPTS_TESTS_DIR test, or the settings.json read
-# from test_claude_enable_tool.py. Each pair was hand-checked against its
-# citing test's own read call. The list is not derived from
-# SKILL_FILES_READ_BY_HOOK_TESTS or the CLAUDE_SETTINGS_JSON row, so it is DAMP
-# test data (CLAUDE.md's named exception) rather than a DRY violation.
-# - HOOKS_TESTS_DIR entries are complete; an entry whose read path is not a
-#   SKILL_FILES_READ_BY_HOOK_TESTS member fails the equality test below.
+# Add a pair only for a skill file a HOOKS_TESTS_DIR test reads by exact path, a SKILL.md path read from a
+# SCRIPTS_TESTS_DIR test, or the settings.json read from test_claude_enable_tool.py.
+# Add no HOOKS_TESTS_DIR pair for HANDOFF_SKILL_MD; SKILL_FILES_READ_BY_HOOK_TESTS's comment says why.
+# Each pair was hand-checked against its citing test's own read call. The list is not
+# derived from SKILL_FILES_READ_BY_HOOK_TESTS or the CLAUDE_SETTINGS_JSON row,
+# so it is DAMP test data (CLAUDE.md's named exception) rather than a DRY
+# violation.
+# - HOOKS_TESTS_DIR entries' read paths are exactly the
+#   SKILL_FILES_READ_BY_HOOK_TESTS members, which the equality test below enforces.
 # - SCRIPTS_TESTS_DIR SKILL.md entries are not exhaustive.
 # - Nothing checks that a listed reader still reads its pair's file.
 # - TestCrossDomainReadCompleteness is the enforced read check and does not
@@ -2749,9 +2475,7 @@ class TestKnownCrossDomainReadsAudit:
             assert covered, f"{read_path!r} selects {result.target_paths!r}, which does not cover {reading_test}"
 
     def test_skill_files_read_by_hook_tests_equals_known_reads_under_hooks_tests_dir(self):
-        """The only check that can catch a wrongly-added or missing
-        SKILL_FILES_READ_BY_HOOK_TESTS member: its expectation is built from
-        _KNOWN_CROSS_DOMAIN_READS, not from the frozenset itself."""
+        """Catches a wrongly-added SKILL_FILES_READ_BY_HOOK_TESTS member."""
         expected = {
             read_path for reading_test, read_path in _KNOWN_CROSS_DOMAIN_READS
             if _mod._is_under(reading_test, _mod.HOOKS_TESTS_DIR)
