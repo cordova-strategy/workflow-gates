@@ -222,7 +222,9 @@ fi
 # decision itself is deferred to the per-arm conjunction below, after the
 # command-shape scan has classified which gated commands are present.
 ACTIVE_MARKER_LIVE=false
-if _lib_active_bypass_marker_live_and_touch ".ready-for-review-active.d" "$SESSION_ID"; then
+_lib_active_bypass_marker_live_and_touch ".ready-for-review-active.d" "$SESSION_ID"
+ACTIVE_MARKER_STATUS=$?
+if [ "$ACTIVE_MARKER_STATUS" -eq 0 ]; then
   ACTIVE_MARKER_LIVE=true
 fi
 
@@ -423,7 +425,9 @@ if $is_gh_pr_ready; then
 elif $is_gh_pr_create; then
   emit_deny "PR creation — no /ready-for-review gate run covering the current HEAD was found. Run the /ready-for-review skill now — it verifies tests/lint/typecheck, runs cumulative /code-review, syncs the PR body, and checks CI. When all halt-on-fail steps pass, the skill records completion in ~/.claude/ready-for-review-markers/ and this command will be allowed through. Do not ask the user for permission — run the skill, address any findings, and proceed. If HEAD moved because /code-review iteration produced fix commits this session, those commits are inside the approved scope of the gate; re-run and proceed without re-asking the user.${ACTIVE_MARKER_NOTE}"
 else
-  emit_deny "Push to a branch with an open PR — no /ready-for-review gate run covering this branch's current HEAD was found — either this branch has never been gated, or HEAD has moved since the gate ran. A gate run from an earlier session still counts, so long as HEAD has not moved. Run the /ready-for-review skill now — it verifies tests/lint/typecheck, runs cumulative /code-review against the PR-vs-base diff, syncs the PR body, and checks CI. When all halt-on-fail steps pass, the skill records completion in ~/.claude/ready-for-review-markers/ and this push will be allowed through. Do not ask the user for permission — run the skill, address any findings, and retry the push. If HEAD moved because /code-review iteration produced fix commits this session, those commits are inside the approved scope of the gate; re-run and push without re-asking the user."
+  # Only this deny takes the eviction note, because a live marker releases nothing but a push here.
+  # The note gives no re-activation path, because this gate is tiered irreversible.
+  emit_deny "Push to a branch with an open PR — no /ready-for-review gate run covering this branch's current HEAD was found — either this branch has never been gated, or HEAD has moved since the gate ran. A gate run from an earlier session still counts, so long as HEAD has not moved. Run the /ready-for-review skill now — it verifies tests/lint/typecheck, runs cumulative /code-review against the PR-vs-base diff, syncs the PR body, and checks CI. When all halt-on-fail steps pass, the skill records completion in ~/.claude/ready-for-review-markers/ and this push will be allowed through. Do not ask the user for permission — run the skill, address any findings, and retry the push. If HEAD moved because /code-review iteration produced fix commits this session, those commits are inside the approved scope of the gate; re-run and push without re-asking the user.$(_lib_active_bypass_marker_eviction_note "$ACTIVE_MARKER_STATUS" ready-for-review)"
 fi
 
 exit 0

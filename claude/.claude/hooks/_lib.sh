@@ -3438,19 +3438,35 @@ _lib_valid_session_id_component() {
   [[ "${1-}" =~ ^${_LIB_SESSION_ID_COMPONENT_CHAR_REGEX}+$ ]]
 }
 
+# Returned only when the call found this session's marker not live and ran its eviction branch, unlike 1, which means no marker or no buildable path.
+# That branch attempts removal (capped, `|| true`) without verifying it, so the marker file can remain after this status.
+_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS=2
+# Idle minutes after which an active-bypass marker is evicted, also stated in the eviction note.
+_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
+
 # _lib_active_bypass_marker_live MARKER_DIR_NAME SESSION_ID
-# - Returns 0 iff $HOME/.claude/MARKER_DIR_NAME/SESSION_ID holds a live PID
-#   within the 60-minute idle window; evicts the marker (dead/unreadable
-#   PID, or aged-out mtime) and returns 1 otherwise, so a session that
-#   never cleaned up can't wedge a gate open indefinitely.
-# - A capped-out cat/find read (past _lib_capped's 5s timeout, e.g. a
-#   stalled NFS mount) evicts the marker the same as a dead PID or an
-#   aged-out mtime, rather than hanging the caller.
+# - Returns 0 iff MARKER_DIR_NAME/SESSION_ID, under the directory
+#   _lib_config_dir resolves, holds a live PID within the
+#   _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. On a marker that
+#   exists but is not live (dead/unreadable PID, or aged-out mtime), runs
+#   the eviction branch and returns _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS,
+#   so a session that never cleaned up can't wedge a gate open
+#   indefinitely. Returns 1 otherwise.
+#   The eviction branch's rm is attempted, not verified, so the marker file
+#   can remain after that status.
+# - The marker's cat, find and rm each run through _lib_capped, so they are
+#   capped at 5s wherever timeout(1) or gtimeout(1) is on PATH. None of them
+#   keeps the caller's stdout open, so an enclosing `$(...)` cap still bounds
+#   the caller.
+#   A capped-out read (e.g. a stalled NFS mount) takes the eviction branch
+#   the same as a dead PID or an aged-out mtime.
+# - The `[ -f ]` existence check is a builtin and cannot be capped, so a
+#   stall there still hangs the caller.
 # - Session-id validation lives here so callers can't forget it. An empty
 #   or path-escaping id returns 1 having touched the filesystem not at all.
-# - Reports only liveness, not a verdict on the tool call: a 1 withholds a
-#   standing exception where the marker is the sole gate, or lets further
-#   checks below decide where the gate has more of them.
+# - Reports only liveness, not a verdict on the tool call: any nonzero
+#   status withholds a standing exception where the marker is the sole gate,
+#   or lets further checks below decide where the gate has more of them.
 # - Marker path has no repo hash, so a live marker releases its gate for
 #   every tree the session touches while the skill runs, unlike hash-bound
 #   completion markers.
@@ -3459,7 +3475,7 @@ _lib_valid_session_id_component() {
 #   _lib_active_bypass_marker_live_and_touch below, so a status-only read
 #   can never keep a marker artificially fresh.
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
-# gap this leaves open and why 60 minutes matches
+# gap this leaves open and why the idle window matches
 # session-marker-dashboard.sh's own staleness threshold.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
@@ -3491,22 +3507,25 @@ _lib_active_bypass_marker_live() {
   # caller would then abort mid-gate-check rather than fall through to the
   # eviction below. No caller sets `-e` today — this keeps that from mattering.
   stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]') || true
-  # `find -mmin -60` mirrors require-routing-read.sh's own freshness idiom.
+  # `find -mmin -N`, with N from _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
+  # mirrors require-routing-read.sh's own freshness idiom.
   # This is not a hard age cap: the touch-on-use wrapper below slides this
-  # same 60-minute window forward on every gating call that finds the marker
-  # live.
+  # same idle window forward on every gating call that finds the marker live.
   if [[ "$stored_pid" =~ ^[0-9]+$ ]] && kill -0 "$stored_pid" 2>/dev/null \
-    && [ -n "$(_lib_capped find "$marker" -mmin -60 2>/dev/null)" ]; then
+    && [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
     return 0
   fi
-  rm -f "$marker" 2>/dev/null
-  return 1
+  # A check landing between `marker.sh activate`'s truncate and write, or after a concurrent `deactivate` or `clear-stale` removed the file once `[ -f ]` passed, also takes this branch, so the evicted status can misname its cause.
+  # Stdout goes to /dev/null so this call holds no captured pipe of a capped `$(...)` caller, per _lib_capped_for's Bound bullets.
+  _lib_capped rm -f "$marker" >/dev/null 2>&1 || true
+  return "$_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS"
 }
 
 # _lib_active_bypass_marker_live_and_touch MARKER_DIR_NAME SESSION_ID
-# - Same liveness verdict as _lib_active_bypass_marker_live, but on a live
-#   marker also refreshes its mtime, sliding the 60-minute idle window
-#   forward instead of letting it expire mid-run.
+# - Returns the same status as _lib_active_bypass_marker_live, but on a live
+#   marker also refreshes its mtime, sliding the
+#   _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window forward instead of
+#   letting it expire mid-run.
 # - Callers, each refreshing on its own gate-check cadence rather than
 #   narrowly on the owning skill's own activity — see docs/hooks.md's "Gate
 #   deadlock recovery" section for what triggers each hook's check:
@@ -3523,7 +3542,7 @@ _lib_active_bypass_marker_live() {
 _lib_active_bypass_marker_live_and_touch() {
   [ "$#" -eq 2 ] || return 1
   local marker_dir_name="$1" session_id="$2"
-  _lib_active_bypass_marker_live "$marker_dir_name" "$session_id" || return 1
+  _lib_active_bypass_marker_live "$marker_dir_name" "$session_id" || return "$?"
   local config_dir
   config_dir=$(_lib_config_dir) || return 0
   # `-c` (no-create): a concurrent eviction (clear-stale, deactivate, another
@@ -3533,8 +3552,33 @@ _lib_active_bypass_marker_live_and_touch() {
   # silent, matching the eviction idiom in the predicate above: a touch
   # failure must not turn a verdict this call already committed to into a
   # hook-process abort.
-  _lib_capped touch -c "$config_dir/$marker_dir_name/$session_id" 2>/dev/null || true
+  # Stdout goes to /dev/null so this call holds no captured pipe of a capped `$(...)` caller, per _lib_capped_for's Bound bullets.
+  _lib_capped touch -c "$config_dir/$marker_dir_name/$session_id" >/dev/null 2>&1 || true
   return 0
+}
+
+# _lib_active_bypass_marker_eviction_note STATUS LABEL
+# Prints a note naming the eviction of LABEL's marker when STATUS is
+# _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, and nothing otherwise.
+# Names no re-activation path, for a deny where re-activating would be unsafe or refused.
+# Deny-path only: callers interpolate it into an already-decided deny message.
+_lib_active_bypass_marker_eviction_note() {
+  [ "$#" -eq 2 ] || return 0
+  [ "$1" = "$_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS" ] || return 0
+  local label="$2"
+  printf '%s' " This session's $label active-bypass marker was treated as expired on this check: it had been idle for about $_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES minutes or longer, a liveness probe of the process it recorded failed, or a read of the marker timed out. A timed-out read usually means the filesystem holding the marker has stalled."
+}
+
+# _lib_active_bypass_marker_evicted_hint STATUS LABEL
+# Prints _lib_active_bypass_marker_eviction_note's note followed by who may
+# re-activate LABEL's marker.
+# Deny-path only: callers interpolate it into an already-decided deny message.
+_lib_active_bypass_marker_evicted_hint() {
+  [ "$#" -eq 2 ] || return 0
+  [ "$1" = "$_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS" ] || return 0
+  local label="$2"
+  _lib_active_bypass_marker_eviction_note "$1" "$label"
+  printf '%s' " In that case, re-activating the marker does not help until that filesystem responds again. If the skill that activated it is still mid-run and this call is one of that skill's own steps, re-run \`~/.claude/scripts/marker.sh activate $label\`, then retry. If that run halted on a failure or was abandoned, or this call is not one of its steps, do not re-activate the marker: follow this deny's own instructions. A dispatched subagent cannot tell whether that skill is still mid-run, so it must report this denial to its caller instead of re-activating the marker or running the skill itself, and that rule overrides this deny's own instructions."
 }
 
 # _lib_first_live_linked_worktree REPO_ROOT

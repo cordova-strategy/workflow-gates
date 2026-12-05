@@ -26,6 +26,44 @@ _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
 
 
+# Fixed text of the active-bypass eviction note a gate adds to its deny reason.
+# Every noted deny carries the lead. The other three come only from
+# _lib_active_bypass_marker_evicted_hint, which the memory-skill deny and
+# respond-pr's write and comment-access denies carry.
+ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD = "active-bypass marker was treated as expired on this check"
+ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION = (
+    "If the skill that activated it is still mid-run and this call is one of that skill's own steps, re-run "
+)
+ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE = (
+    "If that run halted on a failure or was abandoned, or this call is not one of its steps,"
+    " do not re-activate the marker: follow this deny's own instructions"
+)
+ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE = (
+    "must report this denial to its caller instead of re-activating the marker or running the skill itself,"
+    " and that rule overrides this deny's own instructions"
+)
+# The active-bypass idle window, which deny text renders as `<N> minutes`.
+ACTIVE_BYPASS_MARKER_IDLE_MINUTES = 60
+# The two commands require-ready-for-review.sh's live-marker note gives at its create and ready denies.
+READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND = "marker.sh write ready-for-review"
+READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND = "marker.sh deactivate ready-for-review"
+
+
+def active_bypass_marker_activate_command(skill_label: str) -> str:
+    """The eviction hint's re-activation command for `skill_label`, path omitted so a negative assertion matches any root."""
+    return f"marker.sh activate {skill_label}"
+
+
+def write_dead_pid_active_bypass_marker(home: Path, marker_dir_name: str, session_id: str) -> Path:
+    """Seed `<home>/.claude/<marker_dir_name>/<session_id>` with a dead PID, which the liveness check evicts."""
+    marker = home / ".claude" / marker_dir_name / session_id
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    # Above Linux's and macOS's PID ceilings, so no live process can hold it.
+    # A literal rather than conftest's _dead_pid, so scripts tests that import this module do not also load the hooks conftest.
+    marker.write_text("99999999")
+    return marker
+
+
 def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
     """Source _lib.sh, then run one statement that calls a helper directly."""
     harness = f". {_LIB_SH}; {call}"

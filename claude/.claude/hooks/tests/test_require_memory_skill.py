@@ -22,6 +22,12 @@ from helpers import (
     write_input,
 )
 
+from ._lib_sh_helpers import (
+    ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD,
+    ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
+    ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE,
+    write_dead_pid_active_bypass_marker,
+)
 from .conftest import _seed_session
 
 HOOK_PATH = HOOKS_DIR / "require-memory-skill.sh"
@@ -367,6 +373,21 @@ class TestRequireMemorySkill:
         reason = run_hook_reason(HOOK_PATH, payload)
         assert reason is not None
         assert "ai-instruction-and-memory-files" in reason
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason, (
+            "a session that never held a marker must not be told one expired"
+        )
+
+    def test_deny_message_states_the_bypass_lifetime(self, isolated_home, memory_tree):
+        """The deny must not promise a session-long bypass, or the appended
+        eviction note would contradict it."""
+        memory_md = str(memory_tree / "MEMORY.md")
+        payload = _memory_input(edit_input(memory_md), "sess-lifetime")
+        reason = run_hook_reason(HOOK_PATH, payload)
+        assert reason is not None
+        assert (
+            "until the skill's final step deactivates it,"
+            f" or until it sits idle for about {ACTIVE_BYPASS_MARKER_IDLE_MINUTES} minutes"
+        ) in reason
 
     # -- Active-marker bypass tests ------------------------------------------
 
@@ -395,16 +416,59 @@ class TestRequireMemorySkill:
         )
 
     def test_dead_pid_active_marker_evicts_and_denies(self, isolated_home, memory_tree):
-        """Orphaned marker with a dead PID is evicted and the gate denies."""
+        """Orphaned marker with a dead PID is evicted and the gate denies,
+        naming the eviction and the skill's own activate command."""
         sid = "sess-dead-pid"
-        marker_dir = isolated_home / ".claude" / ".memory-skill-active.d"
-        marker_dir.mkdir(parents=True, exist_ok=True)
-        marker = marker_dir / sid
-        marker.write_text("99999999")  # PID outside Linux/macOS max range → always dead
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".memory-skill-active.d", sid)
         memory_md = str(memory_tree / "MEMORY.md")
         payload = _memory_input(edit_input(memory_md), sid)
-        assert run_hook(HOOK_PATH, payload) == "deny"
+        reason = run_hook_reason(HOOK_PATH, payload)
+        assert reason is not None
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in reason
+        assert extract_skill_command(AI_MEMORY_SKILL, "activate-gate") in reason
         assert not marker.exists(), "hook must evict the orphan marker on dead PID"
+
+    def test_idle_expired_live_pid_marker_evicts_and_deny_names_the_expiry(
+        self, isolated_home, memory_tree
+    ):
+        """The idle-expiry case: the skill activated its marker, then the
+        session waited past the idle window (e.g. on a user's
+        answer) with its process still alive. The next memory Edit evicts the
+        marker and denies, and the deny must say the marker expired rather
+        than leave no trace of a marker the session activated."""
+        sid = "sess-idle-expired"
+        marker = _write_active_marker(isolated_home, sid)
+        idle_time = time.time() - (ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 100)
+        os.utime(marker, (idle_time, idle_time))
+        memory_md = str(memory_tree / "MEMORY.md")
+
+        reason = run_hook_reason(HOOK_PATH, _memory_input(edit_input(memory_md), sid))
+
+        assert reason is not None
+        assert not marker.exists(), "an idle-expired marker must be evicted"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in reason
+        assert extract_skill_command(AI_MEMORY_SKILL, "activate-gate") in reason
+
+    def test_evicted_marker_deny_text_does_not_depend_on_agent_id(self, isolated_home, memory_tree):
+        """This gate's deny text does not depend on agent_id: the Cursor shim
+        does not forward it, so a deny keyed on it would differ between
+        platforms. A dispatched subagent is instead addressed by the note's own
+        subagent clause."""
+        memory_md = str(memory_tree / "MEMORY.md")
+        reasons = []
+        for agent_id in ("subagent-1", None):
+            sid = "sess-agent-id-invariance"
+            write_dead_pid_active_bypass_marker(isolated_home, ".memory-skill-active.d", sid)
+            payload = _memory_input(edit_input(memory_md), sid)
+            if agent_id is not None:
+                payload["agent_id"] = agent_id
+            reasons.append(run_hook_reason(HOOK_PATH, payload))
+
+        subagent_reason, parent_reason = reasons
+        assert subagent_reason is not None
+        assert subagent_reason == parent_reason
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in subagent_reason
+        assert ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE in subagent_reason
 
     def test_active_marker_other_session_does_not_bypass(self, isolated_home, memory_tree):
         """Active marker keyed to a different session_id does not bypass this session."""

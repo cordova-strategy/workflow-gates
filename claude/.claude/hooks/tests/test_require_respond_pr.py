@@ -25,7 +25,15 @@ from helpers import (
     write_review_pr_completion_marker,
 )
 
+from ._lib_sh_helpers import (
+    ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE,
+    ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD,
+    ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION,
+    active_bypass_marker_activate_command,
+    write_dead_pid_active_bypass_marker,
+)
 from .conftest import _seed_session
+from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 RESPOND_PR_HOOK = HOOKS_DIR / "require-respond-pr.sh"
 RESPOND_PR_SKILL = SKILLS_DIR / "respond-pr" / "SKILL.md"
@@ -140,6 +148,30 @@ class TestRequireRespondPr:
         )
         assert reason is not None
         assert "could not flatten" in reason
+
+    def test_awk_absent_denies_the_activate_command_and_routes_to_the_user(
+        self, isolated_home, current_repo_foo_bar, tmp_path
+    ):
+        """With awk missing, the skill's own activate command is denied too,
+        so the deny must route recovery to the user. The session holds no
+        marker, so the deny names no eviction."""
+        farm_dir = tmp_path / "path-without-awk"
+        farm_dir.mkdir()
+        restricted_path = build_path_without("awk", farm_dir)
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input(
+                extract_skill_command(RESPOND_PR_SKILL, "enable-bypass"),
+                session_id="session-without-marker-no-awk",
+            ),
+            cwd=current_repo_foo_bar,
+            extra_env={"PATH": restricted_path},
+        )
+        assert reason is not None
+        assert "could not flatten" in reason, "premise: the flatten-failure deny fired"
+        assert "ask the user to repair awk in a separate terminal" in reason
+        assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in reason
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason
 
     # -- `gh issue comment` gating -------------------------------------------
     # `gh issue comment` posts through the same POST /repos/{o}/{r}/issues/{n}/
@@ -434,19 +466,89 @@ class TestRequireRespondPr:
         )
 
     def test_dead_pid_bypass_marker_evicts_and_denies(self, isolated_home, current_repo_foo_bar):
-        """Orphaned marker with a dead PID is evicted and the gate denies."""
+        """Orphaned marker with a dead PID is evicted and the gate denies,
+        naming the eviction and the skill's own activate command."""
         sid = "test-session-dead-pid"
-        marker_dir = isolated_home / ".claude" / ".respond-pr-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text("99999999")  # PID outside Linux/macOS max range → always dead
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".respond-pr-active.d", sid)
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input("gh api repos/foo/bar/pulls/5/comments", session_id=sid),
+            cwd=current_repo_foo_bar,
+        )
+        assert reason is not None
+        assert "PR comment access" in reason, "premise: the comment-access deny fired"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in reason
+        assert extract_skill_command(RESPOND_PR_SKILL, "enable-bypass") in reason
+        assert not marker.exists(), "hook must evict the orphan marker on dead PID"
+
+    def test_dead_pid_bypass_marker_write_deny_names_who_may_reactivate(
+        self, isolated_home, current_repo_foo_bar
+    ):
+        """The write deny tells the agent to stop and ask the user about a
+        write /respond-pr cannot service, so the eviction note must carry the
+        conditions under which re-activating is wrong, not only the command."""
+        sid = "test-session-dead-pid-write"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".respond-pr-active.d", sid)
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input("gh pr comment 5 --body x", session_id=sid),
+            cwd=current_repo_foo_bar,
+        )
+        assert reason is not None
+        assert "PR/issue comment write" in reason, "premise: the write deny fired"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in reason
+        assert extract_skill_command(RESPOND_PR_SKILL, "enable-bypass") in reason
+        assert ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION in reason
+        assert ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE in reason
+        assert not marker.exists()
+
+    def test_write_deny_without_a_marker_names_no_eviction(self, isolated_home, current_repo_foo_bar):
+        """A session that never activated the skill must not be told to
+        re-activate it at the write deny, where a live marker releases every
+        gated write, `gh pr review --approve` included."""
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input("gh pr comment 5 --body x", session_id="session-without-marker-write"),
+            cwd=current_repo_foo_bar,
+        )
+        assert reason is not None
+        assert "PR/issue comment write" in reason, "premise: the write deny fired"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason
+
+    def test_dead_pid_bypass_marker_flatten_failure_deny_names_the_eviction(
+        self, isolated_home, current_repo_foo_bar, tmp_path
+    ):
+        """The fail-closed flatten deny names an eviction but no re-activation
+        path, because it refuses the skill's own activate command too. The
+        marker check runs before the awk flatten and uses no awk, so an
+        awk-less PATH still evicts the marker."""
+        sid = "test-session-dead-pid-no-awk"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".respond-pr-active.d", sid)
+        farm_dir = tmp_path / "path-without-awk"
+        farm_dir.mkdir()
+        restricted_path = build_path_without("awk", farm_dir)
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input("gh pr view 5", session_id=sid),
+            cwd=current_repo_foo_bar,
+            extra_env={"PATH": restricted_path},
+        )
+        assert reason is not None
+        assert "could not flatten" in reason, "premise: the flatten-failure deny fired"
+        assert f"respond-pr {ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD}" in reason
+        assert ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION not in reason
+        assert active_bypass_marker_activate_command("respond-pr") not in reason
+        assert not marker.exists()
+
+    def test_dead_pid_bypass_marker_evicts_on_non_gated_command(self, isolated_home, current_repo_foo_bar):
+        """The marker check runs before the command filters, so a non-gated
+        command also evicts a dead-PID marker. The evicted status must not
+        turn that command into a deny."""
+        sid = "test-session-dead-pid-non-gated"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".respond-pr-active.d", sid)
         assert (
-            run_hook(
-                RESPOND_PR_HOOK,
-                bash_input("gh api repos/foo/bar/pulls/5/comments", session_id=sid),
-                cwd=current_repo_foo_bar,
-            )
-            == "deny"
+            run_hook(RESPOND_PR_HOOK, bash_input("echo hello", session_id=sid), cwd=current_repo_foo_bar)
+            == "allow"
         )
         assert not marker.exists(), "hook must evict the orphan marker on dead PID"
 
@@ -454,18 +556,18 @@ class TestRequireRespondPr:
         """Regression: a marker for session A must NOT bypass session B's
         gated calls. This is the silent failure mode of the prior singleton
         design — while any session held the marker, every other session's
-        matching gh calls bypassed the gate."""
+        matching gh calls bypassed the gate. Session B held no marker of its
+        own, so its deny names no eviction."""
         marker_dir = isolated_home / ".claude" / ".respond-pr-active.d"
         marker_dir.mkdir(parents=True)
         (marker_dir / "session-A").touch()
-        assert (
-            run_hook(
-                RESPOND_PR_HOOK,
-                bash_input("gh api repos/foo/bar/pulls/5/comments", session_id="session-B"),
-                cwd=current_repo_foo_bar,
-            )
-            == "deny"
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input("gh api repos/foo/bar/pulls/5/comments", session_id="session-B"),
+            cwd=current_repo_foo_bar,
         )
+        assert reason is not None
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason
 
     def test_no_session_id_in_input_denies(self, isolated_home, current_repo_foo_bar):
         """Without session_id in the hook payload, bypass is impossible —

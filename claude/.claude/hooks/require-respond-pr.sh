@@ -112,7 +112,9 @@ fi
 # skill and should let its own gh commands through. An empty session_id (older
 # Claude Code versions, payload-schema drift) or a path-escaping one falls
 # through to the gate.
-if _lib_active_bypass_marker_live_and_touch ".respond-pr-active.d" "$SESSION_ID"; then
+_lib_active_bypass_marker_live_and_touch ".respond-pr-active.d" "$SESSION_ID"
+ACTIVE_MARKER_STATUS=$?
+if [ "$ACTIVE_MARKER_STATUS" -eq 0 ]; then
   exit 0
 fi
 
@@ -147,7 +149,8 @@ fi
 COMMAND_FLAT=$(printf '%s' "$COMMAND" | awk 'BEGIN { RS = "\001" } { gsub(/\\\n/, ""); gsub(/\n/, " "); printf "%s", $0 }')
 COMMAND_FLAT_EXIT=$?
 if [ "$COMMAND_FLAT_EXIT" -ne 0 ]; then
-  emit_deny "could not flatten the command text (exit ${COMMAND_FLAT_EXIT}) — awk may be missing, killed, or errored. Failing closed rather than evaluating an unflattened command that could hide a gated pattern across a line break."
+  # The note gives no re-activation path, because this deny also refuses marker.sh activate.
+  emit_deny "could not flatten the command text (exit ${COMMAND_FLAT_EXIT}) — awk may be missing, killed, or errored. Failing closed rather than evaluating an unflattened command that could hide a gated pattern across a line break. Every Bash call this gate sees, \`~/.claude/scripts/marker.sh activate\` included, denies here until awk runs again: ask the user to repair awk in a separate terminal (see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository).$(_lib_active_bypass_marker_eviction_note "$ACTIVE_MARKER_STATUS" respond-pr)"
   exit 0
 fi
 
@@ -296,7 +299,8 @@ shopt -u nocasematch
 
 # Every gated write that reaches this point is denied.
 if [ "$GATED_WRITE" -eq 1 ]; then
-  emit_deny "PR/issue comment write — Writes are denied for every repo, not only the current one, because the [Claude Code] attribution prefix that discloses AI authorship is owed to readers of any public thread. For a comment on the CURRENT branch's PR: run the /respond-pr skill, which applies that prefix — do not ask the user for permission, just run it. For a comment on any OTHER repo or on an unrelated PR: /respond-pr cannot service that; it scopes to the current branch's PR. For posting a /review-pr review: never hand-construct the gh call — run ~/.claude/scripts/review-pr-post.sh <comment|request-changes> <owner>/<repo>#<N> instead, which re-verifies the completion marker before posting and can never emit --approve. Stop and ask the user how they want to proceed."
+  # The full hint suits this gate's cooperative tier, and a tier adding untrusted-input or irreversible moves this deny to _lib_active_bypass_marker_eviction_note.
+  emit_deny "PR/issue comment write — Writes are denied for every repo, not only the current one, because the [Claude Code] attribution prefix that discloses AI authorship is owed to readers of any public thread. For a comment on the CURRENT branch's PR: run the /respond-pr skill, which applies that prefix — do not ask the user for permission, just run it. For a comment on any OTHER repo or on an unrelated PR: /respond-pr cannot service that; it scopes to the current branch's PR. For posting a /review-pr review: never hand-construct the gh call — run ~/.claude/scripts/review-pr-post.sh <comment|request-changes> <owner>/<repo>#<N> instead, which re-verifies the completion marker before posting and can never emit --approve. Stop and ask the user how they want to proceed.$(_lib_active_bypass_marker_evicted_hint "$ACTIVE_MARKER_STATUS" respond-pr)"
   exit 0
 fi
 
@@ -351,6 +355,7 @@ if [ -n "$COMMAND_REPO" ]; then
   fi
 fi
 
-emit_deny "PR comment access — Run the /respond-pr skill instead — it fetches inline file comments, top-level review bodies, AND issue-level comments (Claude habitually fetches only the first and misses real feedback), and it enforces the [Claude Code] attribution prefix on replies so comments posted through the GitHub token are clearly labeled as AI-generated. Do not ask the user for permission — run /respond-pr and let it handle this operation."
+# The full hint suits this gate's cooperative tier, and a tier adding untrusted-input or irreversible moves this deny to _lib_active_bypass_marker_eviction_note.
+emit_deny "PR comment access — Run the /respond-pr skill instead — it fetches inline file comments, top-level review bodies, AND issue-level comments (Claude habitually fetches only the first and misses real feedback), and it enforces the [Claude Code] attribution prefix on replies so comments posted through the GitHub token are clearly labeled as AI-generated. Do not ask the user for permission — run /respond-pr and let it handle this operation.$(_lib_active_bypass_marker_evicted_hint "$ACTIVE_MARKER_STATUS" respond-pr)"
 
 exit 0
