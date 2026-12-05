@@ -9,10 +9,8 @@ enforcement. For the high-level three-tier overview, see the
 
 ## The three scans
 
-The hook runs in any repo that commits `.claude/private-projects-optin` at
-its toplevel, as claude-config and its forks do; see
-[Opting in another repository](#opting-in-another-repository). Its content
-scans are silent everywhere else.
+The hook runs its content scans only in a repo that has opted in; see
+[Opting in another repository](#opting-in-another-repository).
 
 Each gated operation's scan target reaches beyond the content a reviewer
 would think to check. For `git commit`, the target is the staged diff's
@@ -469,9 +467,9 @@ silently skippable.
 # rules (the hook ignores `#` lines, so the header doesn't affect
 # matching):
 cat > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/private-projects.md" <<'EOF'
-# Project names blocked from commits / PR titles / PR bodies in
-# repos that commit .claude/private-projects-optin, claude-config
-# included. Match semantics +
+# Project names blocked only where claude-config's redaction hook runs,
+# and only on the surfaces it scans.
+# Match semantics + limits +
 # what to put in this file: see docs/private-project-redaction.md in the
 # claude-config repo.
 
@@ -617,7 +615,10 @@ GH-1371).
 In a repo without `.claude/private-projects-optin` at its toplevel, the content
 scans are silent. claude-config commits the marker itself. Committing it in
 another repo runs the whole hook there: all three scans, with no per-scan
-switch.
+switch. The gate keys on the hook process's working directory (the session's
+cwd when the command starts) and on the marker in that directory's checked-out
+tree, so an in-command `cd`, `git -C` or `-R`/`--repo` does not change which
+repo is gated.
 
 **What denies there.**
 
@@ -668,7 +669,8 @@ claude-config's hooks installed, and the blocklist scan depends on each
 contributor's own file. Wrapper forms, `$(...)`, `--fill`, and
 `git -C` or `cd` into another checkout evade it; the hook header's Known gaps
 lists them. The hook scans only the surfaces its header's Gate and Dispatch
-paragraphs list. Surfaces it never scans include `gh pr comment`, `gh pr review`,
+paragraphs list. It is wired only to the Bash tool, so content another tool
+publishes is never screened. Surfaces it never scans include `gh pr comment`, `gh pr review`,
 `gh release create`, `gh gist create`, `gh issue|pr close --comment`,
 `gh repo create|edit --description`, annotated tag messages, a conflict-free
 `git merge -m` message, writing files, and any file git

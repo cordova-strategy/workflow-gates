@@ -612,10 +612,8 @@ class TestDenyPrivateProjectRefs:
         )
 
     # -- Scoping ------------------------------------------------------------
-    # The gate fires only in a repo that commits `.claude/private-projects-optin`
-    # at its toplevel, as claude-config does. Any other repo legitimately uses
-    # its own tracker IDs, which match `[A-Z]{2,}-\d+`, so the gate must stay
-    # silent there.
+    # A repo without the opt-in marker legitimately uses its own tracker IDs,
+    # which match `[A-Z]{2,}-\d+`, so the gate must stay silent there.
 
     def test_unrelated_remote_suspect_token_allowed(self, unrelated_remote_repo):
         """A suspect tracker ID in a repo without the opt-in marker must pass — it's the repo's own legitimate ID."""

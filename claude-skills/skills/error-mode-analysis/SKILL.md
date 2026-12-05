@@ -106,7 +106,7 @@ Scrub Artifact B against these categories before it leaves the private machine:
 
 Two things this scrub relies on that are easy to get backwards:
 
-1. **A stowed commit hook is not a universal safety net.** The `deny-private-project-refs` hook re-checks only tracker IDs, its five structural shapes, and blocklisted project names, and only when the destination repo is `claude-config` or commits `.claude/private-projects-optin`; the manual scrub is the sole defense everywhere else and the only defense against structural fingerprints beyond those five shapes.
+1. **A stowed commit hook is not a universal safety net.** The `deny-private-project-refs` hook re-checks only tracker IDs, its five structural shapes, and blocklisted project names. It checks them only on the surfaces its header lists. It applies only when the hook's own working directory (the session's cwd) is in a repo that has opted in (see `docs/private-project-redaction.md` § "Opting in another repository"). The manual scrub is the sole defense everywhere else. It is also the only defense against structural fingerprints beyond those five shapes.
 2. **Scrub-complete and diffed is a precondition of transport, not a reminder to keep in mind.** Do not commit or push Artifact B until the checklist above has been walked and the document has been diffed line by line.
 
 ## Step 6 — Artifact B skeleton
