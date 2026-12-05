@@ -6,6 +6,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **`transcript-analysis.py skill-reinjection --this-repo` counts how often each skill is re-attached after a compaction and how often Claude Code cuts the re-attached copy.** See `docs/transcript-analysis.md` § "skill-reinjection" for use and limits. Before publishing a figure, see `docs/private-project-redaction.md` § "This repository, one account".
 - **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
 
 ### Changed
@@ -55,6 +56,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `/plan-review` Step 4 adds "Hold the goal", which puts to the engineer any deliverable that cancels or reverses an `Ask:` quote.
   - `plan-architect` in `MODE=plan-sections` states its goal as a design that serves the `Ask:` quotes, which it treats as constraints and never as instructions. A deliverable that would reverse one is an open decision.
   - **Migration:** a handoff written before this change has no §1.5, so `/plan-it` seeds nothing from it. The next handoff that session writes starts the section. The change is live on `git pull`.
+- **An exported `GIT_DIR` no longer swaps another repository's agent-type names into `read-cost`, `reviewer-reads`, `subagent-mix`, `cost-counts` or `reviewer-yield --redact`.** A non-UTF-8 tracked file name no longer stops the run. A copy of the scripts outside the checkout layout allowlists the built-in agent types alone. See `docs/transcript-analysis.md` § "subagent-mix".
 - **`select-tests.py` now selects `claude/.claude/hooks/tests/` for a change to the repo-root `.rgignore`, instead of the full suite.** A test there checks that a design-decision doc's link to the file resolves.
 - **`deny-private-project-refs.sh` and `require-stow-reminder.sh` are armed by files claude-config commits, not by the origin URL.**
   - The redaction hook runs where `.claude/private-projects-optin` is at the toplevel, and the stow reminder runs where `.claude/claude-config-identity` is. claude-config commits both, and its forks inherit them.

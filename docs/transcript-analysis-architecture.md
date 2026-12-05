@@ -93,15 +93,20 @@ Also owns the `--this-repo` subagent_type disclosure allowlist:
 
 - `_BUILT_IN_AGENT_TYPES` — the Claude Code built-in `subagent_type` values present in every
   install.
-- `_REPO_AGENT_DEFINITIONS_DIR` — this repo's own tracked `agents/` directory.
+- `_REPO_AGENT_DEFINITIONS_DIR` — this repo's own tracked `agents/` directory, `None` when the module is outside the checkout layout.
 - `_repo_tracked_agent_type_names` — the stems of every `agents/*.md` file that directory
   git-tracks, unioned with `_BUILT_IN_AGENT_TYPES`.
 
-`subagent_mix.py`'s `cmd_subagent_mix` and `cmd_cost_counts` call
+`subagent_mix.py`'s `cmd_subagent_mix` and `cmd_cost_counts`, `read_cost.py`'s `_read_cost_report` and
+`reviewer_reads.py`'s `_reviewer_reads_report` call
 `redaction._repo_tracked_agent_type_names` (attribute access) to gate which raw `subagent_type`
 values a `--this-repo` report may disclose versus fold into a withheld row. `reviewer_yield.py`'s
 `cmd_reviewer_yield` calls `redaction._untracked_agent_type_labels` (attribute access) under `--redact`,
 which keeps each tracked name and numbers every other name `agent-type-<N>`.
+
+It also owns `_repo_tracked_skill_names`, the skill-name allowlist `skill_reinjection.py` prints against, taken from this
+module's own checkout, never the working directory. Both allowlists' `git` calls run without the variables in
+`_REPOSITORY_LOCATING_GIT_VARIABLES`, such as `GIT_DIR`.
 
 ### `pricing.py`
 
@@ -392,6 +397,16 @@ private reads include `session_pricing._usage_is_invalid`, `redaction._repo_trac
 and the skipped-input line are separate functions, so another command can print them over its own counters.
 `_read_call` is the one Read predicate (tool name, path rule, id rule and whole-file test) that `_scan_window` and
 `reviewer_reads.py`'s round-window count share.
+
+### `skill_reinjection.py`
+
+The skill-reinjection command: `cmd_skill_reinjection`, its `_add_skill_reinjection_subparser` registration, and every
+helper used only by it. Every skill name this repo does not track folds into one withheld row before anything prints,
+and the print function takes only that fold's output. Imports `corpus`, `publication_scope`,
+`redaction` and `scope` all by module (attribute access). `cli.py` reads `_add_skill_reinjection_subparser` bare.
+Cross-module private reads include `corpus._parse_iso_datetime`, `redaction._repo_tracked_skill_names`,
+`scope._resolve_project_scope` and `scope`'s scan-gap tags, plus the single-account root, scope refusal and scope header
+from `publication_scope`, called with the `skill-reinjection` label.
 
 ### `publication_scope.py`
 
