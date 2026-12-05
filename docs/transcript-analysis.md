@@ -1972,7 +1972,7 @@ The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir
 
 It reads the active config dir's `projects/` directory, following any symlink under it, and counts the main thread only. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2).
 
-Run this repository's copy of the script from this repository's checkout. Sessions come from the working directory's repository, and skill names from the checkout whose copy of the script runs (a stowed copy counts as the checkout it is stowed from). From another repository's working directory, every printed figure, dates and cut-length range included, comes from that repository's sessions. From another checkout's copy, that checkout's skill names print.
+Run this repository's copy of the script from this repository's checkout. Sessions come from the working directory's repository, and skill names from the checkout whose copy of the script runs. A stowed copy counts as the checkout it is stowed from. From another repository's working directory, every printed figure, dates and cut-length range included, comes from that repository's sessions. From another checkout's copy, that checkout's skill names print.
 
 **Counts.**
 - Each compaction pairs with the first `invoked_skills` attachment after it and before the next compaction in the same session file. An unpaired attachment counts only as a scan gap.
@@ -1982,19 +1982,20 @@ Run this repository's copy of the script from this repository's checkout. Sessio
 - Most other `scan gaps:` counts are records, attachments or skill entries of an unexpected shape, which the counts skip. An attachment whose skill list is malformed leaves its compaction without an attachment.
 
 **Output.** Aggregates only: no session id, project name, path or skill content.
-- A skill prints by name only when this repository tracks it, a plugin skill as `<plugin>:<skill>` (unverified: no recorded plugin-skill attachment confirms that spelling). Every other name folds into one `(withheld — untracked skill)` row.
+- A skill prints by name only when this repository tracks it. A plugin skill prints as `<plugin>:<skill>` (unverified: no recorded plugin-skill attachment confirms that spelling). Every other name folds into one `(withheld — untracked skill)` row.
 - "Tracks" means the running checkout's git index, so a staged or local-only skill prints by name too.
 - Names match by attachment name alone, so a same-named copy from any repository counts in its row and can set the range.
 - The cut-length range gives the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes. Only tracked skill names set it. Each unit's extreme is taken separately, so one line's three numbers can come from different copies.
 - When the tracked skills cannot be listed, every name is withheld and the range shows as unavailable. The causes are a failed `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
 
 **Known limits.**
-- Counts span the retained corpus (Claude Code deletes transcripts after `cleanupPeriodDays`), whatever each skill's size at the time, so they do not show which skills are over the cut today. The first and last compaction dates, in UTC, bound that window.
+- Claude Code deletes transcripts after `cleanupPeriodDays`, so counts span only the retained corpus. The first and last compaction dates, in UTC, bound that window.
+- Counts include each skill's copies whatever its size at the time, so they do not show which skills are over the cut today.
 - A session is attributed by the directory it started in, not where its work happened. The section "Scoping to this repo: `--this-repo`" states other ways that scope takes in too little or too much.
 
 **Publication.** Read `docs/private-project-redaction.md` § "This repository, one account", and its `skill-reinjection` bullet, before publishing a figure.
 
-**When to reach for it.** To rank skills by their `truncated` count when ordering the work of shortening them. Rows print in `reattached` order, so re-sort them by `truncated`.
+**When to reach for it.** To rank skills by their `truncated` count when ordering the work of shortening them. Re-sort the rows by `truncated`, since they print in `reattached` order.
 
 ## reviewer-reads
 

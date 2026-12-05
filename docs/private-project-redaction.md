@@ -170,12 +170,15 @@ re-run and check.
   `--config-dir` and reads the active config directory alone, without
   consulting `~/.claude/transcript-config-dirs`. It prints aggregates
   only, and names a skill only when this repository tracks it.
-  - The report cannot identify its repository. Beside any figure, cite
-    the command, the window (the printed first and last compaction
-    dates), and the parsed `origin` owner/name (never a raw remote URL)
-    of both the working directory and the checkout whose
-    `transcript-analysis.py` ran. Both must be this repository (see
-    `docs/transcript-analysis.md` § "skill-reinjection").
+  - Beside any figure, cite:
+    - the command;
+    - the window, as the printed first and last compaction dates;
+    - the parsed `origin` owner/name, never a raw remote URL, of both
+      the working directory and the checkout whose
+      `transcript-analysis.py` ran.
+
+    Both must be this repository (see `docs/transcript-analysis.md` § "skill-reinjection").
+    The report cannot identify its repository.
   - A run that reports `sessions=0` is no measurement.
   - Publish a skill name only if it is on `origin`'s default branch, and
     the cut-length range only if every named skill with `truncated`
