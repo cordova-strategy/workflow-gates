@@ -97,7 +97,6 @@ def project_slug(worktree: str | Path) -> str:
 # Spelled-out path and name pairs that the bash writer's tests, the Python reader's tests and `project_slug`'s own
 # test all assert, so a rule changed on one side fails a test even when that side's literals follow it.
 # `claude --version` printed `2.1.333 (Claude Code)` for the probe that wrote names this way (Linux, bash 5.2.21, UTF-8 locale).
-# The ASCII pair holds the characters `/ . space _ @ + ~`, two adjacent, and a kept uppercase letter and digit.
 # Other punctuation, such as `( ) ' &`, was not probed.
 SLUG_PAIR_ASCII_PATH = "/Ab.c d_e@f+g~h/_w7"
 SLUG_PAIR_ASCII_NAME = "-Ab-c-d-e-f-g-h--w7"

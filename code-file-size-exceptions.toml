@@ -30,7 +30,7 @@
 # Verdict rationale and the review bench's harness-closure files are in
 # docs/reports/2026-11-19-code-file-size-offenders/findings.md.
 ["claude-skills/skills/tests/test_trigger_detector.py"]
-ceiling = 1398
+ceiling = 1377
 verdict = "split pending"
 seam = "Test-class families `TestParseSkillFrontmatter`, `TestExtractGoverningRule`, `TestDetectDispatch`, `TestBuildDispatchCommand` and `TestRaiseIfBlockedPromptStream`"
 
@@ -486,7 +486,7 @@ verdict = "split pending"
 seam = "Scan-root and project scope (`resolve_scan_roots`, `_resolve_project_scope`, `_resolve_cost_roots`), scoped session iteration (`_iter_scoped_sessions`, `_iter_project_dir_sessions`), branch attribution (`_session_branch_context`, `_attributed_branch`, `_pre_branch_run`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4519
+ceiling = 4518
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 

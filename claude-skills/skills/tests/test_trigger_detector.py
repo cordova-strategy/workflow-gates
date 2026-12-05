@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import pickle
-import shutil
 import subprocess
 import tempfile
 import uuid
@@ -1137,33 +1136,13 @@ class TestComputeSessionStoreDir:
         project_dir = Path("/tmp/claude-eval-bd-abc_123")
         assert compute_session_store_dir(project_dir) == tmp_path / "projects" / "-tmp-claude-eval-bd-abc-123"
 
-    def test_cleanup_removes_only_the_run_session_dir_not_a_sibling(
+    def test_names_the_store_for_a_run_project_whose_random_name_drew_an_underscore(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The main() finally block's cleanup (compute_session_store_dir + shutil.rmtree)
-        must remove only the dispatch project's own session-store directory under a
-        tmp_path config dir -- an unrelated sibling project's session-store directory
-        under the same projects/ dir must survive.
-        """
+        """A `mkdtemp` name can draw `_`, and the store's name writes it as `-`."""
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-        projects_dir = tmp_path / "projects"
-        projects_dir.mkdir()
-
         dispatch_project = Path("/tmp/claude-eval-bd-run_123")
-        run_session_dir = projects_dir / "-tmp-claude-eval-bd-run-123"
-        run_session_dir.mkdir()
-        (run_session_dir / "session.jsonl").write_text("{}")
-
-        sibling_session_dir = projects_dir / "-tmp-some-unrelated-project"
-        sibling_session_dir.mkdir()
-        (sibling_session_dir / "session.jsonl").write_text("{}")
-
-        session_store = compute_session_store_dir(dispatch_project)
-        assert session_store == run_session_dir
-        shutil.rmtree(session_store, ignore_errors=True)
-
-        assert not run_session_dir.exists()
-        assert sibling_session_dir.exists()
+        assert compute_session_store_dir(dispatch_project) == tmp_path / "projects" / "-tmp-claude-eval-bd-run-123"
 
 
 def _block_event(outcome: object, *, event_type: str = "system") -> dict:

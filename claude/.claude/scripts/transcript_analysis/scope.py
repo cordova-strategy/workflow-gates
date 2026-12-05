@@ -85,7 +85,7 @@ def _projects_dir() -> Path:
 def _path_to_project_slug(path: str) -> str:
     """The name Claude Code gives the project directory of a session started in `path`.
 
-    `_branch-records-lib.sh` writes the same rule.
+    `_branch-records-lib.sh` writes the same rule for an ASCII path, and for a non-ASCII path in a UTF-8 locale.
     `test_transcript_scope.py` and the transcript-archive tests pin this function and that writer to one set of shared names.
     The `--projects` fallback recipe in the "Scoping to this repo" section of `docs/transcript-analysis.md`
     computes the rule a third time, and no test pins it.
