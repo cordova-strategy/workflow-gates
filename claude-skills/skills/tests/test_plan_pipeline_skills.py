@@ -19,6 +19,7 @@ from _skill_md_helpers import (
     _PLAN_ARCHITECT_PLAN_SECTIONS_HEADING,
     _PLAN_IT_STEP5_HEADING,
     _STEP4_HEADING,
+    _SUPERSEDED_ROW_MARKER,
     _assert_citation_resolves_to_heading,
     _assert_pinned_clause_right_bounded,
     _extract_citations,
@@ -275,10 +276,12 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
         "added or changed as the **Quote provenance.** paragraph of `plan-review/SKILL.md` § "
         "\"Step 4 — Design-fitness gate\" says, and ask the engineer about any you cannot find. "
         "Also keep each ledger row carrying `[engineer-verified`, from its number through its "
-        "`anchors:` list, as it stood before the round's first review-findings dispatch. After the "
-        "round's last return, ask the engineer about any such row removed or changed since then "
-        "that no answer-block line settles, and about any added `[engineer-verified` tag with no "
-        "quote to check. "
+        "`anchors:` list and any **Superseded rows.** marker after it, as it stood before the "
+        "round's first review-findings dispatch. After the round's last return, ask the engineer "
+        "about any such row removed or changed since then that no answer-block line settles, "
+        "unless its only change is an added marker whose row N is numbered higher than that row "
+        "and carries an `[engineer-verified: \"<quote>\"]` tag, and about any added "
+        "`[engineer-verified` tag with no quote to check. "
         "On the return: - Relay each `decline` line to the engineer with its reason. - Ask each `open` line as an "
         "open decision above. - Re-dispatch once more with only the findings the return gave no "
         "line, and ask any still without one as an open decision."
@@ -296,6 +299,14 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
         "except an added Critical file's path. - Send every follow-on edit the answer needs to "
         "`plan-architect`. - An answer to an open decision `plan-architect` returned is not this "
         "exception, so re-dispatch with it as above."
+    ),
+    "superseded_rows_bullet": (
+        "**Superseded rows.** When a later row N makes part of an earlier row's text obsolete, mark the "
+        "earlier row instead of rewriting or deleting it: leave its text, tag and `anchors:` list as they "
+        f"stand, and end the row with `{_SUPERSEDED_ROW_MARKER}<what is obsolete>`. Name an "
+        "`[engineer-verified: \"<quote>\"]` row's quoted content, or any part of a bare `[engineer-verified]` "
+        "row's claim, as obsolete only when row N carries its own `[engineer-verified: \"<quote>\"]` covering "
+        "the change. Otherwise the contradiction pauses and asks, as the tag rules above say."
     ),
     "code_fence_never_shares_a_line_with_a_list_marker": (
         "Start each code fence on a line of its own, never on the same line as a list marker "

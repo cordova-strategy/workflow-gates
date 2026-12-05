@@ -16,6 +16,7 @@ from _skill_md_helpers import (
     _ROUTING_MD_PATH,
     _ROUTING_ROLES_HEADING,
     _STEP4_HEADING,
+    _SUPERSEDED_ROW_MARKER,
     _agent_body,
     _all_skill_md_paths,
     _assert_pinned_clause_right_bounded,
@@ -400,6 +401,7 @@ def test_findings_path_recipe_tokens_present_in_code_review_and_plan_review() ->
         )
 
 
+_ROUTING_LEDGER_CROSS_CHECK_HEADING = "## Ledger cross-check"
 _LEDGER_INLINE_OBLIGATION_TOKEN = "**Ledger cross-check** instruction's own wording copied into the spawn prompt as literal text"
 
 
@@ -418,13 +420,12 @@ def test_routing_spawn_step_states_ledger_instruction_passed_as_literal_text() -
     heading, so wording inside that section cannot satisfy it either.
     """
     routing_text = _ROUTING_MD_PATH.read_text()
-    ledger_heading = "## Ledger cross-check"
-    heading_index = routing_text.index(f"\n{ledger_heading}")
+    heading_index = routing_text.index(f"\n{_ROUTING_LEDGER_CROSS_CHECK_HEADING}")
     spawn_step_text = routing_text[:heading_index]
 
     assert _LEDGER_INLINE_OBLIGATION_TOKEN in spawn_step_text, (
         "plan-review/ROUTING.md: the spawn-step section (before "
-        f"{ledger_heading!r}) no longer states the ledger cross-check "
+        f"{_ROUTING_LEDGER_CROSS_CHECK_HEADING!r}) no longer states the ledger cross-check "
         f"instruction is {_LEDGER_INLINE_OBLIGATION_TOKEN!r} — a pointer to "
         "the Ledger cross-check section is not sufficient, since the "
         "spawned reviewer's prompt must carry the instruction's literal "
@@ -508,7 +509,7 @@ _HOSTILE_AGENT_QUESTION_CLAUSE = (
 # The code-review clause ending on `Declaration block: review as you would` is followed directly by the block.
 # The ROUTING clause ending on the hostile question leaves the block to the block-identity test below,
 # which counts the block once per section.
-_DECLARATION_WIRING_CLAUSES = (
+_EXACTLY_ONCE_SECTION_CLAUSES = (
     (
         _CODE_REVIEW_SKILL_PATH,
         _CODE_REVIEW_STEP_1_HEADING,
@@ -565,6 +566,16 @@ _DECLARATION_WIRING_CLAUSES = (
         _PLAN_REVIEW_OUTPUT_HEADING,
         "Step 4's `declared:` value, and which plan sections/phases were reviewed.",
     ),
+    (
+        _PLAN_REVIEW_SKILL_PATH,
+        _PLAN_REVIEW_OUTPUT_HEADING,
+        "**Same-decision findings.** Render findings at different plan sites as one entry when the only thing "
+        "that resolves each is the engineer's answer to one question. "
+        "Merge on the question asked, never on a shared site or wording alone. "
+        "- The entry states the question once. "
+        "- It names every checklist item and plan site the folded findings name, and attributes every reviewer. "
+        "- A finding that also needs a fix of its own stays a separate entry.",
+    ),
     (_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING, _ROUTING_REVIEWER_SKIP_CLAUSE),
     (_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING, _ROUTING_CISO_BULLET),
     (
@@ -595,11 +606,23 @@ _DECLARATION_WIRING_CLAUSES = (
         _ROUTING_ROLES_HEADING,
         "instruction's own wording copied into the spawn prompt as literal text.",
     ),
+    (
+        _ROUTING_MD_PATH,
+        _ROUTING_LEDGER_CROSS_CHECK_HEADING,
+        "In every round, a first review included, when a ledger row ends in "
+        f"`{_SUPERSEDED_ROW_MARKER}<what is obsolete>`, also copy this paragraph into every spawned domain "
+        "reviewer's prompt as literal text. Give no finding on a marked row for the text its marker names. "
+        "For the marked text, check only that row N is a later row that supports the marker, and treat a "
+        "marker row N does not support as an ordinary B5 finding. "
+        "Flag to the human, and do not resolve, a marker that names an `[engineer-verified: \"<quote>\"]` "
+        "row's quoted content, or any part of a bare `[engineer-verified]` row's claim, while row N carries "
+        "no `[engineer-verified: \"<quote>\"]` covering the change.",
+    ),
     (_AGENTS_DIR / "skill-fidelity-reviewer.md", _FIDELITY_SPAWN_DISPATCH_HEADING, _FIDELITY_CARVE_OUT_CLAUSE),
 )
 
 
-def _declaration_wiring_case_id(case: tuple[Path, str, str]) -> str:
+def _exactly_once_clause_case_id(case: tuple[Path, str, str]) -> str:
     path, _heading, clause = case
     return f"{path.parent.name}/{path.name}::{clause[:60]}"
 
@@ -609,13 +632,15 @@ _MISMATCH_EXCERPT_CHARS = 80
 
 @pytest.mark.parametrize(
     ("skill_path", "heading", "clause"),
-    _DECLARATION_WIRING_CLAUSES,
-    ids=[_declaration_wiring_case_id(case) for case in _DECLARATION_WIRING_CLAUSES],
+    _EXACTLY_ONCE_SECTION_CLAUSES,
+    ids=[_exactly_once_clause_case_id(case) for case in _EXACTLY_ONCE_SECTION_CLAUSES],
 )
-def test_declaration_wiring_present_in_review_skills(skill_path: Path, heading: str, clause: str) -> None:
-    """Pins each declared-surface wiring clause exactly once in its section.
+def test_review_clause_occurs_exactly_once_in_its_section(skill_path: Path, heading: str, clause: str) -> None:
+    """Pins each clause exactly once in its section, the declared-surface wiring clauses among them.
 
     The tuple includes ROUTING.md's Ledger cross-check literal-text clause to count it exactly once in the Reviewer roles section.
+    It also pins ROUTING.md's whole superseded-row marker paragraph and plan-review's whole
+    **Same-decision findings.** paragraph, bullets included.
     The tuple also includes one agent-file entry, the carve-out clause in the spawn-dispatch check section
     of `claude/.claude/agents/skill-fidelity-reviewer.md`.
     A merged pin also covers the text between the sentences it joins.

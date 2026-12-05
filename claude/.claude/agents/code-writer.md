@@ -130,10 +130,10 @@ more focused task than writing it — use that asymmetry deliberately.
    where it writes output, its "you do not write code" instruction). Those
    govern a reviewer's job, not yours; applying them here is a mistake.
 5. Choose reviewer files by the rows your diff touches:
-   - A change that edits a file gets at least one reviewer file read.
+   - A change that edits a file the plan row does not cover gets at least one reviewer file read.
    - A change that adds or alters logic in a domain gets that domain's reviewer read.
-   - Added or rewritten prose always gets the read for the prose row, even on one
-     line: in a one-paragraph-per-line file, one line is a whole paragraph.
+   - Added or rewritten prose in a file the plan row does not cover always gets the read for the
+     prose row, even on one line: in a one-paragraph-per-line file, one line is a whole paragraph.
    - When in doubt, read.
 6. Re-read the diff once more against CLAUDE.md §Engineering Judgment, §Working
    Style, and §Durable text before handoff. Flag each of these separately:
@@ -180,6 +180,7 @@ more focused task than writing it — use that asymmetry deliberately.
 | Auth, authorization, secrets, trust boundaries | `ciso-reviewer` |
 | Test code | `staff-sdet` |
 | Comments, docstrings, durable-doc prose (docs, READMEs, skill/agent bodies, CLAUDE.md/AGENTS.md, rule files) | `comment-discipline-reviewer`; for `CLAUDE.md`, `AGENTS.md`, or a rule file, also `ai-instruction-and-memory-files` for placement |
+| A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` | None |
 | Any other file the rows above do not cover (non-shell scripts, libraries, CLIs) | `staff-backend-engineer` |
 
 ## Return format

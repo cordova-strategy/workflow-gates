@@ -53,7 +53,11 @@ going unlisted, not a missing taxonomy. A taxonomy would be a heavier
 mechanism than that gap requires. Reconciliation (ROUTING.md) already
 covers *how* two attributed findings merge into one entry, so this
 requirement only guarantees the merged or standalone entry is present at
-all.
+all. The same-decision rule sits in
+`plan-review/SKILL.md` § "Output format", not in the Reconciliation
+block shared with `code-review/SKILL.md`, because code-review logs one
+ledger row per finding against one site and an entry folded across sites
+would collapse those rows.
 
 ## Smoke test — 2026-05-05
 

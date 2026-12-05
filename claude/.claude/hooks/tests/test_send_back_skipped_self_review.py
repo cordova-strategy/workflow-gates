@@ -29,6 +29,7 @@ from helpers import (
     symlink_hooks_lib_chain,
 )
 
+from ._lib_sh_helpers import _run_lib_call
 from .test_agent_roster import _declared_tool_names
 
 HOOK_PATH = HOOKS_DIR / "send-back-skipped-self-review.sh"
@@ -98,12 +99,57 @@ LEDGER_PLATFORM_AND_SDET = (
         (".claude/rules/a.md", {"comment-discipline-reviewer", "ai-instruction-and-memory-files"}),
         ("claude/.claude/rules/a.md", {"comment-discipline-reviewer", "ai-instruction-and-memory-files"}),
         ("docs/rules/a.md", {"comment-discipline-reviewer"}),
+        (".claude/plans/a.md", set()),
+        (".claude/plans/CLAUDE.md", set()),
+        (".claude/plans/test_a.md", set()),
+        (".claude/plans/test_a.txt", set()),
+        (".claude/plans/test_a.py", {"staff-sdet"}),
+        # An upper-case extension is not a plan file, which the parity test below pins against the gate.
+        (".claude/plans/h.MD", {"comment-discipline-reviewer"}),
+        (".claude/plans/sub/a.md", {"comment-discipline-reviewer"}),
+        ("pkg/.claude/plans/a.md", {"comment-discipline-reviewer"}),
+        ("docs/plans/a.md", {"comment-discipline-reviewer"}),
+        (".claude/plans-old/a.md", {"comment-discipline-reviewer"}),
+        # The plan-file exemption takes only the repository-relative form.
+        ("/repo/.claude/worktrees/b/.claude/plans/a.md", {"comment-discipline-reviewer"}),
         ("src/lib.py", set()),
         ("tests/test_a.sh", {"staff-sdet", "staff-platform-engineer"}),
     ],
 )
 def test_path_floor_reviewers_table(path, expected_reviewers):
     assert set(evaluator.path_floor_reviewers(path)) == expected_reviewers
+
+
+def test_plan_file_set_matches_the_plan_review_gate(tmp_path, scrubbed_git_environment):
+    """`_is_plan_file` claims the plan-review gate's set, so both judge one candidate list in one repository."""
+    candidate_paths = [
+        ".claude/plans/a.md",
+        ".claude/plans/b.txt",
+        ".claude/plans/c.rst",
+        ".claude/plans/a.py",
+        ".claude/plans/CLAUDE.md",
+        ".claude/plans/test_a.md",
+        ".claude/plans/h.MD",
+        ".claude/plans/sub/d.md",
+        "pkg/.claude/plans/e.md",
+        "docs/plans/f.md",
+        ".claude/plans-old/g.md",
+    ]
+    repo = init_git_repo_with_commit(tmp_path / "repo")
+    for candidate_path in candidate_paths:
+        candidate_file = repo / candidate_path
+        candidate_file.parent.mkdir(parents=True, exist_ok=True)
+        candidate_file.write_text("# plan\n")
+
+    gate_result = _run_lib_call(
+        '_lib_active_plan_files "$TEST_REPO_ROOT" ""', env={**os.environ, "TEST_REPO_ROOT": str(repo)}
+    )
+
+    assert gate_result.returncode == 0, gate_result.stderr
+    gate_plan_paths = set(gate_result.stdout.splitlines())
+    assert gate_plan_paths == {path for path in candidate_paths if evaluator._is_plan_file(path)}
+    assert ".claude/plans/a.md" in gate_plan_paths
+    assert ".claude/plans/h.MD" not in gate_plan_paths
 
 
 @pytest.mark.parametrize(
@@ -710,6 +756,8 @@ def test_domain_table_maps_code_writer_floor_rows_to_the_evaluator_reviewers():
     assert platform_names == ["staff-platform-engineer"]
     prose_names = next(names for label, names in rows.items() if label.startswith("Comments, docstrings"))
     assert prose_names == ["comment-discipline-reviewer", "ai-instruction-and-memory-files"]
+    plan_names = next(names for label, names in rows.items() if label.startswith("A plan"))
+    assert plan_names == []
     last_label, last_names = _domain_table_rows()[-1]
     assert last_label.startswith("Any other file")
     assert last_names == ["staff-backend-engineer"]
@@ -1176,6 +1224,55 @@ def test_catch_all_requires_a_read_backed_ledger_line_when_a_path_changed(worksp
 
     assert (result.verdict, result.fields["failed"]) == ("sent-back", "R2")
     assert _item_fields(_assess(calls, "done")) == [(evaluator.KIND_ANY_REVIEWER, None, True, True)]
+
+
+@pytest.mark.parametrize("plan_relative_path", [".claude/plans/a.md", ".claude/plans/a.txt"])
+def test_plan_only_edit_needs_no_reviewer_read(workspace, plan_relative_path):
+    plan = workspace.make_file(plan_relative_path)
+    calls = [_edit_call(plan), _read_call(plan)]
+
+    result = workspace.evaluate("PreToolUse", calls, "done")
+
+    assert (result.verdict, result.fields["changed"], result.fields["reads"]) == ("clean", "1", "0")
+
+
+def test_plan_only_edit_with_no_trailing_reread_fails_r5(workspace):
+    plan = workspace.make_file(".claude/plans/a.md")
+
+    result = workspace.evaluate("PreToolUse", [_edit_call(plan)], "done")
+
+    assert (result.verdict, result.fields["failed"]) == ("sent-back", "R5")
+
+
+def test_plan_only_edit_whose_ledger_names_an_unread_reviewer_fails_r3(workspace):
+    plan = workspace.make_file(".claude/plans/a.md")
+    calls = [_edit_call(plan), _read_call(plan)]
+
+    result = workspace.evaluate("PreToolUse", calls, "**Self-review:**\n- `staff-backend-engineer`: clean")
+
+    assert (result.verdict, result.fields["failed"]) == ("sent-back", "R3")
+
+
+@pytest.mark.parametrize(
+    ("edited_relative_paths", "expected_failed"),
+    [
+        ((".claude/plans/a.md", "src/a.py"), "R2"),
+        ((".claude/plans/a.py",), "R2"),
+        (("pkg/.claude/plans/a.md",), "R2,R4"),
+        (("a.py",), "R2"),
+    ],
+    ids=["plan-and-source", "plans-directory-non-plan-extension", "nested-plans-directory", "one-segment-root-path"],
+)
+def test_catch_all_still_requires_a_reviewer_read_when_a_non_plan_path_changed(
+    workspace, edited_relative_paths, expected_failed
+):
+    edited_files = [workspace.make_file(relative_path) for relative_path in edited_relative_paths]
+    calls = [_edit_call(edited_file) for edited_file in edited_files]
+    calls.append(_read_call(edited_files[-1]))
+
+    result = workspace.evaluate("PreToolUse", calls, "done")
+
+    assert (result.verdict, result.fields["failed"]) == ("sent-back", expected_failed)
 
 
 def test_symlinked_edited_path_counts_by_its_resolved_location(workspace):

@@ -589,6 +589,22 @@ def test_comment_discipline_row_points_to_its_deferral() -> None:
     )
 
 
+def test_comment_discipline_row_excludes_plan_files() -> None:
+    """The comment/prose row keeps its plan-file non-match qualifier, so a
+    plan-only diff spawns no reviewer whose own Scope returns nothing on it.
+    """
+    skill_md_path = _skill_file("code-review")
+    row_text = _scope_exempt_change_type_row_text(skill_md_path)
+    plan_file_qualifier = (
+        "A plan file under `.claude/plans/` does not match this row, because the "
+        "agent's own Scope puts a plan file in a diff outside its lane."
+    )
+    assert plan_file_qualifier in row_text, (
+        f"{skill_md_path}: the comment/prose row no longer carries "
+        f"the exact literal {plan_file_qualifier!r}"
+    )
+
+
 _CODE_REVIEW_STEP_0_6_HEADING = "## Step 0.6 — Pre-judgment table check"
 
 
