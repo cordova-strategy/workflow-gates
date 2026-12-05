@@ -1112,7 +1112,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **The worktree guard's deny for a lock with no reason it can read no longer tells the agent to run `git worktree unlock`.**
   - **Cause:** that deny advised `git worktree unlock` for any lock whose reason the guard could not read, an empty one included. Following it would strip the lock of whoever was still working in the worktree, such as a lock Claude Code wrote in a form the guard does not read.
-  - **Behavior:** the deny names the worktree, says whoever locked it may still be working there, and names its lock file for the engineer to inspect. It tells the agent to ask the engineer and not to unlock the worktree or edit or remove its lock file itself. The guard leaves the lock as it was.
+  - **Behavior:** the deny names the worktree and its lock file and tells the agent to ask the engineer.
   - Every other worktree-guard deny that defers to the engineer now also tells the agent not to edit or remove the lock file.
   - The change is live on `git pull`.
 - **The note a worktree hook adds when a write takes a worktree's lock now names the worktree's root in its `git worktree unlock` command.**

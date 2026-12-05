@@ -208,7 +208,7 @@ _GIT_WORKTREE_UNLOCK_TEXT = "git worktree unlock"
 
 
 def _quoted_unlock_command(worktree_root: Path) -> str:
-    """The unlock command as the fresh-lock note quotes it; the closing quote keeps a path below the root from matching."""
+    """The unlock command as the fresh-lock note quotes it. The closing quote keeps a path below the root from matching."""
     return f"'{_GIT_WORKTREE_UNLOCK_TEXT} {worktree_root}'"
 
 
@@ -246,13 +246,17 @@ def _guard_lock_reason(pid: int | str, session_id: str | None = None) -> str:
 
 
 def _lock_file_bytes(reason: str) -> bytes:
-    """A worktree `locked` file's bytes for REASON: the reason followed by one newline."""
     return f"{reason}\n".encode()
 
 
 def _guard_lock_file_bytes(pid: int | str, session_id: str | None = None) -> bytes:
-    """The `locked` file bytes the worktree guard writes when it takes a lock, spelled out rather than read from _lib.sh."""
     return _lock_file_bytes(_guard_lock_reason(pid, session_id))
+
+
+def _evicted_lock_claim_name(pid: int | str, session_id: str | None = None) -> str:
+    """The claim file the worktree guard creates in a worktree's git dir before it tries to evict a dead holder's lock,
+    spelled out rather than read from _lib.sh. Passing "*" for both builds a glob matching every claim."""
+    return f"claude-evicted-lock-{pid}-{session_id or 'nosession'}"
 
 
 # A name review-pr-checkout.sh's worktree template could expand to.

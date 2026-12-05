@@ -14,34 +14,26 @@
 # Known gaps:
 #   - A write the guard allows after the pre-check below found the lock file
 #     absent reports the acquisition via additionalContext.
-#     - A plain `[ -e ... ]` pre-check on the lock file, just before the
-#       collision-guard call, decides whether the acquisition was fresh.
 #     - An untranslated Cursor payload gets no note
 #       (_lib_declines_untranslated_cursor_payload).
-#     - The pre-check is wired identically to
-#       require-worktree-for-git-writes.sh's own pre-check at its one call
-#       site here.
-#     - See that file's Known gaps for the full TOCTOU/uncapped-stat analysis.
+#     - require-worktree-for-git-writes.sh's Known gaps state this pre-check's
+#       races and uncapped stat, which apply here unchanged.
 #   - That note goes out with an allow for the one Edit, Write or MultiEdit.
 #     - Whether that allow also skips the auto-mode classifier is undocumented
 #       (docs/design-decisions/code-writer-self-review-send-back.md § "The `allow` on a spent marker").
 #     - That allow is accepted debt, with no issue filed, until a risky write
 #       let through on that call is observed (docs/hooks.md § "Threat-model tiers").
-#   - No worktree hook judges `git worktree unlock`, `git worktree remove -f -f`
-#     or `git worktree move -f -f`, or a write to or removal of
-#     `<git-dir>/locked`.
-#     - So a deny's instruction not to unlock the worktree or edit or remove
-#       its lock file is advice only.
-#     - Git's own refusal to remove or move a locked worktree advises `-f -f`
-#       or an unlock.
+#   - No worktree hook judges `git worktree unlock`, the `git worktree remove -f -f`
+#     and `move -f -f` that git's refusal on a locked worktree advises, or a
+#     write to or removal of `<git-dir>/locked`.
 #     - This is permanent debt until an agent is observed unlocking, or
 #       removing or moving with `-f -f`, a worktree whose lock another live
 #       process holds (docs/hooks.md § "Threat-model tiers").
 #   - The `git rev-parse` calls below have no timeout, so a path on a stalled
 #     network filesystem can hang this hook.
-#     - On Claude Code 2.1.295 or later, this hook's `onFailure: "block"`
-#       registration makes such a hang block the write once the harness
-#       timeout fires.
+#     - See `_lib_capped_for`'s header in `_lib.sh` for whether a hung gate
+#       blocks the call, including the effect of `onFailure`.
+#     - This is accepted for a developer-machine guardrail.
 #   - The root query at the `REPO_ROOT=` line allows on any empty result, as
 #     if the file were outside a repo.
 #     - That allow applies to any failure of the query, git missing from the

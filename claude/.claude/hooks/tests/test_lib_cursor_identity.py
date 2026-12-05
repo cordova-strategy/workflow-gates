@@ -68,6 +68,7 @@ from .conftest import (
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
+    _evicted_lock_claim_name,
     _locked_file_bytes,
     _seed_session,
 )
@@ -1423,7 +1424,7 @@ class TestSessionKeyedGuard:
         worktree, common_dir = make_linked_worktree(tmp_path)
         dead_pid = _dead_pid()
         _hold_lock(worktree, dead_pid, PARENT_CONVERSATION_ID)
-        Path(_git_dir(worktree), f"claude-evicted-lock-{dead_pid}-{PARENT_CONVERSATION_ID}").write_text("spent\n")
+        Path(_git_dir(worktree), _evicted_lock_claim_name(dead_pid, PARENT_CONVERSATION_ID)).write_text("spent\n")
 
         result = _guard(scene, worktree, common_dir, _cursor_payload(CONVERSATION_ID))
 

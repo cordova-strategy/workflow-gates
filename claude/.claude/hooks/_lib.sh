@@ -4051,10 +4051,8 @@ _LIB_WORKTREE_LOCK_KEYING_SESSION="session-keyed"
 
 # The instruction that ends every worktree-lock deny that defers to the engineer.
 # It names the lock file as well as the unlock, because an agent may not read an edit or removal of `<git-dir>/locked` as unlocking.
-# It is advice for most agents, because only two hooks block a form of the unlock or of a write to the lock file:
-#   - deny-reviewer-tree-mutation.sh denies a review-only agent forms of both, among them the unlock, a Write, Edit or MultiEdit of the file, and a `>`/`>>` redirect or `cp`/`mv`/`tee` destination naming it.
-#   - deny-plan-writer-off-plan-writes.sh denies a plan-writer agent a Write, Edit or MultiEdit of the file.
-# No hook blocks removing the lock file with `rm`.
+# It is advice, which no worktree hook enforces.
+# deny-reviewer-tree-mutation.sh and deny-plan-writer-off-plan-writes.sh block some forms of what it forbids, for their own agents only.
 # The permission prompt, which varies with permission mode, is the only other layer.
 _LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER="ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself"
 
