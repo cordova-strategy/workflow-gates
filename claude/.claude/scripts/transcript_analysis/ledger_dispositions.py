@@ -40,7 +40,9 @@ _COUNTED_DISPOSITIONS = (
     author_outcome._DISPOSITION_ADDRESS, author_outcome._DISPOSITION_DEFER, author_outcome._DISPOSITION_SETTLED,
 )
 # Rows of these dispositions are valid but neither terminal nor superseders.
-_UNCOUNTED_DISPOSITIONS = (author_outcome._DISPOSITION_CLEAN, author_outcome._DISPOSITION_CONSULT)
+_UNCOUNTED_DISPOSITIONS = (
+    author_outcome._DISPOSITION_CLEAN, author_outcome._DISPOSITION_CONSULT, author_outcome._DISPOSITION_STOP,
+)
 
 # The writer's own `event_time` shape: a looser string would admit the offset forms `corpus._parse_ts` converts.
 _WRITER_EVENT_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
@@ -51,8 +53,8 @@ class LedgerDispositionCounts:
     """`terminal_by_disposition` has exactly the ADDRESS, DEFER and SETTLED keys, and `left_out_by_field` one per read field.
 
     `directory_state` is "present", "absent" (no ledger directory) or "unreadable" (listing it failed).
-    `left_out_by_field` counts every row of every date and disposition in the files read, CLEAN, CONSULT and carry rows
-    included, because a row with a bad field cannot be windowed. Every other row counter is windowed.
+    `left_out_by_field` counts every row of every date and disposition in the files read, CLEAN, CONSULT, STOP and carry
+    rows included, because a row with a bad field cannot be windowed. Every other row counter is windowed.
     The two dicts are mutable: callers read them and never mutate them.
     """
 

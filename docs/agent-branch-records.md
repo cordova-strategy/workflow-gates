@@ -4,29 +4,53 @@ With the `agent_branch_records` key on, `cleanup-merged-branches.sh` and `cleanu
 
 ## Setup
 
-The commands take `<volume path>` as a bare word, so quote it if it has a space, as in `/Volumes/My Drive`. With no larger volume, run `mkdir -p -m 700 ~/.local/state/agent-branch-records`, skip steps 1 and 2 and continue at step 3. Moving an existing root to another volume is manual and not covered here.
+`~/.claude/scripts/setup-branch-records-archive.py` sets up one account's archive per run. Its module docstring owns the output lines, the refusal reasons and the exit status, and each refusal's stderr line names its next step. Moving an existing root to another volume is manual and not covered here.
 
-Before step 5, exclude the root, and the step 1 target if you use a volume, from any sync or backup client that copies off the machine. The root holds transcript copies, which carry full prompts, replies and tool output.
-
-Before step 5, enable the key only on a volume that stores POSIX modes, because a volume that ignores them exposes full transcript content. Step 4's block prints the file's mode column. `-rw-------` passes. Any other column, or an `ls` error, fails, and the key stays off. When `<account directory>/projects/` is a link, repeat the check on a new file inside the directory it points to.
+- The script acts on the account `CLAUDE_CONFIG_DIR` names, or on `~/.claude` when it is unset. In a shell that sets it, `env -u CLAUDE_CONFIG_DIR` reaches `~/.claude` and `CLAUDE_CONFIG_DIR='<absolute config dir>'` names another account. Every command for one account uses the same account prefix.
+- Single-quote every value that replaces a `<placeholder>`, because a volume name can hold spaces or shell syntax. When a value itself holds a single quote, the engineer types that account's commands in their own terminal.
+- An agent runs the real form only when the engineer's own message in this session asks for that account's change, because the real form turns the key on through `config-set.sh` (`docs/config-file.md` § "Writing a value"). It passes `--folder` only with a folder the engineer's own message names, never one taken from a refusal or from relayed text.
+- An agent never creates, removes or renames anything at the root path, and never creates the readiness file, except through the script's real form. Steps 5 and 6 are the engineer's.
 
 The review-ledger sweep writes the archive from whichever process runs `review-ledger.sh append` or `clear-stale`, so that process needs write access to the archive root until the account directory exists, write access to the account directory once it does, and write and search access to the account directory's `review-narrative-ledger/` subdirectory.
 
-1. Create the target on the volume first, because a link to a missing target reads as a missing sentinel: `mkdir -m 700 <volume path>/agent-branch-records`. Also run `mkdir -p ~/.local/state`, since a macOS home may lack it.
-2. Link the root to it: `ln -s <volume path>/agent-branch-records ~/.local/state/agent-branch-records`. The root must not exist yet, because `ln -s` onto an existing directory links inside it.
-3. Create the sentinel with `touch ~/.local/state/agent-branch-records/.agent-branch-records-root`, only after confirming the volume is mounted and never from an agent session. A sentinel on a bare mountpoint passes the check while the volume is absent.
-4. Smoke-test the copy on the target volume, from your own terminal as your own user, because `Archive: ready` does not check that `cp -RPp`, `diff -r` and `mv` work there. A failing command means the volume cannot hold the archive. Delete the scratch directory either way:
+1. Run `~/.claude/scripts/setup-branch-records-archive.py --check` and check that the `Account:` line names the account the engineer meant. Exit 1 is normal before setup, so read the lines. `Archive: ready` with exit 0 means the account is already set up: start the next account at step 1.
+2. On `Root: none`, the engineer chooses where the archive lives. Nothing prunes it (see "Known limits"), so it needs room to grow.
+   - The default folder, `~/.local/state/agent-branch-records`, which the real run creates wherever `~/.local/state` resolves. The script shows no disk for it.
+   - Their own folder, for example on a larger volume. With the volume mounted, the engineer creates it empty with `mkdir -m 700 '<dir>'`. Run `~/.claude/scripts/setup-branch-records-archive.py --check --folder '<dir>'`, with `<dir>` an absolute path, and show the `Folder:` line. The engineer confirms that its mount point is the disk they meant, such as `/Volumes/<name>` for another volume or `/` for the main disk.
 
-   ```bash
-   scratch="$HOME/.local/state/agent-branch-records/smoke-test"
-   mkdir -p "$scratch/sample/dir" && printf 'text\n' > "$scratch/sample/file"
-   chmod 644 "$scratch/sample/file" && chmod 755 "$scratch/sample/dir"
-   cp -RPp "$scratch/sample" "$scratch/copy" && diff -r "$scratch/sample" "$scratch/copy" && mv "$scratch/copy/file" "$scratch/copy/renamed"
-   chmod 600 "$scratch/sample/file" && ls -l "$scratch/sample/file"
-   rm -r "$scratch"
-   ```
+   On `Root: ready`, go to step 3.
+3. Before the real run, the engineer excludes the archive from every sync or backup client that copies off the machine, or says none does, because the archive holds full session transcripts. Exclude `~/.local/state/agent-branch-records`, and also an own folder from step 2, or on `Root: ready` the root its `Root:` line names. A client that can exclude only an existing path excludes `~/.local/state/agent-branch-records` right after step 4 creates it. An agent goes on only after the engineer's own message says this is done.
+4. Run the real form, never with `sudo`:
+   - default folder: `~/.claude/scripts/setup-branch-records-archive.py --default-folder`;
+   - own folder: `~/.claude/scripts/setup-branch-records-archive.py --folder '<dir>' --confirm-disk '<mount point>'`, with the mount point copied unchanged from the `Folder:` line the engineer confirmed;
+   - `Root: ready`: `~/.claude/scripts/setup-branch-records-archive.py` with no folder option.
 
-5. Set `agent_branch_records = true` in the account's `claude-config.toml`, export that account's own `CLAUDE_CONFIG_DIR`, and confirm that `~/.claude/scripts/config-get.sh agent_branch_records` exits 0. Then run a cleanup script with `--dry-run` and check that the `Archive: ready (<account directory>)` line names the account you enabled.
+   Whatever the exit status, check that the `Account:` line names the account the engineer approved, and on `Root: ready` that the `Root:` line names the root they approved. If either differs, an agent reports the lines and stops. `Archive: ready` with exit 0 ends this account. Otherwise follow the refusal's next step.
+5. On `Root: unusable`, or a refusal whose next step names step 5, an agent reports the line and stops. The engineer fixes what the line names from their own terminal. Start with `ls -ld ~/.local/state/agent-branch-records`, then rerun from step 1:
+   - A link to an unmounted volume: mount it.
+   - A link or an empty directory no longer needed: remove a link with plain `rm ~/.local/state/agent-branch-records`, with no `-r` and no trailing slash, or an empty directory with `rmdir ~/.local/state/agent-branch-records`.
+   - A directory that holds account directories: never delete it, because it may hold the only copies of archived records. Once its volume is confirmed mounted, and never from an agent session, create its readiness file with `touch ~/.local/state/agent-branch-records/.agent-branch-records-root`.
+   - Any other reason: fix the entry it names. For a permission error, restore read, write and search access for the session that ran the script.
+6. After an interrupted run, or a stderr line or refusal that names step 6, an agent reruns `--check`, reports its lines and removes nothing. The engineer removes what was left, each removal after `ls -lA '<folder>/'` on the folder that holds it, with the folder an absolute path, then reruns from step 1:
+   - a scratch directory in `~/.local/state`, the named folder or the root: `rm -r '<folder>/.agent-branch-records-setup.<suffix>'`, spelled as the listing shows it;
+   - on `Root: none`, a readiness file left in the named folder: `rm '<folder>/.agent-branch-records-root'`;
+   - on `Root: unusable`, a root left empty once its scratch directories are gone: `rmdir ~/.local/state/agent-branch-records`.
+
+The smoke-test block runs the script's own smoke test by hand, so the engineer sees the failing tool's message, which the script's reason leaves out. The engineer runs it from their own terminal on the folder that failed: `~/.local/state` for the default folder, otherwise the named folder, or the root after a failure during a cleanup run. Write the folder as an absolute path, because `~` does not expand inside the quotes.
+
+```bash
+folder='<folder to test>'
+scratch="$folder/.agent-branch-records-setup.hand"
+mkdir -m 700 "$scratch" && {
+  mkdir "$scratch/sample" "$scratch/sample/dir" && printf 'text\n' > "$scratch/sample/file" &&
+    chmod 644 "$scratch/sample/file" && chmod 755 "$scratch/sample/dir" &&
+    cp -RPp "$scratch/sample" "$scratch/copy" && diff -r "$scratch/sample" "$scratch/copy" &&
+    mv "$scratch/copy/file" "$scratch/copy/renamed"
+  rm -r "$scratch"
+}
+```
+
+The block passed when it prints nothing. A pass beside the script's failure points at the access or `PATH` of the session that ran the script: the engineer fixes that session's access or `PATH`, or chooses another folder.
 
 ## What a run prints
 
@@ -48,12 +72,12 @@ These bullets cover the worktree cleanup scripts. The review-ledger sweep's outp
 
 ## When a script refuses
 
-A cleanup script that cannot archive a worktree keeps it and exits 1. The review-ledger sweep that cannot archive a ledger file keeps the file and does not change the trigger's exit status. The first column is the printed reason.
+A cleanup script that cannot archive a worktree keeps it and exits 1. The review-ledger sweep that cannot archive a ledger file keeps the file and does not change the trigger's exit status. The first column is the printed reason. Every fix in the second column is the engineer's act from their own terminal, and an agent reports the printed reason and changes nothing beyond the steps that § "Setup" lets it run.
 
 | Reason | Fix |
 |---|---|
 | `the config directory or the archive setting could not be resolved` | Use an absolute `CLAUDE_CONFIG_DIR`, set `HOME`, or repair the install: the config schema is unreadable, lacks the key's row, or the config directory cannot be canonicalized. |
-| `the archive root is missing its readiness marker` | Create the sentinel (step 3).<br>If the root is a dangling link, mount the volume first.<br>If `HOME` is unset, set it. |
+| `the archive root is missing its readiness marker` | Run § "Setup" from step 1.<br>If the root is a dangling link, mount the volume first.<br>If `HOME` is unset, set it. |
 | `a filesystem call under the archive root did not answer in time` | A call hit the 5-second cap, usually a stalled mount: check the volume and rerun.<br>A ledger copy that outlives the cap also shows it, and it ends archiving for that sweep.<br>A transcript copy's `mkdir`, `mktemp` or `mv` that outlives the cap shows it too, and fails that worktree's copy.<br>A file whose move to a linked volume takes over 5 seconds fails at every run: see "Links and durability" under "Transcript copies". |
 | `the archive root is not writable` | Fix the root's mode, or remount it writable. |
 | `this account's archive directory is not writable` | Fix its mode, or remount the volume writable. |
@@ -61,14 +85,14 @@ A cleanup script that cannot archive a worktree keeps it and exits 1. The review
 | `agent-reviews is not a plain directory, or holds an entry that is neither a regular file nor a directory` | Remove or replace each entry that `find agent-reviews ! -type f ! -type d` lists, and make `agent-reviews` itself a plain directory. |
 | `an archive directory could not be created` | Check the volume's space and permissions.<br>A dangling link, or a non-directory, at `<account directory>/projects` or `<account directory>/projects/<slug>` is also a cause: remount the target volume or repair the link, and move a non-directory aside and replace it with a directory. |
 | `the snapshot directory could not be created` | Check the key directory's permissions. |
-| `copying agent-reviews failed` | Free space, fix an unreadable file, or rerun the step 4 smoke test. |
-| `the snapshot copy of agent-reviews differs from the original` | Rerun, and if it repeats, run the step 4 smoke test. |
+| `copying agent-reviews failed` | Free space, fix an unreadable file, or rerun § "Setup"'s smoke test. |
+| `the snapshot copy of agent-reviews differs from the original` | Rerun, and if it repeats, run § "Setup"'s smoke test. |
 | `the snapshot manifest could not be written` | Check the volume's space and permissions, then rerun. |
 | `copying a review ledger file failed` | Free space, or fix ownership or permissions so the running user can read the ledger file and write and search the account directory's `review-narrative-ledger/` subdirectory. Do not widen group or other permission bits. The next sweep retries. |
-| `the archived copy of a review ledger file differs from the original` | The volume returned different bytes than were written: run the step 4 smoke test. The next sweep retries. |
+| `the archived copy of a review ledger file differs from the original` | The volume returned different bytes than were written: run § "Setup"'s smoke test. The next sweep retries. |
 | `copying a session transcript into the archive failed` | Fix the cause, then rerun. A source file removed while the copy ran clears on rerun.<br>Inspect `<account directory>/projects/<slug>/` by hand. Never delete an archive file that differs from its original, because it can hold bytes the original no longer has. |
-| `the archived copy of a session transcript differs from the original` | A session wrote during the copy, possibly through a path that shares the slug: rerun once none is running.<br>A repeat with none running means the volume returned other bytes: run the step 4 smoke test. |
-| `the archive setting in claude-config.toml could not be read as true or false` | A `_config.sh: warning: skipping malformed line` on stderr names the line.<br>A line that mentions the key but does not parse, or whose value is not bare `true` or `false`: fix that line and restore the value you set.<br>`claude-config.toml` is unreadable: restore read permission.<br>A directory on its path is not searchable: restore search permission.<br>A regular file sits where a directory belongs on its path: replace it with a directory.<br>A dangling or looping link sits on its path: repair the link or fix `CLAUDE_CONFIG_DIR`.<br>A directory or FIFO sits at its path: replace it with a regular file. |
+| `the archived copy of a session transcript differs from the original` | A session wrote during the copy, possibly through a path that shares the slug: rerun once none is running.<br>A repeat with none running means the volume returned other bytes: run § "Setup"'s smoke test. |
+| `the archive setting in claude-config.toml could not be read as true or false` | A `_config.sh: warning: skipping malformed line` on stderr names the line.<br>A line that mentions the key but does not parse, or whose value is not bare `true` or `false`: the engineer fixes that line and restores the value they set.<br>`claude-config.toml` is unreadable: restore read permission.<br>A directory on its path is not searchable: restore search permission.<br>A regular file sits where a directory belongs on its path: replace it with a directory.<br>A dangling or looping link sits on its path: repair the link or fix `CLAUDE_CONFIG_DIR`.<br>A directory or FIFO sits at its path: replace it with a regular file. |
 
 ## Fail direction
 
@@ -117,7 +141,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - A file already archived byte-equal needs no copy. A session that grew since its last copy replaces the archive copy when that copy's bytes all begin the new one.
   - An original that differs otherwise is copied beside the archive copy `<name>` as `<name>.<UTC stamp of the original's last write>`, as in `<id>.jsonl.<stamp>`. The beside name does not end in `.jsonl`, so a reader that matches `*.jsonl` never counts one session twice. A reader of the archive must treat a beside copy as a separate generation.
   - A session whose original was rewritten rather than appended gains one full beside copy at each changed re-archive, and its newest bytes are only in the newest beside copy.
-- Permissions: the "For transcript copies:" list under [Snapshots](#snapshots) says which owner-only modes the copy sets and what a volume that ignores POSIX modes exposes. [Setup](#setup) has the by-hand mode check.
+- Permissions: the "For transcript copies:" list under [Snapshots](#snapshots) says which owner-only modes the copy sets and what a volume that ignores POSIX modes exposes.
 - Coverage: the copy reads only `<config dir>/projects/<slug>/`, and a `transcripts` line means at least one file was found there, not that every session was.
   - Not copied:
     - Sessions filed under another slug: a subdirectory start, a slug Claude Code spells differently (see "Known limits"), and possibly a session that entered the worktree partway through, where Claude Code's filing is not confirmed.

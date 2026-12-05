@@ -1069,13 +1069,40 @@ def run_autonomous_shipping_root_for_cwd(
 
 
 def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature") -> Path:
-    """Adds `destination` as a linked worktree of `repo` on a new `branch`."""
+    """Adds `destination` as a linked worktree of `repo` on a new `branch`.
+
+    The branch is cut from `repo`'s current HEAD commit, so the worktree carries only files committed there.
+    """
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", branch, str(destination)],
         cwd=repo,
         check=True,
     )
     return destination
+
+
+# Repo-relative paths of the committed marker files, whose own comments name what reads them.
+REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
+IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
+
+
+def write_arming_marker(repo: Path, marker_relative_path: str) -> Path:
+    """Write an empty file at `marker_relative_path` under the directory `repo` and return its path.
+
+    Does not stage the file or check whether it is tracked.
+    `repo` need not be a toplevel or exist.
+    Raises ValueError when the resolved destination is at or under the checkout running the tests (`REPO_ROOT`).
+    That guard does not cover sibling worktrees of that checkout.
+    """
+    marker = repo / marker_relative_path
+    resolved_marker = marker.resolve()
+    if resolved_marker.is_relative_to(REPO_ROOT):
+        raise ValueError(f"refusing to write a marker into the live checkout {REPO_ROOT}")
+    if not resolved_marker.is_relative_to(repo.resolve()):
+        raise ValueError(f"marker path must stay inside the repo, got {marker_relative_path!r}")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
+    return marker
 
 
 def posttooluse_input(file_path: str) -> dict:
@@ -3538,6 +3565,31 @@ def skip_without_timeout_binary() -> None:
 
     if not _timeout_binary_present():
         pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
+
+
+# The argv flag that selects `marker-clear-stale.py`'s liveness mode, which `marker.sh status` passes.
+PID_ALIVE_PROBE_FLAG = "--pid-alive"
+# What `marker-clear-stale.py --pid-alive PID` prints on stdout, and what `marker.sh status` reads back.
+PID_ALIVE_PROBE_ALIVE = "alive"
+PID_ALIVE_PROBE_DEAD = "dead"
+
+
+def _pid_one_signal_raises_eperm() -> bool:
+    """True where `os.kill(1, 0)` raises PermissionError, so PID 1 is a live process the caller cannot signal."""
+    try:
+        os.kill(1, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def skip_unless_pid_one_signal_raises_eperm() -> None:
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if not _pid_one_signal_raises_eperm():
+        pytest.skip("needs a host where signalling PID 1 raises EPERM")
 
 
 def record_subprocess_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple, dict]]:

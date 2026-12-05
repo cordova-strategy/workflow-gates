@@ -36,6 +36,7 @@ from helpers import (
     reviewer_persona_agents,
     unwrapped_check_ignore_status,
 )
+from transcript_analysis import author_outcome, ledger_dispositions
 
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
 sys.path.insert(0, str(CLAUDE_DIR))
@@ -43,10 +44,13 @@ from hooks.tests.test_config_lib import _locale_that_widens_ascii_ranges  # noqa
 from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _DEDUP_KEY_CHANGES,
     _DEDUP_KEY_EXEMPT_CHANGES,
+    _DISPOSITION_LIST_MESSAGE,
+    _NO_LANE_KINDS_HINT,
     _PIN_NOTE,
     _STATE_NOTE,
     _git_output,
     _lines_containing,
+    _run,
     _utf8_locale,
 )
 
@@ -118,6 +122,7 @@ class TestValidateFlagsAccepts:
             pytest.param("ADDRESS", {"ref": _DECISION_ID, "source": "a.py:3"}, id="ADDRESS closing a decision"),
             pytest.param("CLEAN", {}, id="CLEAN"),
             pytest.param("CONSULT", {}, id="round-cap verdict row"),
+            pytest.param("STOP", {}, id="stop row"),
             pytest.param("DEFER", {"criterion": _CRITERION, "source": "a.py"}, id="DEFER with a path-only source"),
             pytest.param("DEFER", {"criterion": _CRITERION, "source": "a.py:3"}, id="DEFER with a range"),
             pytest.param("SETTLED", _CONSULT, id="consult SETTLED"),
@@ -205,6 +210,15 @@ class TestValidateFlagsRejects:
             pytest.param(
                 "CONSULT", {"carry_forward": "1"}, "--carry-forward", id="carry-forward on a round-cap verdict row",
             ),
+            pytest.param("STOP", {"decided_by": "engineer"}, "(got it on STOP)", id="decider on a stop row"),
+            pytest.param(
+                "STOP", {"ref": _DECISION_ID}, "--ref must be omitted for --disposition STOP", id="--ref on a stop row",
+            ),
+            pytest.param("STOP", {"quote": "q"}, "--engineer-quote", id="quote on a stop row"),
+            pytest.param("STOP", {"cited_line": "a.py:1"}, "--cited-line", id="cited line on a stop row"),
+            pytest.param("STOP", {"criterion": _CRITERION}, "--defer-criterion", id="criterion on a stop row"),
+            pytest.param("STOP", {"invariant": "1"}, "--enforcement-invariant", id="invariant on a stop row"),
+            pytest.param("STOP", {"carry_forward": "1"}, "--carry-forward", id="carry-forward on a stop row"),
             pytest.param(
                 "SETTLED", {"decided_by": "plan-architect", "source": ""}, "--source",
                 id="SETTLED with an empty source",
@@ -261,7 +275,7 @@ class TestValidateFlagsRejects:
         result = _validate(disposition)
 
         assert result.returncode == 1
-        assert "--disposition must be ADDRESS, DEFER, SETTLED, CLEAN, or CONSULT" in result.stderr
+        assert _DISPOSITION_LIST_MESSAGE in result.stderr
 
     @pytest.mark.parametrize("source", ["", "n/a"])
     def test_a_defer_source_rejection_names_both_flags_and_all_five_criteria(self, source):
@@ -305,7 +319,7 @@ _ROUND_CAP_VERDICTS = ("re-plan", "noise", "one-defect")
 
 
 def _validate_round_cap_verdict(finding: str, rationale: str, source: str = "n/a") -> subprocess.CompletedProcess:
-    return _call("_review_ledger_validate_consult", finding, rationale, source)
+    return _call("_review_ledger_validate_non_finding", "CONSULT", finding, rationale, source)
 
 
 class TestValidateRoundCapVerdict:
@@ -343,6 +357,180 @@ class TestValidateRoundCapVerdict:
 
         assert result.returncode == 1
         assert "--source must be omitted for --disposition CONSULT" in result.stderr
+
+
+def _validate_non_finding(
+    disposition: str, finding: str = "", rationale: str = "", source: str = "n/a",
+) -> subprocess.CompletedProcess:
+    return _call("_review_ledger_validate_non_finding", disposition, finding, rationale, source)
+
+
+class TestValidateStopRow:
+    def test_a_rationale_with_no_finding_or_source_is_accepted(self):
+        result = _validate_non_finding("STOP", rationale="re-plan, the round ends")
+
+        assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize(
+        ("flags", "fragment"),
+        [
+            pytest.param({"finding": "a finding"}, "--finding must be omitted for --disposition STOP", id="a finding"),
+            pytest.param({"source": "a.py:3"}, "--source must be omitted for --disposition STOP", id="a source"),
+            pytest.param({"rationale": ""}, "--rationale is required for --disposition STOP", id="an empty rationale"),
+        ],
+    )
+    def test_a_stop_row_with_a_finding_a_source_or_no_rationale_is_rejected_by_flag_name(self, flags, fragment):
+        result = _validate_non_finding("STOP", **{"rationale": "ship", **flags})
+
+        assert result.returncode == 1
+        assert fragment in result.stderr
+
+
+class TestValidateCleanRow:
+    def test_a_clean_row_with_no_finding_rationale_or_source_is_accepted(self):
+        result = _validate_non_finding("CLEAN")
+
+        assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize(
+        ("flags", "fragment"),
+        [
+            pytest.param({"finding": "a finding"}, "--finding must be omitted for --disposition CLEAN", id="a finding"),
+            pytest.param({"rationale": "why"}, "--rationale must be omitted for --disposition CLEAN", id="a rationale"),
+            pytest.param({"source": "a.py:3"}, "--source must be omitted for --disposition CLEAN", id="a source"),
+        ],
+    )
+    def test_a_clean_row_with_a_finding_a_rationale_or_a_source_is_rejected_by_flag_name(self, flags, fragment):
+        result = _validate_non_finding("CLEAN", **flags)
+
+        assert result.returncode == 1
+        assert fragment in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# Stop records
+# ---------------------------------------------------------------------------
+
+_STOP_RULE = "code-review-contradiction-route"
+
+
+def _validate_stop(
+    disposition: str, decided_by: str = "", stop: str = "", architect_matched: str = "",
+) -> subprocess.CompletedProcess:
+    return _call("_review_ledger_validate_stop", disposition, decided_by, stop, architect_matched)
+
+
+class TestValidateStop:
+    @pytest.mark.parametrize(
+        ("disposition", "decided_by"),
+        [
+            pytest.param("ADDRESS", "", id="ADDRESS"),
+            pytest.param("DEFER", "", id="DEFER"),
+            pytest.param("SETTLED", "engineer", id="engineer SETTLED"),
+        ],
+    )
+    def test_a_listed_stop_on_a_finding_row_an_engineer_answered_is_accepted(self, disposition, decided_by):
+        result = _validate_stop(disposition, decided_by, _STOP_RULE)
+
+        assert result.returncode == 0, result.stderr
+
+    def test_an_address_row_with_no_stop_is_accepted(self):
+        result = _validate_stop("ADDRESS")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_a_stop_row_with_a_listed_stop_is_accepted(self):
+        result = _validate_stop("STOP", stop=_STOP_RULE)
+
+        assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize("architect_matched", ["yes", "no", "neither"])
+    @pytest.mark.parametrize("disposition", ["ADDRESS", "STOP"])
+    def test_each_architect_matched_value_is_accepted_beside_a_stop(self, disposition, architect_matched):
+        result = _validate_stop(disposition, stop=_STOP_RULE, architect_matched=architect_matched)
+
+        assert result.returncode == 0, result.stderr
+
+    def test_a_stop_row_without_a_stop_is_rejected(self):
+        result = _validate_stop("STOP")
+
+        assert result.returncode == 1
+        assert "--stop is required for --disposition STOP" in result.stderr
+
+    def test_an_unlisted_stop_is_rejected_naming_every_listed_id(self):
+        listed = _bash('printf "%s\\n" "${_REVIEW_LEDGER_STOP_RULES[@]}"').stdout.split()
+
+        result = _validate_stop("ADDRESS", stop="code-review-not-a-rule")
+
+        assert result.returncode == 1
+        assert "--stop 'code-review-not-a-rule' is not a listed rule id" in result.stderr
+        assert len(listed) > 0
+        for rule_id in listed:
+            assert rule_id in result.stderr
+
+    @pytest.mark.parametrize(
+        ("disposition", "decided_by"),
+        [
+            pytest.param("CLEAN", "", id="CLEAN"),
+            pytest.param("CONSULT", "", id="CONSULT"),
+            pytest.param("SETTLED", "carry", id="a SETTLED carry"),
+            pytest.param("DEFER", "carry", id="a DEFER carry"),
+        ],
+    )
+    def test_a_stop_on_a_row_that_records_no_engineer_answer_is_rejected(self, disposition, decided_by):
+        result = _validate_stop(disposition, decided_by, _STOP_RULE)
+
+        assert result.returncode == 1
+        assert f"--stop is not accepted on a {disposition}" in result.stderr
+
+    def test_a_stop_on_a_plan_architect_decision_is_rejected_with_both_ways_to_correct_it(self):
+        result = _validate_stop("SETTLED", "plan-architect", _STOP_RULE)
+
+        assert result.returncode == 1
+        assert "--stop is not accepted on a plan-architect decision" in result.stderr
+        assert "if an engineer answered, log --decided-by engineer with their --engineer-quote" in result.stderr
+        assert "if none answered, no stop occurred, so drop --stop" in result.stderr
+
+    @pytest.mark.parametrize("architect_matched", ["maybe", "Yes", "YES", "true"])
+    def test_an_architect_matched_value_outside_yes_no_neither_is_rejected(self, architect_matched):
+        result = _validate_stop("STOP", stop=_STOP_RULE, architect_matched=architect_matched)
+
+        assert result.returncode == 1
+        assert f"--architect-matched '{architect_matched}' must be yes, no or neither" in result.stderr
+
+    @pytest.mark.parametrize("disposition", ["ADDRESS", "DEFER"])
+    def test_architect_matched_without_a_stop_is_rejected(self, disposition):
+        result = _validate_stop(disposition, architect_matched="yes")
+
+        assert result.returncode == 1
+        assert "--architect-matched is only accepted with --stop" in result.stderr
+
+    @pytest.mark.parametrize(
+        "reject_hostile_value",
+        [
+            pytest.param(lambda hostile: _validate_stop("STOP", stop=hostile), id="--stop"),
+            pytest.param(
+                lambda hostile: _validate_stop("STOP", stop=_STOP_RULE, architect_matched=hostile),
+                id="--architect-matched",
+            ),
+            pytest.param(lambda hostile: _validate("ADDRESS", ref=hostile, source="a.py:1"), id="--ref"),
+        ],
+    )
+    def test_a_rejected_value_holding_an_escape_and_a_newline_is_echoed_with_neither(self, reject_hostile_value):
+        result = reject_hostile_value("bad\x1b[31m\nvalue")
+
+        assert result.returncode == 1
+        assert "bad [31m value" in result.stderr
+        assert "\x1b" not in result.stderr
+        assert result.stderr.count("\n") == 1, "only the message's own line break may remain"
+
+    def test_a_rejection_whose_jq_clean_fails_still_echoes_neither_an_escape_nor_a_newline(self, tmp_path):
+        failing_jq_path = path_with_failing_tool_shim(tmp_path / "bin", "jq")
+
+        result = _call("_review_ledger_reject", "bad\x1b[31m\nvalue", env={"PATH": failing_jq_path})
+
+        assert result.returncode == 1
+        assert result.stderr == "review-ledger.sh: bad [31m value\n"
 
 
 # ---------------------------------------------------------------------------
@@ -615,11 +803,11 @@ class TestSiteHash:
 
 def _row(**fields) -> dict:
     row = {
-        "schema_version": 6, "round": 1, "finding": "a finding", "disposition": "DEFER", "rationale": "why",
+        "schema_version": 7, "round": 1, "finding": "a finding", "disposition": "DEFER", "rationale": "why",
         "source": "a.py:1-2", "authoring_agent": "", "authoring_effort": "", "reviewers": ["staff-sdet"],
         "session_id": _SESSION_ID_LIKE,
         "decided_by": "", "engineer_quote": "", "enforcement_invariant": False, "carry_forward": False,
-        "defer_criterion": "", "ref": "", "cited_line": "", "site_hash": "",
+        "defer_criterion": "", "ref": "", "cited_line": "", "site_hash": "", "stop": "", "architect_matched": "",
         "reviewed_head": "4" * 40, "reviewed_tree": "5" * 40, "event_time": "2026-09-01T10:00:00Z",
     }
     row.update(fields)
@@ -631,6 +819,14 @@ def _consult_row(**fields) -> dict:
     return _row(**{
         "disposition": "CONSULT", "finding": "", "source": "n/a", "reviewers": [], "site_hash": "",
         "rationale": "noise", **fields,
+    })
+
+
+def _stop_row(**fields) -> dict:
+    """A stop row in the shape the CLI stores: no finding, source, lanes or hash."""
+    return _row(**{
+        "disposition": "STOP", "finding": "", "source": "n/a", "reviewers": [], "site_hash": "",
+        "stop": _STOP_RULE, "rationale": "re-plan", **fields,
     })
 
 
@@ -1309,7 +1505,7 @@ def _assert_lane_hint(stderr: str) -> None:
         "orchestrator (a finding no reviewer agent or Skill-tool review raised)",
         "skill-tool (a Skill-tool review's finding)",
         "unrostered-agent (a spawned reviewer agent outside the roster)",
-        "CLEAN and CONSULT take neither --reviewer nor --relog",
+        _NO_LANE_KINDS_HINT,
         "Pass --relog instead only when this row records no raise of its own and only re-logs its --ref decision",
         "as a reopen, a gate-denial recovery or a --carry-forward withdrawal does",
     ):
@@ -1317,7 +1513,8 @@ def _assert_lane_hint(stderr: str) -> None:
 
 
 _LANE_REASON_MARKERS = [
-    "is not an accepted lane", "with --disposition CLEAN", "with --disposition CONSULT", "needs at least one lane",
+    "is not an accepted lane", "with --disposition CLEAN", "with --disposition CONSULT", "with --disposition STOP",
+    "needs at least one lane",
     "cannot be combined", "--relog needs --ref", "not accepted on a carry",
 ]
 
@@ -1363,6 +1560,11 @@ class TestValidateLanesAccepts:
 
         assert result.returncode == 0, result.stderr
 
+    def test_a_stop_row_with_no_lane_is_accepted(self):
+        result = _validate_lanes("STOP")
+
+        assert result.returncode == 0, result.stderr
+
 
 class TestValidateLanesRejects:
     @pytest.mark.parametrize(
@@ -1396,6 +1598,13 @@ class TestValidateLanesRejects:
             pytest.param(
                 "CONSULT", (), {"ref": _DECISION_ID, "relog": "1"}, "--relog is not accepted with --disposition CONSULT",
                 id="--relog on a round-cap verdict row",
+            ),
+            pytest.param(
+                "STOP", ("staff-sdet",), {}, "--reviewer is not accepted with --disposition STOP", id="lane on a stop row",
+            ),
+            pytest.param(
+                "STOP", (), {"ref": _DECISION_ID, "relog": "1"}, "--relog is not accepted with --disposition STOP",
+                id="--relog on a stop row",
             ),
             pytest.param("ADDRESS", (), {}, "--disposition ADDRESS needs at least one lane", id="ADDRESS with neither"),
             pytest.param("DEFER", (), {}, "--disposition DEFER needs at least one lane", id="DEFER with neither"),
@@ -1438,7 +1647,7 @@ class TestValidateLanesRejects:
 
         assert result.returncode == 1
         assert (
-            "unrostered-agent (a spawned reviewer agent outside the roster), probe-lane. CLEAN and CONSULT take neither"
+            f"unrostered-agent (a spawned reviewer agent outside the roster), probe-lane. {_NO_LANE_KINDS_HINT}"
             in result.stderr
         )
         # The hint lists personas first, then the non-agent lanes, joined by ", ".
@@ -1787,8 +1996,9 @@ class TestCheckRef:
         assert f"which row {_SUCCESSOR_ID} already retired, so it cannot be reopened" in rejection.stderr
         assert f"reference row {_SUCCESSOR_ID} instead if the decision is being revisited" in rejection.stderr
 
-    def test_a_ref_naming_a_round_cap_verdict_row_is_rejected_as_not_a_decision(self, ledger):
-        _write_ledger(ledger, [_consult_row(id=_DECISION_ID)])
+    @pytest.mark.parametrize("make_row", [_consult_row, _stop_row], ids=["round-cap verdict", "stop"])
+    def test_a_ref_naming_a_row_that_records_no_finding_is_rejected_as_not_a_decision(self, ledger, make_row):
+        _write_ledger(ledger, [make_row(id=_DECISION_ID)])
 
         result = _check_ref(ledger)
 
@@ -1986,7 +2196,7 @@ _RETIRER_KEY_FIELD_CHANGES = {
     "session_id": "another-session",
     "decided_by": "plan-architect", "engineer_quote": "a quote", "enforcement_invariant": True,
     "carry_forward": True, "defer_criterion": _CRITERION, "ref": "f" * 12, "cited_line": "a.py:1",
-    "site_hash": "9" * 12,
+    "site_hash": "9" * 12, "stop": _STOP_RULE, "architect_matched": "yes",
 }
 
 
@@ -2005,11 +2215,11 @@ class TestCheckNotRetired:
 
         assert _retry_check(ledger, retry).returncode == 0
 
-    def test_a_retry_carrying_reviewed_state_matches_a_retirer_written_before_schema_6(self, ledger):
-        retirer = _address(_SUCCESSOR_ID, ref=_DECISION_ID, schema_version=5)
+    def test_a_retry_carrying_reviewed_state_matches_a_retirer_lacking_only_the_reviewed_fields(self, ledger):
+        retirer = _address(_SUCCESSOR_ID, ref=_DECISION_ID)
         del retirer["reviewed_head"], retirer["reviewed_tree"]
         _write_ledger(ledger, [_defer(_DECISION_ID), retirer])
-        retry = {**retirer, "id": "dddddddddddd", "schema_version": 6, "reviewed_head": "6" * 40, "reviewed_tree": "7" * 40}
+        retry = {**retirer, "id": "dddddddddddd", "reviewed_head": "6" * 40, "reviewed_tree": "7" * 40}
 
         assert _retry_check(ledger, retry).returncode == 0
 
@@ -2600,6 +2810,29 @@ class TestRenderBlock:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == ""
+
+    def test_stop_rows_and_stop_fields_leave_the_digest_unchanged_and_unnamed(self, ledger, tmp_path):
+        plain_rows = [
+            _defer(_DECISION_ID, finding="deferred finding", event_time="2026-09-01T10:00:00Z"),
+            _engineer_decision(_SUCCESSOR_ID, finding="kept finding", event_time="2026-09-02T10:00:00Z"),
+        ]
+        stop_rows = [
+            {**plain_rows[0], "stop": "code-review-defer-invariant", "architect_matched": "yes"},
+            {**plain_rows[1], "stop": "code-review-round-cap-consult-verdict", "architect_matched": "no"},
+            _stop_row(id=_CARRY_ID, stop="code-review-out-of-scope-file-edits"),
+        ]
+        _write_ledger(ledger, plain_rows)
+        plain_digest = _render(ledger).stdout
+        stop_ledger = tmp_path / "stop-ledger" / "branch.jsonl"
+        _write_ledger(stop_ledger, stop_rows)
+
+        result = _render(stop_ledger)
+
+        assert result.returncode == 0, result.stderr
+        assert plain_digest != ""
+        assert result.stdout == plain_digest
+        for value in ("code-review-", "architect_matched", "STOP"):
+            assert value not in result.stdout
 
     def test_one_row_per_live_decision_with_carry_rows_directly_beneath(self, ledger):
         _write_ledger(ledger, [
@@ -3539,6 +3772,11 @@ class TestTrend:
         assert result.returncode == 0, result.stderr
         assert result.stdout == ""
 
+    def test_a_round_holding_only_a_stop_row_and_a_round_cap_verdict_row_is_absent_from_the_series(self):
+        result = _trend(_row_in_round(1, "ADDRESS"), _stop_row(round=2), _consult_row(round=2))
+
+        assert result.stdout == "round 1: 1\n"
+
     def test_a_settled_carry_counts(self):
         result = _trend(_row_in_round(1, "SETTLED", decided_by="carry"))
 
@@ -3654,6 +3892,92 @@ class TestTrend:
 
         assert result.returncode != 0
         assert result.stdout == ""
+
+
+# The kind among those taking no finding that the round readers show as a round of its own.
+_KIND_SHOWN_AS_A_ROUND = "CLEAN"
+_DISPOSITION_FLAG_KINDS = re.compile(r"--disposition ([A-Z]+(?:\|[A-Z]+)+)")
+# The kinds --disposition accepts, read from the rejection message the script test file spells out.
+_ACCEPTED_DISPOSITIONS = re.findall(r"[A-Z]{2,}", _DISPOSITION_LIST_MESSAGE)
+
+
+def _kinds_in_usage(tmp_path: Path) -> list[str]:
+    usage = _run(["--help"], cwd=tmp_path, home=tmp_path).stderr
+    listed_kinds = _DISPOSITION_FLAG_KINDS.search(usage).group(1).split("|")
+    assert sorted(listed_kinds) == sorted(_ACCEPTED_DISPOSITIONS), "the usage text's --disposition list drifted"
+    return listed_kinds
+
+
+def _kinds_taking_no_finding(tmp_path: Path) -> list[str]:
+    return [kind for kind in _kinds_in_usage(tmp_path) if _call("_review_ledger_takes_no_finding", kind).returncode == 0]
+
+
+# Whether --stop is accepted on each kind the usage lists. A kind missing here fails the test below until someone decides it.
+_STOP_ACCEPTED_BY_KIND = {
+    "ADDRESS": True,
+    "DEFER": True,
+    "SETTLED": True,
+    "STOP": True,
+    "CLEAN": False,
+    "CONSULT": False,
+}
+
+
+class TestStopFlagAcceptanceIsDecidedForEveryKind:
+    def test_every_kind_the_usage_lists_has_a_stop_expectation_and_none_is_stale(self, tmp_path):
+        assert sorted(_kinds_in_usage(tmp_path)) == sorted(_STOP_ACCEPTED_BY_KIND)
+
+    @pytest.mark.parametrize(("kind", "accepted"), _STOP_ACCEPTED_BY_KIND.items())
+    def test_a_listed_stop_is_accepted_or_rejected_on_each_kind_as_decided(self, kind, accepted):
+        result = _validate_stop(kind, "engineer", _STOP_RULE)
+
+        assert (result.returncode == 0) is accepted, result.stderr
+
+
+class TestKindsTakingNoFindingAreSkippedByTheReaders:
+    """The three readers that name the kinds they skip, which `_review_ledger_takes_no_finding` points to."""
+
+    def test_each_kind_taking_no_finding_is_skipped_by_every_reader_that_does_not_show_it_as_a_round(self, tmp_path):
+        kinds = _kinds_taking_no_finding(tmp_path)
+        assert kinds, "the --disposition list in --help names no kind taking no finding"
+        not_skipped: dict[str, list[str]] = {"--trend": [], "_round_blocks": [], "_UNCOUNTED_DISPOSITIONS": []}
+
+        for kind in kinds:
+            if kind != _KIND_SHOWN_AS_A_ROUND:
+                if _trend(_row_in_round(1, "ADDRESS"), _row_in_round(2, kind)).stdout != "round 1: 1\n":
+                    not_skipped["--trend"].append(kind)
+                round_blocks = author_outcome._round_blocks(
+                    [(0, _row_in_round(1, "ADDRESS")), (0, _row_in_round(2, kind))]
+                )
+                if len(round_blocks) != 1:
+                    not_skipped["_round_blocks"].append(kind)
+            tally = ledger_dispositions._Tally()
+            ledger_dispositions._tally_file(
+                [_row_in_round(1, kind, id=_DECISION_ID)], 0, float("inf"), tally,
+            )
+            if tally.terminal or tally.unknown or tally.id_less:
+                not_skipped["_UNCOUNTED_DISPOSITIONS"].append(kind)
+
+        assert not_skipped == {"--trend": [], "_round_blocks": [], "_UNCOUNTED_DISPOSITIONS": []}
+
+    def test_the_trend_reports_a_kind_that_takes_a_finding(self):
+        result = _trend(_row_in_round(1, "ADDRESS"), _row_in_round(2, "DEFER"))
+
+        assert result.stdout == "round 1: 1, round 2: 1\n"
+
+    def test_the_round_blocks_include_a_kind_that_takes_a_finding(self):
+        round_blocks = author_outcome._round_blocks([(0, _row_in_round(1, "ADDRESS")), (0, _row_in_round(2, "DEFER"))])
+
+        assert len(round_blocks) == 2
+
+    def test_the_disposition_tally_counts_a_kind_that_takes_a_finding(self):
+        tally = ledger_dispositions._Tally()
+
+        ledger_dispositions._tally_file(
+            [_row_in_round(1, "ADDRESS", id=_DECISION_ID)], 0, float("inf"), tally,
+        )
+
+        assert tally.terminal == {"ADDRESS": 1}
 
 
 class TestRenderPrJsonFile:

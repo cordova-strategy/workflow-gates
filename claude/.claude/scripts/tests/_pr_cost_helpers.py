@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost_export, pr_cost_ledger, pricing, review_rounds, scope
 
 # Frozen ledger header lines, oldest first, hand-written: the single test-side source for every older header.
@@ -231,12 +232,21 @@ def _merged_pr(number: int, branch: str) -> dict:
     }
 
 
+def _opt_in_pr_cost(config_dir: Path) -> None:
+    append_config_rows(config_dir, "pr_cost_recording = true\n")
+
+
+def _revoke_pr_cost_opt_in(config_dir: Path) -> None:
+    """The appended row outranks an earlier opt-in, because the last row for a key wins."""
+    append_config_rows(config_dir, "pr_cost_recording = false\n")
+
+
 def _enable_pr_cost(config_dir: Path, identity: str = _SEEDED_MACHINE_IDENTITY) -> None:
     """Opt an account into pr-cost --record and seed its machine identity.
     pr-cost has no shared opt-in fixture the way cost-ledger's
     cost_ledger_enabled does, because every test here resolves its own
     config dir(s)."""
-    (config_dir / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(config_dir)
     (config_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text(identity)
 
 

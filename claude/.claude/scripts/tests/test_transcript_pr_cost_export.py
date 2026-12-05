@@ -24,6 +24,7 @@ from ._pr_cost_helpers import (
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
     _first_round,
+    _opt_in_pr_cost,
     _parse_pr_cost_export_provenance_line,
     _parse_pr_cost_export_row,
     _pr_cost_export_args,
@@ -123,7 +124,7 @@ class TestPrCostExportRedaction:
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
         for account_config_dir in (acct_a, acct_b):
-            (account_config_dir / ".pr-cost-enabled").touch()
+            _opt_in_pr_cost(account_config_dir)
             pr_cost_ledger._write_pr_cost_ledger_file(
                 account_config_dir / "pr-cost-ledger.tsv",
                 [_sample_pr_cost_row(**row_kwargs)],
@@ -637,9 +638,9 @@ class TestPrCostExportRefusals:
         partially written."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         (acct_b / "pr-cost-ledger.tsv").write_text("not-the-header\nsome\tbad\trow\n")
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"
@@ -932,7 +933,7 @@ class TestPrCostExportArgparseWiring:
         _enable_pr_cost(tmp_path)
         pr_cost_ledger._write_pr_cost_ledger_file(tmp_path / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         acct_b = fake_config_dir_factory("acct-b")
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=2)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"

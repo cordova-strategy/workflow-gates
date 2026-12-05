@@ -526,7 +526,8 @@ class TestFailingCommands:
     def test_a_cp_that_stops_short_of_the_original_gives_the_mismatch_reason(self, tmp_path, reason, prefix_length):
         # A session that grows while `cp` runs leaves a copy holding only the bytes read before the growth.
         layout = _make_layout(tmp_path, {_SESSION_FILE: _ORIGINAL_BYTES})
-        stops_short = f'"$REAL" "$@" && head -c {prefix_length} -- "$2" > "$3"'
+        # dd, not `head -c`, because BSD head rejects a count of 0.
+        stops_short = f'"$REAL" "$@" && dd if="$2" of="$3" bs=1 count={prefix_length} 2>/dev/null'
         env = env_with_shims(layout.env, tmp_path / "shims", {"cp": stops_short})
 
         report = _run_step(tmp_path, layout, env=env)

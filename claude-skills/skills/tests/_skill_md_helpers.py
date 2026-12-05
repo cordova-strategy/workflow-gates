@@ -557,6 +557,9 @@ def _assert_pinned_clause_right_bounded(
     )
 
 
+_DISPOSITION_RULE_ANCHOR_RE = re.compile(r"<!-- DISPOSITION_RULE:(\S+) (start|end) -->")
+
+
 _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR = "DISPOSITION_RULE:code-review-contradiction-route"
 
 

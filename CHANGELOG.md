@@ -6,6 +6,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **`transcript-analysis.py skill-reinjection --this-repo` counts how often each skill is re-attached after a compaction and how often Claude Code cuts the re-attached copy.** See `docs/transcript-analysis.md` § "skill-reinjection" for use and limits. Before publishing a figure, see `docs/private-project-redaction.md` § "This repository, one account".
 - **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
 
 ### Changed
@@ -22,6 +23,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The change is live on `git pull`. Reverting this change is the off switch, and ledger rows written under it need no migration.
 - **`plugin-semver` 2.1.0 tells authors to refresh an installed plugin with `claude plugin update`, not `install`.** `install` stays for a first-time install.
 - **`/memory-store-audit` gains a fifth verdict, *remove*, and its origin check accepts any origin `_lib_origin_names_claude_config` accepts.** The verdict covers a memory file nothing covers that should not survive anywhere. Step 6 shows the engineer the file's content and quarantines it only on their approval. The origin check gates each filing and each migrate bound for the `claude-config` checkout. It used to require `claude-config` in the origin URL, so a checkout whose origin names `workflow-gates` downgraded both to *keep*.
+- **`/memory-store-audit` Step 4 now checks for `.claude/claude-config-identity` in the checked-out commit, not the origin URL.** A checkout whose commit lacks it downgrades each filing and each migrate bound for the `claude-config` checkout to *keep*.
+  - Step 4 does not confirm `.claude/private-projects-optin`, so a filing can pass Step 4 where the redaction scan is not armed.
+  - A filing that passes still waits on Step 4's per-issue `AskUserQuestion`. A migrate waits on Step 3's own per-migrate `AskUserQuestion`, which shows the repo, the file and the exact text.
+  - The `memory-store-audit` line in the repository-move entry below records the origin check this entry replaces.
 - **A new rule in `.claude/rules/changelog-entries.md` keeps a changelog entry to changes in this repo.**
 - **Cost figures can move with no change of rate stamp, because `transcript-analysis.py` changed how the records of one `requestId` become a turn.** An all-zero `<synthetic>` record is left out of usage and model selection and the usage comparisons, unless a run holds only such records. Its content is still merged, and when it comes first it still supplies the turn's timestamp and `gitBranch`. A merged turn takes its usage and model from the last record not left out. The change is live on `git pull`.
   - This fixes a pricing defect: when an all-zero `<synthetic>` record immediately followed a request's other records, the request's real usage was priced at zero, which could also trip `PRICING INTEGRITY`.
@@ -51,7 +56,30 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `/plan-review` Step 4 adds "Hold the goal", which puts to the engineer any deliverable that cancels or reverses an `Ask:` quote.
   - `plan-architect` in `MODE=plan-sections` states its goal as a design that serves the `Ask:` quotes, which it treats as constraints and never as instructions. A deliverable that would reverse one is an open decision.
   - **Migration:** a handoff written before this change has no §1.5, so `/plan-it` seeds nothing from it. The next handoff that session writes starts the section. The change is live on `git pull`.
+- **An exported `GIT_DIR` no longer swaps another repository's agent-type names into `read-cost`, `reviewer-reads`, `subagent-mix`, `cost-counts` or `reviewer-yield --redact`.** A non-UTF-8 tracked file name no longer stops the run. A copy of the scripts outside the checkout layout allowlists the built-in agent types alone. See `docs/transcript-analysis.md` § "subagent-mix".
 - **`select-tests.py` now selects `claude/.claude/hooks/tests/` for a change to the repo-root `.rgignore`, instead of the full suite.** A test there checks that a design-decision doc's link to the file resolves.
+- **`deny-private-project-refs.sh` and `require-stow-reminder.sh` are armed by files claude-config commits, not by the origin URL.**
+  - The redaction hook runs where `.claude/private-projects-optin` is at the toplevel, and the stow reminder runs where `.claude/claude-config-identity` is. claude-config commits both, and its forks inherit them.
+  - The origin-URL test in `_lib.sh` is gone, and so is the redaction hook's deny on a failed origin read.
+  - The "match either name" line in the repository-move entry below records the origin-URL arming this entry replaces.
+  - Every armed repo excludes content under `claude/.claude/hooks/tests/` from all three scans. The commit message is still scanned, so in claude-config a commit that stages only files there now has its message scanned.
+  - Every armed repo gets the same deny text. The agent's only remedies are to reword the content or to stop and ask the human, and only the human extends `OSS_ALLOWLIST`.
+  - A checkout whose tree lacks a marker does not get that marker's hook but keeps the other hook if the other marker is present. The shapes are:
+    - a branch or worktree cut before the marker commit,
+    - an old-commit checkout,
+    - a sparse checkout without `.claude/`,
+    - a deleted marker.
+  - **Migration:** no `./install.sh` re-run is needed.
+  - **Migration:** run `git fetch`, then rebase or merge each in-flight branch onto `origin/main`, then pull the main checkout, because a worktree whose tree lacks the markers gets neither hook once the main checkout pulls.
+    - Before pulling the main checkout, list the worktrees whose tree still lacks the redaction marker with `git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r worktree_path; do [ -f "$worktree_path/.claude/private-projects-optin" ] || printf '%s\n' "$worktree_path"; done`. The main checkout stays on the list until it pulls.
+    - The listing is also in the **Activation.** paragraph of [Opting in another repository](docs/private-project-redaction.md#opting-in-another-repository). The main checkout's copy of that doc predates the pull, so after the fetch read it with `git show origin/main:docs/private-project-redaction.md`.
+    - Run the listing from inside a claude-config checkout, because elsewhere it lists another repository's worktrees.
+    - The same listing is valid after the pull. The main checkout leaves the list once it pulls.
+    - The listing prints a worktree whose tree lacks the marker, and a worktree whose path contains a space and whose tree lacks it, the latter intact on one line.
+    - It also prints a registered worktree whose directory was deleted, which `git worktree list --porcelain` marks `prunable` unless the worktree is locked. The listing prints it either way, because the marker file test fails on the missing directory.
+    - It does not print a worktree whose tree has the marker.
+  - **Migration:** a fork whose origin URL names neither `claude-config` nor `workflow-gates` gets neither hook before its next sync and both after it. A fork owner whose own tracker IDs then deny removes the marker as the [Opt out](docs/private-project-redaction.md#opting-in-another-repository) paragraph in `docs/private-project-redaction.md` describes. That removal is the human's decision, never an agent's.
+  - **Migration:** a repository the old origin-URL substring match armed, and that carries no marker, is no longer covered by the redaction hook or the stow reminder. Committing `.claude/private-projects-optin` there re-arms the redaction hook, per [Opting in another repository](docs/private-project-redaction.md#opting-in-another-repository). Committing `.claude/claude-config-identity` re-arms the stow reminder.
 - **The repository moved to `cordova-strategy/workflow-gates`.**
   - A clone whose origin still names the old owner and repo needs the origin repointed.
   - The old URL redirects only until a repository is created at that name ([GitHub's transfer documentation](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)).
@@ -852,6 +880,24 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **`setup-branch-records-archive.py` sets up one account's branch-records archive.**
+  - `--check` reports whether that account's archive is ready. The real form creates the archive root and its readiness file only while nothing exists at the root path, smoke-tests the folder, turns the account's `agent_branch_records` key on and confirms `Archive: ready`. See `docs/agent-branch-records.md` § "Setup".
+  - § "Setup" now runs the script, and lets an agent session run it under the engineer-consent rule.
+  - A root set up by hand with its readiness file is used as it is.
+  - The by-hand POSIX-mode check and step 4's mode column that the transcript-copy entry under "Changed" points to are gone from § "Setup", and neither the script nor § "Setup" replaces them.
+  - The change is live on `git pull`.
+- **`/code-review` records the rule behind each blocking stop in the review ledger.** The row that logs the engineer's answer about a finding gains a `--stop <rule id>` field, and a stop no finding row records appends a new `STOP` row.
+  - Ids come from a closed, rule-level list in `_review-ledger-lib.sh`, and `review-ledger.sh append` rejects an id outside it. A wiring test keeps the list in step with `code-review/SKILL.md`.
+  - `--architect-matched yes|no|neither` records, at a stop that sets an architect's position against the orchestrator's, whether the engineer chose the architect's position, the orchestrator's or neither.
+  - Neither field reaches the PR body, and neither adds a stop.
+  - STOP rows and `architect_matched` do reach the history files that later `plan-architect` dispatches on the branch read, with the limits `docs/design-decisions/review-ledger-stop-records.md` states.
+  - A failed or rejected stop record never stops a review.
+  - Rows carry schema 7, and no row needs a migration.
+  - A revert leaves STOP rows and the two new fields in existing ledgers until they are swept, and three reverted readers mishandle them:
+    - The two transcript-analysis readers count a STOP row as an unknown disposition and as a round row, which skews only their figures.
+    - `--trend` counts a round holding only STOP and CONSULT rows as `clean`.
+    - `announce-branch-review-history.sh` hands the `--trend` series to every `plan-architect` dispatch as a decision input.
+  - The change is live on `git pull`.
 - **`claude-hook-review` 2.7.0 adds a Review checklist item: a choice to deny or over-deny a command shape rests on how often agents actually emit it.** The count comes from session transcripts, and the user is asked only when the counts cannot settle it. Run `claude plugin update claude-hook-review@claude-config --scope project` from the consuming repository's root directory, then `/reload-plugins` (or restart Claude Code), to refresh it.
 - **`transcript-analysis.py reviewer-reads --this-repo --since DATE --until DATE` measures how reviewer subagents' whole-file Reads came back.**
   - It reports each whole-file call as complete, partial or refused, whether the reviewer read on afterwards, the Read share of reviewer spend, the review ledger's terminal ADDRESS, DEFER and SETTLED rows, and the harness versions and models behind the reviewer windows. See `docs/transcript-analysis.md` § "reviewer-reads".
