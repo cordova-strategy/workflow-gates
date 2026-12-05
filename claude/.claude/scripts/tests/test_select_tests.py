@@ -1595,10 +1595,6 @@ class TestSelectPytestTargets:
         assert result.reason == "unmatched-path"
 
     def test_claude_tests_dir_py_change_is_domain_selected(self):
-        """Every .py file under claude/.claude/tests/ matches CLAUDE_TESTS_DIR's
-        own domain rule, so a change to any of its test modules
-        resolves through DOMAIN_RULES rather than the unmatched-path
-        fallback."""
         result = _mod.select_pytest_targets(["claude/.claude/tests/test_statusline_command.py"])
         assert result.is_full_suite is False
         assert result.reason == "domain-selected"
@@ -2475,7 +2471,6 @@ class TestKnownCrossDomainReadsAudit:
             assert covered, f"{read_path!r} selects {result.target_paths!r}, which does not cover {reading_test}"
 
     def test_skill_files_read_by_hook_tests_equals_known_reads_under_hooks_tests_dir(self):
-        """Catches a wrongly-added SKILL_FILES_READ_BY_HOOK_TESTS member."""
         expected = {
             read_path for reading_test, read_path in _KNOWN_CROSS_DOMAIN_READS
             if _mod._is_under(reading_test, _mod.HOOKS_TESTS_DIR)
