@@ -3438,8 +3438,7 @@ _lib_valid_session_id_component() {
   [[ "${1-}" =~ ^${_LIB_SESSION_ID_COMPONENT_CHAR_REGEX}+$ ]]
 }
 
-# Returned only when the call found this session's marker not live and ran its eviction branch, unlike 1, which means no marker or no buildable path.
-# That branch attempts removal (capped, `|| true`) without verifying it, so the marker file can remain after this status.
+# Eviction-branch status of _lib_active_bypass_marker_live; its docstring below states the contract.
 _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS=2
 # Idle minutes after which an active-bypass marker is evicted, also stated in the eviction note.
 _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
@@ -3455,9 +3454,7 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 #   The eviction branch's rm is attempted, not verified, so the marker file
 #   can remain after that status.
 # - The marker's cat, find and rm each run through _lib_capped, so they are
-#   capped at 5s wherever timeout(1) or gtimeout(1) is on PATH. None of them
-#   keeps the caller's stdout open, so an enclosing `$(...)` cap still bounds
-#   the caller.
+#   capped at 5s wherever timeout(1) or gtimeout(1) is on PATH.
 #   A capped-out read (e.g. a stalled NFS mount) takes the eviction branch
 #   the same as a dead PID or an aged-out mtime.
 # - The `[ -f ]` existence check is a builtin and cannot be capped, so a
@@ -3507,15 +3504,16 @@ _lib_active_bypass_marker_live() {
   # caller would then abort mid-gate-check rather than fall through to the
   # eviction below. No caller sets `-e` today — this keeps that from mattering.
   stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]') || true
-  # `find -mmin -N`, with N from _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
-  # mirrors require-routing-read.sh's own freshness idiom.
+  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
   # This is not a hard age cap: the touch-on-use wrapper below slides this
   # same idle window forward on every gating call that finds the marker live.
   if [[ "$stored_pid" =~ ^[0-9]+$ ]] && kill -0 "$stored_pid" 2>/dev/null \
     && [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
     return 0
   fi
-  # A check landing between `marker.sh activate`'s truncate and write, or after a concurrent `deactivate` or `clear-stale` removed the file once `[ -f ]` passed, also takes this branch, so the evicted status can misname its cause.
+  # Two races also reach this branch, so the evicted status can misname its cause:
+  # - a check between `marker.sh activate`'s truncate and its write;
+  # - a check after a concurrent `deactivate` or `clear-stale` removed the file once `[ -f ]` passed.
   # Stdout goes to /dev/null so this call holds no captured pipe of a capped `$(...)` caller, per _lib_capped_for's Bound bullets.
   _lib_capped rm -f "$marker" >/dev/null 2>&1 || true
   return "$_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS"

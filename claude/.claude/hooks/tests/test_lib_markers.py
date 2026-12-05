@@ -247,8 +247,8 @@ def test_active_bypass_marker_live_false_when_no_marker(tmp_path) -> None:
 
 def test_evicted_status_is_neither_a_release_nor_the_no_marker_status() -> None:
     """The eviction tests compare against the status read from _lib.sh, so this
-    pins that it can never be 0, which releases a gate, or 1, which means no
-    marker was found."""
+    pins that it is never 0, which releases a gate, or 1, the predicate's other
+    non-live status."""
     assert _EVICTED_STATUS not in (0, 1)
 
 

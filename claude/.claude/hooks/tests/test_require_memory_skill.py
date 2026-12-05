@@ -17,6 +17,7 @@ from helpers import (
     extract_skill_command,
     multiedit_input,
     run_hook,
+    run_hook_payload,
     run_hook_reason,
     run_skill_command,
     write_input,
@@ -422,8 +423,10 @@ class TestRequireMemorySkill:
         marker = write_dead_pid_active_bypass_marker(isolated_home, ".memory-skill-active.d", sid)
         memory_md = str(memory_tree / "MEMORY.md")
         payload = _memory_input(edit_input(memory_md), sid)
-        reason = run_hook_reason(HOOK_PATH, payload)
-        assert reason is not None
+        hook_output = run_hook_payload(HOOK_PATH, payload)
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        reason = hook_output["permissionDecisionReason"]
         assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in reason
         assert extract_skill_command(AI_MEMORY_SKILL, "activate-gate") in reason
         assert not marker.exists(), "hook must evict the orphan marker on dead PID"

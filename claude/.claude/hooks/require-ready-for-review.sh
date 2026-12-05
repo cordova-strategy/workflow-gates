@@ -116,6 +116,7 @@
 # - A Bash call that merely mentions gh pr create or gh pr ready in free
 #   text, such as a commit message or an echo, is denied whether or not a
 #   gate run is active. The recovery is rewording it.
+# - A failed or timed-out eviction `rm` can leave a marker that a later check reads live.
 # Every git rev-parse/symbolic-ref call in this script, and the gh pr view
 # network call, are capped via _lib_capped, so a stalled filesystem, locked
 # index, or hanging gh fails fast (5s) instead of hanging indefinitely.

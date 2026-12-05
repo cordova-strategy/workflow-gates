@@ -24,6 +24,7 @@ from helpers import (
     git_toplevel,
     head_sha,
     run_hook,
+    run_hook_payload,
     run_hook_reason,
     run_skill_command,
     write_prewarmed_stub,
@@ -779,17 +780,17 @@ class TestRequireReadyForReview:
     def test_dead_pid_active_marker_evicts_and_denies(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
     ):
-        """Orphaned marker with a dead PID is evicted; the push deny names the
-        eviction and no re-activation path, because a push is irreversible and
-        the deny's own instruction to run /ready-for-review is the way back."""
+        """The push deny names the eviction but no re-activation path, because this gate is tiered irreversible."""
         sid = "session-dead-pid"
         marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
-        reason = run_hook_reason(
+        hook_output = run_hook_payload(
             READY_FOR_REVIEW_HOOK,
             bash_input("git push origin feature", session_id=sid),
             cwd=repo_on_feature_branch,
         )
-        assert reason is not None
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        reason = hook_output["permissionDecisionReason"]
         assert f"ready-for-review {ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD}" in reason
         assert active_bypass_marker_activate_command("ready-for-review") not in reason
         assert ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION not in reason
@@ -807,9 +808,7 @@ class TestRequireReadyForReview:
     def test_dead_pid_active_marker_pr_command_deny_omits_eviction_note(
         self, request, isolated_home, repo_on_feature_branch, command, gh_fixture, deny_lead
     ):
-        """A live marker never releases `gh pr create` or `gh pr ready`, so
-        re-activating it could not release either command: the eviction still
-        happens, but the deny names no expiry and carries no live-marker note."""
+        """A live marker never releases `gh pr create` or `gh pr ready`, so their denies name no expiry after an eviction."""
         request.getfixturevalue(gh_fixture)
         sid = "session-dead-pid-pr-command"
         marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
@@ -1051,13 +1050,14 @@ class TestRequireReadyForReview:
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
     ):
         """A session that never held an active marker gets no eviction note."""
-        reason = run_hook_reason(
+        hook_output = run_hook_payload(
             READY_FOR_REVIEW_HOOK,
             bash_input("git push origin feature", session_id="s"),
             cwd=repo_on_feature_branch,
         )
-        assert reason is not None
-        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in hook_output["permissionDecisionReason"]
 
     def test_completion_marker_matching_head_allows(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists

@@ -26,7 +26,7 @@ _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
 
 
-# Fixed text of the active-bypass eviction note a gate adds to its deny reason.
+# Fixed text of the eviction note and evicted hint a gate adds to its deny reason.
 # Every noted deny carries the lead. The other three come only from
 # _lib_active_bypass_marker_evicted_hint, which the memory-skill deny and
 # respond-pr's write and comment-access denies carry.

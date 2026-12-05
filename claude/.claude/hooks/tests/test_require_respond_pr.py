@@ -20,6 +20,7 @@ from helpers import (
     extract_skill_command,
     head_sha,
     run_hook,
+    run_hook_payload,
     run_hook_reason,
     run_skill_command,
     write_review_pr_completion_marker,
@@ -470,12 +471,14 @@ class TestRequireRespondPr:
         naming the eviction and the skill's own activate command."""
         sid = "test-session-dead-pid"
         marker = write_dead_pid_active_bypass_marker(isolated_home, ".respond-pr-active.d", sid)
-        reason = run_hook_reason(
+        hook_output = run_hook_payload(
             RESPOND_PR_HOOK,
             bash_input("gh api repos/foo/bar/pulls/5/comments", session_id=sid),
             cwd=current_repo_foo_bar,
         )
-        assert reason is not None
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        reason = hook_output["permissionDecisionReason"]
         assert "PR comment access" in reason, "premise: the comment-access deny fired"
         assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD in reason
         assert extract_skill_command(RESPOND_PR_SKILL, "enable-bypass") in reason
@@ -561,13 +564,14 @@ class TestRequireRespondPr:
         marker_dir = isolated_home / ".claude" / ".respond-pr-active.d"
         marker_dir.mkdir(parents=True)
         (marker_dir / "session-A").touch()
-        reason = run_hook_reason(
+        hook_output = run_hook_payload(
             RESPOND_PR_HOOK,
             bash_input("gh api repos/foo/bar/pulls/5/comments", session_id="session-B"),
             cwd=current_repo_foo_bar,
         )
-        assert reason is not None
-        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in hook_output["permissionDecisionReason"]
 
     def test_no_session_id_in_input_denies(self, isolated_home, current_repo_foo_bar):
         """Without session_id in the hook payload, bypass is impossible —
