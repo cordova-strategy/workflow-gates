@@ -453,8 +453,8 @@ class TestRequireMemorySkill:
         assert extract_skill_command(AI_MEMORY_SKILL, "activate-gate") in reason
 
     def test_evicted_marker_deny_text_does_not_depend_on_agent_id(self, isolated_home, memory_tree):
-        """This gate's deny text does not depend on agent_id: the Cursor shim
-        does not forward it, so a deny keyed on it would differ between
+        """This gate's deny text does not depend on agent_id. The Cursor shim
+        does not forward agent_id, so a deny keyed on it would differ between
         platforms. A dispatched subagent is instead addressed by the note's own
         subagent clause."""
         memory_md = str(memory_tree / "MEMORY.md")

@@ -136,8 +136,8 @@
 # intentional, because a prefix glob (`Bash(gh pr create *)`) cannot deliver
 # the wrapped, env-prefixed, and `git -C`-style forms the in-script fragment
 # tokenizer detects.
-# - The hook exits before any git, network, or marker work when no gated
-#   command is present.
+# - The hook exits before any git, network, or completion-marker work when
+#   no gated command is present.
 # - A command that merely mentions a gated command in free text is denied —
 #   fail-closed by design.
 # - A missing jq denies every Bash call, the posture every unconditional
