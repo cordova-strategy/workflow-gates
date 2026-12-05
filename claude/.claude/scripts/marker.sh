@@ -317,8 +317,6 @@ _status_reconciliation_flag() {
 
 # _status_report_active_bypass LABEL DIR_NAME SESSION_ID
 # Prints "  LABEL: live|stale|absent (...)" for `status`.
-# "stale" comes from the predicate's evicted status, so it shows only when this call found the marker not live and ran the eviction branch.
-# That branch attempts the marker's removal without verifying it, so the file can remain after a "stale" line.
 # This is a status-only read: it calls the unrefreshing predicate directly,
 # never _lib_active_bypass_marker_live_and_touch, so enumerating status
 # here can never itself extend a marker's life.

@@ -604,10 +604,10 @@ def test_active_bypass_marker_live_cat_hang_capped_withholds_bypass(tmp_path) ->
 def test_active_bypass_marker_live_rm_hang_capped_returns_evicted_status(tmp_path) -> None:
     """Regression test for the `_lib_capped` wrap around this predicate's
     eviction `rm`. An `rm` that hangs past the 5s cap must not hang the hook
-    process. Same PATH-stub technique as the find- and cat-hang tests above:
-    the stub sleeps past the cap, then -- only if not killed -- execs the
-    real `rm`, which would remove the marker; a working cap kills the stub
-    first. The surviving marker also pins that the evicted status does not
+    process. It uses the same PATH-stub technique as the find- and cat-hang
+    tests above. The stub sleeps past the cap and then execs the real `rm`,
+    which would remove the marker. A working cap kills the stub before that
+    exec. The surviving marker also pins that the evicted status does not
     mean the file is gone."""
     marker = write_dead_pid_active_bypass_marker(tmp_path, _MARKER_DIR_NAME, "sess-rm-hang")
 
