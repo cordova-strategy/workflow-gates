@@ -276,7 +276,7 @@ context, not the parent's, defeating the warm-up purpose.
 where `<hash>` is the dispatch project's directory name, defined in `docs/transcript-analysis.md` § "Terms". The
 harness cleans this directory in its `finally` block for both warm and cold runs (cold
 runs also accumulate session files that `shutil.rmtree` on the tempdir does not reach).
-On macOS, `run_skill_evals.py`'s cleanup still leaves its store, because its temp path runs through the `/var` symlink.
+On macOS, `run_skill_evals.py`'s cleanup may leave its store, because its temp path runs through the `/var` symlink.
 
 **What behavioral-dispatch actually measures.** Native delegation propensity
 under a warmed context window, not skill-body efficacy — the model never

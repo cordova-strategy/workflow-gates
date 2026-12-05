@@ -869,7 +869,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     - A capture file is never rebuilt, so a file published before the change keeps its figures (`docs/transcript-analysis.md` § "The captures directory").
   - `analyze-context.py` with no session ID now finds the sessions of any working directory whose path holds such a character, a linked worktree's included.
   - `run_skill_evals.py`'s cleanup, `measure_explore_recall.py` and `measure_subagent_model_resolution.py` now find a temp project's store whose path holds a character such as `_`, whether its random name drew one or its temp root holds one, so their results from before and after the change are not like-for-like.
-  - On macOS, `run_skill_evals.py`'s cleanup still leaves its store, because its temp path runs through the `/var` symlink.
+  - On macOS, `run_skill_evals.py`'s cleanup may leave its store, because its temp path runs through the `/var` symlink.
   - The documented `--projects` fallback command changed, and it covers an ASCII path only.
 
 ### Removed
