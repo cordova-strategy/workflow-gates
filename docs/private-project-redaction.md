@@ -168,20 +168,21 @@ re-run and check.
   `--config-dir` and reads the active config directory alone, without
   consulting `~/.claude/transcript-config-dirs`. It prints aggregates
   only, and names a skill only when this repository tracks it.
-  - Publish figures only from a run in this repository's own checkout.
-    A run from another repository counts that repository's sessions (see
-    `docs/transcript-analysis.md` § "skill-reinjection").
-  - Beside any figure, cite the command, the window the figures cover,
-    and the parsed `origin` owner/name (never a raw remote URL) of both
-    the working directory the command ran in and the checkout whose
-    `transcript-analysis.py` ran. The report cannot identify its
-    repository itself. Both must be this repository: `--this-repo` takes
-    its worktrees from the working directory's checkout, and the printed
-    names are the invoked checkout's tracked names.
+  - Beside any figure, cite:
+    - the command;
+    - the printed first and last compaction dates;
+    - the parsed `origin` owner/name, never a raw remote URL, of both
+      the working directory and the checkout whose
+      `transcript-analysis.py` ran.
+
+    Both must be this repository (see `docs/transcript-analysis.md` § "skill-reinjection").
+    The report cannot identify its repository.
   - A run that reports `sessions=0` is no measurement.
-  - Its transcript scope rests on path identity, not repository or
-    account identity, so its counts can include another repository's
-    work and another account's sessions.
+  - Publish a skill name only if it is on `origin`'s default branch, and
+    the cut-length range only if every named skill with `truncated`
+    above 0 is.
+  - Its scope rests on path identity, so its figures can include another
+    repository's work and another account's sessions.
   - A new figure from it still takes the check under "New figures
     against the grandfathered set" below.
 - A subcommand with no scope refusal of its own is not a publication

@@ -880,6 +880,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **`setup-branch-records-archive.py` sets up one account's branch-records archive.**
+  - `--check` reports whether that account's archive is ready. The real form creates the archive root and its readiness file only while nothing exists at the root path, smoke-tests the folder, turns the account's `agent_branch_records` key on and confirms `Archive: ready`. See `docs/agent-branch-records.md` § "Setup".
+  - § "Setup" now runs the script, and lets an agent session run it under the engineer-consent rule.
+  - A root set up by hand with its readiness file is used as it is.
+  - The by-hand POSIX-mode check and step 4's mode column that the transcript-copy entry under "Changed" points to are gone from § "Setup", and neither the script nor § "Setup" replaces them.
+  - The change is live on `git pull`.
 - **`/code-review` records the rule behind each blocking stop in the review ledger.** The row that logs the engineer's answer about a finding gains a `--stop <rule id>` field, and a stop no finding row records appends a new `STOP` row.
   - Ids come from a closed, rule-level list in `_review-ledger-lib.sh`, and `review-ledger.sh append` rejects an id outside it. A wiring test keeps the list in step with `code-review/SKILL.md`.
   - `--architect-matched yes|no|neither` records, at a stop that sets an architect's position against the orchestrator's, whether the engineer chose the architect's position, the orchestrator's or neither.
