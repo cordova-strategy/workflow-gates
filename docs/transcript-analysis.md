@@ -1970,37 +1970,31 @@ The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir
 **Flags.**
 - `--this-repo` -- required. The command exits 2 without it and refuses any `--projects` scope.
 
-It reads the active config dir's `projects/` directory (`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`) and follows any symlink under it. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2). It counts the main thread only and reads no subagent transcript file.
+It reads the active config dir's `projects/` directory, following any symlink under it, and counts the main thread only. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2).
 
-Skill names are checked against the skills this checkout tracks, wherever the command runs. A stowed copy counts as the checkout it is stowed from. A run from another repository counts that repository's sessions under those names, so its session and compaction totals and first and last compaction dates belong to that repository. A skill only that repository tracks never prints by name. A name both repositories track prints with that repository's counts, and the cut-length range takes that repository's copies of it.
+Run this repository's copy of the script from this repository's checkout. Sessions come from the working directory's repository, and skill names from the checkout whose copy of the script runs (a stowed copy counts as the checkout it is stowed from). From another repository's working directory, every printed figure, dates and cut-length range included, comes from that repository's sessions. From another checkout's copy, that checkout's skill names print.
 
 **Counts.**
-- Each compaction pairs with the first `invoked_skills` attachment that follows it before the next compaction in the same session file. A later attachment there, or one before any compaction, counts only as an unpaired-attachment scan gap.
-- A repeat of a compaction `uuid` anywhere in the run is skipped with its attachments, so a resumed or forked session that copies earlier records does not count twice. A compaction with no non-empty `uuid` string counts and records a scan gap.
-- Compaction dates are in UTC. A compaction whose `timestamp` gives no date still counts, records a scan gap, and stays out of the first and last date.
-- **Re-attached** is the number of copies of a skill in paired attachments. **Truncated** is the number of those copies that end in Claude Code's truncation marker.
-- A copy not ending in the marker that is longer than 20,000 code points records an unmarked-long-copy scan gap. A copy whose marker was reworded adds nothing to **Truncated**, and records no gap unless it is longer than 20,000 code points.
+- Each compaction pairs with the first `invoked_skills` attachment after it and before the next compaction in the same session file. An unpaired attachment counts only as a scan gap.
+- A compaction copied into a resumed or forked session counts once, with its attachment, by its `uuid`.
+- **Re-attached** counts copies of a skill in paired attachments. **Truncated** counts those that end in Claude Code's truncation marker, matched as one fixed text.
+- A copy over 20,000 code points without the marker records a scan gap. After Claude Code rewords the marker, a cut copy of 20,000 code points or fewer shows in neither Truncated nor a gap, so `truncated=0` does not show that nothing was cut.
+- Most other `scan gaps:` counts are records, attachments or skill entries of an unexpected shape, which the counts skip. An attachment whose skill list is malformed leaves its compaction without an attachment.
 
-**Output.** Aggregates only: no session id, project name, path or skill content prints. The `skipped input:` line counts unreadable inputs. The `scan gaps:` line counts skipped malformed records and skill entries, plus the gaps under **Counts**.
-- The cut-length range is the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes.
-  - Only copies under a name this repository tracks set it, because a copy's three lengths give its exact astral-character count and a weighted sum of its other multi-byte characters. Any other name's truncated copy counts only in the withheld row.
-  - Each unit's extreme is taken on its own, so the three lengths on one printed line can come from different copies, and a difference between two of them need not describe any single copy.
-- A skill prints by name only when this repository tracks it, a plugin skill as `<plugin>:<skill>`. [unverified: no recorded plugin-skill attachment confirms the plugin spelling.] A skill spelled differently is withheld, never printed.
-- Every other name folds into one `(withheld — untracked skill)` row with summed counts.
-- Matching is by the attachment name alone, so in any run, a same-named copy from any source counts under that name.
-- When this repository's tracked skills cannot be listed, the report says so, shows the range as unavailable, and folds every name into the withheld row. The causes are a failed or timed-out `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
+**Output.** Aggregates only: no session id, project name, path or skill content.
+- A skill prints by name only when this repository tracks it, a plugin skill as `<plugin>:<skill>` (unverified: no recorded plugin-skill attachment confirms that spelling). Every other name folds into one `(withheld — untracked skill)` row.
+- "Tracks" means the running checkout's git index, so a staged or local-only skill prints by name too.
+- Names match by attachment name alone, so a same-named copy from any repository counts in its row and can set the range.
+- The cut-length range gives the shortest and longest truncated copy in code points, UTF-16 units and UTF-8 bytes. Only tracked skill names set it. Each unit's extreme is taken separately, so one line's three numbers can come from different copies.
+- When the tracked skills cannot be listed, every name is withheld and the range shows as unavailable. The causes are a failed `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
 
 **Known limits.**
-- A line that is not valid JSON is skipped without a count, so a compaction whose boundary line is corrupt drops out, and one whose attachment line is corrupt counts as a compaction without an attachment.
-- A line that parses as JSON but that the shared corpus parser cannot decode further, an integer over the interpreter's digit limit or JSON nested past the decoder's stack, aborts the whole run.
-- A skill's counts span every compaction in the retained corpus, whatever the skill's size at the time, so they do not show which skills are over the cut today.
-- Claude Code deletes transcripts after `cleanupPeriodDays`, so the window is the retained corpus. The first and last compaction date show that window.
-- A session is attributed by the directory it started in, not where its work happened.
-- The section "Scoping to this repo: `--this-repo`" states other ways the `--this-repo` scope takes in too little or too much.
+- Counts span the retained corpus (Claude Code deletes transcripts after `cleanupPeriodDays`), whatever each skill's size at the time, so they do not show which skills are over the cut today. The first and last compaction dates, in UTC, bound that window.
+- A session is attributed by the directory it started in, not where its work happened. The section "Scoping to this repo: `--this-repo`" states other ways that scope takes in too little or too much.
 
-**Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Read its `skill-reinjection` bullet before publishing a figure.
+**Publication.** Read `docs/private-project-redaction.md` § "This repository, one account", and its `skill-reinjection` bullet, before publishing a figure.
 
-**When to reach for it.** Reach for it to order the work of shortening skills that exceed the cut.
+**When to reach for it.** To rank skills by their `truncated` count when ordering the work of shortening them. Rows print in `reattached` order, so re-sort them by `truncated`.
 
 ## reviewer-reads
 
