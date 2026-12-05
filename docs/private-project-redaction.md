@@ -172,7 +172,7 @@ re-run and check.
   only, and names a skill only when this repository tracks it.
   - Beside any figure, cite:
     - the command;
-    - the window, as the printed first and last compaction dates;
+    - the printed first and last compaction dates;
     - the parsed `origin` owner/name, never a raw remote URL, of both
       the working directory and the checkout whose
       `transcript-analysis.py` ran.

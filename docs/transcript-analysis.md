@@ -1970,7 +1970,7 @@ The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir
 **Flags.**
 - `--this-repo` -- required. The command exits 2 without it and refuses any `--projects` scope.
 
-It reads the active config dir's `projects/` directory, following any symlink under it, and counts the main thread only. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2).
+It reads the active config dir's `projects/` directory and follows any symlink under it. It counts the main thread only. It ignores `~/.claude/transcript-config-dirs` and refuses a top-level `--config-dir` (exit 2).
 
 Run this repository's copy of the script from this repository's checkout. Sessions come from the working directory's repository, and skill names from the checkout whose copy of the script runs. A stowed copy counts as the checkout it is stowed from. From another repository's working directory, every printed figure, dates and cut-length range included, comes from that repository's sessions. From another checkout's copy, that checkout's skill names print.
 
@@ -1989,7 +1989,7 @@ Run this repository's copy of the script from this repository's checkout. Sessio
 - When the tracked skills cannot be listed, every name is withheld and the range shows as unavailable. The causes are a failed `git` call, a copy of the scripts outside the checkout layout (see `subagent-mix`), and a checkout that tracks no skill.
 
 **Known limits.**
-- Claude Code deletes transcripts after `cleanupPeriodDays`, so counts span only the retained corpus. The first and last compaction dates, in UTC, bound that window.
+- Claude Code deletes transcripts after `cleanupPeriodDays`, so counts span only the retained corpus. The first and last compaction dates, in UTC, bound the compactions and re-attached copies counted, not `sessions=`.
 - Counts include each skill's copies whatever its size at the time, so they do not show which skills are over the cut today.
 - A session is attributed by the directory it started in, not where its work happened. The section "Scoping to this repo: `--this-repo`" states other ways that scope takes in too little or too much.
 
