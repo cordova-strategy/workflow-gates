@@ -1979,7 +1979,7 @@ Run this repository's copy of the script from this repository's checkout. Sessio
 - A compaction copied into a resumed or forked session counts once, with its attachment, by its `uuid`.
 - **Re-attached** counts copies of a skill in paired attachments. **Truncated** counts those that end in Claude Code's truncation marker, matched as one fixed text.
 - A copy over 20,000 code points without the marker records a scan gap. If Claude Code rewords the marker, a cut copy of 20,000 code points or fewer shows in neither Truncated nor a gap, so `truncated=0` does not show that nothing was cut.
-- Most other `scan gaps:` counts are records, attachments or skill entries of an unexpected shape, which the counts skip. An attachment whose skill list is malformed leaves its compaction without an attachment.
+- Most other `scan gaps:` counts are records, attachments or skill entries of an unexpected shape, which the counts skip.
 
 **Output.** Aggregates only: no session id, project name, path or skill content.
 - A skill prints by name only when this repository tracks it. A plugin skill prints as `<plugin>:<skill>` (unverified: no recorded plugin-skill attachment confirms that spelling). Every other name folds into one `(withheld — untracked skill)` row.
