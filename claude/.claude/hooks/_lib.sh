@@ -3457,8 +3457,8 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 #   capped at 5s wherever timeout(1) or gtimeout(1) is on PATH.
 #   A capped-out read (e.g. a stalled NFS mount) takes the eviction branch
 #   the same as a dead PID or an aged-out mtime.
-# - The `[ -f ]` existence check is a builtin and cannot be capped, so a
-#   stall there still hangs the caller.
+# - The `[ -f ]` existence check runs uncapped, so a stall there still
+#   hangs the caller.
 # - Session-id validation lives here so callers can't forget it. An empty
 #   or path-escaping id returns 1 having touched the filesystem not at all.
 # - Reports only liveness, not a verdict on the tool call: any nonzero
