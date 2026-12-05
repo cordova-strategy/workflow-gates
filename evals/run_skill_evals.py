@@ -739,7 +739,7 @@ def _build_dispatch_command(
 
 
 def session_store_name(project_dir: Path) -> str:
-    """Return the session-store directory name for project_dir; reads no environment, unlike compute_session_store_dir."""
+    """Reads no environment, unlike `compute_session_store_dir`."""
     return scope._path_to_project_slug(str(project_dir))
 
 

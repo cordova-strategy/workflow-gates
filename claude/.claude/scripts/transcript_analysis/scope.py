@@ -100,15 +100,19 @@ def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[
     This is the minimization control for any caller (`command_label`) that must
     scope a transcript read to this repo, since transcripts under
     ~/.claude/projects/ span every project on the machine. Scoping the read to
-    this repository — by *identity*, via `git worktree list`, matched as exact dir
-    names — keeps other projects' own sessions out of the read. It bounds
+    this repository — via `git worktree list`, matched as exact dir names — keeps
+    other projects' sessions out of the read. The match is on the directory name,
+    not on the repository: a checkout whose path maps to the same name as one of
+    this repo's worktrees is read as this repo's (see the "Other clones of this
+    repo" bullet under "What `--this-repo` does not cover" in
+    `docs/transcript-analysis.md`). It bounds
     projects, not accounts: a caller that reads every declared account still
     pools them, so its output is local-only. A subagent file
     under an in-repo session is read regardless of the repo the subagent worked
     in, so scoping alone does not bound skill names under `--include-subagents`.
     The scope is deliberately not a path glob: a `<slug>*`-style match scopes by where a dir
     sits in the path string, which a foreign repo cloned under this repo's
-    worktrees/, a sibling `<repo>-fork`, or a lossy-slug collision all defeat. A
+    worktrees/ or a sibling `<repo>-fork` defeats. A
     session started in a repo *subdirectory* is a known exception this exactness
     does not cover: its project dir is slugged from that subdirectory path and
     is string-unequal to every worktree-root slug, so it is silently excluded —
