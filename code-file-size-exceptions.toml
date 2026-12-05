@@ -521,7 +521,7 @@ verdict = "split pending"
 seam = "Subcommands: mining (`cmd_mine_szz`, `cmd_mine_pr_comments`), confirm (`cmd_confirm`), judge (`cmd_judge`), analyze (`cmd_analyze`), freeze (`cmd_freeze`), spot-check (`cmd_spot_check_export`)"
 
 ["evals/run_skill_evals.py"]
-ceiling = 1522
+ceiling = 1527
 verdict = "split pending"
 seam = "Measurement families: description fidelity (`run_description_fidelity_sample`), behavioral dispatch (`run_dispatch_sample`), disposition fidelity (`run_disposition_case`), frontmatter helpers (`parse_skill_frontmatter`)"
 

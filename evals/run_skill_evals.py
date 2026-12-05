@@ -738,6 +738,11 @@ def _build_dispatch_command(
     ]
 
 
+def session_store_name(project_dir: Path) -> str:
+    """Return the session-store directory name for project_dir; reads no environment, unlike compute_session_store_dir."""
+    return scope._path_to_project_slug(str(project_dir))
+
+
 def compute_session_store_dir(project_dir: Path) -> Path:
     """Return the <config_dir>/projects/<name> directory for a given project path.
 
@@ -747,7 +752,7 @@ def compute_session_store_dir(project_dir: Path) -> Path:
     dispatch run: tempdir-based dispatch projects accumulate session dirs at
     this location that survive the project cleanup.
     """
-    return config_dir() / "projects" / scope._path_to_project_slug(str(project_dir))
+    return config_dir() / "projects" / session_store_name(project_dir)
 
 
 def prime_dispatch_session(dispatch_project: Path, priming_prompt: str, model: str) -> str:

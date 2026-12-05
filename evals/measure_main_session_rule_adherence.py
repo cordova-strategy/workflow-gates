@@ -2311,7 +2311,7 @@ class Harness:
                 with self._lock:
                     self._unlocated_session_stores += 1
             return
-        if store_dir == self.config.projects_root / run_skill_evals.compute_session_store_dir(project_dir).name:
+        if store_dir == self.config.projects_root / run_skill_evals.session_store_name(project_dir):
             self._remove_directory(store_dir)
         else:
             self._notify(f"left {store_dir} in place: it is not the session store of this sample's project directory")
