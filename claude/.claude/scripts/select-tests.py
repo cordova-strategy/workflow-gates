@@ -782,9 +782,10 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # SCRIPTS_DIR for a .sh executable-bit check, non-recursively; the
 # corresponding exception below over-selects for a nested SCRIPTS_DIR script
 # that glob wouldn't catch, since over-selection is the safe direction.
-# CODE_REVIEW_SKILL_MD, READY_FOR_REVIEW_SKILL_MD and PLAN_REVIEW_SKILL_MD (second rows): a SCRIPTS_TESTS_DIR reader
-# of a SKILL_FILES_READ_BY_HOOK_TESTS member gets its own row, because that set's shared row selects only
-# HOOKS_TESTS_DIR.
+# CODE_REVIEW_SKILL_MD, READY_FOR_REVIEW_SKILL_MD and PLAN_REVIEW_SKILL_MD
+# (second rows): a SKILL_FILES_READ_BY_HOOK_TESTS member that a
+# SCRIPTS_TESTS_DIR test also reads gets its own row, because that set's
+# shared row selects only HOOKS_TESTS_DIR.
 # Widening that shared row instead would select SCRIPTS_TESTS_DIR for every member, not only those with a
 # SCRIPTS_TESTS_DIR reader.
 # _is_hooks_dir_shell_script_change: test_default_branch_resolution_is_shared.py
