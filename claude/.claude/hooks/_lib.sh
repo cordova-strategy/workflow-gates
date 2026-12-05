@@ -3439,10 +3439,12 @@ _lib_valid_session_id_component() {
 }
 
 # _lib_active_bypass_marker_live MARKER_DIR_NAME SESSION_ID
-# - Returns 0 iff $HOME/.claude/MARKER_DIR_NAME/SESSION_ID holds a live PID
-#   within the 60-minute idle window; evicts the marker (dead/unreadable
-#   PID, or aged-out mtime) and returns 1 otherwise, so a session that
+# - Returns 0 iff MARKER_DIR_NAME/SESSION_ID under _lib_config_dir's
+#   directory holds a PID that `kill -0` succeeds on, within the 60-minute
+#   idle window. It evicts a marker failing that test, so a session that
 #   never cleaned up can't wedge a gate open indefinitely.
+#   docs/hooks.md's "Gate deadlock recovery" section covers how
+#   `marker.sh status` treats an existing process `kill -0` cannot signal.
 # - A capped-out cat/find read (past _lib_capped's 5s timeout, e.g. a
 #   stalled NFS mount) evicts the marker the same as a dead PID or an
 #   aged-out mtime, rather than hanging the caller.
@@ -3461,6 +3463,8 @@ _lib_valid_session_id_component() {
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
 # gap this leaves open and why 60 minutes matches
 # session-marker-dashboard.sh's own staleness threshold.
+# marker.sh's _status_report_active_bypass repeats this function's PID read,
+# `^[0-9]+$` grammar and 60-minute window, so they must change together.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live() {
@@ -3516,8 +3520,8 @@ _lib_active_bypass_marker_live() {
 #     only, inside its otherwise status-only marker-family enumeration.
 # - Every other status-only reader (marker.sh status's
 #   _status_report_active_bypass; nudge-handoff-near-context-cap.sh's other
-#   four enumerated labels) must keep calling the unrefreshing predicate
-#   directly — see its own docstring for why the refresh can't live there.
+#   four enumerated labels) must never call this wrapper — see the
+#   predicate's own docstring for why the refresh can't live there.
 #
 # Usage: if _lib_active_bypass_marker_live_and_touch ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live_and_touch() {

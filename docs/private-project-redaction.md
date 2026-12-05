@@ -165,6 +165,27 @@ re-run and check.
     session, whatever repository the subagent worked in.
   - A new figure from it still takes the check under "New figures
     against the grandfathered set" below.
+- `transcript-analysis.py skill-reinjection --this-repo`, run from this
+  repository's checkout, refuses `--projects` and a top-level
+  `--config-dir` and reads the active config directory alone, without
+  consulting `~/.claude/transcript-config-dirs`. It prints aggregates
+  only, and names a skill only when this repository tracks it.
+  - Publish figures only from a run in this repository's own checkout.
+    A run from another repository counts that repository's sessions (see
+    `docs/transcript-analysis.md` § "skill-reinjection").
+  - Beside any figure, cite the command, the window the figures cover,
+    and the parsed `origin` owner/name (never a raw remote URL) of both
+    the working directory the command ran in and the checkout whose
+    `transcript-analysis.py` ran. The report cannot identify its
+    repository itself. Both must be this repository: `--this-repo` takes
+    its worktrees from the working directory's checkout, and the printed
+    names are the invoked checkout's tracked names.
+  - A run that reports `sessions=0` is no measurement.
+  - Its transcript scope rests on path identity, not repository or
+    account identity, so its counts can include another repository's
+    work and another account's sessions.
+  - A new figure from it still takes the check under "New figures
+    against the grandfathered set" below.
 - A subcommand with no scope refusal of its own is not a publication
   instrument. Route it through the next section instead.
 

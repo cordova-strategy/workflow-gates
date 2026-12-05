@@ -1,4 +1,4 @@
-"""Review-ledger literals, block delimiters and prose controls that skill and agent bodies carry."""
+"""Review-ledger literals, block delimiters and prose controls that skill, agent and doc bodies carry."""
 from __future__ import annotations
 
 import re
@@ -7,6 +7,8 @@ import subprocess
 import pytest
 from _skill_md_helpers import (
     _AGENTS_DIR,
+    _CODE_REVIEW_SKILL_PATH,
+    _DISPOSITION_RULE_ANCHOR_RE,
     _GLOBAL_CLAUDE_MD,
     _heading_section_text,
     _skill_body,
@@ -15,7 +17,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import SCRIPTS_DIR
+from helpers import REPO_ROOT, SCRIPTS_DIR
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
 # shells out to the same module. pyproject.toml's [tool.pytest.ini_options]
@@ -136,6 +138,21 @@ class TestReviewLedgerBlockDelimiters:
         )
 
 
+# The skill's list of stop rule ids, whitespace-collapsed, from its lead-in through the opening words of the
+# paragraph after it. Pinned whole, in order, so a bullet added at either end fails.
+_CODE_REVIEW_STOP_RULE_ID_LIST = (
+    "The rule id is the first of these that applies: "
+    "- `code-review-defer-invariant`, for a stop about a finding the enforcement-invariant rule covers, "
+    "counting a finding as covered when unsure. "
+    "- `code-review-project-layer`, for a stop a loaded project layer raises. "
+    "- `code-review-out-of-scope-file-edits` for Step 1.5's stop, and `code-review-review-narrative-ledger` "
+    "for the no-in-repo-file stop. "
+    "- Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop. A stop about a finding "
+    "on the contradiction route takes that route's block name, the disagreement stop it borrows from the "
+    "heavier-mechanism rule included. "
+    "If the review is clean"
+)
+
 _REVIEW_LEDGER_PROSE_CONTROLS = [
     pytest.param(
         "code-review", "## Ripple effect triage",
@@ -239,8 +256,77 @@ _REVIEW_LEDGER_PROSE_CONTROLS = [
     ),
     pytest.param(
         "code-review", "## Review-narrative ledger",
-        "CLEAN and CONSULT take no lanes",
-        id="clean-and-consult-appends-take-no-lanes",
+        "CLEAN, CONSULT and STOP take no lanes",
+        id="clean-consult-and-stop-appends-take-no-lanes",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "--carry-forward --stop '<rule id>' --architect-matched yes|no|neither --defer-criterion",
+        id="append-template-places-stop-and-architect-matched-between-carry-forward-and-defer-criterion",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "--disposition STOP --stop '<rule id>' --rationale '<the option chosen>' --round <N>",
+        id="stop-append-template-passes-the-rule-id-and-the-option-chosen",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "Once the engineer answers a blocking stop-and-ask, or the no-in-repo-file stop above, the ADDRESS, "
+        "DEFER or SETTLED row their answer appends about a finding passes `--stop '<rule id>'`.",
+        id="a-finding-row-logging-a-stop-answer-passes-stop",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "A stop about a file or the round, such as Step 1.5's out-of-scope-file stop and the round-cap "
+        "consult's stops, appends `~/.claude/scripts/review-ledger.sh append code-review --disposition STOP",
+        id="a-stop-about-a-file-or-the-round-appends-a-stop-row",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "and neither does a gate-denial recovery row.",
+        id="a-gate-denial-recovery-row-passes-no-stop",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "instead, even in a round its answer ends.",
+        id="a-round-cap-stop-appends-its-stop-row-even-when-the-answer-ends-the-round",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "At the round-cap consult's stop over a verdict the orchestrator disagrees with, and at the "
+        "heavier-mechanism and contradiction-route disagreement stops, the row carrying `--stop` also passes "
+        "`--architect-matched yes` when the engineer chose the architect's position, `--architect-matched no` "
+        "when they chose the orchestrator's, and `--architect-matched neither` otherwise.",
+        id="architect-matched-is-set-only-at-the-three-disagreement-stops",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "So does a stop after which no new row records the engineer's answer, such as the heavier-mechanism "
+        "disagreement stop, a fix answer about a finding whose ADDRESS row already landed, and the disposition "
+        "challenge's no-verdict stop when the engineer decides no row. A landed row is never appended again to "
+        "carry `--stop`.",
+        id="a-stop-no-new-row-records-appends-a-stop-row-and-a-landed-row-is-never-re-appended",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "A rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are "
+        "dropped, and never becomes a stop.",
+        id="a-rejected-stop-flag-is-corrected-or-dropped-and-never-a-stop",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "A STOP append that still fails after one retry is reported, never a stop.",
+        id="a-failed-stop-append-is-reported-never-a-stop",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        "Neither a stop that relays a failure nor a stop after a `/ready-for-review` step-4 consult is logged.",
+        id="a-failure-relay-and-a-ready-for-review-consult-stop-are-not-logged",
+    ),
+    pytest.param(
+        "code-review", "## Review-narrative ledger",
+        _CODE_REVIEW_STOP_RULE_ID_LIST,
+        id="stop-rule-id-list-is-pinned-in-order-from-its-lead-in-to-the-next-paragraph",
     ),
     pytest.param(
         "code-review", "## Review-narrative ledger",
@@ -341,3 +427,51 @@ class TestReviewLedgerPublishAndInjectionControls:
         assert read_paths and read_paths == written_paths, (
             f"digest read at {sorted(read_paths)} but `render --out` writes {sorted(written_paths)}"
         )
+
+
+def _library_stop_rule_ids() -> set[str]:
+    """The ids `--stop` accepts, read by sourcing the ledger library that holds them."""
+    completed = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -u; . "$1" && printf "%s\\n" "${_REVIEW_LEDGER_STOP_RULES[@]}"',
+            "bash",
+            str(_REVIEW_LEDGER_LIB),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, (
+        f"reading _REVIEW_LEDGER_STOP_RULES from {_REVIEW_LEDGER_LIB} gave exit {completed.returncode}, "
+        f"stderr {completed.stderr!r}"
+    )
+    return set(completed.stdout.split())
+
+
+class TestReviewLedgerStopRuleIds:
+    """`--stop` accepts the ids in the library's closed list. The skill names the same ids: each
+    `DISPOSITION_RULE` block, plus the three ids its list of stop rule ids names outside a block. A renamed,
+    added or removed block fails here until the library list follows."""
+
+    def test_the_library_list_is_the_skills_rule_block_names_plus_its_listed_ids(self) -> None:
+        library_ids = _library_stop_rule_ids()
+        skill_text = _CODE_REVIEW_SKILL_PATH.read_text()
+        block_names = {match.group(1) for match in _DISPOSITION_RULE_ANCHOR_RE.finditer(skill_text)}
+        listed_ids = set(re.findall(r"`(code-review-[a-z-]+)`", _CODE_REVIEW_STOP_RULE_ID_LIST))
+
+        assert library_ids and block_names and listed_ids
+        assert library_ids == block_names | listed_ids
+
+
+class TestReviewLedgerDocsCarryTheCorroborationRule:
+    def test_docs_scripts_states_the_corroboration_requirement_exactly_once(self) -> None:
+        sentence = (
+            "A later PR that removes a stop corroborates each record it relies on against the engineer's answer "
+            "in the transcript, or a keep's record against the quoted engineer SETTLED row that logs that keep, "
+            "never against STOP counts or `architect_matched` alone."
+        )
+
+        scripts_doc = " ".join((REPO_ROOT / "docs" / "scripts.md").read_text().split())
+
+        assert scripts_doc.count(sentence) == 1

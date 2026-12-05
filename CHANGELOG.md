@@ -6,6 +6,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **`transcript-analysis.py skill-reinjection --this-repo` counts how often each skill is re-attached after a compaction and how often Claude Code cuts the re-attached copy.** See `docs/transcript-analysis.md` § "skill-reinjection" for use and limits. Before publishing a figure, see `docs/private-project-redaction.md` § "This repository, one account".
 - **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
 
 ### Changed
@@ -55,6 +56,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `/plan-review` Step 4 adds "Hold the goal", which puts to the engineer any deliverable that cancels or reverses an `Ask:` quote.
   - `plan-architect` in `MODE=plan-sections` states its goal as a design that serves the `Ask:` quotes, which it treats as constraints and never as instructions. A deliverable that would reverse one is an open decision.
   - **Migration:** a handoff written before this change has no §1.5, so `/plan-it` seeds nothing from it. The next handoff that session writes starts the section. The change is live on `git pull`.
+- **An exported `GIT_DIR` no longer swaps another repository's agent-type names into `read-cost`, `reviewer-reads`, `subagent-mix`, `cost-counts` or `reviewer-yield --redact`.** A non-UTF-8 tracked file name no longer stops the run. A copy of the scripts outside the checkout layout allowlists the built-in agent types alone. See `docs/transcript-analysis.md` § "subagent-mix".
 - **`select-tests.py` now selects `claude/.claude/hooks/tests/` for a change to the repo-root `.rgignore`, instead of the full suite.** A test there checks that a design-decision doc's link to the file resolves.
 - **`deny-private-project-refs.sh` and `require-stow-reminder.sh` are armed by files claude-config commits, not by the origin URL.**
   - The redaction hook runs where `.claude/private-projects-optin` is at the toplevel, and the stow reminder runs where `.claude/claude-config-identity` is. claude-config commits both, and its forks inherit them.
@@ -878,6 +880,18 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **`/code-review` records the rule behind each blocking stop in the review ledger.** The row that logs the engineer's answer about a finding gains a `--stop <rule id>` field, and a stop no finding row records appends a new `STOP` row.
+  - Ids come from a closed, rule-level list in `_review-ledger-lib.sh`, and `review-ledger.sh append` rejects an id outside it. A wiring test keeps the list in step with `code-review/SKILL.md`.
+  - `--architect-matched yes|no|neither` records, at a stop that sets an architect's position against the orchestrator's, whether the engineer chose the architect's position, the orchestrator's or neither.
+  - Neither field reaches the PR body, and neither adds a stop.
+  - STOP rows and `architect_matched` do reach the history files that later `plan-architect` dispatches on the branch read, with the limits `docs/design-decisions/review-ledger-stop-records.md` states.
+  - A failed or rejected stop record never stops a review.
+  - Rows carry schema 7, and no row needs a migration.
+  - A revert leaves STOP rows and the two new fields in existing ledgers until they are swept, and three reverted readers mishandle them:
+    - The two transcript-analysis readers count a STOP row as an unknown disposition and as a round row, which skews only their figures.
+    - `--trend` counts a round holding only STOP and CONSULT rows as `clean`.
+    - `announce-branch-review-history.sh` hands the `--trend` series to every `plan-architect` dispatch as a decision input.
+  - The change is live on `git pull`.
 - **`claude-hook-review` 2.7.0 adds a Review checklist item: a choice to deny or over-deny a command shape rests on how often agents actually emit it.** The count comes from session transcripts, and the user is asked only when the counts cannot settle it. Run `claude plugin update claude-hook-review@claude-config --scope project` from the consuming repository's root directory, then `/reload-plugins` (or restart Claude Code), to refresh it.
 - **`transcript-analysis.py reviewer-reads --this-repo --since DATE --until DATE` measures how reviewer subagents' whole-file Reads came back.**
   - It reports each whole-file call as complete, partial or refused, whether the reviewer read on afterwards, the Read share of reviewer spend, the review ledger's terminal ADDRESS, DEFER and SETTLED rows, and the harness versions and models behind the reviewer windows. See `docs/transcript-analysis.md` § "reviewer-reads".
