@@ -22,7 +22,18 @@ import pytest
 from helpers import bare_remote_with_default_branch, isolated_git_env
 
 from ._branch_records_helpers import capture_source_state, requires_non_root
-from .conftest import _clean_env, _git, _git_shim_that_fails_on_subcommand, _make_worktree
+from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
+from ._worktree_probe_helpers import no_git_reason
+from .conftest import (
+    _clean_env,
+    _commit_new_file,
+    _failing_tool_shims,
+    _git,
+    _git_commit_is_present,
+    _git_shim_that_fails_on_subcommand,
+    _lock_worktree,
+    _make_worktree,
+)
 
 _SCRIPT = Path(__file__).parent.parent / "import-peer-worktrees.sh"
 _USERINFO_URL = "https://user:placeholder@example.invalid/repo"
@@ -75,6 +86,21 @@ def _isolated_env(tmp_path: Path, home: Path) -> dict[str, str]:
     return isolated_git_env(_clean_env(HOME=str(home)), empty_xdg_config_home)
 
 
+def _set_parseable_origins(clones: _Clones) -> None:
+    """Gives both clones origin URLs of different forms and letter case that parse as the same owner/repo."""
+    _git(clones.live, "remote", "set-url", "origin", "git@github.com:example/repo.git")
+    _git(clones.peer, "remote", "set-url", "origin", "https://github.com/Example/repo")
+
+
+def _fsmonitor_marker_hook(tmp_path: Path) -> tuple[Path, Path]:
+    """Returns (marker, hook): an fsmonitor hook that creates the marker whenever git runs it."""
+    marker = tmp_path / "fsmonitor-ran"
+    hook = tmp_path / "fsmonitor-hook"
+    hook.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
+    hook.chmod(0o755)
+    return marker, hook
+
+
 def _peer_worktree(peer: Path, branch: str, path: Path | None = None) -> Path:
     path = path or peer / ".claude" / "worktrees" / branch
     _git(peer, "branch", branch)
@@ -82,16 +108,9 @@ def _peer_worktree(peer: Path, branch: str, path: Path | None = None) -> Path:
     return path
 
 
-def _commit(repo: Path, file_name: str) -> None:
-    (repo / file_name).write_text(f"{file_name}\n")
-    _git(repo, "add", file_name)
-    _git(repo, "commit", "-q", "-m", f"add {file_name}")
-
-
 def _branch_with_commit(repo: Path, branch: str, file_name: str) -> None:
-    """A commit on a new `branch` of `repo`'s main checkout, which then returns to main."""
     _git(repo, "checkout", "-q", "-b", branch)
-    _commit(repo, file_name)
+    _commit_new_file(repo, file_name)
     _git(repo, "checkout", "-q", "main")
 
 
@@ -101,7 +120,7 @@ def _make_import_fixture(tmp_path: Path) -> _ImportFixture:
     feat = _peer_worktree(peer, "feat")
     ticket = _peer_worktree(peer, "ticket/name")
     for worktree in (feat, ticket):
-        _commit(worktree, f"{worktree.name}.txt")
+        _commit_new_file(worktree, f"{worktree.name}.txt")
         (worktree / "agent-reviews" / "nested").mkdir(parents=True)
         (worktree / "agent-reviews" / "nested" / "review.md").write_text("finding\n")
         (worktree / ".claude").mkdir()
@@ -111,12 +130,8 @@ def _make_import_fixture(tmp_path: Path) -> _ImportFixture:
     _git(peer, "config", "branch.ticket/name.remote", "origin")
     (peer / "agent-reviews").mkdir()
     (peer / "agent-reviews" / "main-review.md").write_text("finding\n")
-    _git(live, "remote", "set-url", "origin", "git@github.com:example/repo.git")
-    _git(peer, "remote", "set-url", "origin", "https://github.com/Example/repo")
-    marker = tmp_path / "fsmonitor-ran"
-    hook = tmp_path / "fsmonitor-hook"
-    hook.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
-    hook.chmod(0o755)
+    _set_parseable_origins(clones)
+    marker, hook = _fsmonitor_marker_hook(tmp_path)
     _git(peer, "config", "core.fsmonitor", str(hook))
     (clones.home / ".claude-config-source").write_text(f"{live}\n")
     runner = live / ".claude" / "worktrees" / "runner"
@@ -183,11 +198,6 @@ def _assert_die_token(result: subprocess.CompletedProcess, token: str) -> None:
     assert (result.stderr.splitlines() or [""])[-1].startswith(f"import-peer-worktrees.sh: {token}: "), result.stderr
 
 
-def _has_commit(env: dict[str, str], repo: Path, tip: str) -> bool:
-    probe = ["git", "-C", str(repo), "cat-file", "-e", f"{tip}^{{commit}}"]
-    return subprocess.run(probe, env=env, capture_output=True, check=False).returncode == 0
-
-
 def _trees_equal(first: Path, second: Path) -> bool:
     return subprocess.run(["diff", "-r", str(first), str(second)], capture_output=True, check=False).returncode == 0
 
@@ -196,16 +206,30 @@ def test_import_carries_branches_upstream_and_reviews_and_writes_nothing_in_the_
     fixture = _make_import_fixture(tmp_path)
     live, peer = fixture.clones.live, fixture.clones.peer
     base_env = fixture.clones.env
+    # A tag on an imported tip, which a fetch without --no-tags would follow into live.
+    _git(peer, "tag", "-a", "-m", "peer tag", "peer-tag", "feat")
+    # A branch at main's tip with no commit of its own, so live has the tip but not the branch.
+    fresh = _peer_worktree(peer, "fresh")
+    # The fixture's own worktree add runs the peer's fsmonitor hook, so the marker is cleared before the script's run.
+    fixture.marker.unlink(missing_ok=True)
+    # A stat-dirty, unchanged tracked file, which a status run with optional locks on refreshes in the index.
+    os.utime(peer / ".gitignore", ns=(1_000_000_000, 1_000_000_000))
     peer_before = capture_source_state(peer)
     tips = [_git_under(base_env, peer, "rev-parse", branch) for branch in ("feat", "ticket/name")]
-    assert not any(_has_commit(base_env, live, tip) for tip in tips)
+    assert not any(_git_commit_is_present(live, tip, base_env) for tip in tips)
 
     result = _run_import(fixture)
 
     assert not {"GIT_CONFIG_PARAMETERS", "GIT_CONFIG", "GIT_OBJECT_DIRECTORY"} & base_env.keys()
-    assert all(_has_commit(base_env, live, tip) for tip in tips)
-    _assert_report(result, [*_import_record_lines(fixture), "stashes 0", "Import: complete, 0 items"], 0)
+    assert all(_git_commit_is_present(live, tip, base_env) for tip in tips)
+    assert not (live / ".git" / "FETCH_HEAD").exists()
+    _assert_report(
+        result,
+        [*_import_record_lines(fixture), _imported(fresh, "fresh", live), "stashes 0", "Import: complete, 0 items"],
+        0,
+    )
     _assert_no_fatal_line(result)
+    assert _git_under(base_env, live, "tag", "--list") == ""
     for worktree, branch in ((fixture.feat, "feat"), (fixture.ticket, "ticket/name")):
         target = _target(live, branch)
         assert _git_under(base_env, target, "rev-parse", "HEAD") == _git_under(base_env, peer, "rev-parse", branch)
@@ -222,15 +246,54 @@ def test_import_carries_branches_upstream_and_reviews_and_writes_nothing_in_the_
     assert capture_source_state(peer) == peer_before
     assert not fixture.marker.exists()
 
-    # Positive controls: the snapshot sees an index touch, and the hook fires from the peer's config and, past the
-    # script's config pairs, from a `-c`.
-    os.utime(peer / ".git" / "index", ns=(1_000_000_000, 1_000_000_000))
-    assert capture_source_state(peer) != peer_before
-    subprocess.run(["git", "-C", str(peer), *_STATUS], env=base_env, check=True, capture_output=True)
+    # Positive controls:
+    # - a status run with optional locks on rewrites the peer's index
+    # - the hook fires from the peer's config
+    # - the hook fires from a `-c`, past the script's config pairs
+    optional_locks_on_env = {key: value for key, value in base_env.items() if key != "GIT_OPTIONAL_LOCKS"}
+    subprocess.run(["git", "-C", str(peer), "status", "--porcelain"], env=optional_locks_on_env, check=True, capture_output=True)
+    assert capture_source_state(peer)[".git/index"] != peer_before[".git/index"]
     assert fixture.marker.exists()
     fixture.marker.unlink()
     subprocess.run(["git", "-C", str(peer), *_STATUS], env={**fixture.run_env, **_RUN_PAIRS}, check=True, capture_output=True)
     assert fixture.marker.exists()
+
+
+def test_status_probe_does_not_run_a_populated_submodules_own_fsmonitor(tmp_path):
+    clones = _make_clones(tmp_path)
+    _set_parseable_origins(clones)
+    marker, hook = _fsmonitor_marker_hook(tmp_path)
+    peer_worktree = _peer_worktree(clones.peer, "with-submodule")
+    # The origin repository serves as the submodule's own repository.
+    _git(peer_worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tmp_path / "origin.git"), "sm")
+    _git(peer_worktree, "commit", "-q", "-m", "add submodule")
+    _git(peer_worktree / "sm", "config", "core.fsmonitor", str(hook))
+    # Positive control: a status run without the script's config pairs runs the submodule's hook.
+    subprocess.run(["git", "-C", str(peer_worktree), *_STATUS], env=clones.env, check=True, capture_output=True)
+    assert marker.exists()
+    marker.unlink()
+
+    result = _run(clones.live, [str(clones.peer)], clones.env)
+
+    assert _imported(peer_worktree, "with-submodule", clones.live) in result.stdout.splitlines(), result.stderr
+    assert not marker.exists()
+
+
+def test_live_checkout_hook_run_by_the_import_sees_the_c_locale_whatever_the_caller_sets(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live_hooks = tmp_path / "live-hooks"
+    live_hooks.mkdir()
+    observed_locales = tmp_path / "observed-locales"
+    post_checkout = live_hooks / "post-checkout"
+    post_checkout.write_text(f'#!/bin/sh\necho "$LC_ALL" >> {shlex.quote(str(observed_locales))}\n')
+    post_checkout.chmod(0o755)
+    _git(fixture.clones.live, "config", "core.hooksPath", str(live_hooks))
+
+    result = _run_import(fixture, {**fixture.run_env, "LC_ALL": "de_DE.UTF-8"})
+
+    assert result.returncode == 0, result.stderr
+    # One line per imported worktree: `feat` and `ticket/name`.
+    assert observed_locales.read_text().split() == ["C", "C"]
 
 
 def test_rerun_over_a_complete_import_writes_nothing(tmp_path):
@@ -238,8 +301,7 @@ def test_rerun_over_a_complete_import_writes_nothing(tmp_path):
     live = fixture.clones.live
     assert _run_import(fixture).returncode == 0
     feat_target = _target(live, "feat")
-    admin_dir = Path(_git(feat_target, "rev-parse", "--absolute-git-dir").strip())
-    (admin_dir / "locked").write_text("claude-code pid 4242 session example-session")
+    _lock_worktree(live, feat_target, "claude-code pid 4242 session example-session")
     (fixture.clones.home / ".claude-config-source").write_text(f"{tmp_path / 'moved-away'}\n")
     live_before = capture_source_state(live)
 
@@ -276,7 +338,7 @@ def test_report_names_each_skip_outside_tree_held_branch_unpushed_branch_and_sta
     missing = _peer_worktree(peer, "m")
     held_missing = _peer_worktree(peer, "j")
     for record in (missing, held_missing):
-        _git(peer, "worktree", "lock", str(record))
+        _lock_worktree(peer, record, None)
         shutil.rmtree(record)
     unborn = peer / ".claude" / "worktrees" / "o"
     _git(peer, "worktree", "add", "-q", "--orphan", "-b", "o", str(unborn))
@@ -287,7 +349,7 @@ def test_report_names_each_skip_outside_tree_held_branch_unpushed_branch_and_sta
     _git(dash, "symbolic-ref", "HEAD", "refs/heads/-x")
     file_target = _peer_worktree(peer, "t")
     diverged = _peer_worktree(peer, "d")
-    _commit(diverged, "peer-d.txt")
+    _commit_new_file(diverged, "peer-d.txt")
     _branch_with_commit(live, "d", "live-d.txt")
     elsewhere = _peer_worktree(peer, "elsewhere", peerside / "peer-elsewhere")
     dangling = _peer_worktree(peer, "k")
@@ -298,10 +360,17 @@ def test_report_names_each_skip_outside_tree_held_branch_unpushed_branch_and_sta
     _git(peer, "stash", "-q")
     (peer / "main-scratch.txt").write_text("scratch\n")
     held = _peer_worktree(peer, "h")
-    _commit(held, "peer-h.txt")
+    _commit_new_file(held, "peer-h.txt")
     held_origin = _peer_worktree(peer, "q")
-    live_h, live_q = (live / ".claude" / "worktrees" / branch for branch in ("h", "q"))
-    for branch in ("h", "j", "q"):
+    held_lacking = _peer_worktree(peer, "l")
+    _commit_new_file(held_lacking, "peer-l.txt")
+    # A locked record keeps no prunable reason once its `.git` is gone, so the status probe is what fails.
+    unprobed, held_unprobed = _peer_worktree(peer, "p"), _peer_worktree(peer, "r")
+    for record in (unprobed, held_unprobed):
+        _lock_worktree(peer, record, None)
+        (record / ".git").unlink()
+    live_h, live_l, live_q, live_r = (live / ".claude" / "worktrees" / branch for branch in ("h", "l", "q", "r"))
+    for branch in ("h", "j", "l", "q", "r"):
         _git(live, "worktree", "add", "-q", "-b", branch, str(live / ".claude" / "worktrees" / branch))
     for branch in ("elsewhere", "h"):
         _git(peer, "config", f"branch.{branch}.remote", _USERINFO_URL)
@@ -321,7 +390,7 @@ def test_report_names_each_skip_outside_tree_held_branch_unpushed_branch_and_sta
         (worktree / "agent-reviews" / "review.md").write_text("finding\n")
     live_f = live / ".claude" / "worktrees" / "f"
     _git(live, "worktree", "add", "-q", "-b", "f", str(live_f))
-    (Path(_git(live_f, "rev-parse", "--absolute-git-dir").strip()) / "locked").write_text("initializing")
+    _lock_worktree(live, live_f, ADD_IN_FLIGHT_LOCK_REASON)
     (live / ".claude" / "worktrees" / "t").write_text("a file at the import target\n")
     _git(peer, "remote", "add", "second", "https://example.invalid/second.git")
     second = _peer_worktree(peer, "g")
@@ -357,15 +426,19 @@ def test_report_names_each_skip_outside_tree_held_branch_unpushed_branch_and_sta
             _imported(elsewhere, "elsewhere", live, "; upstream not carried"),
             _imported(dangling, "k", live, "; agent-reviews not copied (not a plain directory)"),
             _held("h", held, live_h, lacks="yes", notes="; upstream not carried"),
+            _held("l", held_lacking, live_l, lacks="yes"),
+            f"skipped {unprobed}: {no_git_reason(unprobed)}",
+            _held("r", held_unprobed, live_r, uncommitted="unknown"),
             _imported(tracked_link, "e", live, "; agent-reviews not copied (destination not created)"),
             _held("f", unfinished, live_f, notes="; live worktree unfinished"),
             _held("q", held_origin, live_q, notes="; upstream not carried (origin)"),
             _imported(second, "g", live, "; upstream not carried (second)"),
             "unpushed d",
             "unpushed h",
+            "unpushed l",
             "unpushed n",
             "stashes 1",
-            "Import: complete, 24 items",
+            "Import: complete, 28 items",
         ],
         1,
     )
@@ -383,12 +456,12 @@ def test_report_names_each_skip_outside_tree_held_branch_unpushed_branch_and_sta
 @pytest.mark.parametrize(
     ("refusal", "token"),
     [("different-origin", "origin"), ("no-origin", "origin"), ("live-worktree", "same-repo"), ("plain-directory", "no-peer"),
-     ("stowed-checkout", "stowed-peer"), ("outside-any-checkout", "no-repo")],
+     ("stowed-checkout", "stowed-peer"), ("outside-any-checkout", "no-repo"), ("unparsable-peer-config", "no-peer")],
 )
 def test_refusal_writes_nothing_and_prints_no_import_line(tmp_path, refusal, token):
     clones = _make_clones(tmp_path)
     live, peer = clones.live, clones.peer
-    cwd, argument = live, peer
+    cwd, argument, env = live, peer, clones.env
     if refusal == "different-origin":
         _git(peer, "remote", "set-url", "origin", _USERINFO_URL)
     elif refusal == "no-origin":
@@ -403,12 +476,14 @@ def test_refusal_writes_nothing_and_prints_no_import_line(tmp_path, refusal, tok
         # A linked worktree of the peer, so a comparison of top-level paths would not refuse it.
         argument = _peer_worktree(peer, "s")
         (clones.home / ".claude-config-source").write_text(f"{peer}\n")
+    elif refusal == "unparsable-peer-config":
+        (peer / ".git" / "config").write_text("[unterminated\n")
     else:
         cwd = tmp_path / "outside"
         cwd.mkdir()
     live_before = capture_source_state(live)
 
-    result = _run(cwd, [str(argument)], clones.env)
+    result = _run(cwd, [str(argument)], env)
 
     _assert_report(result, [], 1)
     _assert_die_token(result, token)
@@ -420,6 +495,9 @@ def test_refusal_writes_nothing_and_prints_no_import_line(tmp_path, refusal, tok
         assert "placeholder" not in result.stdout + result.stderr
     if refusal == "stowed-checkout":
         assert ".claude-config-source" in result.stderr
+    if refusal == "unparsable-peer-config":
+        # git's own reason stays visible above the no-peer token line.
+        assert any(line.startswith("fatal: bad config line") for line in result.stderr.splitlines()), result.stderr
 
 
 @pytest.mark.parametrize("arguments", [[], ["first", "second"], ["--dry-run"]], ids=["none", "two", "dry-run"])
@@ -508,3 +586,114 @@ def test_copy_failure_is_an_item_until_a_rerun_finishes_the_copy(tmp_path):
         0,
     )
     assert _trees_equal(fixture.feat / "agent-reviews", target / "agent-reviews")
+
+
+def test_copy_that_exits_zero_after_truncating_a_nested_file_is_caught_by_the_comparison(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    real_cp = shutil.which("cp", path=fixture.run_env["PATH"])
+    assert real_cp is not None
+    short_write_cp_dir = tmp_path / "short-write-cp"
+    short_write_cp_dir.mkdir()
+    short_write_cp = short_write_cp_dir / "cp"
+    # Truncating after a real copy models a short write inside a subdirectory that cp still reports as success.
+    short_write_cp.write_text(
+        "#!/bin/sh\n"
+        f'{shlex.quote(real_cp)} "$@" || exit 1\n'
+        "for destination; do :; done\n"
+        ': > "$destination/nested/review.md"\n'
+    )
+    short_write_cp.chmod(0o755)
+    not_copied = "; agent-reviews not copied (copy failed)"
+
+    result = _run_import(fixture, {**fixture.run_env, "PATH": f"{short_write_cp_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+
+    _assert_report(
+        result,
+        [
+            _held("main", peer, live),
+            _imported(fixture.feat, "feat", live, not_copied),
+            _imported(fixture.ticket, "ticket/name", live, not_copied),
+            "stashes 0",
+            "Import: complete, 2 items",
+        ],
+        1,
+    )
+    assert not any(os.path.lexists(_target(live, branch) / "agent-reviews") for branch in ("feat", "ticket/name"))
+
+
+@requires_non_root
+def test_failed_removal_of_a_failed_copy_ends_the_run_naming_the_copy(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    failing_rm_dir = _failing_tool_shims(tmp_path, "failing-rm", "rm")
+    unreadable = fixture.feat / "agent-reviews" / "nested" / "review.md"
+    unreadable.chmod(0)
+    try:
+        result = _run_import(fixture, {**fixture.run_env, "PATH": f"{failing_rm_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+    finally:
+        unreadable.chmod(0o644)
+
+    _assert_report(result, [_held("main", fixture.clones.peer, fixture.clones.live)], 1)
+    _assert_die_token(result, "cleanup-failed")
+    partial_copy = _target(fixture.clones.live, "feat") / "agent-reviews"
+    assert str(partial_copy) in result.stderr.splitlines()[-1]
+    assert partial_copy.is_dir()
+
+
+def _rerun_after_failed_feat_upstream_lines(fixture: _ImportFixture) -> list[str]:
+    live = fixture.clones.live
+    return [
+        _held("main", fixture.clones.peer, live),
+        _imported(fixture.feat, "feat", live),
+        _held("ticket/name", fixture.ticket, _target(live, "ticket/name")),
+        "stashes 0",
+        "Import: complete, 0 items",
+    ]
+
+
+def test_upstream_write_failure_is_an_item_and_a_rerun_writes_both_keys(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    config_lock = live / ".git" / "config.lock"
+    config_lock.write_text("")
+
+    first = _run_import(fixture)
+
+    config_lock.unlink()
+    _assert_report(
+        first,
+        [
+            _held("main", peer, live),
+            f"skipped {fixture.feat}: upstream not written",
+            _imported(fixture.ticket, "ticket/name", live),
+            "stashes 0",
+            "Import: complete, 1 items",
+        ],
+        1,
+    )
+    assert not os.path.lexists(_target(live, "feat"))
+
+    second = _run_import(fixture)
+
+    _assert_report(second, _rerun_after_failed_feat_upstream_lines(fixture), 0)
+    assert _git_under(fixture.clones.env, live, "config", "branch.feat.remote") == "origin"
+    assert _git_under(fixture.clones.env, live, "config", "branch.feat.merge") == "refs/heads/remote-feat"
+
+
+def test_failed_remote_key_write_leaves_only_the_merge_key_and_a_rerun_writes_both(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, env = fixture.clones.live, fixture.clones.env
+    shim_dir = _git_shim_that_fails_on_subcommand(tmp_path, "*config branch.feat.remote origin*", exit_status=1)
+
+    first = _run_import(fixture, {**fixture.run_env, "PATH": f"{shim_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+
+    assert f"skipped {fixture.feat}: upstream not written" in first.stdout.splitlines()
+    assert _git_under(env, live, "config", "branch.feat.merge") == "refs/heads/remote-feat"
+    unset_remote = ["git", "-C", str(live), "config", "--get", "branch.feat.remote"]
+    assert subprocess.run(unset_remote, env=env, capture_output=True, check=False).returncode == 1
+
+    second = _run_import(fixture)
+
+    _assert_report(second, _rerun_after_failed_feat_upstream_lines(fixture), 0)
+    assert _git_under(env, live, "config", "branch.feat.remote") == "origin"
+    assert _git_under(env, live, "config", "branch.feat.merge") == "refs/heads/remote-feat"

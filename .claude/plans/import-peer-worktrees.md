@@ -20,17 +20,20 @@ Intended outcome: `claude/.claude/scripts/import-peer-worktrees.sh <peer>`, run 
 
 1. Set up, in this order:
    - Take exactly one argument, not starting with `-`, else exit 2.
-   - Unset every variable `git rev-parse --local-env-vars` prints, reading the list from git at run time rather than copying it (row41). The list holds `GIT_CONFIG_PARAMETERS`, which carries an inherited `git -c` that would override the pairs below (row12). The unset comes before the exports, because the list also holds `GIT_CONFIG_COUNT`. Read the list by an assignment whose failure dies, then unset each non-empty line with `unset -v -- "$name"` in a `while IFS= read -r name` loop. That form passes shellcheck with no suppression, while `unset $(…)` draws SC2046 and hides git's failure (the platform review's shellcheck 0.11.0 probe).
+   - Unset every variable `git rev-parse --local-env-vars` prints, before the exports. Read the list by an assignment whose failure dies, then unset each non-empty line with `unset -v -- "$name"` in a `while IFS= read -r name` loop. The reasons:
+     - Git supplies the list at run time, so the script keeps no copy of it (row41).
+     - The list holds `GIT_CONFIG_PARAMETERS`, which carries an inherited `git -c` that would override the pairs below (row12).
+     - The list also holds `GIT_CONFIG_COUNT`, so an unset after the exports would drop the pairs.
+     - The read loop passes shellcheck with no suppression, while `unset $(…)` draws SC2046 and hides git's failure (the platform review's shellcheck 0.11.0 probe).
    - Export `GIT_OPTIONAL_LOCKS=0`, `GIT_CONFIG_COUNT=2`, `GIT_CONFIG_KEY_0=status.showUntrackedFiles`, `GIT_CONFIG_VALUE_0=normal`, `GIT_CONFIG_KEY_1=core.fsmonitor` and `GIT_CONFIG_VALUE_1=false`.
    - Export `LC_ALL=C`, so the run's own add writes the untranslated `initializing` lock reason that the `held` rule matches (row32).
    - Source `../hooks/_lib.sh` and `_worktree-lib.sh` as `worktree-ensure.sh:80-87` does, then `_branch-records-lib.sh` for `_branch_records_tree_is_plain`.
    - Define `collect_or_die` as `worktree-ensure.sh:107-113` does. It dies when `collect_all_worktrees` leaves `ALL_WT_PATHS` empty (row25). Every listing below goes through it.
 2. `collect_or_die` from the working directory. `LIVE` is its first record, canonicalized.
-3. Set `PEER_ARG` to `worktree_canon_path "$1"`. Every later peer call uses `PEER_ARG` or `PEER`, never `$1`. Refuse before any write, with exit 1 and no `Import:` line, when:
+3. Set `PEER_ARG` to `worktree_canon_path "$1"`. Every later peer call uses `PEER_ARG` or `PEER`, never `$1`. Every common-dir read in this step is `git -C <dir> rev-parse --path-format=absolute --git-common-dir`, the form `hooks/_lib.sh:628, 4271, 5986` and `cleanup-merged-branches.sh:365` use, so each prints absolute and canonical rather than as a main worktree's relative `.git` (row39). Refuse before any write, with exit 1 and no `Import:` line, when:
    - `PEER_ARG` does not start with `/`, or `git -C "$PEER_ARG" rev-parse --show-toplevel` fails;
    - the peer's common dir is the live checkout's;
-   - the peer's common dir is that of the checkout whose path the first line of `$HOME/.claude-config-source` holds, the repo's record of the stowed checkout (row30). This catches a run started in a tree of the peer with the stowed checkout as its argument.
-     - Every common-dir read in this step is `git -C <dir> rev-parse --path-format=absolute --git-common-dir`, the form `hooks/_lib.sh:628, 4271, 5986` and `cleanup-merged-branches.sh:365` use, so each prints absolute and canonical rather than as a main worktree's relative `.git` (row39).
+   - the peer's common dir is that of the checkout whose path the first line of `$HOME/.claude-config-source` holds (row30). That file is the repo's record of the stowed checkout. This refusal catches a run started in a tree of the peer with the stowed checkout as its argument.
      - The check is skipped when `HOME` is unset, the file is absent, or git reads no common dir at that path. That probe's stderr is discarded, as Contains' is, because a missing path is an ordinary answer.
      - The message names the file and the checkout it records. It gives two ways forward: run the script from a tree of that checkout with the other clone as the argument, or run `./install.sh` from the checkout meant to stay live, which rewrites the file (row30).
    - `_lib_origin_owner_repo` fails for either checkout, or `_lib_case_insensitive_ne` finds the two results differ. The message names the checkout whose origin did not parse, or names both checkouts and says their origins differ. It prints neither result, which can carry a URL's password (row9).
@@ -68,7 +71,12 @@ Intended outcome: `claude/.claude/scripts/import-peer-worktrees.sh <peer>`, run 
 7. After the records:
    - `unpushed <b>` for each peer `refs/heads/<b>` whose tip the live `<b>` does not contain and in which `git -C "$PEER" rev-list -n1 <tip> --not --remotes` finds a commit. The branches come from `git -C "$PEER" for-each-ref refs/heads`. Read it through a command substitution so its failure dies, and walk it with step 1's read loop. Row25's process substitution would hide that failure;
    - `stashes <n>`, counted from `git -C "$PEER" stash list`;
-   - `Import: complete, <n> items`, then exit 0 when `<n>` is 0, else 1. Every report line before it is an item except `stashes 0`, an `imported` line and a `held` line answering `no` twice. An `imported` or `held` line is an item anyway when it carries any note other than `; agent-reviews copied`.
+   - `Import: complete, <n> items`, where `<n>` counts the items among the report lines before it. Every such line is an item, except:
+     - `stashes 0`;
+     - an `imported` line;
+     - a `held` line answering `no` twice.
+
+     An `imported` or `held` line is an item anyway when it carries any note other than `; agent-reviews copied`. The run then exits 0 when `<n>` is 0, else 1.
 
 **Failures.** A failure confined to one record prints that record's line from step 5 or 6, leaves git's message on stderr, and the loop goes on. Every other failing command ends the run in `die <token> <message>` with exit 1, as `worktree-ensure.sh:70-74` does, so a run that stops early prints no `Import:` line. An exit 1 from `git config --get` means the key is unset, not a failure.
 
@@ -82,7 +90,9 @@ Intended outcome: `claude/.claude/scripts/import-peer-worktrees.sh <peer>`, run 
 Two residuals remain, and the docs entry names both:
 
 - A run killed during the copy, or one that dies because a failed copy's removal failed, leaves a partial `agent-reviews` that a rerun reads as done. The `die` message names the directory to remove.
-- A held branch's peer `agent-reviews/` is neither compared nor carried, except to finish an import target that has no `agent-reviews` entry. The peer copy keeps any review a peer session writes after the import. A `destination not created` note shows only on the run that made the import, because the entry that blocked the copy still counts on a rerun.
+- A held branch's peer `agent-reviews/` is neither compared nor carried, except to finish an import target that has no `agent-reviews` entry. The peer copy keeps any review a peer session writes after the import.
+
+A `destination not created` note shows only on the run that made the import, because the entry that blocked the copy still counts on a rerun. The docs entry names that limit too.
 
 **Interface changes PR 3's plan needs** (`relocation-runbook.md:96-105`, G1):
 
@@ -91,7 +101,7 @@ Two residuals remain, and the docs entry names both:
 - Upstream: "carries each imported branch's upstream" (`:100`) becomes "carries an imported branch's upstream when it is on `origin`, and names any other". `:202`'s "its upstream", in the list the engineer reads before deleting the old copy, takes the same qualifier. Step 3 checks only `origin`'s URL, so another remote could point anywhere.
 - Reruns: "A rerun writes nothing for a branch already imported" (`:97`, repeated at `:63` and `:246`) becomes "a rerun over a complete import writes nothing". A rerun after a failed copy writes the copy that finishes it, which the Copy failure case asserts.
 - `agent-reviews/`: `:100`'s "carries each imported branch's ... `agent-reviews/`" gains "apart from the residuals the `docs/scripts.md` entry names". PR 3's text on deleting the old copy (`:202`) can then point at those residuals where the engineer decides.
-- Duration (new): a run makes a status probe per peer record and a checkout per import, so its time grows with the peer's worktree count. PR 3's step 4 call (`:61`) needs a timeout covering the whole run. A killed run prints no `Import:` line, and one killed during a copy leaves the first residual with no `die` message naming its directory.
+- Duration (new): PR 3's step 4 call (`:61`) needs a timeout covering the whole run. A run makes a status probe per peer record and a checkout per import, so its time grows with the peer's worktree count. A killed run prints no `Import:` line. A run killed during a copy also leaves the first residual with no `die` message naming its directory.
 - Placement (no change): `<name>` is the branch name. PR 3's row9 hedge, "only when the import keeps the peer's name", holds exactly when the peer worktree sat at `<peer>/.claude/worktrees/<branch>`.
 - Containment (no change): the script refuses the live repository itself and the checkout `~/.claude-config-source` names, but checks no containment, so PR 3's step 4 realpath check stays the only one.
 
@@ -182,6 +192,12 @@ Two residuals remain, and the docs entry names both:
     - any other check sends the write to the peer's file.
 42. A clone made with `--shared` or `--reference` reads objects through `.git/objects/info/alternates`, and a `--shared` clone starts with no object of its own. `git repack -a` in it copies the source's objects into its own pack. [verified: git 2.56.0's installed `git-clone.adoc:80-85, 103-105, 107-111`, read this session] PR 3 renames the peer (`relocation-runbook.md:201`), which breaks an absolute alternates path. [unverified: the ciso review's reading this session; not reopened here] Whether any of the engineer's live clones borrows from its peer is not known.
 43. git reports a worktree record prunable only when the record is unlocked, so a locked record whose directory is gone carries no prunable reason. [unverified: the SDET review's recall of git's `should_prune_worktree` this session; not run] The worktree gate's locks outlive their sessions (row33), so a peer worktree deleted by hand can leave a locked record.
+44. `claude/.claude/scripts/tests/conftest.py`, `claude/.claude/scripts/tests/test_worktree_ensure.py` and `claude/.claude/scripts/tests/_worktree_lock_helpers.py` join this plan's Critical files. anchors: root [engineer-verified: "Keep and name them in the plan (Recommended)"]
+45. `claude/.claude/scripts/tests/test_worktree_lib.py` joins this plan's Critical files. anchors: root [engineer-verified: "Yes, add it (Recommended)"]
+46. This plan's `Projected diff:` rises to the final measured diff, superseding row 29's figure. anchors: root [engineer-verified: "Raise to the final measured diff (Recommended)"]
+47. The plan's Cases text, citations and unwritten list that the shipped tests no longer match stay unedited, and the PR body lists each departure. anchors: root [engineer-verified: "List the departures in the PR body (Recommended)"]
+48. A new `claude/.claude/scripts/tests/_worktree_probe_helpers.py`, and `claude/.claude/scripts/tests/test_worktree_removal_status.py`, which takes its `has no .git` text from it, join this plan's Critical files. anchors: root [engineer-verified: "Fix all five, name the files in the plan (Recommended)"]
+49. `code-file-size-exceptions.toml` joins this plan's Critical files, for the `test_worktree_lib.py` row's ceiling rising from 1977 to 1979. anchors: root [engineer-verified: "Raise the row to 1979 (Recommended)"]
 
 **Mechanism justifications:**
 
@@ -218,8 +234,11 @@ Two residuals remain, and the docs entry names both:
   - A record's failure is an item, not a `die`, so one bad record cannot stop the other records or the `Import:` line. The one exception is a failed copy whose removal also fails (step 6).
   - The item rule leaves out lines that describe a finished import, so a rerun exits 0 once only finished imports remain. Any note but `; agent-reviews copied` makes the line an item, whichever line type carries it. An `outside` line, a skip, a stash or an unpushed branch recurs on every run.
   - The interface changes above follow from the item rule, the containment test, the `origin`-only upstream and G3.
-- **M5: tests in one new file** (anchors: root, row10, row12, row14, row15, row17, row21, row22, row31, row38, row40, row41).
+- **M5: one new test file, with shared test code defined once** (anchors: root, row6, row10, row12, row14, row15, row17, row21, row22, row31, row38, row40, row41, row44, row45).
   - `test_import_peer_worktrees.py` builds two clones of one bare origin from the shared `conftest.py` and `helpers.py` builders, and names each case after the bullet of `relocation-runbook.md:97-104` it pins.
+  - The new module `_worktree_lock_helpers.py` defines the `initializing` lock reason once, for `test_import_peer_worktrees.py`, `test_worktree_ensure.py` and `test_worktree_lib.py` (row44, row45).
+  - `conftest.py`'s `_git_commit_is_present` takes an optional environment, so the import test reuses it rather than copying it (row44).
+  - A lock-reason constant local to the import test, the lighter choice, would copy into a second test file fixed text the code under test parses outside its process. `test-conventions/SKILL.md` § "6. Test data" bars that copy. The parsing code is `_worktree-lib.sh:560`, which matches the reason `collect_all_worktrees` reads from `git worktree list --porcelain` (row6).
   - The no-write oracle is `capture_source_state` (row21). It records mtimes (row22), so it sees row10's index rewrite, which `snapshot_tree` cannot (row15).
   - Every case compares its whole stdout as one multiset, so an extra or missing line fails even when the item count matches.
   - Every script run sets `HOME` to a directory under `tmp_path` and runs under `isolated_git_env`. So neither the contributor's `~/.claude-config-source` nor their global, XDG or system git config reaches the script (row31, row40).
@@ -241,7 +260,7 @@ Dispatch 1 has run, and its output is staged in this worktree. Run Dispatch 2. T
   - :482's docstring becomes two lines: "config-get.sh exits 1 for an off key and for an unreadable one." and "Only an off key leaves `clear-stale` with no `Archive:` line."
 - `claude/.claude/scripts/tests/test_setup_branch_records_archive_faults.py`: :219's docstring becomes "Keyed to the marker file, not to a call count, so the mark drops when the marker is created, however many comparisons come first."
 
-**Dispatch 2: the import.** Verify with `scripts/venv-run.sh pytest claude/.claude/scripts/tests/test_import_peer_worktrees.py`. Then stage the script, after its `chmod +x`, and its test with `git add`, and run Verification steps 2 and 3. Shellcheck lists files through `git ls-files` (`scripts/list-shell-files.sh:26`), as do the line-cap, tracker-ID and lib-liveness tests, so each skips an untracked file.
+**Dispatch 2: the import.** Verify with `scripts/venv-run.sh pytest claude/.claude/scripts/tests/test_import_peer_worktrees.py claude/.claude/scripts/tests/test_worktree_ensure.py claude/.claude/scripts/tests/test_worktree_lib.py claude/.claude/scripts/tests/test_worktree_removal_status.py claude/.claude/scripts/tests/test_review_pr_checkout.py claude/.claude/scripts/tests/test_review_pr_diff.py`. The last five are the three existing test files this dispatch edits and the two other callers of `_git_commit_is_present`, whose signature `conftest.py` widens. Then stage the script, after its `chmod +x`, its test, `_worktree_lock_helpers.py` and `_worktree_probe_helpers.py` with `git add`, and run Verification steps 2 and 3. Shellcheck lists files through `git ls-files` (`scripts/list-shell-files.sh:26`), as do the line-cap, tracker-ID and lib-liveness tests, so each skips an untracked file.
 
 - `claude/.claude/scripts/import-peer-worktrees.sh` (new, executable), per the run above and M1. Reuse `collect_all_worktrees`, `worktree_canon_path`, `worktree_is_clean`, `worktree_ensure_name_check`, `worktree_ensure_target_check`, `_branch_records_tree_is_plain`, `_lib_origin_owner_repo` and `_lib_case_insensitive_ne`.
 - `claude/.claude/scripts/_worktree-lib.sh`: add the script to the header's "Sourced by" list (:4-6).
@@ -321,6 +340,13 @@ Dispatch 1 has run, and its output is staged in this worktree. Run Dispatch 2. T
     - Rerun after the mode is restored: assert a `held` line ending `; agent-reviews copied`, the case's expected stdout ending `Import: complete, 0 items`, and exit 0. It is the only `held` line carrying that note, so it pins the item rule's exemption for it. Assert that `diff -r` finds the copy equal.
 
     The case takes no peer snapshot, because `capture_source_state` raises on the unreadable file (row22).
+- `claude/.claude/scripts/tests/conftest.py`: `_git_commit_is_present` takes an optional environment, so the import test reuses it (row44).
+- `claude/.claude/scripts/tests/test_worktree_ensure.py`: its `initializing` lock seed uses the shared constant and `_lock_worktree` (row44).
+- `claude/.claude/scripts/tests/_worktree_lock_helpers.py` (new): the one definition of the `initializing` lock reason that the three test files M5 names use (row44, row45).
+- `claude/.claude/scripts/tests/test_worktree_lib.py`: its `add-unfinished` record and its near-miss case take the lock reason from the shared constant (row45). Its two `has no .git` assertions take the text from `no_git_reason` (row48).
+- `claude/.claude/scripts/tests/_worktree_probe_helpers.py` (new): defines `no_git_reason` (row48). It holds the one spelling of the `has no .git` text that `_worktree-lib.sh`'s probes set and their callers print. `test_import_peer_worktrees.py`, `test_worktree_lib.py` and `test_worktree_removal_status.py` use it.
+- `claude/.claude/scripts/tests/test_worktree_removal_status.py`: its two `has no .git` assertions take the text from `no_git_reason` (row48).
+- `code-file-size-exceptions.toml`: the `test_worktree_lib.py` row's ceiling rises from 1977 to 1979 for the two import lines (row49).
 - `docs/scripts.md`: an entry after `worktree-ensure.sh`'s (:436-451). PR 3's doc links this entry, so it is the item rule's durable home. It says:
   - what it imports: the branch, its `origin` upstream and `agent-reviews/`;
   - what it skips and reports;
@@ -332,24 +358,30 @@ Dispatch 1 has run, and its output is staged in this worktree. Run Dispatch 2. T
   - that a live checkout whose `.git/objects/info/alternates` names the peer's object store, as a `--shared` or `--reference` clone's does, keeps the imported branches on the peer's objects, so `git repack -a` runs in it before the peer moves (row42).
 - `CHANGELOG.md`: one `[Unreleased]` entry for the script.
 
-Changed-line budgets:
+Changed lines per bucket, measured rather than budgeted (row46):
 
-- the script at most 275;
-- its test at most 475;
-- the docs entry, CHANGELOG entry and two lib headers at most 35 together;
-- Dispatch 1 at most 25.
+- the script, 307;
+- its test, 586;
+- the docs entry, CHANGELOG entry and two lib headers, 34 together;
+- Dispatch 1, 24;
+- the shared test helpers in `conftest.py`, `test_worktree_ensure.py` and `_worktree_lock_helpers.py`, 14 together.
 
-A dispatch that cannot meet its budget reports the overrun back, and never meets a budget by dropping or merging a listed case or assertion. Row 29's 810 is engineer-verified, so only the engineer raises it.
+Each figure is a measurement taken when this revision was written. The staff-sdet review took it with `git diff --numstat 066a6bf6`, the merge-base, over `claude`, `docs` and `CHANGELOG.md`, staged and unstaged together. This revision did not rerun it. The figures predate `test_worktree_lib.py`'s edit (row45) and the code fixes still pending. Row 46 records the engineer raising row 29's 810 to the final measured diff. Verification step 5 measures that diff once those fixes land, and the PR body quotes it in place of the figure below.
 
-Projected diff: at most 810 changed lines, the sum of the four budgets above.
+Projected diff: about 965 changed lines, the sum of the five measurements above.
 
 ## Verification
 
 1. Both dispatches' commands above pass. Dispatch 1's pytest command runs the existing PR 1 tests unchanged, because its edits touch only docstrings and one message constant.
-2. With both new files staged (Dispatch 2's verify line), `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`. Its selection must include `test_import_peer_worktrees.py`, `test_shellcheck.py` and the setup-archive tests (row14).
+2. With the four new files staged (Dispatch 2's verify line), `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`. The `select-tests: running` line it prints to stderr must name `claude/.claude/scripts/tests` and `claude/.claude/hooks/tests`, or say it runs the full suite (`select-tests.py:1545-1552`).
+   - The first directory holds the setup-archive tests and every test file Dispatch 2's verify line runs.
+   - The second holds `test_shellcheck.py` (row14).
+   - The line names directories, not files, so step 1 is what runs each edited test file and each caller of `_git_commit_is_present` by name.
 3. `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/` and `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`.
-4. The PR body lists each bullet of `relocation-runbook.md:97-105` with the test that pins it, which PR 3's Verification step 5 reads. It also lists the interface changes PR 3's plan needs, for that branch to absorb.
-5. `/code-review`.
+4. Once `test_worktree_lib.py`'s edit lands, `git grep -n -e '"initializing' -e "'initializing" -- claude/.claude/scripts/tests` prints only `_worktree_lock_helpers.py`'s definition (row45). The near-miss case in `test_worktree_lib.py` builds its value from `ADD_IN_FLIGHT_LOCK_REASON`. Likewise, `git grep -n 'has no \.git' -- claude/.claude/scripts/tests` prints only `_worktree_probe_helpers.py`'s definition (row48). Step 1 cannot catch a leftover literal, because a test passes with the literal as well as with the shared value.
+5. Once the pending code fixes land, `test_worktree_lib.py`'s edit included, rerun `git diff --numstat` against the branch's merge-base with `origin/main`, over `claude`, `docs`, `CHANGELOG.md` and `code-file-size-exceptions.toml`, with every new file staged. The merge-base was `066a6bf6` when this revision was written. Sum the result into the five buckets above, with `test_worktree_lib.py`, `_worktree_probe_helpers.py`, `test_worktree_removal_status.py` and `code-file-size-exceptions.toml` in the shared test helpers. That total is row 46's final measured diff, and the PR body quotes it.
+6. The PR body lists each bullet of `relocation-runbook.md:97-105` with the test that pins it, which PR 3's Verification step 5 reads. It also lists each place where the shipped tests no longer match this plan's Cases text, citations or unwritten list (row47). Build both lists by reading the shipped tests, not this plan's Cases text. The PR body also lists the interface changes PR 3's plan needs, for that branch to absorb.
+7. `/code-review`.
 
 ## Out of scope
 

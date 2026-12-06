@@ -1,27 +1,21 @@
 #!/usr/bin/env bash
 # import-peer-worktrees.sh — imports each clean worktree of a second clone of this repository (the peer) into the
-# live checkout, with its origin upstream and agent-reviews/, and reports everything else.
-# docs/scripts.md owns the item rule, the residuals and their removal.
+# live checkout, with its origin upstream and agent-reviews/, and reports its other worktrees, unpushed branches and stashes.
+# It neither carries nor reports local tags or notes, or ignored files other than agent-reviews/.
+# docs/scripts.md owns its report, exit codes, and what a rerun cannot finish.
+# Assumes standard clones, where git's first `worktree list` record on each side is the main checkout.
+# Other layouts are unchecked.
+# A bare peer's own record reports as `skipped <path>: detached HEAD`, so no run with one exits 0.
+# A bare live checkout's import targets land in its git directory, which is unverified for this script.
 #
 # Usage, from any tree of the live checkout: ~/.claude/scripts/import-peer-worktrees.sh <peer>
-# Writes, only in the live checkout, per imported branch <b> and in this order:
-#   1. A fetch of the peer's refs/heads/<b>, with no force, unless the live <b> already contains its tip.
-#      Git's automatic maintenance may then run.
-#   2. branch.<b>.merge, then branch.<b>.remote, when the live <b> has no remote, the peer's is origin and the
-#      peer's branch.<b>.merge is set.
-#   3. `worktree add` at <live>/.claude/worktrees/<b>, then a verified agent-reviews/ copy into a directory the run's mkdir made.
-# Every peer call is a read, with optional locks and fsmonitor off and untracked files shown, whatever the config says.
-# The exception: hashing a stat-dirty file, the status probe runs any clean or process filter the peer's attributes assign.
 #
-# Stdout lines: `outside <path>`, `skipped <path>: <reason>`, `unpushed <b>`, `stashes <n>`,
-#   `held <b>: <path> and <live path>; uncommitted changes: <no|yes|unknown>; commits the live branch lacks: <no|yes>[notes]`,
-#   `imported <b>: <path> -> <target>[notes]`, and last `Import: complete, <n> items`. Git's own output goes to stderr.
-#
-# Exit codes: 0 complete with no items; 2 the `usage` token; 1 complete with items, or a refusal or failure with
-# no `Import:` line, whose last stderr line is `import-peer-worktrees.sh: <token>: <message>`.
-# A run the caller's timeout killed prints no `Import:` line; docs/scripts.md names what it can leave.
-#
-# Trust: the live checkout's hooks run at the fetch, its automatic maintenance included, and at the add, under LC_ALL=C.
+# Trust: import only from a clone you trust.
+# The status probe may run, as the operator, a clean or process filter that the peer's attributes select.
+# That filter may write in the peer when the probe hashes a stat-dirty file.
+# gitattributes(5) and git-config(1) document the filter at checkin only, so its run by a status probe is unverified.
+# The live checkout's hooks run at the fetch and the add, and the add runs any smudge or process filter the live config defines for the imported branch's attributes.
+# Everything, hooks and filters included, runs under LC_ALL=C.
 
 set -euo pipefail
 
@@ -91,8 +85,10 @@ report() {
   ITEMS=$((ITEMS + $1))
 }
 
-# upstream_note <branch> [held] — sets UPSTREAM_NOTE when the live branch has no remote and the peer's is not origin,
-# or, for a held branch, is origin with a merge set, since only an import writes the origin pair.
+# upstream_note <branch> [held] — sets UPSTREAM_NOTE when the live branch has no remote and either:
+#   - the peer's remote is set and is not origin
+#   - for a held branch, the peer's remote is origin and its merge is set
+# Only an import writes the origin pair.
 # A branch.<b>.remote can hold a URL with credentials, so the note names only a remote the peer lists.
 upstream_note() {
   local listed_remote
@@ -115,7 +111,8 @@ upstream_note() {
 }
 
 # copy_agent_reviews <peer worktree> <target> — sets COPY_NOTE, empty when the peer worktree has no agent-reviews.
-# The copy goes only into a directory this call's mkdir made, so a failure removes nothing that was there before.
+# mkdir without -p keeps the removal below to a directory this call made.
+# A session writing into that directory during the copy fails the comparison, so the removal deletes its file too.
 copy_agent_reviews() {
   local source="$1/agent-reviews" destination="$2/agent-reviews"
   COPY_NOTE=""
@@ -135,7 +132,7 @@ copy_agent_reviews() {
   COPY_NOTE="; agent-reviews not copied (copy failed)"
 }
 
-# report_held <peer path> <branch> <live index> — the held line for PEER_TIP, finishing an import target's copy first.
+# report_held <peer path> <branch> <live index> — the held line for PEER_TIP, after the copy into a live worktree at the import path.
 report_held() {
   local peer_path="$1" branch="$2" live_index="$3" clean_status=0 uncommitted=no lacks=yes notes="" counted=0
   local live_path="${ALL_WT_PATHS[$3]}" target="$LIVE/.claude/worktrees/$2"
@@ -160,11 +157,11 @@ report_held() {
   report "$counted" "held $branch: $peer_path and $live_path; uncommitted changes: $uncommitted; commits the live branch lacks: $lacks$notes"
 }
 
-# import_record <peer path> <branch> — fetch PEER_TIP, upstream, add and copy, each failure confined to this record.
+# import_record <peer path> <branch>
 import_record() {
   local peer_path="$1" branch="$2" target="$LIVE/.claude/worktrees/$2" live_remote notes="" counted=0
-  if ! live_contains "$branch" "$PEER_TIP" \
-    && ! git -C "$LIVE" fetch --no-tags --no-recurse-submodules "$PEER" "refs/heads/$branch:refs/heads/$branch" >&2; then
+  if ! live_contains "$branch" "$PEER_TIP" && ! git -C "$LIVE" fetch --no-tags --no-recurse-submodules \
+    --no-write-fetch-head "$PEER" "refs/heads/$branch:refs/heads/$branch" >&2; then
     report 1 "skipped $peer_path: fetch failed"; return 0
   fi
   config_get "$LIVE" "branch.$branch.remote"
@@ -234,7 +231,7 @@ LIVE=$(worktree_canon_path "${ALL_WT_PATHS[0]}")
 # Refusals, before any write.
 PEER_ARG=$(worktree_canon_path "$1")
 if [[ "$PEER_ARG" != /* ]] || ! git -C "$PEER_ARG" rev-parse --show-toplevel >/dev/null; then
-  die no-peer "$PEER_ARG is not a directory inside a git checkout"
+  die no-peer "$PEER_ARG is not a checkout git can read. If git reports dubious ownership above, import from a clone you own rather than adding a safe.directory exception"
 fi
 # --path-format=absolute prints each common dir absolute and canonical, so they compare as strings.
 COMMON_DIR_ARGS=(rev-parse --path-format=absolute --git-common-dir)

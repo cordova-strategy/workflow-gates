@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
+from ._worktree_probe_helpers import no_git_reason
 from .conftest import (
     _break_worktree_git_link,
     _dead_pid,
@@ -512,7 +514,7 @@ printf 'reason:%s\\n' "$WORKTREE_PROBE_REASON"
 
         assert result.returncode == 0, result.stderr
         assert "exit:2" in result.stdout
-        assert f"reason:{wt_path} has no .git" in result.stdout
+        assert f"reason:{no_git_reason(wt_path)}" in result.stdout
 
     def test_status_failure_sets_a_reason_naming_the_path(self, tmp_path):
         _, wt_path = self._linked_worktree(tmp_path)
@@ -603,7 +605,7 @@ echo "exit:$RC"
 echo "reason:$WORKTREE_PROBE_REASON"
 ''')
 
-        assert result.stdout.splitlines() == ["exit:2", f"reason:{wt_path} has no .git"]
+        assert result.stdout.splitlines() == ["exit:2", f"reason:{no_git_reason(wt_path)}"]
 
     def test_worktree_without_submodules(self, tmp_path):
         local, _ = _make_repo_with_remote(tmp_path)
@@ -1568,14 +1570,14 @@ class TestEnsureClassify:
     def test_add_unfinished_when_lock_reason_is_initializing(self, tmp_path, with_git, cwd_is_record):
         main = _checkout_layout(tmp_path)
         worktree = _make_registered_dir(main / ".claude/worktrees/GH-1/new", with_git=with_git)
-        records = [_record(main, "main"), _record(worktree, "GH-1/new", lock_reason="initializing")]
+        records = [_record(main, "main"), _record(worktree, "GH-1/new", lock_reason=ADD_IN_FLIGHT_LOCK_REASON)]
 
         cwd = worktree if cwd_is_record else main
         assert self._classify(records, "GH-1/new", main, cwd) == "add-unfinished 1"
 
     @pytest.mark.parametrize(
         "lock_reason",
-        ["claude-code pid 1 session x", "", "initializing-not-exactly"],
+        ["claude-code pid 1 session x", "", f"{ADD_IN_FLIGHT_LOCK_REASON}-not-exactly"],
         ids=["collision-guard-reason", "bare-lock", "reason-merely-starting-with-initializing"],
     )
     def test_other_lock_reasons_do_not_block(self, tmp_path, lock_reason):
