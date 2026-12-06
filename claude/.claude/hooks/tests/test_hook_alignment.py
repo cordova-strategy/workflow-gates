@@ -2125,7 +2125,7 @@ def _diff_table_against_headers(
     }
 
 
-_CLAUDE_MD = _REPO_ROOT / "CLAUDE.md"
+_HOOK_CONVENTIONS_RULE = _REPO_ROOT / ".claude" / "rules" / "hook-conventions.md"
 _HOOKS_DOC_TEXT = _HOOKS_DOC.read_text()
 _TIER_TABLE_ROWS = _parse_tier_table(_HOOKS_DOC_TEXT)
 _GATE_HOOK_TIER_KEYS = {_tier_hook_key(h) for h in GATE_HOOKS}
@@ -2424,13 +2424,13 @@ def test_tier_rationale_doc_sentence_pinned(
 
 
 def test_hook_threat_model_section_names_every_tier_token() -> None:
-    """CLAUDE.md's '## Hook threat model' section names every token in
+    """hook-conventions.md's '## Hook threat model' section names every token in
     _THREAT_MODEL_TIERS, so the two vocabularies can't drift silently."""
-    section = _markdown_section_text(_CLAUDE_MD.read_text(), "Hook threat model")
-    assert section, "CLAUDE.md has no '## Hook threat model' section"
+    section = _markdown_section_text(_HOOK_CONVENTIONS_RULE.read_text(), "Hook threat model")
+    assert section, "hook-conventions.md has no '## Hook threat model' section"
     for tier in _THREAT_MODEL_TIERS:
         assert tier in section, (
-            f"CLAUDE.md's '## Hook threat model' section never mentions '{tier}'"
+            f"hook-conventions.md's '## Hook threat model' section never mentions '{tier}'"
         )
 
 
@@ -2458,11 +2458,11 @@ _HOOK_THREAT_MODEL_SECTION = (
 
 
 def test_hook_threat_model_section_matches_pinned_text() -> None:
-    """CLAUDE.md's '## Hook threat model' section, whitespace-normalized,
+    """hook-conventions.md's '## Hook threat model' section, whitespace-normalized,
     equals _HOOK_THREAT_MODEL_SECTION."""
-    section = _markdown_section_text(_CLAUDE_MD.read_text(), "Hook threat model")
+    section = _markdown_section_text(_HOOK_CONVENTIONS_RULE.read_text(), "Hook threat model")
     assert " ".join(section.split()) == _HOOK_THREAT_MODEL_SECTION, (
-        "CLAUDE.md's '## Hook threat model' section changed. The text is waiver "
+        "hook-conventions.md's '## Hook threat model' section changed. The text is waiver "
         "scope: an edit needs _HOOK_THREAT_MODEL_SECTION updated and the "
         "rationale stated in the commit message"
     )

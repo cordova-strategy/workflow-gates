@@ -2322,7 +2322,7 @@ def _build_conflicted_merge_via_origin_with_resolved_skill_conflict_in_linked_wo
     _build_conflicted_merge_via_origin_with_resolved_skill_conflict above:
     the local commit, the fetch/merge, and the resolution all happen inside
     a linked worktree rather than the main clone -- this repo enforces
-    worktree discipline (CLAUDE.md's worktree-enforcement section), so the
+    worktree discipline (README.md's Worktree enforcement section), so the
     marker round trip needs coverage inside one, not only the main clone
     GH-1076 was originally reported against.
 

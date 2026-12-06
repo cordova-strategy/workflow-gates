@@ -37,4 +37,6 @@ agent, or plugin files:
   narrower than the whole file: it covers only the rows, and within them only
   the columns, that the file's own header comment names as enforcement-critical.
 
+Invoke the three marketplace plugin skills by their `plugin:skill` names, with no directory or worktree path prepended: `skill-management:skill-review`, `plugin-semver:plugin-semver` and `claude-hook-review:claude-hook-review`.
+
 `/code-review` invokes whichever applies automatically.

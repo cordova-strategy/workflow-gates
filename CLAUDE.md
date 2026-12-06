@@ -15,12 +15,10 @@ scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/   
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck            # lint (shell, all tracked scripts)
 ```
 
-Agents: run `select-tests.py`, not the full suite — including in
-`/ready-for-review`. Running the full suite per agent doesn't scale
-when many agents run in parallel on one machine. CI runs the full
-suite on every push.
-
-Two cases still legitimately need a full-suite run by hand:
+Agents: run `select-tests.py`, not the full suite, `/ready-for-review`
+included. A full-suite run per agent doesn't scale when many agents run in
+parallel on one machine, and CI runs the full suite on every push. Two cases
+still legitimately need a full-suite run by hand:
 
 1. `select-tests.py` itself selected the full suite for this diff — you
    don't need to run it by hand, `select-tests.py` already widens on its
@@ -32,89 +30,45 @@ Two cases still legitimately need a full-suite run by hand:
 Anything else — including a path `select-tests.py` cannot map — is a bug
 in its rule table, not a licence to widen the run by hand.
 
-See README.md's Tests section for `select-tests.py`'s domain-mapping
-mechanism, ShellCheck flag sourcing, `pytest-xdist` debugging flags, and
-how `scripts/venv-run.sh` reaches the shared `.venv` from a linked worktree.
+README.md's Tests section covers `select-tests.py`'s domain mapping,
+ShellCheck flags, `pytest-xdist` debugging, and `scripts/venv-run.sh`.
 
 ## Working in this repo
 
-**Repo layout:** two stow packages both map onto `~/.claude/`. `claude/.claude/` maps 1:1 onto `~/.claude/`. It holds hooks under `claude/.claude/hooks/` and reviewer agents under `claude/.claude/agents/`. `claude-skills/` holds skills under `claude-skills/skills/`, which stows onto `~/.claude/skills/`.
+**Repo layout:** two stow packages both map onto `~/.claude/`. `claude/.claude/` maps 1:1 onto `~/.claude/`. It holds hooks under `claude/.claude/hooks/` and reviewer agents under `claude/.claude/agents/`. `claude-skills/` holds skills under `claude-skills/skills/`, which stows onto `~/.claude/skills/`. A new entry directly under `claude/.claude/` needs `./install.sh`; see `README.md` § "Updating after git pull".
 
 **`claude-config` depends on no other repository.** `./install.sh` and every documented workflow must work from a fresh clone of this repo alone. Optional integrations with public, independently-installable tools are permitted only when absent-tool behavior degrades gracefully and nothing here fails without them. A private repository is never an acceptable dependency in any form, optional included. Other repos may consume this one's layout; that coupling is theirs to maintain, not a reason to constrain changes here.
 
-**Two CLAUDE.md files, plus path-scoped rules:** see README.md's Docs
-section, "Two `CLAUDE.md` files, plus path-scoped rules" bullet, for
-the split between this file, `claude/.claude/CLAUDE.md`, and
-`.claude/rules/` — see `.claude/rules/` file names and README.md's
-Configuration files section for what each rule covers.
-
-Worktree enforcement is active — see README.md's Worktree enforcement
-section for the hook, the opt-in mechanism, and why. A worktree created
-per the `branch-management` skill (or an agent with `isolation:
-worktree`) satisfies it.
-
-`claude/` is stowed into `$HOME`. Edits to existing files under `claude/.claude/**`, and new files nested under a directory `~/.claude` already links into this checkout, go live on `git pull`.
-A new top-level entry needs `./install.sh`; see `README.md` § "Updating after git pull".
-
-**Footgun: never recommend `>>` writes through stow-symlinked files pointing
-at a git-tracked target.**
-Never `>>`-append to files under `~/.claude/` — they're symlinks to this
-repo's tracked files, so appends silently stage to the public repo; edit the
-committed file via PR instead. Exception: verify a file is actually
-gitignored (e.g. `.handoff-nudge.log`) before treating it as safe to
-append to — untracked runtime state isn't staged, so appending there
-never leaks to the public repo.
+**Footgun: never recommend, or make, a `>>` write to a file under `~/.claude/`
+that is a stow symlink to a git-tracked target** — the append silently stages
+to the public repo; edit the committed file via PR instead. Exception: verify
+a file is actually gitignored (e.g. `.handoff-nudge.log`) before treating it
+as safe to append to — untracked runtime state isn't staged, so appending
+there never leaks to the public repo.
 
 **Terminology:** Use "project" / "private project", not "client", in
 `claude-config` prose. The redaction hook is `deny-private-project-refs`.
-
-**Hook defense-in-depth:** Hooks must filter their own input by tool
-name and matcher; do not rely solely on settings.json `if` conditions.
-
-**Hook regexes: POSIX ERE only.** Use `[[:space:]]`, not GNU grep's `\s`
-extension, since `\s` isn't portable ERE — enforced repo-wide by
-`test_hook_alignment.py`.
 
 **Should this be a hook?** When the user asks for automated/recurring
 behavior ("from now on when X…", "whenever X…", "each time X…",
 "before/after X…"), configure a hook in
 `.claude/settings.json` — memory and skill instructions cannot fulfill an
-automatic-trigger request. Route to `claude-hook-review` for hook design and
+automatic-trigger request. Route to `claude-hook-review:claude-hook-review` for hook design and
 review.
-
-**Marketplace plugin skills use `plugin:skill` names.** Claude Code namespaces every marketplace-installed skill by its plugin name — a separate mechanism from project-skill directory qualification. The three marketplace plugins registered in `enabledPlugins` are invoked by their fully-qualified `plugin:skill` name, with no directory or worktree path prepended:
-
-- `skill-management` → `skill-management:skill-review`
-- `claude-hook-review` → `claude-hook-review:claude-hook-review`
-- `plugin-semver` → `plugin-semver:plugin-semver`
-
-**Project-scoped plugins:** skills that apply to one or a few private projects — not broadly to all sessions — live under `plugins/<name>/` as marketplace plugins, not in `claude-skills/skills/`. The repo exposes itself as a marketplace via `.claude-plugin/marketplace.json`. Add `.claude-plugin/plugin.json` and `skills/<name>/SKILL.md` inside `plugins/<name>/`. Install at project scope from the consuming repo: `claude plugin install <name>@claude-config --scope project`.
-
-**Plans in this repo affect all stow users.** A plan touching anything under `claude/` is not personal-machine tooling — `claude/` installs to every contributor who runs `./install.sh`. When authoring or reviewing such a plan (`/plan-it`, `/plan-review`), frame the user surface and threat model as "every stow consumer," not the session owner alone. This also governs what a plan file itself may contain: a plan committed under `.claude/plans/` ships in the same PR as the implementation, so cited evidence (command output, file listings) is subject to the same redaction rules as any other public-repo content — see "Redact private-project-identifying content" below. Illustrate with placeholder paths and names, not the contributor's own.
-
-## Review pipeline
-
-See README.md's Workflow section for the hook-enforced `plan-it` →
-`plan-review` → code → `code-review` pipeline order, and
-`.claude/rules/review-pipeline-dispatch.md` for per-file-type dispatch
-details (loaded automatically for SKILL.md, agent, and
-plugin-directory files).
-
-## Hook threat model
-
-This repo's hooks default to guarding a **cooperative** agent that makes honest mistakes, not one attacking the gate, and `cooperative` says nothing about whether the gate's input is trusted. A review finding that needs a command or staged-content shape a cooperative agent would never emit is not a defect in a gate whose `# tier-threat-model:` line is present but omits `untrusted-input`. A gate with no tier line at all is not yet classified and gets no waiver. Non-gate hooks and shared library code get no waiver from this framework. A gate that lists `untrusted-input` gets no such waiver, because content read from outside the session can steer a cooperative agent into any shape. For example, a cooperative agent that follows a fetched page telling it to pipe an installer into a shell is steered, not hostile. A gate is at least as strict as any gate whose header names it as that gate's backstop against evasion. A shared helper function is never relaxed just because one of its many callers denies less. A gate that lists `irreversible` is never relaxed on false-positive cost alone. A tier scopes what a reviewer treats as a defect in *this* gate; it never licenses the agent this repo guards to use a shape the gate happens to miss. See `docs/hooks.md` § "Threat-model tiers" for the tier definitions and each gate's classification.
 
 ## AI agents: don't merge your own PRs
 
-`block-gh-pr-merge.sh` blocks `gh pr merge` at the tool-call boundary
-(see `docs/hooks.md`'s entry for that hook). Open-ended verbs like
-"handle" or "do the swap" cover writing the change and opening the PR,
-not landing it.
+`block-gh-pr-merge.sh` blocks `gh pr merge` at the tool-call boundary.
+Open-ended verbs like "handle" or "do the swap" cover writing the change
+and opening the PR, not landing it.
 
 ## Redact private-project-identifying content
 
 Never commit anything that identifies a specific private project,
-engagement, or codebase. Three enforcement tiers apply:
+engagement, or codebase. A plan file under `.claude/plans/` ships in the PR
+with its implementation, so the evidence it cites (command output, file
+listings) follows the same rules; illustrate with placeholder paths and
+names, not your own. Three enforcement tiers apply:
 
 **Always caught by hook:** tracker IDs matching `[A-Z]{2,}-\d+` not on the OSS
 allowlist (e.g. `CVE-`, `GH-`), plus five always-on structural detectors — see
@@ -124,13 +78,11 @@ examples, use `PROJ-<digits>` or `TICKET-<digits>` — both pass the allowlist.
 
 **Caught by hook when `~/.claude/private-projects.md` is populated:**
 project/org names (including the owner's own private projects), codenames,
-internal URLs/project domains on a TLD other than the always-on list above,
-non-home-rooted filesystem paths embedding project names, env var names
-encoding a project, person names, and Slack channel names (distinctive ones
-only; see `docs/private-project-redaction.md`). The blocklist is
-user-populated with no default entries, so the repo owner's own
-commit-author identity is covered only if deliberately added. Default: if in
-doubt, strip it.
+internal URLs/project domains, non-home-rooted filesystem paths embedding
+project names, env var names encoding a project, person names, and Slack
+channel names (distinctive ones only; see
+`docs/private-project-redaction.md`). The blocklist is user-populated with no
+default entries. Default: if in doubt, strip it.
 
 **Reviewer discipline only — hook doesn't catch these:**
 
@@ -191,10 +143,3 @@ comment, commit message, or any other artifact that ships to the public
 repo. Do not rotate credentials or rewrite history yourself, even if told
 to. Both stay the owner's to run: a rewrite is not a retraction once this
 repo's history can be cloned, forked, or cached.
-
-### Enforcement
-
-`deny-private-project-refs.sh` is the mechanical enforcement. See
-README.md's Private-project redaction section for the trigger list,
-and `docs/private-project-redaction.md` for blocklist setup, opt-in
-instructions, and match semantics.

@@ -1423,6 +1423,7 @@ class TestSelectPytestTargets:
             _mod.SKILLS_TESTS_DIR,
             "claude/.claude/hooks/tests/test_claude_md_excludes.py",
             "claude/.claude/hooks/tests/test_design_decision_files.py",
+            "claude/.claude/hooks/tests/test_hook_alignment.py",
         }
 
     def test_root_skills_dir_change_selects_skills_tests(self):
@@ -2440,6 +2441,7 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     _mod.CLAUDE_MD_EXCLUDES_TEST_PATH,
     _mod.GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
     _mod.DESIGN_DECISION_FILES_TEST_PATH,
+    _mod.HOOK_ALIGNMENT_TEST_PATH,
     _mod.SELECT_TESTS_TEST_PATH,
     _mod.TRANSCRIPT_DENIALS_TEST_PATH,
     _mod.TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH,

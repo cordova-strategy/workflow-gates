@@ -515,6 +515,8 @@ ROOT_RULES_DIR = ".claude/rules"
 CLAUDE_MD_EXCLUDES_TEST_PATH = "claude/.claude/hooks/tests/test_claude_md_excludes.py"
 # test_design_decision_files.py reads .claude/rules/design-decisions.md.
 DESIGN_DECISION_FILES_TEST_PATH = "claude/.claude/hooks/tests/test_design_decision_files.py"
+# test_hook_alignment.py reads .claude/rules/hook-conventions.md.
+HOOK_ALIGNMENT_TEST_PATH = "claude/.claude/hooks/tests/test_hook_alignment.py"
 
 # SKILLS_TESTS_DIR's _all_skill_md_files() globs
 # .claude/skills/*/SKILL.md by path, one of three SKILL.md-glob roots
@@ -1010,6 +1012,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         lambda p: _is_under(p, ROOT_RULES_DIR),
         (
             SKILLS_TESTS_DIR, CLAUDE_MD_EXCLUDES_TEST_PATH, DESIGN_DECISION_FILES_TEST_PATH,
+            HOOK_ALIGNMENT_TEST_PATH,
         ),
     ),
     (lambda p: _is_under(p, ROOT_SKILLS_DIR), (SKILLS_TESTS_DIR,)),

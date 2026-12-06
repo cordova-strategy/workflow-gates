@@ -456,6 +456,8 @@ review:
 
 No mechanical fix closes this without user-specific data, so the tier stays
 opt-in: reachable only through the setup below, never through a hook change.
+With no default entries, the owner's own private projects and commit-author
+identity are covered only if the owner lists them.
 
 ## Opt-in: enable the blocklist
 

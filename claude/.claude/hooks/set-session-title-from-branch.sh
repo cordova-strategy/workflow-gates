@@ -65,7 +65,7 @@ set -uo pipefail
 # --- .source filter ------------------------------------------------------
 # Read stdin the same way capture-session-id.sh does; do not use `read -t`,
 # which is line-oriented and truncates JSON exceeding the pipe buffer. Do not
-# rely on the settings.json matcher alone (CLAUDE.md, "Hook defense-in-depth"):
+# rely on the settings.json matcher alone (.claude/rules/hook-conventions.md "Hook defense-in-depth"):
 # /clear, /compact, --resume, and --fork-session must leave a manual /rename
 # intact — check-branch-divergence.sh has no such internal filter, since a
 # stale divergence advisory (its own failure mode) is harmless to re-emit.

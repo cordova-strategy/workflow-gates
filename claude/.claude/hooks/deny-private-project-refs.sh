@@ -315,8 +315,8 @@ emit_deny() { _lib_emit_deny "$1"; }
 _lib_parse_tool_input_or_deny "could not parse tool-input JSON. Refusing to evaluate redaction under malformed input."
 
 # Defense-in-depth: only act on Bash calls. settings.json already matches
-# the Bash tool, but the hook does not rely on that alone (see repo
-# CLAUDE.md, "Hook defense-in-depth").
+# the Bash tool, but the hook does not rely on that alone (see
+# .claude/rules/hook-conventions.md, "Hook defense-in-depth").
 if [ "$TOOL_NAME" != "Bash" ]; then
   exit 0
 fi
