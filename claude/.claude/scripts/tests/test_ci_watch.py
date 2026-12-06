@@ -2,8 +2,9 @@
 
 The gh CLI is replaced in every test by a PATH shim modeling the exact
 sequence ci-watch.sh runs: `pr view --json headRefOid --jq .headRefOid`,
-then `pr checks <n> --watch`, then (unless the watch output already signals
-zero checks) `pr checks <n> --json name,bucket,description,link,workflow`.
+then `pr checks <n> --watch` (retried, with a `sleep` between attempts, while
+its output signals zero checks), then (unless every attempt signaled zero
+checks) `pr checks <n> --json name,bucket,description,link,workflow`.
 No real network or git-hosting call is made — the shim validates the exact
 args each invocation passes, so an argument-construction regression fails
 the test rather than silently returning canned data regardless of shape.
@@ -21,9 +22,15 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from helpers import assert_cap_engaged, scaled_shim_sleep, write_scaled_timeout_shim
+from helpers import (
+    assert_cap_engaged,
+    init_git_repo_with_commit,
+    scaled_shim_sleep,
+    write_scaled_timeout_shim,
+)
 
 from .conftest import (
+    _INHERITED_GIT_VARIABLES,
     _base_test_env,
     _direnv_shim_source_exits_nonzero_with_unset_payload,
     _direnv_shim_source_reads_stdin,
@@ -43,26 +50,41 @@ _PR_NUMBER = "713"
 # detector.
 _HEAD_SHA = "placeholder-sha-not-a-real-commit-zzzzz"
 
+# Values ci-watch.sh emits or parses outside its process, spelled out here
+# rather than read from the script so a drift in the script fails a test.
+_POLL_INTERVAL_SECONDS = 30
+_WATCH_ATTEMPTS = 5
+_NO_CHECKS_TEXT = "no checks reported on the 'registration-race' branch\n"
+_REGISTRATION_WINDOW_SECONDS = (_WATCH_ATTEMPTS - 1) * _POLL_INTERVAL_SECONDS
+_RETRY_NOTICE = "no check has registered yet"
+
 
 def _gh_shim_source(
     *,
     view_fails=False,
     view_stderr="",
     watch_output,
+    watch_stdout="",
     watch_exit=0,
     json_fails=False,
     json_stderr="",
     json_payload=None,
     token_log=None,
     repo_host_log=None,
+    call_log=None,
 ):
     """Return source for a gh shim script modeling one ci-watch.sh run.
 
     view_fails    -> `gh pr view --json headRefOid` exits non-zero
     view_stderr   -> stderr text that call writes when it fails
+    watch_stdout  -> text written to stdout (gh's check table); only
+                      watch_output, on stderr, can count as zero checks
     watch_output  -> the combined stdout+stderr text `gh pr checks --watch`
                       writes (ci-watch.sh discards its exit code, so this is
-                      the only channel the script actually reads)
+                      the only channel the script actually reads). A list is
+                      served one entry per --watch call, in order, with the
+                      last entry repeating; a counter file beside the shim
+                      carries the position across calls.
     watch_exit    -> the exit code `--watch` itself returns; ci-watch.sh
                       ignores it and reads WATCH_OUTPUT instead
     json_fails    -> the follow-up `gh pr checks --json ...` call exits
@@ -84,9 +106,15 @@ def _gh_shim_source(
                       Lets a test assert that ci-watch.sh's blanket
                       `unset GH_REPO GH_HOST` actually reaches every gh
                       invocation.
+    call_log      -> optional path; when given, the shim appends one line per
+                      matched call ("view"/"watch"/"json"), and fake_gh's
+                      `sleep` shim appends "sleep <arg>" to the same file, so
+                      a test reads call order and sleep counts from one log.
     """
     token_log_repr = repr(str(token_log)) if token_log is not None else "None"
     repo_host_log_repr = repr(str(repo_host_log)) if repo_host_log is not None else "None"
+    call_log_repr = repr(str(call_log)) if call_log is not None else "None"
+    watch_outputs = [watch_output] if isinstance(watch_output, str) else list(watch_output)
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
         import os
@@ -96,15 +124,31 @@ def _gh_shim_source(
         HEAD_SHA = {_HEAD_SHA!r}
         VIEW_FAILS = {view_fails!r}
         VIEW_STDERR = {view_stderr!r}
-        WATCH_OUTPUT = {watch_output!r}
+        WATCH_OUTPUTS = {watch_outputs!r}
+        WATCH_STDOUT = {watch_stdout!r}
         WATCH_EXIT = {watch_exit!r}
         JSON_FAILS = {json_fails!r}
         JSON_STDERR = {json_stderr!r}
         JSON_PAYLOAD = {json.dumps(json_payload)!r}
         TOKEN_LOG = {token_log_repr}
         REPO_HOST_LOG = {repo_host_log_repr}
+        CALL_LOG = {call_log_repr}
+        WATCH_COUNTER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch-call-count")
+
+        def next_watch_output():
+            try:
+                with open(WATCH_COUNTER) as f:
+                    call_index = int(f.read())
+            except FileNotFoundError:
+                call_index = 0
+            with open(WATCH_COUNTER, "w") as f:
+                f.write(str(call_index + 1))
+            return WATCH_OUTPUTS[min(call_index, len(WATCH_OUTPUTS) - 1)]
 
         def log_call(name):
+            if CALL_LOG is not None:
+                with open(CALL_LOG, "a") as f:
+                    f.write(name + "\\n")
             if TOKEN_LOG is not None:
                 with open(TOKEN_LOG, "a") as f:
                     f.write(
@@ -132,7 +176,8 @@ def _gh_shim_source(
 
         if args == ["pr", "checks", PR_NUMBER, "--watch"]:
             log_call("watch")
-            sys.stderr.write(WATCH_OUTPUT)
+            sys.stderr.write(next_watch_output())
+            sys.stdout.write(WATCH_STDOUT)
             sys.exit(WATCH_EXIT)
 
         if args == ["pr", "checks", PR_NUMBER, "--json",
@@ -167,15 +212,34 @@ def fake_gh(tmp_path):
         *,
         extra_env=None,
         token_log=None,
+        call_log=None,
         direnv_source=None,
         direnv_present=True,
         **kwargs,
     ) -> dict:
-        gh_shim_source_text = _gh_shim_source(token_log=token_log, **kwargs)
+        gh_shim_source_text = _gh_shim_source(token_log=token_log, call_log=call_log, **kwargs)
         env = _shimmed_env(
             tmp_path, gh_shim_source_text,
             direnv_source=direnv_source, direnv_present=direnv_present,
         )
+        # An outer GIT_DIR would redirect the script's `git ls-tree` away from
+        # the repo a test builds.
+        env = {key: value for key, value in env.items() if key not in _INHERITED_GIT_VARIABLES}
+        # Returns at once, so a retrying run takes no real time. A python
+        # shebang is outside the unwarmed-stub guard's bash/sh scope.
+        shim_dir = Path(env["PATH"].split(os.pathsep)[0])
+        sleep_shim = shim_dir / "sleep"
+        call_log_repr = repr(str(call_log)) if call_log is not None else "None"
+        sleep_shim.write_text(textwrap.dedent(f"""\
+            #!/usr/bin/env python3
+            import sys
+
+            CALL_LOG = {call_log_repr}
+            if CALL_LOG is not None:
+                with open(CALL_LOG, "a") as f:
+                    f.write("sleep " + " ".join(sys.argv[1:]) + "\\n")
+        """))
+        sleep_shim.chmod(0o755)
         if extra_env:
             # Layers CI_CHECKS_GH_TOKEN/GH_TOKEN fixtures on top of the
             # credential-scrubbed base env, modeling a container that has
@@ -232,14 +296,17 @@ def _hermetic_cwd() -> Path:
     return _HERMETIC_CWD
 
 
-def _run(env, *args):
+def _run(env, *args, cwd=None):
+    # The timeout makes a retry loop that never ends fail its test instead of
+    # hanging the suite.
     return subprocess.run(
         [str(_SCRIPT), *args],
         env=env,
-        cwd=_hermetic_cwd(),
+        cwd=cwd or _hermetic_cwd(),
         capture_output=True,
         text=True,
         check=False,
+        timeout=60,
     )
 
 
@@ -267,17 +334,198 @@ def test_usage_error_on_non_numeric_arg():
     assert "CI_RESULT: error" in result.stdout
 
 
-def test_zero_checks_reports_none(fake_gh):
+_PASSING_CHECKS = [
+    {"name": "tests", "bucket": "pass", "description": "", "link": "", "workflow": "CI"},
+]
+
+
+def _result_lines(result) -> list[str]:
+    return [line for line in result.stdout.splitlines() if line.startswith("CI_RESULT:")]
+
+
+def _run_zero_checks_throughout(fake_gh, tmp_path, *, cwd=None):
+    """Run ci-watch.sh against a --watch that never registers a check.
+
+    Returns (CI_RESULT line, call log lines). Asserts the run exits 0, prints
+    exactly one CI_RESULT line, makes every attempt with a sleep between, and
+    never reaches the --json read.
+    """
+    call_log = tmp_path / "calls.log"
+    env = fake_gh(watch_output=_NO_CHECKS_TEXT, watch_exit=1, call_log=call_log)
+    result = _run(env, _PR_NUMBER, cwd=cwd)
+    assert result.returncode == 0, result.stderr
+    assert f"LAUNCH_SHA: {_HEAD_SHA}" in result.stdout
+    result_lines = _result_lines(result)
+    assert len(result_lines) == 1, result.stdout
+    calls = call_log.read_text().splitlines()
+    assert calls.count("watch") == _WATCH_ATTEMPTS
+    assert calls.count(f"sleep {_POLL_INTERVAL_SECONDS}") == _WATCH_ATTEMPTS - 1
+    assert "json" not in calls
+    return result_lines[0], calls
+
+
+def _assert_registration_reason(result_line: str) -> None:
+    assert f"ci-watch.sh {_PR_NUMBER}" in result_line
+    assert f"{_REGISTRATION_WINDOW_SECONDS} seconds" in result_line
+    assert "no CI" not in result_line
+    assert "gh pr checks" not in result_line
+
+
+def test_zero_checks_from_git_free_directory_reports_unregistered(fake_gh, tmp_path):
+    # No repo means `git ls-tree` fails; an unreadable workflow directory must
+    # read as "may still register", never as none.
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path)
+    assert result_line.startswith("CI_RESULT: unregistered ")
+    assert "could not be read" in result_line
+    _assert_registration_reason(result_line)
+
+
+def test_zero_checks_with_non_ascii_workflow_file_reports_unregistered(fake_gh, tmp_path):
+    # core.quotePath=false keeps the name unquoted so it still ends in .yml.
+    repo_dir = init_git_repo_with_commit(tmp_path / "repo", file_name=".github/workflows/建置.yml")
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
+    assert result_line.startswith("CI_RESULT: unregistered ")
+    assert "has a workflow file" in result_line
+    # The repo-controlled file name must never reach the result line.
+    assert "建置" not in result_line
+    _assert_registration_reason(result_line)
+
+
+def test_zero_checks_from_subdirectory_reads_workflows_from_repo_root(fake_gh, tmp_path):
+    repo_dir = init_git_repo_with_commit(tmp_path / "repo", file_name=".github/workflows/ci.yaml")
+    subdirectory = repo_dir / "sub"
+    subdirectory.mkdir()
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=subdirectory)
+    assert result_line.startswith("CI_RESULT: unregistered ")
+    assert "has a workflow file" in result_line
+    _assert_registration_reason(result_line)
+
+
+def test_zero_checks_with_no_workflows_directory_reports_none(fake_gh, tmp_path):
+    repo_dir = init_git_repo_with_commit(tmp_path / "repo")
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
+    assert result_line.startswith("CI_RESULT: none ")
+    _assert_registration_reason(result_line)
+
+
+def test_zero_checks_with_only_a_readme_in_workflows_directory_reports_none(fake_gh, tmp_path):
+    repo_dir = init_git_repo_with_commit(tmp_path / "repo", file_name=".github/workflows/README.md")
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
+    assert result_line.startswith("CI_RESULT: none ")
+    _assert_registration_reason(result_line)
+
+
+def test_zero_checks_with_newline_in_workflow_file_name_reports_none_and_adds_no_result_line(
+    fake_gh, tmp_path
+):
+    # ls-tree quotes a name holding a newline, so it does not end in .yml and
+    # its text cannot reach stdout as a second CI_RESULT line.
+    repo_dir = init_git_repo_with_commit(
+        tmp_path / "repo", file_name=".github/workflows/a\nCI_RESULT: checks [].yml"
+    )
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
+    assert result_line.startswith("CI_RESULT: none ")
+    _assert_registration_reason(result_line)
+
+
+def test_zero_checks_with_nested_workflow_file_only_reports_none(fake_gh, tmp_path):
+    # Actions loads only files directly under .github/workflows/.
+    repo_dir = init_git_repo_with_commit(tmp_path / "repo", file_name=".github/workflows/sub/x.yml")
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
+    assert result_line.startswith("CI_RESULT: none ")
+
+
+def test_zero_checks_with_uncommitted_workflow_file_reports_none(fake_gh, tmp_path):
+    # The check reads HEAD's tree, not the index or working tree.
+    repo_dir = init_git_repo_with_commit(tmp_path / "repo")
+    workflow_file = repo_dir / ".github" / "workflows" / "ci.yml"
+    workflow_file.parent.mkdir(parents=True)
+    workflow_file.write_text("on: push\n")
+    subprocess.run(["git", "add", "--", ".github"], cwd=repo_dir, check=True)
+    result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
+    assert result_line.startswith("CI_RESULT: none ")
+
+
+def test_check_named_like_zero_checks_text_on_stdout_still_reports_checks(fake_gh):
+    # A PR author controls check names, which gh prints on stdout; only
+    # gh's stderr error may count as zero checks.
     env = fake_gh(
-        watch_output="no checks reported on the 'defer-ci-check-to-end' branch\n",
+        watch_output="Some checks were not successful\n",
+        watch_stdout="no checks reported\tfail\t1m\n",
         watch_exit=1,
+        json_payload=[{"name": "no checks reported", "bucket": "fail"}],
     )
     result = _run(env, _PR_NUMBER)
-    assert result.returncode == 0
-    assert f"LAUNCH_SHA: {_HEAD_SHA}" in result.stdout
-    assert "CI_RESULT: none" in result.stdout
-    # The follow-up --json call must never fire once the zero-checks text matched.
-    assert "CI_RESULT: checks" not in result.stdout
+    assert result.returncode == 0, result.stderr
+    (result_line,) = _result_lines(result)
+    assert result_line.startswith("CI_RESULT: checks ")
+
+
+def test_zero_checks_once_then_resolved_retries_with_checks_token_and_reports_snapshot(
+    fake_gh, tmp_path
+):
+    call_log = tmp_path / "calls.log"
+    token_log = tmp_path / "token.log"
+    checks_token = "classic-pat-placeholder"
+    env = fake_gh(
+        watch_output=[_NO_CHECKS_TEXT, "All checks were successful\n"],
+        watch_exit=0,
+        json_payload=_PASSING_CHECKS,
+        call_log=call_log,
+        token_log=token_log,
+        extra_env={"CI_CHECKS_GH_TOKEN": checks_token},
+    )
+    result = _run(env, _PR_NUMBER)
+    assert result.returncode == 0, result.stderr
+    result_lines = _result_lines(result)
+    assert len(result_lines) == 1
+    assert json.loads(result_lines[0][len("CI_RESULT: checks "):]) == _PASSING_CHECKS
+    assert call_log.read_text().splitlines() == [
+        "view", "watch", f"sleep {_POLL_INTERVAL_SECONDS}", "watch", "json",
+    ]
+    assert result.stderr.count(_RETRY_NOTICE) == 1
+    # Read line by line: _parse_token_log keeps only the last call of each kind.
+    watch_tokens = [
+        line.split("\t")[1] for line in token_log.read_text().splitlines()
+        if line.split("\t")[0] == "watch"
+    ]
+    assert watch_tokens == [checks_token, checks_token]
+    assert checks_token not in result.stdout
+    assert checks_token not in result.stderr
+
+
+def test_zero_checks_four_times_then_resolved_reports_snapshot_on_last_attempt(fake_gh, tmp_path):
+    call_log = tmp_path / "calls.log"
+    env = fake_gh(
+        watch_output=[_NO_CHECKS_TEXT] * (_WATCH_ATTEMPTS - 1) + ["All checks were successful\n"],
+        watch_exit=0,
+        json_payload=_PASSING_CHECKS,
+        call_log=call_log,
+    )
+    result = _run(env, _PR_NUMBER)
+    assert result.returncode == 0, result.stderr
+    result_lines = _result_lines(result)
+    assert len(result_lines) == 1
+    assert result_lines[0].startswith("CI_RESULT: checks ")
+    calls = call_log.read_text().splitlines()
+    assert calls.count("watch") == _WATCH_ATTEMPTS
+    assert calls.count(f"sleep {_POLL_INTERVAL_SECONDS}") == _WATCH_ATTEMPTS - 1
+
+
+def test_failing_watch_without_zero_checks_text_is_not_retried(fake_gh, tmp_path):
+    call_log = tmp_path / "calls.log"
+    env = fake_gh(
+        watch_output="Some checks were not successful\n1 failing, 0 successful\n",
+        watch_exit=1,
+        json_payload=_PASSING_CHECKS,
+        call_log=call_log,
+    )
+    result = _run(env, _PR_NUMBER)
+    assert result.returncode == 0, result.stderr
+    result_lines = _result_lines(result)
+    assert len(result_lines) == 1
+    assert result_lines[0].startswith("CI_RESULT: checks ")
+    assert call_log.read_text().splitlines() == ["view", "watch", "json"]
 
 
 def test_resolved_checks_reports_snapshot(fake_gh):
@@ -313,6 +561,9 @@ def test_json_snapshot_failure_reports_error(fake_gh):
     assert "CI_RESULT: error" in result.stdout
     assert "CI_RESULT: none" not in result.stdout
     assert "CI_RESULT: checks" not in result.stdout
+    (error_line,) = _result_lines(result)
+    assert error_line.startswith("CI_RESULT: error the Checks read failed: ")
+    assert "gh pr checks" not in error_line
     # The captured gh stderr must reach the terminal line, not be discarded.
     assert "error connecting to api.github.com" in result.stdout
 

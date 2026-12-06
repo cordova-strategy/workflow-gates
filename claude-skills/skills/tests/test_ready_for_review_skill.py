@@ -6,6 +6,7 @@ import re
 import pytest
 from _skill_md_helpers import (
     _agent_body,
+    _all_skill_md_paths,
     _assert_pinned_clause_right_bounded,
     _heading_section_text,
     _raw_heading_section_text,
@@ -597,6 +598,22 @@ class TestReadyForReviewCiWatchLandsFixUnderFixLoopRule:
             raw_section,
             context="ready-for-review/SKILL.md: CI watch's 'Land the fix' clause no longer matches.",
         )
+
+
+def test_no_skill_md_names_gh_pr_checks() -> None:
+    """Text-match tripwire, not a parse: bare `gh pr checks` fails under a
+    fine-grained PAT, so skills point at `ci-watch.sh`, which sends its Checks
+    reads through `CI_CHECKS_GH_TOKEN`. The path-set assertion keeps an empty
+    scan from passing.
+    """
+    skill_md_paths = _all_skill_md_paths()
+    scanned_skill_names = {path.parent.name for path in skill_md_paths}
+    assert {"ready-for-review", "pr-description"} <= scanned_skill_names
+    offending_paths = [str(path) for path in skill_md_paths if "gh pr checks" in path.read_text()]
+    assert not offending_paths, (
+        f"{offending_paths}: name `ci-watch.sh` instead of `gh pr checks`, which "
+        "fails under a fine-grained PAT"
+    )
 
 
 _READY_FOR_REVIEW_STEP6_HEADING = "## 6. Final hygiene recheck (halt on fail)"
