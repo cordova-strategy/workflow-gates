@@ -291,6 +291,11 @@ RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH = "claude/.claude/hooks/tests/test_re
 # helper module by name, an import from the hooks tests tree into the scripts tests tree that path-constant scanning cannot see.
 COMPACTION_CONTEXT_TEST_HELPERS = "claude/.claude/scripts/tests/_compaction_context_helpers.py"
 
+# test_review_ledger_sweep_archive.py imports account_component and expected_ledger_key from this scripts-tests helper
+# module by name, an import from the hooks tests tree into the scripts tests tree that path-constant scanning cannot see.
+BRANCH_RECORDS_TEST_HELPERS = "claude/.claude/scripts/tests/_branch_records_helpers.py"
+REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH = "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py"
+
 # The cross-domain import declarations below (CONFIG_MODULE through
 # SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES) are enumerated by hand from a
 # grep of static `import`/`from` statements, not derived by a test, so the
@@ -314,6 +319,10 @@ CONFIG_DIR_MODULE = "claude/.claude/scripts/_config_dir.py"
 # just author_outcome.py, so the predicate stays correct when author_outcome's
 # own imports change.
 TRANSCRIPT_ANALYSIS_PACKAGE_DIR = "claude/.claude/scripts/transcript_analysis"
+
+# Import dependency of HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
+# via transcript_analysis.review_ledger, which author_outcome and ledger_dispositions import.
+BRANCH_RECORDS_MODULE = "claude/.claude/scripts/_branch_records.py"
 
 # Import dependency of HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR's test files.
 SKILL_STRUCTURE_VALIDATOR_MODULE = "plugins/skill-management/scripts/validate_skill_structure.py"
@@ -406,8 +415,11 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_diff_size_ack.py",
     "claude/.claude/scripts/tests/test_review_ledger_lib.py",
     "claude/.claude/scripts/tests/test_review_pr_lib.py",
+    "claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py",
     "claude/.claude/scripts/tests/test_transcript_publication_scope.py",
     "claude/.claude/scripts/tests/test_transcript_review_ledger.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_copies.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_decode_limits.py",
 })
 
 CODE_REVIEW_SKILL_MD = "claude-skills/skills/code-review/SKILL.md"
@@ -835,6 +847,8 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # SKILL_STRUCTURE_VALIDATOR_MODULE: every
 # HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR member imports it by name or
 # through test_agent_roster.py.
+# BRANCH_RECORDS_MODULE: HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS's member and
+# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH reach it through transcript_analysis.review_ledger.
 # HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: every
 # SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES member imports one of these
 # hooks-test-tree modules by name, directly, through a SCRIPTS_TESTS_DIR helper module,
@@ -899,8 +913,8 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # REVIEW_PR_AUDIT_SCRIPT, REVIEW_PR_SKILL_MD, and PERIOD_COST_REPORT_SKILL_MD:
 # see each constant's own comment above for its citation.
 # DOC_COUNTS_TEST_PATH: see its own comment above for citation.
-# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH, RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH, and
-# COMPACTION_CONTEXT_TEST_HELPERS: see each constant's own comment above for its citation.
+# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH, RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
+# COMPACTION_CONTEXT_TEST_HELPERS, and BRANCH_RECORDS_TEST_HELPERS: see each constant's own comment above for its citation.
 # _is_hooks_dir_shell_script_change: test_default_branch_resolution_is_shared.py
 # (SCRIPTS_TESTS_DIR) recursively globs claude/.claude/ for *.sh files,
 # picking up claude/.claude/hooks/ in addition to its own SCRIPTS_DIR.
@@ -1039,9 +1053,12 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
             | SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER
         )),
     ),
-    (lambda p: _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR), tuple(sorted(HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS))),
     (
-        lambda p: p in (TRANSCRIPT_ANALYSIS_SCRIPT, CONFIG_MODULE, CONFIG_DIR_MODULE)
+        lambda p: p == BRANCH_RECORDS_MODULE or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
+        tuple(sorted(HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS)),
+    ),
+    (
+        lambda p: p in (TRANSCRIPT_ANALYSIS_SCRIPT, CONFIG_MODULE, CONFIG_DIR_MODULE, BRANCH_RECORDS_MODULE)
         or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
         (NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,),
     ),
@@ -1051,6 +1068,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,),
     ),
     (lambda p: p == COMPACTION_CONTEXT_TEST_HELPERS, (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,)),
+    (lambda p: p == BRANCH_RECORDS_TEST_HELPERS, (REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH,)),
     (lambda p: p == SKILL_STRUCTURE_VALIDATOR_MODULE, tuple(sorted(HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR))),
     (lambda p: p in HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS, tuple(sorted(SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES))),
     # claude/.claude/scripts/tests/conftest.py imports this module, so a break in it fails every scripts test.

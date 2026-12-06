@@ -27,6 +27,8 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
+from ._lib_sh_helpers import write_dead_pid_active_bypass_marker
+
 REQUIRE_ARCHITECT_CONSULT_HOOK = HOOKS_DIR / "require-architect-consult.sh"
 LOG_REVIEWER_ROUND_HOOK = HOOKS_DIR / "log-reviewer-round.sh"
 
@@ -344,6 +346,20 @@ class TestRequireArchitectConsult:
             agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA),
             cwd=repo,
         ) == "allow"
+
+    def test_evicted_plan_review_active_marker_denies(self, isolated_home, tmp_path):
+        """The marker check reads only whether the status is 0, so a marker
+        the check evicts withholds the exemption like an absent one does."""
+        repo, _round1, _round2 = _repo_at_cap(isolated_home, tmp_path, "plan-review-evicted")
+        _stage_change(repo, "first\nround-one\nround-three\n")
+        sid = "s-plan-review-evicted"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".plan-review-active.d", sid)
+        assert run_hook(
+            REQUIRE_ARCHITECT_CONSULT_HOOK,
+            agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA),
+            cwd=repo,
+        ) == "deny"
+        assert not marker.exists(), "the check must evict a dead-PID marker"
 
     def test_live_ready_for_review_active_marker_denies(self, isolated_home, tmp_path):
         """A /ready-for-review run's reviews count toward the consult window,
