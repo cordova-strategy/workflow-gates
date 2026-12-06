@@ -748,6 +748,10 @@ path, and you delete that directory by hand once you have read the run. The
 `--json` report holds that path and the run's stderr, so point it outside the
 repository.
 
+Runtime cost: one run on 2026-12-05 (Claude Code 2.1.337, `claude-sonnet-5-5`)
+took 10.3 s and reported a final `total_cost_usd` of 0.1415. Whether that
+figure covers the `/compact` turn is unverified.
+
 Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
 synthetic transcripts, no live sessions.
 
