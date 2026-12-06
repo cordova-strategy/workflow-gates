@@ -20,9 +20,10 @@ Slug: the branch's text after its last `/`, or the whole name when it has no `/`
 
 Summary: `create`'s optional third argument. Its words are its pieces split on the space character
 alone, with empty pieces dropped, so a tab or newline stays inside a word rather than splitting it.
-A given summary, the empty string included, supplies the title's words in place of the slug. Only the
-text the 70-character cut keeps reaches the sink rule, so a character past the cut is neither checked
-nor reported.
+When the first piece left is the TICKET-ID followed by `:`, it is dropped too. A given summary,
+the empty string included, supplies the title's words in place of the slug. Only the text the
+70-character cut keeps reaches the sink rule, so a character past the cut is neither checked nor
+reported.
 
 Title: empty when the summary, or the slug when no summary is given, has no words. Otherwise
 `<TICKET-ID>: ` followed by those words joined by single spaces, or the words alone when there is
@@ -180,6 +181,12 @@ def _summary_words(summary: str) -> list[str]:
     return [word for word in summary.split(" ") if word]
 
 
+def _without_leading_ticket_id(words: list[str], ticket_id: str | None) -> list[str]:
+    if ticket_id is not None and words[:1] == [ticket_id + ":"]:
+        return words[1:]
+    return words
+
+
 def _derive_title(ticket_id: str | None, words: list[str]) -> str:
     if not words:
         return ""
@@ -234,8 +241,9 @@ def _ticket_lines() -> list[str]:
 
 def _create_lines(body_path: str, summary: str | None) -> list[str]:
     branch = _read_branch()
-    words = _slug_words(branch) if summary is None else _summary_words(summary)
-    title = _derive_title(_ticket_id(branch), words)
+    ticket_id = _ticket_id(branch)
+    words = _slug_words(branch) if summary is None else _without_leading_ticket_id(_summary_words(summary), ticket_id)
+    title = _derive_title(ticket_id, words)
     _require_plain_title(title)
     _require_plain_body_path(body_path)
     _require_body_content(body_path)

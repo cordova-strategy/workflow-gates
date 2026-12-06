@@ -609,12 +609,17 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
     (
         _ROUTING_MD_PATH,
         _ROUTING_LEDGER_CROSS_CHECK_HEADING,
-        "In every round, a first review included, when a ledger row ends in "
-        f"`{_SUPERSEDED_ROW_MARKER}<what is obsolete>`, also copy this paragraph into every spawned domain "
-        "reviewer's prompt as literal text. Give no finding on a marked row for the text its marker names. "
-        "For the marked text, check only that row N is a later row that supports the marker, and treat a "
-        "marker row N does not support as an ordinary B5 finding. "
-        "Flag to the human, and do not resolve, a marker that names an `[engineer-verified: \"<quote>\"]` "
+        "In every round, a first review included, when any ledger row carries the marker the next paragraph "
+        "names, copy the next paragraph and its list into every spawned domain reviewer's prompt as literal text. "
+        f"A ledger row that ends in `{_SUPERSEDED_ROW_MARKER}<what is obsolete>` carries a superseded-row marker. "
+        "For the text a marker names, these rules replace any re-review rule to flag a contradiction of a ledger "
+        "row or to list a reopened row, so a supported marker is neither a contradiction to flag nor a row to "
+        "list under **Previously-settled, now reopened**: "
+        "- Give no finding on a marked row for the text its marker names. "
+        "- For the marked text, check only that row N is a later row that supports the marker. "
+        "Treat a marker that row N does not support as an ordinary B5 finding. "
+        "- As the one exception to the no-finding rule, flag to the human, and do not resolve, "
+        "a marker that names an `[engineer-verified: \"<quote>\"]` "
         "row's quoted content, or any part of a bare `[engineer-verified]` row's claim, while row N carries "
         "no `[engineer-verified: \"<quote>\"]` covering the change.",
     ),
@@ -639,8 +644,6 @@ def test_review_clause_occurs_exactly_once_in_its_section(skill_path: Path, head
     """Pins each clause exactly once in its section, the declared-surface wiring clauses among them.
 
     The tuple includes ROUTING.md's Ledger cross-check literal-text clause to count it exactly once in the Reviewer roles section.
-    It also pins ROUTING.md's whole superseded-row marker paragraph and plan-review's whole
-    **Same-decision findings.** paragraph, bullets included.
     The tuple also includes one agent-file entry, the carve-out clause in the spawn-dispatch check section
     of `claude/.claude/agents/skill-fidelity-reviewer.md`.
     A merged pin also covers the text between the sentences it joins.

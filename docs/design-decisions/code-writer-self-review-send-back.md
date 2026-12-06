@@ -61,7 +61,11 @@ The path floor is the evaluator's `path_floor_reviewers`, which follows the doma
 
 The plan-file exemption covers every file in the plan-review gate's set, not only the plan `/plan-review` reviews. A plan file needs no reviewer file because the prose read the exemption drops is `comment-discipline-reviewer`'s, whose own Scope puts a plan file in a diff outside its lane. `/plan-review` reviews only the plan its Step 1 picks, before approval. For a plan file named `CLAUDE.md` or `AGENTS.md`, the placement check that remains is `/code-review`'s instruction-file route at commit, per `code-review/SKILL.md` § "Domain: Claude Code config". The plan-review gate, per `docs/hooks.md` § "Gate hooks", gates no commit, and a committed plan no longer arms it. A plan edit committed before the gate next fires therefore gets no plan review.
 
-No size threshold removes the risk of a fix-induced defect, because review-round fixes go to `code-writer` regardless of size and a small diff can carry a defect. A declared skip for small changes was set aside for that reason, so step 5 has no whitespace-or-typo exemption: every added or rewritten prose line outside a plan file gets the prose-row read, every dispatch that changes a file re-reads its diff, and one that changes a file other than a plan file Reads at least one reviewer file.
+No size threshold removes the risk of a fix-induced defect, because review-round fixes go to `code-writer` regardless of size and a small diff can carry a defect. A declared skip for small changes was set aside for that reason. Step 5 therefore has no whitespace-or-typo exemption. It requires all three of these:
+
+- Every added or rewritten prose line outside a plan file gets the prose-row read.
+- Every dispatch that changes a file re-reads its diff.
+- A dispatch that changes a file other than a plan file Reads at least one reviewer file.
 
 ## Repository membership by `.git` walk-up
 

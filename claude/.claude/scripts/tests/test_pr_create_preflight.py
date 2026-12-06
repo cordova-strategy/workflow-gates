@@ -596,9 +596,25 @@ _PREFIXED_SUMMARY_TITLE_70 = "TICKET-1: aaaaaaaaaa bbbbbbbbbb cccccccccc ddddddd
 # (branch, summary, expected title). Expected values are literals, so none comes from the code under test.
 _SUMMARY_TITLE_ROWS = [
     pytest.param("TICKET-1/x", "Fix the bug", "TICKET-1: Fix the bug", id="ticket-branch-prepends-the-prefix"),
+    pytest.param("TICKET-1/x", "TICKET-1: Fix it", "TICKET-1: Fix it", id="summary-led-by-the-ticket-id-keeps-one"),
+    pytest.param("topic/x", "TICKET-1: Fix it", "TICKET-1: Fix it", id="no-ticket-branch-keeps-a-leading-id"),
+    pytest.param("TICKET-1/x", "Revert TICKET-1: fix", "TICKET-1: Revert TICKET-1: fix", id="a-later-ticket-id-stays"),
+    pytest.param("TICKET-1/x", "TICKET-1: TICKET-1: Fix", "TICKET-1: TICKET-1: Fix", id="a-repeated-leading-id-drops-once"),
+    pytest.param("TICKET-1/x", "TICKET-1 Fix", "TICKET-1: TICKET-1 Fix", id="a-leading-id-without-a-colon-stays"),
+    pytest.param("TICKET-1/x", "TICKET-1:Fix", "TICKET-1: TICKET-1:Fix", id="a-leading-id-attached-to-a-word-stays"),
+    pytest.param("TICKET-1/x", "ticket-1: Fix", "TICKET-1: ticket-1: Fix", id="a-leading-id-in-another-case-stays"),
+    pytest.param("TICKET-1/x", "TICKET-12: Fix", "TICKET-1: TICKET-12: Fix", id="a-longer-leading-id-stays"),
+    pytest.param("TICKET-1/x", "  TICKET-1: Fix", "TICKET-1: Fix", id="a-leading-id-after-spaces-drops"),
     pytest.param("topic/x", "Fix the bug", "Fix the bug", id="no-ticket-gives-the-summary-alone"),
     pytest.param("topic/x", "  Fix   the bug  ", "Fix the bug", id="repeated-leading-trailing-spaces-collapse"),
     pytest.param("TICKET-1/x", _SUMMARY_60, _PREFIXED_SUMMARY_TITLE_70, id="60-character-summary-prints-70-whole"),
+    # Dropping the leading ID after the cut instead would lose the last two words.
+    pytest.param(
+        "TICKET-1/x",
+        "TICKET-1: " + _SUMMARY_60,
+        _PREFIXED_SUMMARY_TITLE_70,
+        id="leading-id-drops-before-the-70-character-cut",
+    ),
     # Cutting the summary alone and then prepending would print 71 characters.
     pytest.param("TICKET-1/x", _SUMMARY_61, _PREFIXED_FIVE_WORDS_64, id="61-character-summary-cuts-the-whole-title"),
     pytest.param("topic/it's", "Fix the bug", "Fix the bug", id="summary-replaces-a-refused-slug"),
@@ -618,8 +634,10 @@ class TestSummary:
 
     @pytest.mark.parametrize(
         "summary",
-        ["", "   ", "a\tb", "a\nb", "it's", 'say "hi"', "cost $5", "run `x`"],
-        ids=["empty-word", "spaces-only", "tab", "newline", "apostrophe", "double-quote", "dollar", "backtick"],
+        ["", "   ", "TICKET-1:", "a\tb", "a\nb", "it's", 'say "hi"', "cost $5", "run `x`"],
+        ids=[
+            "empty-word", "spaces-only", "ticket-id-alone", "tab", "newline", "apostrophe", "double-quote", "dollar", "backtick"
+        ],
     )
     def test_a_summary_with_no_words_or_an_unsafe_character_stops_on_the_title(
         self, preflight, plain_tmp_path: Path, monkeypatch, capsysbinary, summary: str

@@ -80,7 +80,13 @@ Other spawned specialists — those without a `findings_path`, and reviewers tha
 
 When the plan carries an assumption ledger (see `plan-it` Step 5) and this is a re-review of a prior round, include this instruction in every spawned domain reviewer's prompt: diff the current plan revision against every `[verified]` and `[engineer-verified]` ledger row for continued consistency. Flag a contradiction of an `[engineer-verified: "<quote>"]` row's quoted content to the human; do not resolve it, mirroring the tag's own rule for the plan author. Exception: for a bare `[engineer-verified]` row with no quote, treat the whole claim as protected. Otherwise, a contradiction with the rest of the row's claim is an ordinary B5 finding. If the revision touches a row already confirmed in a prior round, the reviewer's findings must name it under **Previously-settled, now reopened** — surfacing the human's own version of the failure (re-litigating something already decided), not just the agent's.
 
-In every round, a first review included, when a ledger row ends in ` — superseded by row<N>: <what is obsolete>`, also copy this paragraph into every spawned domain reviewer's prompt as literal text. Give no finding on a marked row for the text its marker names. For the marked text, check only that row N is a later row that supports the marker, and treat a marker row N does not support as an ordinary B5 finding. Flag to the human, and do not resolve, a marker that names an `[engineer-verified: "<quote>"]` row's quoted content, or any part of a bare `[engineer-verified]` row's claim, while row N carries no `[engineer-verified: "<quote>"]` covering the change.
+In every round, a first review included, when any ledger row carries the marker the next paragraph names, copy the next paragraph and its list into every spawned domain reviewer's prompt as literal text.
+
+A ledger row that ends in ` — superseded by row<N>: <what is obsolete>` carries a superseded-row marker. For the text a marker names, these rules replace any re-review rule to flag a contradiction of a ledger row or to list a reopened row, so a supported marker is neither a contradiction to flag nor a row to list under **Previously-settled, now reopened**:
+
+- Give no finding on a marked row for the text its marker names.
+- For the marked text, check only that row N is a later row that supports the marker. Treat a marker that row N does not support as an ordinary B5 finding.
+- As the one exception to the no-finding rule, flag to the human, and do not resolve, a marker that names an `[engineer-verified: "<quote>"]` row's quoted content, or any part of a bare `[engineer-verified]` row's claim, while row N carries no `[engineer-verified: "<quote>"]` covering the change.
 
 ## Reconciliation
 

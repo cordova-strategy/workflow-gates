@@ -596,7 +596,8 @@ def test_comment_discipline_row_excludes_plan_files() -> None:
     skill_md_path = _skill_file("code-review")
     row_text = _scope_exempt_change_type_row_text(skill_md_path)
     plan_file_qualifier = (
-        "A plan file under `.claude/plans/` does not match this row, because the "
+        "A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` "
+        "does not match this row, because the "
         "agent's own Scope puts a plan file in a diff outside its lane."
     )
     assert plan_file_qualifier in row_text, (
