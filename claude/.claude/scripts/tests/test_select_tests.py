@@ -1745,9 +1745,7 @@ class TestSelectPytestTargets:
         assert "claude/.claude/hooks/tests/test_restore_session_state_on_compact.py" in result.target_paths
 
     def test_branch_records_test_helpers_change_selects_the_review_ledger_sweep_archive_test(self):
-        """test_review_ledger_sweep_archive.py imports account_component and expected_ledger_key from the scripts-tests
-        helper module, which TestCrossDomainReadCompleteness cannot see, so only this row selects it for a helper edit.
-        Both paths are hand-typed so a constant retyped to another existing file fails here."""
+        """Both paths are hand-typed so a constant retyped to another existing file fails here."""
         changed_path = "claude/.claude/scripts/tests/_branch_records_helpers.py"
         assert (_REPO_ROOT / changed_path).is_file()
         result = _mod.select_pytest_targets([changed_path])
@@ -1798,10 +1796,10 @@ class TestSelectPytestTargets:
         }
 
     def test_review_ledger_script_test_change_selects_review_ledger_lib_test(self):
-        """The lib test is spelled as a literal rather than derived
-        from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping the
-        hooks test from HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS or the
-        lib test from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES fails here."""
+        """The test_review_ledger_lib.py path is spelled as a literal rather than derived
+        from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping
+        test_review_ledger_script.py from HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS or
+        test_review_ledger_lib.py from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES fails here."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/test_review_ledger_script.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1812,8 +1810,8 @@ class TestSelectPytestTargets:
         }
 
     def test_shared_lib_sh_test_helpers_change_selects_the_diff_size_ack_test(self):
-        """The ack test is spelled as a literal rather than derived from
-        SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping the helper module or the ack test from its set
+        """The test_diff_size_ack.py path is spelled as a literal rather than derived from
+        SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping the helper module or test_diff_size_ack.py from its set
         fails here."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_lib_sh_helpers.py"])
         assert result.is_full_suite is False
