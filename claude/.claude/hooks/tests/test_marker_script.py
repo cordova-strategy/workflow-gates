@@ -20,6 +20,7 @@ from helpers import (
     PID_ALIVE_PROBE_FLAG,
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
+    _sourced_value,
     absolute_git_dir,
     agent_input,
     assert_cap_engaged,
@@ -54,6 +55,7 @@ from helpers import (
     write_skill_review_marker,
 )
 
+from ._lib_sh_helpers import ACTIVE_BYPASS_MARKER_IDLE_MINUTES, write_dead_pid_active_bypass_marker
 from .conftest import _dead_pid, _seed_session
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
@@ -917,9 +919,7 @@ class TestMarkerScriptClearStale:
 
     def test_clear_stale_removes_dead_pid_entry(self, isolated_home, git_repo):
         """clear-stale evicts entries whose stored PID is dead."""
-        d = self._make_active_dir(isolated_home, "plan-review")
-        orphan = d / "orphan-session"
-        orphan.write_text("99999999")
+        orphan = write_dead_pid_active_bypass_marker(isolated_home, ".plan-review-active.d", "orphan-session")
         result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert not orphan.exists(), "clear-stale must remove dead-PID marker"
@@ -937,14 +937,14 @@ class TestMarkerScriptClearStale:
     def test_clear_stale_evicts_idle_expired_alive_pid_entry(self, isolated_home, git_repo):
         """clear-stale must apply the same idle-window check as the gate
         hooks' own liveness predicate: an alive PID whose mtime has aged past
-        60 minutes is stale everywhere else too. Reporting it as "keep" here
+        the idle window is stale everywhere else too. Reporting it as "keep" here
         would leave a marker in place that every other surface already
         treats as evicted, misleading an operator running this tool's own
         recovery procedure."""
         d = self._make_active_dir(isolated_home, "plan-review")
         idle = d / "idle-session"
         idle.write_text(str(os.getpid()))
-        stale_time = time.time() - 3700  # just past the 60-minute idle window
+        stale_time = time.time() - (ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 100)  # just past the idle window
         os.utime(idle, (stale_time, stale_time))
         result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -953,9 +953,7 @@ class TestMarkerScriptClearStale:
 
     def test_clear_stale_dry_run_does_not_remove(self, isolated_home, git_repo):
         """--dry-run reports would-evict entries without removing them."""
-        d = self._make_active_dir(isolated_home, "memory-skill")
-        orphan = d / "dry-run-session"
-        orphan.write_text("99999999")
+        orphan = write_dead_pid_active_bypass_marker(isolated_home, ".memory-skill-active.d", "dry-run-session")
         result = _run(["clear-stale", "--dry-run"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert orphan.exists(), "--dry-run must not remove markers"
@@ -3361,11 +3359,12 @@ class TestMarkerScriptPlanModeSibling:
         sid = self.SID
         sibling = self._declare_sibling(isolated_home, tmp_path / "planmode.md", sid)
 
-        if adjacent_pid is not None:
+        if adjacent_pid == "live":
             active_dir = isolated_home / ".claude" / ".plan-review-active.d"
             active_dir.mkdir(parents=True, exist_ok=True)
-            stored_pid = str(os.getpid()) if adjacent_pid == "live" else "99999999"
-            (active_dir / sid).write_text(stored_pid)
+            (active_dir / sid).write_text(str(os.getpid()))
+        elif adjacent_pid == "dead":
+            write_dead_pid_active_bypass_marker(isolated_home, ".plan-review-active.d", sid)
 
         result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -5697,13 +5696,16 @@ class TestMarkerScriptStatusActiveBypass:
         self, isolated_home, git_repo, label, dir_name
     ):
         _seed_session(isolated_home, self.SID)
-        active_dir = isolated_home / ".claude" / dir_name
-        active_dir.mkdir(parents=True)
-        marker = active_dir / self.SID
-        marker.write_text("99999999")
+        marker = write_dead_pid_active_bypass_marker(isolated_home, dir_name, self.SID)
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert f"{label}: stale" in result.stdout
+        stale_line = next(line for line in result.stdout.splitlines() if f"{label}: stale" in line)
+        assert "a timed-out read of the marker" in stale_line, (
+            "stale must name the stalled-read cause, or an operator reads a filesystem stall as a reason to re-activate"
+        )
+        assert "eviction attempted" in stale_line
+        assert "a failed liveness probe of its recorded PID" in stale_line
         assert not marker.exists(), (
             "a stale active-bypass marker must be evicted, not just labeled"
         )
@@ -5720,7 +5722,7 @@ class TestMarkerScriptStatusActiveBypass:
         active_dir.mkdir(parents=True)
         marker = active_dir / self.SID
         marker.write_text(str(os.getpid()))
-        idle_time = time.time() - 3700  # just past the 60-minute idle window
+        idle_time = time.time() - (ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 100)  # just past the idle window
         os.utime(marker, (idle_time, idle_time))
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -5728,6 +5730,9 @@ class TestMarkerScriptStatusActiveBypass:
         # (unlike clear-stale's), so the discriminating assertion here is that
         # an *alive*-PID marker still evicts -- the label alone can't prove it.
         assert f"{label}: stale" in result.stdout
+        stale_line = next(line for line in result.stdout.splitlines() if f"{label}: stale" in line)
+        assert "eviction attempted" in stale_line
+        assert "a failed liveness probe of its recorded PID" in stale_line
         assert not marker.exists(), (
             "an idle-expired active-bypass marker must be evicted, not just labeled"
         )
@@ -5738,6 +5743,12 @@ class TestMarkerScriptStatusActiveBypass:
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert f"{label}: absent" in result.stdout
+        # plan-review and ready-for-review also print a completion-marker line under the same label above this section.
+        active_bypass_section = result.stdout.partition("Active-bypass markers (this session):")[2]
+        absent_line = next((line for line in active_bypass_section.splitlines() if f"{label}: absent" in line), "")
+        assert "evicted by an earlier check" in absent_line, (
+            "absent must not read as never-activated, since an earlier check may have evicted the marker"
+        )
 
 
 def _fake_pid_alive_sweeper(record_path, behavior_code: str) -> str:
@@ -5964,7 +5975,7 @@ class TestMarkerScriptStatusActiveBypassProbe:
             capture_output=True,
             text=True,
         )
-        assert gate_check.returncode == 1, gate_check.stderr
+        assert gate_check.returncode == int(_sourced_value("_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS")), gate_check.stderr
         assert not marker.exists()
 
     def test_real_sweeper_reading_eperm_keeps_the_dead_pid_marker(self, tmp_path, isolated_home):
