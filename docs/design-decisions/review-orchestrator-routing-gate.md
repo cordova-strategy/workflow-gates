@@ -91,7 +91,7 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 
 `transcript-analysis.py routing-guard --capture` captures each sampled branch per account, and `transcript-analysis.py routing-guard` computes the net and its interval by the definitions above, except the sample and the loop-end reading. Both arms fill only from branches worked while the session config-keys recorder (`record-session-config-keys.sh`; see `docs/session-config-keys-log.md`) was running on their account. The key-off sample differs from the one stated above. `docs/transcript-analysis.md` § "routing-guard" states how to run it and, under Known gaps, how the sample differs.
 
-**Added 2026-12-05:** `transcript-analysis.py routing-study` reads whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse or no meaningful difference. This entry is the study's rule. `docs/transcript-analysis.md` § "routing-study" states how to run, pool and read it.
+**Added 2026-12-05:** `transcript-analysis.py routing-study` reads whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse, no meaningful difference or can't tell yet. This entry is the study's rule. `docs/transcript-analysis.md` § "routing-study" states how to run, pool and read it.
 
 **Arms:**
 - The study reads this repository's pr-cost ledger rows under its current name only, because no row recorded under a former name holds a `review_rounds` cell under the current rule.
@@ -130,14 +130,18 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - A look's readouts are those of its counting run.
 - A look's counting run is the first run to read it, before any counting run has read a later look, that meets two conditions. It covers the pooling machine's accounts. It also covers a `--pool` file from every other machine that holds an opted-in account, each from a run that machine made in the same sitting with no PR recorded on it in between.
 
-**Readouts and stop:**
+**Readouts:**
 - Each measure reads against a margin of 1.25 for rounds and 1.10 for cost, and against that margin's reciprocal.
 - A measure reads better when its interval's upper bound is below 1, worse when its lower bound is above 1, and no meaningful difference when its lower bound is at or above the margin's reciprocal and its upper bound at or below the margin.
 - An interval that is better or worse and also no meaningful difference reads both. Any other interval reads can't tell.
 - A look with no bucket left reads can't tell on both measures.
+
+**Stop:**
 - The study stops at the first counting run whose rounds readout is definite, and otherwise at the final look's counting run, where a can't tell is final.
 - Rounds alone decides the stop. Cost is read at the same look and never stops the study, because its power is not sized.
 - Whoever reads a counting run checks the run file's `size bucket below the floor` count, and the on arm's comparable count against its sample count, because a readout after a bucket drop covers only the kept buckets.
+
+**Reading a result:**
 - Each measure's readout is wrong at most 5% of the time, as far as each interval holds its level.
 - The chance that either readout is wrong can reach 10%, because the two are not adjusted for each other.
 - A counting run's can't tell still bounds the ratio. An upper bound at or below the margin rules out meaningful harm, and a lower bound at or above its reciprocal rules out meaningful benefit.
@@ -158,6 +162,7 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - A PR first recorded before the repository's move is a known source of such a capture, because its current capture skipped the re-record contract's reproduction check.
 - When such captures fall mostly in the off arm, as older PRs captured late do, both ratios move toward worse.
 - A PR on the wrong side of a routing change pulls both ratios toward 1, which favors no meaningful difference and can hide a better or worse readout.
+- A session config-keys log that is trimmed, or that stops being written, between the first counting run and the stop moves PRs between arms and out of the study. A PR whose preceding log row is gone reads `none` and drops. A PR merged after the log's last row takes that row's state, however old it is. Both shift the look closes and a later counting run's sample against the run already recorded.
 - A kept PR whose other rows hold no cell, or whose row on another machine sits under a former name, counts only its cell row's machine. That can leave its measures short, in no known direction for the ratios.
 - The recipe's 90% power is approximate, in no known direction.
 - The recipe's power does not carry to the final look, where about one study in six ends can't tell when routing makes no difference. The figure is the simulation in `.claude/plans/routing-gate-study-command.md` row 186, run under the recipe's normal approximation and not on the ledgers.

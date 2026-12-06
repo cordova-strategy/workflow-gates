@@ -800,10 +800,11 @@ def _add_routing_study_subparser(subparsers: argparse._SubParsersAction) -> None
     p_routing_study = subparsers.add_parser(
         "routing-study",
         help=(
-            "Read whether review-orchestrator routing makes review rounds and whole-PR cost better, worse or no"
-            " meaningful difference, from every opted-in declared account's pr-cost ledger rows for this checkout's"
-            " repository, pooled with other machines' run files. Prints one fixed-text line; every figure goes to a new"
-            f" owner-only run-<machine>-<N>.tsv in {_STATE_FOLDER_LABEL}, which also holds this machine's rows."
+            "Read whether review-orchestrator routing makes review rounds and whole-PR cost better, worse, no"
+            " meaningful difference or can't tell yet, from every opted-in declared account's pr-cost ledger rows for"
+            " this checkout's repository, pooled with other machines' run files. Prints one fixed-text line; every"
+            f" figure goes to a new owner-only run-<machine>-<N>.tsv in {_STATE_FOLDER_LABEL}, which also holds this"
+            " machine's rows."
         ),
     )
     p_routing_study.add_argument(

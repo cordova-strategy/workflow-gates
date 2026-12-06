@@ -19,6 +19,7 @@ from ._pr_cost_helpers import (
     _ledger_pr_row,
     _review_rounds_cell,
     _round_with_priced_splits,
+    _write_account_ledger,
 )
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
@@ -143,13 +144,6 @@ def _origin_ledger_row(pr_number: int, *, cell: dict | None, machine: str | None
 def _kept_row(pr_number: int, round_count: int = 1, **overrides) -> dict:
     cell = _optional_code_review_cell([_ledger_round() for _ in range(round_count)])
     return _origin_ledger_row(pr_number, cell=cell, **overrides)
-
-
-def _write_account_ledger(account_dir: Path, rows: list[dict]) -> None:
-    """Write `rows` to the ledger the command reads for the account whose `projects` directory is under `account_dir`."""
-    pr_cost_ledger._write_pr_cost_ledger_file(
-        pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account_dir), rows,
-    )
 
 
 def _account_directory_names(roots: list[Path]) -> tuple[str, ...]:

@@ -252,6 +252,13 @@ def _enable_pr_cost(config_dir: Path, identity: str = _SEEDED_MACHINE_IDENTITY) 
     (config_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text(identity)
 
 
+def _write_account_ledger(account_dir: Path, rows: list[dict]) -> None:
+    """Write `rows` to the pr-cost ledger the commands read for the account whose config dir is `account_dir`."""
+    pr_cost_ledger._write_pr_cost_ledger_file(
+        pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account_dir), rows,
+    )
+
+
 def _make_mkstemp_create_0644(monkeypatch) -> None:
     """Make tempfile.mkstemp create files 0644, so a test of the ledger's 0600 creation mode
     fails if the writer relies on mkstemp's own default instead of setting the mode itself."""

@@ -379,8 +379,11 @@ class TestPrCostLedgerFrozenHeaders:
 
     def test_current_header_is_the_newest_frozen_header_plus_review_rounds(self):
         assert _CURRENT_PR_COST_HEADER_LINE == pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE, (
-            "the newest frozen header is frozen; never re-derive from the live tuple. The next column addition"
-            " appends the outgoing header to _FROZEN_PR_COST_HEADER_LINES"
+            "the writer's header differs from the hand-written current line; update it by hand, never from the live tuple"
+        )
+        assert _CURRENT_PR_COST_HEADER_LINE.startswith(_FROZEN_PR_COST_HEADER_LINES[-1] + "\t"), (
+            "the current header must extend the newest frozen header, so columns are only ever appended"
+            " and never inserted or reordered"
         )
 
     def test_every_recognized_header_is_in_the_header_table(self):

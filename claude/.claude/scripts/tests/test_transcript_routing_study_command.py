@@ -16,7 +16,7 @@ import _config
 import pytest
 from transcript_analysis import gh_cli, ledger_common, pr_cost_ledger, routing_guard, routing_study, scope
 
-from ._pr_cost_helpers import _opt_in_pr_cost
+from ._pr_cost_helpers import _opt_in_pr_cost, _write_account_ledger
 from ._routing_guard_helpers import (
     _NOISY_CONFIG_MALFORMED_TOKEN,
     _NOISY_CONFIG_UNKNOWN_KEY,
@@ -143,7 +143,8 @@ def _use_machine(
     write_machine_ids: bool = True,
 ) -> list[Path]:
     """Config dirs for one machine's accounts, the first active and the rest declared. Their names sort in ordinal
-    order. The first account's machine-id holds `label`, and each other account's holds a value of its own."""
+    order. The first account's machine-id holds `label`, and each other account's holds a value of its own.
+    conftest's `_two_declared_roots` does not fit, because it takes no account count and writes no machine ids."""
     accounts = [tmp_path / machine / f"{_CONFIG_DIR_SENTINEL}-{number}" for number in range(1, account_count + 1)]
     for index, account in enumerate(accounts):
         (account / "projects").mkdir(parents=True)
@@ -155,10 +156,6 @@ def _use_machine(
     roots_file.write_text("".join(f"{account}\n" for account in accounts[1:]))
     monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
     return accounts
-
-
-def _write_ledger(account: Path, rows: list[dict]) -> None:
-    pr_cost_ledger._write_pr_cost_ledger_file(pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account), rows)
 
 
 def _run(capsys, *pool: Path) -> _Outcome:
@@ -200,13 +197,13 @@ class TestMainRun:
         _write_log(noisy, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true"), "not a json row")
         _write_log(disagreeing, _study_log_row("s2", "2026-08-01T09:00:00Z", routing="false"))
         (unusable_log / routing_guard._LOG_FILE_NAME).mkdir()
-        _write_ledger(noisy, [
+        _write_account_ledger(noisy, [
             _kept_row(101, machine=_MACHINE_SENTINEL, merged_at=shared_merge, head_branch=_CELL_SENTINEL),
             _kept_row(105, machine=_MACHINE_SENTINEL, merged_at=shared_merge, repo=_OTHER_REPO),
         ])
-        _write_ledger(disagreeing, [_kept_row(102, machine="zqm2", merged_at=shared_merge)])
-        _write_ledger(no_log, [_kept_row(103, machine="zqm3", merged_at=shared_merge)])
-        _write_ledger(unusable_log, [_kept_row(104, machine="zqm4", merged_at=shared_merge)])
+        _write_account_ledger(disagreeing, [_kept_row(102, machine="zqm2", merged_at=shared_merge)])
+        _write_account_ledger(no_log, [_kept_row(103, machine="zqm3", merged_at=shared_merge)])
+        _write_account_ledger(unusable_log, [_kept_row(104, machine="zqm4", merged_at=shared_merge)])
         pr_cost_ledger._pr_cost_ledger_path(config_dir_override=not_opted_in).write_text("not a ledger\n")
         run_file = state_folder / _run_file_name(_MACHINE_A_LABEL, 1)
 
@@ -236,7 +233,7 @@ class TestMainRun:
         for account in (with_ledger, without_ledger):
             _opt_in_pr_cost(account)
             _write_log(account, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true"))
-        _write_ledger(with_ledger, [_kept_row(106, merged_at="2026-08-02T10:00:00Z")])
+        _write_account_ledger(with_ledger, [_kept_row(106, merged_at="2026-08-02T10:00:00Z")])
         run_file = state_folder / _run_file_name(_MACHINE_A_LABEL, 1)
 
         outcome = _run(capsys)
@@ -254,7 +251,7 @@ class TestMainRun:
         not_opted_in, opted_in = _use_machine(tmp_path, monkeypatch, "machine-a", 2, write_machine_ids=False)
         _opt_in_pr_cost(opted_in)
         _write_log(opted_in, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true"))
-        _write_ledger(opted_in, [_kept_row(107, merged_at="2026-08-02T10:00:00Z")])
+        _write_account_ledger(opted_in, [_kept_row(107, merged_at="2026-08-02T10:00:00Z")])
 
         outcome = _run(capsys)
 
@@ -278,7 +275,7 @@ class TestRoundTrip:
         (account,) = _use_machine(tmp_path, monkeypatch, "machine-a", 1, label=_MACHINE_A_LABEL)
         _opt_in_pr_cost(account)
         _write_log(account, _study_log_row("sa", "2026-08-01T09:00:00Z", routing="true"))
-        _write_ledger(account, [
+        _write_account_ledger(account, [
             _kept_row(201, machine="zqma", merged_at="2026-08-02T10:00:00Z", cell=_rounds_cell(6)),
             _kept_row(202, machine="zqma", merged_at="2026-08-02T11:00:00Z", cell=_rounds_cell(6)),
             _study_row(
@@ -296,7 +293,7 @@ class TestRoundTrip:
         (account,) = _use_machine(tmp_path, monkeypatch, "machine-b", 1, label=_MACHINE_B_LABEL)
         _opt_in_pr_cost(account)
         _write_log(account, _study_log_row("sb", "2026-08-01T09:00:00Z", routing="false"))
-        _write_ledger(account, [
+        _write_account_ledger(account, [
             _kept_row(301, machine="zqmb", merged_at="2026-08-02T10:30:00Z", cell=_rounds_cell(5)),
             _kept_row(302, machine="zqmb", merged_at="2026-08-02T11:30:00Z", cell=_rounds_cell(5)),
             _kept_row(303, machine="zqmb", merged_at="2026-08-02T12:30:00Z", cell=_rounds_cell(5)),
@@ -371,7 +368,7 @@ def opted_in_account(tmp_path, monkeypatch) -> Path:
     (account,) = _use_machine(tmp_path, monkeypatch, "machine-a", 1)
     _opt_in_pr_cost(account)
     _write_log(account, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true"))
-    _write_ledger(account, [_kept_row(401, machine="zqm1", merged_at="2026-08-02T10:00:00Z")])
+    _write_account_ledger(account, [_kept_row(401, machine="zqm1", merged_at="2026-08-02T10:00:00Z")])
     return account
 
 

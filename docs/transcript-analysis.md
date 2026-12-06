@@ -2453,6 +2453,10 @@ No quantity the guard computes is published. `docs/private-project-redaction.md`
 
 Records stay as history, and the retirement adds its own, as `docs/design-decisions/review-orchestrator-routing-gate.md` § "Withdrawal form" does for the gate. To retire the subcommand:
 
+- Retire `routing-study` first, because it depends on routing-guard code.
+  - `routing_study.py` imports `routing_guard`, so deleting `routing_guard.py` first breaks `routing_study.py`'s import, which `cli.py` loads, and with it every `transcript-analysis.py` subcommand.
+  - It passes `level` to `review_rounds._resample_percentile`, so removing that parameter first makes every `routing-study` run that reads a look exit 4.
+  - Retiring it removes its registrations in `cli.py` and `scope.py`, its tests and helpers, and its sections of the docs. It keeps its `CHANGELOG.md` entry and design-record entry.
 - Delete `routing_guard.py` and every other site the verification `git grep` below finds, except the kept sites it lists.
 - Keep the `pr_cost_recording` key, which `pr-cost --record` also reads. Remove only the routing-guard sentences about it in `docs/pr-cost.md` and `config-keys.psv`.
 - Remove `ROUTING_GUARD_CAPTURE_TEST_PATH` and `SESSION_CONFIG_KEYS_LOG_DOC_MD`. The capture test is the only `SCRIPTS_TESTS_DIR` test that reads `docs/session-config-keys-log.md`.
@@ -2464,7 +2468,7 @@ Records stay as history, and the retirement adds its own, as `docs/design-decisi
 
 Each account's captures directory is removed by hand. A code revert leaves those directories inert.
 
-To verify the retirement, run this from the repository root. It should print only the kept sites: the `CHANGELOG.md` entries, the plans under `.claude/plans/`, the design record, and the `_OUT_COMMAND` label in `test_transcript_ledger_common.py`.
+To verify the retirement, run this from the repository root. It should print only the kept sites: the `CHANGELOG.md` entries, the plans under `.claude/plans/`, the design record, and the `_OUT_COMMAND` label in `test_transcript_ledger_common.py`. A `routing_study` site, such as `routing_study.py` or its tests, means `routing-study` is not retired yet.
 
 ```bash
 git grep -nE 'routing[-_]guard|token_sink|collect_tokens'
@@ -2507,7 +2511,7 @@ Compute, the `--out` file (`routing_guard._out_file_text`):
 
 ## routing-study
 
-**Purpose.** Read whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse or no meaningful difference, from the pr-cost ledger rows of every machine. The study's rule, including its arms, exclusions, looks, interval and what each readout means, lives in one dated entry at the end of the Dogfood section of `docs/design-decisions/review-orchestrator-routing-gate.md`. This section says how to run, pool and read it.
+**Purpose.** Read whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse, no meaningful difference or can't tell yet, from the pr-cost ledger rows of every machine. The study's rule, including its arms, exclusions, looks, interval and what each readout means, lives in one dated entry at the end of the Dogfood section of `docs/design-decisions/review-orchestrator-routing-gate.md`. This section says how to run, pool and read it.
 
 **Flags.**
 - `--pool FILE` -- repeatable: another machine's run file, pooled with this machine's rows.
@@ -2600,6 +2604,8 @@ Each `--pool` refusal exits 2 with empty stdout, and its message names the `--po
 - A `--pool` path that cannot be read.
 
 ### Counting runs
+
+Between the first counting run and the stop, the owner trims no opted-in account's session config-keys log, because a PR whose preceding log row is gone reads `none` and leaves the study. Before each counting run, the owner checks that each account's log was written recently, with `ls -l <config-dir>/.session-config-keys-log.jsonl`, because every PR merged after a stale log's last row takes that row's arm.
 
 The study's rule, including which run's readouts count at each look, lives in the design-record entry named under "Purpose" above. In short, a run qualifies when it covers the pooling machine's own accounts and a `--pool` file from every other machine that holds an opted-in account. Each `--pool` file must come from a run its machine made in the same sitting, with no PR recorded on that machine in between. The first qualifying run to read a look, before any counting run has read a later look, is that look's counting run, and its readouts are that look's. Every other run is a progress check, and its readouts count for nothing:
 - a run that does not qualify: one missing a `--pool` file from some other machine that holds opted-in accounts, or with a file kept from an earlier sitting;
