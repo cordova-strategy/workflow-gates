@@ -1337,6 +1337,20 @@ def test_edits_in_a_linked_worktree_nested_under_the_main_checkout_count(tmp_pat
     assert (result.verdict, result.fields["changed"]) == ("sent-back", "1")
 
 
+def test_plan_edit_in_a_linked_worktree_nested_under_the_main_checkout_needs_no_reviewer_read(
+    tmp_path, scrubbed_git_environment
+):
+    workspace = Workspace(tmp_path)
+    main_checkout = init_git_repo_with_commit(tmp_path / "main")
+    nested_worktree = main_checkout / ".claude" / "worktrees" / "feature"
+    _add_linked_worktree(main_checkout, nested_worktree, "feature-nested-plan")
+    plan = workspace.make_file(".claude/plans/a.md", base=nested_worktree)
+
+    result = workspace.evaluate("PreToolUse", [_edit_call(plan), _read_call(plan)], "done")
+
+    assert (result.verdict, result.fields["changed"], result.fields["reads"]) == ("clean", "1", "0")
+
+
 def test_worktree_directory_name_nested_under_the_main_checkout_does_not_feed_the_path_floor(
     tmp_path, scrubbed_git_environment
 ):

@@ -130,9 +130,9 @@ more focused task than writing it — use that asymmetry deliberately.
    where it writes output, its "you do not write code" instruction). Those
    govern a reviewer's job, not yours; applying them here is a mistake.
 5. Choose reviewer files by the rows your diff touches:
-   - A change that edits a file the plan row does not cover gets at least one reviewer file read.
+   - A change that edits a file the `.claude/plans/` row does not cover gets at least one reviewer file read.
    - A change that adds or alters logic in a domain gets that domain's reviewer read.
-   - Added or rewritten prose in a file the plan row does not cover always gets the read for the
+   - Added or rewritten prose in a file the `.claude/plans/` row does not cover always gets the read for the
      prose row, even on one line: in a one-paragraph-per-line file, one line is a whole paragraph.
    - When in doubt, read.
 6. Re-read the diff once more against CLAUDE.md §Engineering Judgment, §Working

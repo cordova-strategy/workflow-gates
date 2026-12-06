@@ -281,7 +281,7 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
         "about any such row removed or changed since then that no answer-block line settles, "
         "and about any added `[engineer-verified` tag with no quote to check. "
         "Do not ask about a row whose only change is an added marker whose row N is numbered higher "
-        "than that row and carries an `[engineer-verified: \"<quote>\"]` tag. "
+        "than that row and carries an `[engineer-verified: \"<quote>\"]` tag whose quote covers the change. "
         "On the return: - Relay each `decline` line to the engineer with its reason. - Ask each `open` line as an "
         "open decision above. - Re-dispatch once more with only the findings the return gave no "
         "line, and ask any still without one as an open decision."
