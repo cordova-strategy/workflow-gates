@@ -712,6 +712,45 @@ Tests: `evals/test_measure_main_session_rule_adherence.py` and
 `evals/test_main_session_rule_adherence_fixtures.py`, scripted launcher and
 recorded or synthetic streams, no live sessions.
 
+## Skill re-injection eval
+
+`measure_skill_reinjection.py` is a separate, hand-run instrument — not a skill
+eval. One headless `claude -p` session invokes two generated skills, then
+`/compact`. The script prints the length of each skill copy Claude Code
+re-attached after that compaction, and whether it cut that copy. It prints
+measurements, never a pass or fail. Its design lives in
+[`.claude/plans/skill-char-cap.md`](../.claude/plans/skill-char-cap.md) (M7) —
+this is a pointer, not a restatement.
+
+```bash
+scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
+  --budget-cap-usd <usd> --timeout-s <seconds> --json /tmp/skill-reinjection.json
+```
+
+Both caps are required and have no default. Spend can pass the
+`--max-budget-usd` cap that `--budget-cap-usd` sets.
+
+`--timeout-s` bounds the `claude -p` session, not the script. `--help` prints
+how much longer the script can run, plus the analysis, so set any outer time
+limit above that. `MAX_RUN_PAST_TIMEOUT_S` in the script sums that bound from
+these constants:
+
+- `review_bench.runner._ENVIRONMENT_READ_TIMEOUT_S` bounds the
+  `claude --version` probe before launch.
+- `measure_subagent_model_resolution._CHILD_EXIT_WAIT_S` bounds the wait for
+  the child to exit.
+- `review_bench.runner.SESSION_FLUSH_TIMEOUT_S`, plus one
+  `SESSION_FLUSH_POLL_INTERVAL_S`, bounds the wait for the transcript to reach
+  disk.
+
+The script never deletes the session's transcript store. It prints the store's
+path, and you delete that directory by hand once you have read the run. The
+`--json` report holds that path and the run's stderr, so point it outside the
+repository.
+
+Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
+synthetic transcripts, no live sessions.
+
 ## Review bench
 
 The review bench (`evals/review_bench/`) measures whether a reviewer read-rule change

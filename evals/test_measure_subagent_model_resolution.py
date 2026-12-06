@@ -1067,6 +1067,37 @@ class TestRunClaudeToCompletion:
         assert popen_kwargs["stderr"] is subprocess.DEVNULL
         assert result == ([b"out"], False)
 
+    def test_stdin_defaults_to_devnull_and_a_given_file_passes_through_to_popen(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        recorded_stdin: list[object] = []
+        real_popen = subprocess.Popen
+
+        def recording_popen(*args: object, **kwargs: object) -> subprocess.Popen:
+            recorded_stdin.append(kwargs["stdin"])
+            return real_popen(*args, **kwargs)
+
+        monkeypatch.setattr(msmr.subprocess, "Popen", recording_popen)
+        turns_path = tmp_path / "turns.jsonl"
+        turns_path.write_bytes(b"")
+
+        msmr._run_claude_to_completion(["sh", "-c", "true"], tmp_path, 10)
+        with turns_path.open("rb") as turns_file:
+            msmr._run_claude_to_completion(["sh", "-c", "true"], tmp_path, 10, stdin=turns_file)
+
+        assert recorded_stdin[0] is subprocess.DEVNULL
+        assert recorded_stdin[1] is turns_file
+
+    def test_a_given_stdin_file_reaches_the_child(self, tmp_path: Path) -> None:
+        turns_path = tmp_path / "turns.jsonl"
+        turns_path.write_bytes(b'{"turn": 1}\n{"turn": 2}\n')
+
+        with turns_path.open("rb") as turns_file:
+            lines, timed_out = msmr._run_claude_to_completion(["cat"], tmp_path, 10, stdin=turns_file)
+
+        assert lines == [b'{"turn": 1}', b'{"turn": 2}']
+        assert timed_out is False
+
 
 class TestModelFamily:
     @pytest.mark.parametrize(
