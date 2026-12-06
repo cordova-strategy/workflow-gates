@@ -1687,8 +1687,8 @@ class TestSelectPytestTargets:
     def test_transcript_analysis_package_module_change_selects_review_ledger_script_test(self):
         """TRANSCRIPT_ANALYSIS_PACKAGE_DIR's row covers the whole
         transcript_analysis/ package, not just author_outcome.py, so it
-        stays correct when author_outcome's own imports change. It also
-        selects the skills tests that import run_skill_evals, which imports
+        stays correct when author_outcome's own imports change. A second
+        row selects the skills tests that import run_skill_evals, which imports
         transcript_analysis.scope. cost.py is not among the paths in
         _REVIEW_BENCH_SCRIPTS_DEPENDENCIES, which keeps the exact-set
         assertion valid. The test asserts the file exists on
