@@ -3567,6 +3567,31 @@ def skip_without_timeout_binary() -> None:
         pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
 
 
+# The argv flag that selects `marker-clear-stale.py`'s liveness mode, which `marker.sh status` passes.
+PID_ALIVE_PROBE_FLAG = "--pid-alive"
+# What `marker-clear-stale.py --pid-alive PID` prints on stdout, and what `marker.sh status` reads back.
+PID_ALIVE_PROBE_ALIVE = "alive"
+PID_ALIVE_PROBE_DEAD = "dead"
+
+
+def _pid_one_signal_raises_eperm() -> bool:
+    """True where `os.kill(1, 0)` raises PermissionError, so PID 1 is a live process the caller cannot signal."""
+    try:
+        os.kill(1, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def skip_unless_pid_one_signal_raises_eperm() -> None:
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if not _pid_one_signal_raises_eperm():
+        pytest.skip("needs a host where signalling PID 1 raises EPERM")
+
+
 def record_subprocess_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple, dict]]:
     """Wrap `subprocess.run` for the test and return the list it fills with each call's `(args, kwargs)`.
 

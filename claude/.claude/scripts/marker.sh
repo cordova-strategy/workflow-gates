@@ -31,6 +31,10 @@ REVIEW_PR_ATTRIBUTION_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/review-pr-check-att
 # findings body -- see that script's own header for what it checks.
 REVIEW_PR_AUDIT_PATHS_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/review-pr-check-audit-paths.sh"
 
+# Sibling script, invoked by the `clear-stale` arm below for the sweep and by
+# `status` for its one-PID `--pid-alive` probe.
+CLEAR_STALE_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/marker-clear-stale.py"
+
 # The pathspecs are load-bearing: scope the hash to SKILL.md diffs (stowed,
 # plugin, plugin-root-equals-repo-root, and this repo's own project-layer
 # locations) plus plan-review/ROUTING.md, matching what require-skill-review.sh
@@ -317,12 +321,34 @@ _status_reconciliation_flag() {
 
 # _status_report_active_bypass LABEL DIR_NAME SESSION_ID
 # Prints "  LABEL: live|stale|absent (...)" for `status`.
-# This is a status-only read: it calls the unrefreshing predicate directly,
-# never _lib_active_bypass_marker_live_and_touch, so enumerating status
-# here can never itself extend a marker's life.
+# This is a status-only read: it never calls
+# _lib_active_bypass_marker_live_and_touch, so enumerating status here can
+# never itself extend a marker's life.
+# A bypass-release check reaches only the predicate's verdict, never the --pid-alive probe's.
+# `docs/cursor-adapter.md` § "Limitations" records the sandbox case the probe serves.
+# The PID read and the `^[0-9]+$` grammar repeat
+# _lib_active_bypass_marker_live's, so they must change together.
+# Session-id validity is the caller's contract here, while the predicate checks
+# it itself.
+# Known bound: if a process `kill -0` cannot signal reuses a dead session's PID
+# within the window, its marker prints live here.
+# Known bound: a hung probe costs the _lib_capped cap (5 seconds plus the
+# 2-second grace) per fresh dead-PID marker.
 _status_report_active_bypass() {
   local label="$1" dir_name="$2" session_id="$3"
-  local liveness_status
+  local marker_path="$CONFIG_DIR/$dir_name/$session_id"
+  local stored_pid probe_output liveness_status
+  if [ -f "$marker_path" ]; then
+    stored_pid=$(_lib_capped cat "$marker_path" 2>/dev/null | _lib_capped tr -d '[:space:]' 2>/dev/null) || true
+    if [[ "$stored_pid" =~ ^[0-9]+$ ]] && ! kill -0 "$stored_pid" 2>/dev/null \
+      && [ -n "$(_lib_capped find "$marker_path" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
+      if probe_output=$(_lib_capped python3 -I "$CLEAR_STALE_SCRIPT" --pid-alive "$stored_pid" 2>/dev/null) \
+        && [ "$probe_output" = alive ]; then
+        printf '  %s: live (bypass marker present for this session)\n' "$label"
+        return 0
+      fi
+    fi
+  fi
   _lib_active_bypass_marker_live "$dir_name" "$session_id"
   liveness_status=$?
   if [ "$liveness_status" -eq 0 ]; then
@@ -945,7 +971,7 @@ case "$SUBCOMMAND" in
     # The sweeper's exit status is the arm's exit status. A missing python3 or
     # sibling file prints nothing on stdout, so an empty capture adds no line.
     CLEAR_STALE_STATUS=0
-    CLEAR_STALE_OUTPUT=$(python3 -I "$(dirname "$0")/marker-clear-stale.py" "$CONFIG_DIR" "$DRY_RUN") || CLEAR_STALE_STATUS=$?
+    CLEAR_STALE_OUTPUT=$(python3 -I "$CLEAR_STALE_SCRIPT" "$CONFIG_DIR" "$DRY_RUN") || CLEAR_STALE_STATUS=$?
     [ -z "$CLEAR_STALE_OUTPUT" ] || printf '%s\n' "$CLEAR_STALE_OUTPUT"
     if [ "$CLEAR_STALE_STATUS" -ne 0 ]; then
       printf 'marker.sh: clear-stale did not complete (sweeper exit status %s); stale markers may remain. See any "failed:" lines above, and re-run to retry them.\n' "$CLEAR_STALE_STATUS" >&2

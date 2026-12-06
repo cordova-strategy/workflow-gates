@@ -3445,14 +3445,16 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 
 # _lib_active_bypass_marker_live MARKER_DIR_NAME SESSION_ID
 # - Returns 0 iff MARKER_DIR_NAME/SESSION_ID, under the directory
-#   _lib_config_dir resolves, holds a live PID within the
-#   _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. On a marker that
-#   exists but is not live (dead/unreadable PID, or aged-out mtime), runs
-#   the eviction branch and returns _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS,
-#   so a session that never cleaned up can't wedge a gate open
-#   indefinitely. Returns 1 otherwise.
+#   _lib_config_dir resolves, holds a PID that `kill -0` succeeds on, within
+#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. On a marker that
+#   exists but is not live (a PID `kill -0` fails on, an unreadable PID, or an
+#   aged-out mtime), runs the eviction branch and returns
+#   _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a session that never cleaned
+#   up can't wedge a gate open indefinitely. Returns 1 otherwise.
 #   The eviction branch's rm is attempted, not verified, so the marker file
 #   can remain after that status.
+#   docs/hooks.md's "Gate deadlock recovery" section covers how
+#   `marker.sh status` treats an existing process `kill -0` cannot signal.
 # - The marker's cat, find and rm each run through _lib_capped, so they are
 #   capped at 5s wherever timeout(1) or gtimeout(1) is on PATH.
 #   A capped-out read (e.g. a stalled NFS mount) takes the eviction branch
@@ -3474,6 +3476,8 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
 # gap this leaves open and why the idle window matches
 # session-marker-dashboard.sh's own staleness threshold.
+# marker.sh's _status_report_active_bypass repeats this function's PID read
+# and `^[0-9]+$` grammar, so they must change together.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live() {
@@ -3533,8 +3537,8 @@ _lib_active_bypass_marker_live() {
 #     only, inside its otherwise status-only marker-family enumeration.
 # - Every other status-only reader (marker.sh status's
 #   _status_report_active_bypass; nudge-handoff-near-context-cap.sh's other
-#   four enumerated labels) must keep calling the unrefreshing predicate
-#   directly — see its own docstring for why the refresh can't live there.
+#   four enumerated labels) must never call this wrapper — see the
+#   predicate's own docstring for why the refresh can't live there.
 #
 # Usage: if _lib_active_bypass_marker_live_and_touch ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live_and_touch() {
