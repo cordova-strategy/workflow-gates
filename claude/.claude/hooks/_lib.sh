@@ -3443,14 +3443,53 @@ _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS=2
 # Idle minutes after which an active-bypass marker is evicted, also stated in the eviction note.
 _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 
+# _lib_active_bypass_marker_stored_pid_in_window MARKER_PATH
+# - Prints the PID MARKER_PATH stores, with no trailing newline, and returns 0
+#   iff that PID is a positive decimal without leading zeros and the marker is
+#   inside its _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. Prints
+#   nothing and returns 1 otherwise.
+# - The digit grammar `^[1-9][0-9]*$` matches marker-clear-stale.py's
+#   `pid_alive`. This helper deletes all whitespace first, while the sweep
+#   trims only the ends.
+# - Never runs `kill -0`, because capture-session-id.sh's resume repoint calls
+#   it on a marker whose stored PID belongs to the pre-resume process.
+# - Never evicts and never touches the marker. Eviction stays with
+#   _lib_active_bypass_marker_live, and the window refresh with its touch
+#   wrapper.
+# - Session-id validation is each caller's, since this takes a built path.
+# Return 1 is an ordinary outcome, so a caller under `set -e` calls this in a
+# conditional context.
+#
+# Usage: if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker"); then ...; fi
+_lib_active_bypass_marker_stored_pid_in_window() {
+  # Arity guard, in _lib_active_bypass_marker_live's shape below.
+  [ "$#" -eq 1 ] || return 1
+  local marker="$1" stored_pid
+  # `|| true` keeps this line's status irrelevant to a caller's shell options.
+  # The pipeline reports failure under `pipefail` when `cat` loses a race with
+  # the marker's removal even though `tr` succeeds on empty stdin; a `set -e`
+  # caller would then abort mid-check rather than fall through to the grammar
+  # rejection below. No caller sets `-e` today — this keeps that from mattering.
+  stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]' 2>/dev/null) || true
+  # PID 0 names the caller's process group, so a caller's `kill -0 0` always succeeds.
+  [[ "$stored_pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
+  # This is not a hard age cap: the touch-on-use wrapper below slides this
+  # same idle window forward on every gating call that finds the marker live.
+  [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ] || return 1
+  printf '%s' "$stored_pid"
+}
+
 # _lib_active_bypass_marker_live MARKER_DIR_NAME SESSION_ID
 # - Returns 0 iff MARKER_DIR_NAME/SESSION_ID, under the directory
 #   _lib_config_dir resolves, holds a PID that `kill -0` succeeds on, within
-#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. On a marker that
-#   exists but is not live (a PID `kill -0` fails on, an unreadable PID, or an
-#   aged-out mtime), runs the eviction branch and returns
-#   _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a session that never cleaned
-#   up can't wedge a gate open indefinitely. Returns 1 otherwise.
+#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. "Holds a PID" means
+#   the grammar _lib_active_bypass_marker_stored_pid_in_window's header states.
+#   On a marker that exists but is not live (a PID `kill -0` fails on, an
+#   unreadable PID, a zero or zero-padded PID, or an aged-out mtime), runs the
+#   eviction branch and returns _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a
+#   session that never cleaned up can't wedge a gate open indefinitely.
+#   Returns 1 otherwise.
 #   The eviction branch's rm is attempted, not verified, so the marker file
 #   can remain after that status.
 #   docs/hooks.md's "Gate deadlock recovery" section covers how
@@ -3476,8 +3515,6 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
 # gap this leaves open and why the idle window matches
 # session-marker-dashboard.sh's own staleness threshold.
-# marker.sh's _status_report_active_bypass repeats this function's PID read
-# and `^[0-9]+$` grammar, so they must change together.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live() {
@@ -3502,17 +3539,7 @@ _lib_active_bypass_marker_live() {
   local marker="$config_dir/$marker_dir_name/$session_id"
   [ -f "$marker" ] || return 1
   local stored_pid
-  # `|| true` keeps this line's status irrelevant to a caller's shell options.
-  # The pipeline reports failure under `pipefail` when `cat` loses a race with
-  # the marker's removal even though `tr` succeeds on empty stdin; a `set -e`
-  # caller would then abort mid-gate-check rather than fall through to the
-  # eviction below. No caller sets `-e` today — this keeps that from mattering.
-  stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]') || true
-  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
-  # This is not a hard age cap: the touch-on-use wrapper below slides this
-  # same idle window forward on every gating call that finds the marker live.
-  if [[ "$stored_pid" =~ ^[0-9]+$ ]] && kill -0 "$stored_pid" 2>/dev/null \
-    && [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
+  if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker") && kill -0 "$stored_pid" 2>/dev/null; then
     return 0
   fi
   # Two races also reach this branch, so the evicted status can misname its cause:
@@ -5602,8 +5629,8 @@ _LIB_APPEND_LOCK_RETRIES=5
 # Shared lock-acquisition/dead-holder-eviction/retry logic behind
 # _lib_append_line_locked and _lib_append_json_line_locked below.
 # Acquires via the same noclobber idiom as _lib_worktree_collision_guard.
-# Evicts a dead lock holder via the same PID-liveness check as
-# _lib_active_bypass_marker_live.
+# Treats the holder as dead, and evicts the lock, when the lock file's content
+# is all digits and `kill -0` on it fails.
 # Sets a bare `trap ... EXIT` to release the lock, which per this repo's
 # shell-script-conventions rule silently clobbers any other EXIT trap
 # already registered in the calling process -- a future caller sharing

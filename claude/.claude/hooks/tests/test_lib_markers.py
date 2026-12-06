@@ -1,4 +1,5 @@
-"""Unit tests for _lib.sh's _lib_marker_value_present, _lib_active_bypass_marker_live,
+"""Unit tests for _lib.sh's _lib_marker_value_present,
+_lib_active_bypass_marker_stored_pid_in_window, _lib_active_bypass_marker_live,
 _lib_active_bypass_marker_live_and_touch, _lib_active_bypass_marker_eviction_note
 and _lib_active_bypass_marker_evicted_hint.
 """
@@ -27,10 +28,13 @@ from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
     ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION,
     ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE,
+    _active_bypass_marker_content,
     _run_lib_call,
+    _write_active_bypass_marker_file,
     active_bypass_marker_activate_command,
     write_dead_pid_active_bypass_marker,
 )
+from .conftest import _build_path_without_cap_binaries, _dead_pid
 
 # --- _lib_marker_value_present -------------------------------------------
 #
@@ -225,11 +229,7 @@ def _active_bypass_marker_live(home: Path, session_id: str) -> bool:
 
 
 def _write_active_bypass_marker(home: Path, session_id: str, content: str) -> Path:
-    marker_dir = home / ".claude" / _MARKER_DIR_NAME
-    marker_dir.mkdir(parents=True, exist_ok=True)
-    marker = marker_dir / session_id
-    marker.write_text(content)
-    return marker
+    return _write_active_bypass_marker_file(home / ".claude", _MARKER_DIR_NAME, session_id, content)
 
 
 def test_active_bypass_marker_live_true_for_live_pid(tmp_path) -> None:
@@ -259,8 +259,9 @@ def test_evicted_status_is_neither_a_release_nor_the_no_marker_status() -> None:
         "",
         "not-a-pid",
         "-1",
+        "0\n",  # `kill -0 0` signals the caller's own process group, so it always succeeds
     ],
-    ids=["dead-pid", "empty", "non-numeric", "negative"],
+    ids=["dead-pid", "empty", "non-numeric", "negative", "zero"],
 )
 def test_active_bypass_marker_live_evicts_orphan(tmp_path, content: str) -> None:
     """A marker whose PID is dead or unreadable is an orphan from a session
@@ -786,3 +787,132 @@ def test_eviction_text_prints_nothing_for_a_one_argument_call(tmp_path, function
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
+
+
+# --- _lib_active_bypass_marker_stored_pid_in_window ------------------------
+#
+# capture-session-id.sh's resume repoint calls this helper on a marker whose
+# stored PID belongs to the pre-resume process, so it must judge grammar and
+# the idle window alone and leave the marker exactly as it found it.
+
+
+def _active_bypass_marker_stored_pid_in_window(
+    home: Path, *args: str, path: str | None = None
+) -> subprocess.CompletedProcess:
+    quoted_args = " ".join(shlex.quote(arg) for arg in args)
+    return _run_lib_call(
+        f"set -u; _lib_active_bypass_marker_stored_pid_in_window {quoted_args}",
+        env={"HOME": str(home), "PATH": os.environ["PATH"] if path is None else path},
+    )
+
+
+def test_active_bypass_marker_stored_pid_in_window_prints_dead_pid_without_liveness_check(tmp_path) -> None:
+    dead_pid = _dead_pid()
+    marker = _write_active_bypass_marker(tmp_path, "sess-fresh-dead", str(dead_pid))
+    mtime_before = marker.stat().st_mtime_ns
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(marker))
+
+    assert result.returncode == 0
+    assert result.stdout == str(dead_pid)
+    assert marker.stat().st_mtime_ns == mtime_before
+
+
+def test_active_bypass_marker_stored_pid_in_window_prints_activate_content_without_trailing_newline(
+    tmp_path,
+) -> None:
+    marker = _write_active_bypass_marker(
+        tmp_path, "sess-fresh-newline", _active_bypass_marker_content(os.getpid())
+    )
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(marker))
+
+    assert result.returncode == 0
+    assert result.stdout == str(os.getpid())
+
+
+def test_active_bypass_marker_stored_pid_in_window_deletes_interior_blanks_and_newline(tmp_path) -> None:
+    """Pins the behavior the helper's header documents: interior blanks and the newline are
+    deleted, and the rest of `[:space:]` stays unpinned. A change that aligns the helper with
+    marker-clear-stale.py's end-trimming sweep updates the header and this case together."""
+    marker = _write_active_bypass_marker(tmp_path, "sess-fresh-interior-blanks", "12 \t34\n")
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(marker))
+
+    assert result.returncode == 0
+    assert result.stdout == "1234"
+
+
+def test_active_bypass_marker_stored_pid_in_window_accepts_marker_100_seconds_inside_the_window(tmp_path) -> None:
+    marker = _write_active_bypass_marker_file(
+        tmp_path / ".claude",
+        _MARKER_DIR_NAME,
+        "sess-fresh-inside-window",
+        _active_bypass_marker_content(os.getpid()),
+        age_seconds=ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 - 100,
+    )
+    mtime_before = marker.stat().st_mtime_ns
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(marker))
+
+    assert result.returncode == 0
+    assert result.stdout == str(os.getpid())
+    assert marker.stat().st_mtime_ns == mtime_before
+
+
+@pytest.mark.parametrize(
+    ("content", "age_seconds"),
+    [
+        (_active_bypass_marker_content(os.getpid()), ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 1),
+        ("", None),
+        ("not-a-pid", None),
+        ("-1", None),
+        (_active_bypass_marker_content(0), None),
+        ("00", None),
+        (f"0{os.getpid()}\n", None),
+    ],
+    ids=["idle-expired", "empty", "non-numeric", "negative", "zero", "zero-padded-zero", "zero-padded-live-pid"],
+)
+def test_active_bypass_marker_stored_pid_in_window_rejects_without_touching_marker(
+    tmp_path, content: str, age_seconds: int | None
+) -> None:
+    """A rejection leaves the marker in place: eviction stays with the predicate."""
+    marker = _write_active_bypass_marker_file(
+        tmp_path / ".claude", _MARKER_DIR_NAME, "sess-fresh-reject", content, age_seconds=age_seconds
+    )
+    mtime_before = marker.stat().st_mtime_ns
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(marker))
+
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", "")
+    assert marker.exists()
+    assert marker.stat().st_mtime_ns == mtime_before
+
+
+def test_active_bypass_marker_stored_pid_in_window_rejects_missing_file(tmp_path) -> None:
+    missing_marker = tmp_path / ".claude" / _MARKER_DIR_NAME / "sess-fresh-missing"
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(missing_marker))
+
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", "")
+
+
+def test_active_bypass_marker_stored_pid_in_window_rejects_call_with_no_argument_under_set_u(tmp_path) -> None:
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path)
+
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", "")
+
+
+def test_active_bypass_marker_stored_pid_in_window_keeps_uncapped_fallback_note_off_stderr(tmp_path) -> None:
+    """With no cap binary, `_lib_capped` notes each uncapped run on stderr, which
+    would otherwise reach every caller's stderr."""
+    marker = _write_active_bypass_marker(
+        tmp_path, "sess-fresh-uncapped", _active_bypass_marker_content(os.getpid())
+    )
+    farm_dir = tmp_path / "path-without-cap-binaries"
+    farm_dir.mkdir()
+    path_without_cap_binaries = _build_path_without_cap_binaries(farm_dir)
+
+    result = _active_bypass_marker_stored_pid_in_window(tmp_path, str(marker), path=path_without_cap_binaries)
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, str(os.getpid()), "")

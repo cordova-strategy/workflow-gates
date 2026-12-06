@@ -664,8 +664,9 @@ fi
 # skill names.
 # The whole block is wrapped in _lib_capped_for like every other external
 # call on this hook's fire path, since up to five marker directories, each
-# probed via _lib_active_bypass_marker_live's own subshell/cat/kill -0,
-# could otherwise chain 10-15 uncapped subprocess spawns in the worst case.
+# probed via _lib_active_bypass_marker_live's own subshell, cat, PID grammar
+# check, capped idle-window find and kill -0, could otherwise chain uncapped
+# subprocess spawns per marker.
 # Every label but "handoff" reads through the unrefreshing base predicate, a
 # status-only read for this hook's SKILLS_FIELD display. "handoff" alone
 # refreshes on read; see docs/hooks.md's "Gate deadlock recovery" section for

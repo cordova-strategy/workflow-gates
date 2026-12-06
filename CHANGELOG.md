@@ -1128,6 +1128,20 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **An interrupted skill's gate bypass now ends after 60 idle minutes instead of reviving on the next subagent spawn.**
+  - **Cause:** `capture-session-id.sh` wrote the current Claude Code process into every one of the session's bypass markers at each session start and subagent start, which gave an expired marker a live owner and a fresh 60-minute window.
+  - **Behavior:** an idle-expired bypass stays expired. A resumed session takes over its markers that are still inside the window. A resume keeps each marker's idle clock, so a resume late in the window keeps only what is left of it. A session resumed after the window must re-run the skill to get its bypass back.
+  - Only the checks of the four gates that grant a bypass, and for `/handoff` the context-cap nudge, extend a bypass's idle clock. `require-architect-consult.sh` never does. A subagent spawn or a compaction no longer does.
+  - For `/plan-review`, an in-repo write outside the plan files and `agent-reviews/`, while a plan is outstanding, extends the clock. For the memory skill, a `MEMORY.md` write or creating a new topic file does. For `/respond-pr` and `/ready-for-review`, every Bash call does.
+  - A memory-skill run that goes 60 minutes without a `MEMORY.md` write or a new topic file loses its bypass.
+  - A `/plan-review` run's own plan and findings writes do not extend the clock.
+  - Its bypass can therefore lapse 60 minutes after activation, while its reviewers are still running.
+  - After a memory-skill lapse, the skill's next gated write is denied until the skill runs again.
+  - After a `/plan-review` lapse, only an in-repo write outside the plan files and `agent-reviews/` is denied.
+  - Once a `/plan-review` bypass lapses, that run's later reviewer dispatches stop being exempt from round counting.
+  - A reviewer dispatch at a reviewed state not yet recorded counts as a `/code-review` round, up to the consult threshold.
+  - Once at the threshold, a reviewer dispatch can be denied mid-review until a `plan-architect` consult runs.
+  - The change is live on `git pull`.
 - **The worktree guard's deny for a lock with no reason it can read no longer tells the agent to run `git worktree unlock`.**
   - **Cause:** that deny advised `git worktree unlock` for any lock whose reason the guard could not read, an empty one included. Following it would strip the lock of whoever was still working in the worktree, such as a lock Claude Code wrote in a form the guard does not read.
   - **Behavior:** the deny names the worktree and its lock file and tells the agent to ask the engineer.
