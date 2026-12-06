@@ -870,6 +870,15 @@ means a git timeout. Within each source, `confirm` prompts for the `no`
 candidates last and ranks `unknown` with `yes`. The flag is a preference, not a
 filter: every candidate still prints and takes a `y` or `n`.
 
+`confirm` computes `file_is_added` for each candidate and stores it on the
+confirmed record. The engineer does not rule on it. It is true when the
+candidate's path has status `A` in `git diff --find-renames` from the base to
+the head commit, so a new file, a copy, and a rename too dissimilar to pair are
+added, and a rename with or without edits is not. A candidate whose base commit
+does not resolve is rejected before the first prompt. On the `--answers-file`
+route, an `n` row for such a candidate is skipped as rejected and not recorded
+as declined.
+
 A candidate that shares its head, fix, and path with a candidate from another
 source is annotated with that candidate's ID, source, and status (confirmed,
 accepted this run, skipped this run, rejected by checks, declined in an earlier
@@ -980,11 +989,18 @@ before any prompt.
 
 After the last prompt, `confirm` pins each accepted candidate's fix
 commit under `refs/review-bench/`, then appends the candidates to
-`defects.json`, each with `file_is_markdown` and the candidate's own path (the
-head path for a `pr-comment`). An interrupt in that pin-and-write phase can
-leave earlier pins in place and writes no defect. `confirm` aborts
-when `defects.json` differs from what it loaded. It prints model-derived text
-with control characters as backslash escapes.
+`defects.json`, each with `file_is_markdown`, the computed `file_is_added`, and
+the candidate's own path (the head path for a `pr-comment`). Every command
+loads the defects file through `load_confirmed_defects`, which refuses a file
+whose records lack `file_is_added`, `confirm --defects-path` included. To
+migrate such a file, add a boolean `file_is_added` to each record, computed by
+`fixture_repo.path_is_added(repo_dir, base_commit, head_commit, path)`. Write
+the list back as `json.dumps(records, indent=2, sort_keys=True)` plus a
+trailing newline, the format `save_confirmed_defects` writes.
+An interrupt in that pin-and-write phase can leave earlier pins in place and
+writes no defect. `confirm` aborts when `defects.json` differs from what it
+loaded. It prints model-derived text with control characters as backslash
+escapes.
 
 Without `--answers-file`, `confirm` needs a terminal on stdin. Without one it runs every check that
 needs no typed input, prints the rejections, writes and pins nothing, prints
@@ -1035,7 +1051,8 @@ model IDs, K, delta, alpha, N_min, the planning variance, the bootstrap's
 resample count and seed, the campaign seed, the kappa floor, the retry and
 missing-run rule, the later-arm certification rule, the gating rule as a
 record (which `(source, file_is_markdown)` cells land in the code gate, the
-markdown gate, and the secondary stratum, and the fixture cluster key
+markdown gate, and the secondary stratum, the rule that an added defect belongs
+to the added stratum whatever its cell, and the fixture cluster key
 `(base_commit, head_commit)`), each gate's distinct-fixture and defect counts,
 the environment (CLI version and ambient config commit at freeze), main's
 commit SHA (for reference only), the confirmed defect IDs, and sha256 hashes of the
@@ -1143,16 +1160,34 @@ arms; a later arm's own snapshot is a hand-applied diff of
 
 ### Reading the report
 
-`analyze` computes every figure per gate. The code gate holds non-markdown
-`szz` and `review-round` defects, and the markdown gate holds markdown
-`review-round` and `pr-comment` defects. The two remaining cells, a
-non-markdown `pr-comment` and a markdown `szz`, form the secondary stratum,
-which is reported and never gates. `analysis.GATING_RULE` and
-`analysis.certify_later_arm` are the authority for membership and for how the
-gates combine into a certification. The intervals are a paired cluster
-bootstrap that resamples fixtures, the `(base_commit, head_commit)` pair, so
-two defects on one fixture do not narrow an interval. A gate is short when its
-kept defects span fewer than N_min distinct fixtures.
+`analyze` computes every figure per gate. `analysis.gate_of` first sends every
+defect whose `file_is_added` is true to the added stratum, whatever its source
+and kind. The code gate then holds non-added, non-markdown `szz` and
+`review-round` defects, and the markdown gate holds non-added markdown
+`review-round` and `pr-comment` defects. The two remaining cells, a non-added
+non-markdown `pr-comment` and a non-added markdown `szz`, form the secondary
+stratum. The added and secondary strata are reported and never gate.
+`analysis.GATING_RULE` and `analysis.certify_later_arm` are the authority for
+the gate cells and for how the gates combine into a certification. An added
+defect counts toward no gate's defect or fixture count, so a fixture holding
+both a gate defect and an added defect counts in both, and the per-gate and
+added fixture counts do not add up to the total. The top-level counts
+(`confirmed_defects`, `kept_defect_ids`, the baseline-mode
+`dropped_defects_recall`, and the stderr totals) span the gates and both
+strata. Only the `gates.<name>` sections are gate-scoped.
+
+The intervals are a paired cluster bootstrap that resamples fixtures, the
+`(base_commit, head_commit)` pair, so two defects on one fixture do not narrow
+an interval. A gate is short when its kept defects span fewer than N_min
+distinct fixtures.
+
+The added stratum is descriptive evidence on how the read rule behaves in
+created files. It is never cited toward or against certifying a later arm, and
+at its size its interval cannot support "no difference". It is not a random
+sample of added candidates. It holds the engineer-confirmed added fixtures that
+reached it by one of three routes: a seeded draw of added candidates, records
+already in `defects.json` that are added, and engineer-confirmed audit-sample
+members of a model screen.
 
 The `--out` report holds:
 
@@ -1165,8 +1200,10 @@ The `--out` report holds:
   `baseline_sensitivity.verdict` (read from the baseline report),
   `recall_noninferiority`, `precision_noninferiority`, and the gate's
   `outcome`.
-- `per_source` and `secondary_stratum`: the same figures per `source` and for
-  the secondary stratum, with no verdict key.
+- `per_source`, `added_stratum` and `secondary_stratum`: the same figures per
+  `source` and for each stratum, with no verdict key. `per_source` includes
+  added defects. The `observed_sigma_d` map has an `added` entry beside the
+  gates.
 - `n_min`, and in a later arm's mode `certification` (`certified`,
   `not-certified`, or `inconclusive`).
 - In baseline mode, `freeze_identity` (the harness closure hash, every frozen
@@ -1441,7 +1478,7 @@ restricted to 0700 at startup, and the command exits 2 if it cannot be.
 ### Runtime cost
 
 - **Reviewer runs:** `2 x N x K`, where N counts every confirmed defect, the
-  secondary stratum's included. A baseline that can certify a later arm needs
+  secondary and added strata's included. A baseline that can certify a later arm needs
   each gate at N_min fixtures, so at K = 10 that is at least 252 fixtures and
   5,040 runs. One gate at N_min is 2,520 runs, the floor of a baseline that
   cannot certify. The expected cost is that count times
