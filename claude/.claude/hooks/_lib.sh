@@ -6048,14 +6048,16 @@ _lib_linked_worktree_root() {
 # `worktree-state` record in the Claude Code transcript TRANSCRIPT. Three outcomes:
 #   - exit 0, path printed: that record's worktreeSession is an object whose worktreePath is a
 #     single-line absolute path, holding no JSON-escaped U+0000, that passes _lib_passes_path_char_allowlist.
-#   - exit 0, empty stdout: TRANSCRIPT holds no top-level worktree-state record, or the last one's
-#     worktreeSession is null.
+#   - exit 0, empty stdout: no line of TRANSCRIPT holds the worktree-state type text, or the last
+#     top-level worktree-state record's worktreeSession is null.
 #   - exit 1, empty stdout, and one stderr line naming the cause, with no path in it:
 #     - `_lib_transcript_worktree_binding: transcript unreadable`: TRANSCRIPT is empty, or not a
 #       readable, non-empty regular file.
 #     - `_lib_transcript_worktree_binding: transcript read failed (status N)`: grep exits with any
 #       status but 0 or 1, a fired cap's 124, 137 or 143 included.
 #     - `_lib_transcript_worktree_binding: record parse failed (status N)`: jq exits non-zero.
+#     - `_lib_transcript_worktree_binding: no top-level worktree-state record parsed`: a line holds the
+#       worktree-state type text, but none parses as a top-level worktree-state record.
 #     - `_lib_transcript_worktree_binding: last worktree-state record reshaped`: the last record lacks
 #       the worktreeSession key, holds a non-null value that is not an object, or names no usable
 #       worktreePath.
@@ -6085,26 +6087,32 @@ _lib_transcript_worktree_binding() {
   esac
   # The capture above has already removed raw NUL bytes, so a line holding them parses as the line without them.
   # Each matching line parses on its own, so a torn or non-JSON line is skipped rather than failing the whole read.
-  # jq's last/1 on an empty stream yields null on jq 1.7 and earlier and no output on 1.8.
-  # The filter's `if . == null then empty` arm keeps the no-record outcome the same on both.
+  # The records are collected into an array, because last/1 on an empty stream yields null on jq 1.7.1 and no output on 1.8.0 (older versions unchecked).
+  # A grep hit that parses as no top-level record reads as drift or a forged line, not as no binding.
   { parsed=$(printf '%s\n' "$matching_lines" | _lib_jq -n -R -r '
-      last(inputs | fromjson? | select(type == "object") | select(.type == "worktree-state"))
-      | if . == null then empty
-        elif has("worktreeSession") | not then "reshaped"
-        elif .worktreeSession == null then empty
-        elif (.worktreeSession | type) == "object"
-          and (.worktreeSession.worktreePath | type) == "string"
-          and (.worktreeSession.worktreePath | startswith("/"))
-          and (.worktreeSession.worktreePath | contains("\n") | not)
-          and (.worktreeSession.worktreePath | explode | all(. != 0))
-        then "bound:" + .worktreeSession.worktreePath
-        else "reshaped" end' 2>/dev/null); } 2>/dev/null || jq_status=$?
+      [inputs | fromjson? | select(type == "object") | select(.type == "worktree-state")]
+      | if length == 0 then "unparsed"
+        else last
+          | if has("worktreeSession") | not then "reshaped"
+            elif .worktreeSession == null then empty
+            elif (.worktreeSession | type) == "object"
+              and (.worktreeSession.worktreePath | type) == "string"
+              and (.worktreeSession.worktreePath | startswith("/"))
+              and (.worktreeSession.worktreePath | contains("\n") | not)
+              and (.worktreeSession.worktreePath | explode | all(. != 0))
+            then "bound:" + .worktreeSession.worktreePath
+            else "reshaped" end
+        end' 2>/dev/null); } 2>/dev/null || jq_status=$?
   if [ "$jq_status" -ne 0 ]; then
     printf '_lib_transcript_worktree_binding: record parse failed (status %s)\n' "$jq_status" >&2
     return 1
   fi
   case "$parsed" in
     "") return 0 ;;
+    unparsed)
+      printf '_lib_transcript_worktree_binding: no top-level worktree-state record parsed\n' >&2
+      return 1
+      ;;
     bound:/*)
       binding_path="${parsed#bound:}"
       if _lib_passes_path_char_allowlist "$binding_path"; then

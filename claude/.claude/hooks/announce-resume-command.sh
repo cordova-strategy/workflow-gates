@@ -63,7 +63,7 @@
 # announces the bare command, without the slash form and with a "worktree
 # could not be determined" reason.
 # Each of these also announces the shell route, with the post-/clear "could not be determined" reason:
-#   - an unreadable or empty transcript, or a reshaped last worktree-state record;
+#   - an unreadable or empty transcript, a transcript whose worktree-state lines parse as no top-level record, or a reshaped last worktree-state record;
 #   - a transcript grep or jq call that fails or exceeds its 5s cap;
 #   - a capped or erroring git call or directory test on the directory /clear would start the next session in.
 # PostToolUse cannot deny, so there is nothing to fail closed against.
@@ -126,8 +126,20 @@
 #   - The transcript is scanned whole, so where timeout or gtimeout is on PATH, a transcript too large to scan within the 5s cap gets the shell route, and machine load lowers that size.
 #   - A session with no active binding (no record, or a null last record) gets the shell route when CLAUDE_PROJECT_DIR is unset, empty, or a directory where the file would not load.
 #   - What CLAUDE_PROJECT_DIR holds is unverified for claude --worktree sessions, desktop-app worktree sessions and sessions launched in a worktree nested under the main checkout, so any of them might get the shell route.
-#   - Under the Cursor adapter, the slash form needs a last top-level worktree-state record in Cursor's transcript bound to a directory where the file loads, or with no active binding (no record, or a null last record) a CLAUDE_PROJECT_DIR where it loads. Both arms need a readable, non-empty transcript_path as their first condition, and the adapter's field table, `claude/.claude/scripts/cursor-adapter/field-table.json`, records it as optional. Cursor's value for CLAUDE_PROJECT_DIR is unverified: its hook environment names the variable, and no value was recorded. Under the adapter's 10 s deadline the announcement can also be lost, as `docs/cursor-adapter.md` § "Limitations" states.
-#   - A transcript line from any writer but Claude Code, an agent's own append included, can choose the directory the hook's test -d and git -C rev-parse calls run on, and with it which route and which shell reason are announced, but no text from it reaches either output channel. Whether Cursor's transcript keeps content the agent only reads inside escaped strings is unverified. Where it does not, forging such a line needs no filesystem access or agent action. A path component that the filesystem resolves over the network, an automounter hosts map being one example, lets those calls contact a host the path names. The same calls set the hook's wall time.
+#   - Under the Cursor adapter, the slash form needs one of two arms:
+#     - A last top-level worktree-state record in Cursor's transcript bound to a directory where the file loads.
+#     - No active binding (no record, or a null last record) and a CLAUDE_PROJECT_DIR where the file loads.
+#     Both arms need a readable, non-empty transcript_path as their first condition.
+#     The adapter's field table, `claude/.claude/scripts/cursor-adapter/field-table.json`, records transcript_path as optional.
+#     Cursor's value for CLAUDE_PROJECT_DIR is unverified: its hook environment names the variable, and no value was recorded.
+#     Under the adapter's 10 s deadline the announcement can also be lost, as `docs/cursor-adapter.md` § "Limitations" states.
+#   - A transcript line from any writer but Claude Code, an agent's own append included, chooses the directory the hook's test -d and git -C rev-parse calls run on.
+#     It also sets which route and which shell reason are announced.
+#     No text from it reaches either output channel.
+#   - Whether Cursor's transcript keeps content the agent only reads inside escaped strings is unverified.
+#     Where it does not, forging such a line needs no filesystem access or agent action.
+#   - A path component that the filesystem resolves over the network, an automounter hosts map being one example, lets those calls contact a host the path names.
+#   - Those calls also set the hook's wall time.
 #
 # Defense-in-depth: filters tool_name and file_path itself; does not rely
 # solely on the settings.json matcher condition.
@@ -219,7 +231,7 @@ CLEAR_DIR_SOURCE=""
 if [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" = true ]; then
   TRANSCRIPT_PATH=$(printf '%s\n' "$INPUT" | _lib_jq -r 'if (.transcript_path | type) == "string" then .transcript_path else empty end' 2>/dev/null)
   CLEAR_DIR=""
-  # The binding reader's stderr stays unredirected, so a debug log names the cause of its exit 1.
+  # The binding reader's stderr stays unredirected on purpose, so its exit-1 cause line can reach a debug log (unverified: no source here records where an exit-0 PostToolUse hook's stderr goes).
   if BINDING_DIR=$(_lib_transcript_worktree_binding "$TRANSCRIPT_PATH"); then
     if [ -n "$BINDING_DIR" ]; then
       CLEAR_DIR="$BINDING_DIR"

@@ -18,6 +18,7 @@ from helpers import (
     _make_git_exiting_with_status,
     _make_git_recording_argv,
     assert_cap_engaged,
+    build_path_without,
     scaled_shim_sleep,
     transcript_line,
     worktree_binding,
@@ -403,6 +404,19 @@ def _read_failed_cause(status: int) -> str:
 
 
 _RESHAPED_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}last worktree-state record reshaped"
+_NO_RECORD_PARSED_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}no top-level worktree-state record parsed"
+
+
+def _path_without_timeout_binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A PATH mirroring the real one with neither `timeout` nor `gtimeout`, so `_lib_capped_for` takes its uncapped fallback.
+    `build_path_without` omits one name per call, so the second farm mirrors the first."""
+    farms = [tmp_path / "farm-without-timeout", tmp_path / "farm-without-either"]
+    for farm in farms:
+        farm.mkdir()
+    monkeypatch.setenv("PATH", build_path_without("timeout", farms[0]))
+    path = build_path_without("gtimeout", farms[1])
+    assert shutil.which("timeout", path=path) is None
+    return path
 
 
 @requires_jq
@@ -472,11 +486,10 @@ class TestLibTranscriptWorktreeBinding:
         _assert_binding(transcript, self._FIRST_PATH)
 
     @pytest.mark.parametrize("shape", ["nested-record", "record-inside-an-array", "torn-record"])
-    def test_matching_lines_with_no_top_level_record_have_no_binding(self, tmp_path: Path, shape: str) -> None:
-        """Each line passes the grep and reaches jq, so only this row covers the filter's empty-stream outcome.
+    def test_matching_lines_with_no_top_level_record_are_unknown(self, tmp_path: Path, shape: str) -> None:
+        """Each line passes the grep and reaches jq, so only this row covers the filter's no-parsed-record outcome.
         The no-record row returns at grep's status 1 instead.
-        On jq 1.7 and earlier the row discriminates the filter's null arm, and on 1.8 it exercises the empty-stream path.
-        The array shape also discriminates the object guard on every jq version."""
+        The array shape also discriminates the object guard."""
         record = worktree_state_record(worktree_binding(self._FIRST_PATH))
         if shape == "nested-record":
             matching_line = transcript_line({"type": "assistant", "toolResult": record})
@@ -490,7 +503,39 @@ class TestLibTranscriptWorktreeBinding:
             write_session_transcript(transcript, torn_tail=matching_line)
         else:
             write_session_transcript(transcript, [matching_line])
-        _assert_binding(transcript, "")
+        _assert_binding_fails(transcript, _NO_RECORD_PARSED_CAUSE)
+
+    def test_matching_lines_past_one_mebibyte_still_yield_the_last_record(self, tmp_path: Path) -> None:
+        """Feeding jq the matching lines on stdin, not as an `--arg` value, keeps this working past an
+        argument's size limit (128 KiB for one argument on Linux, about 1 MiB in all on macOS)."""
+        earlier_line = _bound_line(self._FIRST_PATH)
+        earlier_line_count = 1024 * 1024 // len(earlier_line) + 1
+        lines = [*([earlier_line] * earlier_line_count), _bound_line(self._SECOND_PATH)]
+        transcript = write_session_transcript(tmp_path / "t.jsonl", lines)
+        matching_bytes = sum(
+            len(line.encode()) + 1
+            for line in transcript.read_text(encoding="utf-8").splitlines()
+            if WORKTREE_STATE_TYPE_MEMBER_TEXT in line
+        )
+        assert matching_bytes > 1024 * 1024
+        _assert_binding(transcript, self._SECOND_PATH)
+
+    def test_a_bound_record_is_read_with_neither_timeout_nor_gtimeout_on_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The uncapped fallback's stderr note must not leak, so the empty stderr pins the redirects on each capped call."""
+        transcript = write_session_transcript(tmp_path / "t.jsonl", [_bound_line(self._FIRST_PATH)])
+        path = _path_without_timeout_binaries(tmp_path, monkeypatch)
+        status, binding, stderr = _transcript_worktree_binding(str(transcript), {"PATH": path})
+        assert (status, binding, stderr) == (0, self._FIRST_PATH, "")
+
+    def test_a_reshaped_record_is_unknown_with_neither_timeout_nor_gtimeout_on_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        lines = [_bound_line(self._FIRST_PATH), transcript_line(worktree_state_record("bound"))]
+        transcript = write_session_transcript(tmp_path / "t.jsonl", lines)
+        path = _path_without_timeout_binaries(tmp_path, monkeypatch)
+        _assert_binding_fails(transcript, _RESHAPED_CAUSE, {"PATH": path})
 
     def test_nul_bytes_inside_a_matching_line_do_not_hide_its_record(self, tmp_path: Path) -> None:
         """The NUL bytes reach the grep capture, so the empty stderr also pins that capture's group redirect."""
