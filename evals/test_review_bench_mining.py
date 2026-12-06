@@ -8,6 +8,7 @@ No test launches `claude`.
 """
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -17,13 +18,14 @@ import subprocess
 import sys
 import warnings
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
 import run_review_bench
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
-from review_bench import defects, mine_pr_comments, mine_review_rounds, mine_szz
+from review_bench import defects, fixture_repo, mine_pr_comments, mine_review_rounds, mine_szz
 from review_bench.defects import Candidate, ConfirmedDefect
 from transcript_analysis import corpus, review_rounds, reviewer_yield
 
@@ -257,7 +259,7 @@ def _confirmed_defect_data(**overrides) -> dict:
         "id": "c1", "source": "szz", "lens": "staff-backend-engineer",
         "base_commit": _SHA_A, "head_commit": _SHA_B, "fix_commit": _SHA_C,
         "fix_date": "2026-01-01T00:00:00+00:00", "description": "fixed a bug",
-        "path": "app.py", "file_is_markdown": False,
+        "path": "app.py", "file_is_markdown": False, "file_is_added": False,
     }
     data.update(overrides)
     return data
@@ -324,11 +326,11 @@ class TestCandidateAndConfirmedDefectSchema:
         with pytest.raises(ValueError, match="missing"):
             ConfirmedDefect.from_dict(data)
 
-    @pytest.mark.parametrize("required_key", ["path", "file_is_markdown"])
+    @pytest.mark.parametrize("required_key", ["path", "file_is_markdown", "file_is_added"])
     def test_confirmed_defect_without_a_required_key_is_rejected_not_defaulted(self, required_key):
-        """A record lacking `path` or `file_is_markdown` must fail to load, so a
-        `.get(key, default)` implementation would read it as a path-less or
-        non-markdown defect and fail this test."""
+        """A record lacking `path`, `file_is_markdown` or `file_is_added` must
+        fail to load, so a `.get(key, default)` implementation would read it as
+        a path-less, non-markdown or non-added defect and fail this test."""
         data = _confirmed_defect_data()
         del data[required_key]
         with pytest.raises(ValueError, match=f"missing.*{required_key}"):
@@ -344,6 +346,11 @@ class TestCandidateAndConfirmedDefectSchema:
         """A JSON string like "false" is truthy, so only a real bool is accepted."""
         with pytest.raises(ValueError, match="file_is_markdown"):
             ConfirmedDefect.from_dict(_confirmed_defect_data(file_is_markdown=not_a_bool))
+
+    @pytest.mark.parametrize("not_a_bool", ["false", "true", "", 0, 1, None])
+    def test_confirmed_defect_with_a_non_bool_file_is_added_is_rejected(self, not_a_bool):
+        with pytest.raises(ValueError, match="file_is_added"):
+            ConfirmedDefect.from_dict(_confirmed_defect_data(file_is_added=not_a_bool))
 
     @pytest.mark.parametrize("source", ["szz", "review-round", "pr-comment"])
     def test_every_known_source_is_accepted_on_a_confirmed_defect(self, source):
@@ -514,7 +521,7 @@ class TestJsonLoadSave:
             id="c1", source="szz", lens="staff-backend-engineer",
             base_commit=_SHA_A, head_commit=_SHA_B, fix_commit=_SHA_C,
             fix_date="2026-01-01T00:00:00+00:00", description="a public-git description",
-            path="app.py", file_is_markdown=False,
+            path="app.py", file_is_markdown=False, file_is_added=False,
         )
         defects.save_confirmed_defects(path, [defect])
         assert defects.load_confirmed_defects(path) == [defect]
@@ -4711,33 +4718,52 @@ def _confirm_workspace(
     return repo, local_dir, tmp_path / "defects.json", fix_sha
 
 
+# The text `confirm` prints, once per candidate, when it cannot compute `file_is_added` for it.
+_PATH_STATUS_REJECTION_FRAGMENT = "could not read its path's status in its introducing change ("
+
+# The path `_repo_whose_introducing_commit_adds_modifies_and_renames` adds in its introducing commit.
+_ADDED_PATH = "added.py"
+
+
+def _stub_path_is_added_timing_out_for(monkeypatch: pytest.MonkeyPatch, timing_out_path: str) -> None:
+    """Makes `fixture_repo.path_is_added` raise `TimeoutExpired` for `timing_out_path` and answer for real otherwise."""
+    path_is_added_unpatched = fixture_repo.path_is_added
+
+    def path_check_timing_out_for_one_path(repo_dir, base, head, path):
+        if path == timing_out_path:
+            raise subprocess.TimeoutExpired(["git", "diff"], 10.0)
+        return path_is_added_unpatched(repo_dir, base, head, path)
+
+    monkeypatch.setattr(fixture_repo, "path_is_added", path_check_timing_out_for_one_path)
+
+
 def _repo_whose_introducing_commit_adds_modifies_and_renames(
     tmp_path: Path,
 ) -> tuple[Path, str, str, dict[str, list[str]], dict[str, str]]:
     """Returns (repo, base_sha, introducing_sha, paths_by_flag, path_by_kind). The introducing commit adds
-    `added.py`, modifies `modified.py`, and renames `renamed_from.txt` to `renamed_to.txt` with edits.
+    `_ADDED_PATH`, modifies `modified.py`, and renames `renamed_from.txt` to `renamed_to.txt` with edits.
     `paths_by_flag` maps the `at base:` value `confirm` shows ("yes" or "no") to the paths that read it against
     `base_sha`. `path_by_kind` maps "added", "modified", and "renamed" to the path the commit leaves in that state."""
     repo = _init_repo(tmp_path / "repo")
     _write(repo, "modified.py", "value = 1\n")
     _write(repo, "renamed_from.txt", "line one\nline two\nline three\nline four\n")
     base_sha = _commit(repo, "seed the base")
-    _write(repo, "added.py", "added = 1\n")
+    _write(repo, _ADDED_PATH, "added = 1\n")
     _write(repo, "modified.py", "value = 2\n")
     (repo / "renamed_from.txt").rename(repo / "renamed_to.txt")
     _write(repo, "renamed_to.txt", "line one\nline two edited\nline three\nline four\n")
     introducing_sha = _commit(repo, "add a file, modify one, and rename one with edits")
-    path_by_kind = {"added": "added.py", "modified": "modified.py", "renamed": "renamed_to.txt"}
+    path_by_kind = {"added": _ADDED_PATH, "modified": "modified.py", "renamed": "renamed_to.txt"}
     paths_by_flag = {"yes": [path_by_kind["modified"]], "no": [path_by_kind["added"], path_by_kind["renamed"]]}
     return repo, base_sha, introducing_sha, paths_by_flag, path_by_kind
 
 
-def _confirm_workspace_by_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str,
+def _confirm_workspace_by_path_choice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choose_paths: Callable[[dict[str, list[str]], dict[str, str]], list[str]],
 ) -> tuple[Path, Path, Path]:
     """Returns (repo, local_dir, defects_path) for one `szz_candidates.json` holding a candidate `c-<position>` per
-    flag ("yes" or "no"), each at a path that reads that flag against its base commit. Each passes every check."""
-    repo, base_sha, introducing_sha, paths_by_flag, _path_by_kind = (
+    path `choose_paths(paths_by_flag, path_by_kind)` returns. Each passes every check."""
+    repo, base_sha, introducing_sha, paths_by_flag, path_by_kind = (
         _repo_whose_introducing_commit_adds_modifies_and_renames(tmp_path)
     )
     monkeypatch.setattr(run_review_bench, "REPO_ROOT", repo)
@@ -4745,12 +4771,29 @@ def _confirm_workspace_by_flag(
     defects.save_candidates(local_dir / "szz_candidates.json", [
         Candidate(**_candidate_kwargs(
             id=f"c-{position}", base_commit=base_sha, head_commit=introducing_sha, fix_commit=introducing_sha,
-            description=f"value {position} was left at its stale initial value.",
-            evidence={"path": paths_by_flag[flag][0]},
+            description=f"value {position} was left at its stale initial value.", evidence={"path": path},
         ))
-        for position, flag in enumerate(flags, start=1)
+        for position, path in enumerate(choose_paths(paths_by_flag, path_by_kind), start=1)
     ])
     return repo, local_dir, tmp_path / "defects.json"
+
+
+def _confirm_workspace_by_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str,
+) -> tuple[Path, Path, Path]:
+    """One candidate per flag ("yes" or "no"), each at a path that reads that flag against its base commit."""
+    return _confirm_workspace_by_path_choice(
+        tmp_path, monkeypatch, lambda paths_by_flag, _path_by_kind: [paths_by_flag[flag][0] for flag in flags],
+    )
+
+
+def _confirm_workspace_by_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *kinds: str,
+) -> tuple[Path, Path, Path]:
+    """One candidate per kind ("added", "modified" or "renamed"), each at the path the introducing commit leaves in that state."""
+    return _confirm_workspace_by_path_choice(
+        tmp_path, monkeypatch, lambda _paths_by_flag, path_by_kind: [path_by_kind[kind] for kind in kinds],
+    )
 
 
 def _declined_ids_path(local_dir: Path) -> Path:
@@ -5378,7 +5421,7 @@ class TestConfirmCli:
                     id="concurrent", source="szz", lens="staff-backend-engineer",
                     base_commit=_SHA_A, head_commit=_SHA_B, fix_commit=_SHA_C,
                     fix_date="2026-01-01T00:00:00+00:00", description="a concurrently appended defect.",
-                    path="app.py", file_is_markdown=False,
+                    path="app.py", file_is_markdown=False, file_is_added=False,
                 )
                 defects.save_confirmed_defects(path, [*result, concurrent_defect])
             return result
@@ -5408,7 +5451,7 @@ class TestConfirmCli:
             return ConfirmedDefect(
                 id=defect_id, source="szz", lens="staff-backend-engineer", base_commit=_SHA_A, head_commit=_SHA_B,
                 fix_commit=_SHA_C, fix_date="2026-01-01T00:00:00+00:00", description=f"{defect_id} description.",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             )
 
         defects.save_confirmed_defects(defects_path, [confirmed("loaded")])
@@ -5649,7 +5692,8 @@ class TestConfirmCli:
         # The excerpt holder is already confirmed, so it does not await.
         defects.save_confirmed_defects(defects_path, [ConfirmedDefect(
             id="src-1", source="szz", lens="staff-backend-engineer", fix_date="2026-01-01T00:00:00+00:00",
-            description="an earlier confirmed description.", path="app.py", file_is_markdown=False, **commits,
+            description="an earlier confirmed description.", path="app.py", file_is_markdown=False,
+            file_is_added=False, **commits,
         )])
         _feed_answers(monkeypatch, terminal=False)
 
@@ -6061,7 +6105,7 @@ class TestConfirmCli:
         defects.save_confirmed_defects(defects_path, [ConfirmedDefect(
             id="pc-old", source="pr-comment", lens="staff-backend-engineer", base_commit=_SHA_A, head_commit=_SHA_B,
             fix_commit=_SHA_C, fix_date="2026-01-01T00:00:00+00:00", description="confirmed earlier.",
-            path="app.py", file_is_markdown=False,
+            path="app.py", file_is_markdown=False, file_is_added=False,
         )])
         _feed_answers(monkeypatch, "y", "", "n", "y", "")
 
@@ -6387,10 +6431,10 @@ class TestConfirmCli:
 
         prompt_by_presented_id = self._prompt_by_presented_id(capsys.readouterr().err)
         assert sorted(prompt_by_presented_id) == ["c-1", "c-2"]
-        assert "  path: added.py\n  at base: no\n" in prompt_by_presented_id["c-1"]
+        assert f"  path: {_ADDED_PATH}\n  at base: no\n" in prompt_by_presented_id["c-1"]
         assert "  path: modified.py\n  at base: yes\n" in prompt_by_presented_id["c-2"]
 
-    def test_an_absent_base_commit_is_rejected_at_prompt_time_without_a_flag_line_and_the_run_continues(
+    def test_an_absent_base_commit_is_rejected_before_any_prompt_without_a_flag_line_and_the_run_continues(
         self, tmp_path, monkeypatch, capsys,
     ):
         _repo, local_dir, defects_path, _fix_sha = _confirm_workspace(
@@ -6401,12 +6445,54 @@ class TestConfirmCli:
         assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
 
         stderr = capsys.readouterr().err
-        assert "rejected c-1 -- could not read its commit subjects (" in stderr
+        assert f"rejected c-1 -- {_PATH_STATUS_REJECTION_FRAGMENT}" in stderr
+        assert stderr.index("rejected c-1") < stderr.index("[y/n/q]")
         assert "candidate c-1" not in stderr
         assert stderr.count("  at base: ") == 1
         assert stderr.count("[y/n/q]") == 1
         assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-2"]
         assert "confirm: 1 appended, 0 skipped, 1 rejected" in stderr
+
+    @pytest.mark.parametrize(
+        ("kind", "expected_file_is_added"),
+        [("added", True), ("modified", False), ("renamed", False)],
+    )
+    def test_the_approved_record_stores_the_computed_file_is_added(
+        self, tmp_path, monkeypatch, kind, expected_file_is_added,
+    ):
+        _repo, local_dir, defects_path = _confirm_workspace_by_kind(tmp_path, monkeypatch, kind)
+        _feed_answers(monkeypatch, "y", "")
+
+        assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
+
+        (approved,) = defects.load_confirmed_defects(defects_path)
+        assert approved.file_is_added is expected_file_is_added
+
+    def test_a_timeout_computing_file_is_added_rejects_only_that_candidate(self, tmp_path, monkeypatch, capsys):
+        _repo, local_dir, defects_path = _confirm_workspace_by_kind(tmp_path, monkeypatch, "added", "modified")
+        _stub_path_is_added_timing_out_for(monkeypatch, _ADDED_PATH)
+        _feed_answers(monkeypatch, "y", "")
+
+        assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
+
+        stderr = capsys.readouterr().err
+        assert f"rejected c-1 -- {_PATH_STATUS_REJECTION_FRAGMENT}" in stderr
+        assert [d.id for d in defects.load_confirmed_defects(defects_path)] == ["c-2"]
+
+    def test_file_is_added_follows_the_base_to_head_change_not_the_base_to_fix_change(self, tmp_path, monkeypatch):
+        repo, local_dir, defects_path = _confirm_workspace_by_kind(tmp_path, monkeypatch, "added")
+        (repo / _ADDED_PATH).rename(repo / "added_then_moved.py")
+        fix_sha = _commit(repo, "move the added file away")
+        (candidate,) = defects.load_candidates(local_dir / "szz_candidates.json")
+        # Base to the fix commit lists no record for the original path, so a status read against `fix_commit` would store False.
+        defects.save_candidates(local_dir / "szz_candidates.json", [dataclasses.replace(candidate, fix_commit=fix_sha)])
+        _feed_answers(monkeypatch, "y", "")
+
+        assert run_review_bench.cmd_confirm(_confirm_args(local_dir, defects_path)) == 0
+
+        (approved,) = defects.load_confirmed_defects(defects_path)
+        assert approved.fix_commit == fix_sha
+        assert approved.file_is_added is True
 
     def test_a_candidate_whose_flag_check_times_out_is_prompted_as_unknown_and_takes_a_y(
         self, tmp_path, monkeypatch, capsys,
