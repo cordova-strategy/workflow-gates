@@ -50,7 +50,7 @@ def _at_cap() -> msr.GeneratedSkill:
     return msr.generated_skills()[1]
 
 
-def _cut_copy(skill: msr.GeneratedSkill, total_code_points: int = 20_000) -> str:
+def _cut_copy(skill: msr.GeneratedSkill, total_code_points: int = CUT_LENGTH) -> str:
     marker_line = "\n" + skill_reinjection.TRUNCATION_MARKER
     return (PREFIX + _body_text(skill))[: total_code_points - len(marker_line)] + marker_line
 
@@ -123,12 +123,31 @@ class TestCommandLine:
     @pytest.mark.parametrize(
         "argv",
         [["--timeout-s", "60"], ["--budget-cap-usd", "2.5"], ["--budget-cap-usd", "0", "--timeout-s", "60"],
-         ["--budget-cap-usd", "2.5", "--timeout-s", "-1"]],
-        ids=["no-budget-cap", "no-timeout", "zero-budget-cap", "negative-timeout"],
+         ["--budget-cap-usd", "2.5", "--timeout-s", "-1"], ["--budget-cap-usd", "nan", "--timeout-s", "60"],
+         ["--budget-cap-usd", "inf", "--timeout-s", "60"], ["--budget-cap-usd", "1e999", "--timeout-s", "60"]],
+        ids=["no-budget-cap", "no-timeout", "zero-budget-cap", "negative-timeout", "nan-budget-cap",
+             "infinite-budget-cap", "overflowing-budget-cap"],
     )
-    def test_the_parser_rejects_a_missing_or_non_positive_cap(self, argv: list[str]) -> None:
+    def test_the_parser_rejects_a_missing_non_positive_or_non_finite_cap(self, argv: list[str]) -> None:
         with pytest.raises(SystemExit):
             msr.build_arg_parser().parse_args(argv)
+
+
+class TestRunFields:
+    @pytest.mark.parametrize(
+        ("timed_out", "exit_status", "expected"),
+        [(False, 0, True), (False, 1, False), (False, None, False), (False, -9, False),
+         (True, 0, False), (True, 1, False), (True, None, False), (True, -9, False)],
+    )
+    def test_the_last_cost_is_the_runs_cost_only_for_an_untimed_clean_exit(
+        self, timed_out: bool, exit_status: int | None, expected: bool,
+    ) -> None:
+        run = msr.RunFields(
+            session_id="session-under-test", claude_version=CLAUDE_VERSION, model=STREAM_MODEL,
+            exit_status=exit_status, stderr_tail="", timed_out=timed_out, turn_uuids=[], results=[], wall_time_s=1.0,
+        )
+
+        assert run.last_cost_is_the_runs_cost is expected
 
 
 class TestStreamParsing:
@@ -165,8 +184,8 @@ class TestAnalyseCopy:
 
         analysis = msr.analyse_copy("over", content, over)
 
-        assert analysis.lengths.code_points == 20_000
-        assert analysis.lengths.utf16_units == 20_000 + content.count(ASTRAL_CHARACTER)
+        assert analysis.lengths.code_points == CUT_LENGTH
+        assert analysis.lengths.utf16_units == CUT_LENGTH + content.count(ASTRAL_CHARACTER)
         assert analysis.lengths.utf8_bytes == len(content.encode("utf-8"))
         assert analysis.ends_in_marker is True
         assert analysis.holds_frontmatter is False
@@ -391,7 +410,7 @@ class TestWholeRun:
         self, whole_run: _WholeRun, capsys: pytest.CaptureFixture[str],
     ) -> None:
         over_content = _cut_copy(_over())
-        over_utf16_units = 20_000 + over_content.count(ASTRAL_CHARACTER)
+        over_utf16_units = CUT_LENGTH + over_content.count(ASTRAL_CHARACTER)
         over_utf8_bytes = len(over_content.encode("utf-8"))
         escaped_prefix = PREFIX.replace("\n", "\\n")
         whole_run.stub_launch(
@@ -461,7 +480,7 @@ class TestWholeRun:
         assert report["session_store"] == str(whole_run.store_dir)
         assert [copy["name"] for copy in report["copies"]] == ["over", "at-cap"]
         assert report["copies"][0] == {
-            "name": "over", "code_points": 20_000, "utf16_units": over_utf16_units, "utf8_bytes": over_utf8_bytes,
+            "name": "over", "code_points": CUT_LENGTH, "utf16_units": over_utf16_units, "utf8_bytes": over_utf8_bytes,
             "ends_in_marker": True, "holds_frontmatter": False, "holds_whole_body": False,
             "prefix": escaped_prefix, "prefix_code_points": len(PREFIX), "tail": None,
         }

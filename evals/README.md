@@ -718,9 +718,10 @@ recorded or synthetic streams, no live sessions.
 eval. One headless `claude -p` session invokes two generated skills, then
 `/compact`. The script prints the length of each skill copy Claude Code
 re-attached after that compaction, and whether it cut that copy. It prints
-measurements, never a pass or fail. Its design lives in
-[`.claude/plans/skill-char-cap.md`](../.claude/plans/skill-char-cap.md) (M7) —
-this is a pointer, not a restatement.
+measurements, never a pass or fail. Its design is in
+[`.claude/plans/skill-char-cap.md`](../.claude/plans/skill-char-cap.md).
+This file's "Why local only — never CI" section applies: the run is one paid
+session.
 
 ```bash
 scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
@@ -728,12 +729,20 @@ scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
 ```
 
 Both caps are required and have no default. Spend can pass the
-`--max-budget-usd` cap that `--budget-cap-usd` sets.
+`--max-budget-usd` cap that `--budget-cap-usd` sets. A cap below the run's true
+cost stops the session part-way, and the spend up to the cap still counts.
+Choose both caps from the observed run under "Runtime cost" below.
+
+The exit code is 0 whenever the script finishes without raising, even after a
+timeout or a failed session. Read `timed_out`, `exit_status` and each result's
+`subtype` in the report.
 
 `--timeout-s` bounds the `claude -p` session, not the script. `--help` prints
 how much longer the script can run, plus the analysis, so set any outer time
-limit above that. `MAX_RUN_PAST_TIMEOUT_S` in the script sums that bound from
-these constants:
+limit above that. The outer limit must send SIGTERM: the script routes it into
+`KeyboardInterrupt`, which kills the child. SIGKILL cannot be routed, so it
+strands the child and the temporary project directory. `MAX_RUN_PAST_TIMEOUT_S`
+in the script sums that bound from these constants:
 
 - `review_bench.runner._ENVIRONMENT_READ_TIMEOUT_S` bounds the
   `claude --version` probe before launch.
@@ -745,12 +754,22 @@ these constants:
 
 The script never deletes the session's transcript store. It prints the store's
 path, and you delete that directory by hand once you have read the run. The
-`--json` report holds that path and the run's stderr, so point it outside the
-repository.
+store is a directory named from the run's own temporary project path, so it
+holds only this run's session. The run leaves the store in place by design.
+The `--json` report holds that path and the run's stderr, so point it outside
+the repository.
+
+The run passes no `--model`, so the child uses the default model the CLI
+resolves, and the report's `model` field names it.
 
 Runtime cost: one run on 2026-12-05 (Claude Code 2.1.337, `claude-sonnet-5-5`)
-took 10.3 s and reported a final `total_cost_usd` of 0.1415. Whether that
-figure covers the `/compact` turn is unverified.
+took 10.3 s and reported a final `total_cost_usd` of 0.1415. That figure
+belongs to `claude-sonnet-5-5` and does not carry over to another model.
+`total_cost_usd` is the nominal dollar unit described under "Costs are nominal
+dollars" in the "Main session rule adherence gate" section above, so under
+subscription auth it is a unit of account, not a charge. Whether the figure
+covers the `/compact` turn is unverified. Set `--budget-cap-usd` and
+`--timeout-s` above these observed values.
 
 Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
 synthetic transcripts, no live sessions.

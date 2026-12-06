@@ -122,7 +122,7 @@ MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST = "evals/test_measure_main_session_rule
 MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST = "evals/test_main_session_rule_adherence_fixtures.py"
 MAIN_SESSION_RULE_ADHERENCE_FIXTURES_DIR = "evals/fixtures/main-session-rule-adherence"
 # The skill re-injection eval: its module imports measure_subagent_model_resolution, run_skill_evals and
-# review_bench.runner, so it folds into the same review_bench predicate.
+# review_bench.runner, so an edit to any of them must select its test.
 MEASURE_SKILL_REINJECTION = "evals/measure_skill_reinjection.py"
 MEASURE_SKILL_REINJECTION_TEST = "evals/test_measure_skill_reinjection.py"
 # The seeded projects the gate copies into every sample and hashes into its run header; its tests assert on their content.

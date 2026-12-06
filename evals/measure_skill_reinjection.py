@@ -8,8 +8,7 @@ One session invokes two generated skills, `over` and `at-cap`, then `/compact`. 
 every skill copy after the transcript's last compaction boundary, and the skill-reinjection counter over the whole
 transcript. It prints measurements and no verdict: a person reads them.
 
-The child keeps its built-in tools. The probe this eval ports measured with them, and whether a typed skill command
-still re-attaches under `--tools ""` is unmeasured.
+The child keeps its built-in tools. Whether a typed skill command still re-attaches under `--tools ""` is unmeasured.
 
 Stream-json facts this module relies on, from the vendor docs as fetched 2026-12-05:
 - Each user turn is one newline-terminated JSON line on stdin (https://code.claude.com/docs/en/errors.md) in the shape
@@ -37,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import sys
@@ -61,7 +61,7 @@ from transcript_analysis import corpus, skill_reinjection  # noqa: E402
 
 OVER_SKILL = "over"
 AT_CAP_SKILL = "at-cap"
-# Twice the 20,000-character cut Claude Code 2.1.330 applied in the probe, so the cut lands inside the body.
+# Twice the 20,000-character cut observed in Claude Code 2.1.330, so the cut lands inside the body.
 OVER_SKILL_CODE_POINTS = 40_000
 # The skill character cap under test, counted over the whole file, frontmatter included.
 AT_CAP_SKILL_CODE_POINTS = 19_000
@@ -373,7 +373,8 @@ def analyse_copy(name: str, content: str, skill: GeneratedSkill | None) -> CopyA
 
 
 def _skill_copies(attachment: object) -> Iterator[tuple[str, str]]:
-    """Skips a malformed entry, which the counter reports as a scan gap."""
+    """Skips a malformed entry. The counter reports it as a scan gap only in the first `invoked_skills` attachment after a
+    boundary. It records each later one as `unpaired-attachment` and does not read its entries."""
     if not isinstance(attachment, dict) or attachment.get("type") != skill_reinjection._INVOKED_SKILLS_ATTACHMENT_TYPE:
         return
     skills = attachment.get("skills")
@@ -609,8 +610,8 @@ def run_measurement(*, budget_cap_usd: float, timeout_s: int) -> MeasurementRepo
 
 def _positive_float(text: str) -> float:
     value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError(f"must be above 0, got {text}")
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a finite number above 0, got {text}")
     return value
 
 

@@ -1337,7 +1337,9 @@ _DRY_RUN_REPO_DIR_PLACEHOLDER = Path("<repo-dir-not-provided>")
 
 
 def main() -> int:
-    # Same rationale as msmr.route_termination_signals_to_keyboard_interrupt().
+    # SIGHUP and SIGTERM become KeyboardInterrupt, so a hangup or kill also kills the `start_new_session` child.
+    # An ignored SIGHUP, as under `nohup`, stays ignored.
+    # This body is intentionally inline rather than a call to msmr.route_termination_signals_to_keyboard_interrupt().
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
         signal.signal(signal.SIGHUP, signal.default_int_handler)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
