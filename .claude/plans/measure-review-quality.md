@@ -132,7 +132,7 @@ Why the stratum exists is a hypothesis, not a finding. Arm 1 reads a changed fil
 - audit-sample members of the model screen that the engineer confirms, whatever their class.
 
 The stratum is therefore not a random sample of added candidates. Its report text in `evals/README.md`, the PR 2b body (gate 8), and PR 3's report name its population as the engineer-confirmed added fixtures reached by those three routes. The session draws before `confirm`, after the screen and its ID-set checks (Dispatch 1a), and no repository code implements the draw:
-1. Before drawing, the session tells the engineer how many existing records the backfill marked added. The count stays local.
+1. Before drawing, the session tells the engineer how many existing records the backfill marked added. The backfilled `file_is_added` booleans in `defects.json` publish that count.
 2. The pool is the screen's list without its audit sample, or every undecided candidate when no screen runs. Undecided means on a shortlist, not declined, and not in `defects.json`. Every audit-sample member stays listed whatever its class, because the briefing already put it to the engineer.
 3. The session classifies each pool candidate with the helper, on its `base_commit`, `head_commit`, and `evidence["path"]`. A candidate whose commits do not resolve locally, or whose git call times out, is left off the list, and the two are counted apart. Only the unresolved count is the `fetch-candidate-commits` trigger (Dispatch 1a, "Commit availability").
 4. It groups the added candidates by fixture and sets aside every fixture that an added record in `defects.json` already holds, whose candidates stay undecided. It sorts the remaining fixture keys and shuffles them with `random.Random(seed)`, under a freshly chosen seed. It takes fixtures in that order until existing and drawn added fixtures reach 32 or the pool runs out, and lists every added candidate on each drawn fixture. Each candidate on a remaining fixture therefore has the same chance of being drawn.
@@ -1319,7 +1319,9 @@ The tests must show these behaviors, all offline. No test launches `claude`.
    The engineer approves the figure before any baseline run, because every run spends their own account (G5). The figure is shown at the terminal and is not committed (row 50).
 8. **Freeze (PR 2b).** The steps, in order:
    1. Run `freeze` from a checkout at main after PR 2a and the added-stratum PR have merged. The arm snapshots are the ones `snapshot-arms` wrote before the smoke campaign (gate 6). `freeze` refuses unless its preconditions hold (Freeze preconditions).
-   2. Run the composition check in `docs/private-project-redaction.md` § "New figures against the grandfathered set" once for the `source` breakdown, which `defects.json` publishes first. It names the `pr-comment` counts too.
+   2. Run the composition check in `docs/private-project-redaction.md` § "New figures against the grandfathered set" on every figure in the two breakdowns that `defects.json` newly publishes:
+      - the `source` breakdown, which also names the `pr-comment` counts;
+      - the added breakdown, which the `file_is_added` booleans publish. It covers every count of confirmed records that depends on `file_is_added`. Every gate's and stratum's count depends on it, because `gate_of` sends an added record to the added stratum before it reads `GATING_RULE`. The breakdown therefore includes the per-gate counts that `freeze` writes to `conditions.json`, every per-gate, per-stratum and per-cell count that PR 3 reports, and the confirmed added fixture count N.
    3. Check every added record in `defects.json` against the `.local/` draw note, and confirm that each reached the stratum by one of its three routes (Defect set, "The added sample").
    4. Open PR 2b with the body statements below, then review and merge it before any baseline run.
 
