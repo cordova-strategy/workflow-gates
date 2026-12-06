@@ -135,7 +135,7 @@
 #   - On a call whose guard allows a write after the pre-check found the lock
 #     file absent, this hook sends its note with an allow for the whole command.
 #     - Every other command on that call, an unlock included, skips the
-#       permission prompt, bar the exceptions the first page below lists,
+#       permission prompt, bar the exceptions Claude Code's hooks reference lists,
 #       though deny and ask rules still apply
 #       (Claude Code's hooks reference,
 #       https://code.claude.com/docs/en/hooks.md § "PreToolUse decision control";

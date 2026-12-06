@@ -4234,7 +4234,10 @@ _lib_worktree_lock_is_mine() {
 #   its header names. A reason of any other shape Claude Code writes, such as
 #   kind `session` or one a later release adds, gets the deny for a lock reason
 #   the guard cannot parse, which defers to the engineer. So does a reason
-#   git quotes in its porcelain, by default one holding a non-ASCII byte.
+#   git quotes in its porcelain, by default one holding a non-ASCII byte. A
+#   subagent cannot act on the deferral to the engineer, so every
+#   isolated-subagent write denies until the engineer unlocks the worktree or
+#   the parser is updated.
 # - Two live Claude Code processes in different PID namespaces that share one
 #   worktree directory and hold the same PID each treat the other's lock as
 #   their own. The guard assumes one PID namespace per worktree.
