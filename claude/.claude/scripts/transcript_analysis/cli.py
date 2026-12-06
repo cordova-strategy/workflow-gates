@@ -72,6 +72,7 @@ from transcript_analysis.reviewer_yield import _add_reviewer_yield_subparser
 from transcript_analysis.routing_guard import (
     _add_routing_guard_subparser,
 )
+from transcript_analysis.routing_study import _add_routing_study_subparser
 from transcript_analysis.scope import _SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR
 from transcript_analysis.sessions import (
     _add_sessions_subparser,
@@ -169,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_sessions_subparser(sub)
     _add_friction_count_subparser(sub)
     _add_routing_guard_subparser(sub)
+    _add_routing_study_subparser(sub)
 
     return parser
 

@@ -121,6 +121,14 @@ def _size_bucket_bounds() -> list[tuple[int, int | None]]:
     return list(zip(_SIZE_BUCKET_LOWER_EDGES, uppers, strict=True))
 
 
+def _size_bucket_index(lines: int) -> int | None:
+    """None for a negative count, which a ledger row gives when its additions plus deletions sum below 0."""
+    for index, (lower, upper) in enumerate(_size_bucket_bounds()):
+        if lines >= lower and (upper is None or lines < upper):
+            return index
+    return None
+
+
 def _compute_within_pr_trend(records: Sequence[_PrRecord]) -> dict:
     """Spearman's rho of round index against round dollars for each PR with enough rounds, summarized.
     A PR whose rho is undefined (every round cost the same) is skipped."""
@@ -149,8 +157,8 @@ def _compute_aggregates(records: Sequence[_PrRecord]) -> dict:
     measured = {measure: [getattr(record, measure) for record in records] for measure in _MEASURES}
 
     buckets = []
-    for lower, upper in _size_bucket_bounds():
-        in_bucket = [record for record in records if record.lines >= lower and (upper is None or record.lines < upper)]
+    for bucket_index, (lower, upper) in enumerate(_size_bucket_bounds()):
+        in_bucket = [record for record in records if _size_bucket_index(record.lines) == bucket_index]
         buckets.append({
             "lower": lower,
             "upper": upper,

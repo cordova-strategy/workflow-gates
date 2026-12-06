@@ -380,14 +380,50 @@ def test_routing_gate_design_record_cites_routing_guard_section() -> None:
     )
 
 
+def test_routing_gate_design_record_cites_routing_study_section() -> None:
+    """The routing-gate design record's routing-study paragraph points to
+    `docs/transcript-analysis.md` § "routing-study" for how to run, pool and
+    read the study.
+
+    The record defers to that section instead of restating the procedure,
+    and docs/*.md sits outside the generic skill-citation sweep, so a heading
+    rename would otherwise orphan the pointer with no reader-visible symptom.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / "docs" / "design-decisions" / "review-orchestrator-routing-gate.md",
+        "docs/transcript-analysis.md",
+        "routing-study",
+        repo_root=REPO_ROOT,
+    )
+
+
+def test_transcript_analysis_doc_cites_data_file_read_hook_heading() -> None:
+    """docs/transcript-analysis.md cites `docs/security-hardening.md`
+    § "Arming the data-file read hook" somewhere — it resolves to a real
+    heading there.
+
+    The `correction-candidates` and `routing-study` sections point there for
+    the hook whose extension rule covers `correction-candidates`' `--out`
+    files and `routing-study`'s run files. docs/*.md sits outside the generic
+    skill-citation sweep, so a heading rename there would otherwise orphan
+    the pointer with no reader-visible symptom.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / "docs" / "transcript-analysis.md",
+        "docs/security-hardening.md",
+        "Arming the data-file read hook",
+        repo_root=REPO_ROOT,
+    )
+
+
 @pytest.mark.parametrize(
     "pr_cost_heading",
-    ["Data", "Residual replication paths the git-tree check doesn't close"],
+    ["Data", "Residual replication paths the git-tree check doesn't close", "Combining exports"],
 )
 def test_transcript_analysis_doc_cites_real_pr_cost_headings(pr_cost_heading: str) -> None:
-    """docs/transcript-analysis.md cites `docs/pr-cost.md` § "Data" and
-    § "Residual replication paths the git-tree check doesn't close" somewhere
-    — each resolves to a real heading there.
+    """docs/transcript-analysis.md cites `docs/pr-cost.md` § "Data",
+    § "Residual replication paths the git-tree check doesn't close" and
+    § "Combining exports" somewhere — each resolves to a real heading there.
 
     The doc defers to pr-cost's ledger rules instead of restating them, and
     docs/*.md sits outside the generic skill-citation sweep, so a heading

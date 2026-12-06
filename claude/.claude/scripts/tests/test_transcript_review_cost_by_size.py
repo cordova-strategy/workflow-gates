@@ -262,6 +262,14 @@ def _label_lines_with_figures_masked(report_lines: list[str]) -> list[str]:
     ]
 
 
+class TestSizeBucketIndex:
+    @pytest.mark.parametrize(("lines", "bucket"), [
+        (-1, None), (0, 0), (149, 0), (150, 1), (399, 1), (400, 2), (799, 2), (800, 3),
+    ])
+    def test_a_count_falls_in_the_bucket_whose_lower_edge_is_inclusive_and_a_negative_one_in_none(self, lines, bucket):
+        assert review_cost_by_size._size_bucket_index(lines) == bucket
+
+
 class TestPrintPrRows:
     def test_rows_sort_by_lines_ascending_then_pr_number_ascending(self, capsys):
         records = [
