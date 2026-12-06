@@ -875,8 +875,9 @@ confirmed record. The engineer does not rule on it. It is true when the
 candidate's path has status `A` in `git diff --find-renames` from the base to
 the head commit, so a new file, a copy, and a rename too dissimilar to pair are
 added, and a rename with or without edits is not. A candidate whose base commit
-does not resolve is rejected before the first prompt, and on the `--answers-file`
-route an `n` row for it is skipped as rejected and not recorded as declined.
+does not resolve is rejected before the first prompt. On the `--answers-file`
+route, an `n` row for such a candidate is skipped as rejected and not recorded
+as declined.
 
 A candidate that shares its head, fix, and path with a candidate from another
 source is annotated with that candidate's ID, source, and status (confirmed,
@@ -989,9 +990,13 @@ before any prompt.
 After the last prompt, `confirm` pins each accepted candidate's fix
 commit under `refs/review-bench/`, then appends the candidates to
 `defects.json`, each with `file_is_markdown`, the computed `file_is_added`, and
-the candidate's own path (the head path for a `pr-comment`). A defects-format
-file outside the repository fails to load until each record carries
-`file_is_added`, so backfill it or re-confirm it with `confirm --defects-path`.
+the candidate's own path (the head path for a `pr-comment`). Every command
+loads the defects file through `load_confirmed_defects`, which refuses a file
+whose records lack `file_is_added`, `confirm --defects-path` included. To
+migrate such a file, add a boolean `file_is_added` to each record, computed by
+`fixture_repo.path_is_added(repo_dir, base_commit, head_commit, path)`. Write
+the list back as `json.dumps(records, indent=2, sort_keys=True)` plus a
+trailing newline, the format `save_confirmed_defects` writes.
 An interrupt in that pin-and-write phase can leave earlier pins in place and
 writes no defect. `confirm` aborts when `defects.json` differs from what it
 loaded. It prints model-derived text with control characters as backslash

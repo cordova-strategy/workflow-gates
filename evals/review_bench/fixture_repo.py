@@ -338,8 +338,7 @@ def path_diff_status(repo_dir: Path, base: str, head: str, path: str) -> str | N
     appears only inside the new path's `R` record and is never matched, so it
     reads None too. Rename detection runs over the whole tree, as the
     fixture's own diffs do, so a renamed path reads `R` and an unpaired one
-    reads `A`. An `R` record carries two paths and matches on the second.
-    Raises CalledProcessError / TimeoutExpired when git fails."""
+    reads `A`. Raises CalledProcessError / TimeoutExpired when git fails."""
     result = subprocess.run(
         ["git", "diff", "-z", "--name-status", "--find-renames", base, head], cwd=repo_dir, check=True,
         timeout=_LOCAL_GIT_TIMEOUT_S, capture_output=True, env=isolated_git_environment(),
