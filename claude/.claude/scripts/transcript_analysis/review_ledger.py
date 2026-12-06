@@ -340,7 +340,6 @@ class LedgerArchive:
         if subtree.state is not _branch_records.SubtreeState.PRESENT:
             return _RootLookup(subtree.state, [])
         gaps: Counter[str] = Counter()
-        # iterdir, not glob, because Path.glob returns nothing for a directory it cannot list.
         entries = scope._list_dir_recording_gaps(subtree.directory, gaps, _GAP_COPY_DIR)
         if gaps:
             return _RootLookup(_branch_records.SubtreeState.UNREADABLE, [])

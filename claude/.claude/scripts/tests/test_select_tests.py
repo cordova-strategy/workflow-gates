@@ -1925,9 +1925,10 @@ class TestSelectPytestTargets:
     def test_branch_records_module_change_selects_review_ledger_script_test(self):
         """_branch_records.py sits outside the transcript_analysis/ package, but review_ledger imports it, and
         test_review_ledger_script.py reaches review_ledger through author_outcome.
-        The test path is hand-typed so a constant retyped to another existing file fails here."""
-        assert (_REPO_ROOT / _mod.BRANCH_RECORDS_MODULE).is_file()
-        result = _mod.select_pytest_targets([_mod.BRANCH_RECORDS_MODULE])
+        Both paths are hand-typed so a constant retyped to another existing file fails here."""
+        changed_path = "claude/.claude/scripts/_branch_records.py"
+        assert (_REPO_ROOT / changed_path).is_file()
+        result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
         assert "claude/.claude/hooks/tests/test_review_ledger_script.py" in result.target_paths
 
@@ -1956,7 +1957,7 @@ class TestSelectPytestTargets:
             "claude/.claude/scripts/transcript_analysis/friction_count.py",
             _mod.CONFIG_MODULE,
             _mod.CONFIG_DIR_MODULE,
-            _mod.BRANCH_RECORDS_MODULE,
+            "claude/.claude/scripts/_branch_records.py",
         ],
         ids=["script", "package-module", "config", "config-dir", "branch-records"],
     )
