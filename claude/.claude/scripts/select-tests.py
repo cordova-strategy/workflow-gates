@@ -197,6 +197,8 @@ CODE_FILE_SIZE_TEST_PATH = "claude/.claude/tests/test_code_file_size.py"
 CODE_FILE_SIZE_EXCEPTIONS_TOML = "code-file-size-exceptions.toml"
 CODE_FILE_SIZE_MODULE_PATH = "claude/.claude/tests/code_file_size.py"
 
+# test_pytest_collection_config.py loads this file by path at module level, outside SCRIPTS_TESTS_DIR.
+# This script's exception row names test_select_tests.py, redundant with SCRIPTS_TESTS_DIR, so it runs if the scripts row breaks.
 SELECT_TESTS_SCRIPT = "claude/.claude/scripts/select-tests.py"
 
 # test_select_tests.py's own TestCrossDomainReadCompleteness parses every
@@ -550,12 +552,9 @@ FULL_SUITE_TARGETS: tuple[str, ...] = ("claude/.claude/", "claude-skills/", "plu
 #   under-select it to claude/.claude/tests plus TICKET_REFERENCE_DISCIPLINE_TEST_PATH.
 #   This entry is what forces every importing domain's tests to run instead.
 # - pyproject.toml governs collection for all of them
-# - this script's own table can't be trusted to correctly select tests for
-#   itself once changed
 GLOBAL_TRIGGER_PATHS: frozenset[str] = frozenset({
     "claude/.claude/tests/helpers.py",
     "pyproject.toml",
-    SELECT_TESTS_SCRIPT,
 })
 
 
@@ -885,6 +884,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (_is_skill_management_or_evals_change, (SKILLS_TESTS_DIR,)),
     (lambda p: p == SKILL_AUXILIARY_FILES_MODULE, (SKILLS_TESTS_DIR,)),
     (lambda p: p == TIMING_SPLIT_MODULE, (PYTEST_COLLECTION_CONFIG_TEST_PATH,)),
+    (lambda p: p == SELECT_TESTS_SCRIPT, (PYTEST_COLLECTION_CONFIG_TEST_PATH, SELECT_TESTS_TEST_PATH)),
     (lambda p: p == CONFIG_ROWS_MODULE, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (
         lambda p: p == CONFIG_MODULE,

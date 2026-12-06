@@ -1166,10 +1166,24 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is True
         assert result.reason == "global-trigger"
 
-    def test_select_tests_self_change_global_trigger_forces_full_suite(self):
-        result = _mod.select_pytest_targets([_mod.SELECT_TESTS_SCRIPT])
-        assert result.is_full_suite is True
-        assert result.reason == "global-trigger"
+    def test_select_tests_self_change_selects_exactly_the_domain_and_row_targets_without_full_suite(self):
+        """SCRIPTS_TESTS_DIR comes from the scripts domain row, TICKET_REFERENCE_DISCIPLINE_TEST_PATH from the
+        py-source-under-claude-or-plugins exception row, CODE_FILE_SIZE_TEST_PATH from SUPPLEMENTARY_RULES, and the
+        other two from the select-tests.py exception row. Its test_select_tests.py target is deliberately redundant with
+        SCRIPTS_TESTS_DIR, so that test still runs if the scripts-directory row breaks."""
+        changed_paths = [_mod.SELECT_TESTS_SCRIPT]
+
+        result = _mod.add_supplementary_targets(_mod.select_pytest_targets(changed_paths), changed_paths)
+
+        assert result.is_full_suite is False
+        assert result.reason == "domain-selected"
+        assert result.target_paths == tuple(sorted({
+            _mod.SCRIPTS_TESTS_DIR,
+            _mod.SELECT_TESTS_TEST_PATH,
+            _mod.PYTEST_COLLECTION_CONFIG_TEST_PATH,
+            _mod.TICKET_REFERENCE_DISCIPLINE_TEST_PATH,
+            _mod.CODE_FILE_SIZE_TEST_PATH,
+        }))
 
     def test_global_trigger_precedence_over_a_matched_domain_change(self):
         """A global-trigger path mixed into a changed-set that also has a
@@ -2303,6 +2317,7 @@ class TestPytestSubprocessEnv:
 _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.SKILL_AUXILIARY_FILES_MODULE,
     _mod.TIMING_SPLIT_MODULE,
+    _mod.SELECT_TESTS_SCRIPT,
     _mod.CONFIG_ROWS_MODULE,
     _mod.CONFIG_MODULE,
     _mod.CONFIG_DIR_MODULE,
