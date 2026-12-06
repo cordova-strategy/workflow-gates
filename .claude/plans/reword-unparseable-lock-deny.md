@@ -76,7 +76,7 @@ The guard's deny for a lock with no reason it can read now names the worktree an
 
 **Per-mechanism ledger:**
 - **M1** (anchors: root, row1, row2, row3, row4, row5, row6, row7, row38). The state-2 branch prints one sentence that names the worktree root and `<git-dir>/locked` and ends with the existing deferral constant. The branch loses its `shellcheck disable=SC2016` line.
-- **M2** (anchors: row8, row9, row10, row11, row12, row45, row48). The four state-2 tests flip to the deferral and take new names. The guard-level unparseable test runs once per class of row 2. Each flipped test gains a byte-unchanged lock check and a no-reason-copy check. One new guard test covers a lock with no reason. `conftest.py` gains `_GIT_WORKTREE_UNLOCK_TEXT`, `_quoted_unlock_command`, `_worktree_lock_file` and `_guard_lock_reason`. Every asserted `git worktree unlock` literal converts to the constant. `_names_unlock_outside_the_deferral` also strips the worktree's lock-file path.
+- **M2** (anchors: row8, row9, row10, row11, row12, row45, row48). The three state-2 tests flip to the deferral and take new names. The guard-level unparseable test runs once per class of row 2, with the truncated guard lock and the lock with no reason as two of its rows. Each flipped test gains a byte-unchanged lock check and a no-reason-copy check. `conftest.py` gains `_GIT_WORKTREE_UNLOCK_TEXT`, `_quoted_unlock_command`, `_worktree_lock_file` and `_guard_lock_reason`. Every asserted `git worktree unlock` literal converts to the constant. `_names_unlock_outside_the_deferral` also strips the worktree's lock-file path.
 - **M3** (anchors: row13, row14, row15, row48). The acquire's `noclobber` write prints `_lib_worktree_guard_lock_reason`'s output plus a newline. The guard-lock format therefore has one writer. A byte assertion built from `_guard_lock_reason` pins the acquired lock.
 - **M4** (anchors: row16, row17, row18, row19, row29, row47). `_lib_worktree_fresh_lock_note` in `_lib.sh` builds the note both hooks emit. The file-writes hook passes it `$REPO_ROOT`. The git-writes hook passes it a `--show-toplevel` result computed only when the call freshly took the lock. One subdirectory test per hook asserts the quoted root. The new subprocess is heavier than reusing a value, and row 18 names the three lighter primitives and why each fails.
 - **M5** (anchors: row20, row21, row22, row23, row24, row39, row40, row46, row49, row57, row60, row63, row64, row65, row66, row67, row69, row70, row71, row73, row74, row76, row77, row78, row79, row80, row81, row82, row83). The git-writes header's no-timeout bullet keeps only its true `cd` half. Its capped-call bullet drops a count the new call breaks. Both hook headers and `docs/hooks.md` replace the restated guard rule and exemption set with pointers. Both gate headers gain a Known-gaps entry saying no hook enforces the deferral or judges `git worktree remove -f -f` or `move -f -f`, which git's own refusal advises. That entry, and each fresh-lock `allow` entry below, ends with its acceptance as debt, its revisit trigger and a pointer to `docs/hooks.md` § "Threat-model tiers", as `require-worktree-for-git-writes.sh:82-84` does. The PR body states that debt's rationale, the claim-loser race and both hooks' fresh-lock `allow` included. The file-writes header gains a Known-gaps line for its uncapped `git rev-parse` calls. Each gate header also gains a Known-gaps entry for its own fresh-lock `allow`:
@@ -92,7 +92,7 @@ The guard's deny for a lock with no reason it can read now names the worktree an
 
 **Assumption ledger:**
 1. The guard gives the state-2 deny for every lock whose reason `_lib_worktree_lock_pid` returns 2 for, and that deny's text ends "otherwise run `git worktree unlock <root>`". The branch reads no keying, so Cursor and Claude Code callers get the same text. [verified: `_lib.sh:3938-3943`, `:4341-4348`]
-2. Reasons that reach state 2 include a hand-set reason, a truncated guard lock, a Claude Code reason of a shape the harness arm does not read, and a reason git quotes in its porcelain. An empty lock reaches it too. `git worktree lock` without `--reason` leaves one, and so does a guard write killed between its create and its `printf`. For an empty lock, git's porcelain prints a bare `locked` line. The guard checks no liveness at state 2, so it cannot tell whether the lock's holder still works in the worktree. The deny's "no reason this check can read" holds for an empty lock and an unreadable reason alike. [verified: `_lib.sh:3925-3933`, `:3941-3942`, `:4140-4142`, `:4220-4224`, `:4345-4348`] [unverified: the bare `locked` line, from git-worktree(1) "Porcelain Format" as the backend reviewer relayed it. Verification 3's no-reason test exercises it]
+2. Reasons that reach state 2 include a hand-set reason, a truncated guard lock, a Claude Code reason of a shape the harness arm does not read, and a reason git quotes in its porcelain. An empty lock reaches it too. `git worktree lock` without `--reason` leaves one, and so does a guard write killed between its create and its `printf`. For an empty lock, git's porcelain prints a bare `locked` line. The guard checks no liveness at state 2, so it cannot tell whether the lock's holder still works in the worktree. The deny's "no reason this check can read" holds for an empty lock and an unreadable reason alike. [verified: `_lib.sh:3925-3933`, `:3941-3942`, `:4140-4142`, `:4220-4224`, `:4345-4348`] [verified: git-worktree(1) "Porcelain Format", read in the installed man page, whose example prints a bare `locked` line for a worktree locked with no reason] The guard test's `no-reason` row exercises that line.
 3. `_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER` holds the deferral instruction, and the two denies that already defer take it through a `%s`. [verified: `_lib.sh:4041-4044`, `:4352`, `:4365`]
 4. The guard resolves `wt_git_dir` before any path can reach state 2, so the deny can name `$wt_git_dir/locked`. [verified: `_lib.sh:4312-4320` precede the acquire at `:4323` and the reread at `:4331-4348`]
 5. The new text holds no backtick and no `$`, so the branch's `shellcheck disable=SC2016` line goes. [verified: `_lib.sh:4346` names the backticks as the disable's reason] [unverified: that SC2016 fires on nothing else in the new text. Verification 7 runs shellcheck]
@@ -145,7 +145,12 @@ The guard's deny for a lock with no reason it can read now names the worktree an
 42. (anchors: root) GH-1621 is reopened. [engineer-verified: "Reopen it (Recommended)"]
 43. (anchors: root) `docs/cursor-adapter.md` joins this plan's Critical files. [engineer-verified: "cursor-adapter.md:103"]
 44. (anchors: root) `README.md` joins this plan's Critical files. [engineer-verified: "Add the one clause (Recommended)"]
-45. Each state-2 test asserts the deny first: `result.returncode == 1` in a guard test, and `reason is not None` in a hook test. [verified: the existing checks at `test_lib_worktree_collision_guard.py:1312`, `:1383`, `test_require_worktree_for_file_writes.py:460` and `test_require_worktree_for_git_writes.py:1392`] Without the exit-code check, a guard that prints the deferral and returns 0 passes every other assertion, and its callers read that exit as an allow. [verified: `require-worktree-for-file-writes.sh:161`] Without the `None` check, a silent allow fails with an `AttributeError` and no message. [verified by the SDET reviewer in /plan-review round 2, as relayed: `conftest.py:216`] Each flipped test asserts the negative `_names_unlock_outside_the_deferral` check next. The deny check passes at red too, so the negative check makes the red run fail on the PR's headline invariant, not on the missing deferral text. The guard-level unparseable test runs once each for a hand-set reason, a harness reason of kind `session` naming the runner's own pid, and a reason holding `"`. Each case names a token from its reason that the deny must not contain. A separate guard test locks with no `--reason` (row 2). The lock-file assertion uses `_worktree_lock_file`, the path the widened helper strips, so the green run proves that strip target is the path the deny prints. The hook-level state-2 tests stay single-case. [verified: `conftest.py:197-217`; `test_lib_worktree_collision_guard.py:94-98`, `:2077-2128`] [unverified: this plan's choice of cases, following the SDET review]
+45. The three flipped state-2 tests follow five rules:
+    - Each asserts the deny first: `result.returncode == 1` in the guard-level test, and `reason is not None` in a hook test. [verified: the existing checks at `test_lib_worktree_collision_guard.py:1312`, `:1383`, `test_require_worktree_for_file_writes.py:460` and `test_require_worktree_for_git_writes.py:1392`] Without the exit-code check, a guard that prints the deferral and returns 0 passes every other assertion, and its callers read that exit as an allow. [verified: `require-worktree-for-file-writes.sh:161`] Without the `None` check, a silent allow fails with an `AttributeError` and no message. [verified by the SDET reviewer in /plan-review round 2, as relayed: `conftest.py:216`]
+    - Each asserts the negative `_names_unlock_outside_the_deferral` check next. The deny check passes at red too, so the negative check makes the red run fail on the PR's headline invariant, not on the missing deferral text.
+    - The guard-level test runs once per lock shape, over the six rows Critical files lists. Each row names the tokens from its reason that the deny must not contain. The `no-reason` row locks with no `--reason` (row 2), so it names none. [verified: `test_lib_worktree_collision_guard.py:1360-1390`, as the working tree holds it]
+    - The guard-level test's lock-file assertion uses `_worktree_lock_file`, the path the widened helper strips, so the green run proves that strip target is the path the deny prints.
+    - The hook-level state-2 tests stay single-case. [verified: `conftest.py:197-217`; `test_lib_worktree_collision_guard.py:94-98`, `:2077-2128`] [unverified: this plan's choice of cases, following the SDET review]
 46. The guard's admit rule has its home in `_lib_worktree_collision_guard`'s header, which defers self-recognition to `_lib_worktree_lock_is_mine`. [verified: `_lib.sh:4046-4065`, `:4078-4091`] `README.md:302` states the rule for users, and `docs/hooks.md:159` already ends with a pointer to that README section. [verified: those lines] The exemption set has its home in the file-writes hook's exemption block, and `README.md:296` states it for users. [verified: `require-worktree-for-file-writes.sh:79-120`; `README.md:296`] This plan decides row 39's "consider consolidating" as pointers. Each hook header points to the guard's header. The file-writes header's Known exclusion points to its exemption block. `docs/hooks.md` points to the guard's header for when the guard denies. It points to the README for how the git-writes hook reads a write's directory and for the exemption set. The README states only some of the guard's denies, so it is no pointer target for them. [verified: `README.md:296`, `:302-304`, which omit the deny for a hand-set, empty, truncated or git-quoted reason] No shell constant serves, because comment and doc prose cannot read one. [unverified: this plan's decision on that half of row 39's quote]
 47. Both fresh-lock notes build one sentence that differs only in its subject and path. [verified: `require-worktree-for-file-writes.sh:166`; `require-worktree-for-git-writes.sh:472`] This PR applies one fix to both, so the sentence moves into one `_lib.sh` helper. [verified: `claude/.claude/CLAUDE.md` § "Engineering Judgment", the structural-siblings bullet's "abstract into a shared helper once two or more share it"; `.claude/rules/bash-unit-test-seams.md`, which places a helper two hooks need in `_lib.sh`] The helper takes the root as an argument, because the file-writes hook already holds it (row 17). Its header states that the note's command works only when given the root, a consequence rather than a precondition, because the git-writes fallback can pass a directory below the root (row 18). It gets no direct unit test, because it has no branch and each hook's subdirectory test asserts its output. [unverified: this plan's choice]
 48. The format `_lib_worktree_guard_lock_reason` prints is text git stores and reads outside the guard's process. The new byte pin therefore takes it from `_guard_lock_reason`, a builder spelled out in `conftest.py`, not from `_lib.sh`. [verified: `_lib.sh:3999-4003`; `claude/.claude/CLAUDE.md` § "Engineering Judgment", the single-source bullet] The format's existing inline copies across seven test files stay (Out of scope). [verified by the SDET reviewer in /plan-review round 1, as relayed: 75 copies, docstrings included]
@@ -263,7 +268,7 @@ _lib_worktree_fresh_lock_note() {
 
 ```bash
     2)
-      printf 'this worktree (%s) is locked with no reason this check can read (see %s), so whoever locked it may still be working there — %s' "$worktree_root" "$wt_git_dir/locked" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
+      printf 'this worktree (%s) is locked with no reason this check can read, so whoever locked it may still be working there (lock file for the engineer to inspect: %s) — %s' "$worktree_root" "$wt_git_dir/locked" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
       ;;
 ```
 
@@ -321,31 +326,25 @@ _lib_worktree_fresh_lock_note() {
 
 **`claude/.claude/hooks/tests/test_lib_worktree_collision_guard.py`**
 - `_lock_worktree` (`:94-98`) takes `reason: str | None` and omits `--reason` when it is `None`.
-- `test_truncated_session_token_lock_denies_with_manual_remedy` (`:1296`):
-  - Rename it `test_truncated_session_token_lock_denies_deferring_to_engineer`.
-  - In its docstring, "denies with the same manual remedy as any other malformed reason" becomes "denies deferring to the engineer, like any other malformed reason".
-  - Record `lock_before = _locked_file_bytes(wt_path)` after locking.
-  - Keep `assert result.returncode == 1` at `:1312` first. In place of `:1313-1314`, assert in this order, each with `result.stdout` as the failure message (row 45):
+- `test_truncated_session_token_lock_denies_with_manual_remedy` (`:1296`) goes. Its truncated guard lock becomes the parametrized test's `truncated-guard-session-field` row below.
+- `test_unparseable_reason_lock_denies_with_manual_remedy` (`:1373`):
+  - Rename it, so its node id is `TestCollisionGuardBranches::test_unparseable_reason_lock_denies_deferring_to_engineer`.
+  - Parametrize it over `make_reason, make_absent_tokens`, in the style of `test_harness_lock_near_miss_returns_2` (`:2077-2115`). Each row's `make_absent_tokens` returns the tokens from its reason that the deny must not echo. The rows, by id:
+    - `hand-set`: `lambda _pid: "reviewing"`, with `("reviewing",)`.
+    - `harness-session-kind`: `lambda pid: _build_harness_lock_reason(pid, kind="session", name=_SESSION_KIND_HOLDER_NAME)`, with `(_SESSION_KIND_HOLDER_NAME,)`.
+    - `quoted-porcelain-line-still-reads-as-locked`: `lambda _pid: 'reviewing "draft"'`, with `("draft",)`.
+    - `non-ascii-harness-reason-git-quotes`: `lambda pid: _build_harness_lock_reason(pid, name=_NON_ASCII_ROW_HOLDER_NAME, start="Mon Jan 01 00:00:00 2001 café")`, with `(_NON_ASCII_ROW_HOLDER_NAME,)`.
+    - `truncated-guard-session-field`: `lambda pid: f"{_guard_lock_reason(pid)} session"`, with `(_guard_lock_reason(pid),)`.
+    - `no-reason`: `lambda _pid: None`, with no tokens.
+  - It locks with `make_reason(os.getpid())` and records `lock_before = _locked_file_bytes(wt_path)` after locking.
+  - It runs the guard through a new `empty_xdg_config_home` parameter of `_run_collision_guard`, which isolates ambient git config, because the non-ASCII row reaches state 2 only under git's default `core.quotePath`.
+  - It keeps `assert result.returncode == 1` at `:1383` first. In place of `:1384-1385`, it asserts in this order, each with `result.stdout` as the failure message (row 45):
     - `not _names_unlock_outside_the_deferral(result.stdout, wt_path)`;
     - `_DEFER_TO_ENGINEER_TEXT in result.stdout`;
-    - `"claude-code pid" not in result.stdout`;
+    - each token of `make_absent_tokens(os.getpid())` not in `result.stdout`;
     - `_locked_file_bytes(wt_path) == lock_before`.
-- `test_unparseable_reason_lock_denies_with_manual_remedy` (`:1373`):
-  - Rename it `test_unparseable_reason_lock_denies_deferring_to_engineer`.
-  - Give it the docstring "An unreadable lock reason denies deferring to the engineer, never advising an unlock that would strip a live holder's lock (GH-1621)."
-  - Parametrize it over `make_reason, absent_token`, in the style of `test_harness_lock_near_miss_returns_2` (`:2077-2115`), with ids `hand-set`, `harness-session-kind` and `contains-double-quote`:
-    - `lambda _pid: "reviewing"`, with `"reviewing"`;
-    - `lambda pid: _build_harness_lock_reason(pid, kind="session")`, with `"claude session"`;
-    - `lambda _pid: 'reviewing "draft"'`, with `"draft"`.
-  - It locks with `make_reason(os.getpid())`.
-  - It keeps `assert result.returncode == 1` at `:1383` first.
-  - It replaces `:1384-1385` with the truncated test's four assertions, in the same order.
-  - In them, `absent_token` replaces `"claude-code pid"`.
   - After those four, it asserts `str(wt_path) in result.stdout` and `str(_worktree_lock_file(wt_path)) in result.stdout`.
-- After it, add `test_lock_without_reason_denies_deferring_to_engineer` (row 45):
-  - Docstring: "A lock with no reason, as `git worktree lock` without `--reason` leaves, gets the same deferral."
-  - Set it up like the test above, locking with `_lock_worktree(wt_path, None)`.
-  - Assert `result.returncode == 1`, the negative helper check, the deferral text and the unchanged bytes, in that order.
+- Add `test_unparseable_reason_lock_deny_from_below_root_names_root`, `test_burnt_claim_deny_from_below_root_names_root_unlock` and `test_dead_harness_lock_deny_from_below_root_names_root`, which pin that a guard run from a directory below the worktree root denies naming the root, not that directory.
 - `:1660` and `:1686`: the literal becomes `_GIT_WORKTREE_UNLOCK_TEXT`.
 - `test_acquires_lock_when_unlocked`: `:1022-1024` become `assert _locked_file_bytes(wt_path) == f"{_guard_lock_reason(os.getpid(), 'acquire-session')}\n".encode()`.
 - Import `_GIT_WORKTREE_UNLOCK_TEXT`, `_guard_lock_reason` and `_worktree_lock_file`.
@@ -356,8 +355,8 @@ _lib_worktree_fresh_lock_note() {
   - Its docstring's "denies with the same manual-unlock remedy, since there is no pid to diagnose" becomes "denies deferring to the engineer, since the guard cannot tell whether its holder still works there".
   - It records `lock_before` after locking.
   - It keeps `assert reason is not None` at `:460` first.
-  - It replaces `:461-464` with the truncated guard test's four assertions, in the same order.
-  - In them, `reason` replaces `result.stdout`, `worktree` replaces `wt_path`, and `"reviewing"` replaces `"claude-code pid"`.
+  - It replaces `:461-464` with the parametrized guard test's four assertions, in the same order.
+  - In them, `reason` replaces `result.stdout`, `worktree` replaces `wt_path`, and `"reviewing"` is the one absent token.
 - `:477`: the literal becomes `_GIT_WORKTREE_UNLOCK_TEXT`.
 - After `test_fresh_acquire_via_write_carries_context`, add `test_fresh_acquire_from_subdirectory_names_worktree_root`:
   - Docstring: "The note's unlock command names the worktree root, since `git worktree unlock` refuses a directory below it."
@@ -434,10 +433,12 @@ Projected diff: about 250 changed lines, additions plus deletions, across the 14
 ## Verification
 
 1. Red run (`code-writer`, after the test edits and before any `_lib.sh` or hook edit): `scripts/venv-run.sh pytest` on the node ids below.
-   - The four renamed state-2 tests, every case of the parametrized one included, and `test_lock_without_reason_denies_deferring_to_engineer` fail on the negative `_names_unlock_outside_the_deferral` assertion, because the current text names `git worktree unlock <root>`.
+   - These fail on the negative `_names_unlock_outside_the_deferral` assertion, because the current text names `git worktree unlock <root>`:
+     - `claude/.claude/hooks/tests/test_lib_worktree_collision_guard.py::TestCollisionGuardBranches::test_unparseable_reason_lock_denies_deferring_to_engineer` at ids `[hand-set]`, `[harness-session-kind]`, `[quoted-porcelain-line-still-reads-as-locked]`, `[truncated-guard-session-field]` and `[no-reason]`;
+     - `TestWorktreeCollisionGuard::test_unparseable_reason_lock_denies_deferring_to_engineer` in `claude/.claude/hooks/tests/test_require_worktree_for_file_writes.py` and in `claude/.claude/hooks/tests/test_require_worktree_for_git_writes.py`.
    - The two `test_fresh_acquire_from_subdirectory_names_worktree_root` tests fail on the quoted-root assertion, with a message showing the note naming `<worktree>/sub`.
    - `test_acquires_lock_when_unlocked`, every test whose literal was converted, and the tests holding the seven `_names_unlock_outside_the_deferral` call sites row 9 lists pass, because their bytes and texts do not change.
-   - Any other outcome stops the dispatch and goes back to the session.
+   - Any other outcome stops the dispatch and goes back to the session, except the `[non-ascii-harness-reason-git-quotes]` id's, whose red result this step does not predict.
 2. Mutation checks (`code-writer`, after the acquire routing), each made on its own:
    - Change the inner `printf "%s\n"` to `printf "%s"`, and `test_acquires_lock_when_unlocked` fails.
    - Drop the session argument from the acquire's `_lib_worktree_guard_lock_reason` call, and the test fails.
@@ -539,7 +540,7 @@ Projected diff: about 250 changed lines, additions plus deletions, across the 14
 - Wrapping the file-writes hook's `git rev-parse` calls in `_lib_capped`. This plan records the gap in that hook's header instead (row 49).
 - A hook that enforces the deferral by judging `git worktree unlock`, `git worktree remove -f -f`, `git worktree move -f -f`, or a write to or removal of `<git-dir>/locked`. The engineer accepted that gap as permanent debt, git's own advice to use those commands included. Both gate headers record it, and the PR body states the rationale (rows 49, 57, 60, 63).
 - The `git worktree unlock` advice a caller that loses the eviction claim gets (`_lib.sh:4174-4176`, `:4358-4363`). It stays inside the accepted debt, and this PR leaves that deny unchanged (row 64).
-- The three copies of `_lock_worktree`, at `test_lib_worktree_collision_guard.py:94-98`, `test_require_worktree_for_file_writes.py:360-368` and `test_require_worktree_for_git_writes.py:1288-1296`. This plan widens only the guard copy, for its no-reason test, so only that copy accepts `None`. Moving the three to one `conftest.py` helper would widen this PR past its Ask (`claude/.claude/CLAUDE.md` § "Working Style", Scope discipline Axis 4). The PR body raises it as a follow-up.
+- The three copies of `_lock_worktree`, at `test_lib_worktree_collision_guard.py:94-98`, `test_require_worktree_for_file_writes.py:360-368` and `test_require_worktree_for_git_writes.py:1288-1296`. This plan widens only the guard copy to accept `None`, for its `no-reason` row. Moving the three to one `conftest.py` helper would widen this PR past its Ask (`claude/.claude/CLAUDE.md` § "Working Style", Scope discipline Axis 4). The PR body raises it as a follow-up.
 - #1671's item 1, the harness lock's PID-only holder match, which stays accepted debt (row 58).
 - Line 7 of `docs/design-decisions/auto-clear-dead-pid-worktree-lock.md`, a preserved record that the supersession note covers (row 25).
 - `README.md` beyond the one clause at `:304`, that line's own `<path>` placeholder and `:302` included (row 53). `:302` does not state the advice the unreadable-lock deny gives.

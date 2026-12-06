@@ -104,12 +104,6 @@
 #     uncapped on a machine lacking both timeout(1) and gtimeout(1), so a
 #     stalled call (locked index, network mount) hangs this gate rather than
 #     degrading gracefully.
-#   - A failed or cap-killed repo-root query at the `REPO_ROOT=` line leaves
-#     the root empty, so the hook allows the command as if it ran outside a repo.
-#     - This holds for any non-zero exit status, a cap kill and git missing
-#       from the hook's PATH (127) included.
-#     - So with git missing from the hook's PATH, this hook allows every git
-#       write in every enforced repo.
 #   - The collision guard's liveness check (`kill -0` on a stored PID) can
 #     rarely false-deny if that PID is reused by an unrelated process after
 #     the original session exited. For the guard's own lock, the false deny is

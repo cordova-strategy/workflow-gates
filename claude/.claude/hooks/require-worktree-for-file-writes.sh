@@ -34,17 +34,10 @@
 #     - See `_lib_capped_for`'s header in `_lib.sh` for whether a hung gate
 #       blocks the call, including the effect of `onFailure`.
 #     - This is accepted for a developer-machine guardrail.
-#   - The root query at the `REPO_ROOT=` line allows on any empty result, as
-#     if the file were outside a repo.
-#     - That allow applies to any failure of the query, git missing from the
-#       hook's PATH (127) included.
-#     - So with git missing from the hook's PATH, this hook allows every
-#       Edit, Write or MultiEdit in every enforced repo, skipping the collision
-#       guard on a write into a linked worktree.
 #
-# Known exclusion: paths under $HOME/.claude/ are exempt, on the terms the
-# exemption block below states —
-# they are Claude Code harness/skill infrastructure, never project work.
+# Known exclusion: paths under $HOME/.claude/ are exempt on the terms the
+# exemption block below states.
+# They are Claude Code harness/skill infrastructure, never project work.
 # Assumption: no project repo will be placed directly under $HOME/.claude/
 # (a checkout at $HOME/.claude/my-project/ would be fully exempt). This is
 # acceptable against the threat model (concurrent-session races), not an
