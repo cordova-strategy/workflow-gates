@@ -612,9 +612,9 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
         "In every round, a first review included, when any ledger row carries the marker the next paragraph "
         "names, copy the next paragraph and its list into every spawned domain reviewer's prompt as literal text. "
         f"A ledger row that ends in `{_SUPERSEDED_ROW_MARKER}<what is obsolete>` carries a superseded-row marker. "
-        "For the text a marker names, these rules replace any re-review rule to flag a contradiction of a ledger "
-        "row or to list a reopened row, so a supported marker is neither a contradiction to flag nor a row to "
-        "list under **Previously-settled, now reopened**: "
+        "For the text a marker names, these rules replace any re-review rule to flag a contradiction of a "
+        "ledger row or to list a reopened row under "
+        "**Previously-settled, now reopened**: "
         "- Give no finding on a marked row for the text its marker names. "
         "- For the marked text, check only that row N is a later row that supports the marker. "
         "Treat a marker that row N does not support as an ordinary B5 finding. "
@@ -666,7 +666,7 @@ def test_review_clause_occurs_exactly_once_in_its_section(skill_path: Path, head
             f"the section continues {section_next!r}."
         )
     assert occurrences == 1, (
-        f"{skill_path.parent.name}/{skill_path.name} § {heading!r}: expected declaration clause {clause!r} "
+        f"{skill_path.parent.name}/{skill_path.name} § {heading!r}: expected clause {clause!r} "
         f"exactly once, found {occurrences}.{mismatch_hint}"
     )
 

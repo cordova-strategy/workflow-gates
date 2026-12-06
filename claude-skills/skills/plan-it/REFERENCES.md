@@ -116,8 +116,8 @@ root) rather than another judgment call.
 A supersession marker trails the `anchors:` list, so the row's claim, tag
 and anchors stay byte-identical and a later diff shows only the appended
 marker. Step 5's snapshot of an `[engineer-verified` row still covers the
-marker, because that text comparison does not rest on a reviewer's
-judgment.
+marker, so the engineer is asked about it unless a later row N's own
+`[engineer-verified: "<quote>"]` quote covers the change.
 
 ### Worked example
 

@@ -82,7 +82,7 @@ When the plan carries an assumption ledger (see `plan-it` Step 5) and this is a 
 
 In every round, a first review included, when any ledger row carries the marker the next paragraph names, copy the next paragraph and its list into every spawned domain reviewer's prompt as literal text.
 
-A ledger row that ends in ` — superseded by row<N>: <what is obsolete>` carries a superseded-row marker. For the text a marker names, these rules replace any re-review rule to flag a contradiction of a ledger row or to list a reopened row, so a supported marker is neither a contradiction to flag nor a row to list under **Previously-settled, now reopened**:
+A ledger row that ends in ` — superseded by row<N>: <what is obsolete>` carries a superseded-row marker. For the text a marker names, these rules replace any re-review rule to flag a contradiction of a ledger row or to list a reopened row under **Previously-settled, now reopened**:
 
 - Give no finding on a marked row for the text its marker names.
 - For the marked text, check only that row N is a later row that supports the marker. Treat a marker that row N does not support as an ordinary B5 finding.

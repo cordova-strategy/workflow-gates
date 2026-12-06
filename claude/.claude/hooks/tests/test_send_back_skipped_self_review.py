@@ -130,6 +130,9 @@ def test_plan_file_set_matches_the_plan_review_gate(tmp_path, scrubbed_git_envir
         ".claude/plans/CLAUDE.md",
         ".claude/plans/test_a.md",
         ".claude/plans/h.MD",
+        ".claude/plans/.md",
+        ".claude/plans/a.md.bak",
+        ".claude/plans/.hidden.md",
         ".claude/plans/sub/d.md",
         "pkg/.claude/plans/e.md",
         "docs/plans/f.md",
@@ -756,8 +759,9 @@ def test_domain_table_maps_code_writer_floor_rows_to_the_evaluator_reviewers():
     assert platform_names == ["staff-platform-engineer"]
     prose_names = next(names for label, names in rows.items() if label.startswith("Comments, docstrings"))
     assert prose_names == ["comment-discipline-reviewer", "ai-instruction-and-memory-files"]
-    plan_names = next(names for label, names in rows.items() if label.startswith("A plan"))
-    assert plan_names == []
+    plan_row_label = next(label for label in rows if label.startswith("A plan"))
+    assert plan_row_label == "A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/`"
+    assert rows[plan_row_label] == []
     last_label, last_names = _domain_table_rows()[-1]
     assert last_label.startswith("Any other file")
     assert last_names == ["staff-backend-engineer"]
