@@ -102,6 +102,8 @@ A direct `marker.sh write` in an unprompted mode matches Claude Code's main sess
 
 A write that newly takes a worktree lock prints no "run `git worktree unlock <path>` if this was unintended" note under Cursor, where Claude Code prints one, because Cursor's hooks reference lists no `additional_context` output for `preToolUse` [unverified: Cursor's hooks reference was not re-read for this claim]. The lock and the collision guard still work.
 
+After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when. The bullet's conditions depend on `transcript_path`, which the adapter's field table (`claude/.claude/scripts/cursor-adapter/field-table.json`) records as optional, and on `CLAUDE_PROJECT_DIR` [unverified: Cursor's hook environment names `CLAUDE_PROJECT_DIR`, but no value was recorded].
+
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 
 ## Prerequisites
@@ -308,7 +310,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 - **By-design denies, none a fault:**
   - A payload past 8 MiB.
   - A hook stream past 1 MiB.
-- **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal.
+- **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
 - **What `status` shows of a shim fault:**
   - A fault the shim's handler logs shows by class.
   - A missing or unparseable shim, an unusable python3, a signal death or an unwritable state dir leaves no log line on either tail.

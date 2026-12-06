@@ -1619,6 +1619,101 @@ def write_continuity_named_file(config_dir: Path, relative_path: str, *, symlink
     return path
 
 
+_ORDINARY_TRANSCRIPT_RECORD = {
+    "type": "user",
+    "message": {"role": "user", "content": "ordinary transcript line"},
+    "sessionId": "transcript-session",
+}
+
+# The tests' only spelling of a `worktree-state` record's type member, from which _lib_sh_helpers.py derives the grep needle.
+WORKTREE_STATE_TYPE_MEMBER = {"type": "worktree-state"}
+
+
+def worktree_binding(worktree_path: Path | str | None, *, binding_session_id: str = "binding-session") -> dict:
+    """The `worktreeSession` object of a Claude Code `worktree-state` transcript record. `None` leaves `worktreePath` out."""
+    binding: dict = {}
+    if worktree_path is not None:
+        binding["worktreePath"] = str(worktree_path)
+    binding["sessionId"] = binding_session_id
+    return binding
+
+
+def worktree_state_record(
+    binding: object, *, transcript_session_id: str = "transcript-session", binding_key: bool = True
+) -> dict:
+    """A top-level `worktree-state` record. `binding` may be any JSON value; `binding_key=False` leaves the key out.
+    The session-id defaults differ from worktree_binding's, so a bound record has the inherited shape a `/clear`
+    after `EnterWorktree` leaves."""
+    record: dict = dict(WORKTREE_STATE_TYPE_MEMBER)
+    if binding_key:
+        record["worktreeSession"] = binding
+    record["sessionId"] = transcript_session_id
+    return record
+
+
+def transcript_line(record: object) -> str:
+    """One transcript record as the compact JSON line Claude Code writes."""
+    return json.dumps(record, separators=(",", ":"))
+
+
+def write_session_transcript(
+    path: Path, lines: tuple[str, ...] | list[str] = (), *, trailing_ordinary: int = 0, torn_tail: str = ""
+) -> Path:
+    """Writes an ordinary record, then each of `lines` and `trailing_ordinary` more ordinary records, each followed
+    by a newline, then `torn_tail` with none."""
+    ordinary = transcript_line(_ORDINARY_TRANSCRIPT_RECORD)
+    body = [ordinary, *lines, *([ordinary] * trailing_ordinary)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{line}\n" for line in body) + torn_tail, encoding="utf-8")
+    return path
+
+
+# post_clear_hook_inputs' default start directory: the payload's own `cwd`.
+START_DIR_FROM_PAYLOAD = object()
+
+
+def post_clear_hook_inputs(
+    payload: dict,
+    env: dict,
+    transcript: Path,
+    *,
+    bindings: tuple[Path | str | None, ...] = (),
+    start_dir: object = START_DIR_FROM_PAYLOAD,
+    transcript_state: str = "written",
+) -> tuple[dict, dict]:
+    """Copies of a PostToolUse `payload` and its hook `env` carrying the inputs announce-resume-command.sh reads to
+    predict where `/clear` starts the next session.
+
+    `transcript_state`:
+    - "written": writes `transcript` with one `worktree-state` record per entry of `bindings` (`None` is a null
+      binding, a path a binding to it) and names it in `transcript_path`;
+    - "missing": names `transcript`, which must not exist, and writes nothing;
+    - "unnamed": leaves `transcript_path` out of the payload.
+
+    The env's CLAUDE_PROJECT_DIR is `start_dir`, the empty string included, or is removed when `start_dir` is
+    `None`. `start_dir` defaults to the payload's `cwd`, or to `None` when the payload has none."""
+    payload = dict(payload)
+    env = dict(env)
+    if transcript_state == "written":
+        records = [worktree_state_record(None if path is None else worktree_binding(path)) for path in bindings]
+        write_session_transcript(transcript, [transcript_line(record) for record in records])
+        payload["transcript_path"] = str(transcript)
+    elif transcript_state == "missing":
+        assert not transcript.exists(), f"post_clear_hook_inputs: a missing transcript already exists: {transcript}"
+        payload["transcript_path"] = str(transcript)
+    elif transcript_state == "unnamed":
+        payload.pop("transcript_path", None)
+    else:
+        raise ValueError(f"unknown transcript_state: {transcript_state!r}")
+    if start_dir is START_DIR_FROM_PAYLOAD:
+        start_dir = payload.get("cwd")
+    if start_dir is None:
+        env.pop("CLAUDE_PROJECT_DIR", None)
+    else:
+        env["CLAUDE_PROJECT_DIR"] = str(start_dir)
+    return payload, env
+
+
 def code_span_command(message: str) -> str:
     """The command of a two-line hook `systemMessage`: a one-line lead, a newline, then the
     command alone in single backticks. Each clause fails with its own message, because

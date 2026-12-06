@@ -1,12 +1,13 @@
 """Unit tests for _lib.sh's resume-context helpers (_lib_resume_context_tmpdir_root,
 _lib_resume_context_index_dir, _lib_print_recovery_hint, _lib_linked_worktree_root,
-_lib_continuity_file_resume_cwd, _lib_resume_context_verdict,
-_lib_is_pending_continuity_file, _lib_collect_pending_continuity_files and
-_lib_sanitize_for_terminal).
+_lib_transcript_worktree_binding, _lib_continuity_file_resume_cwd,
+_lib_resume_context_verdict, _lib_is_pending_continuity_file,
+_lib_collect_pending_continuity_files and _lib_sanitize_for_terminal).
 """
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -17,11 +18,25 @@ from helpers import (
     _make_git_exiting_with_status,
     _make_git_recording_argv,
     assert_cap_engaged,
+    scaled_shim_sleep,
+    transcript_line,
+    worktree_binding,
+    worktree_state_record,
     write_continuity_body,
     write_continuity_named_file,
+    write_prewarmed_stub,
+    write_scaled_timeout_shim,
+    write_session_transcript,
 )
 
-from ._lib_sh_helpers import _LIB_SH, _run_lib_call
+from ._lib_sh_helpers import (
+    _LIB_SH,
+    TRANSCRIPT_UNREADABLE_CAUSE,
+    TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX,
+    WORKTREE_STATE_TYPE_MEMBER_TEXT,
+    _run_lib_call,
+)
+from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS, requires_jq
 
 
 def _run_resume_context_tmpdir_root(env: dict) -> subprocess.CompletedProcess:
@@ -339,6 +354,260 @@ class TestLibLinkedWorktreeRoot:
         env = git_timeout_shim(_REV_PARSE_SHIM_PREDICATES[shape])
         with assert_cap_engaged(tmp_path, production_cap=5):
             assert _linked_worktree_root(str(worktree), env) == (1, "")
+
+
+def _transcript_worktree_binding(
+    transcript: str, env_extra: dict[str, str] | None = None, *, shell_options: str = "set -euo pipefail"
+) -> tuple[int, str, str]:
+    """(status, stdout, stderr) of `_lib_transcript_worktree_binding TRANSCRIPT` under `shell_options`,
+    captured the way production callers do: `if path=$(...); then ... else rc=$?; fi`."""
+    script = (
+        f"{shell_options}\n"
+        f". {_LIB_SH}\n"
+        'if binding=$(_lib_transcript_worktree_binding "$1"); then\n'
+        '  printf "0\\n%s" "$binding"\n'
+        "else\n"
+        '  printf "%s\\n%s" "$?" "$binding"\n'
+        "fi\n"
+    )
+    env = {**os.environ, **(env_extra or {})}
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", transcript], capture_output=True, text=True, env=env, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    status, _, binding = result.stdout.partition("\n")
+    return int(status), binding, result.stderr
+
+
+def _bound_line(worktree_path: str) -> str:
+    return transcript_line(worktree_state_record(worktree_binding(worktree_path)))
+
+
+def _assert_binding(transcript: Path | str, expected_path: str) -> None:
+    status, binding, stderr = _transcript_worktree_binding(str(transcript))
+    assert (status, binding) == (0, expected_path)
+    # Sourcing _lib.sh prints nothing, so any stderr here leaked from the function itself.
+    assert stderr == ""
+
+
+def _assert_binding_fails(
+    transcript: Path | str, cause_line: str, env_extra: dict[str, str] | None = None, **options
+) -> None:
+    status, binding, stderr = _transcript_worktree_binding(str(transcript), env_extra, **options)
+    assert (status, binding) == (1, "")
+    assert stderr == f"{cause_line}\n"
+
+
+def _read_failed_cause(status: int) -> str:
+    return f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}transcript read failed (status {status})"
+
+
+_RESHAPED_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}last worktree-state record reshaped"
+
+
+@requires_jq
+class TestLibTranscriptWorktreeBinding:
+    """Exit 0 with a path is an active binding, exit 0 with empty output is no binding, and exit 1 with empty
+    output and one cause line on stderr is unknown."""
+
+    _FIRST_PATH = "/work/first-worktree"
+    _SECOND_PATH = "/work/second-worktree"
+
+    def test_transcript_with_no_worktree_state_record_has_no_binding(self, tmp_path: Path) -> None:
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl"), "")
+
+    def test_a_null_record_after_a_bound_one_clears_the_binding(self, tmp_path: Path) -> None:
+        lines = [_bound_line(self._FIRST_PATH), transcript_line(worktree_state_record(None))]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), "")
+
+    def test_a_bound_record_after_a_null_one_is_the_binding(self, tmp_path: Path) -> None:
+        lines = [transcript_line(worktree_state_record(None)), _bound_line(self._FIRST_PATH)]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._FIRST_PATH)
+
+    @pytest.mark.parametrize(
+        "earlier_record",
+        [worktree_state_record("bound"), worktree_state_record(None, binding_key=False)],
+        ids=["string-binding", "no-binding-key"],
+    )
+    def test_only_the_last_record_shape_decides(self, tmp_path: Path, earlier_record: dict) -> None:
+        lines = [transcript_line(earlier_record), _bound_line(self._FIRST_PATH)]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._FIRST_PATH)
+
+    def test_a_record_further_back_than_a_tail_window_is_still_read(self, tmp_path: Path) -> None:
+        """45,000 later lines, over 4 MiB, rule out a `tail -n` window of up to 45,000 lines and a `tail -c` window
+        of up to 4 MiB in front of the grep."""
+        bound_line = _bound_line(self._FIRST_PATH)
+        transcript = write_session_transcript(tmp_path / "t.jsonl", [bound_line], trailing_ordinary=45_000)
+        _, _, trailing_content = transcript.read_bytes().partition(f"{bound_line}\n".encode())
+        assert len(trailing_content) > 4 * 1024 * 1024
+        _assert_binding(transcript, self._FIRST_PATH)
+
+    def test_a_record_quoted_inside_a_later_record_string_escapes_the_grep_needle(self, tmp_path: Path) -> None:
+        """JSON escaping of the quoted record keeps its line from matching the grep, so it never reaches jq."""
+        quoted_line = _bound_line(self._SECOND_PATH)
+        quoting_line = transcript_line({"type": "user", "message": {"content": quoted_line}})
+        assert WORKTREE_STATE_TYPE_MEMBER_TEXT in quoted_line
+        assert WORKTREE_STATE_TYPE_MEMBER_TEXT not in quoting_line
+        lines = [_bound_line(self._FIRST_PATH), quoting_line]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._FIRST_PATH)
+
+    def test_a_record_nested_below_the_top_level_is_ignored(self, tmp_path: Path) -> None:
+        nested_record = worktree_state_record(worktree_binding(self._SECOND_PATH))
+        nesting_line = transcript_line({"type": "assistant", "toolResult": nested_record})
+        assert transcript_line(nested_record) in nesting_line
+        lines = [_bound_line(self._FIRST_PATH), nesting_line]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._FIRST_PATH)
+
+    def test_a_record_inside_a_top_level_array_is_ignored(self, tmp_path: Path) -> None:
+        nested_record = worktree_state_record(worktree_binding(self._SECOND_PATH))
+        array_line = transcript_line([nested_record])
+        assert transcript_line(nested_record) in array_line
+        lines = [_bound_line(self._FIRST_PATH), array_line]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._FIRST_PATH)
+
+    def test_a_torn_final_record_is_ignored(self, tmp_path: Path) -> None:
+        """Only the closing brace is cut, so the torn line still holds the text the grep matches."""
+        torn_tail = _bound_line(self._SECOND_PATH)[:-1]
+        transcript = write_session_transcript(tmp_path / "t.jsonl", [_bound_line(self._FIRST_PATH)], torn_tail=torn_tail)
+        _assert_binding(transcript, self._FIRST_PATH)
+
+    @pytest.mark.parametrize("shape", ["nested-record", "record-inside-an-array", "torn-record"])
+    def test_matching_lines_with_no_top_level_record_have_no_binding(self, tmp_path: Path, shape: str) -> None:
+        """Each line passes the grep and reaches jq, so only this row covers the filter's empty-stream outcome.
+        The no-record row returns at grep's status 1 instead.
+        On jq 1.7 and earlier the row discriminates the filter's null arm, and on 1.8 it exercises the empty-stream path.
+        The array shape also discriminates the object guard on every jq version."""
+        record = worktree_state_record(worktree_binding(self._FIRST_PATH))
+        if shape == "nested-record":
+            matching_line = transcript_line({"type": "assistant", "toolResult": record})
+        elif shape == "record-inside-an-array":
+            matching_line = transcript_line([record])
+        else:
+            matching_line = transcript_line(record)[:-1]
+        assert WORKTREE_STATE_TYPE_MEMBER_TEXT in matching_line
+        transcript = tmp_path / "t.jsonl"
+        if shape == "torn-record":
+            write_session_transcript(transcript, torn_tail=matching_line)
+        else:
+            write_session_transcript(transcript, [matching_line])
+        _assert_binding(transcript, "")
+
+    def test_nul_bytes_inside_a_matching_line_do_not_hide_its_record(self, tmp_path: Path) -> None:
+        """The NUL bytes reach the grep capture, so the empty stderr also pins that capture's group redirect."""
+        lines = [_bound_line(self._FIRST_PATH), "\x00\x00" + _bound_line(self._SECOND_PATH)]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._SECOND_PATH)
+
+    def test_a_raw_nul_byte_inside_the_worktree_path_drops_out_of_the_printed_path(self, tmp_path: Path) -> None:
+        """A JSON-escaped U+0000 there is reshaped instead (the path-holding-a-nul row below)."""
+        raw_nul_line = _bound_line(self._SECOND_PATH).replace(self._SECOND_PATH, "/work/second\x00worktree")
+        lines = [_bound_line(self._FIRST_PATH), raw_nul_line]
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), "/work/secondworktree")
+
+    @pytest.mark.parametrize(
+        "last_record",
+        [
+            worktree_state_record(worktree_binding("relative/worktree")),
+            worktree_state_record(worktree_binding("/work/has space")),
+            worktree_state_record(worktree_binding("/work/first\x00worktree")),
+            worktree_state_record(worktree_binding("")),
+            worktree_state_record(worktree_binding("/work/first\n/work/second")),
+            worktree_state_record(worktree_binding("/work/ends-in-newline\n")),
+            worktree_state_record(worktree_binding(None)),
+            worktree_state_record(None, binding_key=False),
+            worktree_state_record("bound"),
+            worktree_state_record(7),
+            worktree_state_record(["/work/first-worktree"]),
+            worktree_state_record(True),
+            worktree_state_record(False),
+        ],
+        ids=[
+            "relative-path",
+            "path-with-a-space",
+            "path-holding-a-nul",
+            "empty-path",
+            "path-spanning-two-absolute-lines",
+            "path-ending-in-a-newline",
+            "no-worktree-path",
+            "no-worktree-session-key",
+            "string-binding",
+            "number-binding",
+            "array-binding",
+            "true-binding",
+            "false-binding",
+        ],
+    )
+    def test_a_reshaped_last_record_is_unknown(self, tmp_path: Path, last_record: dict) -> None:
+        lines = [_bound_line(self._FIRST_PATH), transcript_line(last_record)]
+        _assert_binding_fails(write_session_transcript(tmp_path / "t.jsonl", lines), _RESHAPED_CAUSE)
+
+    @pytest.mark.parametrize(
+        "shape", ["empty-argument", "missing-file", "directory", "zero-byte-file", "mode-0-file"]
+    )
+    def test_an_unreadable_transcript_is_unknown(self, tmp_path: Path, shape: str) -> None:
+        transcript = tmp_path / "t.jsonl"
+        if shape == "empty-argument":
+            transcript = ""
+        elif shape == "directory":
+            transcript.mkdir()
+        elif shape == "zero-byte-file":
+            transcript.write_bytes(b"")
+        elif shape == "mode-0-file":
+            if os.geteuid() == 0:
+                pytest.skip("root reads a mode-0 file")
+            write_session_transcript(transcript, [_bound_line(self._FIRST_PATH)]).chmod(0)
+        _assert_binding_fails(transcript, TRANSCRIPT_UNREADABLE_CAUSE)
+
+    @pytest.mark.parametrize("shell_options", ["set -euo pipefail", ""], ids=["strict", "no-options"])
+    @pytest.mark.parametrize("grep_status", [2, 124, 137, 143, 127])
+    def test_a_failing_grep_is_unknown_even_after_printing_a_bound_record(
+        self, tmp_path: Path, grep_status: int, shell_options: str
+    ) -> None:
+        transcript = write_session_transcript(tmp_path / "t.jsonl", [_bound_line(self._FIRST_PATH)])
+        shim_bin = tmp_path / "failing-grep-bin"
+        shim_bin.mkdir()
+        write_prewarmed_stub(
+            shim_bin / "grep",
+            f"#!/bin/bash\nprintf '%s\\n' {shlex.quote(_bound_line(self._FIRST_PATH))}\nexit {grep_status}\n",
+        )
+        _assert_binding_fails(
+            transcript,
+            _read_failed_cause(grep_status),
+            {"PATH": f"{shim_bin}:{os.environ['PATH']}"},
+            shell_options=shell_options,
+        )
+
+    @pytest.mark.timing
+    def test_a_grep_past_its_cap_is_unknown_even_after_printing_a_bound_record(self, tmp_path: Path) -> None:
+        transcript = write_session_transcript(tmp_path / "t.jsonl", [_bound_line(self._FIRST_PATH)])
+        shim_bin = tmp_path / "sleeping-grep-bin"
+        shim_bin.mkdir()
+        if not write_scaled_timeout_shim(shim_bin):
+            pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
+        write_prewarmed_stub(
+            shim_bin / "grep",
+            f"#!/bin/bash\nprintf '%s\\n' {shlex.quote(_bound_line(self._FIRST_PATH))}\n"
+            f"exec sleep {scaled_shim_sleep(TIMEOUT_SHIM_SLEEP_SECONDS)}\n",
+        )
+        with assert_cap_engaged(shim_bin, production_cap=5, command="grep"):
+            status, binding, stderr = _transcript_worktree_binding(
+                str(transcript), {"PATH": f"{shim_bin}:{os.environ['PATH']}"}
+            )
+        assert (status, binding) == (1, "")
+        assert stderr in [f"{_read_failed_cause(cap_status)}\n" for cap_status in (124, 137, 143)]
+
+    @pytest.mark.parametrize("jq_status", [5, 124])
+    def test_a_failing_jq_is_unknown_even_after_printing_the_binding(self, tmp_path: Path, jq_status: int) -> None:
+        real_jq = shutil.which("jq")
+        assert real_jq is not None
+        transcript = write_session_transcript(tmp_path / "t.jsonl", [_bound_line(self._FIRST_PATH)])
+        shim_bin = tmp_path / "failing-jq-bin"
+        shim_bin.mkdir()
+        write_prewarmed_stub(shim_bin / "jq", f'#!/bin/bash\n{shlex.quote(real_jq)} "$@"\nexit {jq_status}\n')
+        _assert_binding_fails(
+            transcript,
+            f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}record parse failed (status {jq_status})",
+            {"PATH": f"{shim_bin}:{os.environ['PATH']}"},
+        )
 
 
 def _continuity_file_resume_cwd(continuity_file: Path) -> tuple[int, str]:
