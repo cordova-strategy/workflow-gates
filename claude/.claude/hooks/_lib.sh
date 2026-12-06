@@ -4095,7 +4095,7 @@ _LIB_WORKTREE_LOCK_KEYING_SESSION="session-keyed"
 # It names the lock file as well as the unlock, because an agent may not read an edit or removal of `<git-dir>/locked` as unlocking.
 # It is advice, which no worktree hook enforces.
 # deny-reviewer-tree-mutation.sh and deny-plan-writer-off-plan-writes.sh block some forms of what it forbids, for their own agents only.
-# The permission prompt, which varies with permission mode, is the only other layer.
+# For every other agent, the permission prompt, which varies with permission mode, is the only other layer.
 _LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER="ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself"
 
 # _lib_worktree_lock_is_mine LOCKED_PID LOCKED_SESSION_ID MY_PID MY_SESSION_ID [KEYING]
@@ -4277,9 +4277,9 @@ _lib_worktree_lock_is_mine() {
 #   kind `session` or one a later release adds, gets the deny for a lock reason
 #   the guard cannot parse, which defers to the engineer. So does a reason
 #   git quotes in its porcelain, by default one holding a non-ASCII byte. A
-#   subagent cannot act on the deferral to the engineer, so every
-#   isolated-subagent write denies until the engineer unlocks the worktree or
-#   the parser is updated.
+#   subagent cannot act on the deferral to the engineer, so every write by
+#   an isolated subagent into that worktree denies until the engineer unlocks
+#   the worktree or the parser is updated.
 # - Two live Claude Code processes in different PID namespaces that share one
 #   worktree directory and hold the same PID each treat the other's lock as
 #   their own. The guard assumes one PID namespace per worktree.
