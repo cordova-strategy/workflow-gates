@@ -1797,9 +1797,7 @@ class TestSelectPytestTargets:
 
     def test_review_ledger_script_test_change_selects_review_ledger_lib_test(self):
         """The test_review_ledger_lib.py path is spelled as a literal rather than derived
-        from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping
-        test_review_ledger_script.py from HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS or
-        test_review_ledger_lib.py from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES fails here."""
+        from SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/test_review_ledger_script.py"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
@@ -1811,8 +1809,7 @@ class TestSelectPytestTargets:
 
     def test_shared_lib_sh_test_helpers_change_selects_the_diff_size_ack_test(self):
         """The test_diff_size_ack.py path is spelled as a literal rather than derived from
-        SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES, so dropping the helper module or test_diff_size_ack.py from its set
-        fails here."""
+        SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES."""
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_lib_sh_helpers.py"])
         assert result.is_full_suite is False
         assert "claude/.claude/scripts/tests/test_diff_size_ack.py" in result.target_paths
