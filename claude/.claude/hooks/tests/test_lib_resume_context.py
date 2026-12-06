@@ -447,6 +447,13 @@ class TestLibTranscriptWorktreeBinding:
         lines = [transcript_line(earlier_record), _bound_line(self._FIRST_PATH)]
         _assert_binding(write_session_transcript(tmp_path / "t.jsonl", lines), self._FIRST_PATH)
 
+    def test_other_directory_members_beside_the_worktree_path_do_not_change_the_binding(self, tmp_path: Path) -> None:
+        decoy_path_members = {"originalCwd": "/work/original-directory", "extensionRoot": "/work/extension-root"}
+        binding_with_decoys = worktree_binding(self._FIRST_PATH, decoy_path_members=decoy_path_members)
+        assert self._FIRST_PATH not in decoy_path_members.values()
+        line = transcript_line(worktree_state_record(binding_with_decoys))
+        _assert_binding(write_session_transcript(tmp_path / "t.jsonl", [line]), self._FIRST_PATH)
+
     def test_a_record_further_back_than_a_tail_window_is_still_read(self, tmp_path: Path) -> None:
         """45,000 later lines, over 4 MiB, rule out a `tail -n` window of up to 45,000 lines and a `tail -c` window
         of up to 4 MiB in front of the grep."""
@@ -507,7 +514,7 @@ class TestLibTranscriptWorktreeBinding:
 
     def test_matching_lines_past_one_mebibyte_still_yield_the_last_record(self, tmp_path: Path) -> None:
         """Feeding jq the matching lines on stdin, not as an `--arg` value, keeps this working past an
-        argument's size limit (128 KiB for one argument on Linux, about 1 MiB in all on macOS)."""
+        argument's size limit."""
         earlier_line = _bound_line(self._FIRST_PATH)
         earlier_line_count = 1024 * 1024 // len(earlier_line) + 1
         lines = [*([earlier_line] * earlier_line_count), _bound_line(self._SECOND_PATH)]
@@ -583,6 +590,12 @@ class TestLibTranscriptWorktreeBinding:
     )
     def test_a_reshaped_last_record_is_unknown(self, tmp_path: Path, last_record: dict) -> None:
         lines = [_bound_line(self._FIRST_PATH), transcript_line(last_record)]
+        _assert_binding_fails(write_session_transcript(tmp_path / "t.jsonl", lines), _RESHAPED_CAUSE)
+
+    def test_other_directory_members_without_a_worktree_path_are_unknown(self, tmp_path: Path) -> None:
+        decoy_path_members = {"originalCwd": "/work/original-directory", "extensionRoot": "/work/extension-root"}
+        decoy_only_record = worktree_state_record(worktree_binding(None, decoy_path_members=decoy_path_members))
+        lines = [_bound_line(self._FIRST_PATH), transcript_line(decoy_only_record)]
         _assert_binding_fails(write_session_transcript(tmp_path / "t.jsonl", lines), _RESHAPED_CAUSE)
 
     @pytest.mark.parametrize(

@@ -102,7 +102,7 @@ A direct `marker.sh write` in an unprompted mode matches Claude Code's main sess
 
 A write that newly takes a worktree lock prints no "run `git worktree unlock <path>` if this was unintended" note under Cursor, where Claude Code prints one, because Cursor's hooks reference lists no `additional_context` output for `preToolUse` [unverified: Cursor's hooks reference was not re-read for this claim]. The lock and the collision guard still work.
 
-After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when. The bullet's conditions depend on `transcript_path`, which the adapter's field table (`claude/.claude/scripts/cursor-adapter/field-table.json`) records as optional, and on `CLAUDE_PROJECT_DIR` [unverified: Cursor's hook environment names `CLAUDE_PROJECT_DIR`, but no value was recorded].
+After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when.
 
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 

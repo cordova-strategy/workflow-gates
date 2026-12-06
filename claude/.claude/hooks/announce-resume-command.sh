@@ -124,6 +124,7 @@
 #   - The hook assumes that file holds this session's own records, written before the hook runs (unverified).
 #   - A record whose type Claude Code renames, or writes with other spacing, escapes the fixed-string grep, so it reads as no binding and CLAUDE_PROJECT_DIR decides.
 #   - The transcript is scanned whole, so where timeout or gtimeout is on PATH, a transcript too large to scan within the 5s cap gets the shell route, and machine load lowers that size.
+#     When neither is on PATH no cap applies, so the scan is bounded only by the harness's own hook timeout.
 #   - A session with no active binding (no record, or a null last record) gets the shell route when CLAUDE_PROJECT_DIR is unset, empty, or a directory where the file would not load.
 #   - What CLAUDE_PROJECT_DIR holds is unverified for claude --worktree sessions, desktop-app worktree sessions and sessions launched in a worktree nested under the main checkout, so any of them might get the shell route.
 #   - Under the Cursor adapter, the slash form needs one of two arms:
@@ -132,6 +133,7 @@
 #     Both arms need a readable, non-empty transcript_path as their first condition.
 #     The adapter's field table, `claude/.claude/scripts/cursor-adapter/field-table.json`, records transcript_path as optional.
 #     Cursor's value for CLAUDE_PROJECT_DIR is unverified: its hook environment names the variable, and no value was recorded.
+#     The post-/clear premise (that /clear keeps an EnterWorktree binding or returns to the start directory) was observed under Claude Code and is unverified under Cursor.
 #     Under the adapter's 10 s deadline the announcement can also be lost, as `docs/cursor-adapter.md` § "Limitations" states.
 #   - A transcript line from any writer but Claude Code, an agent's own append included, chooses the directory the hook's test -d and git -C rev-parse calls run on.
 #     It also sets which route and which shell reason are announced.
@@ -231,7 +233,7 @@ CLEAR_DIR_SOURCE=""
 if [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" = true ]; then
   TRANSCRIPT_PATH=$(printf '%s\n' "$INPUT" | _lib_jq -r 'if (.transcript_path | type) == "string" then .transcript_path else empty end' 2>/dev/null)
   CLEAR_DIR=""
-  # The binding reader's stderr stays unredirected on purpose, so its exit-1 cause line can reach a debug log (unverified: no source here records where an exit-0 PostToolUse hook's stderr goes).
+  # The binding reader's stderr stays unredirected on purpose, so its exit-1 cause line can reach a debug log (unverified: docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md says an exit-0 hook's stderr goes to the debug log only, and cites no source).
   if BINDING_DIR=$(_lib_transcript_worktree_binding "$TRANSCRIPT_PATH"); then
     if [ -n "$BINDING_DIR" ]; then
       CLEAR_DIR="$BINDING_DIR"

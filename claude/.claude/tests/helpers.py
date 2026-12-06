@@ -1629,9 +1629,15 @@ _ORDINARY_TRANSCRIPT_RECORD = {
 WORKTREE_STATE_TYPE_MEMBER = {"type": "worktree-state"}
 
 
-def worktree_binding(worktree_path: Path | str | None, *, binding_session_id: str = "binding-session") -> dict:
-    """The `worktreeSession` object of a Claude Code `worktree-state` transcript record. `None` leaves `worktreePath` out."""
-    binding: dict = {}
+def worktree_binding(
+    worktree_path: Path | str | None,
+    *,
+    binding_session_id: str = "binding-session",
+    decoy_path_members: dict[str, str] | None = None,
+) -> dict:
+    """The `worktreeSession` object of a Claude Code `worktree-state` transcript record. `None` leaves `worktreePath` out.
+    `decoy_path_members` adds other directory-valued members, ahead of `worktreePath`, that a reader must not mistake for it."""
+    binding: dict = dict(decoy_path_members or {})
     if worktree_path is not None:
         binding["worktreePath"] = str(worktree_path)
     binding["sessionId"] = binding_session_id
