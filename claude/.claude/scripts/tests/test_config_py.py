@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import HOOKS_DIR, SCRIPTS_DIR
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -181,15 +182,27 @@ class TestConfigValue:
         # The environment's own (unset) config dir must be unaffected.
         assert config_value("pr_cost_recording") == "false"
 
-    def test_config_dir_override_skips_the_config_dir_or_home_union(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize(
+        "enable_worktree_enforcement",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, "worktree_required = true\n"),
+            lambda claude_dir: (claude_dir / "worktree-required").touch(),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_config_dir_override_skips_the_config_dir_or_home_union(
+        self, tmp_path, monkeypatch, enable_worktree_enforcement
+    ):
         """An override caller (e.g. transcript-analysis.py's --all-accounts
         loop) has already opted out of the config-dir-or-home union -- a
-        legacy file at $HOME/.claude must not leak into an overridden
+        switch at $HOME/.claude must not leak into an overridden
         account's own resolution."""
         home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "worktree-required").touch()
+        enable_worktree_enforcement(home / ".claude")
         account_dir = tmp_path / "account-2"
         account_dir.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(account_dir))
+        assert config_value("worktree_required") == "true", "a switch nothing reads, or no union to skip, would read false"
         assert config_value("worktree_required", config_dir_override=account_dir) == "false"
 
     def test_state_file_row_wins_over_disagreeing_legacy_file(self, tmp_path, monkeypatch):
@@ -249,13 +262,24 @@ class TestConfigValue:
             sentinel_path.chmod(0o644)
         assert value == "false"
 
-    def test_home_only_legacy_file_does_not_activate_a_diverged_config_dir(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize(
+        "enable_dollars_disclosure",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, 'pr_cost_disclosure = "dollars"\n'),
+            lambda claude_dir: (claude_dir / "pr-cost-disclosure").write_text("dollars\n"),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_home_only_legacy_file_does_not_activate_a_diverged_config_dir(
+        self, tmp_path, monkeypatch, enable_dollars_disclosure
+    ):
         """pr_cost_disclosure's `resolution` column is `config-dir`, not
-        `config-dir-or-home` -- unlike worktree_required, a legacy file
+        `config-dir-or-home` -- unlike worktree_required, a switch
         present only at $HOME/.claude must never activate it once
         CLAUDE_CONFIG_DIR diverges from $HOME/.claude."""
         home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "pr-cost-disclosure").write_text("dollars\n")
+        enable_dollars_disclosure(home / ".claude")
+        assert config_value("pr_cost_disclosure") == "dollars", "a switch nothing reads would read false"
         config_dir = tmp_path / "altconfig"
         config_dir.mkdir()
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))

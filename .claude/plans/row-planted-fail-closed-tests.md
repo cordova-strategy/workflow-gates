@@ -23,7 +23,7 @@ Scope boundaries: out of scope are PR 2 and PR 4 (undefined here; the engineer w
 
 ## Approach
 
-Fill the 13 key × shape cells that plant only a legacy file or nothing with tests that plant a `claude-config.toml` row, and record the whole-repo `git grep` of the 15 legacy filenames as a classified table in a new `claude/.claude/hooks/tests/legacy-filename-references.md`. Every re-planted or new test first shows the planted switch flips the key in the same shape as its "ignored" run, so it cannot pass on a row nothing reads or in a directory where `_lib.sh` fails to source. Once the legacy read tier is removed, each `legacy_file` arm fails on that assertion instead of passing silently.
+Fill the 13 key × shape cells that plant only a legacy file or nothing with tests that plant a `claude-config.toml` row, give the same row and control to the two `test_config_py.py` tests that show a `$HOME/.claude` switch ignored with only a legacy file planted (M11), and record the whole-repo `git grep` of the 15 legacy filenames as a classified table in a new `claude/.claude/hooks/tests/legacy-filename-references.md`. Every re-planted or new test first shows the planted switch flips the key in the same shape as its "ignored" run, so it cannot pass on a row nothing reads or in a directory where `_lib.sh` fails to source. Once the legacy read tier is removed, each `legacy_file` arm fails on that assertion instead of passing silently.
 
 The shapes:
 - (a) A relative `CLAUDE_CONFIG_DIR`.
@@ -37,6 +37,8 @@ Each cell is tested at the narrowest consumer that can show whether the row was 
 - `commit_stall_block`: (b) and (c) already plant a row. (a) and (d) are new lib-level tests of `_config_enabled commit_stall_block`, and (d) asserts both directions (M6).
 - `authorization_boundary_restore`: (d) already plants a row with a control, and `test_kill_switch_under_config_dir_produces_no_output` covers its relocated-dir direction (row 29). (a) is new at lib level (M6). (b) and (c) are the two existing hook tests, which gain a `false` row and a control run (M7).
 
+Outside those cells, the engineer chose to fix two `_config.py` tests the doc's first check found (row 32): `pr_cost_disclosure`'s home switch under a relocated dir, and `worktree_required`'s home switch under a `config_dir_override` (M11).
+
 The doc lands after the tests, so its marks describe the tests as they ship (M8-M10).
 
 Alternatives weighed:
@@ -46,14 +48,17 @@ Alternatives weighed:
 - **One positive test per key in place of a control inside each test.** Set aside: `test_lib_config_gates.py` has no row test for either gate key today, and an inline control keeps each test self-proving, the form `test_restore_authorization_boundary_on_compact.py:175-177` uses (row 10).
 - **Name an existing relocated-dir test in each presence-disables key's (d) docstring.** Taken only for `authorization_boundary_restore`, whose two tests share one class (row 29). `round_consult_gate` has no such test. `commit_stall_block`'s is a hook test in a file with an exact ceiling (row 16), so a lib-level assertion keeps its new (d) test self-proving.
 - **Assert each (b) or (c) run's exact status, 3 or 4, in place of a same-shape control.** Set aside: `_lib_round_consult_gate_disabled` returns 1 for every status but 1, so its status cannot show the schema failure caused it. No status shows the switch would be honored in that directory shape either (row 28).
-- **`commit_stall_block` (d) as a hook test in `test_advance_past_commit_stall.py`, and (a) for both hook-gated keys in `test_config_lib.py`'s `TestExitCodeContract`.** Set aside: both files carry exact `split pending` ceilings, so either addition would also edit `code-file-size-exceptions.toml` and conflict with any concurrent PR that changes the file's length (row 16). The hook decides its switch with one `_config_enabled commit_stall_block` call, so the lib-level test sees the same read (row 8).
+- **`commit_stall_block` (d) as a hook test in `test_advance_past_commit_stall.py`, and (a) for both hook-gated keys in `test_config_lib.py`'s `TestExitCodeContract`.** Set aside: both files carry exact `split pending` ceilings, so either addition would also edit `code-file-size-exceptions.toml` and conflict with any concurrent PR that changes the file's length (row 16). The hook decides its switch with one `_config_enabled commit_stall_block` call with no override (`advance-past-commit-stall.sh:72`), so the lib-level test sees the same read (row 8). `test_config_dir_kill_switch_disables` (`test_advance_past_commit_stall.py:481`) already drives that call's exit-1 arm through the hook.
 - **A pytest that fails on any unclassified legacy-filename match, in place of a doc.** Set aside: heavier than recording the grep, and the engineer chose a doc (row 3).
 - **The table inside `config-schema-audit.md`.** Set aside: that doc records each key's schema provenance and fail direction, and `test_doc_counts.py` pins its headings. A reference inventory answers a different question.
 - **The doc under `docs/`.** Set aside: its reader edits these tests, and the test tree already holds the one doc of its kind.
+- **Fix every test the doc's first check flagged.** Set aside: the engineer selected fixing the two real gaps and narrowing the doc (row 32). Among the others, a content or readability test guards the tier itself, which PR 3 deletes (row 36), and `TestPrCostDisclosureDoesNotUnion` shows a read the row-planted swap tests cover (row 34).
+- **A module-level mark per Python key, as M1 does.** Set aside: each key has one test in `test_config_py.py`, so the inline form of row 11's seven sites fits, and removing the tier edits one place per key either way.
+- **Control the override test with no `CLAUDE_CONFIG_DIR`.** Set aside: `$HOME/.claude` is then the primary dir and the union never runs (`_config.py:409-411`), so the run would show the switch is read but not that the override is what keeps it out.
 
 ### Assumption ledger
 
-**Root:** A test that shows a key ignores a switch it must not read cannot fail on a wrongful read of a `claude-config.toml` row unless it plants that row. Thirteen fail-closed and swap-not-union cells of four keys plant only the key's legacy file or nothing. Once the legacy read tier is removed (sentinel-removal PR 3), the legacy plants go inert too, and every test in those cells passes whatever the code does. No record yet shows that every `legacy-filename` reference in the repository is accounted for.
+**Root:** A test that shows a key ignores a switch it must not read cannot fail on a wrongful read of a `claude-config.toml` row unless it plants that row. Thirteen fail-closed and swap-not-union cells of four keys plant only the key's legacy file or nothing. Two `test_config_py.py` tests, of `pr_cost_disclosure` and `worktree_required`, also show a `$HOME/.claude` switch ignored with only its legacy file planted (row 35). Once the legacy read tier is removed (sentinel-removal PR 3), the legacy plants go inert too, and every such test passes whatever the code does. No record yet shows that every `legacy-filename` reference in the repository is accounted for.
 
 **Givens:**
 - G1. The legacy read tier in `_config.sh` and `_config.py`, and every `legacy-filename` and `legacy-polarity` in `config-keys.psv`, ship unchanged through this PR. Reason: removing the tier changes what every stow consumer's hooks read, a decision that belongs to the PR that removes it.
@@ -70,10 +75,13 @@ Alternatives weighed:
   - (a) and (d): the same `HOME` with no `CLAUDE_CONFIG_DIR`, through the real `_LIB_SH` or the real hook. A presence-disables key's (d) test first asserts that a switch in the relocated dir, with none at `$HOME/.claude`, disables the key (row 26).
   - (b) and (c) at lib level: `_lib.sh` in `hook_beside_degraded_schema`'s directory shape, with only `test_selection_tracking`'s row removed. That is the positive control the helper's docstring names (row 27).
   - (b) and (c) at hook level (M7): the real hook in the healthy shape. The degraded run asserts the boundary text is present, which a hook that fails to source `_lib.sh` cannot print (row 28).
+  - M11's `_config.py` tests: `config_value` with the same `HOME`.
+    - `test_home_only_legacy_file_does_not_activate_a_diverged_config_dir`: no `CLAUDE_CONFIG_DIR`.
+    - `test_config_dir_override_skips_the_config_dir_or_home_union`: `CLAUDE_CONFIG_DIR` at the overridden dir and no override, so the run goes through the union (row 34).
 
   Once the tier is removed, each `legacy_file` arm fails on its control, so the removal cannot keep one passing silently (Verification step 2).
 
-  anchors: root, row10, row26, row27, row28
+  anchors: root, row10, row26, row27, row28, row34
 - **M3.** `round_consult_gate` (a), (b) and (c). `test_not_disabled_when_config_dir_unresolvable` (`:592`), `test_not_disabled_when_config_keys_psv_unreadable` (`:606`) and `test_not_disabled_when_config_keys_psv_readable_but_missing_round_consult_gate_row` (`:625`) take `_round_consult_gate_switches` and replace their touch with the writer.
   - (a) gains the M2 control. Its failure-shape run stays as it is.
   - (b) and (c) run the M2 control and the failure-shape run through a new `lib_sh` parameter of `_round_consult_gate_disabled`. The failure-shape run sources `_lib.sh` from `hook_beside_degraded_schema`, with `schema_without_key` `None` for (b) and `"round_consult_gate"` for (c). Their hand-linked directories link only `_lib.sh` and `_config.sh`, so `hook_beside_degraded_schema` replaces them. `symlink_hooks_lib_chain` links every helper library (row 12). Their failure messages stay.
@@ -95,9 +103,7 @@ Alternatives weighed:
   anchors: row6, row7, row8, row9, row12, row19, row27, row28
 - **M6.** A new class, `TestOnlyResolvedConfigDirRowCounts`, calls `_config_enabled` directly through `_run_lib_call` (row 13) for the two keys whose hooks call it with no `_lib.sh` gate. Its docstring names `test_config_lib.py`'s `TestExitCodeContract` (`:298`), the main home of `_config_enabled`'s exit-code tests, so a reader of either finds the other.
   - (a), parametrized over `commit_stall_block` and `authorization_boundary_restore`: a `false` row at `$HOME/.claude` gives exit 1 with no `CLAUDE_CONFIG_DIR` and exit 2 with `CLAUDE_CONFIG_DIR="relative/path"`. It sits at lib level because neither hook's output shows whether the row was read in this shape: `advance-past-commit-stall.sh` exits before the call, and the compact hook treats exits 1 and 2 alike (row 8). This is the lib-level test the prerequisite asks for (row 19).
-  - (d), for `commit_stall_block`: M4's three runs, as exit codes. A `false` row only in the relocated dir gives exit 1. The row also at `$HOME/.claude` gives exit 1 with no `CLAUDE_CONFIG_DIR`. An empty relocated dir then gives exit 0.
-
-    The hook's switch is that one `_config_enabled commit_stall_block` call, with no override (`advance-past-commit-stall.sh:72`). `test_config_dir_kill_switch_disables` (`test_advance_past_commit_stall.py:481`) already drives that call's exit-1 arm. The lib-level test therefore sees the same read the hook makes. A hook-level test would grow a file with an exact `split pending` ceiling (row 16).
+  - (d), for `commit_stall_block`: M4's three runs, as exit codes. A `false` row only in the relocated dir gives exit 1. The row also at `$HOME/.claude` gives exit 1 with no `CLAUDE_CONFIG_DIR`. An empty relocated dir then gives exit 0. Approach's alternative of a hook-level `commit_stall_block` (d) test gives why it sits at lib level.
 
   anchors: row6, row8, row9, row13, row16, row19, row26
 - **M7.** `authorization_boundary_restore` (b), (c) and (d):
@@ -110,6 +116,7 @@ Alternatives weighed:
   - A sentence saying the table is a snapshot of the command at the commit that last changed the file, to rerun before relying on it.
   - The command in a `bash` block: one `git grep -n -F` with one `-e` per non-empty `legacy-filename`, the 15 names written out, `.round-consult-round2-pilot` among them.
   - One sentence naming the matches it leaves out: `.claude/plans/`, `docs/`, other Markdown files, `.gitignore` and `config-keys.psv` itself.
+  - One sentence saying a test that writes a legacy file by the name `config-keys.psv`'s `legacy-filename` column gives, not a literal name, is outside the table, and naming `test_config_parser_parity.py` and `test_record_session_config_keys.py`, which do so with no literal match (row 41).
   - The marks (M9), then the invariant (M10).
   - One table with columns `Legacy filename | File | Mark | Where`, one row per filename, file and mark, sorted by filename then path. `Where` names, by case:
     - A match in a test: the test functions, or their class when every match in it shares the mark.
@@ -120,10 +127,10 @@ Alternatives weighed:
 
   The doc names no PR number or series label.
 
-  anchors: row3, row4, row18, row25
+  anchors: row3, row4, row18, row25, row41
 - **M9.** The doc defines four marks in its own words:
   - `row-planted`: the test writes the key's `claude-config.toml` row. A legacy-file write in it, or in the parametrize mark it takes, is a `legacy_file` arm beside a `config_row` arm.
-  - `pin`: the test exercises legacy-file handling itself, such as the read tier honoring a legacy file, a row outranking one, or the migration import or install inventory reading one.
+  - `pin`: the test exercises legacy-file handling itself, such as the read tier honoring a legacy file, a row outranking one, the tier's handling of a legacy file's content or of one it cannot read, or the migration import or install inventory reading one.
   - `mention`: the reference creates no file, such as a docstring, a comment, runtime text, or an assertion that a message omits the name.
   - `other file`: the string names something other than the key's legacy file, such as the per-repo `.claude/worktree-required` marker or the `track-permission-prompts.sh` hook.
 
@@ -133,17 +140,30 @@ Alternatives weighed:
   - `mention` and `other file` exist because most matches outside plans create no file. `test_require_architect_consult.py:496` asserts a reason omits `.round-consult-gate-disabled`, and `settings.json:691` names the hook `track-permission-prompts.sh`.
   - Prose matches are named by path, not counted, because every later plan that names a legacy filename would make a count stale.
 
-  anchors: row4, row17, row18
+  anchors: row4, row17, row18, row32
 - **M10.** One invariant, as the doc states it and as dispatch 2 applies it:
   - The doc states, in order:
-    - The invariant: no listed test of a key's resolved value creates the key's legacy file only to show the key ignores it. Each such test also writes the key's row, or pairs with a control that needs the file honored, in the same test or in a positive-control test its docstring names.
+    - The invariant: no listed test of a key's resolved value creates the key's legacy file only to show the key ignores it because of where the file sits or because the schema is degraded. Each such test also writes the key's row, or pairs with a control that needs the file honored.
+    - The control: it plants the same file in the same place, and differs from the ignoring run only in the config dir, override or schema that should make the key ignore the file. It runs in the same test or in a separate one. A separate control pairs when the control's docstring names the ignoring test, by name or as the test beside it, or when the ignoring test's docstring names the control.
+    - Where the file sits: at `$HOME/.claude` under a relocated or unresolvable config dir, or outside a `config_dir_override`. A degraded schema: `config-keys.psv` missing, unreadable or lacking the key's row.
     - What counts: a test of a resolved value asserts through `_config_enabled`, `_config_value`, `_config.py`'s `config_enabled` or `config_value`, a `_lib.sh` gate or a hook.
-    - The guard: no test enforces the invariant, so the doc's rerun sentence (M8) is its only guard against drift.
-  - Dispatch 2 stops and reports to the engineer any match that breaks the invariant, and does not fix it. Outside the four keys a fix widens past row 1, and inside them it may need a file this plan does not list.
+    - What it leaves out: a test of a legacy file's own content or readability is a `pin` (M9), whatever it asserts.
+    - Its one exception: `test_config_lib.py`'s `TestPrCostDisclosureDoesNotUnion` plants only a legacy file. `_config_resolve` picks a key's location without reading its type, so the row-planted swap tests (M4-M7) cover the read it shows. `TestConfigDirOrHomeRowsAreAllBoolTyped` keeps an enum-typed key such as `pr_cost_disclosure` out of the union.
+    - The guard: no test enforces the invariant (row 3 chose a doc over a pytest), so the doc's rerun sentence (M8) is its only guard against drift.
+  - Dispatch 2 stops and reports to the engineer any match that breaks the invariant, and does not fix it. The engineer chose to fix the two tests M11 re-plants (row 32), so a fix for any other match goes past that answer and may need a file this plan does not list.
 
-  No test enforces the invariant because row 3 chose a doc over a pytest.
+  The invariant covers where a file sits and a degraded schema because tests of those shapes guard behavior that outlives the tier, which PR 3 deletes (row 36).
 
-  anchors: root, row1, row2, row3, row22
+  anchors: root, row1, row2, row3, row22, row32, row34, row36
+- **M11.** Two `test_config_py.py` tests show a `$HOME/.claude` switch ignored with only its legacy file planted and no control (row 35). Each gains an inline `pytest.mark.parametrize` over a row writer, through `append_config_rows`, and a legacy writer, with `ids=["config_row", "legacy_file"]`. That is the form row 11's seven sites use for one test per key. Each runs its M2 control before its "ignored" assertion:
+  - `test_home_only_legacy_file_does_not_activate_a_diverged_config_dir` (`:252`), parameter `enable_dollars_disclosure`: `pr_cost_disclosure = "dollars"` as a row, or `dollars` written to `pr-cost-disclosure`. `config_value` reads `"dollars"` with no `CLAUDE_CONFIG_DIR`, then `"false"` with `CLAUDE_CONFIG_DIR` at an empty dir. This test cannot see a union, because the union returns `true` only on a literal `true` (row 34). `test_every_config_dir_or_home_row_is_bool_typed` (`:128`) guards that instead, so Verification step 2's edit B leaves this key's row alone.
+  - `test_config_dir_override_skips_the_config_dir_or_home_union` (`:184`), parameter `enable_worktree_enforcement`: `worktree_required = true` as a row, or a touch of `worktree-required`. With `CLAUDE_CONFIG_DIR` at the empty account dir, `config_value` reads `"true"` through the union with no override, then `"false"` with that dir as `config_dir_override`. The two runs differ only in the override.
+
+  Both names stay. The first matches its shell twin at `test_config_lib.py:768`, which stays unchanged (row 16). M5 likewise keeps its re-planted test's name. In each docstring, "a legacy file" becomes "a switch". The file stays far under the line limit with no ceiling row (row 37).
+
+  PR 3 as recorded removes only the tier, not `worktree_required`'s union (row 36). If a later change drops that union, the override test's control fails, rather than passing on a premise that no longer holds.
+
+  anchors: row11, row16, row32, row34, row35, row36, row37, row38
 
 **Rows:**
 1. The row-planted tests close every missing key × shape cell for all four keys. [engineer-verified: "All four keys, every missing shape (Recommended)"]
@@ -188,16 +208,28 @@ Alternatives weighed:
 28. At lib level, a directory where `_lib.sh` fails to source reads as the fail-closed outcome. Both test helpers fold any nonzero status into "inactive" or "not disabled" (`test_lib_config_gates.py:499-507`, `:569-577`), an undefined function's 127 included. `_lib_round_consult_gate_disabled` returns 1 for every `_config_enabled` status but 1 (`_lib.sh:5578-5581`). The compact hook instead exits 0 with no output when `_lib.sh` fails to source (`restore-authorization-boundary-on-compact.sh:39-41`). [verified: reads]
 29. `test_kill_switch_under_config_dir_produces_no_output` (`test_restore_authorization_boundary_on_compact.py:159`) and `test_config_dir_kill_switch_disables` (`test_advance_past_commit_stall.py:481`) each plant a `false` row only in the relocated dir and assert the hook goes silent. `test_lib_config_gates.py` has no such test for `round_consult_gate`. [verified: reads]
 30. The option description behind row 25, which the dispatching session wrote: the production-file rows are marked `mention` or `other file`, so PR 3 sees every non-prose reference in one place. [unverified]
+31. Asked how the doc should handle the 14 tests Dispatch 2's M10 check found that plant a legacy file only to show a key ignores it, the engineer answered that the gaps are fixed in this PR, and asked what the architect thinks. anchors: root [engineer-verified: "I’d say fix the gaps in this PR. What does the architect think?"]
+32. Asked whether to fix only the 2 real gaps in `test_config_py.py` and narrow the doc, fix all 14, or narrow the doc only, the engineer chose the first: this PR fixes those 2 gaps and narrows the doc's invariant. `claude/.claude/scripts/tests/test_config_py.py` joins this plan's Critical files. anchors: root [engineer-verified: "Fix the 2 real gaps, narrow the doc (Recommended)"]
+33. The option description behind row 32, which the dispatching session wrote: revise the plan to add `test_config_py.py` (about 30 lines, no ceiling row), narrow the doc's invariant, and re-run /plan-review before implementing. [unverified]
+34. `config_value` picks its location from the key's `resolution` and the override alone. It reads the override dir, else the resolved config dir. It adds `$HOME/.claude` only for a `config-dir-or-home` key with no override when that dir differs, and then returns `true` when either location reads the literal `true`, else the primary dir's value (`_config.py:395-416`). `_config_resolve` picks a location the same way and never from the key's type (`_config.sh:892-917`, `:945-966`). `pr_cost_disclosure` resolves `config-dir`, and `worktree_required`'s row is the only `config-dir-or-home` one (`config-keys.psv:91`, `:86`). [verified: reads, Grep]
+35. In `test_config_py.py`, `test_config_dir_override_skips_the_config_dir_or_home_union` (`:184`) touches only `worktree-required` at `$HOME/.claude` and asserts `"false"` under a `config_dir_override`. `test_home_only_legacy_file_does_not_activate_a_diverged_config_dir` (`:252`) writes only `pr-cost-disclosure` there and asserts `"false"` under an absolute `CLAUDE_CONFIG_DIR`. Neither runs a control, and each asserts its key's default, so with the tier removed each passes whatever the code does. No test in `test_config_py.py` or `test_config_parser_parity.py` writes a row at `$HOME/.claude` under an absolute `CLAUDE_CONFIG_DIR` and asserts it ignored. [verified: reads, Grep]
+36. The one statement of PR 3's scope this revision found says "PR 3 removes the legacy read tier" (`.claude/plans/hook-tests-use-config-rows.md:561`). Neither that plan nor `docs/design-decisions/sentinel-config-consolidation.md` says PR 3 removes the `config-dir-or-home` union. No other source of PR 3's scope was searched. [verified: read, Grep]
+37. `test_config_py.py` is 568 lines and has no row in `code-file-size-exceptions.toml`. The limit is 1000 lines: `test_code_file_size.py:367` expects a 1001-line file with no row to fail. [verified: Grep]
+38. `append_config_rows` (`claude/.claude/tests/config_rows.py:19`) is already imported under `claude/.claude/scripts/tests/`, by `conftest.py:36` and three other modules. `_config.py` caches no resolved value, so one test can run a control and then its "ignored" case in one process. [verified: Grep]
+39. Both dispatches' first runs are in the working tree: M1's marks, M3-M5's tests, `_same_shape_control_lib_sh` and M6's class in `test_lib_config_gates.py`, M7's planted rows in `test_restore_authorization_boundary_on_compact.py`, and a 153-line `legacy-filename-references.md`. That doc states M10's first invariant and marks both M11 tests `pin`. [verified: Grep, Glob]
+40. This plan goes ahead at its `Projected diff:` without a split. anchors: root [engineer-verified: "Proceed anyway"]
+41. `test_config_parser_parity.py` (`:311`) and `test_record_session_config_keys.py` (`:694-695`, `:769`, `:790`) write legacy files by the name `config-keys.psv`'s `legacy-filename` column gives. Neither file names any of the 15 legacy filenames literally, so the doc's command finds no match in either. `test_migrate_legacy_config.py` also reaches legacy files through that column (`:139`, `:834`), beside the literal matches the doc lists. [verified: Grep, read]
 
 ## Critical files
 
-Two `code-writer` dispatches, in order. The second waits for the first, because the doc's marks for the two test files describe the first dispatch's tests.
+Two `code-writer` dispatches, in order. The second waits for the first, because the doc's marks for the test files describe the first dispatch's tests. Each has run once, and its output is in the working tree (row 39), uncommitted as the dispatching session reports. Row 32 then added `test_config_py.py`, so each runs again.
 
-Dispatch 1 edits two files and runs Verification steps 1-3:
+Dispatch 1 edits three files and runs Verification steps 1-3. Its first run edited the first two. Its second run edits only `test_config_py.py`, then runs steps 1-3 over all three:
 - `claude/.claude/hooks/tests/test_lib_config_gates.py` (M1-M6). It reuses `append_config_rows` (`claude/.claude/tests/config_rows.py`), `hook_beside_degraded_schema` (`claude/.claude/tests/helpers.py`), `_run_lib_call` (`claude/.claude/hooks/tests/_lib_sh_helpers.py`), and the file's own `_round_consult_gate_disabled` and `_permission_prompt_tracking_active`.
 - `claude/.claude/hooks/tests/test_restore_authorization_boundary_on_compact.py` (M2, M7). It reuses `append_config_rows`, already imported, and `_run_hook`.
+- `claude/.claude/scripts/tests/test_config_py.py` (M2, M11). It reuses `append_config_rows` and the file's own `_make_home`.
 
-Dispatch 2 creates one file and runs Verification step 4:
+Dispatch 2 creates one file and runs Verification step 4. Its first run created it. Its second run revises it to M8's, M9's and M10's revised text, marks M11's two tests `row-planted`, and reruns step 4:
 - `claude/.claude/hooks/tests/legacy-filename-references.md` (M8-M10).
 
 The session runs Verification step 5 after both. `test_advance_past_commit_stall.py`, `test_config_lib.py` and `code-file-size-exceptions.toml` stay unchanged (row 16).
@@ -362,44 +394,100 @@ In `test_restore_authorization_boundary_on_compact.py`:
         assert _run_hook({"source": "compact"}, isolated_home).stdout == b""
 ```
 
-Projected diff: about 320 lines, roughly 200 in `test_lib_config_gates.py`, 12 in `test_restore_authorization_boundary_on_compact.py` and 110 in the new doc, whose table length the grep decides.
+In `test_config_py.py`:
+- Imports gain `from config_rows import append_config_rows`, placed where ruff's import sorting puts it.
+- `TestConfigValue.test_config_dir_override_skips_the_config_dir_or_home_union` (`:184`, touch at `:190`) and `TestConfigValue.test_home_only_legacy_file_does_not_activate_a_diverged_config_dir` (`:252`, write at `:258`) take the shapes below, each where it sits now.
+
+```python
+    @pytest.mark.parametrize(
+        "enable_worktree_enforcement",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, "worktree_required = true\n"),
+            lambda claude_dir: (claude_dir / "worktree-required").touch(),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_config_dir_override_skips_the_config_dir_or_home_union(
+        self, tmp_path, monkeypatch, enable_worktree_enforcement
+    ):
+        """An override caller (e.g. transcript-analysis.py's --all-accounts
+        loop) has already opted out of the config-dir-or-home union -- a
+        switch at $HOME/.claude must not leak into an overridden
+        account's own resolution."""
+        home = _make_home(tmp_path, monkeypatch)
+        enable_worktree_enforcement(home / ".claude")
+        account_dir = tmp_path / "account-2"
+        account_dir.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(account_dir))
+        assert config_value("worktree_required") == "true", "a switch nothing reads, or no union to skip, would read false"
+        assert config_value("worktree_required", config_dir_override=account_dir) == "false"
+```
+
+```python
+    @pytest.mark.parametrize(
+        "enable_dollars_disclosure",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, 'pr_cost_disclosure = "dollars"\n'),
+            lambda claude_dir: (claude_dir / "pr-cost-disclosure").write_text("dollars\n"),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_home_only_legacy_file_does_not_activate_a_diverged_config_dir(
+        self, tmp_path, monkeypatch, enable_dollars_disclosure
+    ):
+        """pr_cost_disclosure's `resolution` column is `config-dir`, not
+        `config-dir-or-home` -- unlike worktree_required, a switch
+        present only at $HOME/.claude must never activate it once
+        CLAUDE_CONFIG_DIR diverges from $HOME/.claude."""
+        home = _make_home(tmp_path, monkeypatch)
+        enable_dollars_disclosure(home / ".claude")
+        assert config_value("pr_cost_disclosure") == "dollars", "a switch nothing reads would read false"
+        config_dir = tmp_path / "altconfig"
+        config_dir.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
+        assert config_value("pr_cost_disclosure") == "false"
+```
+
+Projected diff: about 410 lines. Roughly 200 are in `test_lib_config_gates.py` and 12 in `test_restore_authorization_boundary_on_compact.py`, the first estimates, which this revision did not re-measure. About 35 are in `test_config_py.py`. About 160 are in the new doc, which holds 153 lines in the working tree before its revision.
 
 ## Verification
 
-1. `scripts/venv-run.sh pytest claude/.claude/hooks/tests/test_lib_config_gates.py claude/.claude/hooks/tests/test_restore_authorization_boundary_on_compact.py claude/.claude/tests/test_code_file_size.py` passes. The last file confirms both test files stay under the size limit with no row.
+1. `scripts/venv-run.sh pytest claude/.claude/hooks/tests/test_lib_config_gates.py claude/.claude/hooks/tests/test_restore_authorization_boundary_on_compact.py claude/.claude/scripts/tests/test_config_py.py claude/.claude/tests/test_code_file_size.py` passes. The last file confirms the three test files stay under the size limit with no row.
 2. Tier-removal and union checks, as two scratch edits of `claude/.claude/hooks/config-keys.psv` that never stay in the tree. In order:
-   1. The rerun set is these tests, run by node id with `scripts/venv-run.sh pytest`, 22 instances in all:
+   1. The rerun set is these tests, run by node id with `scripts/venv-run.sh pytest`, 26 instances in all:
       - `claude/.claude/hooks/tests/test_lib_config_gates.py::TestRoundConsultGateDisabled`: the three M3 tests and `test_switch_disables_only_from_resolved_config_dir`.
       - `test_lib_config_gates.py::TestPermissionPromptTrackingActive`: `test_sentinel_at_home_claude_ignored_when_config_dir_points_elsewhere`, `test_home_switch_ignored_when_config_dir_unresolvable` and `test_switch_ignored_when_schema_degraded`.
       - `test_lib_config_gates.py::TestOnlyResolvedConfigDirRowCounts`.
       - `claude/.claude/hooks/tests/test_restore_authorization_boundary_on_compact.py::TestRestoreAuthorizationBoundaryOnCompact`: `test_emits_output_when_config_keys_psv_unreadable`, `test_emits_output_when_config_keys_psv_readable_but_missing_row` and `test_kill_switch_under_config_dir_produces_no_output`.
-   2. Edit A, the tier's removal: clear the `legacy-filename` and `legacy-polarity` fields (the 7th and 8th `|`-separated fields) of the four keys' rows, the state the six keys without a legacy file already have (row 14). Run the rerun set. Expect the 8 instances whose id contains `legacy_file` to fail, each on its M2 control, and the other 14 to pass.
+      - `claude/.claude/scripts/tests/test_config_py.py::TestConfigValue`: `test_home_only_legacy_file_does_not_activate_a_diverged_config_dir` and `test_config_dir_override_skips_the_config_dir_or_home_union`.
+   2. Edit A, the tier's removal: clear the `legacy-filename` and `legacy-polarity` fields (the 7th and 8th `|`-separated fields) of six rows: the four keys', `pr_cost_disclosure`'s (`config-keys.psv:91`) and `worktree_required`'s (`:86`). That is the state `config-keys.psv:101-106` already holds for keys with no legacy file (row 14). Run the rerun set. Expect the 10 instances whose id contains `legacy_file` to fail, each on its M2 control, and the other 16 to pass.
    3. Run `git restore claude/.claude/hooks/config-keys.psv`.
-   4. Edit B, a union with a home probe: set the same four rows' 4th field (`resolution`) to `config-dir-or-home` and 5th field (`legacy-probe-on-resolution-failure`) to `true`, the values `worktree_required`'s row carries (`config-keys.psv:86`). Run the rerun set. Expect 12 instances to fail, both arms included:
+   4. Edit B, a union with a home probe: set the four keys' rows' 4th field (`resolution`) to `config-dir-or-home` and 5th field (`legacy-probe-on-resolution-failure`) to `true`, the values `worktree_required`'s row carries (`config-keys.psv:86`). Run the rerun set. Expect 12 instances to fail, both arms included:
       - The (a) tests: `test_not_disabled_when_config_dir_unresolvable`, `test_home_switch_ignored_when_config_dir_unresolvable` and `test_home_row_ignored_when_config_dir_unresolvable`.
       - The (d) tests: `test_switch_disables_only_from_resolved_config_dir`, `test_sentinel_at_home_claude_ignored_when_config_dir_points_elsewhere`, `test_commit_stall_block_row_read_only_from_resolved_config_dir` and `test_kill_switch_under_config_dir_produces_no_output`.
 
-      The other 10, every (b) and (c) instance, pass, because edit B leaves a degraded schema unread. M2's same-shape control is what guards those.
+      The other 14 pass. The 10 (b) and (c) instances pass because edit B leaves a degraded schema unread, and M2's same-shape control is what guards them. The 4 `test_config_py.py` instances pass because edit B leaves their keys' rows unchanged (M11).
    5. Run `git restore claude/.claude/hooks/config-keys.psv`, then confirm `git diff --exit-code -- claude/.claude/hooks/config-keys.psv` exits 0.
 
    On any outcome other than the expected one, run sub-step 5 first, then stop and report the outcome.
-3. `scripts/venv-run.sh ruff check claude/.claude/hooks/tests/test_lib_config_gates.py claude/.claude/hooks/tests/test_restore_authorization_boundary_on_compact.py` passes.
+3. `scripts/venv-run.sh ruff check claude/.claude/hooks/tests/test_lib_config_gates.py claude/.claude/hooks/tests/test_restore_authorization_boundary_on_compact.py claude/.claude/scripts/tests/test_config_py.py` passes.
 4. Doc check:
    - Run the doc's command, list the matching files with `git grep -l` and the same patterns, and drop the paths the doc excludes.
    - That set equals the set of paths in the table's File column.
-   - The two M1 marks each appear in a `row-planted` row.
+   - The two M1 marks and M11's two tests each appear in a `row-planted` row.
    - Report any match that breaks M10's invariant to the engineer before anything is committed.
 5. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes. If it selects the full suite on its own, let it; do not widen it by hand.
 
 ## Out of scope
 
 - PR 2, PR 4, PR 3 itself and every production-code change, as the Context sets. That includes the text that says a legacy file still works (row 20). The doc lists each such site as a `mention`, and rewriting it belongs with the tier's removal.
-- `worktree_required`'s lib tests (row 21). Its degraded-schema tests plant nothing, so removing the tier does not weaken them. Its union and probe tests assert an outcome only the legacy file gives, so they fail once the tier goes instead of passing. The engineer's answer names four other keys (rows 1, 2).
+- `worktree_required`'s lib tests (row 21). Its degraded-schema tests plant nothing, so removing the tier does not weaken them. Its union and probe tests assert an outcome only the legacy file gives, so they fail once the tier goes instead of passing. The engineer's answer names four other keys (rows 1, 2), and row 32 adds only its `_config.py` override test (M11).
 - Cells that already plant a row: `commit_stall_block`'s schema shapes (`test_advance_past_commit_stall.py:495`, `:531`) and `authorization_boundary_restore`'s swap (`test_restore_authorization_boundary_on_compact.py:159`, `:170`). The first two run no inline control, but `test_config_row_false_disables_when_no_legacy_file_exists` (`:805`) writes the same row and asserts it disables. The swap's tests change only in `:170`'s docstring (M7). These cells are not missing (row 1).
 - `test_restore_authorization_boundary_on_compact.py:211`, `:379` and `:394` stay unplanted. M6 covers the (a) cell of `:211` and `:379`, where a row planted at the hook level would show nothing (row 8). M7 covers the (b) and (c) cells of `:394`.
 - `test_config_lib.py:299` stays unplanted. M3 covers its cell, `round_consult_gate` (a), with a row-planted test. Planting a row there would change the file's length, which its exact ceiling ties to an edit of `code-file-size-exceptions.toml` (row 16).
 - Folding the worktree tests' `_lib_sh_with_unreadable_schema` call (`:203`) and inline schema-pruning copy (`:227-233`) onto `hook_beside_degraded_schema`. Their assertions are positive (`:211`, `:247`), so a directory that fails to source `_lib.sh` already fails them. M3 moves only `round_consult_gate`'s two schema tests, whose same-shape control needs the helper.
-- Any M10 gap the doc phase finds. It is reported to the engineer, not fixed here.
+- Any M10 gap the doc phase finds beyond M11's two tests. It is reported to the engineer, not fixed here (row 32).
+- `test_config_lib.py`'s `TestPrCostDisclosureDoesNotUnion` (`:761`) stays legacy-only. The row-planted swap tests cover the read it shows (row 34), and M10's exception sentence records that. Planting a row there would change the file's length, which its exact ceiling ties to an edit of `code-file-size-exceptions.toml` (row 16).
 - A test that enforces the inventory (Approach alternatives).
 - Editing `.claude/plans/hook-tests-use-config-rows.md` to point at the new doc. That file records a merged PR's plan.
-- Python-side tests. `test_config_py.py` and `test_config_parser_parity.py` exercise `_config.py`'s legacy tier, and the doc lists their matches as `pin` or `mention`. No production Python reads the four keys (row 15).
+- Python-side tests other than M11's two. `test_config_parser_parity.py` and the rest of `test_config_py.py` exercise `_config.py`'s legacy tier. The doc gives `test_config_py.py`'s other matches rows, and names the parity file as outside its table (M8, row 41). No production Python reads the four keys (row 15), and row 32 names only M11's two tests.
