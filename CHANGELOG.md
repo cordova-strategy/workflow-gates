@@ -17,7 +17,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Findings at different plan sites that only the engineer's answer to one question resolves render as one entry. `/code-review`'s Reconciliation is unchanged.
   - The change is live on `git pull`.
 - **A plan file in a diff no longer costs a `comment-discipline-reviewer` spawn in `/code-review` or a prose-reviewer read in `code-writer`'s self-review.**
-  - A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` no longer matches `/code-review`'s comment-discipline row, whose agent's own Scope already put it out of its lane (the row change is text-pinned and unmeasured). `/plan-review` still spawns that agent on the plan itself on every round that reaches its Step 5.
+  - A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` no longer matches `/code-review`'s comment-discipline row, whose agent's own Scope already put it out of its lane (the row change is text-pinned and unmeasured). `/plan-review` still spawns that agent on the plan itself on every round that reaches its Step 5, except under `/review-pr`'s standing override.
   - `code-writer` needs no reviewer file for a `.md` or `.txt` directly under the repository root's `.claude/plans/`, whatever its name. `send-back-skipped-self-review.sh` no longer requires a dispatch whose only changed paths are such plan files to Read a reviewer file. It still requires that dispatch to Read each reviewer its self-review names and to re-read its diff after the last edit.
   - The change is live on `git pull`.
 - **`/ready-for-review` step 8 now opens a PR under a title that describes the change, not one copied from the branch name.**
