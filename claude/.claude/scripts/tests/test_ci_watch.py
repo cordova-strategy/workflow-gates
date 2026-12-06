@@ -79,7 +79,7 @@ def _gh_shim_source(
     view_stderr   -> stderr text that call writes when it fails
     watch_stdout  -> text written to stdout (gh's check table); only
                       watch_output, on stderr, can count as zero checks
-    watch_output  -> the combined stdout+stderr text `gh pr checks --watch`
+    watch_output  -> the stderr text `gh pr checks --watch`
                       writes (ci-watch.sh discards its exit code, so this is
                       the only channel the script actually reads). A list is
                       served one entry per --watch call, in order, with the
