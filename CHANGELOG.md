@@ -11,7 +11,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **`ci-watch.sh` retries while checks register, and `/ready-for-review` and `/pr-description` point at it instead of `gh pr checks`.** The script retries `gh pr checks --watch` up to 5 times, 30 seconds apart, while it reports zero checks, so a PR whose checks had not registered yet is no longer reported as having none right away.
+- **`ci-watch.sh` retries while checks register, and `/ready-for-review` and `/pr-description` point at it instead of `gh pr checks`.** The script makes up to 5 `gh pr checks --watch` attempts, 30 seconds apart, while it reports zero checks, so a PR whose checks had not registered yet is no longer reported as having none right away.
   - When no check registers within that 120-second window, the script reports `CI_RESULT: unregistered <reason>` if this checkout's `HEAD` has a workflow file directly under `.github/workflows/` or that directory could not be read, and `CI_RESULT: none <reason>` only when it was read and holds none. Neither says the repo has no CI.
   - `/ready-for-review` reports any `CI_RESULT` line other than `checks` by its reason, and no skill names `gh pr checks` any more.
   - The change is live on `git pull`. Re-invoke `/ready-for-review` afterwards, because a running session keeps the skill text it loaded, and that text's token table has no `unregistered` row.

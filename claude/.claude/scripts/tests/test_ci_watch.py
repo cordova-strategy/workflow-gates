@@ -414,7 +414,7 @@ def test_zero_checks_with_only_a_readme_in_workflows_directory_reports_none(fake
     _assert_registration_reason(result_line)
 
 
-def test_zero_checks_with_newline_in_workflow_file_name_reports_none_and_adds_no_result_line(
+def test_zero_checks_with_newline_in_workflow_file_name_reports_none(
     fake_gh, tmp_path
 ):
     # ls-tree quotes a name holding a newline, so it does not end in .yml and
