@@ -346,7 +346,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
 
   - Prints `LAUNCH_SHA: <oid>` once at start.
   - Reports exactly one terminal `CI_RESULT` line. The script header lists the tokens and their reasons.
-  - Makes up to 5 `gh pr checks --watch` attempts, 30 seconds apart, while it reports zero checks, so a PR whose checks have not registered yet is not reported as having none immediately. A `none` result after that window means only that this checkout's `HEAD` has no workflow file, not that the PR has no checks.
+  - Repeats `gh pr checks --watch` for the window the script's `POLL_INTERVAL_SECONDS` and `WATCH_ATTEMPTS` set, while it reports zero checks, so a PR whose checks have not registered yet is not reported as having none immediately. A `none` result after that window means only that this checkout's `HEAD` has no workflow file, not that the PR has no checks.
   - Reads the optional `CI_CHECKS_GH_TOKEN` environment variable and, when set, uses it (as `GH_TOKEN`) for every `gh pr checks` call — unless the cross-host mismatch gate below withholds it first. `review-pr-acquire.sh` also reads it; see its entry above.
 
   Fine-grained PATs cannot read the Checks API at all — a documented GitHub CLI limitation, not a scoping mistake fixable by granting a permission ([cli/cli#12597](https://github.com/cli/cli/issues/12597)). A `gh` session authenticated with one 403s on every `gh pr checks` call.

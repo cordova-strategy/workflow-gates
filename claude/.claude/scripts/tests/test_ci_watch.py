@@ -384,8 +384,6 @@ def test_zero_checks_with_non_ascii_workflow_file_reports_unregistered(fake_gh, 
     result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
     assert result_line.startswith("CI_RESULT: unregistered ")
     assert "has a workflow file" in result_line
-    # Pins the classification: a non-ASCII name reports unregistered, and the
-    # fixed reason text does not echo the name.
     assert "建置" not in result_line
     _assert_registration_reason(result_line)
 

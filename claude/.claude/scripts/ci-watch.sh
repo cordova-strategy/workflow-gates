@@ -22,9 +22,10 @@
 #                                  the pass/fail source of truth
 # Consumers parse the CI_RESULT line: exit 0 does not mean checks passed or exist.
 #
-# --watch and --json cannot combine, and --watch's exit code doesn't
-# distinguish failure/zero-checks/transient-error (cli/cli's
-# pkg/cmd/pr/checks/checks.go).
+# The script reads --watch's output text for the zero-checks case, then runs
+# a separate --json call, because --watch and --json cannot combine and
+# --watch's exit code doesn't distinguish failure/zero-checks/transient-error
+# (cli/cli's pkg/cmd/pr/checks/checks.go).
 #
 # Input (environment):
 #   CI_CHECKS_GH_TOKEN  -- optional; used for every `gh pr checks` call,
@@ -284,9 +285,8 @@ echo "LAUNCH_SHA: ${LAUNCH_SHA}"
 POLL_INTERVAL_SECONDS=30
 WATCH_ATTEMPTS=5
 
-# Picks the terminal line for a watch that found no check in every attempt.
 # HEAD's tree, not LAUNCH_SHA's, is read: LAUNCH_SHA is the PR head, which
-# this checkout may not hold. A failed ls-tree reports unregistered, never none.
+# this checkout may not hold.
 report_no_checks_registered() {
   local window_seconds workflow_listing workflow_path
   window_seconds=$(( (WATCH_ATTEMPTS - 1) * POLL_INTERVAL_SECONDS ))
