@@ -117,7 +117,7 @@
 # - `git -C <path> commit` aimed at a *different* repository is still
 #   detected as a commit, but the staged-diff scan runs against the
 #   session's current repository, not the `-C` target. `-C` into a
-#   subdirectory of the same repo is unaffected (scan pathspecs are
+#   subdirectory of the same work tree is unaffected (scan pathspecs are
 #   repo-root-relative).
 # - `gh api graphql` is a separate surface from the REST `gh api
 #   <path>` calls covered above. A tracker-ID literal in `-f query=`
@@ -173,6 +173,9 @@
 #       checked-out branch
 # - A filesystem error on the marker's `-f` test reads as an absent marker,
 #   which fails open.
+# - A failed `git rev-parse --show-toplevel` (git missing, a `safe.directory`
+#   refusal, a corrupt `.git` file) exits 0 before the marker test, which fails
+#   open.
 # - The staged diff is read without a size cap.
 # - No git call in this hook is time-capped, so a stalled git, such as a hung
 #   `core.fsmonitor` daemon, holds the call until the harness's hook timeout.
