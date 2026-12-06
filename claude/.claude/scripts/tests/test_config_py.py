@@ -276,7 +276,15 @@ class TestConfigValue:
         """pr_cost_disclosure's `resolution` column is `config-dir`, not
         `config-dir-or-home` -- unlike worktree_required, a switch
         present only at $HOME/.claude must never activate it once
-        CLAUDE_CONFIG_DIR diverges from $HOME/.claude."""
+        CLAUDE_CONFIG_DIR diverges from $HOME/.claude. This test catches
+        reading $HOME/.claude in place of the config dir. It cannot detect a
+        union. The union branch in config_value promotes a location only when
+        its value is a literal "true". Otherwise it returns the primary
+        location's value, so a union on this key would still return "false"
+        and this test would still pass. TestSchema's
+        test_pr_cost_disclosure_row_is_enum_typed and
+        test_every_config_dir_or_home_row_is_bool_typed together keep this key
+        out of the union."""
         home = _make_home(tmp_path, monkeypatch)
         enable_dollars_disclosure(home / ".claude")
         assert config_value("pr_cost_disclosure") == "dollars", "a switch nothing reads would read false"

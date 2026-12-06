@@ -1,13 +1,15 @@
 # Legacy filename references
 
-This table lists every tracked test and production file that names a
+This table lists every tracked non-Markdown file outside `.claude/plans/` and
+`docs/`, except `.gitignore` and `config-keys.psv`, that names a
 `legacy-filename` from `config-keys.psv`, and says what removing the legacy
 read tier does to each reference. The legacy read tier is the fallback in
 `_config.sh` and `_config.py` that reads a key's legacy file when
 `claude-config.toml` holds no row for the key.
 
 The table is a snapshot of the command below at the commit that last changed
-this file. Rerun the command before relying on the table.
+this file. Rerun the command from the repository root before relying on the
+table.
 
 ```bash
 git grep -n -F \
@@ -30,10 +32,8 @@ git grep -n -F \
   ':!claude/.claude/hooks/config-keys.psv'
 ```
 
-The command leaves out matches under `.claude/plans/` and `docs/`, in other
-Markdown files, in `.gitignore`, and in `config-keys.psv` itself.
-`.round-consult-round2-pilot` has no match outside those paths, so it has no
-row.
+`.round-consult-round2-pilot` has no match outside the excluded paths, so it has
+no row.
 
 A test that writes a legacy file by the name the `legacy-filename` column
 gives, not a literal name, is outside the table. `test_config_parser_parity.py`
@@ -84,19 +84,25 @@ asserts, and the invariant leaves it out.
 One listed test is an exception: `test_config_lib.py`'s
 `TestPrCostDisclosureDoesNotUnion` plants only a legacy file. `_config_resolve`
 picks a key's location without reading its type, so the row-planted swap tests
-in `test_lib_config_gates.py` cover the read it shows. `test_config_lib.py`'s
-`TestConfigDirOrHomeRowsAreAllBoolTyped` keeps an enum-typed key such as
-`pr_cost_disclosure` out of the union.
+in `test_lib_config_gates.py` cover the read it shows. Three tests keep
+`pr_cost_disclosure` out of the union. `test_config_py.py`'s
+`TestSchema.test_pr_cost_disclosure_row_is_enum_typed` pins the key as
+enum-typed. `test_config_py.py`'s
+`TestSchema.test_every_config_dir_or_home_row_is_bool_typed` and
+`test_config_lib.py`'s `TestConfigDirOrHomeRowsAreAllBoolTyped` each fail on a
+`config-dir-or-home` row that is not bool-typed.
 
-No test enforces the invariant. The rerun sentence above is its only guard
-against drift.
+No test enforces the invariant. Rerunning the command prints every matching
+line, and a person must check each against the table. The rerun does not check
+that a listed test planting only a legacy file to show it is ignored also writes
+the key's `claude-config.toml` row or pairs with a control.
 
 ## Table
 
-`Where` names the test functions, or their class when every match in it shares
-the mark. A match inside a module-level parametrize mark names the mark. A
-match in a production file names the constant or comment. The table holds no
-line numbers.
+`Where` names the location of each match; a method is class-qualified and a
+module-level function or constant is bare. A match in a docstring, comment or
+config entry names that docstring, comment or entry. The table holds no line
+numbers.
 
 | Legacy filename | File | Mark | Where |
 |---|---|---|---|
@@ -158,12 +164,12 @@ line numbers.
 | `worktree-required` | `claude/.claude/hooks/require-worktree-for-file-writes.sh` | other file | the activation-marker list in the header comment, committed repo entry |
 | `worktree-required` | `claude/.claude/hooks/require-worktree-for-git-writes.sh` | mention | the activation-marker list in the header comment, machine-level entry |
 | `worktree-required` | `claude/.claude/hooks/require-worktree-for-git-writes.sh` | other file | the activation-marker list in the header comment, committed repo entry |
-| `worktree-required` | `claude/.claude/hooks/tests/_cursor_gate_matrix_helpers.py` | other file | `World._require_worktree_sentinel` |
-| `worktree-required` | `claude/.claude/hooks/tests/_cursor_payloads.py` | other file | `ShimEnv.make_linked_worktree` |
+| `worktree-required` | `claude/.claude/hooks/tests/_cursor_gate_matrix_helpers.py` | other file | `_require_worktree_sentinel` |
+| `worktree-required` | `claude/.claude/hooks/tests/_cursor_payloads.py` | other file | `make_linked_worktree` |
 | `worktree-required` | `claude/.claude/hooks/tests/conftest.py` | other file | the `opted_in_repo`, `stray_marker_repo`, `staged_marker_repo` and `repo_with_optout` fixtures |
 | `worktree-required` | `claude/.claude/hooks/tests/test_config_lib.py` | mention | `TestPrecomputedArgsArityGuard.test_location_value_rejects_five_args` |
 | `worktree-required` | `claude/.claude/hooks/tests/test_config_lib.py` | pin | `TestLegacyProbeOnResolutionFailure.test_worktree_required_probes_home_legacy_file_on_resolution_failure`, `TestUnionSemantics` |
-| `worktree-required` | `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_leading_cd.py` | other file | `WriteFamily._add_linked_worktrees` |
+| `worktree-required` | `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_leading_cd.py` | other file | `_add_linked_worktrees` |
 | `worktree-required` | `claude/.claude/hooks/tests/test_install_sh_machine_level_opt_ins.py` | pin | `TestDisableStillEnabledReport.test_disabling_at_config_dir_with_surviving_home_legacy_file_reports_still_enabled` |
 | `worktree-required` | `claude/.claude/hooks/tests/test_install_sh_sentinel_inventory.py` | other file | `TestSentinelInventoryArray.test_inventory_names_exactly_the_three_repo_markers_and_not_the_retired_optout`, `TestReportSentinelInventory.test_enable_hint_shown_for_every_disabled_repo_marker` |
 | `worktree-required` | `claude/.claude/hooks/tests/test_install_sh_sentinel_inventory.py` | pin | `TestReportSentinelInventory.test_legacy_file_row_reports_legacy_file_source`, `TestReportSentinelInventory.test_worktree_required_falls_back_to_home_legacy_probe_on_resolution_failure`, `TestReportSentinelInventory.test_config_dir_or_home_union_prints_home_value_when_it_differs` |
