@@ -6,6 +6,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A new script, `import-peer-worktrees.sh`, imports each clean worktree of a second clone of this repository into the live checkout, with its `origin` upstream and `agent-reviews/`, and reports everything it leaves.** It writes nothing in the second clone, apart from any clean or process filter that clone's attributes assign, which its status check runs. See `docs/scripts.md` for the report, the exit codes and what a rerun cannot finish.
 - **`transcript-analysis.py skill-reinjection --this-repo` counts how often each skill is re-attached after a compaction and how often Claude Code cuts the re-attached copy.** See `docs/transcript-analysis.md` § "skill-reinjection" for use and limits. Before publishing a figure, see `docs/private-project-redaction.md` § "This repository, one account".
 - **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
 
