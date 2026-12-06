@@ -11,7 +11,6 @@ import re
 import shutil
 import stat
 from pathlib import Path
-from typing import NamedTuple
 
 import _config
 import pytest
@@ -23,6 +22,7 @@ from ._routing_guard_helpers import (
     _NOISY_CONFIG_UNKNOWN_KEY,
     _config_enabled_stub,
     _opt_in_faults,
+    _Outcome,
     _write_log,
     _write_noisy_config_state_file,
 )
@@ -102,12 +102,6 @@ _OPT_IN_FAULT_VALUES = {
     "row-truncated": "row truncated",
     "unknown-key": "unknown key",
 }
-
-
-class _Outcome(NamedTuple):
-    code: int
-    out: str
-    err: str
 
 
 @pytest.fixture(autouse=True)
@@ -503,6 +497,18 @@ class TestStartRefusals:
         pr_cost_ledger._pr_cost_ledger_path(config_dir_override=opted_in_account).write_text("not a ledger\n")
 
         self._assert_refused(_run(capsys), 1, state_folder)
+
+    def test_a_ledger_path_that_cannot_be_statted_is_not_taken_for_a_missing_file(
+        self, opted_in_account, state_folder, capsys,
+    ):
+        ledger_path = pr_cost_ledger._pr_cost_ledger_path(config_dir_override=opted_in_account)
+        ledger_path.unlink()
+        ledger_path.symlink_to(ledger_path)
+
+        outcome = _run(capsys)
+
+        self._assert_refused(outcome, 1, state_folder)
+        assert "no pr-cost ledger file" not in outcome.err
 
     def test_a_malformed_machine_id_exits_one_naming_the_account_and_no_path(
         self, opted_in_account, state_folder, capsys,

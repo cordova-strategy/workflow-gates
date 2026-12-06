@@ -91,7 +91,91 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 
 `transcript-analysis.py routing-guard --capture` captures each sampled branch per account, and `transcript-analysis.py routing-guard` computes the net and its interval by the definitions above, except the sample and the loop-end reading. Both arms fill only from branches worked while the session config-keys recorder (`record-session-config-keys.sh`; see `docs/session-config-keys-log.md`) was running on their account. The key-off sample differs from the one stated above. `docs/transcript-analysis.md` § "routing-guard" states how to run it and, under Known gaps, how the sample differs.
 
-**Added 2026-12-05:** `transcript-analysis.py routing-study` reads whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse or no meaningful difference, and this paragraph is the study's rule. `docs/transcript-analysis.md` § "routing-study" states how to run, pool and read it. The study reads this repository's pr-cost ledger rows under its current name only, because no row recorded under a former name holds a `review_rounds` cell under the current rule. It pools every opted-in account on every machine as one corpus, with no machine adjustment. Each PR's arm is the routing key's state in its own account's session config-keys log at its merge: the latest row of any session at or before `merged_at`, a tie going to the last row in the log reader's order. That order groups rows by session, in order of each session's first appearance in the log, then in file order within each session, so it is not append order. A PR drops as `none` when that log is absent or unusable, no row precedes the merge, or the routing value is absent or `unreadable`, and drops as `pilot` when `architect_disposition_challenge_pilot` reads on. The exclusions of `ledger_rounds.select_ledger_prs` apply as in `review-cost-by-size`. The study also drops a PR with no `code-review` round before merge, one whose `model_breakdown` cell is empty, `{}` or unpriceable or whose `unpriced_turns` or `invalid_usage_records` is not 0, and one whose changed-line count is negative and so falls in no size bucket. The rounds measure is a PR's `code-review` plus `ready-for-review` rounds before merge. The cost measure is its `model_breakdown` tokens re-priced at the pooling checkout's rate table. Each PR falls in one of `review-cost-by-size`'s size buckets, and at the look a run reads, a bucket holding fewer than 20 PRs of either arm drops. Each ratio is the on arm's mean over an adjusted off-arm mean, the off arm's bucket means weighted by the on arm's PR count per bucket. The adjustment removes the gap between the arms' size mix across buckets but not a gap inside one bucket, which is widest in the top bucket, open above 800 changed lines. A readout after a bucket drop covers only the kept buckets, so whoever reads a counting run checks the run file's `size bucket below the floor` count, and the on arm's comparable count against its sample count. Each ratio gets one percentile bootstrap interval that resamples PRs within each arm-and-bucket group, with 10,000 replicates and seed 0. Its level is 1 minus the look's share of the study's 5% error, with shares of 0.1%, 0.1% and 4.8% in look order, a split that needs no correlation between looks. At the two 0.1% looks 5 replicates lie beyond each bound, which raises each of those looks' miss by about 0.02 percentage points. The seed makes a re-run over the same sources read the same bounds. The study looks at three per-arm counts of eligible PRs, held in `_LOOK_PRS_PER_ARM`. Each look closes at the first PR, in merge order, at which both arms hold its count, and a run reads only the latest closed look. A look's readouts are those of its counting run: the first run to read it, before any counting run has read a later look, that covers the pooling machine's accounts and a `--pool` file from every other machine that holds an opted-in account, each from a run that machine made in the same sitting with no PR recorded on it in between. The study stops at the first counting run whose rounds readout is definite, and otherwise at the final look's counting run, where a can't tell is final. Each measure reads against a margin of 1.25 for rounds and 1.10 for cost, and against that margin's reciprocal. `_LOOK_PRS_PER_ARM`'s final count is the smallest multiple of 10 at or above (1.959964 + 1.281552)² × (CV_on² + CV_off²) / (ln 1.25)², where each arm's CV is its sample standard deviation of rounds over its own mean, with every machine's PRs pooled. That sizes equal arms at a true ratio of 1 for a 95% two-sided interval with approximately 90% power for its upper bound to fall at or below 1.25. Its first count is the same formula at a 1.5 margin, and its second a midpoint, neither sized for a readout the study reports. A measure reads better when its interval's upper bound is below 1, worse when its lower bound is above 1, and no meaningful difference when its lower bound is at or above the margin's reciprocal and its upper bound at or below the margin. An interval that is better or worse and also no meaningful difference reads both, any other interval reads can't tell, and a look with no bucket left reads can't tell on both measures. Rounds alone decides the stop. Cost is read at the same look and never stops the study, because its power is not sized. Each measure's readout is wrong at most 5% of the time, as far as each interval holds its level. The chance that either readout is wrong can reach 10%, because the two are not adjusted for each other. A counting run's can't tell still bounds the ratio: an upper bound at or below the margin rules out meaningful harm, and a lower bound at or above its reciprocal rules out meaningful benefit. At a stop before the final look, the run file's ratios tend to overstate the effect's size, so the readouts, not the ratios, are the study's result. The comparison assumes no drift over the study's span in rounds or cost per PR beyond what the size buckets explain. Re-pricing at one rate table removes rate changes only, not changes in model mix or in tokens per turn. The off arm can fill from PRs merged long before the on arm's, so with the on arm later on average, a rising per-PR trend pushes a ratio toward worse and a falling one toward better. On-arm PRs larger than the off arm's inside one bucket push both ratios toward worse, and smaller ones toward better. A capture made after some of a PR's sessions aged out leaves both its measures short, and no field marks it. A PR first recorded before the repository's move is a known source, because its current capture skipped the re-record contract's reproduction check. When such captures fall mostly in the off arm, as older PRs captured late do, both ratios move toward worse. A PR on the wrong side of a routing change pulls both ratios toward 1, which favors no meaningful difference and can hide a better or worse readout. A kept PR whose other rows hold no cell, or whose row on another machine sits under a former name, counts only its cell row's machine, which can leave its measures short, in no known direction for the ratios. The recipe's 90% power is approximate, in no known direction. It does not carry to the final look, where about one study in six ends can't tell when routing makes no difference. A kept bucket near the floor in the off arm, when that bucket carries much of the on arm's weight, leaves the interval covering less than its level, mostly by a lower bound set too high. That leans toward a false worse readout, mainly when the true ratio sits near 1. The interval treats PRs as independent within one arm and bucket, so runs of related PRs inside one arm make it too narrow, and a definite readout comes more often than its level allows, in no fixed direction. The cost readout's power is not sized, so it can read can't tell at the look where rounds stops the study. The readouts rest on unauthenticated inputs, as routing-guard's statuses do: ledger and config-keys log rows that any process running as an account can write, `--pool` files that pass through whatever devices and services the route between machines uses, and the counting-runs file, which any process running as the user can edit and which decides whose readouts are the study's result. Escapes stay out of the readouts, because the ledger holds no round args, and the escape audit above remains their report. Routing-guard's measurement and the Dogfood criteria above are unchanged. With `_LOOK_PRS_PER_ARM`'s counts public, a run's look name, short-arm phrase and exit code each bound each arm's eligible PR count. So a public artifact names none of them, and states the study's result only once the owner clears the bound it implies.
+**Added 2026-12-05:** `transcript-analysis.py routing-study` reads whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse or no meaningful difference. This entry is the study's rule. `docs/transcript-analysis.md` § "routing-study" states how to run, pool and read it.
+
+**Arms:**
+- The study reads this repository's pr-cost ledger rows under its current name only, because no row recorded under a former name holds a `review_rounds` cell under the current rule.
+- It pools every opted-in account on every machine as one corpus, with no machine adjustment.
+- Each PR's arm is the routing key's state in its own account's session config-keys log at its merge: the latest row of any session at or before `merged_at`, a tie going to the last row in the log reader's order.
+- That order groups rows by session, in order of each session's first appearance in the log, then in file order within each session, so it is not append order.
+
+**Exclusions:**
+- A PR drops as `none` when that log is absent or unusable, no row precedes the merge, or the routing value is absent or `unreadable`.
+- A PR drops as `pilot` when `architect_disposition_challenge_pilot` reads on.
+- The exclusions of `ledger_rounds.select_ledger_prs` apply as in `review-cost-by-size`.
+- The study also drops a PR with no `code-review` round before merge.
+- It drops a PR whose `model_breakdown` cell is empty, `{}` or unpriceable, or whose `unpriced_turns` or `invalid_usage_records` is not 0.
+- It drops a PR whose changed-line count is negative and so falls in no size bucket.
+
+**Measures:**
+- The rounds measure is a PR's `code-review` plus `ready-for-review` rounds before merge.
+- The cost measure is its `model_breakdown` tokens re-priced at the pooling checkout's rate table.
+- That is whole-PR cost, where routing-guard's cost is net per review loop, so the two commands' cost verdicts are not interchangeable.
+- Each PR falls in one of `review-cost-by-size`'s size buckets. At the look a run reads, a bucket holding fewer than 20 PRs of either arm drops.
+- Each ratio is the on arm's mean over an adjusted off-arm mean, the off arm's bucket means weighted by the on arm's PR count per bucket.
+- The adjustment removes the gap between the arms' size mix across buckets but not a gap inside one bucket.
+- That in-bucket gap is widest in the top bucket, open above 800 changed lines.
+
+**Interval:**
+- Each ratio gets one percentile bootstrap interval that resamples PRs within each arm-and-bucket group, with 10,000 replicates and seed 0.
+- The interval's level is 1 minus the look's share of the study's 5% error, with shares of 0.1%, 0.1% and 4.8% in look order. The split needs no correlation between looks.
+- At the two 0.1% looks the bounds sit at sorted replicate indices 5 and 9,994 of 10,000, so 5 replicates lie beyond each bound.
+- That raises each of those looks' miss by about 0.02 percentage points. The figure is `.claude/plans/routing-gate-study-command.md` row 194's order-statistic reading, which assumes a smooth bootstrap distribution and is unverified.
+- The seed makes a re-run over the same sources read the same bounds.
+
+**Looks:**
+- The study looks at three per-arm counts of eligible PRs, held in `_LOOK_PRS_PER_ARM`.
+- A look closes at the first PR, in merge order, at which both arms hold its count.
+- A run reads only the latest closed look.
+- A look's readouts are those of its counting run.
+- A look's counting run is the first run to read it, before any counting run has read a later look, that meets two conditions. It covers the pooling machine's accounts. It also covers a `--pool` file from every other machine that holds an opted-in account, each from a run that machine made in the same sitting with no PR recorded on it in between.
+
+**Readouts and stop:**
+- Each measure reads against a margin of 1.25 for rounds and 1.10 for cost, and against that margin's reciprocal.
+- A measure reads better when its interval's upper bound is below 1, worse when its lower bound is above 1, and no meaningful difference when its lower bound is at or above the margin's reciprocal and its upper bound at or below the margin.
+- An interval that is better or worse and also no meaningful difference reads both. Any other interval reads can't tell.
+- A look with no bucket left reads can't tell on both measures.
+- The study stops at the first counting run whose rounds readout is definite, and otherwise at the final look's counting run, where a can't tell is final.
+- Rounds alone decides the stop. Cost is read at the same look and never stops the study, because its power is not sized.
+- Whoever reads a counting run checks the run file's `size bucket below the floor` count, and the on arm's comparable count against its sample count, because a readout after a bucket drop covers only the kept buckets.
+- Each measure's readout is wrong at most 5% of the time, as far as each interval holds its level.
+- The chance that either readout is wrong can reach 10%, because the two are not adjusted for each other.
+- A counting run's can't tell still bounds the ratio. An upper bound at or below the margin rules out meaningful harm, and a lower bound at or above its reciprocal rules out meaningful benefit.
+- At a stop before the final look, the run file's ratios tend to overstate the effect's size, so the readouts, not the ratios, are the study's result.
+
+**Sizing:**
+- `_LOOK_PRS_PER_ARM`'s final count is the smallest multiple of 10 at or above (1.959964 + 1.281552)² × (CV_on² + CV_off²) / (ln 1.25)².
+- Each arm's CV is its sample standard deviation of rounds over its own mean, with every machine's PRs pooled.
+- 1.959964 and 1.281552 are the standard normal's 97.5th and 90th percentiles. The formula sizes equal arms at a true ratio of 1 for a 95% two-sided interval with approximately 90% power for its upper bound to fall at or below 1.25.
+- The first count is the same formula at a 1.5 margin, and the second a midpoint. Neither is sized for a readout the study reports.
+
+**Threats to validity:**
+- The comparison assumes no drift over the study's span in rounds or cost per PR beyond what the size buckets explain.
+- Re-pricing at one rate table removes rate changes only, not changes in model mix or in tokens per turn.
+- The off arm can fill from PRs merged long before the on arm's. With the on arm later on average, a rising per-PR trend pushes a ratio toward worse and a falling one toward better.
+- On-arm PRs larger than the off arm's inside one bucket push both ratios toward worse, and smaller ones toward better.
+- A capture made after some of a PR's sessions aged out leaves both its measures short, and no field marks it.
+- A PR first recorded before the repository's move is a known source of such a capture, because its current capture skipped the re-record contract's reproduction check.
+- When such captures fall mostly in the off arm, as older PRs captured late do, both ratios move toward worse.
+- A PR on the wrong side of a routing change pulls both ratios toward 1, which favors no meaningful difference and can hide a better or worse readout.
+- A kept PR whose other rows hold no cell, or whose row on another machine sits under a former name, counts only its cell row's machine. That can leave its measures short, in no known direction for the ratios.
+- The recipe's 90% power is approximate, in no known direction.
+- The recipe's power does not carry to the final look, where about one study in six ends can't tell when routing makes no difference. The figure is the simulation in `.claude/plans/routing-gate-study-command.md` row 186, run under the recipe's normal approximation and not on the ledgers.
+- A kept bucket near the floor in the off arm, when that bucket carries much of the on arm's weight, leaves the interval covering less than its level, mostly by a lower bound set too high. That leans toward a false worse readout, mainly when the true ratio sits near 1.
+- The interval treats PRs as independent within one arm and bucket, so runs of related PRs inside one arm make it too narrow. A definite readout then comes more often than its level allows, in no fixed direction.
+- The cost readout's power is not sized, so it can read can't tell at the look where rounds stops the study.
+
+**Inputs:**
+- The readouts rest on unauthenticated inputs, as routing-guard's statuses do.
+- Ledger and config-keys log rows can be written by any process running as an account.
+- `--pool` files pass through whatever devices and services the route between machines uses.
+- The counting-runs file can be edited by any process running as the user, and it decides whose readouts are the study's result.
+- Escapes stay out of the readouts, because the ledger holds no round args, and the escape audit above remains their report.
+- Routing-guard's measurement and the Dogfood criteria above are unchanged.
+
+**Public artifacts:**
+- A public artifact names none of a run's look name, short-arm phrase or exit code. It states the study's result only once the owner clears the bound it implies.
+- With `_LOOK_PRS_PER_ARM`'s counts public, each of those three bounds each arm's eligible PR count.
 
 ## Withdrawal form
 

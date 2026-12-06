@@ -41,18 +41,22 @@ _STUDY_REVISION = 1
 
 # Every constant from here to _BOOTSTRAP_SEED is read when it is used, so a test can lower it.
 
-# Yes to this constant 2026-12-05T08:57Z: 280 record's recipe, no departure; 90 its formula at 1.5x from 280; 180 picked midpoint
+# The engineer approved these three counts at 2026-12-05T08:57Z.
+# The final count follows the sizing recipe in the routing-study entry of
+# docs/design-decisions/review-orchestrator-routing-gate.md.
+# The first count is the same formula at a margin of 1.5.
+# The middle count is a midpoint.
 _LOOK_PRS_PER_ARM: tuple[int, ...] = (90, 180, 280)
-# docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study paragraph: "shares of 0.1%,
+# docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study entry: "shares of 0.1%,
 # 0.1% and 4.8% in look order".
 _LOOK_ERROR_SHARES: tuple[float, ...] = (0.001, 0.001, 0.048)
-# The same paragraph: "fewer than 20 PRs of either arm".
+# The same entry: "fewer than 20 PRs of either arm".
 _MIN_PRS_PER_BUCKET_AND_ARM = 20
-# The same paragraph: "a margin of 1.25 for rounds".
+# The same entry: "a margin of 1.25 for rounds".
 _ROUNDS_MARGIN = 1.25
-# The same paragraph: "1.10 for cost".
+# The same entry: "1.10 for cost".
 _COST_MARGIN = 1.10
-# The same paragraph: "10,000 replicates and seed 0".
+# The same entry: "10,000 replicates and seed 0".
 _BOOTSTRAP_REPLICATES = 10_000
 _BOOTSTRAP_SEED = 0
 

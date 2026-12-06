@@ -23,7 +23,7 @@ _PROVENANCE_PREFIX = "# routing-study DO-NOT-PUBLISH"
 _RUN_FILE_HEADER_LINE = f"logged\t{_CURRENT_PR_COST_HEADER_LINE}"
 _BELOW_FLOOR_PREFIX = "# size bucket below the floor: "
 
-# docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study paragraph: "fewer than 20
+# docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study entry: "fewer than 20
 # PRs of either arm".
 _FLOOR = 20
 

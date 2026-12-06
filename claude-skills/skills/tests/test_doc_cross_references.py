@@ -381,7 +381,7 @@ def test_routing_gate_design_record_cites_routing_guard_section() -> None:
 
 
 def test_routing_gate_design_record_cites_routing_study_section() -> None:
-    """The routing-gate design record's routing-study paragraph points to
+    """The routing-gate design record's routing-study entry points to
     `docs/transcript-analysis.md` § "routing-study" for how to run, pool and
     read the study.
 
