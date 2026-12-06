@@ -1924,11 +1924,12 @@ class TestSelectPytestTargets:
 
     def test_branch_records_module_change_selects_review_ledger_script_test(self):
         """_branch_records.py sits outside the transcript_analysis/ package, but review_ledger imports it, and
-        test_review_ledger_script.py reaches review_ledger through author_outcome."""
+        test_review_ledger_script.py reaches review_ledger through author_outcome.
+        The test path is hand-typed so a constant retyped to another existing file fails here."""
         assert (_REPO_ROOT / _mod.BRANCH_RECORDS_MODULE).is_file()
         result = _mod.select_pytest_targets([_mod.BRANCH_RECORDS_MODULE])
         assert result.is_full_suite is False
-        assert _mod.REVIEW_LEDGER_SCRIPT_TEST_PATH in result.target_paths
+        assert "claude/.claude/hooks/tests/test_review_ledger_script.py" in result.target_paths
 
     def test_transcript_analysis_package_module_change_selects_review_ledger_script_test(self):
         """TRANSCRIPT_ANALYSIS_PACKAGE_DIR's row covers the whole
@@ -1997,6 +1998,16 @@ class TestSelectPytestTargets:
         result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
         assert "claude/.claude/hooks/tests/test_restore_session_state_on_compact.py" in result.target_paths
+
+    def test_branch_records_test_helpers_change_selects_the_review_ledger_sweep_archive_test(self):
+        """test_review_ledger_sweep_archive.py imports account_component and expected_ledger_key from the scripts-tests
+        helper module, which TestCrossDomainReadCompleteness cannot see, so only this row selects it for a helper edit.
+        Both paths are hand-typed so a constant retyped to another existing file fails here."""
+        changed_path = "claude/.claude/scripts/tests/_branch_records_helpers.py"
+        assert (_REPO_ROOT / changed_path).is_file()
+        result = _mod.select_pytest_targets([changed_path])
+        assert result.is_full_suite is False
+        assert "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py" in result.target_paths
 
     def test_skill_md_change_selects_the_multi_root_scope_test_file(self):
         """The multi-root scope test file reads SKILL.md inside test bodies, which TestCrossDomainReadCompleteness
@@ -2629,6 +2640,7 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.TRANSCRIPT_ANALYSIS_SCRIPT,
     _mod.COMPACTION_CONTEXT_SCRIPT,
     _mod.COMPACTION_CONTEXT_TEST_HELPERS,
+    _mod.BRANCH_RECORDS_TEST_HELPERS,
     _mod.CODE_FILE_SIZE_EXCEPTIONS_TOML,
     _mod.CODE_FILE_SIZE_MODULE_PATH,
 )
@@ -2664,6 +2676,7 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     *_mod.SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES,
     _mod.NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
     _mod.RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
+    _mod.REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH,
     _mod.PLAN_SHAPE_TEST_PATH,
     _mod.TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH,
     _mod.ROUTING_GUARD_CAPTURE_TEST_PATH,

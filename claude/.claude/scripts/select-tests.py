@@ -291,6 +291,11 @@ RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH = "claude/.claude/hooks/tests/test_re
 # helper module by name, an import from the hooks tests tree into the scripts tests tree that path-constant scanning cannot see.
 COMPACTION_CONTEXT_TEST_HELPERS = "claude/.claude/scripts/tests/_compaction_context_helpers.py"
 
+# test_review_ledger_sweep_archive.py imports account_component and expected_ledger_key from this scripts-tests helper
+# module by name, an import from the hooks tests tree into the scripts tests tree that path-constant scanning cannot see.
+BRANCH_RECORDS_TEST_HELPERS = "claude/.claude/scripts/tests/_branch_records_helpers.py"
+REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH = "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py"
+
 # The cross-domain import declarations below (CONFIG_MODULE through
 # SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES) are enumerated by hand from a
 # grep of static `import`/`from` statements, not derived by a test, so the
@@ -908,8 +913,8 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # REVIEW_PR_AUDIT_SCRIPT, REVIEW_PR_SKILL_MD, and PERIOD_COST_REPORT_SKILL_MD:
 # see each constant's own comment above for its citation.
 # DOC_COUNTS_TEST_PATH: see its own comment above for citation.
-# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH, RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH, and
-# COMPACTION_CONTEXT_TEST_HELPERS: see each constant's own comment above for its citation.
+# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH, RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
+# COMPACTION_CONTEXT_TEST_HELPERS, and BRANCH_RECORDS_TEST_HELPERS: see each constant's own comment above for its citation.
 # _is_hooks_dir_shell_script_change: test_default_branch_resolution_is_shared.py
 # (SCRIPTS_TESTS_DIR) recursively globs claude/.claude/ for *.sh files,
 # picking up claude/.claude/hooks/ in addition to its own SCRIPTS_DIR.
@@ -1063,6 +1068,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,),
     ),
     (lambda p: p == COMPACTION_CONTEXT_TEST_HELPERS, (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,)),
+    (lambda p: p == BRANCH_RECORDS_TEST_HELPERS, (REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH,)),
     (lambda p: p == SKILL_STRUCTURE_VALIDATOR_MODULE, tuple(sorted(HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR))),
     (lambda p: p in HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS, tuple(sorted(SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES))),
     # claude/.claude/scripts/tests/conftest.py imports this module, so a break in it fails every scripts test.

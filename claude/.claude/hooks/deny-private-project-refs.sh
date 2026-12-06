@@ -174,7 +174,8 @@
 # - A filesystem error on the marker's `-f` test reads as an absent marker,
 #   which fails open.
 # - A failed `git rev-parse --show-toplevel` (git missing, a `safe.directory`
-#   refusal, a corrupt `.git`) exits 0 before the marker test, which fails open.
+#   refusal, a corrupt `.git` file) exits 0 before the marker test, which fails
+#   open.
 # - The staged diff is read without a size cap.
 # - No git call in this hook is time-capped, so a stalled git, such as a hung
 #   `core.fsmonitor` daemon, holds the call until the harness's hook timeout.
