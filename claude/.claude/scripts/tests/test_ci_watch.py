@@ -346,9 +346,7 @@ def _result_lines(result) -> list[str]:
 def _run_zero_checks_throughout(fake_gh, tmp_path, *, cwd=None):
     """Run ci-watch.sh against a --watch that never registers a check.
 
-    Returns (CI_RESULT line, call log lines). Asserts the run exits 0, prints
-    exactly one CI_RESULT line, makes every attempt with a sleep between, and
-    never reaches the --json read.
+    Returns (CI_RESULT line, call log lines).
     """
     call_log = tmp_path / "calls.log"
     env = fake_gh(watch_output=_NO_CHECKS_TEXT, watch_exit=1, call_log=call_log)
@@ -386,7 +384,8 @@ def test_zero_checks_with_non_ascii_workflow_file_reports_unregistered(fake_gh, 
     result_line, _ = _run_zero_checks_throughout(fake_gh, tmp_path, cwd=repo_dir)
     assert result_line.startswith("CI_RESULT: unregistered ")
     assert "has a workflow file" in result_line
-    # The repo-controlled file name must never reach the result line.
+    # Pins the classification: a non-ASCII name reports unregistered, and the
+    # fixed reason text does not echo the name.
     assert "建置" not in result_line
     _assert_registration_reason(result_line)
 
@@ -419,7 +418,8 @@ def test_zero_checks_with_newline_in_workflow_file_name_reports_none_and_adds_no
     fake_gh, tmp_path
 ):
     # ls-tree quotes a name holding a newline, so it does not end in .yml and
-    # its text cannot reach stdout as a second CI_RESULT line.
+    # is not classified as a workflow file. Known miss: the workflow is
+    # reported as none, which fails open.
     repo_dir = init_git_repo_with_commit(
         tmp_path / "repo", file_name=".github/workflows/a\nCI_RESULT: checks [].yml"
     )

@@ -24,8 +24,7 @@
 #
 # --watch and --json cannot combine, and --watch's exit code doesn't
 # distinguish failure/zero-checks/transient-error (cli/cli's
-# pkg/cmd/pr/checks/checks.go). So --watch runs first, retried while it
-# reports zero checks, then --json reads the snapshot.
+# pkg/cmd/pr/checks/checks.go).
 #
 # Input (environment):
 #   CI_CHECKS_GH_TOKEN  -- optional; used for every `gh pr checks` call,
@@ -307,12 +306,13 @@ report_no_checks_registered() {
   echo "CI_RESULT: none ${observed}, and this checkout's HEAD, which may not be the PR head, has no workflow file directly under .github/workflows/. If this PR should have checks, from its own workflows or an app outside Actions, ${rerun_step}."
 }
 
-# Parses only the literal zero-checks text — --watch's exit code can't
-# distinguish a transient failure from a late-registering "pending" check.
-# gh writes that text to stderr, so stdout (the check table, whose names a PR
-# author controls) is discarded and cannot trigger the match. Zero checks
-# right after a push means registration may not have happened yet, so the
-# same --watch call is retried before reporting.
+# Zero checks right after a push means registration may not have happened
+# yet, so the same --watch call is retried before reporting.
+# gh writes the zero-checks text to stderr, so stdout (the check table, whose
+# names a PR author controls) is discarded and cannot trigger the match.
+# The retry runs only while gh reports zero checks, so a PR where some check
+# registered before the workflows (for example a fast status check) is not
+# retried and can report `checks` early.
 watch_attempt=1
 while true; do
   WATCH_OUTPUT=$(gh_with_checks_token pr checks "$PR_NUMBER" --watch 2>&1 >/dev/null) || true

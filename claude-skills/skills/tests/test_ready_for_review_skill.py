@@ -616,6 +616,53 @@ def test_no_skill_md_names_gh_pr_checks() -> None:
     )
 
 
+_CI_WATCH_CHECKS_ROW_PREFIX = "| `CI_RESULT: checks"
+_CI_WATCH_CATCH_ALL_ROW = "| Any other `CI_RESULT` line | Report its reason for PR `<n>`, then stop. |"
+_CI_WATCH_NO_CI_REPORT_RE = re.compile(r"\bno ci\b", re.IGNORECASE)
+_CI_WATCH_NO_CHECK_TOKEN_RE = re.compile(r"\b(?:none|unregistered)\b")
+
+
+def test_ci_watch_token_table_reports_no_check_tokens_by_reason_not_as_no_ci() -> None:
+    """Text-match tripwire, not a parse: `CI_RESULT: none` and `unregistered`
+    mean no check registered within the retry window, not that the PR has no
+    CI. The token table keeps its `checks` row and its catch-all row, which
+    reports the line's own reason, and no row maps either token to a "no CI"
+    report.
+    """
+    raw_section = _raw_heading_section_text(
+        _skill_file("ready-for-review"), _READY_FOR_REVIEW_CI_WATCH_HEADING
+    )
+    section_lines = raw_section.splitlines()
+    header_index = next(
+        (index for index, line in enumerate(section_lines) if line.startswith("| Terminal line")),
+        None,
+    )
+    assert header_index is not None, "ready-for-review/SKILL.md: CI watch token table is missing."
+    table_rows = []
+    for line in section_lines[header_index + 2 :]:
+        if not line.startswith("|"):
+            break
+        table_rows.append(line)
+
+    assert any(row.startswith(_CI_WATCH_CHECKS_ROW_PREFIX) for row in table_rows), (
+        "ready-for-review/SKILL.md: CI watch token table lost its `checks` row."
+    )
+    _assert_pinned_clause_right_bounded(
+        _CI_WATCH_CATCH_ALL_ROW,
+        raw_section,
+        context="ready-for-review/SKILL.md: CI watch token table's catch-all row no longer matches.",
+    )
+    no_ci_rows = [
+        row
+        for row in table_rows
+        if _CI_WATCH_NO_CHECK_TOKEN_RE.search(row) and _CI_WATCH_NO_CI_REPORT_RE.search(row)
+    ]
+    assert not no_ci_rows, (
+        f"ready-for-review/SKILL.md: {no_ci_rows} maps `none` or `unregistered` to a "
+        "'no CI' report, but those tokens mean no check registered within the retry window."
+    )
+
+
 _READY_FOR_REVIEW_STEP6_HEADING = "## 6. Final hygiene recheck (halt on fail)"
 
 # Step 6's behind-base bullet: no sync on a clean trial merge, a conflict returns
