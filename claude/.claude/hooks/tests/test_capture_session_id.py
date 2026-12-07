@@ -462,6 +462,65 @@ class TestCaptureSessionId:
         _assert_marker_repointed_to_hook_pid(marker, mtime_before)
         assert result.stderr == ""
 
+    def test_resume_repoints_only_the_markers_under_the_config_dir_override(self, isolated_home, tmp_path):
+        """A set CLAUDE_CONFIG_DIR replaces `$HOME/.claude` as the repoint's search root."""
+        sid = "resume-config-dir-override-session"
+        override_dir = tmp_path / "profile"
+        override_marker = _write_active_bypass_marker_file(
+            override_dir,
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        home_marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        override_mtime = override_marker.stat().st_mtime_ns
+        home_state = _marker_state(home_marker)
+
+        result = self._run_capturing_stderr(
+            _resume_payload(sid), extra_env={"CLAUDE_CONFIG_DIR": str(override_dir)}
+        )
+
+        assert result.returncode == 0
+        _assert_marker_repointed_to_hook_pid(override_marker, override_mtime)
+        _assert_marker_untouched(home_marker, home_state)
+        assert result.stderr == ""
+
+    def test_resume_reads_the_live_owner_registry_under_the_config_dir_override(
+        self, isolated_home, tmp_path, live_pid
+    ):
+        """The live-owner registry is read from the CLAUDE_CONFIG_DIR override, so a marker whose
+        live owner is registered there stays untouched."""
+        sid = "resume-config-dir-override-live-owner-session"
+        # `_seed_session` writes under `<home>/.claude`, so `tmp_path` stands in as the override's
+        # parent, and nothing is registered under `isolated_home`. The assertion fails loudly if a
+        # fixture relayout makes HOME and the override one directory.
+        override_dir = tmp_path / ".claude"
+        assert override_dir.resolve() != (isolated_home / ".claude").resolve()
+        _seed_session(tmp_path, sid, live_pid)
+        marker = _write_active_bypass_marker_file(
+            override_dir,
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(live_pid),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+
+        result = self._run_capturing_stderr(
+            _resume_payload(sid), extra_env={"CLAUDE_CONFIG_DIR": str(override_dir)}
+        )
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        assert result.stderr == ""
+
     def test_resume_behind_shim_repoints_fresh_marker_to_claude_pid_not_shim_pid(self, isolated_home):
         """The hook runs as a child of `sh`, so its `$PPID` is the shell's pid. The marker must hold
         `$CLAUDE_PID` (pytest's own pid), the process the gates probe for liveness, and not the

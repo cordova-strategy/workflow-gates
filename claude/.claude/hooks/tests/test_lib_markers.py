@@ -790,10 +790,6 @@ def test_eviction_text_prints_nothing_for_a_one_argument_call(tmp_path, function
 
 
 # --- _lib_active_bypass_marker_stored_pid_in_window ------------------------
-#
-# capture-session-id.sh's resume repoint calls this helper on a marker whose
-# stored PID belongs to the pre-resume process, so it must judge grammar and
-# the idle window alone and leave the marker exactly as it found it.
 
 
 def _active_bypass_marker_stored_pid_in_window(

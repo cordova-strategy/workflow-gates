@@ -112,35 +112,13 @@ if ! printf '%s\n%s\n' "$SESSION_ID" "$CLAUDE_PID_START" 2>/dev/null > "$CONFIG_
   exit 0
 fi
 
-# Repoint a resumed session's active markers that are still inside the idle
-# window to this PID, so a gate's `kill -0` on the old PID does not evict them.
-# It runs only on a SessionStart whose source is `resume`.
-# Only a resume moves the session onto this process from another one.
-# On any other event a marker holding another process's PID stays that
-# process's, so a gate's `kill -0` still ends its bypass when that process dies.
-# A marker whose stored PID is a live process that `_lib_registered_live_sid`
-# ties to this session id is left alone, so a second process on the same
-# session id does not take it from its owner.
-# A live stored PID tied to another session id or to none is repointed, as
-# after a `/clear`, a PID reuse or a failed `ps`.
-# A freshness probe that cannot run skips the entry silently, as an expired
-# marker is skipped.
-# The repoint keeps the marker's mtime, so a resume never moves that window.
-# The temp file is dot-prefixed, so marker-clear-stale.py's sweep skips it.
-# A temp orphaned by a hook killed between `mktemp` and `mv` stays inert and is
-# never removed.
-# The rename can replace a `marker.sh activate` that runs between the
-# stored-PID read and `mv`.
-# The rename can also undo a `marker.sh deactivate` that runs between
-# `touch -r` and `mv`.
-# Two kinds of process can run either command: a second live process on the
-# same session id, and this process's own leftover background work after an
-# in-process `/resume`.
-# Either process may run its command after the stored-PID read, which the
-# registry skip cannot cover.
-# The `activate` replace fails closed once this process exits.
-# The `deactivate` undo is the one fail-open arm, and the entry's lifetime is
-# still bounded by this process's own.
+# On a resume, repoint this session's in-window active markers to this PID so a
+# gate's `kill -0` on the old PID does not evict them; any other event leaves them alone.
+# A marker whose live stored PID `_lib_registered_live_sid` ties to this session id is skipped.
+# The repoint keeps the marker's mtime, so it never extends the idle window.
+# The temp file is dot-prefixed so marker-clear-stale.py's sweep skips it.
+# Residual: a marker removed between `touch -r` and `mv` is recreated; the window
+# is milliseconds and the entry lives no longer than this process.
 if [ "$SESSION_START_SOURCE" = "resume" ]; then
   for _active_dir in "$CONFIG_DIR"/.*-active.d; do
     [ -d "$_active_dir" ] || continue
