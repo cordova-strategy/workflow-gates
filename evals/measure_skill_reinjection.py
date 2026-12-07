@@ -29,7 +29,7 @@ Stream-json facts this module relies on, from the vendor docs as fetched 2026-12
 - https://code.claude.com/docs/en/cli-reference.md documents the CLI flags and says spend can pass the
   `--max-budget-usd` cap.
 
-The session store is never deleted. The report prints its path, and the operator deletes it by hand.
+The session store is never deleted.
 """
 
 from __future__ import annotations
@@ -63,8 +63,8 @@ OVER_SKILL = "over"
 AT_CAP_SKILL = "at-cap"
 # Twice the 20,000-character cut observed in Claude Code 2.1.330, so the cut lands inside the body.
 OVER_SKILL_CODE_POINTS = 40_000
-# 1,000 code points under the 20,000-character cut, counted over the whole file with frontmatter.
-# It is the skill length cap in `.claude/plans/skill-char-cap.md`, so this copy shows whether a capped skill survives whole.
+# 1,000 code points under the 20,000-character cut, counted over the whole file with frontmatter, so this copy shows
+# whether a skill that size survives whole.
 # In UTF-8 bytes the margin is far smaller, because every body line carries a multi-byte character.
 AT_CAP_SKILL_CODE_POINTS = 19_000
 

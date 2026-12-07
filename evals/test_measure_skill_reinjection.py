@@ -628,10 +628,12 @@ class TestWholeRun:
         assert "synthetic stderr text" in out
         assert "so the last one is a lower bound on the run's cost;" in out
         assert "session_store: none found" in out
+        assert "compactions=" not in out
         assert str(whole_run.config_dir) not in out
         report = whole_run.report()
         assert (report["model"], report["exit_status"], report["stderr_tail"]) == (None, 1, "synthetic stderr text")
         assert report["session_store"] is None
+        assert (report["copies"], report["counter"]) == ([], None)
         assert not whole_run.seen["cwd"].exists()
 
     def test_two_runs_launch_under_different_session_ids(self, whole_run: _WholeRun) -> None:

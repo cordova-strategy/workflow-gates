@@ -730,8 +730,7 @@ scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
 
 Set both caps above the observed values under "Runtime cost" below. Both are
 required and have no default. Spend can pass the `--max-budget-usd` cap that
-`--budget-cap-usd` sets. A cap below the run's true cost stops the session
-part-way, and the spend up to the cap still counts.
+`--budget-cap-usd` sets.
 
 The exit code is 0 whenever the script finishes without raising, even after a
 timeout or a failed session. Read `timed_out`, `exit_status` and each result's
