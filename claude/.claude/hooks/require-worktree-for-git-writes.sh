@@ -216,8 +216,8 @@
 #   - The gate allows without parsing the command when its first repo-root
 #     lookup yields no root or that repository has enforcement off.
 #     So a write aimed at an enforced repository through `cd` or `git -C` is
-#     not judged from such a cwd, and no git write is judged while that lookup
-#     fails.
+#     not judged from a cwd where the lookup yields no root or enforcement is off.
+#   - No git write is judged while that lookup fails.
 #
 # Scope boundary: `_lib.sh`'s `_lib_split_fragments`/`_lib_extract_git_subcmd`/
 # `_lib_fragment_invokes_git` (used by deny-pii-in-commits.sh,
