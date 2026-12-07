@@ -64,7 +64,8 @@ AT_CAP_SKILL = "at-cap"
 # Twice the 20,000-character cut observed in Claude Code 2.1.330, so the cut lands inside the body.
 OVER_SKILL_CODE_POINTS = 40_000
 # 1,000 code points under the 20,000-character cut, counted over the whole file with frontmatter.
-# That is the skill length cap `.claude/plans/skill-char-cap.md` proposes, so this copy must survive whole.
+# This is the skill length cap under consideration (see `.claude/plans/skill-char-cap.md`), so this copy must survive whole.
+# The margin is in code points only. In UTF-8 bytes it is about 54, and it shrinks as the temporary directory path lengthens.
 AT_CAP_SKILL_CODE_POINTS = 19_000
 
 TURN_ARGUMENT = "Reply with only the word OK."

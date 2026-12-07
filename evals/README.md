@@ -728,10 +728,10 @@ scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
   --budget-cap-usd <usd> --timeout-s <seconds> --json /tmp/skill-reinjection.json
 ```
 
-Both caps are required and have no default. Spend can pass the
-`--max-budget-usd` cap that `--budget-cap-usd` sets. A cap below the run's true
-cost stops the session part-way, and the spend up to the cap still counts.
-Set both caps above the observed values under "Runtime cost" below.
+Set both caps above the observed values under "Runtime cost" below. Both are
+required and have no default. Spend can pass the `--max-budget-usd` cap that
+`--budget-cap-usd` sets. A cap below the run's true cost stops the session
+part-way, and the spend up to the cap still counts.
 
 The exit code is 0 whenever the script finishes without raising, even after a
 timeout or a failed session. Read `timed_out`, `exit_status` and each result's
@@ -753,10 +753,9 @@ in the script sums that extra run time from these constants:
   disk.
 
 The script never deletes the session's transcript store. It prints the store's
-path, and you delete that directory by hand once you have read the run. The
-store is a directory named from the run's own temporary project path, so it
-holds only this run's session. The `--json` report holds that path and the run's stderr, so point it outside
-the repository.
+path, and you delete that directory by hand once you have read the run. Check
+that it holds no other session before you delete it. The `--json` report holds
+that path and the run's stderr, so point it outside the repository.
 
 The run passes no `--model`, so the child uses the default model the CLI
 resolves, and the report's `model` field names it.
