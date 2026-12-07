@@ -57,9 +57,15 @@ The PreToolUse arm answers `allow` with `updatedInput` on a spent marker, becaus
 
 ## The floor, the catch-all, and no skip
 
-The path floor is the evaluator's `path_floor_reviewers`, which follows the domain table in `code-writer.md`. The writer still picks further reviewers. A catch-all requires at least one Read-backed ledger line whenever a path changed, and the domain table's last row maps any other file to `staff-backend-engineer`, so every edited file has a named reviewer.
+The path floor is the evaluator's `path_floor_reviewers`, which follows the domain table in `code-writer.md`. The writer still picks further reviewers. A catch-all requires at least one Read-backed ledger line whenever a path other than a plan file changed, where a plan file is what the plan row of the domain table in `code-writer.md` § "Self-review pass — mandatory before returning" names. The domain table's last row maps any other file to `staff-backend-engineer`, so every edited file but a plan file has a named reviewer. A plan file gets no path-floor reviewer at all, so a plan named like a test file gets no `staff-sdet`.
 
-No size threshold removes the risk of a fix-induced defect, because review-round fixes go to `code-writer` regardless of size and a small diff can carry a defect. A declared skip for small changes was set aside for that reason, so step 5 has no whitespace-or-typo exemption: every added or rewritten prose line gets the prose-row read, and every dispatch that changes a file re-reads its diff and Reads at least one reviewer file.
+The plan-file exemption covers every file in the plan-review gate's set, not only the plan `/plan-review` reviews. A plan file needs no reviewer file because the prose read the exemption drops is `comment-discipline-reviewer`'s, whose own Scope puts a plan file in a diff outside its lane. `/plan-review` reviews only the plan its Step 1 picks, before approval. For a plan file named `CLAUDE.md` or `AGENTS.md`, the placement check that remains is `/code-review`'s instruction-file route at commit, per `code-review/SKILL.md` § "Domain: Claude Code config". The plan-review gate, per `docs/hooks.md` § "Gate hooks", gates no commit, and a committed plan no longer arms it. A plan edit committed before the gate next fires therefore gets no plan review.
+
+No size threshold removes the risk of a fix-induced defect, because review-round fixes go to `code-writer` regardless of size and a small diff can carry a defect. A declared skip for small changes was set aside for that reason. Step 5 therefore has no whitespace-or-typo exemption. It requires all three of these:
+
+- Every added or rewritten prose line outside a plan file gets the prose-row read.
+- Every dispatch that changes a file re-reads its diff.
+- A dispatch that changes a file other than a plan file Reads at least one reviewer file.
 
 ## Repository membership by `.git` walk-up
 
@@ -89,7 +95,7 @@ This section is the single home for the log vocabulary. The hook appends to `<co
 
 | Verdict | Meaning | Degradation | Operator action |
 |---|---|---|---|
-| `clean` | No item is missing. A leftover marker is removed. | Yes, when `dropped` is above 0: those paths were not checked. | None. |
+| `clean` | No item is missing. A leftover marker is removed. A `changed` above 0 with `reads=0` means every changed path was a plan file directly under the repository root's `.claude/plans/`. | Yes, when `dropped` is above 0: those paths were not checked. | None. |
 | `sent-back` | An item is missing and the marker was claimed, so the deny or block went out. | No | None. One per incomplete cycle is expected. |
 | `passed-flagged` | PreToolUse arm, marker already spent, items still missing. The report went through with the `SELF-REVIEW INCOMPLETE (hook-verified)` prefix. | No | None. |
 | `passed-labeled` | SubagentStop arm, marker already spent, items still missing. The report starts with the `SELF-REVIEW INCOMPLETE` label the send-back asked for. | No | None. |
