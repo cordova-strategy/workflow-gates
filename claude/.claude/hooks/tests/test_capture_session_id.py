@@ -394,10 +394,14 @@ class TestCaptureSessionId:
         repoints it, whatever PID it holds. `.plan-review-active.d` sorts after
         `.handoff-active.d`, so its repoint shows the loop moves past a skipped entry.
         A fresh marker under a session id that extends the resumed one stays untouched, so
-        the loop addresses only `<dir>/<session id>` and never a prefix match."""
+        the loop addresses only `<dir>/<session id>` and never a prefix match.
+        An earlier-sorting directory with no entry for this session does not stop the loop."""
         sid = "resume-expired-and-fresh-session"
         config_dir = isolated_home / ".claude"
         stale_content = _active_bypass_marker_content(_dead_pid())
+        other_session_marker = _write_active_bypass_marker_file(
+            config_dir, ".aaa-active.d", "resume-other-session", stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
+        )
         expired_marker = _write_active_bypass_marker_file(
             config_dir, ".handoff-active.d", sid, stale_content, age_seconds=_EXPIRED_MARKER_AGE_SECONDS
         )
@@ -407,6 +411,7 @@ class TestCaptureSessionId:
         fresh_marker = _write_active_bypass_marker_file(
             config_dir, ".plan-review-active.d", sid, stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
         )
+        other_session_state = _marker_state(other_session_marker)
         expired_state = _marker_state(expired_marker)
         sibling_state = _marker_state(sibling_marker)
         fresh_mtime = fresh_marker.stat().st_mtime_ns
@@ -414,6 +419,7 @@ class TestCaptureSessionId:
         result = self._run_capturing_stderr(_resume_payload(sid))
 
         assert result.returncode == 0
+        _assert_marker_untouched(other_session_marker, other_session_state)
         _assert_marker_untouched(expired_marker, expired_state)
         _assert_marker_untouched(sibling_marker, sibling_state)
         _assert_marker_repointed_to_hook_pid(fresh_marker, fresh_mtime)
