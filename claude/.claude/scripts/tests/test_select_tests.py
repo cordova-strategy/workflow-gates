@@ -23,6 +23,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import code_file_size
 import pytest
@@ -243,7 +244,6 @@ _REPO_ROOT_ENUMERATING_CALLS = frozenset({"rglob", "glob", "iterdir", "walk"})
 
 
 def _function_definitions_named(source: str, function_name: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
-    """Every function or async function definition of that name anywhere in `source`."""
     return [
         node for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == function_name
@@ -295,7 +295,6 @@ def _docs_read_signals(
 
 
 def _top_level_definitions(tree: ast.Module) -> dict[str, list[ast.stmt]]:
-    """Each top-level assigned, function or class name, mapped to the statements that define it."""
     definitions: dict[str, list[ast.stmt]] = {}
     for statement in tree.body:
         if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
@@ -327,6 +326,51 @@ def _referenced_names(root: ast.AST) -> list[tuple[int, str]]:
     return references
 
 
+class _DocsReadSummary(NamedTuple):
+    """What `_docs_reading_modules` keeps of one module once its tree is dropped,
+    so the scan holds one tree at a time instead of the whole corpus's trees."""
+
+    imported_basenames: set[str]
+    first_signal: tuple[int, str] | None
+    first_line_by_referenced_name: dict[str, int]
+    referenced_names_by_definition: dict[str, set[str]]
+    docs_carrying_names: set[str]
+
+
+def _docs_read_summary(key: str, source: str) -> _DocsReadSummary:
+    tree = ast.parse(source)
+    signal_scan_arguments = {
+        "ignored_node_ids": _prose_and_needle_node_ids(tree),
+        "repo_root_names": {
+            "REPO_ROOT",
+            *(name for name, prefix in _resolve_module_level_repo_paths(source, test_file_relpath=key).items()
+              if prefix == ""),
+        },
+    }
+    scan_by_statement_id = {
+        id(statement): (_docs_read_signals(statement, **signal_scan_arguments), _referenced_names(statement))
+        for statement in tree.body
+    }
+    first_line_by_referenced_name: dict[str, int] = {}
+    for _, references in scan_by_statement_id.values():
+        for lineno, referenced in references:
+            first_line_by_referenced_name[referenced] = min(lineno, first_line_by_referenced_name.get(referenced, lineno))
+    definitions = _top_level_definitions(tree)
+    return _DocsReadSummary(
+        imported_basenames=_imported_module_basenames(source),
+        first_signal=min((signal for signals, _ in scan_by_statement_id.values() for signal in signals), default=None),
+        first_line_by_referenced_name=first_line_by_referenced_name,
+        referenced_names_by_definition={
+            name: {referenced for statement in statements for _, referenced in scan_by_statement_id[id(statement)][1]}
+            for name, statements in definitions.items()
+        },
+        docs_carrying_names={
+            name for name, statements in definitions.items()
+            if any(scan_by_statement_id[id(statement)][0] for statement in statements)
+        },
+    )
+
+
 def _docs_reading_modules(sources: dict[str, str]) -> dict[str, str]:
     """Maps each key of `sources` whose source reads docs/, directly or through
     a definition it reaches, to the evidence for its first flag: a line number
@@ -344,62 +388,42 @@ def _docs_reading_modules(sources: dict[str, str]) -> dict[str, str]:
     # - A docs constant defined other than by a bare top-level assignment, def or class is unseen in the
     #   modules that import it. Examples: inside a module-level if, try or with, a def nested in an if,
     #   or an augmented assignment.
-    # - A name module a imports from module b is unseen in a test that imports it from a without importing b.
+    # - A name that helper module A re-exports from helper module B is unseen in a test that imports it from A, not B.
     # - A docs path only in the left operand of an in or not in comparison is unseen.
     # - A docs path only in a docstring is unseen.
-    trees = {key: ast.parse(source) for key, source in sources.items()}
+    # - An enumeration over an unnamed repo-root receiver, such as `Path(__file__).resolve().parents[4].rglob("*.md")`,
+    #   is not treated as a repo-root read.
+    # - An os.listdir or os.scandir over the repo root is not treated as a repo-root read.
+    # - A fixture in a conftest.py that reads docs/ is unseen in a test that takes it by parameter name.
+    # - evals/ is unscanned.
+    # - A read made by a subprocess or an importlib load is unseen.
+    summaries = {key: _docs_read_summary(key, source) for key, source in sources.items()}
     keys_by_stem: dict[str, list[str]] = {}
     for key in sources:
         keys_by_stem.setdefault(Path(key).stem, []).append(key)
     reachable_keys = {
         key: {key, *(
-            reached for stem in _imported_module_basenames(source) & keys_by_stem.keys()
+            reached for stem in summary.imported_basenames & keys_by_stem.keys()
             for reached in keys_by_stem[stem]
         )}
-        for key, source in sources.items()
-    }
-    signal_scan_arguments = {
-        key: {
-            "ignored_node_ids": _prose_and_needle_node_ids(tree),
-            "repo_root_names": {
-                "REPO_ROOT",
-                *(name for name, prefix in _resolve_module_level_repo_paths(sources[key], test_file_relpath=key).items()
-                  if prefix == ""),
-            },
-        }
-        for key, tree in trees.items()
-    }
-    definitions = {key: _top_level_definitions(tree) for key, tree in trees.items()}
-    references_by_definition = {
-        key: {name: [_referenced_names(statement) for statement in statements] for name, statements in named.items()}
-        for key, named in definitions.items()
-    }
-    docs_carrying_names: dict[str, set[str]] = {
-        key: {
-            name for name, statements in named.items()
-            if any(_docs_read_signals(statement, **signal_scan_arguments[key]) for statement in statements)
-        }
-        for key, named in definitions.items()
+        for key, summary in summaries.items()
     }
     changed = True
     while changed:
         changed = False
-        for key, named in references_by_definition.items():
-            reachable_names = set().union(*(docs_carrying_names[reached] for reached in reachable_keys[key]))
-            for name, references_per_statement in named.items():
-                if name not in docs_carrying_names[key] and any(
-                    referenced in reachable_names
-                    for references in references_per_statement for _, referenced in references
-                ):
-                    docs_carrying_names[key].add(name)
+        for key, summary in summaries.items():
+            reachable_names = set().union(*(summaries[reached].docs_carrying_names for reached in reachable_keys[key]))
+            for name, referenced_names in summary.referenced_names_by_definition.items():
+                if name not in summary.docs_carrying_names and not referenced_names.isdisjoint(reachable_names):
+                    summary.docs_carrying_names.add(name)
                     changed = True
 
     flagged: dict[str, str] = {}
-    for key, tree in trees.items():
-        reachable_names = set().union(*(docs_carrying_names[reached] for reached in reachable_keys[key]))
+    for key, summary in summaries.items():
+        reachable_names = set().union(*(summaries[reached].docs_carrying_names for reached in reachable_keys[key]))
         flags = [
-            *_docs_read_signals(tree, **signal_scan_arguments[key]),
-            *((lineno, f"references {referenced}") for lineno, referenced in _referenced_names(tree)
+            *([summary.first_signal] if summary.first_signal else []),
+            *((lineno, f"references {referenced}") for referenced, lineno in summary.first_line_by_referenced_name.items()
               if referenced in reachable_names),
         ]
         if flags:
@@ -410,7 +434,6 @@ def _docs_reading_modules(sources: dict[str, str]) -> dict[str, str]:
 
 @functools.cache
 def _corpus_docs_reading_modules() -> dict[str, str]:
-    """`_docs_reading_modules` over every test-tree module, kept to the tests in `_test_corpus`."""
     sources = {relpath: (_REPO_ROOT / relpath).read_text() for relpath in _test_tree_modules(_REPO_ROOT)}
     corpus = set(_test_corpus(_REPO_ROOT))
     return {relpath: evidence for relpath, evidence in _docs_reading_modules(sources).items() if relpath in corpus}
@@ -1374,11 +1397,41 @@ class TestDocsReadingTestsAudit:
                 "claude/.claude/hooks/tests/test_x.py",
                 id="name-re-exported-through-a-module-the-test-imports-from",
             ),
+            pytest.param(
+                {
+                    "claude/.claude/hooks/tests/test_x.py": (
+                        'def test_a():\n    return list(Path(__file__).resolve().parents[4].rglob("*.md"))\n'
+                    ),
+                },
+                "claude/.claude/hooks/tests/test_x.py",
+                id="enumeration-over-an-unnamed-repo-root-receiver",
+            ),
+            pytest.param(
+                {"claude/.claude/hooks/tests/test_x.py": "def test_a():\n    return os.listdir(REPO_ROOT)\n"},
+                "claude/.claude/hooks/tests/test_x.py",
+                id="os-listdir-over-the-repo-root",
+            ),
+            pytest.param(
+                {"claude/.claude/hooks/tests/test_x.py": "def test_a():\n    return list(os.scandir(REPO_ROOT))\n"},
+                "claude/.claude/hooks/tests/test_x.py",
+                id="os-scandir-over-the-repo-root",
+            ),
+            pytest.param(
+                {
+                    "claude/.claude/hooks/tests/conftest.py": (
+                        'def docs_fixture():\n    return Path("docs/x.md")\n'
+                    ),
+                    "claude/.claude/hooks/tests/test_x.py": "def test_a(docs_fixture):\n    pass\n",
+                },
+                "claude/.claude/hooks/tests/test_x.py",
+                id="conftest-fixture-taken-by-parameter-name",
+            ),
         ],
     )
     def test_the_scan_misses_each_documented_gap_shape(self, sources, missed_key):
-        # Pins the `# Gaps:` lines that name a shape the scan cannot see, so widening the scan is deliberate.
+        # Pins the `# Gaps:` lines that name a source shape the scan cannot see, so widening the scan is deliberate.
         # The non-reader, in/not-in and docstring lines are pinned by the audit and unflag tests instead.
+        # The evals/ and subprocess or importlib lines name no shape to pin.
         assert missed_key not in _docs_reading_modules(sources)
 
     def test_the_scan_names_the_line_and_the_signal_or_the_carrying_name_as_evidence(self):
@@ -1394,6 +1447,20 @@ class TestDocsReadingTestsAudit:
         sources = {"claude/.claude/hooks/tests/test_x.py": 'A = 1\nB = "docs/y.md"\nC = "docs/z.md"\n'}
         assert _docs_reading_modules(sources) == {
             "claude/.claude/hooks/tests/test_x.py": "line 2: docs/ path literal 'docs/y.md'",
+        }
+
+    def test_the_scan_names_the_first_line_that_references_a_carrying_name_used_on_several_lines(self):
+        sources = {
+            "claude/.claude/hooks/tests/helper_x.py": 'DOC_PATH = "docs/x.md"\n',
+            "claude/.claude/hooks/tests/test_x.py": "from .helper_x import DOC_PATH\nimport os\nX = DOC_PATH\n",
+        }
+        assert _docs_reading_modules(sources)["claude/.claude/hooks/tests/test_x.py"] == "line 1: references DOC_PATH"
+
+    def test_the_scan_names_the_earliest_literal_when_one_statement_holds_several(self):
+        # The nested tuple puts the line-1 literal one level deeper than the line-2 literal in the statement's tree.
+        sources = {"claude/.claude/hooks/tests/test_x.py": 'X = [("docs/a.md",),\n "docs/b.md"]\n'}
+        assert _docs_reading_modules(sources) == {
+            "claude/.claude/hooks/tests/test_x.py": "line 1: docs/ path literal 'docs/a.md'",
         }
 
 

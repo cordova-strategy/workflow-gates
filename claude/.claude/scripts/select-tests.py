@@ -484,7 +484,7 @@ DOCS_DIR = "docs"
 # Test files outside SKILLS_TESTS_DIR that read a file under DOCS_DIR.
 # TestDocsReadingTestsAudit (test_select_tests.py) fails on a test whose source holds a docs/ path literal
 # or enumerates the repo root, unless this set or its non-reader list names it.
-# That scan is a heuristic with listed gaps, the first being that it never re-checks a test classified as a non-reader.
+# That scan is a heuristic. _docs_reading_modules lists its known gaps, the first being that it never re-checks a non-reader.
 # A reader the scan cannot see goes here by hand and in _DOCS_READERS_THE_SCAN_CANNOT_SEE.
 DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_bash_floor.py",
