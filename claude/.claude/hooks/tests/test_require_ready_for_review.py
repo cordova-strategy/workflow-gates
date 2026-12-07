@@ -1127,9 +1127,7 @@ class TestRequireReadyForReview:
     ):
         """A completion marker at HEAD is seeded, so a resolved lookup would allow and the deny comes from the timeout."""
         sid = "s"
-        marker = rfr_completion_marker(isolated_home, repo_on_feature_branch, sid)
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(head_sha(repo_on_feature_branch) + "\n")
+        seed_completion_marker(isolated_home, repo_on_feature_branch, sid, head_sha(repo_on_feature_branch))
 
         env = git_timeout_shim('[ "$1" = "rev-parse" ] && [ "$2" = "--show-toplevel" ]')
         with assert_cap_engaged(tmp_path, production_cap=5):
