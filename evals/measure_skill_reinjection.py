@@ -199,7 +199,6 @@ class RunFields:
 
     @property
     def last_cost_is_the_runs_cost(self) -> bool:
-        """A killed or failed run's last turn can end without a `result` record, so the last cost omits its spend."""
         return not self.timed_out and self.exit_status == 0
 
     def turn_number(self, answered_uuid: object) -> int | None:

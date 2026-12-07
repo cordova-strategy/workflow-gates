@@ -56,7 +56,6 @@ def _cut_copy(skill: msr.GeneratedSkill, total_code_points: int = CUT_LENGTH) ->
 
 
 def _whole_copy(skill: msr.GeneratedSkill) -> str:
-    """The body between the prefix and the invocation's arguments, with no final newline."""
     return PREFIX + _body_text(skill) + ARGUMENTS_TEXT
 
 
