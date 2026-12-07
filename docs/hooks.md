@@ -588,7 +588,7 @@ A `could not source _lib.sh` deny from an unlinked `_lib.sh`, or from the `_conf
 A failing command in the middle of a gate does not end it, because gates run without `set -e`, and `onFailure` does not cover it. What that gate then does is its own logic, and `require-ready-for-review.sh` documents a fail-open branch.
 
 `require-plan-review.sh`, `require-code-review.sh` and `require-ready-for-review.sh` deny when the repo-root lookup for the session's working directory fails with any status but 128, git's status outside a work tree.
-128 is also git's status for some other fatal errors, such as a dubious-ownership refusal, and those still allow.
+128 is also git's status for some other fatal errors, such as a dubious-ownership refusal, and those allow too.
 
 What each gate denies on a failed lookup:
 
@@ -596,10 +596,10 @@ What each gate denies on a failed lookup:
 - The other two deny only the commands they gate.
 - `require-ready-for-review.sh` also denies when it cannot `cd` into that directory, such as after the directory was removed.
 
-What does not change:
+Exceptions:
 
-- `require-plan-review.sh` and `require-code-review.sh` still allow when the session's working directory was removed or cannot be entered, because git answers 128 there.
-- In `require-ready-for-review.sh`, a live active marker still releases a `git push` before the lookup and its `cd` run, unless the same call also holds a `gh pr ready` or `gh pr create` that the hook recognizes.
+- `require-plan-review.sh` and `require-code-review.sh` allow when the session's working directory was removed or cannot be entered, because git answers 128 there.
+- In `require-ready-for-review.sh`, a live active marker releases a `git push` before the lookup and its `cd` run, unless the same call also holds a `gh pr ready` or `gh pr create` that the hook recognizes.
 
 Recovery:
 

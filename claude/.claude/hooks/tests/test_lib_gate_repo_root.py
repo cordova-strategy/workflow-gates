@@ -17,6 +17,7 @@ from helpers import (
 from ._lib_sh_helpers import (
     FAILING_CLOSED_CAUSE_MARKER,
     REPO_ROOT_LOOKUP_DENY_PREFIX,
+    REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE,
     _assert_hook_allows,
     _run_lib_call,
     seed_live_active_marker,
@@ -88,6 +89,7 @@ def test_any_other_status_denies_and_exits_zero(status):
     assert result.returncode == 0, result.stderr
     assert "helper-returned:" not in result.stdout
     assert FAILING_CLOSED_CAUSE_MARKER in result.stdout
+    assert REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE in result.stdout
     assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in result.stdout
     if status:
         assert _status_phrase(status) in result.stdout
@@ -165,8 +167,4 @@ def test_ready_for_review_live_marker_releases_a_push_when_the_repo_root_lookup_
 def test_ready_for_review_denies_when_it_cannot_enter_the_session_cwd(isolated_home, non_repo_dir, tmp_path):
     payload = bash_input("git push origin feature", cwd=str(tmp_path / "removed-dir"))
 
-    reason = run_hook_reason(REQUIRE_READY_FOR_REVIEW_HOOK, payload, cwd=non_repo_dir)
-
-    assert reason is not None, "the gate allowed silently"
-    assert _status_phrase("1") in reason
-    assert FAILING_CLOSED_CAUSE_MARKER in reason
+    _assert_denies_for_failed_lookup(REQUIRE_READY_FOR_REVIEW_HOOK, payload, non_repo_dir, None)

@@ -113,6 +113,8 @@
 #   branch a push names, not only of the cwd's branch.
 # - The gate skips its checks when git answers the repo-root lookup with 128, as
 #   it does outside any work tree, inside `.git` and in a bare repository.
+#   A session can enter that state itself, such as by running `cd .git` in an
+#   earlier Bash call.
 # - The gh pr create/gh pr ready detection misses shapes including these, so a
 #   live marker still releases a push chained with one of them:
 #   - a glued single `&` (`git push origin feature &gh pr create`)

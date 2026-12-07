@@ -30,22 +30,21 @@ _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "ski
 FAILING_CLOSED_CAUSE_MARKER = "failing closed"
 # The failed status follows this text in _lib_gate_repo_root_status_or_deny's deny reason.
 REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working directory failed with status "
+# The clause of that deny reason that bounds an agent's retries.
+REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
 
 
 def rfr_active_marker(home: Path, session_id: str) -> Path:
     return home / ".claude" / ".ready-for-review-active.d" / session_id
 
 
-def seed_live_marker(marker: Path) -> Path:
+def seed_live_active_marker(home: Path, session_id: str) -> Path:
     """Write an active marker holding this test process's own (live) PID."""
+    marker = rfr_active_marker(home, session_id)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(str(os.getpid()))
     return marker
 
-
-def seed_live_active_marker(home: Path, session_id: str) -> Path:
-    """Seed a live ready-for-review active marker."""
-    return seed_live_marker(rfr_active_marker(home, session_id))
 
 # The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
 TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX = "_lib_transcript_worktree_binding: "

@@ -616,7 +616,8 @@ _lib_repo_root() {
 }
 
 # _lib_gate_repo_root_status_or_deny STATUS
-# Returns 0 when STATUS, the exit status of a gate's git rev-parse --show-toplevel lookup, is 0 or is 128, git's status outside any work tree.
+# STATUS is the exit status of a gate's git rev-parse --show-toplevel lookup.
+# Returns 0 when STATUS is 0, or 128, git's status outside any work tree.
 # 128 is also git's status for other fatal errors, such as a dubious-ownership refusal or a directory that does not exist.
 # Any other STATUS, a fired cap included, calls the caller-defined emit_deny and exits 0.
 # Call it in the hook's own shell, never in a command substitution or pipeline, so the exit reaches the hook.
