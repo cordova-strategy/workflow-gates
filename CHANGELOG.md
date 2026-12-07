@@ -1110,6 +1110,15 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **The worktree guard's deny for a lock with no reason it can read no longer tells the agent to run `git worktree unlock`.**
+  - **Cause:** that deny advised `git worktree unlock` for any lock whose reason the guard could not read, an empty one included. Following it would strip the lock of whoever was still working in the worktree, such as a lock Claude Code wrote in a form the guard does not read.
+  - **Behavior:** the deny names the worktree and its lock file and tells the agent to ask the engineer.
+  - Every other worktree-guard deny that defers to the engineer now also tells the agent not to edit or remove the lock file.
+  - The change is live on `git pull`.
+- **The note a worktree hook adds when a write takes a worktree's lock now names the worktree's root in its `git worktree unlock` command.**
+  - **Cause:** the file-writes hook named the written file's directory, and the git-writes hook named the directory it judged the write in. For a write from below the worktree's root, `git worktree unlock` refuses that path and leaves the lock.
+  - **Behavior:** both notes name the worktree's root.
+  - The change is live on `git pull`.
 - **The worktree guard no longer denies an `isolation: worktree` subagent's Edit, Write and git writes in its own worktree.**
   - **Cause:** the guard parsed only its own lock reasons, so the lock Claude Code writes on such a worktree got the deny for a reason the guard cannot parse.
   - **Behavior:** the guard reads a lock reason of the form `claude agent <name> (pid <N>)`, with or without a `start` field after the pid, where `<name>` holds only letters, digits, `_` and `-`. The guard treats a lock with that reason as held by the Claude Code process `<N>` names. Any other lock reason the guard did not already read gets the same deny as before. The accepted gaps are listed under Known gaps in `_lib_worktree_collision_guard`'s header in `claude/.claude/hooks/_lib.sh` and in `require-worktree-for-git-writes.sh`'s header.
