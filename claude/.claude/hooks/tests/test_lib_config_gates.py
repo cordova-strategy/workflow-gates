@@ -1,5 +1,6 @@
 """Unit tests for _lib.sh's config-resolved gates (_lib_config_dir, _lib_worktree_enforcement_active,
-_lib_permission_prompt_tracking_active and _lib_round_consult_gate_disabled).
+_lib_permission_prompt_tracking_active and _lib_round_consult_gate_disabled), and for the keys whose hooks call
+_config_enabled with no _lib.sh gate between (commit_stall_block and authorization_boundary_restore).
 The test_sourcing_lib_sh_fails_when_config_sh_is_missing and test_standard_hook_guard_trips_when_config_sh_is_missing
 family also pins that sourcing _lib.sh fails when its sibling _config.sh is missing, so the standard hook source guard trips.
 """
@@ -9,14 +10,17 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+from config_rows import append_config_rows
 from helpers import (
     AUTONOMOUS_SHIPPING_STATEMENT_LEAD,
+    hook_beside_degraded_schema,
     init_git_repo_with_commit,
     run_autonomous_shipping_root_for_cwd,
     run_autonomous_shipping_statement,
 )
 
-from ._lib_sh_helpers import _LIB_SH
+from ._lib_sh_helpers import _LIB_SH, _run_lib_call
 
 
 def _lib_sh_with_unreadable_schema(tmp_path: Path) -> Path:
@@ -41,6 +45,13 @@ def _lib_sh_with_missing_config_sh(tmp_path: Path) -> Path:
     isolated_hooks_dir.mkdir()
     (isolated_hooks_dir / "_lib.sh").symlink_to(_LIB_SH)
     return isolated_hooks_dir / "_lib.sh"
+
+
+def _same_shape_control_lib_sh(tmp_path: Path) -> Path:
+    """`_lib.sh` in `hook_beside_degraded_schema`'s directory shape, its schema missing only a key no gate here reads."""
+    control_root = tmp_path / "same-shape-control"
+    control_root.mkdir()
+    return hook_beside_degraded_schema(control_root, _LIB_SH, schema_without_key="test_selection_tracking")
 
 
 def _run_config_dir(env: dict) -> subprocess.CompletedProcess:
@@ -496,15 +507,25 @@ class TestAutonomousShippingRootForCwd:
 # zero-arity by design: a machine-global sentinel has no repo-scoped axis to test.
 
 
-def _permission_prompt_tracking_active(env: dict) -> bool:
+def _permission_prompt_tracking_active(env: dict, lib_sh: Path = _LIB_SH) -> bool:
     result = subprocess.run(
-        ["bash", "-c", f". {_LIB_SH}; _lib_permission_prompt_tracking_active"],
+        ["bash", "-c", f'. "{lib_sh}"; _lib_permission_prompt_tracking_active'],
         capture_output=True,
         text=True,
         env=env,
         check=False,
     )
     return result.returncode == 0
+
+
+_permission_prompt_tracking_switches = pytest.mark.parametrize(
+    "enable_permission_prompt_tracking",
+    [
+        lambda claude_dir: append_config_rows(claude_dir, "permission_prompt_tracking = true\n"),
+        lambda claude_dir: (claude_dir / "track-permission-prompts").touch(),
+    ],
+    ids=["config_row", "legacy_file"],
+)
 
 
 class TestPermissionPromptTrackingActive:
@@ -531,21 +552,52 @@ class TestPermissionPromptTrackingActive:
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
 
+    @_permission_prompt_tracking_switches
     def test_sentinel_at_home_claude_ignored_when_config_dir_points_elsewhere(
-        self, tmp_path: Path
+        self, tmp_path: Path, enable_permission_prompt_tracking
     ) -> None:
-        """Inverse of the case above: a sentinel sitting at $HOME/.claude
+        """Inverse of the case above: a switch at $HOME/.claude
         must not activate tracking once CLAUDE_CONFIG_DIR points elsewhere
-        with no sentinel of its own — the resolved dir governs, not a
+        with none of its own — the resolved dir governs, not a
         union of both locations."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "track-permission-prompts").touch()
+        enable_permission_prompt_tracking(home / ".claude")
+        assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
         config_dir = tmp_path / "profile"
         config_dir.mkdir(parents=True)
         assert not _permission_prompt_tracking_active(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
+
+    @_permission_prompt_tracking_switches
+    def test_home_switch_ignored_when_config_dir_unresolvable(
+        self, tmp_path: Path, enable_permission_prompt_tracking
+    ) -> None:
+        """A relative CLAUDE_CONFIG_DIR resolves no location, so a switch at $HOME/.claude leaves tracking off."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        enable_permission_prompt_tracking(home / ".claude")
+        assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
+        assert not _permission_prompt_tracking_active(
+            {"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
+        )
+
+    @_permission_prompt_tracking_switches
+    @pytest.mark.parametrize(
+        "schema_without_key", [None, "permission_prompt_tracking"], ids=["schema-absent", "row-missing"]
+    )
+    def test_switch_ignored_when_schema_degraded(
+        self, tmp_path: Path, enable_permission_prompt_tracking, schema_without_key
+    ) -> None:
+        """A missing config-keys.psv, or one without this key's row, leaves tracking off whatever the switch says."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        enable_permission_prompt_tracking(home / ".claude")
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        assert _permission_prompt_tracking_active(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
+        degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key=schema_without_key)
+        assert not _permission_prompt_tracking_active(env, lib_sh=degraded_lib_sh)
 
     def test_inactive_when_home_empty(self) -> None:
         assert not _permission_prompt_tracking_active({"HOME": "", "PATH": os.environ["PATH"]})
@@ -566,15 +618,25 @@ class TestPermissionPromptTrackingActive:
 # opposite verdict a naive negation would produce.
 
 
-def _round_consult_gate_disabled(env: dict) -> bool:
+def _round_consult_gate_disabled(env: dict, lib_sh: Path = _LIB_SH) -> bool:
     result = subprocess.run(
-        ["bash", "-c", f". {_LIB_SH}; _lib_round_consult_gate_disabled"],
+        ["bash", "-c", f'. "{lib_sh}"; _lib_round_consult_gate_disabled'],
         capture_output=True,
         text=True,
         env=env,
         check=False,
     )
     return result.returncode == 0
+
+
+_round_consult_gate_switches = pytest.mark.parametrize(
+    "disable_round_consult_gate",
+    [
+        lambda claude_dir: append_config_rows(claude_dir, "round_consult_gate = false\n"),
+        lambda claude_dir: (claude_dir / ".round-consult-gate-disabled").touch(),
+    ],
+    ids=["config_row", "legacy_file"],
+)
 
 
 class TestRoundConsultGateDisabled:
@@ -589,21 +651,24 @@ class TestRoundConsultGateDisabled:
         (home / ".claude" / ".round-consult-gate-disabled").touch()
         assert _round_consult_gate_disabled({"HOME": str(home), "PATH": os.environ["PATH"]})
 
-    def test_not_disabled_when_config_dir_unresolvable(self, tmp_path: Path) -> None:
+    @_round_consult_gate_switches
+    def test_not_disabled_when_config_dir_unresolvable(self, tmp_path: Path, disable_round_consult_gate) -> None:
         """The critical case this function's own case-statement exists for:
         an unresolvable config dir (relative CLAUDE_CONFIG_DIR) must leave
-        the gate armed, even with a disable sentinel sitting right at
+        the gate armed, even with a disabling switch at
         $HOME/.claude -- a bare `! _config_enabled round_consult_gate`
         would instead treat _config_enabled's exit code 2 the same as its
         exit code 1 and wrongly report disabled."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / ".round-consult-gate-disabled").touch()
+        disable_round_consult_gate(home / ".claude")
+        assert _round_consult_gate_disabled({"HOME": str(home), "PATH": os.environ["PATH"]})
         assert not _round_consult_gate_disabled(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
         )
 
-    def test_not_disabled_when_config_keys_psv_unreadable(self, tmp_path: Path) -> None:
+    @_round_consult_gate_switches
+    def test_not_disabled_when_config_keys_psv_unreadable(self, tmp_path: Path, disable_round_consult_gate) -> None:
         """Cumulative-review finding: an unreadable config-keys.psv must
         leave the gate armed, the same as the accepted exit-2
         (config-dir-unresolvable) tradeoff above -- round_consult_gate's own
@@ -611,19 +676,17 @@ class TestRoundConsultGateDisabled:
         mistaken for) a legitimately disabled gate."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / ".round-consult-gate-disabled").touch()
-        isolated_lib_sh = _lib_sh_with_unreadable_schema(tmp_path)
-        result = subprocess.run(
-            ["bash", "-c", f'. "{isolated_lib_sh}"; _lib_round_consult_gate_disabled'],
-            capture_output=True,
-            text=True,
-            env={"HOME": str(home), "PATH": os.environ["PATH"]},
-            check=False,
+        disable_round_consult_gate(home / ".claude")
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        assert _round_consult_gate_disabled(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
+        degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH)
+        assert not _round_consult_gate_disabled(env, lib_sh=degraded_lib_sh), (
+            "the gate must stay armed (not disabled) when the schema is unreadable"
         )
-        assert result.returncode != 0, "the gate must stay armed (not disabled) when the schema is unreadable"
 
+    @_round_consult_gate_switches
     def test_not_disabled_when_config_keys_psv_readable_but_missing_round_consult_gate_row(
-        self, tmp_path: Path
+        self, tmp_path: Path, disable_round_consult_gate
     ) -> None:
         """A config-keys.psv that is readable and non-empty but missing
         round_consult_gate's own row (the interrupted stow-relink/git-pull
@@ -634,19 +697,63 @@ class TestRoundConsultGateDisabled:
         removed."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / ".round-consult-gate-disabled").touch()
-        isolated_hooks_dir = tmp_path / "isolated-hooks"
-        isolated_hooks_dir.mkdir()
-        (isolated_hooks_dir / "_lib.sh").symlink_to(_LIB_SH)
-        (isolated_hooks_dir / "_config.sh").symlink_to(_LIB_SH.parent / "_config.sh")
-        real_schema = (_LIB_SH.parent / "config-keys.psv").read_text().splitlines()
-        pruned_schema = [line for line in real_schema if not line.startswith("round_consult_gate|")]
-        (isolated_hooks_dir / "config-keys.psv").write_text("\n".join(pruned_schema) + "\n")
-        result = subprocess.run(
-            ["bash", "-c", f'. "{isolated_hooks_dir / "_lib.sh"}"; _lib_round_consult_gate_disabled'],
-            capture_output=True,
-            text=True,
-            env={"HOME": str(home), "PATH": os.environ["PATH"]},
-            check=False,
+        disable_round_consult_gate(home / ".claude")
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        assert _round_consult_gate_disabled(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
+        degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key="round_consult_gate")
+        assert not _round_consult_gate_disabled(env, lib_sh=degraded_lib_sh), (
+            "the gate must stay armed (not disabled) when its schema row is missing"
         )
-        assert result.returncode != 0, "the gate must stay armed (not disabled) when its schema row is missing"
+
+    @_round_consult_gate_switches
+    def test_switch_disables_only_from_resolved_config_dir(self, tmp_path: Path, disable_round_consult_gate) -> None:
+        """Config-dir resolution is a swap, not a union, so only the resolved dir's switch disables the gate."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        home_env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        switched_config_dir = tmp_path / "switched-profile"
+        switched_config_dir.mkdir()
+        disable_round_consult_gate(switched_config_dir)
+        assert _round_consult_gate_disabled({**home_env, "CLAUDE_CONFIG_DIR": str(switched_config_dir)}), (
+            "a union with $HOME/.claude's default, or a switch nothing reads, would leave the gate armed"
+        )
+        disable_round_consult_gate(home / ".claude")
+        assert _round_consult_gate_disabled(home_env)
+        empty_config_dir = tmp_path / "empty-profile"
+        empty_config_dir.mkdir()
+        assert not _round_consult_gate_disabled({**home_env, "CLAUDE_CONFIG_DIR": str(empty_config_dir)})
+
+
+class TestOnlyResolvedConfigDirRowCounts:
+    """`_config_enabled` for the keys whose hooks call it with no `_lib.sh` gate.
+
+    `test_config_lib.py`'s `TestExitCodeContract` is the main home of `_config_enabled`'s exit-code tests.
+    """
+
+    @pytest.mark.parametrize("key", ["commit_stall_block", "authorization_boundary_restore"])
+    def test_home_row_ignored_when_config_dir_unresolvable(self, tmp_path: Path, key: str) -> None:
+        """Neither hook's output shows whether this row was read, so the exit code is pinned here."""
+        home = tmp_path / "home"
+        append_config_rows(home / ".claude", f"{key} = false\n")
+        home_env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        assert _run_lib_call(f"_config_enabled {key}", home_env).returncode == 1
+        relative_env = {**home_env, "CLAUDE_CONFIG_DIR": "relative/path"}
+        assert _run_lib_call(f"_config_enabled {key}", relative_env).returncode == 2
+
+    def test_commit_stall_block_row_read_only_from_resolved_config_dir(self, tmp_path: Path) -> None:
+        """Config-dir resolution is a swap, not a union, so only the resolved dir's row counts."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        home_env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        switched_config_dir = tmp_path / "switched-profile"
+        append_config_rows(switched_config_dir, "commit_stall_block = false\n")
+        switched_env = {**home_env, "CLAUDE_CONFIG_DIR": str(switched_config_dir)}
+        assert _run_lib_call("_config_enabled commit_stall_block", switched_env).returncode == 1, (
+            "a union with $HOME/.claude's default would read true"
+        )
+        append_config_rows(home / ".claude", "commit_stall_block = false\n")
+        assert _run_lib_call("_config_enabled commit_stall_block", home_env).returncode == 1
+        empty_config_dir = tmp_path / "empty-profile"
+        empty_config_dir.mkdir()
+        relocated_env = {**home_env, "CLAUDE_CONFIG_DIR": str(empty_config_dir)}
+        assert _run_lib_call("_config_enabled commit_stall_block", relocated_env).returncode == 0

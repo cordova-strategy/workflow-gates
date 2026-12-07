@@ -332,6 +332,36 @@ def changed_paths_between(repo_dir: Path, base: str, head: str) -> list[str]:
     return [os.fsdecode(raw_path) for raw_path in result.stdout.split(b"\0") if raw_path]
 
 
+def path_diff_status(repo_dir: Path, base: str, head: str, path: str) -> str | None:
+    """`path`'s one-letter `git diff --name-status` status from base to head,
+    or None when the change lists no record for it. The old path of a rename
+    appears only inside the new path's `R` record and is never matched, so it
+    reads None too. Rename detection runs over the whole tree, as the
+    fixture's own diffs do, so a renamed path reads `R` and an unpaired one
+    reads `A`. Raises CalledProcessError / TimeoutExpired when git fails."""
+    result = subprocess.run(
+        ["git", "diff", "-z", "--name-status", "--find-renames", base, head], cwd=repo_dir, check=True,
+        timeout=_LOCAL_GIT_TIMEOUT_S, capture_output=True, env=isolated_git_environment(),
+    )
+    tokens = [os.fsdecode(raw_token) for raw_token in result.stdout.split(b"\0") if raw_token]
+    position = 0
+    while position < len(tokens):
+        status = tokens[position]
+        # `--find-renames` never emits `C`, so that arm is defensive and untested: copies read `A`.
+        path_count = 2 if status[0] in "RC" else 1
+        record_paths = tokens[position + 1:position + 1 + path_count]
+        if record_paths[-1] == path:
+            return status[0]
+        position += 1 + path_count
+    return None
+
+
+def path_is_added(repo_dir: Path, base: str, head: str, path: str) -> bool:
+    """True when `path` has status `A` in the change from base to head: the
+    fixture's diffs show it as a created file."""
+    return path_diff_status(repo_dir, base, head, path) == "A"
+
+
 def fix_commit_paths(repo_dir: Path, defect: ConfirmedDefect) -> list[str]:
     """Paths the defect's fix commit changed against its first parent, the
     comparison the recall judge's fix diff also uses. Raises

@@ -32,10 +32,13 @@ from review_bench import arms as arms_mod
 from review_bench.adjudicate import JUDGE_ARM_PRECISION, JUDGE_ARM_RECALL
 from review_bench.defects import ConfirmedDefect
 from test_review_bench_mining import (
+    _ADDED_PATH,
+    _PATH_STATUS_REJECTION_FRAGMENT,
     _commit,
     _confirm_args,
     _confirm_workspace,
     _confirm_workspace_by_flag,
+    _confirm_workspace_by_kind,
     _declined_ids_path,
     _feed_answers,
     _feed_answers_then_interrupt,
@@ -44,6 +47,7 @@ from test_review_bench_mining import (
     _pin_refs,
     _StdinThatFailsOnAReadPastEndOfInput,
     _stub_path_at_base_flags,
+    _stub_path_is_added_timing_out_for,
     _write,
     _write_ids_file,
 )
@@ -130,7 +134,7 @@ class TestCmdFreezeManifestFields:
             ConfirmedDefect(
                 id="d1", source="szz", lens="staff-backend-engineer", base_commit=head_sha, head_commit=head_sha,
                 fix_commit=fix_sha, fix_date="2024-01-01", description="x changed its stale initial value.",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             ),
         ]
         defects.save_confirmed_defects(defects_path, confirmed)
@@ -203,7 +207,7 @@ class TestCmdFreezeManifestFields:
             ConfirmedDefect(
                 id="d1", source="szz", lens="staff-backend-engineer", base_commit=head_sha, head_commit=head_sha,
                 fix_commit=fix_sha, fix_date="2024-01-01", description="x changed its stale initial value.",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             ),
         ]
         defects.save_confirmed_defects(defects_path, confirmed)
@@ -248,7 +252,7 @@ def _prepare_freeze(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse
         ConfirmedDefect(
             id="d1", source="szz", lens="staff-backend-engineer", base_commit=head_sha, head_commit=head_sha,
             fix_commit=fix_sha, fix_date="2024-01-01", description="x changed its stale initial value.",
-            path="app.py", file_is_markdown=False,
+            path="app.py", file_is_markdown=False, file_is_added=False,
         ),
     ])
     local_dir = tmp_path / "local"
@@ -363,25 +367,31 @@ class TestCmdFreezeGuards:
 
         assert run_review_bench.cmd_freeze(args) == 0
 
-    def test_records_the_gating_rule_and_each_gates_fixture_and_defect_counts_without_the_secondary_cells(
+    def test_records_the_gating_rule_and_each_gates_fixture_and_defect_counts_without_the_secondary_or_added_cells(
         self, tmp_path: Path, monkeypatch, capsys,
     ) -> None:
-        """Seven records over all six (source, kind) cells. The fixture is the (base, head) pair, so the
-        two `szz` code records share one and the two markdown records share another."""
+        """Seven records over all six (source, kind) cells, plus two added records. The fixture is the
+        (base, head) pair, so the two `szz` code records share one and the two markdown records share another."""
         args = _prepare_freeze(tmp_path, monkeypatch)
         (record,) = defects.load_confirmed_defects(Path(args.defects_path))
-        base_commits = {name: character * 40 for name, character in (("a", "a"), ("b", "c"), ("c", "d"), ("d", "e"), ("e", "f"))}
-        cells = [  # (id, source, file_is_markdown, fixture)
-            ("szz-code-1", "szz", False, "a"), ("szz-code-2", "szz", False, "a"), ("rr-code", "review-round", False, "b"),
-            ("rr-md", "review-round", True, "c"), ("pc-md", "pr-comment", True, "c"),
-            ("pc-code", "pr-comment", False, "d"), ("szz-md", "szz", True, "e"),
+        base_commits = {
+            name: character * 40
+            for name, character in (("a", "a"), ("b", "c"), ("c", "d"), ("d", "e"), ("e", "f"), ("f", "1"))
+        }
+        cells = [  # (id, source, file_is_markdown, fixture, file_is_added)
+            ("szz-code-1", "szz", False, "a", False), ("szz-code-2", "szz", False, "a", False),
+            ("rr-code", "review-round", False, "b", False), ("rr-md", "review-round", True, "c", False),
+            ("pc-md", "pr-comment", True, "c", False), ("pc-code", "pr-comment", False, "d", False),
+            ("szz-md", "szz", True, "e", False),
+            # One fixture holds only added defects, so it counts toward no gate. The other also holds a code-gate defect.
+            ("added-only", "szz", False, "f", True), ("added-with-gate-1", "szz", False, "b", True),
         ]
         defects.save_confirmed_defects(Path(args.defects_path), [
             ConfirmedDefect(**{
                 **record.to_dict(), "id": defect_id, "source": source, "file_is_markdown": file_is_markdown,
-                "base_commit": base_commits[fixture],
+                "base_commit": base_commits[fixture], "file_is_added": file_is_added,
             })
-            for defect_id, source, file_is_markdown, fixture in cells
+            for defect_id, source, file_is_markdown, fixture, file_is_added in cells
         ])
         defects.save_candidates(Path(args.local_dir) / "review_round_candidates.json", [
             _candidate(id=defect_id, source="review-round", excerpt="A finding about an unrelated cache.")
@@ -396,7 +406,9 @@ class TestCmdFreezeGuards:
             "code": {"fixture_count": 2, "defect_count": 3}, "markdown": {"fixture_count": 1, "defect_count": 2},
         }
         stderr = capsys.readouterr().err
-        assert "freeze: secondary: 2 fixture(s), 2 defect(s)" in stderr
+        stderr_lines = stderr.splitlines()
+        assert "freeze: secondary: 2 fixture(s), 2 defect(s)" in stderr_lines
+        assert "freeze: added: 2 fixture(s), 2 defect(s)" in stderr_lines
         assert f"freeze: code: 2 fixture(s), 3 defect(s) -- below N_min(10) = {analysis.n_min(10)}" in stderr
 
     def test_a_gating_rule_out_of_step_with_known_sources_exits_2_without_writing(
@@ -732,7 +744,8 @@ class TestSpotCheckSheetBlindingAndReproducibility:
 
 
 def _confirmed_single_defect(
-    defect_id: str = "d1", *, source: str = "szz", file_is_markdown: bool = False, fixture: str | None = None,
+    defect_id: str = "d1", *, source: str = "szz", file_is_markdown: bool = False, file_is_added: bool = False,
+    fixture: str | None = None,
 ) -> ConfirmedDefect:
     """A defect on a fixture named `fixture`, which defaults to a fixture of its own so
     that a cluster bootstrap resamples per defect."""
@@ -741,6 +754,7 @@ def _confirmed_single_defect(
         id=defect_id, source=source, lens="staff-backend-engineer", base_commit="a" * 40, head_commit=head_commit,
         fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
         path="notes.md" if file_is_markdown else "app.py", file_is_markdown=file_is_markdown,
+        file_is_added=file_is_added,
     )
 
 
@@ -1628,6 +1642,61 @@ class TestCmdAnalyzeReportCompleteness:
         # The sample stdev of d1's and d2's recall differences, -1 and +1.
         assert report["observed_sigma_d"]["code"] == pytest.approx(math.sqrt(2))
         assert report["observed_sigma_d"]["markdown"] is None
+        # No defect is added, so the added stratum reports null figures and no verdict.
+        assert report["added_stratum"]["effective_n"] == 0
+        assert report["added_stratum"]["recall_per_arm"][arms_mod.ARM_CURRENT_RULE] == {"recall": None, "interval": None}
+        assert report["observed_sigma_d"]["added"] is None
+
+    def test_an_added_defect_reports_in_the_added_stratum_and_stays_out_of_the_over_read_cap_stratum(
+        self, tmp_path: Path, capsys,
+    ) -> None:
+        """d2 is a code-gate defect over the read cap that only function-context finds. d3 is an added
+        defect, also over the cap, that only current-rule finds. The over-cap stratum is the code
+        gate's alone, so its recall diff stays d2's +1.0 rather than averaging in d3's -1.0."""
+        defects_path = tmp_path / "defects.json"
+        defects.save_confirmed_defects(
+            defects_path, [
+                _confirmed_single_defect("d2"), _confirmed_single_defect("d3", file_is_added=True),
+            ],
+        )
+        reviewer_records_path = tmp_path / "reviewer.jsonl"
+        runner.append_run_records(reviewer_records_path, [
+            _run_record("d2", arms_mod.ARM_CURRENT_RULE, "run-a", "Nothing to report.", over_read_cap=True),
+            _run_record("d2", arms_mod.ARM_FUNCTION_CONTEXT, "run-b", "Leaks a null pointer.", over_read_cap=True),
+            _run_record("d3", arms_mod.ARM_CURRENT_RULE, "run-c", "Leaks a handle.", over_read_cap=True),
+            _run_record("d3", arms_mod.ARM_FUNCTION_CONTEXT, "run-d", "Nothing to report.", over_read_cap=True),
+        ])
+        judge_records_path = tmp_path / "judge.jsonl"
+        runner.append_run_records(judge_records_path, [
+            _run_record("d2", JUDGE_ARM_RECALL, "j-recall-2", 'run-a: NOT_FOUND\nrun-b: FOUND -- "Leaks a null pointer"'),
+            _run_record("d2", JUDGE_ARM_PRECISION, "j-precision-2", "### Run run-a\n### Run run-b\n"),
+            _run_record("d3", JUDGE_ARM_RECALL, "j-recall-3", 'run-c: FOUND -- "Leaks a handle"\nrun-d: NOT_FOUND'),
+            _run_record(
+                "d3", JUDGE_ARM_PRECISION, "j-precision-3", '### Run run-c\n1. VALID -- "Leaks a handle"\n### Run run-d\n',
+            ),
+        ])
+        out_path = tmp_path / "report.json"
+        args = argparse.Namespace(
+            defects_path=str(defects_path), reviewer_records_path=str(reviewer_records_path),
+            judge_records_path=str(judge_records_path), k=1, arm_x=None, baseline_conditions_path=None,
+            out=str(out_path), arms_root=str(_arms_root_with_both_arm_snapshots(tmp_path)),
+        )
+
+        assert run_review_bench.cmd_analyze(args) == 0
+
+        report = json.loads(out_path.read_text())
+        added = report["added_stratum"]
+        assert (added["effective_n"], added["fixture_count"]) == (1, 1)
+        assert added["recall_difference"]["difference"] == -1.0
+        assert added["pooled_precision_per_arm"][arms_mod.ARM_CURRENT_RULE]["precision"] == 1.0
+        assert not [
+            key for key in _keys_at_every_depth(added)
+            if any(word in key.lower() for word in ("verdict", "outcome", "noninferiority", "certif"))
+        ]
+        assert report["gates"]["code"]["effective_n"] == 1
+        assert report["recall_diff_over_read_cap_stratum"] == 1.0
+        assert "added" in report["observed_sigma_d"]
+        assert "analyze: added: 1 kept defect(s) over 1 fixture(s), largest fixture holds 1" in capsys.readouterr().err
 
     def test_a_baseline_report_carries_the_freeze_identity_a_later_arm_compares(self, tmp_path: Path) -> None:
         """The identity is the closure hash, every frozen digest, K, and the campaign environment the
@@ -2619,6 +2688,34 @@ class TestAnalyzeLaterArmVerdicts:
             if any(word in key.lower() for word in ("verdict", "outcome", "noninferiority", "certif"))
         ]
 
+    def test_an_added_stratum_that_loses_decisively_leaves_a_later_arm_passing_both_gates_certified(
+        self, tmp_path: Path, monkeypatch, patch_n_min,
+    ) -> None:
+        """Added defects of any cell form the added stratum, which is reported and never gates."""
+        patch_n_min(2)
+        added = [
+            _confirmed_single_defect(f"a{i}", source="review-round", file_is_markdown=True, file_is_added=True)
+            for i in (1, 2)
+        ]
+        confirmed = [*_two_gate_defects(), *added]
+        files = _frozen_files(tmp_path, monkeypatch, confirmed=confirmed)
+        reviewer_path, judge_path = _judged_table(tmp_path, {
+            **{defect.id: _BOTH_ARMS_FIND_WITH_ONE_VALID_FINDING for defect in _two_gate_defects()},
+            **{defect.id: _ONLY_ARM_1_FINDS for defect in added},
+        })
+        out_path = tmp_path / "later-arm-report.json"
+
+        exit_code = run_review_bench.main(
+            _analyze_argv(files, reviewer_path, judge_path, "--k", "1", "--out", str(out_path)),
+        )
+
+        assert exit_code == 0
+        report = json.loads(out_path.read_text())
+        assert report["certification"] == analysis.CERTIFICATION_CERTIFIED
+        assert report["gates"]["markdown"]["effective_n"] == 2
+        assert report["added_stratum"]["recall_difference"]["difference"] == -1.0
+        assert report["observed_sigma_d"]["added"] == 0.0
+
     def test_a_failing_gate_with_an_empty_other_gate_is_still_not_certified(
         self, tmp_path: Path, monkeypatch, capsys,
     ) -> None:
@@ -3204,7 +3301,7 @@ class TestRunPreflightBeforeDispatch:
             ConfirmedDefect(
                 id="d1", source="szz", lens="staff-backend-engineer", base_commit=head_sha, head_commit=head_sha,
                 fix_commit=head_sha, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             ),
         ])
         files = {"defects": defects_path, "arms": tmp_path / "arms"}
@@ -4101,6 +4198,32 @@ class TestDefaultOutputPathsAreGitIgnored:
     @pytest.mark.parametrize("name", sorted(_COMMITTED_DEFAULT_PATH_NAMES))
     def test_a_committed_default_path_is_not_git_ignored(self, name: str) -> None:
         assert not self._is_git_ignored(_DEFAULT_PATHS[name]), f"{name} is git-ignored"
+
+
+_COMMITTED_DEFECTS = defects.load_confirmed_defects(run_review_bench.DEFAULT_DEFECTS_PATH)
+
+
+class TestTheCommittedDefectSetLoads:
+    def test_the_committed_defects_file_loads_and_holds_records(self) -> None:
+        assert _COMMITTED_DEFECTS
+
+    @pytest.mark.parametrize("defect", _COMMITTED_DEFECTS, ids=[defect.id for defect in _COMMITTED_DEFECTS])
+    def test_a_records_stored_file_is_added_matches_the_status_of_its_path_from_base_to_head(
+        self, defect: ConfirmedDefect,
+    ) -> None:
+        """Runs only where the record's commits are present. The local pin refs that keep them alive are never
+        pushed, so a CI clone may skip every record; this check is a local guard, not CI coverage."""
+        for commit in (defect.base_commit, defect.head_commit):
+            commit_resolves = subprocess.run(
+                ["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=run_review_bench.REPO_ROOT,
+                check=False, capture_output=True,
+            ).returncode == 0
+            if not commit_resolves:
+                pytest.skip(f"{commit} is not in this clone, so {defect.id}'s path status cannot be read")
+
+        assert defect.file_is_added is fixture_repo.path_is_added(
+            run_review_bench.REPO_ROOT, defect.base_commit, defect.head_commit, defect.path,
+        )
 
 
 class TestMissingRecordsPathExitsTwo:
@@ -6475,11 +6598,11 @@ class TestConfirmAnswersFile:
         assert _run_confirm_with_answers(local_dir, defects_path, answers_file_path) == 2
 
         stderr = capsys.readouterr().err
-        assert "rejected c-1 -- could not read its commit subjects (" in stderr
+        assert f"rejected c-1 -- {_PATH_STATUS_REJECTION_FRAGMENT}" in stderr
         assert "confirm: approved 0, declined 0, skipped 1 (1 rejected by the checks)" in stderr
         _assert_nothing_written(repo, local_dir, defects_path)
 
-    def test_an_n_row_whose_commit_subjects_cannot_be_read_is_recorded_as_declined_and_exits_0(
+    def test_an_n_row_whose_base_commit_is_absent_is_skipped_as_rejected_and_not_recorded_as_declined(
         self, tmp_path: Path, monkeypatch, capsys,
     ) -> None:
         repo, local_dir, defects_path, _ = _confirm_workspace(tmp_path, monkeypatch, {"base_commit": "c" * 40})
@@ -6489,9 +6612,9 @@ class TestConfirmAnswersFile:
         assert _run_confirm_with_answers(local_dir, defects_path, answers_file_path) == 0
 
         stderr = capsys.readouterr().err
-        assert "could not read its commit subjects" not in stderr
-        assert "confirm: approved 0, declined 1, skipped 0" in stderr
-        assert _recorded_declined_ids(local_dir) == ["c-1"]
+        assert f"rejected c-1 -- {_PATH_STATUS_REJECTION_FRAGMENT}" in stderr
+        assert "confirm: approved 0, declined 0, skipped 1 (1 rejected by the checks)" in stderr
+        assert not _declined_ids_path(local_dir).exists()
         assert not defects_path.exists()
         assert _pin_refs(repo) == []
 
@@ -6647,6 +6770,37 @@ class TestConfirmAnswersFile:
         assert "rejected c-1 -- could not check whether its path exists at its introducing commit" in stderr
         assert "confirm: approved 0, declined 0, skipped 1 (1 rejected by the checks)" in stderr
         _assert_nothing_written(repo, local_dir, defects_path)
+
+    @pytest.mark.parametrize(
+        ("kind", "expected_file_is_added"),
+        [("added", True), ("modified", False), ("renamed", False)],
+    )
+    def test_a_y_rows_record_stores_the_computed_file_is_added(
+        self, tmp_path: Path, monkeypatch, kind: str, expected_file_is_added: bool,
+    ) -> None:
+        _repo, local_dir, defects_path = _confirm_workspace_by_kind(tmp_path, monkeypatch, kind)
+        _feed_answers(monkeypatch, terminal=False)
+        answers_file_path = _write_answers_file(tmp_path, [_answers_file_row("c-1")])
+
+        assert _run_confirm_with_answers(local_dir, defects_path, answers_file_path) == 0
+
+        (approved,) = defects.load_confirmed_defects(defects_path)
+        assert approved.file_is_added is expected_file_is_added
+
+    def test_a_timeout_computing_file_is_added_rejects_only_that_row_and_exits_2(
+        self, tmp_path: Path, monkeypatch, capsys,
+    ) -> None:
+        _repo, local_dir, defects_path = _confirm_workspace_by_kind(tmp_path, monkeypatch, "added", "modified")
+        _stub_path_is_added_timing_out_for(monkeypatch, _ADDED_PATH)
+        _feed_answers(monkeypatch, terminal=False)
+        answers_file_path = _write_answers_file(tmp_path, [_answers_file_row("c-1"), _answers_file_row("c-2")])
+
+        assert _run_confirm_with_answers(local_dir, defects_path, answers_file_path) == 2
+
+        stderr = capsys.readouterr().err
+        assert f"rejected c-1 -- {_PATH_STATUS_REJECTION_FRAGMENT}" in stderr
+        assert "rejected c-2" not in stderr
+        assert [defect.id for defect in defects.load_confirmed_defects(defects_path)] == ["c-2"]
 
     def test_a_y_row_whose_public_git_text_cannot_be_read_is_rejected_and_exits_2_with_nothing_written(
         self, tmp_path: Path, monkeypatch, capsys,

@@ -212,13 +212,17 @@ def pooled_precision(
 GATE_CODE = "code"
 GATE_MARKDOWN = "markdown"
 GATES = (GATE_CODE, GATE_MARKDOWN)
+STRATUM_ADDED = "added"
 STRATUM_SECONDARY = "secondary"
+STRATA = (STRATUM_ADDED, STRATUM_SECONDARY)
 
-# The one statement of gate membership: every (source, file_is_markdown) cell
-# of defects.KNOWN_SOURCES lands in exactly one gate or in the secondary
-# stratum, which is reported and never gates. A cell this table lacks is
-# unclassified, and gate_of refuses it. Both `analyze` modes read it, and it
-# is in the harness closure, so a post-freeze edit changes the manifest.
+# The one statement of gate membership for defects that are not added: every
+# (source, file_is_markdown) cell of defects.KNOWN_SOURCES lands in exactly one
+# gate or in the secondary stratum, which is reported and never gates. gate_of
+# applies the added step first, so an added defect never reaches this table. A
+# cell this table lacks is unclassified, and gate_of refuses it. Both `analyze`
+# modes read it, and it is in the harness closure, so a post-freeze edit
+# changes the manifest.
 GATING_RULE: dict[tuple[str, bool], str] = {
     ("szz", False): GATE_CODE,
     ("review-round", False): GATE_CODE,
@@ -255,7 +259,8 @@ def validate_gating_rule() -> None:
 
 def gating_rule_record() -> dict:
     """The gating rule as the JSON-ready record `freeze` writes to
-    conditions.json. GATING_RULE here is the authority, so the record is
+    conditions.json. GATING_RULE (the gate and secondary cells) and the added
+    step of `gate_of` together are the authority, so the record is
     informational."""
     validate_gating_rule()
     cells_by_assignment: dict[str, list[list]] = defaultdict(list)
@@ -264,6 +269,7 @@ def gating_rule_record() -> dict:
     return {
         "cells_by_gate": {gate: cells_by_assignment[gate] for gate in GATES},
         "secondary_cells": cells_by_assignment[STRATUM_SECONDARY],
+        "added_rule": "a defect whose file_is_added is true belongs to the added stratum, whatever its cell",
         "cluster_key": list(FIXTURE_KEY_FIELDS),
         "later_arm_rule": (
             "certified only when recall and pooled precision both pass non-inferiority at delta in the code gate "
@@ -274,7 +280,9 @@ def gating_rule_record() -> dict:
 
 
 def gate_of(defect: defects.ConfirmedDefect) -> str:
-    """The gate, or STRATUM_SECONDARY, a defect belongs to."""
+    """The gate, or the stratum (STRATUM_ADDED, STRATUM_SECONDARY), a defect belongs to."""
+    if defect.file_is_added:
+        return STRATUM_ADDED
     try:
         return GATING_RULE[(defect.source, defect.file_is_markdown)]
     except KeyError:
@@ -288,9 +296,9 @@ def gate_defect_ids(
     confirmed: Sequence[defects.ConfirmedDefect], defect_ids: Sequence[str],
 ) -> dict[str, list[str]]:
     """defect_ids split by gate, keeping their order. Every key of GATES and
-    STRATUM_SECONDARY is present, empty when no defect lands there."""
+    STRATA is present, empty when no defect lands there."""
     defects_by_id = {defect.id: defect for defect in confirmed}
-    split: dict[str, list[str]] = {gate: [] for gate in (*GATES, STRATUM_SECONDARY)}
+    split: dict[str, list[str]] = {gate: [] for gate in (*GATES, *STRATA)}
     for defect_id in defect_ids:
         split[gate_of(defects_by_id[defect_id])].append(defect_id)
     return split

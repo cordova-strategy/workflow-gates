@@ -1081,6 +1081,15 @@ def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature
     return destination
 
 
+# `/ready-for-review` step 8's PR-title cap, which `pr-create-preflight.py create` enforces.
+PR_TITLE_MAX_CHARACTERS = 70
+# Step 8's PR-title character set, which `pr-create-preflight.py create` enforces.
+PR_TITLE_CHARACTER_LIST = "A-Z a-z 0-9 . _ : - and space"
+# The reason code of the title stop that step 8 rewrites the summary on.
+PR_TITLE_STOP_REASON_CODE = "not-plain-word"
+# What step 8 writes for each `'` inside its single-quoted summary word.
+SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE = "'\\''"
+
 # Repo-relative paths of the committed marker files, whose own comments name what reads them.
 REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
 IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
