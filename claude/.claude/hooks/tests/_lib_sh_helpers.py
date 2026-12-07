@@ -12,18 +12,26 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
+    WORKTREE_STATE_TYPE_MEMBER,
     _make_git_recording_argv,
     _run_git,
     bare_remote_with_default_branch,
     isolated_git_config_env,
     reviewer_round_state_key,
     set_origin_head,
+    transcript_line,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
 _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
 # The skill-management plugin ships its own copy of _lib_capped_for, since plugin hooks cannot source the stowed _lib.sh.
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
+
+# The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
+TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX = "_lib_transcript_worktree_binding: "
+TRANSCRIPT_UNREADABLE_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}transcript unreadable"
+# The unescaped type member of a compact worktree-state record line, the text _lib_transcript_worktree_binding greps for.
+WORKTREE_STATE_TYPE_MEMBER_TEXT = transcript_line(WORKTREE_STATE_TYPE_MEMBER)[1:-1]
 
 
 # Fixed text of the eviction note and evicted hint a gate adds to its deny reason.
