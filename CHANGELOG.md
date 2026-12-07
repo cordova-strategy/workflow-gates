@@ -1138,6 +1138,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Its bypass can therefore lapse 60 minutes after activation, while its reviewers are still running.
   - After a memory-skill lapse, the skill's next gated write is denied until the skill runs again.
   - After a `/plan-review` lapse, only an in-repo write outside the plan files and `agent-reviews/` is denied.
+  - After a `/plan-review` lapse, that run's later subagent spawns are no longer held for a recent ROUTING.md read.
   - Once a `/plan-review` bypass lapses, that run's later reviewer dispatches stop being exempt from round counting.
   - A reviewer dispatch at a reviewed state not yet recorded counts as a `/code-review` round, up to the consult threshold.
   - Once at the threshold, a reviewer dispatch can be denied mid-review until a `plan-architect` consult runs.

@@ -3462,7 +3462,6 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 #
 # Usage: if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker"); then ...; fi
 _lib_active_bypass_marker_stored_pid_in_window() {
-  # Arity guard, in _lib_active_bypass_marker_live's shape below.
   [ "$#" -eq 1 ] || return 1
   local marker="$1" stored_pid
   # `|| true` keeps this line's status irrelevant to a caller's shell options.

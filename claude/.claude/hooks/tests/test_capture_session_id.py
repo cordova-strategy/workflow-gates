@@ -501,9 +501,9 @@ class TestCaptureSessionId:
         left alone. A second live process on the same session id, such as a headless
         `claude -p --continue`, may also fire a `resume` SessionStart. Repointing the owner's
         marker to it would let the owner's next gate check evict the marker once
-        that process exits. The `hook-own-pid` owner is an in-process `/resume`: no `sessions/`
-        entry is seeded, so only the hook's own lookup write ties its PID to the id, which
-        pins that this write runs before the loop. The later dead-PID marker's repoint shows
+        that process exits. `hook-own-pid` models an in-process `/resume`. No `sessions/` entry
+        is seeded, so only the hook's own lookup write ties the PID to the id. The case therefore
+        pins that the lookup write runs before the loop. The later dead-PID marker's repoint shows
         the loop moves past that skip."""
         sid = "resume-live-owner-session"
         config_dir = isolated_home / ".claude"
@@ -639,6 +639,7 @@ class TestCaptureSessionId:
         [
             {"hook_event_name": "SubagentStart"},
             {},
+            {"source": "resume"},
             {"hook_event_name": "SessionStart", "source": "compact"},
             {"hook_event_name": "SessionStart"},
             {"hook_event_name": "SubagentStart", "source": "resume"},
@@ -648,6 +649,7 @@ class TestCaptureSessionId:
         ids=[
             "subagent-start",
             "no-event-name",
+            "resume-source-without-event-name",
             "compact",
             "session-start-without-source",
             "subagent-start-with-resume-source",
@@ -656,9 +658,10 @@ class TestCaptureSessionId:
         ],
     )
     def test_non_resume_payload_leaves_fresh_marker_untouched(self, isolated_home, payload_fields):
-        """A subagent spawn is where an idle-expired bypass was revived. Only a resume moves
-        the session onto this process from another one, so only a `resume` SessionStart may
-        repoint. A compaction leaves a dead process's fresh marker for the gate to evict."""
+        """Only a resume moves the session onto this process from another one, so only a
+        `resume` SessionStart may repoint. A compaction leaves a dead process's fresh marker for
+        the gate to evict. The event name must be positively `SessionStart`, so a payload with a
+        `source` but no event name must not repoint."""
         sid = "non-resume-session"
         marker = _write_active_bypass_marker_file(
             isolated_home / ".claude",

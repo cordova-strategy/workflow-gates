@@ -45,11 +45,14 @@ Behavior of the hook, per `.*-active.d/<session id>` entry:
     - `log-reviewer-round.sh` records a later reviewer spawn as a `/code-review` round in `.reviewer-round-state.d` only when its reviewed state, the head commit and staged diff, is not yet recorded there, and only up to the consult threshold. Several reviewers spawned at one state add one round.
     - Those entries outlive the run, so a later `/code-review` on the branch reaches its forced consult sooner.
     - Once that state file is at the threshold, `require-architect-consult.sh` can deny a reviewer spawn at a new state mid-review, with a demand for a `plan-architect` consult.
-  - This plan accepts that consequence too, because a refresh in either reader would be the new refresher row 5 rejects. How often a `/plan-review` fan-out runs past the window is unmeasured. Out of scope names the consult denial in the same follow-up.
+  - This plan accepts that consequence too, because a refresh in either reader would be the new refresher row 5 rejects. How often a `/plan-review` fan-out runs past the window is unmeasured. Out of scope names the consult denial in the same follow-up, with the skill-side re-activation that would keep the exemption live at each fan-out.
   - The first liveness read after a `/plan-review` lapse, such as a reviewer dispatch's, deletes its marker.
+    - A resume whose `SessionStart` lacks `source` `resume` reaches the same deletion at any age, because the marker keeps the dead pre-resume PID (G3, row 29).
     - `require-routing-read.sh` checks only that marker's presence (`:62-63`) before its routing-read freshness test (`:65-67`), which denies an `Agent` spawn once the last ROUTING.md read is 60 minutes old.
     - After the deletion, the run's later spawns skip that re-read demand, which the subagent-spawn refresh used to keep reachable. That fails open.
-    - This plan accepts it. Keeping the marker past its window would need a refresher, which row 5 rejects. A predicate that stops evicting would change every gate's dead-PID and idle recovery.
+    - Only a spawn between the deletion and the skill's deactivate meets the fail-open. The skill deactivates before its `plan-architect` revision dispatch (`plan-review/SKILL.md:296`, `:299`), so that dispatch was never routing-gated.
+    - This plan accepts it in this PR (row 34). A refresh in `require-routing-read.sh` or another reader would be the new refresher row 5 rejects. A predicate that stops evicting would change every gate's dead-PID and idle recovery.
+    - A `marker.sh activate plan-review` that `/plan-review` itself would run before a later reviewer fan-out would re-create the marker without either. Alternatives weighed records why row 5 does not reject it and why it waits for the follow-up Out of scope names.
 
 Alternatives weighed:
 - **A plain `printf >` rewrite inside the freshness check**, which refreshes the mtime on every resume. Rejected in row 5.
@@ -69,6 +72,11 @@ Alternatives weighed:
 - **An inline grammar-and-window check in the hook.** Rejected: it would be a third copy of the grammar-and-window pair row 2 finds in the predicate and status.
 - **Putting M1 in a helper file of its own.** Rejected in row 11.
 - **Evicting expired markers from the hook.** Rejected: the next predicate read or sweep evicts them already, and an `rm` widens a fail-open informational hook's write surface for no gain.
+- **Re-activating from `/plan-review` itself**: `claude-skills/skills/plan-review/SKILL.md` would re-run Step 0's `marker.sh activate plan-review` before each reviewer fan-out after the first, so the marker would be present and live at every spawn. It is the marker's normal writer, not the hook-side refresher row 5 rejects. Deferred to the follow-up Out of scope names:
+  - Its placement must be designed against the ROUTING.md re-read. `marker.sh activate`'s plan-review backfill counts only a ROUTING.md read from the previous 5 minutes, so where the step sits decides whether the next spawn meets `require-routing-read.sh`'s re-read demand.
+  - The lapse falls while the first fan-out's reviewers run, so a re-activation before the first fan-out changes nothing.
+  - The Step 0 fixture comment (`plan-review/SKILL.md:17`) says "Do not duplicate the recipe elsewhere; the test re-reads it from here.", so a second activate step needs a shape that keeps one copy of the recipe.
+  - That file lies outside this plan's Critical files.
 
 `origin/main` holds #1689 (`08df1e02`), which also changes `_lib.sh`, `marker.sh`, `test_lib_markers.py`, `test_marker_script.py`, `test_log_reviewer_round.py` and `docs/hooks.md`. Line cites follow three rules:
 - A line cite points at the file as it stood at `0898c725`, this branch's merge base before it merged `origin/main`.
@@ -80,7 +88,10 @@ Alternatives weighed:
 **Root:** `capture-session-id.sh` rewrites every existing `.*-active.d/$SESSION_ID` entry with the hook's PID on every `SessionStart` and `SubagentStart`. It checks neither the stored PID's grammar nor the marker's age, and `printf >` resets the mtime. An idle-expired or malformed marker from an interrupted skill therefore gets a live PID and a fresh window, and its bypass revives (row 1).
 
 **Givens:**
-- G1. A `--continue`/`--resume` keeps the session id, runs under a new claude PID, and fires `SessionStart`. Reason: Claude Code's hook contract imposes it. [verified: `docs/design-decisions/worktree-lock-session-id.md:18`, which cites Anthropic's Hooks reference; `capture-session-id.sh:111-115`] Two in-repo sources disagree on the id: `require-plan-review.sh:42` says a resumed session gets a new `session_id`, and `.claude/plans/cursor-adapter.md:1551` records that the sources conflict. The design's safety does not rest on G1. If a resume takes a new id, the loop matches no entry and writes nothing, so only resume continuity is lost. An in-process `/resume` instead keeps the claude PID and switches the process to the resumed session id. [unverified: not observed; the lookup write at `:106` registers the payload's id to this PID either way]
+- G1. A `--continue`/`--resume` keeps the session id, runs under a new claude PID, and fires `SessionStart`. Reason: Claude Code's hook contract imposes it. [verified: `docs/design-decisions/worktree-lock-session-id.md:18`, which cites Anthropic's Hooks reference; `capture-session-id.sh:111-115`]
+  - Two in-repo sources disagree on the id: `require-plan-review.sh:42` says a resumed session gets a new `session_id`, and `.claude/plans/cursor-adapter.md:1551` records that the sources conflict.
+  - The design's safety does not rest on G1. If a resume takes a new id, the loop matches no entry and writes nothing, so only resume continuity is lost.
+  - An in-process `/resume` instead keeps the claude PID and switches the process to the resumed session id. [unverified: not observed; the lookup write at `:106` registers the payload's id to this PID either way]
 - G2. BSD and GNU `touch -r` copy the reference file's mtime, and a same-directory `mv` (a rename) keeps the moved file's mtime. Reason: the OS userland imposes it. [unverified for the rename; `touch -r` precedent at `claude/.claude/scripts/_branch-records-lib.sh:386-387`] Verification step 1 settles the GNU half on CI, and step 2 settles the BSD half.
 - G3. A resume's `SessionStart` payload carries `hook_event_name: "SessionStart"` and `source: "resume"`, and a compaction's carries `source: "compact"`. Reason: Claude Code's hook contract imposes it.
   - [verified: each source below, with what it establishes]
@@ -93,7 +104,7 @@ Alternatives weighed:
     - Anthropic's Hooks reference itself, not read this session.
     - Which entry point, `--continue`, `--resume` or an in-process `/resume`, fired a logged `resume` row.
   - No CI test settles it, because every test payload supplies both fields.
-  - The design's safety does not rest on G3. A resume whose payload lacks `source` `resume` gets no repoint. The first gate check then evicts its markers, and the skill re-activates. Resume continuity is lost, and no bypass leaks.
+  - The design's bypass safety does not rest on G3. A resume whose payload lacks `source` `resume` gets no repoint. The first gate check then evicts its markers, and the skill re-activates. Resume continuity is lost, and no bypass leaks. `require-routing-read.sh`, which the same marker switches on rather than off, then stops demanding the ROUTING.md re-read for that run (row 34).
   - What the user then sees depends on the gate, on `origin/main`:
     - `require-memory-skill.sh`, `require-respond-pr.sh` and `require-ready-for-review.sh` add a note to their denial that the marker was treated as expired, listing idle time, a failed liveness probe and a timed-out read as the possible causes (`_lib_active_bypass_marker_eviction_note`, and `docs/hooks.md`'s paragraph on those three gates' eviction denies). Each denial's own instruction says what to do.
     - The note appears only when the gate's own check is the read that evicts, and only on that call. A marker an earlier reader removed leaves none: another Bash gate's check, the handoff nudge's enumeration past its context threshold, or `marker.sh status` or `clear-stale` (`docs/hooks.md`'s list after that paragraph). The memory-skill denial still names the idle expiry without the note.
@@ -124,12 +135,12 @@ Alternatives weighed:
   - `_status_report_active_bypass`'s second Known bound comment is followed by one line in its shape, carrying row 3's hung-`find` cost: "Known bound: a hung `find` costs that cap twice per well-formed marker."
 
   anchors: row2, row3, row19
-- **M3.** In `capture-session-id.sh`, one `_lib_jq` call reads `session_id` and, only when `hook_event_name` is `SessionStart`, `source`, as two `@tsv` fields, so reading `source` adds no `jq` call. Every other event yields an empty second field, so a `SubagentStart` carrying `source` `resume` never reaches the loop. That call replaces `:59`'s read of `.session_id` alone. The hook splits the line on its last tab with parameter expansion, because `@tsv` escapes a tab inside a field. An `IFS=$'\t' read -r` split would drop an empty leading field and let `resume` take an empty id's place. The loop runs only when the second field is `resume` (row 24). Inside it, an entry is skipped, in this order, when:
+- **M3.** In `capture-session-id.sh`, one `_lib_jq` call reads two `@tsv` fields: `session_id`, and `source` only when `hook_event_name` is `SessionStart`. That call replaces `:59`'s read of `.session_id` alone, so reading `source` adds no `jq` call. The loop runs only when the second field is `resume` (row 24). Every event but `SessionStart` yields an empty second field, so a `SubagentStart` carrying `source` `resume` never reaches the loop. The hook splits the line on its last tab with parameter expansion, because `@tsv` escapes a tab inside a field. An `IFS=$'\t' read -r` split would drop an empty leading field and let `resume` take an empty id's place. Inside the loop, an entry is skipped, in this order, when:
   - `[ -f "$_entry" ]` fails;
   - M1 prints no PID for it;
   - `kill -0` finds that PID alive and `_lib_registered_live_sid "$CONFIG_DIR"`, its stderr discarded, prints `$SESSION_ID` for it (row 16).
 
-  Otherwise M4 repoints it. A marker holding the hook's own PID, at an in-process `/resume`, meets the last skip: that PID passed `ps -o lstart=` at `:95`, and the lookup write at `:106` has just registered it to `$SESSION_ID` with that start time. Only a failed `ps` would let it through, to a repoint that writes the same PID under the same mtime.
+  Otherwise M4 repoints it. At an in-process `/resume`, a marker holding the hook's own PID meets the last skip. That PID passed `ps -o lstart=` at `:95`. The lookup write at `:106` has just registered it to `$SESSION_ID` with that start time. Only a failed `ps` would let it through, to a repoint that writes the same PID under the same mtime.
 
   The loop comment states each of these facts in its own sentence:
   - The rewrite repoints a resumed session's markers that are still inside the idle window.
@@ -161,19 +172,30 @@ Alternatives weighed:
   - one stderr line, `[capture-session-id] could not repoint <entry path>; the next gate check evicts it if its stored PID is dead`, matching the header's one-line-diagnostic contract (`capture-session-id.sh:29-36`);
   - the loop continues with the next directory.
 
-  The entry then holds either the new PID with its old mtime or its prior bytes. With one arm, a failure injected at any step exercises the same cleanup. That arm also covers `printf`. It is a builtin no test can shadow, so M6's case 3 reaches its redirect through a `mktemp` stub that names a temp in a missing directory. M3's skip conditions sit outside the chain, so an entry M3 skips never reaches the arm and prints nothing. Lighter primitives checked:
+  The entry then holds either the new PID with its old mtime or its prior bytes. M3's skip conditions sit outside the chain, so an entry M3 skips never reaches the arm and prints nothing. With one arm, a failure injected at any step exercises the same cleanup. That arm also covers a failed `printf`. `printf` is a builtin, so no test can shadow it. M6's case 3 therefore reaches `printf`'s redirect through a `mktemp` stub that names a temp in a missing directory. Lighter primitives checked:
   - (a) An in-place `printf >` followed by a `touch -r` from a saved reference. It still needs a temp file, and a failed restore leaves a refreshed mtime, which fails in the same open direction as the bug.
   - (b) Reading the old mtime with `stat` and writing it back with `touch -t`/`-d`. It needs the GNU/BSD `stat` split `marker.sh` already carries plus a GNU/BSD `date` epoch-formatting split, and its failed restore fails open the same way.
   - (c) An embedded `python3 -c` `os.utime` call. `claude/.claude/rules/shell-script-conventions.md` reserves embedded Python for syscalls bash cannot express, and `touch -r` expresses this one.
 
   anchors: row5, row6, row7
-- **M5.** Two sentences in `docs/hooks.md` change.
-  - In the `capture-session-id.sh` entry (`:202`), "or a resume of that session picks them up again" becomes "or a resume of that session within those 60 idle minutes picks them up again".
-  - `:606`'s "refreshes only on a Write/Edit/MultiEdit targeting a memory-file path" becomes "refreshes only on a Write/Edit/MultiEdit targeting `MEMORY.md`, or a `Write` that creates a new file under `memory/`". That is the gate's refresh set (`require-memory-skill.sh:109-121`, `:141`), which this change makes the only thing that extends a memory-skill bypass.
-  - No other sentence in the doc changes. Once the fix lands, `:598`'s eviction paragraph, `:602`'s list of refreshing hooks and `:614`'s status claim are accurate as written.
+- **M5.** `docs/hooks.md` changes at `:169`, `:430` and `:606`, and `docs/handoff-nudge.md` at `:39` and `:209`. Its `docs/` line cites and quoted before-texts are this branch's HEAD (`8b5100b7`).
+  - In the `require-routing-read.sh` entry (`docs/hooks.md:169`), "active during a running `/plan-review` session" becomes "active while the session's `<config-dir>/.plan-review-active.d/<session id>` marker exists, from the skill's activation until the skill deactivates it or a liveness check evicts it, as one does after 60 idle minutes". The gate tests only that marker's presence (`require-routing-read.sh:62-63`).
+  - In the `log-routing-read.sh` entry (`:430`), the second sentence changes and three new sentences follow it. The hook acts only on a Read whose `file_path` matches `*/skills/plan-review/ROUTING.md` (`log-routing-read.sh:20-23`).
+    - "Writes a per-session routing-read marker when `~/.claude/skills/plan-review/ROUTING.md` is read during an active `/plan-review` session." becomes "Writes a per-session routing-read marker when a Read of a path ending `/skills/plan-review/ROUTING.md` lands while the session's `<config-dir>/.plan-review-active.d/<session id>` marker exists." That hook also tests only the marker's presence (`log-routing-read.sh:50-51`).
+    - "`require-routing-read.sh` honors that marker for 60 minutes after its last write." is new (`require-routing-read.sh:65-67`).
+    - "On every such Read, with no active-marker precondition, it also writes `<config-dir>/.plan-review-pending-read.d/<session id>`." is new (`log-routing-read.sh:43-44`).
+    - "`marker.sh activate plan-review` then writes the routing-read marker when that record is under 5 minutes old, so a Read from the previous 5 minutes still satisfies `require-routing-read.sh` from activation." is new (`marker.sh:898-909`).
+  - The `capture-session-id.sh` entry's clause "within those 60 idle minutes" (`:202`) is already committed at HEAD, so M5 makes no further edit there.
+  - `:606`'s HEAD text "targeting `MEMORY.md`, or a `Write` that creates a new file under `memory/`" becomes "targeting `MEMORY.md`, a `Write` that creates a new file under `memory/`, or a Write/Edit/MultiEdit to a path under `<config-dir>/projects/` containing `/memory/` that the hook cannot resolve". That is the gate's refresh set: the unresolvable-path arm (`require-memory-skill.sh:103-106`) and the two write classes (`:109-121`) each reach the refresh at `:141`. This change makes that set the only thing that extends a memory-skill bypass.
+  - In the `/handoff` active-bypass marker bullet (`docs/handoff-nudge.md:39`), "live until the skill deactivates it or the session ends" becomes "live until the skill deactivates it, the session ends, or 60 minutes pass with no nudge fire, since only a nudge fire refreshes it between activations" (rows 32 and 33). `nudge-handoff-near-context-cap.sh` touches that marker only through its label enumeration's `_lib_active_bypass_marker_live_and_touch` call, which runs after its threshold exit (`:601-603`) and its re-arm-spacing exit (`:622-624`).
+  - In the Known limitations bullet on the same marker (`docs/handoff-nudge.md:209`), three sentences change and the last one, on the advisory nudge, stays (rows 32 and 33):
+    - The bold lead's "is bounded only by PID liveness, not by the skill's own progress" becomes "is bounded by PID liveness and its 60-minute idle window, not by the skill's own progress".
+    - The next sentence's "leaves the hard block suppressed for the remainder of that session, and `marker.sh clear-stale` cannot evict it since the owning process is still alive" becomes "leaves the hard block suppressed until the session ends or 60 minutes pass with no nudge fire". The dropped clause is false: the sweep evicts a live-PID marker idle 3600 seconds (`marker-clear-stale.py:241-252`).
+    - "Run `~/.claude/scripts/marker.sh deactivate handoff` manually to clear it." becomes "Run `~/.claude/scripts/marker.sh deactivate handoff` manually to clear it sooner."
+  - No other sentence in `docs/hooks.md` changes. Once the fix lands, `docs/hooks.md`'s `:598` eviction paragraph, `:602` list of refreshing hooks and `:614` status claim are accurate as written.
   - The kept mtime, the `resume` gate, the live-owner skip and the temp file are how the hook works. They live in M3's loop comment, not in the feature doc (CLAUDE.md §Durable text).
 
-  anchors: root
+  anchors: root, row32, row33
 - **M6.** Tests. Every marker fixture M6 adds or moves that carries an age gets the whole-second mtime `int(time.time()) - age` through `os.utime`.
   - The stamp is floored, never rounded, because rounding can make a stamp younger than its age. Flooring only makes it older, which every age M6 sets tolerates: half the window, the window minus 100 seconds, the window plus 1 second and the window plus 100 seconds in the new tests, and `_status_line`'s ages below.
   - A whole-second stamp also keeps case 2's mtime equality independent of the precision `touch -r` copies.
@@ -225,17 +247,19 @@ Alternatives weighed:
        - Each asserts exit 0, the first marker's content and `st_mtime_ns` unchanged, and a listing of only the marker in its directory.
        - Each asserts stderr equals exactly M4's diagnostic line for the first marker. Neither a stub's own line nor bash's redirect error may reach it.
        - No variant shadows `printf`, for the reason M4 gives.
-    4. `test_non_resume_payload_leaves_fresh_marker_untouched`: a fresh marker holding `_dead_pid()`. The case is parametrized over seven payloads, and each yields no write and empty stderr.
+    4. `test_non_resume_payload_leaves_fresh_marker_untouched`: a fresh marker holding `_dead_pid()`. The case is parametrized over eight payloads, and each yields no write and empty stderr.
        - The payloads:
          - `subagent-start`: a `SubagentStart` with no `source`;
          - `no-event-name`: no `hook_event_name` at all;
+         - `resume-source-without-event-name`: `source` `resume` with no `hook_event_name`;
          - `compact`: a `SessionStart` with `source` `compact`;
          - `session-start-without-source`: a `SessionStart` with no `source`;
          - `subagent-start-with-resume-source`: a `SubagentStart` with `source` `resume`;
          - `startup`: a `SessionStart` with `source` `startup`;
          - `clear`: a `SessionStart` with `source` `clear`.
        - A subagent spawn is where the revival was first reported.
-       - The `no-event-name` variant pins M3's allow-list: a check that skips only `SubagentStart` fails it.
+       - The `resume-source-without-event-name` variant pins M3's allow-list on the event name: a check that skips only `SubagentStart`, in place of the jq's `SessionStart` conjunct, fails it.
+       - The `no-event-name` variant carries no `source`, so it cannot pin that allow-list. It pins only that a payload with neither field writes nothing.
        - The `compact`, `session-start-without-source`, `startup` and `clear` variants pin that the gate is the `resume` source, not the event name (row 24).
        - The `subagent-start-with-resume-source` variant pins the jq's `hook_event_name` conjunct.
     5. `test_resume_leaves_fresh_marker_holding_live_pid_untouched`: a `SessionStart` `resume` payload, and a fresh first marker holding a live PID tied to the payload's session id: no write to it, and stderr is empty. This pins row 16's live-owner skip. The case is parametrized over the owner, and its docstring covers both variants without stating a headless child's `SessionStart` source as fact (row 16):
@@ -294,6 +318,7 @@ Alternatives weighed:
     - Its bypass can therefore lapse 60 minutes after activation, while its reviewers are still running.
     - After a memory-skill lapse, the skill's next gated write is denied until the skill runs again.
     - After a `/plan-review` lapse, only an in-repo write outside the plan files and `agent-reviews/` is denied.
+    - After a `/plan-review` lapse, that run's later subagent spawns are no longer held for a recent ROUTING.md read.
     - Once a `/plan-review` bypass lapses, that run's later reviewer dispatches stop being exempt from round counting.
     - A reviewer dispatch at a reviewed state not yet recorded counts as a `/code-review` round, up to the consult threshold.
     - Once at the threshold, a reviewer dispatch can be denied mid-review until a `plan-architect` consult runs.
@@ -354,9 +379,12 @@ Alternatives weighed:
      - After an idle eviction, that mtime is already expired, so the marker stays expired.
      - After a dead-PID eviction, the marker gets the repoint it was due.
      - A `marker.sh deactivate` is the one removal whose undo keeps a bypass live that should have ended. It needs a deactivate on this session id during this hook's `resume` run, because no other event writes. The deactivate comes from a second live process on that id. At an in-process `/resume` (G1) it can instead come from this process's own leftover background work, which resolves the resumed id once the lookup write at `:106` has rewritten `sessions/<pid>`.
-     - When the deactivating process holds the PID the hook read, the undo needs the hook's registry check to have failed to tie that PID, as on a failed `ps`. A live owner the registry ties to this session id is skipped (row 16), so no rename runs.
-     - A live stored owner tied to another id, as after a `/clear`, runs `marker.sh deactivate` under that other id, so it removes a different entry. `_resolve_session_and_pid` reads that id from the process's `sessions/<pid>` entry. A dead stored owner cannot deactivate.
-     - A second live process on this session id, or this process's own leftover background work, may instead activate after the stored-PID read and deactivate between `touch -r` and `mv`. The rename then undoes that deactivate, though the hook never read the process's PID. The undo leaves the bypass live, in the fail-open direction. Reaching it takes a whole skill run, from the activate to the deactivate, inside one hook run's spawn window. No third kind of process can resolve this session id, because every `marker.sh` caller walks to an ancestor registered in `sessions/<pid>` (`_walk_session` and `_resolve_session_and_pid`).
+       - When the deactivating process holds the PID the hook read, the undo needs the hook's registry check to have failed to tie that PID, as on a failed `ps`. A live owner the registry ties to this session id is skipped (row 16), so no rename runs.
+       - A live stored owner tied to another id, as after a `/clear`, runs `marker.sh deactivate` under that other id, so it removes a different entry. `_resolve_session_and_pid` reads that id from the process's `sessions/<pid>` entry. A dead stored owner cannot deactivate.
+       - A second live process on this session id, or this process's own leftover background work, may instead activate after the stored-PID read and deactivate between `touch -r` and `mv`.
+         - The rename then undoes that deactivate, though the hook never read the process's PID. The undo leaves the bypass live, in the fail-open direction.
+         - Reaching it takes a whole skill run, from the activate to the deactivate, inside one hook run's spawn window.
+         - No third kind of process can resolve this session id, because every `marker.sh` caller walks to an ancestor registered in `sessions/<pid>` (`_walk_session` and `_resolve_session_and_pid`).
      - A removal before `touch -r` makes `touch -r` fail, and nothing is written.
    - The writes stay uncapped, like the hook's own `mkdir -p` and `printf` (`capture-session-id.sh:101`, `:106`), which stall first on a hung filesystem.
 
@@ -482,11 +510,16 @@ Alternatives weighed:
     - As relayed, the description proposed: gate on `source == "resume"`; delete the same-PID skip and case 2, in the plan's numbering then; add `"source": "resume"` to the empty-id test's `session-start` variant; add compact, no-source and `SubagentStart`-with-`resume` deny variants; and add the resume-adoption bound and a source-evidence given to the plan.
     - Case 5's `hook-own-pid` variant tests the registry tie for the hook's own PID, not the deleted same-PID skip.
     - The gate leaves two costs, each stated in the behavior list: adoption by any `resume` process on the session id (the dead-PID entry), and a failed repoint that no later event retries (the write-failure entry).
-26. The code-review round-8 staged tree, merged with `origin/main`, held 802 changed lines outside the plan files. This is a past reading, not rerun by `plan-architect`. [verified: `git diff --cached --numstat` outside `.claude/plans`, 679 added plus 123 deleted, as staff-platform-engineer ran it in that round and staff-sdet re-ran it in the next plan review]
-    - Round 8's code edits add about 10 to 15 more lines, by `plan-architect`'s and staff-sdet's estimates, for a projection of about 815. Those edits are M3's comment, M2's docstring, M6's interior-space case and dropped assertion, and M7's split bullets.
-    - That projection exceeds what the engineer answered against by about 105 lines. Row 23's question named about 710.
-    - The engineer's quoted answers in rows 18 and 23 state no number, so the projection contradicts no quote. Whether those answers still stand at about 815 lines is the engineer's call, and the PR description flags the gap.
-    - This row's figure supersedes row 23's later figures, 573, 707 and 720, which came before row 24's narrowing.
+26. The projected diff is about 825 changed lines outside the plan files, about 115 lines past row 23's question, which named about 710. It is `plan-architect`'s sum of the three figures below. [unverified: an estimate; Verification step 3 measures the committed count]
+    - The code-review round-8 staged tree, merged with `origin/main`, held 802 changed lines outside the plan files. This is a past reading, not rerun by `plan-architect`. [verified: `git diff --cached --numstat` outside `.claude/plans`, 679 added plus 123 deleted, as staff-platform-engineer ran it in that round and staff-sdet re-ran it in the next plan review]
+    - Round 8's code edits add about 10 to 15 lines, by `plan-architect`'s and staff-sdet's estimates. Those edits are M3's comment, M2's docstring, M6's interior-space case and dropped assertion, and M7's split bullets.
+    - Round 11's edits add about 11 lines, by `plan-architect`'s count:
+      - eight for M5's four one-line edits, the `docs/hooks.md:169` and `:430` entries and the `docs/handoff-nudge.md:39` and `:209` bullets, each one removed and one added line;
+      - two for case 4's eighth payload, one parameter line and one id line;
+      - one for M7's added Behavior bullet.
+      - M5's `:606` rewording replaces a line the diff already changes, so it adds none.
+    - The engineer's quoted answers in rows 18 and 23 state no number, so the projection contradicts no quote. Whether those answers still stand at this projection is the engineer's call, and the PR description flags the gap.
+    - This row's figures supersede row 23's later figures, 573, 707 and 720, which came before row 24's narrowing.
     - The PR description records the count measured after the commit (Verification step 3).
 27. A `CHANGELOG.md` entry stays in this plan's scope. [engineer-verified: "Add the entry (Recommended)"]
     - The engineer selected that label on a question in the session's wording. The question gave the user-visible impact: an interrupted skill's gate bypass now ends after 60 idle minutes instead of reviving on the next subagent spawn, and a session resumed after that window hits a gate denial and must re-run the skill. "(Recommended)" marked the session's recommendation.
@@ -500,7 +533,7 @@ Alternatives weighed:
 29. Decision under row 28: the `resume`-only gate ships as rows 24 and 25 state it, with no fallback for a `SessionStart` that lacks `source`. This is `plan-architect`'s consult recommendation under row 28's delegation, not the engineer's choice. Reasons:
     - A fallback that also repoints on a `SessionStart` with no `source` would reopen the compaction adoption that row 24 removed, on any harness that omits `source` from every payload.
     - The likelier miss is a resume that sends a `source` other than `resume`. Only a deny-list of non-resume sources would cover it, and a deny-list fails open on any value it does not name.
-    - Residual risk: an entry point that keeps the session id but sends another `source`, such as an SDK or headless resume, or a future Claude Code release. Such a resume loses continuity, leaks no bypass, and gets a denial that names the skill to re-run (G3).
+    - Residual risk: an entry point that keeps the session id but sends another `source`, such as an SDK or headless resume, or a future Claude Code release. Such a resume loses continuity, leaks no bypass, and gets a denial that names the skill to re-run (G3). For `require-routing-read.sh` it instead ends the re-read demand with no denial (row 34).
     - Blocking rule: a miss at Verification step 8's `--continue` or `--resume` arm blocks the PR. A miss at its in-process `/resume` arm is recorded only.
       - The `--resume` arm follows `--continue`'s rule because `docs/hooks.md:259` names both flags as a genuine resume.
 
@@ -514,6 +547,28 @@ Alternatives weighed:
     - The engineer selected that label on a question in the session's wording: "This change makes three comments or docstrings in files outside the plan's Critical files stale: `test_post_crash_sessions.py:100` (cites a `capture-session-id.sh` line number that moved), `nudge-handoff-near-context-cap.sh:665-668` (describes the marker probe without the new window and grammar steps) and `activate-handoff-bypass.sh:87-88` (its eviction list omits zero-padded PIDs). Fix them in this PR, or defer them?"
     - The option labels and their descriptions were the session's wording, and "(Recommended)" marked the session's recommendation.
     - The label covers fixing the three sites. M8's wording for each fix is `plan-architect`'s, not part of the engineer's answer.
+
+    anchors: root
+32. If the `docs/handoff-nudge.md` fix is the only fix, it is deferred. Otherwise the file joins this plan's Critical files and is fixed here. [engineer-verified: "If this is the only fix then defer otherwise add and fix"]
+    - The session relays the question as this excerpt: "Product R1 ... docs/handoff-nudge.md:39 now overstates the /handoff bypass ... That file is outside the plan's Critical files ... Should this PR fix that one line?"
+    - Its options were "Add the file, fix one line (Recommended)" and "Defer to the follow-up". The question and labels were the session's wording, and "(Recommended)" marked the session's recommendation.
+    - The answer is neither label. Row 33 records how it was read.
+
+    anchors: root
+33. Decision under row 32: `docs/handoff-nudge.md` joins this plan's Critical files, and M5 fixes it. This is the dispatching session's reading of row 32's conditional answer, not the engineer's choice.
+    - Round 11's review carries other fixes, which trip the answer's "otherwise" branch: M5's `docs/hooks.md:169` sentence, and case 4's eighth payload (row 26).
+    - `plan-architect` notes that the other reading of "the only fix", as the only reason to revise the plan, reaches the same branch, because those fixes revise the plan too.
+    - M5's `:209` fix is `plan-architect`'s addition under this scope, not part of the engineer's answer. Once `:39` names the idle window, `:209`'s claim that only PID liveness bounds the marker contradicts it.
+    - M5's wording for both lines is `plan-architect`'s.
+
+    [verified: M5 and M6's case 4 in this plan] [unverified: whether the engineer knew of those fixes when answering]
+34. This PR accepts the routing-gate fail-open that a `/plan-review` lapse opens, with no tracking issue. [engineer-verified: "Accept, no tracking issue (Recommended)"]
+    - The engineer selected that label on a question in the session's wording, which the session relays as: "whether to accept the routing-gate fail-open (after a /plan-review marker lapses, require-routing-read.sh stops demanding the ROUTING.md re-read with no denial) on the architect's terms: the plan states a second path (a resume with no `resume` source also leaves the gate open), a shipped doc says the demand stops after a lapse, and the PR body gives an interim recovery."
+    - "(Recommended)" marked the session's recommendation.
+    - Where each term lands is `plan-architect`'s mapping, not part of the engineer's answer:
+      - the second path: the behavior list's lapse entry, G3 and row 29;
+      - the shipped doc: M7's Behavior bullet on a lapsed run's later subagent spawns;
+      - the interim recovery: Out of scope's follow-up bullet, which the PR description names.
 
     anchors: root
 
@@ -548,16 +603,17 @@ Alternatives weighed:
   - The edits take activate's bytes from `_lib_sh_helpers.py`'s `_active_bypass_marker_content` (row 15).
   - The edits write markers through `_lib_sh_helpers.py`'s `_write_active_bypass_marker_file`.
   - The two status cases reuse the file's existing `_dead_pid` import from conftest.
-- `docs/hooks.md`: M5, the `capture-session-id.sh` entry (`:202`) and the memory-skill refresh sentence (`:606`).
+- `docs/hooks.md`: M5, the `require-routing-read.sh` entry (`:169`), the `log-routing-read.sh` entry (`:430`) and the memory-skill refresh sentence (`:606`). The `capture-session-id.sh` entry's clause (`:202`) is already committed at HEAD.
+- `docs/handoff-nudge.md`: M5, the `/handoff` active-bypass marker bullet (`:39`) and the Known limitations bullet on that marker (`:209`) gain the marker's 60-minute idle expiry (rows 32 and 33).
 - `CHANGELOG.md`: M7, one `### Fixed` entry under `[Unreleased]` (row 27).
 - `claude/.claude/scripts/tests/test_post_crash_sessions.py`: M8, `_write_lookup_file`'s docstring names the hook's lookup-write format by name, not by line number (row 31).
 - `claude/.claude/hooks/nudge-handoff-near-context-cap.sh`: M8, the enumeration comment adds M1's window and grammar steps to its probe description and drops its spawn-count figure (row 31).
 - `claude/.claude/hooks/activate-handoff-bypass.sh`: M8, the comment's eviction list names zero and zero-padded PIDs (row 31).
 - `code-file-size-exceptions.toml`: the `ceiling` of the `_lib.sh`, `marker.sh` and `test_marker_script.py` rows, set to each file's new line count, and of `test_post_crash_sessions.py`'s row only if M8 moves its count (row 12).
 
-Dispatch split: one `code-writer` dispatch covers all fourteen files. The hook consumes M1's contract. Every file also shares the same idle-window background, which a split would have to restate in each dispatch.
+Dispatch split: one `code-writer` dispatch covers all fifteen files. The hook consumes M1's contract. Every file also shares the same idle-window background, which a split would have to restate in each dispatch.
 
-Projected diff: ~815 lines, outside this plan file (row 26).
+Projected diff: ~825 lines, outside this plan file (row 26).
 
 ## Verification
 
@@ -582,7 +638,7 @@ Projected diff: ~815 lines, outside this plan file (row 26).
    - `grep -nE -e '=~|-mmin' claude/.claude/hooks/capture-session-id.sh` matches nothing, so the hook keeps no grammar or window of its own and takes both from M1.
    - `sed -n '/^# _lib_active_bypass_marker_stored_pid_in_window/,/^}/p' claude/.claude/hooks/_lib.sh | grep -nE '(^|[^0-9])60([^0-9]|$)'` matches nothing, so M1's docstring and comments name the window by the constant.
    - `grep -nF 'stored_pid" =~' claude/.claude/hooks/_lib.sh claude/.claude/scripts/marker.sh` matches only M1's `^[1-9][0-9]*$` test and `_lib_acquire_append_lock`'s `^[0-9]+$` lock test (row 19).
-6. Confirm that each assertion below fails under its temporary mutation, reverted before staging. Step 1's red run cannot show these failing, because each one passes at the merge base or sits behind an assertion that fails first there.
+6. Confirm that each assertion below fails under its temporary mutation, reverted before staging. Step 1's red run shows only that each hook case fails against the old hook's ungated rewrite. It cannot show that an assertion catches the near-miss each mutation below makes, so this step runs them.
    - Replacing the `continue` on the hook's live-owner skip with `break` fails case 5 on its second marker. On the M1 skip, it fails case 1 the same way.
    - Moving the loop above the lookup write fails case 5's `hook-own-pid` variant on its first marker's ctime or inode.
    - Repointing every entry that the glob `"$_active_dir/$SESSION_ID"*` matches, in place of the one entry path, fails case 1 on the other session id's marker.
@@ -596,6 +652,7 @@ Projected diff: ~815 lines, outside this plan file (row 26).
    - Gating the loop on any `SessionStart` rather than on the `resume` source fails case 4's `compact`, `session-start-without-source`, `startup` and `clear` variants on content.
    - Writing `$PPID` in place of the resolved `$CLAUDE_PID` at the repoint's `printf` fails case 9 on content.
    - Dropping the jq's `hook_event_name == "SessionStart"` conjunct fails case 4's `subagent-start-with-resume-source` variant on content.
+   - Replacing that conjunct with `hook_event_name != "SubagentStart"` fails case 4's `resume-source-without-event-name` variant on content.
    - Deleting the `_lib_valid_session_id_component` check fails the traversal canary test on the canary's state.
    - Removing the `2>/dev/null` on any one of M1's `cat`, `tr` and `find` legs fails the no-`timeout` test on stderr. Run this mutation once per leg.
    - Replacing the hook's M1 call with a raw read of the PID and a window-only `find -mmin` check fails every variant of case 8 on content.
@@ -632,11 +689,13 @@ Projected diff: ~815 lines, outside this plan file (row 26).
   - Row 14 places that revision after this PR merges.
 - The other copies of the 60-minute threshold: `marker-clear-stale.py:241-252` and `session-marker-dashboard.sh`'s `age_min -ge 60` (`docs/hooks.md:598`). The Python sweep cannot call a bash helper, and a comment already cross-references it. Folding either copy into one source is a cross-language change beyond this bug.
 - Cleanup of orphaned `.capture-session-id.*` temps (row 6).
-- Naming a lapsed `/plan-review` bypass as a possible cause in the two denials it can reach mid-run (G3; the behavior list's last entries). This change makes both reachable, by ending the subagent-spawn refresh.
-  - `require-plan-review.sh`'s denial names neither the idle expiry nor a way to re-activate, and tells a skill already running to run itself. `_lib_active_bypass_marker_evicted_hint` already carries the text the other gates use.
-  - `require-architect-consult.sh`'s consult denial, which the lapsed run's lost round-count exemption can reach, demands a `plan-architect` consult and names neither cause. Neither it nor `log-reviewer-round.sh` refreshes the marker, and row 5 bars a refresher there.
-  - Both files lie outside this plan's Critical files.
-  - The PR description names both consequences and this follow-up, covering both denials. It also names the skipped routing-read freshness test the behavior list states, which is accepted rather than followed up.
+- One follow-up PR for a `/plan-review` bypass that lapses mid-run (G3; the behavior list's last entries). This change makes the lapse reachable, by ending the subagent-spawn refresh. The follow-up carries two fixes:
+  - Naming the lapse as a possible cause in the two denials it can reach mid-run.
+    - `require-plan-review.sh`'s denial names neither the idle expiry nor a way to re-activate, and tells a skill already running to run itself. `_lib_active_bypass_marker_evicted_hint` already carries the text the other gates use.
+    - The lapsed run's lost round-count exemption can reach `require-architect-consult.sh`'s consult denial. That denial demands a `plan-architect` consult. It names neither the idle expiry nor the lost exemption. The rounds the lapsed run recorded outlive it, so a later `/code-review` on the branch reaches the same denial sooner. Neither `require-architect-consult.sh` nor `log-reviewer-round.sh` refreshes the marker. Row 5 bars a refresher there.
+  - The skill-side re-activation before each reviewer fan-out after the first, in `claude-skills/skills/plan-review/SKILL.md` (Alternatives weighed). With the marker present at each such fan-out, `require-routing-read.sh` reaches the routing-read freshness test that a lapse skips. The round-count exemption also holds for that fan-out's spawns.
+
+  `require-plan-review.sh`, `require-architect-consult.sh` and `plan-review/SKILL.md` lie outside this plan's Critical files. The follow-up also edits `docs/hooks.md`'s refresher list at `:602` and `:614`, because the skill-side activate extends the marker's window. Until it lands, a lapsed run regains its marker by re-running Step 0's `marker.sh activate plan-review`. No tracking issue is filed (row 34). The PR description names this follow-up and that interim recovery. It also names the three consequences the follow-up covers: the plan-review denial, the consult denial, and the skipped routing-read freshness test. Under the consult denial it notes that a later `/code-review` on the branch reaches that denial sooner.
 - The redirect order of `record-session-end.sh`'s record write (`:111`), which puts `2>/dev/null` after `>`. A failed open there prints bash's own error beside the hook's diagnostic, against its header's one-line-diagnostic contract (`:26-27`).
   - The file lies outside this plan's Critical files, and the cost is one extra stderr line on an unwritable record path.
   - M4's step 2 fixes the same order only in `capture-session-id.sh`, whose repoint and lookup write share it.
