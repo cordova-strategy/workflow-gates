@@ -396,8 +396,8 @@ class TestCaptureSessionId:
         assert "could not resolve start time" in result.stderr
 
     def test_resume_skips_idle_expired_marker_and_repoints_fresh_one(self, isolated_home):
-        """An idle-expired marker must stay expired across a resume, or its bypass
-        revives with a live PID and a new window. `.plan-review-active.d` sorts after
+        """An idle-expired marker must stay expired across a resume: the hook never
+        repoints it, whatever PID it holds. `.plan-review-active.d` sorts after
         `.handoff-active.d`, so its repoint shows the loop moves past a skipped entry.
         A fresh marker under a session id that extends the resumed one stays untouched, so
         the loop addresses only `<dir>/<session id>` and never a prefix match."""
@@ -677,3 +677,45 @@ class TestCaptureSessionId:
         assert result.returncode == 0
         _assert_marker_untouched(marker, state_before)
         assert result.stderr == ""
+
+    @pytest.mark.parametrize(
+        "payload_fields",
+        [
+            {"hook_event_name": "SubagentStart"},
+            {"hook_event_name": "SessionStart", "source": "compact"},
+            {"hook_event_name": "SessionStart", "source": "resume"},
+        ],
+        ids=["subagent-start", "compact", "resume"],
+    )
+    @pytest.mark.parametrize("stored_pid_owner", ["hook-own-pid", "live-pid-of-another-session"])
+    def test_idle_expired_marker_holding_live_pid_is_never_repointed(
+        self, isolated_home, live_pid, payload_fields, stored_pid_owner
+    ):
+        """An idle-expired marker is never repointed, whatever live PID it holds. The
+        `hook-own-pid` marker is also protected by the registry skip, since the hook's lookup
+        write ties its PID to the session id. The `live-pid-of-another-session` marker has no
+        such tie, so on a resume only the idle-window check keeps it from the repoint, and on
+        any other event the event gate and the idle-window check each do."""
+        sid = "expired-live-pid-session"
+        if stored_pid_owner == "hook-own-pid":
+            stored_pid = os.getpid()
+        else:
+            stored_pid = live_pid
+            _seed_session(isolated_home, "successor-session-after-clear", stored_pid)
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(stored_pid),
+            age_seconds=_EXPIRED_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+
+        result = self._run_capturing_stderr(json.dumps({**payload_fields, "session_id": sid}))
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        assert result.stderr == ""
+        if stored_pid_owner == "hook-own-pid":
+            lookup_lines = (isolated_home / ".claude" / "sessions" / str(os.getpid())).read_text().split("\n")
+            assert lookup_lines[0] == sid, "the hook's lookup write must tie the stored PID to the session id"
