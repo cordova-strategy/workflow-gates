@@ -198,7 +198,6 @@ CODE_FILE_SIZE_EXCEPTIONS_TOML = "code-file-size-exceptions.toml"
 CODE_FILE_SIZE_MODULE_PATH = "claude/.claude/tests/code_file_size.py"
 
 # test_pytest_collection_config.py loads this file by path at module level, outside SCRIPTS_TESTS_DIR.
-# This script's exception row names test_select_tests.py, redundant with SCRIPTS_TESTS_DIR, so it runs if the scripts row breaks.
 SELECT_TESTS_SCRIPT = "claude/.claude/scripts/select-tests.py"
 
 # test_select_tests.py's own TestCrossDomainReadCompleteness parses every

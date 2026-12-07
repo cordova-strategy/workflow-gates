@@ -1167,10 +1167,6 @@ class TestSelectPytestTargets:
         assert result.reason == "global-trigger"
 
     def test_select_tests_self_change_selects_exactly_the_domain_and_row_targets_without_full_suite(self):
-        """SCRIPTS_TESTS_DIR comes from the scripts domain row, TICKET_REFERENCE_DISCIPLINE_TEST_PATH from the
-        py-source-under-claude-or-plugins exception row, CODE_FILE_SIZE_TEST_PATH from SUPPLEMENTARY_RULES, and the
-        other two from the select-tests.py exception row. Its test_select_tests.py target is deliberately redundant with
-        SCRIPTS_TESTS_DIR, so that test still runs if the scripts-directory row breaks."""
         changed_paths = [_mod.SELECT_TESTS_SCRIPT]
 
         result = _mod.add_supplementary_targets(_mod.select_pytest_targets(changed_paths), changed_paths)
