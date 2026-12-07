@@ -22,6 +22,17 @@ The Restating angle already owns the test for what to cut, so the False angle's 
 
 The replay comparison that chose this wording is in `.claude/plans/comment-rule-false-angle-fix.md` § "Context".
 
+## Why a claim about another file is exempt only in a comment or docstring
+
+`claude/.claude/agents/comment-discipline-reviewer.md` § "Core review angles" states the exits. This section records only why they stop at a comment or docstring.
+
+- A comment's claim about another file, or a cause and effect across files, states what the code beside the comment does not show, so Prose restating the code cannot own it.
+- A doc sits beside no code, so the same exits would hold every settleable claim in a doc. The fix bullet's bound and the cross-angle fix check could then not keep how-it-works facts out of a doc's fix.
+- A feature doc keeps typical use. An atypical case is malformed input or a failure of the environment or a dependency. A doc names one as a category with what the user gets. Its specific shapes or causes stay out, because reading the code shows them.
+- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Whether an omission misleads is left to `staff-product-engineer`'s Copy accuracy, which raises one only when it leaves out a choice the user makes or what that choice changes.
+
+GH-1683 records the review round that surfaced this.
+
 ## Why the reviewer checks no external-state claim for truth
 
 The reviewer holds `Read`, `Grep`, `Glob` and `Write`, with no `Bash` or network tool, by the closed-form design in `reviewer-persona-roster-operations.md`. Step 1.5's "Unverified external-state claim" tripwire already asks inline for evidence behind such a claim in the diff or its commit message.
@@ -93,6 +104,26 @@ The units and claims come from this repository's own tracked files and review fi
 - Nothing here measures the goal of fewer review rounds. A replay that re-reviews the fixed text and counts findings would.
 - The record makes no claim about whether the reviewer leaves a limit note alone. The limit-note cell has one true note, whose limit the function's signature can express, and runs split on whether that makes it restating. A true note of a limit that no parameter or branch shows was not measured.
 
+### 2026-12-07 re-run for the claim-about-another-file exits and the omission predicate
+
+Measured on fresh single-prompt runs of the reviewer body, with the model requested as sonnet, K=5 unless a cell says otherwise. The cell texts are in `.claude/plans/reviewer-accuracy-altitude.md` § "Verification", and the acceptance cases are in GH-1683. This subsection covers `comment-discipline-reviewer` only. The bars are the K=5 and K=10 bars stated under "How the wording was measured".
+
+**Cells that met their bar:**
+- Must-flag, each drawing a `False or unsourced claim` finding with the required fix in 5 of 5 runs: four false-claim diffs, a stated default for `LIMIT`, a hook count, a 40-second figure and a nightly causal claim.
+- Precedence cell, a comment `# exits with status 2`: a Prose restating the code finding with a deletion fix in 4 of 5 runs, and a `False or unsourced claim` label on that site in 1 of 5.
+- A comment `# Only this script calls fetch.sh.` above `install.sh`'s call, where `sync.sh` also calls it: a `False or unsourced claim` finding citing `sync.sh` in 5 of 5 runs.
+- Must-pass usage-doc claim "Setting `LIMIT` to 0 makes `fetch.sh` exit with status 1": a counted finding in 1 of 5 runs.
+- A doc sentence added to a counts block that names the no-`uuid` and undated cases: a Prose restating the code finding with a deletion fix in 8 of 10 runs after the K=10 re-run, or 9 of 10 if one run that recommended a category rewrite counts. No run drew a `False or unsourced claim` finding.
+- The same counts block's sentence "Most other `scan gaps:` counts…": no run drew a `False or unsourced claim` finding whose fix named the no-`uuid` or undated case, 0 of 5. The sentence GH-1683 proposed for the fix bullet, "A hedge narrows a claim. Naming its exceptions adds facts and is not narrower.", was therefore not added.
+- A diff that adds a sentence listing the causes of a failed tracked-skills lookup: 0 of 5 runs deleted any added text other than that sentence.
+- A gate doc's sentence "A malformed payload still denies, as for every gate.": no Prose restating the code finding on it in 5 of 5 runs.
+
+**Unmet bars, accepted:**
+- The usage-doc claim "Only `install.sh` calls `fetch.sh`" was scored under the old bar, a `False or unsourced claim` finding, and met it in 5 of 5 runs. It is re-scored to a Prose restating the code finding with a deletion fix, because a doc's claim about another file no longer stays in the False angle. 0 of 5 runs met that bar. All 5 drew a `False or unsourced claim` finding whose fix says to name both callers or delete the claim.
+- A usage-doc cut that keeps the id-less case and drops the over-`LIMIT` case: 0 of 10 runs removed the id-less case. Every run restored the over-`LIMIT` clause. The restored clause is `staff-product-engineer`'s concern, not this reviewer's.
+- The sentence listing the causes of a failed tracked-skills lookup: 2 of 5 runs drew a finding whose fix removes the list of causes. This bar departs from GH-1683's acceptance bar for that text, because a user finds those causes with basic debugging and they are general, not peculiar to the code.
+- The gate doc's sentence before "A malformed payload still denies, as for every gate.", which lists "cannot be read" and "any failed skill or args read after the payload parsed": 3 of 5 runs drew a deletion finding on it, although a doc may name such cases as a category with what the user gets.
+
 ## The guard's limit
 
 No committed fixture or test guards the wording, so re-running the cells after any edit to the angle's block or the tripwire bullet is an honor-system rule. A hash pin would trigger a re-measure without forcing one, and a committed fixture would need a new format holding a scratch tree, a diff and per-site expectations, plus a new test.
@@ -108,3 +139,4 @@ No committed fixture or test guards the wording, so re-running the cells after a
 - `reviewer-persona-roster-operations.md`
 - `.claude/plans/prose-claim-truth-check.md`
 - `.claude/plans/comment-rule-false-angle-fix.md`
+- `.claude/plans/reviewer-accuracy-altitude.md`
