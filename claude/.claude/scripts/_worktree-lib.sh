@@ -539,7 +539,6 @@ worktree_ensure_name_check() {
   esac
 }
 
-# The reason git locks a new worktree record with until its add finishes.
 WORKTREE_ADD_LOCK_REASON="initializing"
 
 # worktree_ensure_classify <branch> <canon-main> <canon-cwd> — reads

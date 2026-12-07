@@ -453,7 +453,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
 - **`import-peer-worktrees.sh`** — imports the worktrees of a second clone of this repository (the peer) into the live checkout, so two clones can merge into one. Run it from any tree of the live checkout. For each clean peer worktree whose branch no live worktree holds, it fetches the branch, carries its upstream when that is on `origin`, adds a worktree at `<live>/.claude/worktrees/<branch>`, and copies the worktree's `agent-reviews/`. It neither carries nor reports local tags or notes, or ignored files other than `agent-reviews/`. The script's own git calls write nothing in the peer, but git may run commands the peer's attributes and config name, so import only from a clone you trust. The script's header says which.
 
   ```bash
-  import-peer-worktrees.sh ~/old-clone   # import that clone's worktrees into this checkout
+  ~/.claude/scripts/import-peer-worktrees.sh ~/old-clone   # import that clone's worktrees into this checkout
   ```
 
   It skips and reports:
