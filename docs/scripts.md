@@ -456,17 +456,36 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   import-peer-worktrees.sh ~/old-clone   # import that clone's worktrees into this checkout
   ```
 
-  It skips and reports a peer worktree that git marks prunable, one with a detached HEAD, one whose directory is missing, one whose branch has no commit, one whose status check cannot run, and one holding uncommitted changes, untracked files included. It also skips a branch name `worktree-ensure.sh` would refuse or one with more than one `/`, a blocked import target, and a failed fetch, upstream write or add. A fetch fails, for example, when the live branch has diverged. The report also names each peer worktree outside the peer. It names an upstream it does not carry to a live branch that has none:
+  It skips and reports:
+  - a peer worktree that git marks prunable;
+  - a peer worktree with a detached HEAD;
+  - a peer worktree whose directory is missing;
+  - a peer worktree whose branch has no commit;
+  - a peer worktree whose status check cannot run;
+  - a peer worktree holding uncommitted changes, untracked files included;
+  - a branch name `worktree-ensure.sh` would refuse;
+  - a branch name with more than one `/`;
+  - a blocked import target;
+  - a failed fetch, such as one where the live branch has diverged;
+  - a failed upstream write;
+  - a failed add.
+
+  The report also names each peer worktree outside the peer. It names an upstream it does not carry to a live branch that has none:
   - one on a remote other than `origin`;
   - for a branch a live worktree already holds, one on `origin` with a merge ref set.
 
   For each branch a live worktree already holds, it says whether the peer worktree holds uncommitted changes or commits the live branch lacks. It names each peer branch whose tip the live branch of that name does not contain and that holds a commit no remote-tracking ref of the peer contains, and the peer's stash count.
 
-  A run with no refusal or failure ends with `Import: complete, <n> items`, and exits 0 when `<n>` is 0 and 1 otherwise. Every line before it is an item except `stashes 0`, an `imported` line, and a `held` line answering `no` twice. An `imported` or `held` line is an item anyway when it carries any note other than `; agent-reviews copied`. A refusal or a failure prints no `Import:` line and exits 1, and bad arguments exit 2.
+  A run with no refusal or failure ends with `Import: complete, <n> items`, and exits 0 when `<n>` is 0 and 1 otherwise. Every line before it is an item except these:
+  - `stashes 0`;
+  - an `imported` line;
+  - a `held` line answering `no` twice.
+
+  An `imported` or `held` line is an item anyway when it carries any note other than `; agent-reviews copied`. A refusal, or a failure that ends the run, prints no `Import:` line and exits 1. Bad arguments exit 2.
 
   A rerun finishes a partial import, such as a branch fetched with no worktree added, apart from these cases:
   - `; live worktree unfinished`: a killed add left the live worktree locked `initializing`. Clear it as the `add-unfinished` item under `worktree-ensure.sh` says, and a rerun then imports the branch again.
-  - The copy of `agent-reviews/` is not compared again after a run. Before deleting or moving the peer, run `diff -r <peer worktree>/agent-reviews <live worktree>/agent-reviews` for each `imported` or `held` branch, and carry over by hand anything only the peer holds or holds differently. This catches a partial copy from a killed run and a review the peer wrote after the import. `Only in <live worktree>` lines are live sessions' own reviews. When a run ends because it could not remove a failed copy, remove the directory its error message names, which that run created, before a rerun.
+  - The copy of `agent-reviews/` is not compared again after a run. Before deleting or moving the peer, run `diff -r <peer worktree>/agent-reviews <live worktree>/agent-reviews` for each `imported` or `held` branch, and carry over by hand anything only the peer holds or holds differently. This catches a review the peer wrote after the import. `Only in <live worktree>` lines are live sessions' own reviews.
   - A run killed during a fetch or an upstream write can leave `*.lock` files in the live git common directory. A stale `refs/heads/<branch>.lock` or `config.lock` makes each rerun report `fetch failed` or `upstream not written`. Remove the locks as the `fetch-failed` item under `worktree-ensure.sh` says, looking recursively for any `*.lock` under the common directory instead.
 
   Before the peer is moved, deleted, or has branches deleted or pruned, check the live checkout's `.git/objects/info/alternates`. A clone made with `--shared` or `--reference` names the peer's object store there and borrows objects from it. Run `git repack -a` in the live checkout, which git-clone(1) says breaks a `--shared` clone's dependency on its source. Then remove the peer's line from that file, a step no git man page states (unverified), and run `git fsck --full` to confirm nothing is missing.

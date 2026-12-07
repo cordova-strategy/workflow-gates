@@ -14,7 +14,8 @@
 # The status probe may run, as the operator, a clean or process filter that the peer's attributes select.
 # That filter may write in the peer when the probe hashes a stat-dirty file.
 # gitattributes(5) and git-config(1) document the filter at checkin only, so its run by a status probe is unverified.
-# The live checkout's hooks run at the fetch and the add, and the add runs any smudge or process filter the live config defines for the imported branch's attributes.
+# The live checkout's hooks run at the fetch and the add.
+# The add runs any smudge or process filter the live config defines for the imported branch's attributes.
 # Everything, hooks and filters included, runs under LC_ALL=C.
 
 set -euo pipefail
@@ -111,25 +112,31 @@ upstream_note() {
 }
 
 # copy_agent_reviews <peer worktree> <target> — sets COPY_NOTE, empty when the peer worktree has no agent-reviews.
-# mkdir without -p keeps the removal below to a directory this call made.
-# A session writing into that directory during the copy fails the comparison, so the removal deletes its file too.
+# The copy is staged under the live common directory and renamed into place, so a present agent-reviews is a verified copy.
+# mv names the target worktree as its last operand, so an entry made at <target>/agent-reviews since the check cannot take the copy inside it.
+# The target must be an existing directory, because mv renames onto a missing path instead of moving into it.
+# A directory copy replaces an empty agent-reviews directory made there since the check.
 copy_agent_reviews() {
-  local source="$1/agent-reviews" destination="$2/agent-reviews"
+  local source="$1/agent-reviews" target="$2" staging=""
   COPY_NOTE=""
   [ -e "$source" ] || [ -L "$source" ] || return 0
   COPY_NOTE="; agent-reviews not copied (not a plain directory)"
-  if [ -L "$source" ] || [ ! -d "$source" ] || ! _branch_records_tree_is_plain "$source"; then
+  _branch_records_tree_is_plain "$source" || return 0
+  COPY_NOTE="; agent-reviews not copied (destination not created)"
+  if [ ! -d "$target" ] || [ -e "$target/agent-reviews" ] || [ -L "$target/agent-reviews" ]; then
     return 0
   fi
-  COPY_NOTE="; agent-reviews not copied (destination not created)"
-  mkdir -- "$destination" || return 0
   COPY_NOTE="; agent-reviews copied"
   # diff -r follows links, so the copy is scanned again before the comparison.
-  cp -RPp "$source/." "$destination" && _branch_records_tree_is_plain "$destination" \
-    && diff -r "$source" "$destination" >/dev/null && return 0
-  rm -rf -- "$destination" \
-    || die cleanup-failed "removing the partial copy $destination failed. Remove it before a rerun, which would read it as finished"
-  COPY_NOTE="; agent-reviews not copied (copy failed)"
+  if ! { staging=$(mktemp -d "$LIVE_COMMON/agent-reviews-import.XXXXXX") \
+    && cp -RPp "$source" "$staging/agent-reviews" \
+    && _branch_records_tree_is_plain "$staging/agent-reviews" \
+    && diff -r "$source" "$staging/agent-reviews" >/dev/null \
+    && mv "$staging/agent-reviews" "$target"; }; then
+    COPY_NOTE="; agent-reviews not copied (copy failed)"
+  fi
+  # A failed removal leaves an inert directory that no rerun reads, so it ends nothing.
+  [ -z "$staging" ] || rm -rf -- "$staging" || true
 }
 
 # report_held <peer path> <branch> <live index> — the held line for PEER_TIP, after the copy into a live worktree at the import path.

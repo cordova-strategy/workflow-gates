@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 from typing import NamedTuple
@@ -200,6 +201,23 @@ def _assert_die_token(result: subprocess.CompletedProcess, token: str) -> None:
 
 def _trees_equal(first: Path, second: Path) -> bool:
     return subprocess.run(["diff", "-r", str(first), str(second)], capture_output=True, check=False).returncode == 0
+
+
+def _staging_entries(live: Path) -> list[Path]:
+    """The copy's staging directories under the live common directory, named with the prefix the script's mktemp uses."""
+    return sorted((live / ".git").glob("agent-reviews-import.*"))
+
+
+def _cp_wrapper_env(tmp_path: Path, env: dict[str, str], after_real_cp: str) -> dict[str, str]:
+    """Returns env with a `cp` first on PATH that runs the real cp, then the given shell lines."""
+    real_cp = shutil.which("cp", path=env["PATH"])
+    assert real_cp is not None
+    wrapper_dir = tmp_path / "cp-wrapper"
+    wrapper_dir.mkdir()
+    wrapper = wrapper_dir / "cp"
+    wrapper.write_text(f'#!/bin/sh\n{shlex.quote(real_cp)} "$@" || exit 1\n{after_real_cp}')
+    wrapper.chmod(0o755)
+    return {**env, "PATH": f"{wrapper_dir}{os.pathsep}{env['PATH']}"}
 
 
 def test_import_carries_branches_upstream_and_reviews_and_writes_nothing_in_the_peer(tmp_path):
@@ -559,6 +577,8 @@ def test_copy_failure_is_an_item_until_a_rerun_finishes_the_copy(tmp_path):
         first_records = _import_record_lines(fixture, "; agent-reviews not copied (copy failed)")
         _assert_report(first, [*first_records, "stashes 0", "Import: complete, 1 items"], 1)
         assert not os.path.lexists(target / "agent-reviews")
+        # `ticket/name`'s copy succeeds in this run, so this pins the staging removal after a failed and a successful copy.
+        assert _staging_entries(live) == []
         second = _run_import(fixture)
         _assert_report(
             second,
@@ -591,22 +611,13 @@ def test_copy_failure_is_an_item_until_a_rerun_finishes_the_copy(tmp_path):
 def test_copy_that_exits_zero_after_truncating_a_nested_file_is_caught_by_the_comparison(tmp_path):
     fixture = _make_import_fixture(tmp_path)
     live, peer = fixture.clones.live, fixture.clones.peer
-    real_cp = shutil.which("cp", path=fixture.run_env["PATH"])
-    assert real_cp is not None
-    short_write_cp_dir = tmp_path / "short-write-cp"
-    short_write_cp_dir.mkdir()
-    short_write_cp = short_write_cp_dir / "cp"
     # Truncating after a real copy models a short write inside a subdirectory that cp still reports as success.
-    short_write_cp.write_text(
-        "#!/bin/sh\n"
-        f'{shlex.quote(real_cp)} "$@" || exit 1\n'
-        "for destination; do :; done\n"
-        ': > "$destination/nested/review.md"\n'
+    short_write_env = _cp_wrapper_env(
+        tmp_path, fixture.run_env, 'for destination; do :; done\n: > "$destination/nested/review.md"\n'
     )
-    short_write_cp.chmod(0o755)
     not_copied = "; agent-reviews not copied (copy failed)"
 
-    result = _run_import(fixture, {**fixture.run_env, "PATH": f"{short_write_cp_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+    result = _run_import(fixture, short_write_env)
 
     _assert_report(
         result,
@@ -620,11 +631,13 @@ def test_copy_that_exits_zero_after_truncating_a_nested_file_is_caught_by_the_co
         1,
     )
     assert not any(os.path.lexists(_target(live, branch) / "agent-reviews") for branch in ("feat", "ticket/name"))
+    assert _staging_entries(live) == []
 
 
 @requires_non_root
-def test_failed_removal_of_a_failed_copy_ends_the_run_naming_the_copy(tmp_path):
+def test_failed_removal_of_the_staging_directory_leaves_it_and_does_not_end_the_run(tmp_path):
     fixture = _make_import_fixture(tmp_path)
+    live = fixture.clones.live
     failing_rm_dir = _failing_tool_shims(tmp_path, "failing-rm", "rm")
     unreadable = fixture.feat / "agent-reviews" / "nested" / "review.md"
     unreadable.chmod(0)
@@ -633,11 +646,133 @@ def test_failed_removal_of_a_failed_copy_ends_the_run_naming_the_copy(tmp_path):
     finally:
         unreadable.chmod(0o644)
 
-    _assert_report(result, [_held("main", fixture.clones.peer, fixture.clones.live)], 1)
-    _assert_die_token(result, "cleanup-failed")
-    partial_copy = _target(fixture.clones.live, "feat") / "agent-reviews"
-    assert str(partial_copy) in result.stderr.splitlines()[-1]
-    assert partial_copy.is_dir()
+    _assert_report(
+        result,
+        [*_import_record_lines(fixture, "; agent-reviews not copied (copy failed)"), "stashes 0", "Import: complete, 1 items"],
+        1,
+    )
+    assert not os.path.lexists(_target(live, "feat") / "agent-reviews")
+    # The positive control for the staging glob that the Copy failure case reads through the same helper.
+    assert _staging_entries(live) != []
+
+
+def test_copy_killed_mid_run_leaves_no_agent_reviews_and_a_rerun_finishes_the_copy(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    target = _target(live, "feat")
+    # An untracked file makes `ticket/name` a skip whichever order git lists the records in.
+    (fixture.ticket / "untracked.txt").write_text("untracked\n")
+    kill_after_copy_env = _cp_wrapper_env(tmp_path, fixture.run_env, 'kill -KILL "$PPID"\n')
+
+    killed = _run_import(fixture, kill_after_copy_env)
+
+    # The kill must reach the script, which is the shim's parent.
+    assert killed.returncode == -signal.SIGKILL
+    assert not os.path.lexists(target / "agent-reviews")
+
+    rerun = _run_import(fixture)
+
+    _assert_report(
+        rerun,
+        [
+            _held("main", peer, live),
+            _held("feat", fixture.feat, target, notes="; agent-reviews copied"),
+            f"skipped {fixture.ticket}: uncommitted changes",
+            "unpushed ticket/name",
+            "stashes 0",
+            "Import: complete, 2 items",
+        ],
+        1,
+    )
+    assert _trees_equal(fixture.feat / "agent-reviews", target / "agent-reviews")
+
+
+def test_held_live_record_whose_directory_is_gone_is_an_item_and_creates_no_directory(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    target = _target(live, "feat")
+    _assert_report(_run_import(fixture), [*_import_record_lines(fixture), "stashes 0", "Import: complete, 0 items"], 0)
+    # Deleting the directory without `git worktree prune` leaves the live record registered.
+    shutil.rmtree(target)
+
+    result = _run_import(fixture)
+
+    _assert_report(
+        result,
+        [
+            _held("main", peer, live),
+            _held("feat", fixture.feat, target, notes="; agent-reviews not copied (destination not created)"),
+            _held("ticket/name", fixture.ticket, _target(live, "ticket/name")),
+            "stashes 0",
+            "Import: complete, 1 items",
+        ],
+        1,
+    )
+    assert not os.path.lexists(target)
+    assert _staging_entries(live) == []
+
+
+def test_entry_made_at_the_destination_after_the_check_is_kept_and_the_copy_is_an_item(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    target = _target(live, "feat")
+    # An untracked file makes `ticket/name` a skip, so the shim runs for `feat` alone.
+    (fixture.ticket / "untracked.txt").write_text("untracked\n")
+    entry = target / "agent-reviews" / "entry.md"
+    entry_made_after_copy_env = _cp_wrapper_env(
+        tmp_path,
+        fixture.run_env,
+        f"mkdir -p {shlex.quote(str(entry.parent))} && echo kept > {shlex.quote(str(entry))} || exit 1\n",
+    )
+
+    result = _run_import(fixture, entry_made_after_copy_env)
+
+    _assert_report(
+        result,
+        [
+            _held("main", peer, live),
+            _imported(fixture.feat, "feat", live, "; agent-reviews not copied (copy failed)"),
+            f"skipped {fixture.ticket}: uncommitted changes",
+            "unpushed ticket/name",
+            "stashes 0",
+            "Import: complete, 3 items",
+        ],
+        1,
+    )
+    assert entry.read_text() == "kept\n"
+    assert list((target / "agent-reviews").iterdir()) == [entry]
+    assert _staging_entries(live) == []
+
+
+def test_two_peer_records_on_one_branch_import_one_and_report_the_other_held(tmp_path):
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    target = _target(live, "feat")
+    second_record = peer / ".claude" / "worktrees" / "feat-again"
+    _git(peer, "worktree", "add", "-q", "--force", str(second_record), "feat")
+    # Both records carry agent-reviews/, so whichever imports first copies it and the other has nothing to finish.
+    (second_record / "agent-reviews").mkdir()
+    (second_record / "agent-reviews" / "review.md").write_text("finding\n")
+
+    result = _run_import(fixture)
+
+    lines = result.stdout.splitlines()
+    imported_records = [record for record in (fixture.feat, second_record) if _imported(record, "feat", live) in lines]
+    assert len(imported_records) == 1, result.stdout
+    held_record = second_record if imported_records[0] == fixture.feat else fixture.feat
+    _assert_report(
+        result,
+        [
+            _held("main", peer, live),
+            _imported(imported_records[0], "feat", live),
+            _held("feat", held_record, target),
+            _imported(fixture.ticket, "ticket/name", live),
+            "stashes 0",
+            "Import: complete, 0 items",
+        ],
+        0,
+    )
+    assert os.path.isdir(target / "agent-reviews")
 
 
 def _rerun_after_failed_feat_upstream_lines(fixture: _ImportFixture) -> list[str]:
