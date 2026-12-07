@@ -741,16 +741,7 @@ timeout or a failed session. Read `timed_out`, `exit_status` and each result's
 how much longer the script can run, plus the analysis, so set any outer time
 limit above that. The outer limit must send SIGTERM: the script routes it into
 `KeyboardInterrupt`, which kills the child. SIGKILL cannot be routed, so it
-strands the child and the temporary project directory. `MAX_RUN_PAST_TIMEOUT_S`
-in the script sums that extra run time from these constants:
-
-- `review_bench.runner._ENVIRONMENT_READ_TIMEOUT_S` bounds the
-  `claude --version` probe before launch.
-- `measure_subagent_model_resolution._CHILD_EXIT_WAIT_S` bounds the wait for
-  the child to exit.
-- `review_bench.runner.SESSION_FLUSH_TIMEOUT_S`, plus one
-  `SESSION_FLUSH_POLL_INTERVAL_S`, bounds the wait for the transcript to reach
-  disk.
+strands the child and the temporary project directory.
 
 The script never deletes the session's transcript store. It prints the store's
 path, and you delete that directory by hand once you have read the run. Check
