@@ -15,6 +15,19 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - When no check registers within that 120-second window, the script reports `CI_RESULT: unregistered <reason>` if this checkout's `HEAD` has a workflow file directly under `.github/workflows/` or that directory could not be read, and `CI_RESULT: none <reason>` only when it was read and holds none. Neither says the repo has no CI.
   - `/ready-for-review` reports any `CI_RESULT` line other than `checks` by its reason, and no skill names `gh pr checks` any more.
   - The change is live on `git pull`. Re-invoke `/ready-for-review` afterwards, because a running session keeps the skill text it loaded, and that text's token table has no `unregistered` row.
+- **`/plan-it` ledger rows can carry a supersession marker that `/plan-review` honours, and `/plan-review` renders one engineer decision raised at several plan sites as one entry.**
+  - A row that a later row N made obsolete now ends with ` — superseded by row<N>: <what is obsolete>`. In every round, plan-review's domain reviewers give the marked text no finding and check only that row N supports the marker. These reviewer rules are text-pinned and unmeasured.
+  - `/plan-it`'s snapshot of an `[engineer-verified` row now covers a marker added to it, so the engineer is asked about it unless row N is a later row carrying an `[engineer-verified: "<quote>"]` tag whose quote covers the change.
+  - Findings at different plan sites that only the engineer's answer to one question resolves render as one entry. `/code-review`'s Reconciliation is unchanged.
+  - The change is live on `git pull`.
+- **A plan file in a diff no longer costs a `comment-discipline-reviewer` spawn in `/code-review` or a prose-reviewer read in `code-writer`'s self-review.**
+  - A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` no longer matches `/code-review`'s comment-discipline row, whose agent's own Scope already put it out of its lane (the row change is text-pinned and unmeasured). `/plan-review` still spawns that agent on the plan itself on every round that reaches its Step 5, except under `/review-pr`'s standing override.
+  - `code-writer` needs no reviewer file for a `.md` or `.txt` directly under the repository root's `.claude/plans/`, whatever its name. `send-back-skipped-self-review.sh` no longer requires a dispatch whose only changed paths are such plan files to Read a reviewer file. It still requires that dispatch to Read each reviewer its self-review names and to re-read its diff after the last edit.
+  - The change is live on `git pull`.
+- **`/ready-for-review` step 8 now opens a PR under a title that describes the change, not one copied from the branch name.**
+  - Step 8 composes a one-line summary and passes it to `pr-create-preflight.py create <body path> [<summary>]` as a single-quoted word. The script prepends the branch's `<TICKET-ID>: ` when there is one, applies its existing 70-character cut to the whole title and holds the result to its existing sink rule.
+  - When the sink rule refuses the title, or the redaction gate denies the PR-creation call over tracker IDs or blocklist entries that all appear in the summary, step 8 rewrites the summary and re-runs the command instead of halting (text-pinned and unmeasured). Step 8 halts on any other denial.
+  - With no summary, `create` still derives the title from the branch. The change is live on `git pull`.
 - **The global `CLAUDE.md` gains an Agent Core rule, "Point only at content your reader received", that applies to every agent.** Before an agent refers to content ("above", "that example"), it confirms the content is in the current message or question or in text its reader received, and restates it otherwise. The change is live on `git pull`.
 - **The `CLAUDE.md`/`AGENTS.md` byte cap that `check-claude-md-length.sh` enforces rises from 31,744 to 31,872 bytes for every stow consumer.** A denial needs the staged size to exceed both the limit and the committed size, so the raise only removes denials: a file that grows to a size between 31,745 and 31,872 bytes is no longer denied. The cap is checked per file, and Codex's combined 32 KiB limit (`ai-instruction-and-memory-files/REFERENCES.md` § "OpenAI") still applies. The new figure is 31.125 KiB, leaving a single file 896 bytes below that limit. A consumer whose Codex chain has more than one file, one of them at the cap, now has 896 bytes below that limit for the rest of the chain, not 1,024.
 - **`/code-review` sends a finding at a settled or twice-rewritten site to the contradiction consult before the engineer.** A finding there used to go straight to the engineer with no consult. The new rules are text-pinned and unmeasured.
@@ -1114,6 +1127,15 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **The worktree guard's deny for a lock with no reason it can read no longer tells the agent to run `git worktree unlock`.**
+  - **Cause:** that deny advised `git worktree unlock` for any lock whose reason the guard could not read, an empty one included. Following it would strip the lock of whoever was still working in the worktree, such as a lock Claude Code wrote in a form the guard does not read.
+  - **Behavior:** the deny names the worktree and its lock file and tells the agent to ask the engineer.
+  - Every other worktree-guard deny that defers to the engineer now also tells the agent not to edit or remove the lock file.
+  - The change is live on `git pull`.
+- **The note a worktree hook adds when a write takes a worktree's lock now names the worktree's root in its `git worktree unlock` command.**
+  - **Cause:** the file-writes hook named the written file's directory, and the git-writes hook named the directory it judged the write in. For a write from below the worktree's root, `git worktree unlock` refuses that path and leaves the lock.
+  - **Behavior:** both notes name the worktree's root.
+  - The change is live on `git pull`.
 - **The worktree guard no longer denies an `isolation: worktree` subagent's Edit, Write and git writes in its own worktree.**
   - **Cause:** the guard parsed only its own lock reasons, so the lock Claude Code writes on such a worktree got the deny for a reason the guard cannot parse.
   - **Behavior:** the guard reads a lock reason of the form `claude agent <name> (pid <N>)`, with or without a `start` field after the pid, where `<name>` holds only letters, digits, `_` and `-`. The guard treats a lock with that reason as held by the Claude Code process `<N>` names. Any other lock reason the guard did not already read gets the same deny as before. The accepted gaps are listed under Known gaps in `_lib_worktree_collision_guard`'s header in `claude/.claude/hooks/_lib.sh` and in `require-worktree-for-git-writes.sh`'s header.
