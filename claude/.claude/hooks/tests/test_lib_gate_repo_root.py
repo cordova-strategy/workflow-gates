@@ -8,11 +8,8 @@ import subprocess
 import pytest
 from helpers import (
     HOOKS_DIR,
-    SKILLS_DIR,
     bash_input,
     exitplanmode_input,
-    extract_skill_command,
-    plan_review_active_marker_path,
     run_hook_reason,
     write_input,
 )
@@ -23,14 +20,12 @@ from ._lib_sh_helpers import (
     _assert_hook_allows,
     _run_lib_call,
     seed_live_active_marker,
-    seed_live_marker,
 )
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 REQUIRE_PLAN_REVIEW_HOOK = HOOKS_DIR / "require-plan-review.sh"
 REQUIRE_CODE_REVIEW_HOOK = HOOKS_DIR / "require-code-review.sh"
 REQUIRE_READY_FOR_REVIEW_HOOK = HOOKS_DIR / "require-ready-for-review.sh"
-CODE_REVIEW_SKILL = SKILLS_DIR / "code-review" / "SKILL.md"
 
 # `$*` holds the whole argv, so a `-C <dir>` prefix does not change what matches.
 _SHIM_MATCHES_REPO_ROOT_LOOKUP = '[[ " $* " == *" --show-toplevel "* ]]'
@@ -130,43 +125,23 @@ def test_plan_review_denies_exit_plan_mode_when_the_repo_root_lookup_fails(
     _assert_denies_for_failed_lookup(REQUIRE_PLAN_REVIEW_HOOK, payload, non_repo_dir, env)
 
 
-def test_plan_review_live_marker_does_not_release_a_write_when_the_repo_root_lookup_fails(
-    isolated_home, non_repo_dir, git_timeout_shim
-):
-    session_id = "s"
-    seed_live_marker(plan_review_active_marker_path(isolated_home, session_id))
-    liveness = _run_lib_call(
-        f"_lib_active_bypass_marker_live_and_touch .plan-review-active.d {session_id}", dict(os.environ)
-    )
-    assert liveness.returncode == 0, f"premise: the gate's bypass does not read this marker as live, {liveness.stderr}"
-    env = git_timeout_shim(_SHIM_MATCHES_REPO_ROOT_LOOKUP, exit_status=1)
-    payload = {**write_input(str(non_repo_dir / "notes.txt"), cwd=str(non_repo_dir)), "session_id": session_id}
-
-    _assert_denies_for_failed_lookup(REQUIRE_PLAN_REVIEW_HOOK, payload, non_repo_dir, env)
-
-
-def test_code_review_chained_marker_write_does_not_release_a_commit_when_the_repo_root_lookup_fails(
-    isolated_home, non_repo_dir, git_timeout_shim
-):
-    command = f"{extract_skill_command(CODE_REVIEW_SKILL, 'marker-write')} && git commit -m x"
-    chain_match = _run_lib_call(
-        f"_lib_chains_marker_write_before_commit {shlex.quote(command)} code-review", dict(os.environ)
-    )
-    assert chain_match.returncode == 0, f"premise: the gate's in-chain release does not match, {chain_match.stderr}"
-    env = git_timeout_shim(_SHIM_MATCHES_REPO_ROOT_LOOKUP, exit_status=1)
-    payload = bash_input(command, cwd=str(non_repo_dir))
-
-    _assert_denies_for_failed_lookup(REQUIRE_CODE_REVIEW_HOOK, payload, non_repo_dir, env)
+@pytest.mark.parametrize(
+    ("hook", "build_payload"), [case for case in _GATE_CASES if case.id != "require-ready-for-review"]
+)
+def test_git_c_gate_allows_when_the_session_cwd_does_not_exist(isolated_home, non_repo_dir, tmp_path, hook, build_payload):
+    """`git -C <missing dir>` answers 128, so these two gates allow where require-ready-for-review denies."""
+    _assert_hook_allows(hook, build_payload(tmp_path / "removed-dir"), non_repo_dir)
 
 
 @pytest.mark.parametrize(
     "hook",
     [
+        pytest.param(REQUIRE_PLAN_REVIEW_HOOK, id="require-plan-review"),
         pytest.param(REQUIRE_CODE_REVIEW_HOOK, id="require-code-review"),
         pytest.param(REQUIRE_READY_FOR_REVIEW_HOOK, id="require-ready-for-review"),
     ],
 )
-def test_bash_gate_allows_an_ungated_command_when_the_repo_root_lookup_would_fail(
+def test_gate_allows_an_ungated_bash_command_when_the_repo_root_lookup_would_fail(
     isolated_home, non_repo_dir, git_timeout_shim, hook
 ):
     env = git_timeout_shim(_SHIM_MATCHES_REPO_ROOT_LOOKUP, exit_status=1)

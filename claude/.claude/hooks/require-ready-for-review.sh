@@ -111,7 +111,7 @@
 #   an open PR.
 #   Not closed here: closing it means looking up the PR and the tip of each
 #   branch a push names, not only of the cwd's branch.
-#   The gate skips its checks when git answers the repo-root lookup with 128, as
+# - The gate skips its checks when git answers the repo-root lookup with 128, as
 #   it does outside any work tree, inside `.git` and in a bare repository.
 # - The gh pr create/gh pr ready detection misses shapes including these, so a
 #   live marker still releases a push chained with one of them:

@@ -40,8 +40,7 @@
 #    `docs/design-decisions/rebase-continue-marker-gate-carveout.md`
 #    § "What the carve-out leaves exposed".
 #  - The gate hashes the staged diff of the session cwd's work tree, not of the
-#    command's target, and allows when git answers the repo-root lookup with
-#    128.
+#    command's target.
 #    So a commit aimed at another repository or worktree, such as
 #    `git -C <worktree> commit`, is judged on the cwd tree's staged diff or not
 #    at all.
