@@ -239,7 +239,7 @@ def _skill_structure_validator_importers(sources: dict[str, str]) -> set[str]:
     return direct_importers | transitive_importers
 
 
-_DOCS_PATH_LITERAL = re.compile(r"^(\./|/)?docs(/|$)")
+_DOCS_PATH_LITERAL = re.compile(r"^(\./|/)?docs(/|\Z)")
 _REPO_ROOT_ENUMERATING_CALLS = frozenset({"rglob", "glob", "iterdir", "walk"})
 
 
@@ -328,7 +328,7 @@ def _referenced_names(root: ast.AST) -> list[tuple[int, str]]:
 
 class _DocsReadSummary(NamedTuple):
     """What `_docs_reading_modules` keeps of one module once its tree is dropped,
-    so the scan holds one tree at a time instead of the whole corpus's trees."""
+    so the scan holds one tree at a time."""
 
     imported_basenames: set[str]
     first_signal: tuple[int, str] | None
@@ -768,7 +768,6 @@ class TestSkillStructureValidatorSelection:
 _DOCS_NON_READING_TESTS: dict[str, tuple[str, ...]] = {
     "builds a docs path inside a temporary directory or repository": (
         "claude/.claude/hooks/tests/test_check_claude_md_length.py",
-        "claude/.claude/hooks/tests/test_require_npm_version_bump.py",
         "claude/.claude/hooks/tests/test_require_skill_review.py",
         "claude/.claude/hooks/tests/test_require_stow_reminder.py",
         "claude/.claude/scripts/tests/test_compaction_context_skills.py",
@@ -1223,6 +1222,14 @@ class TestDocsReadingTestsAudit:
                 "claude/.claude/hooks/tests/test_x.py",
                 id="two-modules-sharing-a-stem-the-docs-literal-holder-listed-first",
             ),
+            pytest.param(
+                {
+                    "claude/.claude/hooks/tests/helper_x.py": 'DOC_PATH = "docs/x.md"\n',
+                    "claude/.claude/hooks/tests/test_x.py": "from .helper_x import *\ndef test_a():\n    return DOC_PATH\n",
+                },
+                "claude/.claude/hooks/tests/test_x.py",
+                id="helper-constant-reached-through-a-star-import",
+            ),
         ],
     )
     def test_the_scan_flags_each_docs_read_shape(self, sources, flagged_key):
@@ -1289,6 +1296,11 @@ class TestDocsReadingTestsAudit:
                 {"claude/.claude/hooks/tests/test_x.py": 'P = "docs-site/x"\n'},
                 "claude/.claude/hooks/tests/test_x.py",
                 id="sibling-directory-sharing-the-docs-prefix",
+            ),
+            pytest.param(
+                {"claude/.claude/hooks/tests/test_x.py": 'FILE_TEXT = "docs\\n"\n'},
+                "claude/.claude/hooks/tests/test_x.py",
+                id="the-word-docs-followed-by-a-newline",
             ),
             pytest.param(
                 {"claude/.claude/hooks/tests/test_x.py": 'def test_a(tmp_path):\n    return list(tmp_path.rglob("*"))\n'},
