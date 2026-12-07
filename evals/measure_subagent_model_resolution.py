@@ -751,6 +751,10 @@ def _run_claude_to_completion(
         raise LaunchAbortedError("launch aborted before spawning")
     env = environment_without_git_local_vars()
     env.pop("CLAUDECODE", None)
+    buf = b""
+    all_lines: list[bytes] = []
+    timed_out = False
+    reached_eof = False
     # tempfile.TemporaryFile creates its file with mode 0600.
     with tempfile.TemporaryFile() if outcome is not None else contextlib.nullcontext() as stderr_file:
         proc = subprocess.Popen(
@@ -759,13 +763,9 @@ def _run_claude_to_completion(
             stderr=stderr_file if stderr_file is not None else subprocess.DEVNULL,
             start_new_session=True,
         )
-        stdout_fd = proc.stdout.fileno()
-        buf = b""
-        all_lines: list[bytes] = []
-        deadline = time.monotonic() + timeout_s
-        timed_out = False
-        reached_eof = False
         try:
+            stdout_fd = proc.stdout.fileno()
+            deadline = time.monotonic() + timeout_s
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:

@@ -541,7 +541,7 @@ verdict = "split pending"
 seam = "Statistics (`TestNewcombeDifferenceInterval`, `TestSizing`, `TestOperatingCharacteristics`), scorers and attempt classification (`TestScorers`, `TestClassifyAttempt`), arms and project files (`TestArms`, `TestProjectFiles`), run log and resume (`TestRunLog`, `TestResume`), stage loop under a scripted launcher (`TestCalibrationStages`, `TestCostAccounting`, `TestFaultsAndPauses`), live run (`TestLiveRun`), report (`TestReport`, `TestCli`)"
 
 ["evals/test_measure_subagent_model_resolution.py"]
-ceiling = 1703
+ceiling = 1722
 verdict = "split pending"
 seam = "Dispatch parsing and sidecar wait (`TestParseSubagentDispatches`, `TestWaitForSubagentSidecar`), process execution (`TestRunClaudeToCompletion`, `TestExecuteMatrixCell`), matrix control (`TestRunMatrix`, `TestShouldStopMatrixAfter`), frontmatter (`TestAgentFrontmatterParsing`), reporting (`TestPrintRunResult`, `TestResultToDict`)"
 

@@ -374,8 +374,8 @@ def analyse_copy(name: str, content: str, skill: GeneratedSkill | None) -> CopyA
 
 
 def _skill_copies(attachment: object) -> Iterator[tuple[str, str]]:
-    """Skips a malformed entry. The counter reports it as a scan gap only in the first `invoked_skills` attachment after a
-    boundary. It records each later one as `unpaired-attachment` and does not read its entries."""
+    """Skips a malformed entry. `skill_reinjection.count_session` reports one as a scan gap only in an attachment it
+    reads."""
     if not isinstance(attachment, dict) or attachment.get("type") != skill_reinjection._INVOKED_SKILLS_ATTACHMENT_TYPE:
         return
     skills = attachment.get("skills")

@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import measure_subagent_model_resolution as msmr
 import process_test_helpers
@@ -773,6 +774,24 @@ class TestRunClaudeToCompletion:
             raise KeyboardInterrupt
 
         monkeypatch.setattr(msmr.select, "select", interrupt_once_child_is_running)
+
+        with pytest.raises(KeyboardInterrupt):
+            msmr._run_claude_to_completion(self._sleeping_grandchild_command(pid_file), tmp_path, 60)
+
+        self._assert_stops_running(int(pid_file.read_text()))
+
+    @pytest.mark.timing
+    def test_keyboard_interrupt_before_the_read_loop_still_kills_the_childs_process_group(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pid_file = tmp_path / "grandchild.pid"
+
+        def interrupt_once_child_is_running() -> None:
+            assert is_running(self._wait_for_pid_file(pid_file))
+            raise KeyboardInterrupt
+
+        # Swaps msmr's reference only, so this class's own time.monotonic calls stay real.
+        monkeypatch.setattr(msmr, "time", SimpleNamespace(monotonic=interrupt_once_child_is_running))
 
         with pytest.raises(KeyboardInterrupt):
             msmr._run_claude_to_completion(self._sleeping_grandchild_command(pid_file), tmp_path, 60)
