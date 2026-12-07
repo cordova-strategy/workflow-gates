@@ -79,9 +79,10 @@ def test_threat_model_tiers_citation_resolves_to_real_heading(relative_path: str
     `docs/hooks.md` § "Threat-model tiers" — resolves to a real heading there.
 
     The layer and plugin entries pin that the citation is still present, since
-    the repo-wide citation scan only checks that existing citations resolve.
-    The two rule files are outside that scan, so this test checks resolution
-    for them.
+    the citation-resolution scan only checks that existing citations resolve.
+    The two rule files are outside that scan, which covers SKILL.md files and
+    their SKILL_AUXILIARY_MD_NAMES siblings only, so this test checks
+    resolution for them.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -95,8 +96,9 @@ def test_plan_files_rule_cites_hook_threat_model_section() -> None:
     """The plans rule's gate-tier line cites hook-conventions.md's
     '## Hook threat model' section, and that citation resolves to a real heading.
 
-    `.claude/rules/*.md` sits outside the repo-wide citation scan, so this test
-    both pins the citation's presence and checks its resolution.
+    `.claude/rules/*.md` sits outside the citation-resolution scan, which
+    covers SKILL.md files and their SKILL_AUXILIARY_MD_NAMES siblings only, so
+    this test both pins the citation's presence and checks its resolution.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / ".claude" / "rules" / "plan-files.md",

@@ -65,10 +65,10 @@ and opening the PR, not landing it.
 ## Redact private-project-identifying content
 
 Never commit anything that identifies a specific private project,
-engagement, or codebase. A plan file under `.claude/plans/` ships in the PR
-with its implementation, so the evidence it cites (command output, file
-listings) follows the same rules; illustrate with placeholder paths and
-names, not your own. Three enforcement tiers apply:
+engagement, or codebase. Illustrate a plan file's cited evidence (command
+output, file listings) with placeholder paths and names, not your own. A
+plan file under `.claude/plans/` ships in the PR with its implementation,
+so the rules below cover that evidence too. Three enforcement tiers apply:
 
 **Always caught by hook:** tracker IDs matching `[A-Z]{2,}-\d+` not on the OSS
 allowlist (e.g. `CVE-`, `GH-`), plus five always-on structural detectors — see
