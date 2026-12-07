@@ -9,18 +9,26 @@
 #
 # Output contract (stdout):
 #   LAUNCH_SHA: <oid>          -- printed once, at start, before the watch
-#   CI_RESULT: none            -- no checks had registered on this PR when
-#                                  gh last polled
+#   CI_RESULT: none <reason>   -- no check registered within the retry window,
+#                                  and this checkout's HEAD has no workflow
+#                                  file directly under .github/workflows/
+#   CI_RESULT: unregistered <reason>
+#                              -- no check registered within the retry window,
+#                                  though HEAD has a workflow file or its
+#                                  workflow directory could not be read;
+#                                  checks may still register
 #   CI_RESULT: error <reason>  -- couldn't determine CI status
 #   CI_RESULT: checks <json>   -- structured snapshot; `bucket` per check is
 #                                  the pass/fail source of truth
+# Consumers parse the CI_RESULT line: exit 0 does not mean checks passed or exist.
 #
-# Two gh pr checks calls are required: --watch and --json cannot combine, and
+# The script reads --watch's output text for the zero-checks case, then runs
+# a separate --json call, because --watch and --json cannot combine and
 # --watch's exit code doesn't distinguish failure/zero-checks/transient-error
 # (cli/cli's pkg/cmd/pr/checks/checks.go).
 #
 # Input (environment):
-#   CI_CHECKS_GH_TOKEN  -- optional; used for the two `gh pr checks` calls,
+#   CI_CHECKS_GH_TOKEN  -- optional; used for every `gh pr checks` call,
 #                           since fine-grained PATs 403 on the Checks
 #                           API. Resolved via direnv and withheld on a
 #                           cross-host mismatch — see docs/scripts.md's
@@ -273,15 +281,52 @@ if ! LAUNCH_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid 2>"
 fi
 echo "LAUNCH_SHA: ${LAUNCH_SHA}"
 
-# Parses only the literal zero-checks text — --watch's exit code/output
-# (2>&1, since gh writes it to stderr) can't otherwise distinguish a
-# transient failure from a late-registering "pending" check.
-WATCH_OUTPUT=$(gh_with_checks_token pr checks "$PR_NUMBER" --watch 2>&1) || true
+# Engineer-chosen values, not derived from a vendor figure or measured.
+POLL_INTERVAL_SECONDS=30
+WATCH_ATTEMPTS=5
 
-if printf '%s' "$WATCH_OUTPUT" | grep -q 'no checks reported'; then
-  echo "CI_RESULT: none"
-  exit 0
-fi
+# HEAD's tree, not LAUNCH_SHA's, is read: LAUNCH_SHA is the PR head, which
+# this checkout may not hold.
+report_no_checks_registered() {
+  local window_seconds workflow_listing workflow_path
+  window_seconds=$(( (WATCH_ATTEMPTS - 1) * POLL_INTERVAL_SECONDS ))
+  local observed="no check registered within ${window_seconds} seconds"
+  local rerun_step="re-run ${0} ${PR_NUMBER} in the background"
+  local unregistered_advice="Checks may still register, so ${rerun_step}. If this commit triggers no workflow, through event or path filters or a merge conflict, a re-run will not help."
+  if ! workflow_listing=$(git -c core.quotePath=false ls-tree --full-tree --name-only HEAD .github/workflows/ 2>/dev/null); then
+    echo "CI_RESULT: unregistered ${observed}, and this checkout's HEAD workflow directory could not be read. ${unregistered_advice}"
+    return 0
+  fi
+  while IFS= read -r workflow_path; do
+    if [[ "$workflow_path" == *.yml || "$workflow_path" == *.yaml ]]; then
+      echo "CI_RESULT: unregistered ${observed}, though this checkout's HEAD has a workflow file. ${unregistered_advice}"
+      return 0
+    fi
+  done <<< "$workflow_listing"
+  echo "CI_RESULT: none ${observed}, and this checkout's HEAD, which may not be the PR head, has no workflow file directly under .github/workflows/. If this PR should have checks, from its own workflows or an app outside Actions, ${rerun_step}."
+}
+
+# Zero checks right after a push means registration may not have happened
+# yet, so the same --watch call is retried before reporting.
+# gh writes the zero-checks text to stderr, so stdout (the check table, whose
+# names a PR author controls) is discarded and cannot trigger the match.
+# The retry runs only while gh reports zero checks, so a PR where some check
+# registered before the workflows (for example a fast status check) is not
+# retried and can report `checks` early.
+watch_attempt=1
+while true; do
+  WATCH_OUTPUT=$(gh_with_checks_token pr checks "$PR_NUMBER" --watch 2>&1 >/dev/null) || true
+  if [[ "$WATCH_OUTPUT" != *"no checks reported"* ]]; then
+    break
+  fi
+  if [[ "$watch_attempt" -ge "$WATCH_ATTEMPTS" ]]; then
+    report_no_checks_registered
+    exit 0
+  fi
+  echo "ci-watch: no check has registered yet; next attempt in ${POLL_INTERVAL_SECONDS}s (attempt $((watch_attempt + 1)) of ${WATCH_ATTEMPTS})" >&3
+  sleep "$POLL_INTERVAL_SECONDS"
+  watch_attempt=$((watch_attempt + 1))
+done
 
 if ! SNAPSHOT_JSON=$(gh_with_checks_token pr checks "$PR_NUMBER" \
       --json name,bucket,description,link,workflow 2>"$STDERR_FILE"); then
@@ -292,7 +337,7 @@ if ! SNAPSHOT_JSON=$(gh_with_checks_token pr checks "$PR_NUMBER" \
   elif [[ -z "${CI_CHECKS_GH_TOKEN:-}" ]]; then
     HINT=" (if this is a 403: fine-grained PATs cannot reach the Checks API at all, and no usable CI_CHECKS_GH_TOKEN was found in this process's ambient environment or via direnv's resolution for the current directory; see docs/scripts.md for how to provision one)"
   fi
-  echo "CI_RESULT: error gh pr checks --json failed after --watch resolved: ${REASON:-unknown gh failure}${HINT}"
+  echo "CI_RESULT: error the Checks read failed: ${REASON:-unknown gh failure}${HINT}"
   exit 1
 fi
 
