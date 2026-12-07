@@ -339,14 +339,8 @@ class TestCaptureSessionId:
     def test_traversal_session_id_does_not_overwrite_active_marker_canary(
         self, isolated_home
     ):
-        """The lookup file (sessions/$CLAUDE_PID) is keyed by claude_pid, not
-        session_id, so it isn't this hook's traversal sink. The resume repoint
-        is: on a `resume` SessionStart it builds `$_active_dir/$SESSION_ID` from the
-        payload and `mv -f`s a temp holding the hook's PID over that path when
-        it is fresh and holds a dead PID. The canary is planted in that shape,
-        so a session_id of '../canary' with .plan-review-active.d present
-        would replace a file one level up, in ~/.claude directly, if the id
-        were not rejected."""
+        """The resume repoint builds `$_active_dir/$SESSION_ID` from the payload, so an unvalidated
+        '../canary' id would replace a file one level up, in ~/.claude. The canary is planted in that shape."""
         active_dir = isolated_home / ".claude" / ".plan-review-active.d"
         active_dir.mkdir(parents=True)
         canary = plant_traversal_canary(isolated_home)
@@ -657,17 +651,17 @@ class TestCaptureSessionId:
             "clear",
         ],
     )
-    def test_non_resume_payload_leaves_fresh_marker_untouched(self, isolated_home, payload_fields):
-        """Only a resume moves the session onto this process from another one, so only a
-        `resume` SessionStart may repoint. A compaction leaves a dead process's fresh marker for
-        the gate to evict. The event name must be positively `SessionStart`, so a payload with a
-        `source` but no event name must not repoint."""
+    @pytest.mark.parametrize("stored_pid_owner", ["dead-pid", "hook-own-pid"])
+    def test_non_resume_payload_leaves_fresh_marker_untouched(self, isolated_home, payload_fields, stored_pid_owner):
+        """The event name must be positively `SessionStart`, so a payload with a `source` but no
+        event name must not repoint."""
         sid = "non-resume-session"
+        stored_pid = _dead_pid() if stored_pid_owner == "dead-pid" else os.getpid()
         marker = _write_active_bypass_marker_file(
             isolated_home / ".claude",
             ".handoff-active.d",
             sid,
-            _active_bypass_marker_content(_dead_pid()),
+            _active_bypass_marker_content(stored_pid),
             age_seconds=_FRESH_MARKER_AGE_SECONDS,
         )
         state_before = _marker_state(marker)

@@ -5911,8 +5911,8 @@ class TestMarkerScriptStatusActiveBypassProbe:
         ids=["word", "empty", "mixed", "zero", "zero-padded-dead-pid"],
     )
     def test_malformed_pid_marker_skips_the_probe_and_is_evicted(self, tmp_path, isolated_home, stored_pid_text):
-        """`0` and a zero-padded PID are well-formed under `^[0-9]+$` but not the positive-decimal grammar,
-        so status must not hand either to the probe."""
+        """`0` and a zero-padded PID fail the positive-decimal grammar of
+        `_lib_active_bypass_marker_stored_pid_in_window`."""
         if stored_pid_text == "zero-padded-dead-pid":
             stored_pid_text = f"0{_dead_pid()}"
         sentinel = tmp_path / "probe-ran"
