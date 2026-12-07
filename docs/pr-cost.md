@@ -468,7 +468,7 @@ Export rows are subject to CLAUDE.md's publication-boundary rule (see "Also reda
 A figure derived from `review_rounds` (a round count, a per-round dollar or token value, an after-merge share) is outside the aggregate exception above, which covers only PR counts, token counts, cost, and models used in one bucket. Send such a figure to the owner privately. It publishes only in one of two cases:
 - It is computed over "this repository's own corpus on a single account" (CLAUDE.md's wording), per `docs/private-project-redaction.md` § "Publishing a tooling measurement". Three kinds of figure do not meet it:
   - An export figure, because an export carries other repositories' rows.
-  - A figure read from a ledger row that records no capture scope, `review-cost-by-size`'s included, because such a row's rounds can include another repository's session on a same-named branch.
+  - A figure read from a ledger row that records no capture scope, `review-cost-by-size`'s and `routing-study`'s included, because such a row's rounds can include another repository's session on a same-named branch.
   - Read mode's per-skill round-count columns, which are `review_rounds`-derived figures under this rule. Read mode is not a publication instrument.
 - The owner authorizes that specific figure under `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case", with the bars listed there still applying.
 

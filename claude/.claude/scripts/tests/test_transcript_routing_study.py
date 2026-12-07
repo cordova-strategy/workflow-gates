@@ -7,7 +7,7 @@ from __future__ import annotations
 import random
 
 import pytest
-from transcript_analysis import cli, pricing, review_rounds, routing_guard, routing_study
+from transcript_analysis import cli, pricing, routing_guard, routing_study
 
 from ._pr_cost_helpers import _priceable_round, _review_rounds_cell
 from ._routing_guard_helpers import _write_log
@@ -16,7 +16,10 @@ from ._routing_study_helpers import (
     _BETTER,
     _BETTER_AND_NO_DIFFERENCE,
     _CANT_TELL,
+    _EARLY_LOOK_LEVEL,
+    _FINAL_LOOK_LEVEL,
     _FLOOR,
+    _LOOK_ERROR_SHARES,
     _NO_DIFFERENCE,
     _ORIGIN_HOST,
     _ORIGIN_REPO,
@@ -33,6 +36,7 @@ from ._routing_study_helpers import (
     _pool_row_refusal,
     _pool_text,
     _provenance_line,
+    _record_percentile_levels,
     _rounds_cant_tell_line,
     _run_file_name,
     _source_lines,
@@ -41,10 +45,6 @@ from ._routing_study_helpers import (
 
 _ROUNDS_MARGIN = 1.25
 _COST_MARGIN = 1.10
-_LOOK_ERROR_SHARES = (0.001, 0.001, 0.048)
-# The level at the first and second looks.
-_EARLY_LOOK_LEVEL = 1 - _LOOK_ERROR_SHARES[0]
-_FINAL_LOOK_LEVEL = 1 - _LOOK_ERROR_SHARES[2]
 _REPLICATES = 10_000
 _SEED = 0
 # Enough replicates for a hand-listed distribution's extremes to land on both percentile indices at the early looks.
@@ -547,14 +547,7 @@ class TestBootstrap:
         (0, _EARLY_LOOK_LEVEL), (1, _EARLY_LOOK_LEVEL), (2, _FINAL_LOOK_LEVEL),
     ], ids=["first", "second", "final"])
     def test_each_look_reads_both_measures_at_its_own_level(self, monkeypatch, few_replicates, look_index, expected_level):
-        levels: list[float] = []
-        real_percentile = review_rounds._resample_percentile
-
-        def percentile_spy(sorted_values, level=None):
-            levels.append(level)
-            return real_percentile(sorted_values, level=level)
-
-        monkeypatch.setattr(review_rounds, "_resample_percentile", percentile_spy)
+        levels = _record_percentile_levels(monkeypatch)
         sample = [
             *_arm_prs("on", _FLOOR, first_number=1, lines=10, rounds=6, cost=1.0),
             *_arm_prs("off", _FLOOR, first_number=100, lines=10, rounds=5, cost=1.0),

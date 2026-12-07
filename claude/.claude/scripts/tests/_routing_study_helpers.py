@@ -1,7 +1,8 @@
 """Fixture builders and fixed text for the routing-study subcommand's tests."""
 from __future__ import annotations
 
-from transcript_analysis import pr_cost_ledger
+import pytest
+from transcript_analysis import pr_cost_ledger, review_rounds
 
 from ._pr_cost_helpers import (
     _CURRENT_PR_COST_HEADER_LINE,
@@ -26,6 +27,12 @@ _BELOW_FLOOR_PREFIX = "# size bucket below the floor: "
 # docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study entry: "fewer than 20
 # PRs of either arm".
 _FLOOR = 20
+
+# The same entry: "shares of 0.1%, 0.1% and 4.8% in look order". The level is one minus the share.
+_LOOK_ERROR_SHARES = (0.001, 0.001, 0.048)
+# The level at the first and second looks.
+_EARLY_LOOK_LEVEL = 1 - _LOOK_ERROR_SHARES[0]
+_FINAL_LOOK_LEVEL = 1 - _LOOK_ERROR_SHARES[2]
 
 _BETTER = "better"
 _WORSE = "worse"
@@ -126,6 +133,20 @@ def _labelled_line(label: str, row: dict) -> str:
 
 def _pool_text(*row_lines: str, provenance: str | None = None, header: str = _RUN_FILE_HEADER_LINE) -> str:
     return "\n".join([provenance or _provenance_line(), header, *row_lines]) + "\n"
+
+
+def _record_percentile_levels(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
+    """Spy on `review_rounds._resample_percentile`: the returned list gains each call's `level`, None when the caller
+    passed none."""
+    levels: list[float | None] = []
+    real_percentile = review_rounds._resample_percentile
+
+    def percentile_spy(sorted_values, level=None):
+        levels.append(level)
+        return real_percentile(sorted_values, level=level)
+
+    monkeypatch.setattr(review_rounds, "_resample_percentile", percentile_spy)
+    return levels
 
 
 def _study_log_row(session_id: str, logged_at: str, *, routing: str | None, pilot: str | None = "false") -> dict:

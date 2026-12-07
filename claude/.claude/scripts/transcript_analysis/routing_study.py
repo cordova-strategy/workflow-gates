@@ -62,7 +62,7 @@ _BOOTSTRAP_SEED = 0
 
 _LOOK_NAMES: tuple[str, ...] = ("first", "second", "final")
 
-# config-keys.psv:104. routing_guard names no constant for this key.
+# routing_guard names no constant for this key.
 _DISPOSITION_CHALLENGE_PILOT_KEY = "architect_disposition_challenge_pilot"
 _LABEL_KEYS: tuple[str, ...] = (routing_guard._ROUTING_KEY, _DISPOSITION_CHALLENGE_PILOT_KEY)
 
@@ -119,9 +119,7 @@ _ORIGIN_UNRESOLVED_MESSAGE = f"{_COMMAND}: the origin of the checkout holding th
 _NO_ACCOUNT_OPTED_IN_MESSAGE = (
     f"{_COMMAND}: no declared account is opted in (pr_cost_recording) -- see docs/pr-cost.md"
 )
-_CONFIG_READER_NOTICE = (
-    f"{_COMMAND}: the config reader reported a problem; its message is withheld because it can name a path"
-)
+_CONFIG_READER_NOTICE = f"{_COMMAND}: {routing_guard._CONFIG_READER_NOTICE_TAIL}"
 _POOL_FORMAT_REFUSAL = (
     "not this checkout's run-file format (study revision, origin or header differs) -- run every machine from a checkout"
     " of this repository with the same origin at the same commit, and run routing-study there again"
@@ -151,7 +149,7 @@ class _StudyPr(NamedTuple):
 
 
 class _LookRead(NamedTuple):
-    """The latest closed look's index, or None, its sample, and the arms below the next look's count in `_ARMS` order."""
+    """`arms_below_next` is in `_ARMS` order."""
 
     index: int | None
     sample: list[_StudyPr]
@@ -223,7 +221,6 @@ def _log_timeline(log: routing_guard._SessionConfigKeysLog) -> _LogTimeline:
 
 
 def _logged_label(merged_at: str, timeline: _LogTimeline) -> str:
-    """The label read from the latest row of any session at or before the merge."""
     merged_ts = corpus._parse_ts(merged_at)
     if merged_ts is None:
         return _LABEL_NONE
@@ -263,7 +260,6 @@ def _ledger_file_missing(config_dir: Path) -> bool:
 
 
 def _labelled_account_rows(account_root: Path, ordinal: int, host: str, repo: str) -> list[tuple[str, dict]]:
-    """The account's current rows for `host` and `repo`, each with its logged label."""
     config_dir = account_root.parent
     if _ledger_file_missing(config_dir):
         print(f"{_COMMAND}: account-{ordinal}: no pr-cost ledger file, so it adds no row", file=sys.stderr)
@@ -371,7 +367,6 @@ def _capture_key(row: Mapping) -> tuple[str, str, int, str, str]:
 
 
 def _first_duplicated_source(sources: Sequence[Sequence[tuple[str, dict]]]) -> int | None:
-    """The index of the first source holding a capture an earlier source holds, else None."""
     seen: set[tuple[str, str, int, str, str]] = set()
     for source_index, source in enumerate(sources):
         source_keys = {_capture_key(row) for _, row in source}
@@ -461,7 +456,6 @@ def _eligible_in_merge_order(prs: Sequence[_StudyPr]) -> list[_StudyPr]:
 
 
 def _close_position(eligible: Sequence[_StudyPr], count: int) -> int | None:
-    """The position of the first PR at which both arms hold `count` eligible PRs, else None."""
     held = dict.fromkeys(_ARMS, 0)
     for position, pr in enumerate(eligible):
         held[pr.label] += 1
@@ -582,7 +576,6 @@ def _arm_figures(
 
 
 def _analyze_look(sample: Sequence[_StudyPr], look_index: int) -> _LookFigures:
-    """Drops each size bucket holding fewer than the floor of either arm, then reads both measures over the rest."""
     bucket_count = len(review_cost_by_size._size_bucket_bounds())
     bucket_of = {pr.number: review_cost_by_size._size_bucket_index(pr.lines) for pr in sample}
     by_bucket_and_arm = {
@@ -591,11 +584,9 @@ def _analyze_look(sample: Sequence[_StudyPr], look_index: int) -> _LookFigures:
         )
         for bucket in range(bucket_count) for arm in _ARMS
     }
-    # A floor of at least one keeps both arms in every kept bucket, so every ratio stays defined.
-    floor = max(_MIN_PRS_PER_BUCKET_AND_ARM, 1)
     kept_buckets = {
         bucket for bucket in range(bucket_count)
-        if all(len(by_bucket_and_arm[(bucket, arm)]) >= floor for arm in _ARMS)
+        if all(len(by_bucket_and_arm[(bucket, arm)]) >= _MIN_PRS_PER_BUCKET_AND_ARM for arm in _ARMS)
     }
     arms = {arm: _arm_figures(arm, sample, bucket_of, kept_buckets, bucket_count) for arm in _ARMS}
     below_floor_count = sum(1 for pr in sample if bucket_of[pr.number] not in kept_buckets)
@@ -629,7 +620,7 @@ def _short_arm_phrase(arms_below_next: tuple[str, ...], next_index: int) -> str:
 def _stdout_line(
     look_index: int | None, rounds_readout: str | None, cost_readout: str | None, arms_below_next: tuple[str, ...],
 ) -> tuple[str, int]:
-    """The line and its exit code. A can't-tell rounds readout before the final look cannot stop the study."""
+    """A can't-tell rounds readout before the final look cannot stop the study."""
     if look_index is None:
         return f"{_COMMAND}: no look yet ({_short_arm_phrase(arms_below_next, 0)})", _EXIT_NOT_DEFINITE
     look_name = _LOOK_NAMES[look_index]
@@ -713,7 +704,7 @@ def _state_folder() -> Path:
 
 
 def _next_run_file_name(machine_label: str, entry_names: Iterable[str]) -> str:
-    """One above the highest number among this label's run files, compared as integers, or 1 when it has none."""
+    """Numbers compare as integers, and a name counts only when it matches the whole run-file pattern."""
     run_file_pattern = re.compile(f"run-{re.escape(machine_label)}-([0-9]+){re.escape(_RUN_FILE_SUFFIX)}")
     numbers = [int(match.group(1)) for name in entry_names if (match := run_file_pattern.fullmatch(name))]
     return f"run-{machine_label}-{max(numbers, default=0) + 1}{_RUN_FILE_SUFFIX}"
@@ -752,7 +743,7 @@ def _run(args: argparse.Namespace) -> None:
     host, repo = origin
     provenance_line = _provenance_line(host, repo)
 
-    pool_args = list(getattr(args, "pool", None) or [])
+    pool_args = list(args.pool or [])
     pool_sources = [_read_pool_file(pool_arg, provenance_line) for pool_arg in pool_args]
     account_rows = _local_account_rows(scope.resolve_scan_roots(args), host, repo)
     local_rows = [labelled_row for account in account_rows for labelled_row in account.labelled_rows]

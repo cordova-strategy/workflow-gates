@@ -28,6 +28,7 @@ from ._routing_guard_helpers import (
 )
 from ._routing_study_helpers import (
     _BELOW_FLOOR_PREFIX,
+    _FINAL_LOOK_LEVEL,
     _FLOOR,
     _NO_DIFFERENCE,
     _ORIGIN_HOST,
@@ -43,6 +44,7 @@ from ._routing_study_helpers import (
     _pool_row_refusal,
     _pool_text,
     _provenance_line,
+    _record_percentile_levels,
     _rounds_cant_tell_line,
     _rounds_cell,
     _run_file_name,
@@ -264,7 +266,10 @@ class TestMainRun:
 
 
 class TestRoundTrip:
-    """Machine A records on-arm PRs and machine B off-arm PRs, each with three kept PRs at a lowered first look of three.
+    """Machine A records on-arm PRs and machine B off-arm PRs, each with three kept PRs.
+
+    The first-look and final-look tests each lower the look schedule and the per-bucket floor so that three kept PRs
+    per arm reach the look they read.
 
     A's kept PRs carry 6 rounds and B's 5, all at one cost, so the pooled rounds ratio is 1.2 and the cost ratio 1,
     each with no spread.
@@ -345,6 +350,27 @@ class TestRoundTrip:
             _run_file_name(_MACHINE_A_LABEL, 1), _run_file_name(_MACHINE_A_LABEL, 2), _run_file_name(_MACHINE_A_LABEL, 3),
             _run_file_name(_MACHINE_B_LABEL, 1),
         ]
+
+    def test_two_machines_pool_into_the_final_look_read_at_its_level(
+        self, tmp_path, monkeypatch, capsys, lowered_schedule, state_folder, copies_folder,
+    ):
+        lowered_schedule(1, 2, 3)
+        monkeypatch.setattr(routing_study, "_MIN_PRS_PER_BUCKET_AND_ARM", 3)
+        monkeypatch.setattr(routing_study, "_BOOTSTRAP_REPLICATES", 50)
+        levels = _record_percentile_levels(monkeypatch)
+        self._machine_b(tmp_path, monkeypatch)
+        assert _run(capsys).code == 3
+        b_copy = self._copy_of(state_folder / _run_file_name(_MACHINE_B_LABEL, 1), copies_folder, "b-copy.tsv")
+        self._machine_a(tmp_path, monkeypatch)
+
+        pooled = _run(capsys, b_copy)
+
+        assert (pooled.code, pooled.out) == (
+            0, _definite_line("final", _WORSE_AND_NO_DIFFERENCE, _NO_DIFFERENCE) + "\n",
+        )
+        pooled_lines = (state_folder / _run_file_name(_MACHINE_A_LABEL, 1)).read_text().splitlines()
+        assert "# look read: final" in pooled_lines
+        assert levels == [_FINAL_LOOK_LEVEL, _FINAL_LOOK_LEVEL]
 
     def test_a_duplicate_names_the_later_of_two_pool_files(
         self, tmp_path, monkeypatch, capsys, state_folder, copies_folder,

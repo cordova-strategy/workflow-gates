@@ -2456,7 +2456,9 @@ Records stay as history, and the retirement adds its own, as `docs/design-decisi
 - Retire `routing-study` first, because it depends on routing-guard code.
   - `routing_study.py` imports `routing_guard`, so deleting `routing_guard.py` first breaks `routing_study.py`'s import, which `cli.py` loads, and with it every `transcript-analysis.py` subcommand.
   - It passes `level` to `review_rounds._resample_percentile`, so removing that parameter first makes every `routing-study` run that reads a look exit 4.
-  - Retiring it removes its registrations in `cli.py` and `scope.py`, its tests and helpers, and its sections of the docs. It keeps its `CHANGELOG.md` entry and design-record entry.
+  - Retiring it removes its registrations in `cli.py` and `scope.py`, its tests and helpers, and its sections of the docs. It keeps its `CHANGELOG.md` entry and design-record entry, and adds a `Removed` entry. `~/.local/state/routing-study/` remains on disk, and that entry is the only notice that it exists.
+  - It removes its sentences about the `pr_cost_recording` key from the `config-keys.psv` description of that key and from `docs/pr-cost.md`: the `routing-study` reader names in "The `review_rounds` cell", the `routing-study` sentences in "Data", and the `routing-study` example in "Redacted cross-account export".
+  - It leaves `<config-dir>/machine-id` alone. `docs/pr-cost.md` § "Machine identity" says deleting it mints a new identity, under which every existing row reads as belonging to a different machine.
 - Delete `routing_guard.py` and every other site the verification `git grep` below finds, except the kept sites it lists.
 - Keep the `pr_cost_recording` key, which `pr-cost --record` also reads. Remove only the routing-guard sentences about it in `docs/pr-cost.md` and `config-keys.psv`.
 - Remove `ROUTING_GUARD_CAPTURE_TEST_PATH` and `SESSION_CONFIG_KEYS_LOG_DOC_MD`. The capture test is the only `SCRIPTS_TESTS_DIR` test that reads `docs/session-config-keys-log.md`.
@@ -2466,12 +2468,12 @@ Records stay as history, and the retirement adds its own, as `docs/design-decisi
 - Remove the author-outcome plumbing behind this subcommand's "confirmed" reading: `has_confirmed_marker_write`, `succeeded_tool_use_ids`, and the `is_error` clause in the `author_outcome.py` module docstring's field list. Keep `_is_clean_marker_write` and the "attempted" reading, which author-outcome uses.
 - Keep the `CHANGELOG.md` entry for the subcommand and add a `Removed` entry. The `routing-guard-captures/` directories remain on disk, and that entry is the only notice that they exist.
 
-Each account's captures directory is removed by hand. A code revert leaves those directories inert.
+Each account's captures directory is removed by hand. A code revert leaves those directories inert. `~/.local/state/routing-study/`, with its run files, `counting-runs.txt` and moved copies, is removed by hand the same way, and a code revert leaves it inert.
 
-To verify the retirement, run this from the repository root. It should print only the kept sites: the `CHANGELOG.md` entries, the plans under `.claude/plans/`, the design record, and the `_OUT_COMMAND` label in `test_transcript_ledger_common.py`. A `routing_study` site, such as `routing_study.py` or its tests, means `routing-study` is not retired yet.
+To verify the retirement, run this from the repository root. It should print only the kept sites: the `CHANGELOG.md` entries, the plans under `.claude/plans/`, the design record, and the `_OUT_COMMAND` label in `test_transcript_ledger_common.py`. A `routing-study` or `routing_study` site, such as `routing_study.py`, its tests, a registration in `cli.py` or `scope.py`, or a sentence in `docs/pr-cost.md` or `config-keys.psv`, means `routing-study` is not retired yet.
 
 ```bash
-git grep -nE 'routing[-_]guard|token_sink|collect_tokens'
+git grep -nE 'routing[-_]guard|routing[-_]study|token_sink|collect_tokens'
 ```
 
 The grep does not match the upper-case constants or the author-outcome plumbing above, so grep for their names too, and for `_record_turn_tokens`. These pieces of the `review_rounds.py` plumbing carry none of those names:
@@ -2564,13 +2566,19 @@ The pooling machine is the one machine whose session runs every pooled run. Any 
 5. The pooling session moves the copy into its state folder, as under "Moving a copy in" below.
 6. The pooling session runs the pooled run with each copy as `--pool`.
 
-The AirDrop, the delete and naming where each copy landed are the only steps the owner runs by hand. This route assumes no channel between machines, no SSH and no shared filesystem. A `--pool` argument is a local path, and the command never reaches another machine.
+The AirDrop, the delete and naming where each copy landed are the only steps of the copy route the owner runs by hand. This route assumes no channel between machines, no SSH and no shared filesystem. A `--pool` argument is a local path, and the command never reaches another machine.
 
 The session never reads the file, and the send's tool result carries only metadata, as observed in Claude Code 2.1.336's minified code, so the rows stay out of the session. `display: "attach"` is not what keeps them out, because it only keeps some picture formats as they are. A later version may differ, and nothing checks the result's content beyond step 2.
 
 ### Moving a copy in
 
-The pooling session moves each copy into its state folder under the name it landed with, and never reads it. `<landed-name>` below is that name. `mv -n` never replaces an existing path, as the command's publish never replaces one, but on macOS it can skip a taken name and still exit 0. So the session first runs the `ls` on the destination, which must find no file, and after the move runs it again, which must find the file, and runs `ls` on the landed path, which must now find none. Any other result, or a failed move, goes to the owner.
+The pooling session moves each copy into its state folder under the name it landed with, and never reads it. `<landed-name>` below is that name. The session runs the four commands below in order. A failed move, or any `ls` result other than the one its step names, goes to the owner:
+1. `ls` on the destination finds no file.
+2. `mv -n` moves the copy.
+3. `ls` on the destination finds the file.
+4. `ls` on the landed path finds none.
+
+`mv -n` never replaces an existing path, as the command's publish never replaces one, but on macOS it can skip a taken name and still exit 0.
 
 The session passes each landed path and landed name to a command only as a single-quoted argument, so a space or a shell metacharacter in either stays one argument. A landed path that itself holds a single quote stops the session for the owner. The leading `~/.local/state/routing-study/` stays outside the quotes, so the shell still expands the `~`.
 

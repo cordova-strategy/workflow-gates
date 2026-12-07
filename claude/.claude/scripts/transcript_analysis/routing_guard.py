@@ -170,9 +170,8 @@ _RECORDER_HOOK_BASENAME = "record-session-config-keys.sh"
 _RECORDER_HOOK_PATH = f"~/.claude/hooks/{_RECORDER_HOOK_BASENAME}"
 _HOOK_SUCCESS_ATTACHMENT_TYPE = "hook_success"
 
-_CONFIG_READER_NOTICE = (
-    "routing-guard: the config reader reported a problem; its message is withheld because it can name a path"
-)
+_CONFIG_READER_NOTICE_TAIL = "the config reader reported a problem; its message is withheld because it can name a path"
+_CONFIG_READER_NOTICE = f"{_COMMAND}: {_CONFIG_READER_NOTICE_TAIL}"
 _LOOPS_ONLY_NOTE = (
     "the file holds loops and no key states; delete it and capture again while the branch's sessions are inside retention"
 )
