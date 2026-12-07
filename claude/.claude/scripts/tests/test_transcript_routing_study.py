@@ -174,12 +174,35 @@ class TestLoggedLabel:
         assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "none"
 
     @pytest.mark.parametrize(("pilot", "expected"), [
-        ("true", "pilot"), ("false", "off"), (None, "off"), ("unreadable", "off"),
+        ("true", "pilot"), ("false", "off"), (None, "off"), ("unreadable", "none"),
     ], ids=["on", "false", "absent", "unreadable"])
-    def test_only_a_pilot_value_that_reads_on_makes_a_pr_pilot(self, tmp_path, pilot, expected):
+    def test_a_pilot_value_reading_on_makes_a_pr_pilot_and_one_unreadable_drops_it_as_none(
+        self, tmp_path, pilot, expected,
+    ):
         log = self._log(tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="false", pilot=pilot))
 
         assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == expected
+
+    def test_a_pilot_on_row_reads_pilot_even_when_routing_reads_on(self, tmp_path):
+        log = self._log(tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true", pilot="true"))
+
+        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "pilot"
+
+    @pytest.mark.parametrize("routing", ["true", "false"], ids=["routing-on", "routing-off"])
+    def test_an_unreadable_pilot_value_reads_none_whether_routing_reads_on_or_off(self, tmp_path, routing):
+        log = self._log(
+            tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing=routing, pilot="unreadable"),
+        )
+
+        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "none"
+
+    @pytest.mark.parametrize("routing", ["unreadable", None], ids=["unreadable", "absent"])
+    def test_a_routing_value_with_no_state_reads_none_even_when_the_pilot_is_on(self, tmp_path, routing):
+        log = self._log(
+            tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing=routing, pilot="true"),
+        )
+
+        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "none"
 
     @pytest.mark.parametrize("status", [routing_guard._LogStatus.ABSENT, routing_guard._LogStatus.UNUSABLE])
     def test_an_absent_or_unusable_log_reads_none(self, status):

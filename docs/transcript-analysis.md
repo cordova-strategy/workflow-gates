@@ -22,7 +22,7 @@ Subcommands that write to disk:
 - `pr-cost --record` appends to `$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`. It is gated on the `pr_cost_recording` config key; see the `pr-cost` section below.
 - `routing-guard --capture` publishes one write-once file for each captured branch into `<config-dir>/routing-guard-captures/`. It is gated on the `pr_cost_recording` config key of the account it writes to; see the `routing-guard` section below.
 - `routing-guard --out` writes the one file it names and never overwrites it. It is not gated on a config key of its own, and each listed account's `pr_cost_recording` key still decides whether compute reads that account's files; see the `routing-guard` section below.
-- `routing-study` takes no output path. Each run writes these, and none is gated on a config key of its own. Each declared account's `pr_cost_recording` key still decides whether the run reads that account's ledger rows; see the `routing-study` section below.
+- `routing-study` takes no output path. Each run writes these, and none is gated on a config key of its own. The `pr_cost_recording` key of the active account and of each declared account still decides whether the run reads that account's ledger rows; see the `routing-study` section below.
   - One new `run-<machine>-<N>.tsv` in `~/.local/state/routing-study/`, never overwriting an existing file.
   - That folder, created at mode `0700` when it is missing.
   - `<config-dir>/machine-id` in the first opted-in account, when that file is missing.
@@ -2517,13 +2517,13 @@ Compute, the `--out` file (`routing_guard._out_file_text`):
 
 **Flags.**
 - `--pool FILE` -- repeatable: another machine's run file, pooled with this machine's rows.
-- A top-level `--config-dir` exits 2, because a run covers every declared account.
+- A top-level `--config-dir` exits 2, because a run covers the active account and every declared account.
 
 The subcommand takes no output path, and neither `--projects` nor `--this-repo`.
 
 **What a run reads.**
 - It studies the repository of the checkout holding the script, by that checkout's `origin`, whatever the working directory. A run from another project's checkout therefore never reads that project's rows.
-- It reads every declared account on its machine (see "Corpus scope: the declared-roots file" above), and skips an account whose `pr_cost_recording` key is off without a notice.
+- It reads the active account and every declared account on its machine (see "Corpus scope: the declared-roots file" above), and skips an account whose `pr_cost_recording` key is off without a notice.
 - A non-empty `PR_COST_LEDGER_PATH` exits 2. Rows recorded at that path are not read, because each account's rows must live in its own `<config-dir>/pr-cost-ledger.tsv`.
 - Each account's PRs take their arm from its session config-keys log, which the recorder writes, so a PR merged before the log's first row reads `none`. Check that `ls ~/.claude/hooks/record-session-config-keys.sh` finds the recorder, which is stowed and so the same under every account, and, for each account, that `<config-dir>/.session-config-keys-log.jsonl` holds a row for a session started after the install. A per-account `no usable session config-keys log` stderr notice is the signal for an absent or unusable log.
 - It writes its own machine's rows for the repository to its run file, and computes the readouts over those rows plus every `--pool` file's rows.
@@ -2537,7 +2537,7 @@ Run files stay in the folder for the study's life, a sender's own included. A se
 
 ### One run on each machine
 
-A session runs the command on each machine, from any directory, on another machine through a session the owner connects there. Every such session is logged into an account the owner alone administers, because each run's stdout line, exit code and stderr notices reach that session and cover every opted-in account on its machine:
+A session runs the command on each machine, from any directory, on another machine through a session the owner connects there. Every such session is logged into an account the owner alone administers, because each run's stdout line, exit code and stderr notices reach that session and cover the active account and each declared account on its machine, only while that account's key is on:
 
 ```bash
 python3 ~/.claude/scripts/transcript-analysis.py routing-study
@@ -2546,7 +2546,12 @@ python3 ~/.claude/scripts/transcript-analysis.py routing-study
 The command takes no output path. After it computes the readouts, it publishes one new file, `run-<machine>-<N>.tsv`, in the state folder:
 - `<machine>` is the machine identity in `<config-dir>/machine-id` of the first opted-in account, in sorted order of the accounts' resolved root paths. When that account has no such file, the run creates it, as `pr-cost --record` would. A malformed or uncreatable file exits 1 with empty stdout, naming the account as `account-<K>`. See `docs/pr-cost.md` § "Machine identity" before any delete, because deleting the file makes that account's later captures count as a different machine.
 - `<N>` is one above the highest number among the folder's names that match `run-<machine>-<digits>.tsv` in full, or 1 when there is none. A renamed or suffixed copy, such as `run-<machine>-<digits>.tsv.old`, does not match and is not counted. No other name in the folder sets it, another machine's run files included.
-- The first opted-in account, and with it the label, changes when an account's opt-in flips, when the declared-roots file changes, when that account's `machine-id` is replaced, or when a session runs under an active account that is not declared and sorts before it. One machine can then write run files under more than one label, each label numbered on its own. Two machines that share one identity file share a prefix, so a copy from one can meet a run file of the other on the pooling machine. The label in each machine's first run's stderr line shows whether two machines share one.
+- The first opted-in account, and with it the label, can change in each case below, so one machine can write run files under more than one label, each label numbered on its own:
+  - an account's opt-in flips;
+  - the declared-roots file changes;
+  - that account's `machine-id` is replaced, which changes the label but not which account is first;
+  - a session runs under an active account that is not declared and sorts before it.
+- Two machines that share one identity file share a prefix, so a copy from one can meet a run file of the other on the pooling machine. The label in each machine's first run's stderr line shows whether two machines share one.
 - An unset, empty or relative `HOME` exits 2 with one fixed line, because a relative folder would sit under the working directory.
 - A run's last stderr line names the published file by its name alone, with the folder written as `~/.local/state/routing-study`, so that line does not hold the home path. A `--pool` refusal echoes the argument as the shell expanded it, so it holds the home path when the argument sits under it.
 
@@ -2559,7 +2564,7 @@ The pooling machine is the one machine whose session runs every pooled run. Any 
 1. That machine's session sends the run file its latest run's stderr line named to the owner with `SendUserFile`, without reading the file. It sends:
    - from the main session, never through a subagent;
    - from a session joined to no claude.ai project;
-   - from a session logged into a claude.ai account the owner alone administers, because the file holds every opted-in account's rows.
+   - from a session logged into a claude.ai account the owner alone administers, because the file holds the rows of the active account and of each declared account, but only of an account whose key was on when the run read that account.
 2. If the send's result reports anything but delivery to the user with a `file_uuid`, the session stops. It asks the owner to delete the upload, a project Library file included, before any further step.
 3. The owner shares the file from the phone straight to AirDrop, not saving it to Files, and tells the pooling session where it landed.
 4. The owner deletes the attachment once the copy lands on the pooling machine, or the whole remote-control conversation where the app offers no per-attachment delete. The upload leaves a copy in the provider's file store and in the chat until it is deleted. How long the provider keeps a copy after a delete is not confirmed.
@@ -2568,7 +2573,7 @@ The pooling machine is the one machine whose session runs every pooled run. Any 
 
 The AirDrop, the delete and naming where each copy landed are the only steps of the copy route the owner runs by hand. This route assumes no channel between machines, no SSH and no shared filesystem. A `--pool` argument is a local path, and the command never reaches another machine.
 
-The session never reads the file, and the send's tool result carries only metadata, as observed in Claude Code 2.1.336's minified code, so the rows stay out of the session. `display: "attach"` is not what keeps them out, because it only keeps some picture formats as they are. A later version may differ, and nothing checks the result's content beyond step 2.
+The session never reads the file, and the send's tool result carries only metadata, as a security review traced it in Claude Code 2.1.336's code, which was not re-read when this was written, so the rows stay out of the session. `display: "attach"` is not what keeps them out, because it only keeps some picture formats as they are. A later version may differ, and nothing checks the result's content beyond step 2.
 
 ### Moving a copy in
 

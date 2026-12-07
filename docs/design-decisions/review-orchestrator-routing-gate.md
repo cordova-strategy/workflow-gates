@@ -100,7 +100,7 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - That order groups rows by session, in order of each session's first appearance in the log, then in file order within each session, so it is not append order.
 
 **Exclusions:**
-- A PR drops as `none` when that log is absent or unusable, no row precedes the merge, or the routing value is absent or `unreadable`.
+- A PR drops as `none` when that log is absent or unusable, no row precedes the merge, the routing value is absent or `unreadable`, or the pilot value is `unreadable`.
 - A PR drops as `pilot` when `architect_disposition_challenge_pilot` reads on.
 - The exclusions of `ledger_rounds.select_ledger_prs` apply as in `review-cost-by-size`.
 - The study also drops a PR with no `code-review` round before merge.

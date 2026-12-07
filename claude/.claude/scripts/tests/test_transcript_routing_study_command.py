@@ -450,7 +450,10 @@ class TestStartRefusals:
         outcome = _run(capsys)
 
         self._assert_refused(outcome, 2, state_folder)
-        assert outcome.err == "routing-study: no declared account is opted in (pr_cost_recording) -- see docs/pr-cost.md\n"
+        assert outcome.err == (
+            "routing-study: neither the active account nor a declared account is opted in (pr_cost_recording)"
+            " -- see docs/pr-cost.md\n"
+        )
 
     def test_a_relative_ledger_path_override_is_refused_before_any_ledger_read(
         self, opted_in_account, state_folder, monkeypatch, capsys,

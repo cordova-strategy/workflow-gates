@@ -117,13 +117,16 @@ _LEDGER_PATH_REFUSAL = (
 )
 _ORIGIN_UNRESOLVED_MESSAGE = f"{_COMMAND}: the origin of the checkout holding this command could not be resolved"
 _NO_ACCOUNT_OPTED_IN_MESSAGE = (
-    f"{_COMMAND}: no declared account is opted in (pr_cost_recording) -- see docs/pr-cost.md"
+    f"{_COMMAND}: neither the active account nor a declared account is opted in (pr_cost_recording) -- see"
+    " docs/pr-cost.md"
 )
 _CONFIG_READER_NOTICE = f"{_COMMAND}: {routing_guard._CONFIG_READER_NOTICE_TAIL}"
 _POOL_FORMAT_REFUSAL = (
     "not this checkout's run-file format (study revision, origin or header differs) -- run every machine from a checkout"
     " of this repository with the same origin at the same commit, and run routing-study there again"
 )
+# The provenance line and the header line.
+_POOL_PREAMBLE_LINE_COUNT = 2
 _POOL_ROW_REFUSAL = "not a routing-study row"
 _POOL_ROW_REFUSAL_FIX = "copy the file again"
 _DUPLICATE_CORPUS_REFUSAL = (
@@ -231,7 +234,10 @@ def _logged_label(merged_at: str, timeline: _LogTimeline) -> str:
     routing_state = routing_guard._key_state_in_round_row(routing_guard._ROUTING_KEY, round_row).state
     if routing_state is None:
         return _LABEL_NONE
-    if routing_guard._key_state_in_round_row(_DISPOSITION_CHALLENGE_PILOT_KEY, round_row).state == _ARM_ON:
+    pilot_state = routing_guard._key_state_in_round_row(_DISPOSITION_CHALLENGE_PILOT_KEY, round_row)
+    if pilot_state.cause == routing_guard._CAUSE_UNREADABLE:
+        return _LABEL_NONE
+    if pilot_state.state == _ARM_ON:
         return _LABEL_PILOT
     return routing_state
 
@@ -336,10 +342,10 @@ def _parse_pool_bytes(data: bytes, provenance_line: str) -> list[tuple[str, dict
     if text is None:
         raise _PoolRefusal(f"{_POOL_ROW_REFUSAL} -- {_POOL_ROW_REFUSAL_FIX}")
     lines = text.split("\n")
-    if len(lines) < 2 or lines[0] != provenance_line or lines[1] != _run_file_header_line():
+    if lines[:_POOL_PREAMBLE_LINE_COUNT] != [provenance_line, _run_file_header_line()]:
         raise _PoolRefusal(_POOL_FORMAT_REFUSAL)
     labelled_rows: list[tuple[str, dict]] = []
-    for line_no, line in enumerate(lines[2:], start=3):
+    for line_no, line in enumerate(lines[_POOL_PREAMBLE_LINE_COUNT:], start=_POOL_PREAMBLE_LINE_COUNT + 1):
         if line.startswith("#") or not line.strip():
             continue
         labelled_rows.append(_parse_pool_row(line, line_no))
@@ -792,8 +798,9 @@ def _add_routing_study_subparser(subparsers: argparse._SubParsersAction) -> None
         "routing-study",
         help=(
             "Read whether review-orchestrator routing makes review rounds and whole-PR cost better, worse, no"
-            " meaningful difference or can't tell yet, from every opted-in declared account's pr-cost ledger rows for"
-            " this checkout's repository, pooled with other machines' run files. Prints one fixed-text line; every"
+            " meaningful difference or can't tell yet, from the pr-cost ledger rows of every opted-in account, the"
+            " active one or a declared one, for this checkout's repository, pooled with other machines' run files."
+            " Prints one fixed-text line; every"
             f" figure goes to a new owner-only run-<machine>-<N>.tsv in {_STATE_FOLDER_LABEL}, which also holds this"
             " machine's rows."
         ),

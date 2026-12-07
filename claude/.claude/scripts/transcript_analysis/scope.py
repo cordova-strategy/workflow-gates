@@ -780,7 +780,7 @@ _DO_NOT_PUBLISH_BANNER = (
 # - cost-counts, period-cost, read-cost, reviewer-reads and skill-reinjection build their own single root.
 # - review-cost-by-size builds its own single root by default and calls
 #   resolve_scan_roots under --all-accounts.
-# - routing-study calls resolve_scan_roots itself, because a run covers every declared account.
+# - routing-study calls resolve_scan_roots itself, because a run covers the active account and every declared account.
 _SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR = (
     "cost", "context-distribution", "context-composition", "edit-format", "read-scope", "cache-efficiency",
     "subagents", "subagent-mix", "cost-trend", "cache-rebuild", "plan-boundary",
