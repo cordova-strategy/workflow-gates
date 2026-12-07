@@ -11,6 +11,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`announce-resume-command.sh` names the `/resume-context` route only when it predicts that `/clear` keeps the session where the written file loads.** It predicts from the transcript's `worktree-state` record, a format Claude Code does not document, and from `CLAUDE_PROJECT_DIR`. A session that reached its worktree by `cd` alone, with no `EnterWorktree` binding, now gets the shell command with a reason. Sessions where the hook cannot predict that directory also get the shell command. The hook header's Fail posture and Known gaps name them. The change is live on `git pull`.
 - **`ci-watch.sh` retries while checks register, and `/ready-for-review` and `/pr-description` point at it instead of `gh pr checks`.** The script makes up to 5 `gh pr checks --watch` attempts, 30 seconds apart, while it reports zero checks, so a PR whose checks had not registered yet is no longer reported as having none right away.
   - When no check registers within that 120-second window, the script reports `CI_RESULT: unregistered <reason>` if this checkout's `HEAD` has a workflow file directly under `.github/workflows/` or that directory could not be read, and `CI_RESULT: none <reason>` only when it was read and holds none. Neither says the repo has no CI.
   - `/ready-for-review` reports any `CI_RESULT` line other than `checks` by its reason, and no skill names `gh pr checks` any more.

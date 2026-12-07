@@ -6054,6 +6054,88 @@ _lib_linked_worktree_root() {
   printf '%s' "$root"
 }
 
+# _lib_transcript_worktree_binding TRANSCRIPT
+# Prints the worktree of the session's active EnterWorktree binding, read from the last top-level
+# `worktree-state` record in the Claude Code transcript TRANSCRIPT. Three outcomes:
+#   - exit 0, path printed: that record's worktreeSession is an object whose worktreePath is a
+#     single-line absolute path, holding no JSON-escaped U+0000, that passes _lib_passes_path_char_allowlist.
+#   - exit 0, empty stdout: no line of TRANSCRIPT holds the worktree-state type text, or the last
+#     top-level worktree-state record's worktreeSession is null.
+#   - exit 1, empty stdout, and one stderr line naming the cause, with no path in it:
+#     - `_lib_transcript_worktree_binding: transcript unreadable`: TRANSCRIPT is empty, or not a
+#       readable, non-empty regular file.
+#     - `_lib_transcript_worktree_binding: transcript read failed (status N)`: grep exits with any
+#       status but 0 or 1, a fired cap's 124, 137 or 143 included.
+#     - `_lib_transcript_worktree_binding: record parse failed (status N)`: jq exits non-zero.
+#     - `_lib_transcript_worktree_binding: no top-level worktree-state record parsed`: a line holds the
+#       worktree-state type text, but none parses as a top-level worktree-state record.
+#     - `_lib_transcript_worktree_binding: last worktree-state record reshaped`: the last record lacks
+#       the worktreeSession key, holds a non-null value that is not an object, or names no usable
+#       worktreePath.
+# Raw NUL bytes in a matching line are removed before the line is parsed, so a raw NUL inside worktreePath drops out of the printed path rather than taking the reshaped exit 1.
+# Callers capture it as `if path=$(...); then ...; else ...; fi`, which is safe under
+# `set -euo pipefail`.
+# Claude Code does not document the worktree-state record format.
+_lib_transcript_worktree_binding() {
+  local transcript="${1-}" matching_lines parsed grep_status=0 jq_status=0 binding_path
+  if [ -z "$transcript" ] \
+    || ! _lib_capped test -f "$transcript" 2>/dev/null \
+    || ! _lib_capped test -r "$transcript" 2>/dev/null \
+    || ! _lib_capped test -s "$transcript" 2>/dev/null; then
+    printf '_lib_transcript_worktree_binding: transcript unreadable\n' >&2
+    return 1
+  fi
+  # The group's `2>/dev/null` also silences bash's own notes on the capture, such as an ignored NUL byte or a killed child.
+  { matching_lines=$(_lib_capped grep -a -F -e '"type":"worktree-state"' -- "$transcript" 2>/dev/null); } 2>/dev/null \
+    || grep_status=$?
+  case "$grep_status" in
+    0) ;;
+    1) return 0 ;;
+    *)
+      printf '_lib_transcript_worktree_binding: transcript read failed (status %s)\n' "$grep_status" >&2
+      return 1
+      ;;
+  esac
+  # The capture above has already removed raw NUL bytes, so a line holding them parses as the line without them.
+  # Each matching line parses on its own, so a torn or non-JSON line is skipped rather than failing the whole read.
+  # The records are collected into an array, because last/1 on an empty stream yields null on jq 1.7.1 and no output on 1.8.0 (older versions unchecked).
+  # A grep hit that parses as no top-level record reads as drift or a forged line, not as no binding.
+  { parsed=$(printf '%s\n' "$matching_lines" | _lib_jq -n -R -r '
+      [inputs | fromjson? | select(type == "object") | select(.type == "worktree-state")]
+      | if length == 0 then "unparsed"
+        else last
+          | if has("worktreeSession") | not then "reshaped"
+            elif .worktreeSession == null then empty
+            elif (.worktreeSession | type) == "object"
+              and (.worktreeSession.worktreePath | type) == "string"
+              and (.worktreeSession.worktreePath | startswith("/"))
+              and (.worktreeSession.worktreePath | contains("\n") | not)
+              and (.worktreeSession.worktreePath | explode | all(. != 0))
+            then "bound:" + .worktreeSession.worktreePath
+            else "reshaped" end
+        end' 2>/dev/null); } 2>/dev/null || jq_status=$?
+  if [ "$jq_status" -ne 0 ]; then
+    printf '_lib_transcript_worktree_binding: record parse failed (status %s)\n' "$jq_status" >&2
+    return 1
+  fi
+  case "$parsed" in
+    "") return 0 ;;
+    unparsed)
+      printf '_lib_transcript_worktree_binding: no top-level worktree-state record parsed\n' >&2
+      return 1
+      ;;
+    bound:/*)
+      binding_path="${parsed#bound:}"
+      if _lib_passes_path_char_allowlist "$binding_path"; then
+        printf '%s' "$binding_path"
+        return 0
+      fi
+      ;;
+  esac
+  printf '_lib_transcript_worktree_binding: last worktree-state record reshaped\n' >&2
+  return 1
+}
+
 # _lib_continuity_file_resume_cwd FILE
 # Prints what FILE's own `resume-context` commands say about --cwd. An own
 # command is a line holding a `resume-context` or `*/resume-context` word and a
