@@ -595,11 +595,15 @@ What each gate denies on a failed lookup:
 - `require-plan-review.sh` denies every Write, Edit, MultiEdit and ExitPlanMode.
 - The other two deny only the commands they gate.
 - `require-ready-for-review.sh` also denies when it cannot `cd` into that directory, such as after the directory was removed.
+
+What does not change:
+
+- `require-plan-review.sh` and `require-code-review.sh` still allow when the session's working directory was removed or cannot be entered, because git answers 128 there.
 - In `require-ready-for-review.sh`, a live active marker still releases a `git push` before the lookup and its `cd` run, unless the same call also holds a `gh pr ready` or `gh pr create` that the hook recognizes.
-- The lookup runs before each gate's plan-file and completion-marker checks, so neither a completed review nor the condition-removal recipes below clears this deny.
 
 Recovery:
 
+- The lookup runs before each gate's plan-file and completion-marker checks, so neither a completed review nor the condition-removal recipes below clears this deny.
 - A transient failure, such as a cap kill: retry once.
 - A persistent failure on a blocked Write, Edit, MultiEdit, commit, push or `gh pr` command: the user makes the call from their own editor or terminal, where no hook runs, and repairs git or the filesystem from there.
 - A persistent failure on ExitPlanMode: an editor or terminal cannot perform it, so the agent retries it once the cause is repaired.

@@ -44,6 +44,9 @@
 #    So a commit aimed at another repository or worktree, such as
 #    `git -C <worktree> commit`, is judged on the cwd tree's staged diff or not
 #    at all.
+#  - The gate allows when the session cwd was removed or cannot be entered,
+#    because git answers the repo-root lookup with 128 there.
+#    `require-ready-for-review.sh` denies that state.
 
 set -uo pipefail
 

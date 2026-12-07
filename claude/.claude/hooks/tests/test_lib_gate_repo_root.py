@@ -144,6 +144,7 @@ def test_git_c_gate_allows_when_the_session_cwd_does_not_exist(isolated_home, no
 def test_gate_allows_an_ungated_bash_command_when_the_repo_root_lookup_would_fail(
     isolated_home, non_repo_dir, git_timeout_shim, hook
 ):
+    """Fails if a gate moves its repo-root lookup above its tool-name or command filter."""
     env = git_timeout_shim(_SHIM_MATCHES_REPO_ROOT_LOOKUP, exit_status=1)
 
     _assert_hook_allows(hook, bash_input("git status", cwd=str(non_repo_dir)), non_repo_dir, extra_env=env)
@@ -152,6 +153,7 @@ def test_gate_allows_an_ungated_bash_command_when_the_repo_root_lookup_would_fai
 def test_ready_for_review_live_marker_releases_a_push_when_the_repo_root_lookup_would_fail(
     isolated_home, non_repo_dir, git_timeout_shim
 ):
+    """Fails if the gate moves its repo-root lookup above the live-marker release of a push."""
     session_id = "s"
     seed_live_active_marker(isolated_home, session_id)
     env = git_timeout_shim(_SHIM_MATCHES_REPO_ROOT_LOOKUP, exit_status=1)
