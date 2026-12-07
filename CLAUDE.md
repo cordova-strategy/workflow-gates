@@ -37,7 +37,13 @@ Never commit or publish anything that identifies a specific private project, eng
 - the commit author and committer identity git is configured with;
 - machine details such as home-directory paths, private IPs, and internal hostnames.
 
-Keep the owner's email address out too, contact copy included. Illustrate a plan's cited evidence (command output, file listings) with placeholder paths and names, not your own. For an engagement, write "project" or "private project", never "client". When in doubt, leave it out. The `deny-private-project-refs` hook is a partial backstop: a commit it passes is not cleared. `docs/private-project-redaction.md` describes it.
+Also:
+
+- Keep the owner's email address out, contact copy included.
+- Illustrate a plan's cited evidence (command output, file listings) with placeholder paths and names, not your own.
+- For an engagement, write "project" or "private project", never "client".
+
+When in doubt, leave it out. The `deny-private-project-refs` hook is a partial backstop: a commit it passes is not cleared. `docs/private-project-redaction.md` describes it.
 
 ### Also redact structural fingerprints and provenance
 
