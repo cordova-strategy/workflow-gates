@@ -149,7 +149,7 @@ report_held() {
     2) uncommitted=unknown ;;
   esac
   live_contains "$branch" "$PEER_TIP" && lacks=no
-  if [ "${ALL_WT_LOCK_REASONS[$live_index]}" = "initializing" ]; then
+  if [ "${ALL_WT_LOCK_REASONS[$live_index]}" = "$WORKTREE_ADD_LOCK_REASON" ]; then
     notes="; live worktree unfinished"
   elif [ "$(worktree_canon_path "$live_path")" = "$target" ] \
     && ! { [ -e "$target/agent-reviews" ] || [ -L "$target/agent-reviews" ]; }; then
