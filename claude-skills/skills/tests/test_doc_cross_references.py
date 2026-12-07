@@ -119,16 +119,10 @@ def test_plan_files_rule_cites_hook_threat_model_section() -> None:
         ("CLAUDE.md", "README.md", "Updating after git pull"),
     ],
 )
-def test_pointer_replacing_trimmed_text_resolves_to_real_heading(
+def test_unguarded_pointers_resolve_to_real_headings(
     citing_path: str, expected_target: str, expected_heading: str
 ) -> None:
-    """Two pointers that stand in for trimmed text still resolve to real headings.
-
-    The pointers are the plan-review layer's to `.claude/rules/plan-files.md`
-    and root `CLAUDE.md`'s to `README.md` "Updating after git pull". Deleting
-    either would leave the trimmed content with no route back to it, and the
-    citation-resolution scan only checks citations that exist.
-    """
+    """No other check guards these pointers: the citation scan skips root `CLAUDE.md` and ignores a deleted citation."""
     _assert_citation_resolves_to_heading(
         REPO_ROOT / citing_path,
         expected_target,

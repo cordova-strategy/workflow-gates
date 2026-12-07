@@ -686,7 +686,7 @@ The hook never reads a commit's configured author or committer identity from
 git config or environment variables. When the commit stages a change, an
 identity typed into the command, such as `--author=` or `-c user.name=`, is
 scanned as ordinary command text. Checking the configured identity is reviewer
-discipline, and the "Reviewer discipline only" list in the repo-root `CLAUDE.md` names it.
+discipline.
 
 Four narrower gaps also leave content unscanned: the message of a commit whose
 index matches HEAD, a binary file that a textconv driver maps to text, an

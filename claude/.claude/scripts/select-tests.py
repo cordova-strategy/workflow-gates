@@ -167,8 +167,7 @@ _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: frozenset[str] = frozenset({
 # mirroring PLUGINS_DIR's role for the plugin-generic predicates.
 CLAUDE_TOP_LEVEL_DIR = "claude"
 # Top-level stow package for the skills tree, mirroring CLAUDE_TOP_LEVEL_DIR's
-# role in the repo-wide-scan predicate below (see root CLAUDE.md's repo-layout
-# bullet for why it's a separate package).
+# role in the repo-wide-scan predicate below.
 CLAUDE_SKILLS_TOP_LEVEL_DIR = "claude-skills"
 # Directory name .gitignore excludes at both worktree roots. pyproject.toml's
 # norecursedirs prunes it from collection, so no test under one is ever
