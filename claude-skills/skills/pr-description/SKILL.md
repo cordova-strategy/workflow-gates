@@ -186,10 +186,10 @@ Flag and fix:
 - **Reviewer-action items Claude can answer itself.** Strip claims
   you can verify ("all migrations match precedent" — confirm and
   remove), test counts (those belong in the commit message), and
-  CI placeholders (CI status is `/ready-for-review`'s job —
-  `gh pr checks`). Keep items requiring reviewer judgment: deploy
-  coordination, security-invariant catalog approval, architectural
-  sign-off.
+  CI placeholders (CI status belongs to
+  `ready-for-review/SKILL.md` § "CI watch (out-of-band)"). Keep items
+  requiring reviewer judgment: deploy coordination, security-invariant
+  catalog approval, architectural sign-off.
 - **Content-claim verification.** Read each file the body describes at
   its final state (clean tree = HEAD) and confirm its claims about that
   content (deployment order, feature names, step numbers) still match —

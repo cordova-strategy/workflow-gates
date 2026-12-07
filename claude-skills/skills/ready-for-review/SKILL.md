@@ -169,7 +169,7 @@ Summarize for the user, then (and only then) signal that the branch is ready for
 - Verification: commands run and their results, or "skipped — cache hit."
 - Code review: findings fixed, "none," or "skipped — cache hit."
 - PR description: authored for a new PR, or updated / "already in sync."
-- CI: watch still running — it will report when checks resolve, or check `gh pr checks <n>` yourself. If it already resolved, report that result instead.
+- CI: watch still running — it will report when checks resolve. If it already resolved, report that result instead.
 - Branch: clean, pushed, PR #N ready for review against the base. For an existing PR, name the base step 1 captured (`baseRefName`). Otherwise name the branch on step 6's `Default branch:` or `Base branch:` line. Add step 6's behind-count, with step 6's branch beside it, when step 6 found the branch behind with a clean trial merge.
 - Context budget: re-run `~/.claude/hooks/nudge-handoff-near-context-cap.sh --check`. Report the fresh `estimate`/`threshold` with a handoff recommendation when `over_threshold` or `already_fired` is true, naming `nudge_disabled` inline when it is also true. Omit this line entirely when under threshold. Do not quote the raw `session_id` into prose that may reach the PR body.
 
@@ -179,12 +179,11 @@ Summarize for the user, then (and only then) signal that the branch is ready for
 
 | Terminal line | Do this |
 |---|---|
-| `CI_RESULT: none` | Report "no CI checks had registered for PR `<n>` when `gh` last polled — check `gh pr checks <n>` yourself." Stop. |
-| `CI_RESULT: error <reason>` | Report "couldn't determine CI status for PR `<n>` — check `gh pr checks <n>` yourself." Stop. |
 | `CI_RESULT: checks <json>` | Resolve below. |
+| Any other `CI_RESULT` line | Report its reason for PR `<n>`, then stop. |
 
 **On resolve:**
-1. **Staleness.** If `gh pr view --json headRefOid` no longer matches the `LAUNCH_SHA` in that output, report "superseded by a newer push, no action taken" and stop. If that `gh pr view` call itself fails, report "couldn't determine CI status for PR `<n>` — check `gh pr checks <n>` yourself" and stop, same as a `CI_RESULT: error` above.
+1. **Staleness.** If `gh pr view --json headRefOid` no longer matches the `LAUNCH_SHA` in that output, report "superseded by a newer push, no action taken" and stop. If that `gh pr view` call itself fails, report "couldn't determine CI status for PR `<n>` — re-launch the CI watch" and stop.
 2. **Buckets.** First row matching any check in the snapshot wins:
 
    | Bucket present | Report |
