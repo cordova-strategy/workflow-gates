@@ -40,11 +40,11 @@ ShellCheck flags, `pytest-xdist` debugging, and `scripts/venv-run.sh`.
 **`claude-config` depends on no other repository.** `./install.sh` and every documented workflow must work from a fresh clone of this repo alone. Optional integrations with public, independently-installable tools are permitted only when absent-tool behavior degrades gracefully and nothing here fails without them. A private repository is never an acceptable dependency in any form, optional included. Other repos may consume this one's layout; that coupling is theirs to maintain, not a reason to constrain changes here.
 
 **Footgun: never recommend, or make, a `>>` write to a file under `~/.claude/`
-that is a stow symlink to a git-tracked target** — the append silently stages
-to the public repo; edit the committed file via PR instead. Exception: verify
-a file is actually gitignored (e.g. `.handoff-nudge.log`) before treating it
-as safe to append to — untracked runtime state isn't staged, so appending
-there never leaks to the public repo.
+that is a stow symlink to a git-tracked target.** The append silently stages
+to the public repo, so edit the committed file via PR instead. Exception:
+verify a file is actually gitignored (e.g. `.handoff-nudge.log`) before
+treating it as safe to append to. Untracked runtime state isn't staged, so
+appending there never leaks to the public repo.
 
 **Terminology:** Use "project" / "private project", not "client", in
 `claude-config` prose. The redaction hook is `deny-private-project-refs`.
@@ -89,6 +89,8 @@ default entries. Default: if in doubt, strip it.
 - Internal tool/product names not generally known in open source.
 - Commit SHAs or PR numbers from private repos.
 - Structural fingerprints and private-corpus provenance (see below).
+- The commit author and committer identity that git config or environment
+  variables supply, which the hook never reads.
 - The owner's own email address — the blocklist above has no default
   entries, so nothing catches the owner's own `mailto:` in
   `SECURITY.md`, a PR body, or similar:
