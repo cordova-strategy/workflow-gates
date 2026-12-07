@@ -100,7 +100,7 @@ A gate or deny that cannot reach parity under Cursor is raised to the engineer a
 
 A direct `marker.sh write` in an unprompted mode matches Claude Code's main session, and the Limitations entry "Marker-gated gates" covers it.
 
-A write that newly takes a worktree lock prints no "run `git worktree unlock <path>` if this was unintended" note under Cursor, where Claude Code prints one, because Cursor's hooks reference lists no `additional_context` output for `preToolUse` [unverified: Cursor's hooks reference was not re-read for this claim]. The lock and the collision guard still work.
+A write that newly takes a worktree lock prints no "run `git worktree unlock <worktree root>` if this was unintended" note under Cursor, where Claude Code prints one, because Cursor's hooks reference lists no `additional_context` output for `preToolUse` [unverified: Cursor's hooks reference was not re-read for this claim]. The lock and the collision guard still work.
 
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 
@@ -173,7 +173,7 @@ The paragraph before `## Commands` says why they can deny. There are two ways ou
 
 ### A worktree held by a live process
 
-A write into a linked worktree is denied with "this worktree is held by a live process (pid N, session S) ... ask the engineer in chat, and do not unlock it yourself". The text names the lock's process id, and its session id when the lock records one. An IDE conversation's lock names the `Cursor` main process, so it reads live until Cursor quits, even after the conversation is closed or archived.
+A write into a linked worktree is denied with "this worktree is held by a live process (pid N, session S) ... ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself". The text names the lock's process id, and its session id when the lock records one. An IDE conversation's lock names the `Cursor` main process, so it reads live until Cursor quits, even after the conversation is closed or archived.
 
 Read the process's name with `ps -o comm= -p <pid>`. On macOS the command prints the executable's path, and the adapter compares only its last component. The way out follows that name:
 

@@ -74,7 +74,10 @@ class TestRestoreAuthorizationBoundaryOnCompact:
         (config-dir-unresolvable) no-op this hook's own header already
         documents. Mirrors test_lib_config_gates.py's _lib_sh_with_unreadable_schema
         technique: symlink the hook and _lib.sh/_config.sh into a dir with
-        no config-keys.psv sibling."""
+        no config-keys.psv sibling. A `false` row is planted, and the
+        intact-schema run shows it silences the text."""
+        append_config_rows(isolated_home / ".claude", "authorization_boundary_restore = false\n")
+        assert _run_hook({"source": "compact"}, isolated_home).stdout == b""
         isolated_hook = hook_beside_degraded_schema(tmp_path, RESTORE_BOUNDARY_HOOK)
         result = run_additional_context_session_start_hook(isolated_hook, {"source": "compact"}, isolated_home)
         assert result.returncode == 0
@@ -88,7 +91,10 @@ class TestRestoreAuthorizationBoundaryOnCompact:
         above) must not silently suppress this advisory restatement either
         -- _config_enabled's exit 4 for this shape routes to the same
         stays-armed arm as exit 3. Copies the real config-keys.psv with
-        only authorization_boundary_restore's own row removed."""
+        only authorization_boundary_restore's own row removed. A `false` row
+        is planted, and the intact-schema run shows it silences the text."""
+        append_config_rows(isolated_home / ".claude", "authorization_boundary_restore = false\n")
+        assert _run_hook({"source": "compact"}, isolated_home).stdout == b""
         isolated_hook = hook_beside_degraded_schema(
             tmp_path, RESTORE_BOUNDARY_HOOK, schema_without_key="authorization_boundary_restore"
         )
@@ -170,7 +176,10 @@ class TestRestoreAuthorizationBoundaryOnCompact:
     def test_legacy_home_kill_switch_ignored_when_config_dir_set(self, isolated_home, tmp_path):
         """Config-dir resolution is a swap, not a union: a kill switch at the
         legacy $HOME/.claude location produces no suppression once
-        CLAUDE_CONFIG_DIR points elsewhere — the boundary text still emits."""
+        CLAUDE_CONFIG_DIR points elsewhere — the boundary text still emits.
+        A union with this key's default `true` would also emit here.
+        `test_kill_switch_under_config_dir_produces_no_output` is the case
+        that tells a swap from a union."""
         append_config_rows(isolated_home / ".claude", "authorization_boundary_restore = false\n")
         # Control: with CLAUDE_CONFIG_DIR unset the same row suppresses, so it is well-formed.
         control = _run_hook({"source": "compact"}, isolated_home)

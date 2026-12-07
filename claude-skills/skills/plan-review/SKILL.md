@@ -259,7 +259,12 @@ Read `${CLAUDE_SKILL_DIR}/ROUTING.md` with the Read tool before any spawn decisi
 
 Start with which domains were detected, Step 4's `declared:` value, and which plan sections/phases were reviewed. Then list spawned specialists with owned item IDs from ROUTING.md's Item ownership table (e.g., `staff-data-engineer: D1, D4; ciso-reviewer: S1, S3–S5, D4 co-ownership`); if none, write "No specialists spawned — generalist review only."
 
-**Every finding a spawned reviewer returns must appear in the rendered output.** Before writing the verdict, cross-check the assembled findings list against what each spawned reviewer actually returned — its findings file when one was written, its inline return otherwise — a finding present there and omitted from the final output is a defect in this step, not a judgment call. A finding folded into another under Reconciliation's dedup rule (ROUTING.md) counts as present only if both reviewers are attributed at the merged entry.
+**Every finding a spawned reviewer returns must appear in the rendered output.** Before writing the verdict, cross-check the assembled findings list against what each spawned reviewer actually returned — its findings file when one was written, its inline return otherwise — a finding present there and omitted from the final output is a defect in this step, not a judgment call. A finding folded into another under Reconciliation's dedup rule (ROUTING.md) or the **Same-decision findings.** rule below counts as present only if every reviewer whose finding the entry folds in is attributed there.
+
+**Same-decision findings.** Render findings at different plan sites as one entry when the only thing that resolves each is the engineer's answer to one question. Merge on the question asked, never on a shared site or wording alone.
+- The entry states the question once.
+- It names every checklist item and plan site the folded findings name, and attributes every reviewer.
+- A finding that also needs a fix of its own stays a separate entry.
 
 For each finding, state:
 1. **Which checklist item** (ID and name, e.g., "B3 — Breaking intermediate states")
