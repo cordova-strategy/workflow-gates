@@ -2,6 +2,14 @@
 
 *2026-10-29.*
 
+**Superseded in part by [The `/code-review` disposition challenge is a standing rule that stops only on a DEFER row](architect-disposition-challenge-standing-rule.md) (2026-12-06):** the pilot ends without evaluation, the rule runs on every qualifying round with no key, and the key's schema row is deleted. That bears on these sites:
+- The evaluation, both windows, the ad-hoc note, the Reader contract, "Enabling, checking, disabling" and the Revert contract no longer run. No outcome triggers a revert. The Revert contract's "not the rollback" line does not apply to the new record's change. Any artifact outside the repository they set up serves no step.
+- "How a flip is resolved" and "Why a missing verdict stops": the flip stop and the no-verdict stop apply to DEFER rows only, and an unconceded flip leaves an ADDRESS row ADDRESS.
+- The lead paragraph, "The key" and "Cost to every stow consumer": the key, its `config-get.sh` call and its scaffolded row are gone, and a statement about a key-on round or account now holds for every qualifying round on every account.
+- Known gaps: the end-of-window DEFER list, the guardrails, the metric and every count or figure catch or show nothing. The `layer`-mark bullet's flip toward DEFER no longer stops. The engineer waived for this change the notice correction that the bullet on a human answer quoted in the PR body requires before enabling. The new record states the steered-`Edit` residual in place of the pilot record's bullet on it.
+
+Everything else here stands.
+
 **Superseded in part (2026-11-24):** the fix-plan pilot's region is removed, so this rule's region no longer names a fix-plan table. The "Which rows are challenged" bullet on rows after `fix-plan: fell-back`, and the two Known-gaps limbs naming a fix-plan-table row and a valid fix-plan table, describe text the region no longer holds. On a revert of this pilot, read "Revert contract"'s "return the generic config-get test's comment to one pilot region" as dropping that comment's pilot-region sentences. The generic config-get test's comment now names only this pilot's region.
 
 **Partially superseded by [Second window, fixed before re-enabling](#second-window-fixed-before-re-enabling) (2026-11-21):** the first window ended not evaluated. The second window runs under that section's values and rules, dated as its "The six values" bullet states. That bears on these sites:

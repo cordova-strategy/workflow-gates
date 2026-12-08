@@ -20,7 +20,8 @@ set -euo pipefail
 # script's own exit 1 (sentinel disabled, unreadable, or malformed) by the
 # `|| exit 1` below -- pr_cost_disclosure's own content-matches trim/fold
 # lives once, in _config.sh.
-mode=$(_config_value pr_cost_disclosure) || exit 1
+# The 2>/dev/null keeps _config.sh warnings, which can name the config file's path, out of a public PR body.
+mode=$(_config_value pr_cost_disclosure 2>/dev/null) || exit 1
 [[ "$mode" == "dollars" ]] || exit 1
 
 branch=$(git rev-parse --abbrev-ref HEAD)
