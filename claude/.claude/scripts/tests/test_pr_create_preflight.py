@@ -21,7 +21,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import SKILLS_DIR, init_git_repo_with_commit
+from helpers import (
+    PR_TITLE_CHARACTER_LIST,
+    PR_TITLE_MAX_CHARACTERS,
+    PR_TITLE_STOP_REASON_CODE,
+    SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE,
+    SKILLS_DIR,
+    init_git_repo_with_commit,
+)
 
 from .conftest import _INHERITED_GIT_VARIABLES
 
@@ -36,8 +43,10 @@ _PATH_ALLOWED_CHARACTERS = string.ascii_letters + string.digits + "._/-"
 _PATH_PATTERN_FOR_FIXTURES = r"/[A-Za-z0-9._/-]*"
 
 _USAGE_LINE_PREFIX = "REASON: usage: "
-_TITLE_SENTENCE_START = "REASON: not-plain-word: the title is empty or holds a character outside"
+_FOUR_WORD_CREATE_ARGV = ["create", "/a", "summary", "extra"]
+_TITLE_SENTENCE_START = f"REASON: {PR_TITLE_STOP_REASON_CODE}: the title is empty or holds a character outside"
 _PATH_SENTENCE_START = "REASON: not-plain-word: the body path is not absolute or holds a character outside"
+_TITLE_NOT_PLAIN_LINE = f"{_TITLE_SENTENCE_START} {PR_TITLE_CHARACTER_LIST}."
 
 _WHITESPACE_BYTES = (b" ", b"\t", b"\n", b"\v", b"\f", b"\r")
 
@@ -217,16 +226,16 @@ class TestTitle:
         title = _title_for(preflight, branch)
 
         assert title == expected_title
-        assert len(title) <= 70
+        assert len(title) <= PR_TITLE_MAX_CHARACTERS
 
-    def test_an_id_whose_prefix_fills_70_characters_cuts_to_the_id_and_colon(self, preflight) -> None:
-        long_id = "A" * 66 + "-1"
-        assert len(long_id) + len(": ") == 70
+    def test_an_id_whose_prefix_fills_the_cap_cuts_to_the_id_and_colon(self, preflight) -> None:
+        long_id = "A" * (PR_TITLE_MAX_CHARACTERS - len("-1") - len(": ")) + "-1"
+        assert len(long_id) + len(": ") == PR_TITLE_MAX_CHARACTERS
 
         title = _title_for(preflight, long_id + "/x")
 
         assert title == long_id + ":"
-        assert len(title) == 69
+        assert len(title) == PR_TITLE_MAX_CHARACTERS - 1
 
     def test_the_table_literals_have_the_lengths_the_rows_name(self) -> None:
         assert len(_TITLE_70) == 70
@@ -255,7 +264,7 @@ class TestSinkRule:
         stop = _stop_of(preflight, preflight._require_plain_title, "ab" + hazard + "cd")
 
         assert stop is not None
-        assert stop[0] == "not-plain-word"
+        assert stop[0] == PR_TITLE_STOP_REASON_CODE
 
     @pytest.mark.parametrize("hazard", ['"', "$", "`", "\\", "'", ";", "<", "[", "\t", "é"], ids=repr)
     def test_path_rule_refuses_a_hazard_inside_an_accepted_value(self, preflight, hazard: str) -> None:
@@ -290,6 +299,16 @@ class TestSinkRule:
         }
 
         assert accepted == set(_TITLE_ALLOWED_CHARACTERS)
+
+    def test_title_character_list_names_the_allowed_set(self) -> None:
+        ranges_and_symbols, separator, last_item = PR_TITLE_CHARACTER_LIST.rpartition(" and ")
+        assert (separator, last_item) == (" and ", "space")
+        named = {" "}
+        for token in ranges_and_symbols.split():
+            first, dash, last = token.partition("-")
+            named |= set(map(chr, range(ord(first), ord(last) + 1))) if first and dash and last else {token}
+
+        assert named == set(_TITLE_ALLOWED_CHARACTERS)
 
     def test_path_rule_accepts_exactly_the_allowed_set_across_code_points_0_to_255(self, preflight) -> None:
         accepted = {
@@ -505,6 +524,16 @@ class TestMain:
         assert plain_missing.stdout.startswith("REASON: body-unreadable: ")
         assert spaced_missing.stdout.startswith(_PATH_SENTENCE_START)
 
+    def test_the_path_stop_line_does_not_name_the_title(self, preflight, monkeypatch, capsysbinary) -> None:
+        """Step 8 rewrites the summary only on a not-plain-word line that names the title, so this stop must not name it."""
+        _pretend_head(preflight, monkeypatch, "topic/fix-it")
+
+        result = _run_main(preflight, capsysbinary, ["create", "relative"])
+
+        assert result.status == 3
+        assert result.stdout.startswith(_PATH_SENTENCE_START)
+        assert "title" not in result.stdout.lower()
+
     def test_a_detached_head_stops_before_the_sink_rule_judges_a_bad_path(
         self, preflight, monkeypatch, capsysbinary
     ) -> None:
@@ -536,8 +565,8 @@ class TestMain:
 
     @pytest.mark.parametrize(
         "argv",
-        [[], ["create"], ["create", "/a", "/b"], ["ticket", "extra"], ["unknown"], ["-h"], ["--help"], [""]],
-        ids=["none", "create-no-path", "create-two-paths", "ticket-extra", "unknown-mode", "dash-h", "help", "empty"],
+        [[], ["create"], _FOUR_WORD_CREATE_ARGV, ["ticket", "extra"], ["unknown"], ["-h"], ["--help"], [""]],
+        ids=["none", "create-no-path", "create-four-words", "ticket-extra", "unknown-mode", "dash-h", "help", "empty"],
     )
     def test_usage_errors_exit_2_with_one_usage_line(self, preflight, capsysbinary, argv: list[str]) -> None:
         result = _run_main(preflight, capsysbinary, argv)
@@ -548,14 +577,96 @@ class TestMain:
         assert result.stderr == b""
 
     def test_the_usage_line_is_the_fixed_sentence_and_echoes_no_argument(self, preflight, capsysbinary) -> None:
-        result = _run_main(preflight, capsysbinary, ["create", "/a", "/b"])
+        result = _run_main(preflight, capsysbinary, _FOUR_WORD_CREATE_ARGV)
 
         assert result.status == 2
-        assert result.lines == [_USAGE_LINE_PREFIX + preflight._USAGE_SENTENCE]
+        assert result.lines == [
+            "REASON: usage: pr-create-preflight.py ticket | pr-create-preflight.py create <body path> [<summary>]"
+        ]
 
     def test_the_line_builder_refuses_an_unknown_key(self, preflight) -> None:
         with pytest.raises(RuntimeError):
             preflight._line("OTHER", "x")
+
+
+_SUMMARY_60 = "aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee fffff"
+_SUMMARY_61 = "aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffff"
+_PREFIXED_SUMMARY_TITLE_70 = "TICKET-1: aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee fffff"
+
+# (branch, summary, expected title). Expected values are literals, so none comes from the code under test.
+_SUMMARY_TITLE_ROWS = [
+    pytest.param("TICKET-1/x", "Fix the bug", "TICKET-1: Fix the bug", id="ticket-branch-prepends-the-prefix"),
+    pytest.param("TICKET-1/x", "TICKET-1: Fix it", "TICKET-1: Fix it", id="summary-led-by-the-ticket-id-keeps-one"),
+    pytest.param("topic/x", "TICKET-1: Fix it", "TICKET-1: Fix it", id="no-ticket-branch-keeps-a-leading-id"),
+    pytest.param("TICKET-1/x", "Revert TICKET-1: fix", "TICKET-1: Revert TICKET-1: fix", id="a-later-ticket-id-stays"),
+    pytest.param("TICKET-1/x", "TICKET-1: TICKET-1: Fix", "TICKET-1: TICKET-1: Fix", id="a-repeated-leading-id-drops-once"),
+    pytest.param("TICKET-1/x", "TICKET-1 Fix", "TICKET-1: TICKET-1 Fix", id="a-leading-id-without-a-colon-stays"),
+    pytest.param("TICKET-1/x", "TICKET-1:Fix", "TICKET-1: TICKET-1:Fix", id="a-leading-id-attached-to-a-word-stays"),
+    pytest.param("TICKET-1/x", "ticket-1: Fix", "TICKET-1: ticket-1: Fix", id="a-leading-id-in-another-case-stays"),
+    pytest.param("TICKET-1/x", "TICKET-12: Fix", "TICKET-1: TICKET-12: Fix", id="a-longer-leading-id-stays"),
+    pytest.param("TICKET-1/x", "  TICKET-1: Fix", "TICKET-1: Fix", id="a-leading-id-after-spaces-drops"),
+    pytest.param("topic/x", "Fix the bug", "Fix the bug", id="no-ticket-gives-the-summary-alone"),
+    pytest.param("topic/x", "  Fix   the bug  ", "Fix the bug", id="repeated-leading-trailing-spaces-collapse"),
+    pytest.param("TICKET-1/x", _SUMMARY_60, _PREFIXED_SUMMARY_TITLE_70, id="60-character-summary-prints-70-whole"),
+    # Dropping the leading ID after the cut instead would lose the last two words.
+    pytest.param(
+        "TICKET-1/x",
+        "TICKET-1: " + _SUMMARY_60,
+        _PREFIXED_SUMMARY_TITLE_70,
+        id="leading-id-drops-before-the-70-character-cut",
+    ),
+    # Cutting the summary alone and then prepending would print 71 characters.
+    pytest.param("TICKET-1/x", _SUMMARY_61, _PREFIXED_FIVE_WORDS_64, id="61-character-summary-cuts-the-whole-title"),
+    pytest.param("topic/it's", "Fix the bug", "Fix the bug", id="summary-replaces-a-refused-slug"),
+]
+
+
+class TestSummary:
+    @pytest.mark.parametrize(("branch", "summary", "expected_title"), _SUMMARY_TITLE_ROWS)
+    def test_a_summary_supplies_the_title_words(
+        self, preflight, plain_tmp_path: Path, monkeypatch, capsysbinary, branch: str, summary: str, expected_title: str
+    ) -> None:
+        _pretend_head(preflight, monkeypatch, branch)
+
+        result = _run_main(preflight, capsysbinary, ["create", _write_body(plain_tmp_path), summary])
+
+        assert (result.status, result.stdout) == (0, "TITLE: " + expected_title + "\n")
+
+    @pytest.mark.parametrize(
+        "summary",
+        ["", "   ", "TICKET-1:", "a\tb", "a\nb", "it's", 'say "hi"', "cost $5", "run `x`"],
+        ids=[
+            "empty-word", "spaces-only", "ticket-id-alone", "tab", "newline", "apostrophe", "double-quote", "dollar", "backtick"
+        ],
+    )
+    def test_a_summary_with_no_words_or_an_unsafe_character_stops_on_the_title(
+        self, preflight, plain_tmp_path: Path, monkeypatch, capsysbinary, summary: str
+    ) -> None:
+        _pretend_head(preflight, monkeypatch, "TICKET-1/fix-it")
+
+        result = _run_main(preflight, capsysbinary, ["create", _write_body(plain_tmp_path), summary])
+
+        assert (result.status, result.stdout) == (3, _TITLE_NOT_PLAIN_LINE + "\n")
+
+    def test_the_summary_literals_have_the_lengths_the_rows_name(self) -> None:
+        assert len(_SUMMARY_60) == 60
+        assert len(_SUMMARY_61) == 61
+        assert len(_PREFIXED_SUMMARY_TITLE_70) == 70
+
+    def test_a_title_at_the_step8_cap_prints_whole_and_one_character_more_cuts_it(
+        self, preflight, plain_tmp_path: Path, monkeypatch, capsysbinary
+    ) -> None:
+        """Ties the cap step 8's compose sentence names, `PR_TITLE_MAX_CHARACTERS`, to the script's cut."""
+        prefix = "TICKET-1: "
+        first_word = "a" * (PR_TITLE_MAX_CHARACTERS - len(prefix) - len(" b"))
+        _pretend_head(preflight, monkeypatch, "TICKET-1/x")
+        body = _write_body(plain_tmp_path)
+
+        at_cap = _run_main(preflight, capsysbinary, ["create", body, first_word + " b"])
+        over_cap = _run_main(preflight, capsysbinary, ["create", body, first_word + " bb"])
+
+        assert (at_cap.status, at_cap.stdout) == (0, f"TITLE: {prefix}{first_word} b\n")
+        assert (over_cap.status, over_cap.stdout) == (0, f"TITLE: {prefix}{first_word}\n")
 
 
 def _docstring_reason_codes(preflight) -> tuple[str, ...]:
@@ -578,13 +689,19 @@ _STOP_SCENARIOS = {
     "empty-title": (
         lambda directory: ["create", _write_body(directory)],
         "topic/---",
-        "not-plain-word",
+        PR_TITLE_STOP_REASON_CODE,
         "_SENTENCE_TITLE_NOT_PLAIN",
     ),
     "unsafe-title": (
         lambda directory: ["create", _write_body(directory)],
         "topic/it's",
-        "not-plain-word",
+        PR_TITLE_STOP_REASON_CODE,
+        "_SENTENCE_TITLE_NOT_PLAIN",
+    ),
+    "unsafe-summary": (
+        lambda directory: ["create", _write_body(directory), "it's done"],
+        "topic/fix",
+        PR_TITLE_STOP_REASON_CODE,
         "_SENTENCE_TITLE_NOT_PLAIN",
     ),
     "relative-path": (
@@ -718,6 +835,22 @@ def _run_script(*arguments: str, cwd: Path, env: dict[str, str] | None = None) -
     )
 
 
+def _run_create_chain(*shell_words: str, cwd: Path) -> subprocess.CompletedProcess:
+    """Runs `<script> create <shell_words> && echo reached` through bash, with each word passed as shell text."""
+    chain = (
+        shlex.quote(sys.executable) + " " + shlex.quote(str(_SCRIPT_PATH))
+        + " create " + " ".join(shell_words) + " && echo reached"
+    )
+    return subprocess.run(
+        ["bash", "-c", chain], cwd=cwd, env=_child_env(), capture_output=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS
+    )
+
+
+def _single_quoted_summary_word(summary: str, apostrophe: str = SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE) -> str:
+    """`summary` as step 8 writes it into the command: one single-quoted word, each `'` written as `apostrophe`."""
+    return "'" + summary.replace("'", apostrophe) + "'"
+
+
 class TestProcessBoundary:
     @pytest.fixture
     def repo(self, plain_tmp_path: Path) -> Path:
@@ -745,20 +878,50 @@ class TestProcessBoundary:
         assert result.stdout.startswith(b"REASON: body-unreadable: ")
         assert result.stderr == b""
 
+    def test_a_summary_passed_through_argv_supplies_the_title(self, repo: Path, plain_tmp_path: Path) -> None:
+        result = _run_script("create", _write_body(plain_tmp_path), "Fix the bug", cwd=repo)
+
+        assert (result.returncode, result.stdout, result.stderr) == (0, b"TITLE: GH-5: Fix the bug\n", b"")
+
     def test_a_stop_ends_an_and_chain_before_the_next_command_runs(self, repo: Path, plain_tmp_path: Path) -> None:
         empty_body = plain_tmp_path / "empty"
         empty_body.write_bytes(b"")
-        chain = (
-            shlex.quote(sys.executable) + " " + shlex.quote(str(_SCRIPT_PATH))
-            + " create " + shlex.quote(str(empty_body)) + " && echo reached"
-        )
 
-        completed = subprocess.run(
-            ["bash", "-c", chain], cwd=repo, env=_child_env(), capture_output=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS
-        )
+        completed = _run_create_chain(shlex.quote(str(empty_body)), cwd=repo)
 
         assert b"reached" not in completed.stdout
         assert completed.stdout.startswith(b"REASON: body-empty: ")
+
+    def test_an_escaped_apostrophe_in_the_summary_reaches_the_title_check_and_ends_the_chain(
+        self, repo: Path, plain_tmp_path: Path
+    ) -> None:
+        completed = _run_create_chain(
+            shlex.quote(_write_body(plain_tmp_path)), _single_quoted_summary_word("It's done"), cwd=repo
+        )
+
+        assert completed.returncode == 3
+        assert b"reached" not in completed.stdout
+        assert completed.stdout == (_TITLE_NOT_PLAIN_LINE + "\n").encode()
+
+    def test_a_substitution_between_two_escaped_apostrophes_never_runs(self, repo: Path, plain_tmp_path: Path) -> None:
+        marker = plain_tmp_path / "substitution-ran"
+        summary_word = _single_quoted_summary_word(f"a'$(touch {marker})'b")
+
+        completed = _run_create_chain(shlex.quote(_write_body(plain_tmp_path)), summary_word, cwd=repo)
+
+        assert completed.returncode == 3
+        assert b"reached" not in completed.stdout
+        assert completed.stdout == (_TITLE_NOT_PLAIN_LINE + "\n").encode()
+        assert not marker.exists()
+
+    def test_a_substitution_between_two_unescaped_apostrophes_runs(self, repo: Path, plain_tmp_path: Path) -> None:
+        """Positive control for the test above: its marker assertion can fail, because the unescaped word runs it."""
+        marker = plain_tmp_path / "substitution-ran"
+        summary_word = _single_quoted_summary_word(f"a'$(touch {marker})'b", apostrophe="'")
+
+        _run_create_chain(shlex.quote(_write_body(plain_tmp_path)), summary_word, cwd=repo)
+
+        assert marker.exists()
 
     def test_git_writing_to_stderr_is_not_relayed(self, plain_tmp_path: Path) -> None:
         plain = plain_tmp_path / "plain"
@@ -828,10 +991,8 @@ class TestSkillContract:
 
     def test_step8_runs_create_mode_and_names_its_keys(self, preflight) -> None:
         section = _skill_section(_STEP8_START, _STEP9_START)
-        command = f"~/.claude/scripts/{_SCRIPT_PATH.name} {preflight._MODE_CREATE} '<path>'"
 
-        assert f"`python3 {command}`" in section
-        assert f"`python3 {command} && gh pr create --title" in section
+        assert f"{_SCRIPT_PATH.name} {preflight._MODE_CREATE} '" in section
         for key in ("TITLE", "REASON"):
             assert key in preflight._KEYS
             assert f"`{key}`" in section
