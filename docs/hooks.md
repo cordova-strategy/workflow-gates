@@ -587,6 +587,28 @@ The user runs `./install.sh` from the claude-config checkout in a separate termi
 A `could not source _lib.sh` deny from an unlinked `_lib.sh`, or from the `_config.sh` it sources, on that layout has the same recovery.
 A failing command in the middle of a gate does not end it, because gates run without `set -e`, and `onFailure` does not cover it. What that gate then does is its own logic, and `require-ready-for-review.sh` documents a fail-open branch.
 
+`require-plan-review.sh`, `require-code-review.sh` and `require-ready-for-review.sh` deny when the repo-root lookup for the session's working directory fails with any status but 128, git's status outside a work tree.
+128 is also git's status for some other fatal errors, such as a dubious-ownership refusal, and those allow too.
+
+What each gate denies on a failed lookup:
+
+- `require-plan-review.sh` denies every Write, Edit, MultiEdit and ExitPlanMode.
+- The other two deny only the commands they gate.
+- `require-ready-for-review.sh` also denies when it cannot `cd` into that directory, such as after the directory was removed.
+
+Exceptions:
+
+- `require-plan-review.sh` and `require-code-review.sh` allow when the session's working directory was removed or cannot be entered, because git answers 128 there.
+- In `require-ready-for-review.sh`, a live active marker releases a `git push` before the lookup and its `cd` run, unless the same call also holds a `gh pr ready` or `gh pr create` that the hook recognizes.
+
+Recovery:
+
+- The lookup runs before each gate's plan-file and completion-marker checks, so neither a completed review nor the condition-removal recipes below clears this deny.
+- A transient failure, such as a cap kill: retry once.
+- A persistent failure on a blocked Write, Edit, MultiEdit, commit, push or `gh pr` command: the user makes the call from their own editor or terminal, where no hook runs, and repairs git or the filesystem from there.
+- A persistent failure on ExitPlanMode: an editor or terminal cannot perform it, so the agent retries it once the cause is repaired.
+- A headless run: it stops and reports the deny, so git and the filesystem must be healthy beforehand.
+
 The skill-review gate's marker recipe spans two halves that update independently: the stowed `marker.sh` (updated by `git pull` in the claude-config checkout) and the installed `skill-management` plugin hook (updated by `claude plugin update`). While the halves disagree, a freshly written skill-review marker can keep denying, because `marker.sh` and the hook hash different diffs mid-merge/cherry-pick/rebase.
 - Stowed half newer than the plugin: refresh the plugin. In an interactive session, ask the user to run `claude plugin update skill-management@claude-config --scope project` in a separate terminal, from the consuming repository's root directory. The `claude` CLI has no cwd-override flag; see the header of `update-claude-config-plugins.sh`. The user then runs `/reload-plugins` in the session (or restarts Claude Code) so the open session loads the new hook. Then re-run `/skill-review`.
 - Plugin newer than the stowed half: the user runs `git pull` in the claude-config checkout, then re-run `/skill-review`.
