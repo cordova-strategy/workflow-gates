@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -81,14 +82,34 @@ def active_bypass_marker_activate_command(skill_label: str) -> str:
     return f"marker.sh activate {skill_label}"
 
 
+def _active_bypass_marker_content(pid: int | str) -> str:
+    """The bytes `marker.sh activate` writes into an active-bypass marker for `pid`."""
+    return f"{pid}\n"
+
+
+def _write_active_bypass_marker_file(
+    config_dir: Path, marker_dir_name: str, session_id: str, content: str, *, age_seconds: int | None = None
+) -> Path:
+    """Write `<config_dir>/<marker_dir_name>/<session_id>` holding `content` and return its path.
+
+    The `age_seconds` stamp is floored, so the marker is never younger than `age_seconds`.
+    A whole-second stamp survives a copy by a `touch -r` of any timestamp precision.
+    """
+    marker_dir = config_dir / marker_dir_name
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker = marker_dir / session_id
+    marker.write_text(content)
+    if age_seconds is not None:
+        stamp = int(time.time()) - age_seconds
+        os.utime(marker, (stamp, stamp))
+    return marker
+
+
 def write_dead_pid_active_bypass_marker(home: Path, marker_dir_name: str, session_id: str) -> Path:
     """Seed `<home>/.claude/<marker_dir_name>/<session_id>` with a dead PID, which the liveness check evicts."""
-    marker = home / ".claude" / marker_dir_name / session_id
-    marker.parent.mkdir(parents=True, exist_ok=True)
     # Above Linux's and macOS's PID ceilings, so no live process can hold it.
     # A literal rather than conftest's _dead_pid, so scripts tests that import this module do not also load the hooks conftest.
-    marker.write_text("99999999")
-    return marker
+    return _write_active_bypass_marker_file(home / ".claude", marker_dir_name, session_id, "99999999")
 
 
 def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
