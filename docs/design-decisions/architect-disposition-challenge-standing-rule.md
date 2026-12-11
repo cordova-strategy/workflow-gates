@@ -2,7 +2,7 @@
 
 *2026-12-06.*
 
-`claude-skills/skills/code-review/SKILL.md`'s `DISPOSITION_RULE:code-review-disposition-challenge` region is canonical for the rule. This record does not restate it and states why the rule has this shape. It supersedes [the pilot record](architect-disposition-challenge-pilot.md) where that record's supersession block says so, and the pilot record's Known gaps still apply where that block leaves them standing.
+`claude-skills/skills/code-review/SKILL.md`'s `DISPOSITION_RULE:code-review-disposition-challenge` region is canonical for the rule. This record does not restate it and states why the rule has this shape. It supersedes [the pilot record](architect-disposition-challenge-pilot.md) where that record's supersession block says so.
 
 ## Scope
 
@@ -26,14 +26,14 @@ Every account `./install.sh` has run on since the key shipped holds the key's li
 
 ## How a dispute resolves
 
-- An unconceded flip leaves an ADDRESS row ADDRESS with no stop. No disposition rule rules out ADDRESS on a row the challenge reaches, and the orchestrator's re-evaluation under the rules did not reach the flip's DEFER. The pilot record's quote of the engineer rejects only sending every flip to the human.
+- An unconceded flip leaves an ADDRESS row ADDRESS with no stop. No disposition rule rules out ADDRESS on a row the challenge reaches, and the orchestrator's re-evaluation under the rules did not reach the flip's DEFER. The pilot record's quote of the engineer rejects only sending every DEFER-ward flip to the human.
 - An unconceded flip on a DEFER row keeps the stop that relays both sides. That flip is the architect's catch for a wrong DEFER, an unmarked invariant finding included. [The not-adopted fix-plan record](architect-fix-plan-pilot-not-adopted.md) records the guardrail that failed on such a DEFER. The enforcement-invariant rule in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition" covers informed consent for such a break.
-- A flip therefore changes a row only through the concession, kept for the reason the not-adopted record gives, or through the human's decision.
+- A flip therefore changes a row only through the concession or through the human's decision.
 - What this gives up: an over-fix the architect argues is still fixed unless the orchestrator concedes, and no human sees that dispute. Each DEFER-row dispute still costs the engineer a question.
 
 ## A row without a verdict
 
-An ADDRESS row stays ADDRESS, because no disposition rule rules it out. A DEFER row keeps one stop, because it would otherwise stand on one judgment of the invariant question where an upheld DEFER has had two. Under `review-orchestrator`, a challenge dispatch that fails or returns nothing usable is a `HALT:` entry whatever its rows. That route therefore halts where the inline route raises no stop, and the kept stop is what reaches the human for a partial return.
+An ADDRESS row stays ADDRESS, because no disposition rule rules it out. A DEFER row keeps one stop, because it would otherwise stand on the orchestrator's judgment alone, where an upheld DEFER also has the architect's verdict. Under `review-orchestrator`, a challenge dispatch that fails or returns nothing usable is a `HALT:` entry whatever its rows. That route therefore halts on a failed dispatch even when every row is ADDRESS, where the inline route raises no stop. A partial return is not a failed dispatch, so for it the kept stop is what reaches the human.
 
 ## The tags
 
@@ -51,7 +51,7 @@ No ledger record or figure backs this change, so the corroboration rule in `docs
 
 ## Rollback
 
-Revert the whole change as one unit, because the region and the schema row depend on each other: a revert of the region alone calls `config-get.sh` for a key with no row, which `claude-skills/skills/tests/test_skills.py` fails. The revert goes live for each consumer on `git pull`.
+Revert the whole change as one unit, because the region and the schema row depend on each other. A revert of the region alone calls `config-get.sh` for a key with no row, which `claude-skills/skills/tests/test_skills.py` fails. The revert goes live for each consumer on `git pull`.
 
 ## Known gaps
 
@@ -64,7 +64,7 @@ The pilot record's Known gaps still apply where its supersession block leaves th
 - A dispatch that keeps failing, or a transient error such as a rate-limit refusal, gives no verdict on every round, with no retry and no opt-out. Inline, a round with only ADDRESS rows then raises no stop, so only those rows' `challenge:no-verdict:` ledger tags show the challenge did not run. A round with a DEFER row repeats the no-verdict stop, and under `review-orchestrator` each round that dispatches it halts.
 - The barred-row sentences, which mark a row barred and keep it unchallenged, have no tripwire and are held only by the whole-region pin.
 - The contradiction route's notice, given once before the human answers a stop here, says patterns such as tracker IDs block the PR-body update that quotes the human's answer. Outside a repository opted in with `.claude/private-projects-optin` nothing scans that quote, so the notice overstates the protection, now at stops every consumer meets. The engineer waived for this change the pilot record's precondition that the notice be corrected first.
-- A first line that is neither `MODE=challenge` nor `MODE=plan-sections` runs as a consult and restarts the branch's round-cap count, and nothing reads the `ran-as-consult` tag.
+- A first line that is neither `MODE=challenge` nor `MODE=plan-sections` runs as a consult and restarts the branch's round-cap count, and nothing reads the `ran-as-consult` tag. A whitespace-only difference the agent misses runs the mode instead, so the count restarts with no consult and no `ran-as-consult` tag.
 - `pr-cost-section.sh`'s discard also hides the warning for a `pr_cost_disclosure` line the reader skips as malformed. When the file has no other conforming line for the key, the legacy `pr-cost-disclosure` file then decides with no signal (`claude/.claude/hooks/_config.sh:369-399, :429-433, :683-713`). A legacy file reading `dollars` makes the script exit 0. `pr-description` embeds that output as pre-approved, with no per-PR check. So a malformed line meant to disable, such as `pr_cost_disclosure = "false"`, still publishes the Cost block. Any other legacy file, or none, withholds the block. The discard changes only the warning, not that outcome. A missing, unreadable or zero-row schema, or a missing or truncated `pr_cost_disclosure` row, also withholds the block with no warning. `config-get.sh pr_cost_disclosure` still prints each skipped-line warning (`claude/.claude/scripts/config-get.sh:70`).
 - Nothing measures the live rule.
 
