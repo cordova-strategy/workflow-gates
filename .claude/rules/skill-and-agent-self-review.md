@@ -28,6 +28,8 @@ fixture is exactly the content the item exists to keep out of the repo.
 
 **Global skill bodies stay platform-agnostic.** Skills under `claude-skills/skills/` install to every stack — don't hardcode engine/platform tokens (`pg_cron`, `net.http_post`, vendor API names); put stack-specific checks in a project-layer skill (`<skill>-<project>/SKILL.md`) loaded via the base skill's project-layer glob. The project-layer glob is for *additive* refinements of a base flow that already runs a complete pass on its own. A flow with no standalone base to layer onto belongs in the consuming repo as its own skill instead.
 
+**A skill for one or a few projects is a marketplace plugin.** A skill that applies to one or a few projects, not broadly to every session, lives in this repo under `plugins/<name>/`, not under `claude-skills/skills/`. See `README.md` § "Plugins (marketplace)" for the layout and each plugin's project-scope install command.
+
 ### When a skill is surfaced by real-world work, abstract first
 
 Keep the failure mode and the fix; drop the trigger's identity.

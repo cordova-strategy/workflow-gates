@@ -44,7 +44,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
 fi
 
 # Defense-in-depth: self-check hook_event_name rather than trust the
-# settings.json matcher alone (repo CLAUDE.md "Hook defense-in-depth").
+# settings.json matcher alone (.claude/rules/hook-conventions.md "Hook defense-in-depth").
 HOOK_EVENT_NAME=$(printf '%s\n' "$INPUT" | _lib_jq -r '.hook_event_name // ""' 2>/dev/null) || exit 0
 [ "$HOOK_EVENT_NAME" = "Notification" ] || exit 0
 

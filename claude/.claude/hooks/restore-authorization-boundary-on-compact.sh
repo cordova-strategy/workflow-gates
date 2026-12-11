@@ -14,7 +14,7 @@
 # so there is no false authorization to correct.
 #
 # Matches "compact" on the SessionStart hook AND self-filters on
-# .source == "compact" per repo CLAUDE.md's hook defense-in-depth rule.
+# .source == "compact" per .claude/rules/hook-conventions.md's hook defense-in-depth rule.
 #
 # The message is the boundary text and the shipping statement in one
 # additionalContext, so the statement sits beside the outside-repository clause
