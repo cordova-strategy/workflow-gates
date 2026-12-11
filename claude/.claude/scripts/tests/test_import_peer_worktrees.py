@@ -652,7 +652,8 @@ def test_failed_removal_of_the_staging_directory_leaves_it_and_does_not_end_the_
         1,
     )
     assert not os.path.lexists(_target(live, "feat") / "agent-reviews")
-    # The positive control for the staging glob that test_copy_failure_is_an_item_until_a_rerun_finishes_the_copy reads through the same helper.
+    # The positive control for the staging glob that
+    # test_copy_failure_is_an_item_until_a_rerun_finishes_the_copy reads through the same helper.
     assert _staging_entries(live) != []
 
 
