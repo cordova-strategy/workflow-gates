@@ -35,7 +35,7 @@ GATE_PATH_PATTERN = r"\.md$"
 OVER_LIMIT_MESSAGE = "over its limit."
 INTERNAL_ERROR_TEXT = "internal error"
 
-# A UTF-8 locale any platform with one installed satisfies: bash counts a two-byte character as one.
+# The bash test every UTF-8 locale passes: bash counts a two-byte character as one.
 UTF8_LOCALE_PROBE_CONDITION = '[ "${#1}" -eq 1 ]'
 
 # Rows pair a blob's bytes with its length in UTF-8 code points.
@@ -53,7 +53,6 @@ CHARACTER_COUNT_CASES = [
     pytest.param(b"", 0, id="empty blob"),
 ]
 
-# Rows pair a blob's bytes with its line count.
 LINE_COUNT_CASES = [
     pytest.param(b"a\n", 1, id="one terminated line"),
     pytest.param(b"a\n\n\n", 3, id="trailing blank lines count"),
@@ -99,7 +98,7 @@ def _blob_length(repo: Path, object_name: str, unit: str, locale: str) -> int:
 def caller_locale(request: pytest.FixtureRequest) -> str:
     """The LC_ALL value the counting call runs under: the C locale, then an installed UTF-8 locale.
     The character count pins LC_ALL=C on its `tr`. A dropped pin shows only under BSD `tr`, which counts bytes
-    under a UTF-8 locale, while GNU `tr` gives the same count either way. A macOS run is the one that catches it."""
+    under a UTF-8 locale, while GNU `tr` gives the same count either way."""
     if request.param == "C":
         return "C"
     return installed_locale_where(
@@ -183,8 +182,7 @@ def _repo_with_committed_files(tmp_path: Path, committed: dict[str, bytes]) -> P
 
 
 def _character_lines(character_count: int) -> bytes:
-    """`character_count` characters, newlines included, in lines of 99 two-byte characters and a newline, so the
-    byte length is not the character length. A partial last line has no newline."""
+    """`character_count` characters, newlines included, mostly two-byte, so the byte length is not the character length."""
     line_characters = 100
     whole_lines, remainder = divmod(character_count, line_characters)
     text = (TWO_BYTE_CHARACTER * (line_characters - 1) + "\n") * whole_lines + TWO_BYTE_CHARACTER * remainder
@@ -321,7 +319,7 @@ class TestGateBadLimitOutput:
         assert "limit_for returned an unrecognized limit for b.md." in run.denials[0]
         assert OVER_LIMIT_MESSAGE not in run.denials[0]
 
-    def test_denies_with_the_existing_text_when_limit_for_is_undefined(self, tmp_path: Path) -> None:
+    def test_denies_naming_the_undefined_limit_for_with_nothing_staged(self, tmp_path: Path) -> None:
         repo = _repo_with_committed_files(tmp_path, {})
 
         run = _run_gate(repo, tmp_path, None)
