@@ -272,8 +272,6 @@ def _prose_and_needle_node_ids(tree: ast.Module) -> set[int]:
 def _docs_read_signals(
     root: ast.AST, *, ignored_node_ids: set[int], repo_root_names: set[str],
 ) -> list[tuple[int, str]]:
-    """(line number, signal kind) for each node under `root` that reads docs/:
-    a docs/ path literal, or an rglob, glob, iterdir or walk over a repo-root name."""
     signals: list[tuple[int, str]] = []
     for node in ast.walk(root):
         if id(node) in ignored_node_ids:
@@ -285,6 +283,7 @@ def _docs_read_signals(
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in _REPO_ROOT_ENUMERATING_CALLS
         ):
+            # `os.walk(REPO_ROOT)` passes the root as its first argument, not as the receiver.
             enumerated = [node.func.value, *(node.args[:1] if node.func.attr == "walk" else [])]
             signals.extend(
                 (node.lineno, f"repo-root enumeration {enumerated_node.id}.{node.func.attr}()")
@@ -314,7 +313,6 @@ def _top_level_definitions(tree: ast.Module) -> dict[str, list[ast.stmt]]:
 
 
 def _referenced_names(root: ast.AST) -> list[tuple[int, str]]:
-    """(line number, name) for every `Name` id, `Attribute` attr and from-import alias under `root`."""
     references: list[tuple[int, str]] = []
     for node in ast.walk(root):
         if isinstance(node, ast.Name):
@@ -378,8 +376,8 @@ def _docs_reading_modules(sources: dict[str, str]) -> dict[str, str]:
 
     A module reaches its own names and those of every scanned module whose
     stem its imports name. Docs-carrying names propagate to a fixed point."""
-    # Gaps:
-    # - A test classified as a non-reader is never re-checked.
+    # The scan is a heuristic and cannot see every shape in which a test reads docs/. Known misses include:
+    # - The audit never re-verifies that a classified non-reader has no real docs/ read, so a later real read goes unreported.
     # - A docs segment that does not start a string literal, such as "../docs/x.md", is unseen.
     # - A repo-root name bound at module level by a call the resolver does not model is not treated as a repo-root read.
     # - An import alias of a repo-root name, such as `from helpers import REPO_ROOT as ROOT`, is not treated as a repo-root read.
@@ -851,7 +849,6 @@ def _docs_audit_problems(
 
 
 def _hand_listed_reader_problems(unseen_readers: dict[str, str], *, repo_root: Path) -> list[str]:
-    """One line per hand-listed reader whose file is missing or does not define its reader function exactly once."""
     problems: list[str] = []
     for test_path, reader_function_name in sorted(unseen_readers.items()):
         test_file = repo_root / test_path
@@ -896,8 +893,9 @@ def _synthetic_audit_inputs(
 
 class TestDocsReadingTestsAudit:
     """Fails when a test whose source the scan flags as reading docs/ is neither
-    selected by a docs/ change nor classified as a non-reader, so a test that
-    starts reading docs/ cannot drop out of a docs/ change's selection unnoticed."""
+    selected by a docs/ change nor classified as a non-reader. The audit never re-verifies that a
+    classified non-reader still has no real docs/ read, and a reader in a shape the scan misses needs
+    a hand entry."""
 
     def test_the_real_corpus_has_no_docs_audit_problem(self):
         result = _mod.select_pytest_targets(["docs/any-doc.md"])
@@ -1441,7 +1439,7 @@ class TestDocsReadingTestsAudit:
         ],
     )
     def test_the_scan_misses_each_documented_gap_shape(self, sources, missed_key):
-        # Pins the `# Gaps:` lines that name a source shape the scan cannot see, so widening the scan is deliberate.
+        # Pins the known-miss lines in `_docs_reading_modules` that name a source shape, so widening the scan is deliberate.
         # The non-reader, in/not-in and docstring lines are pinned by the audit and unflag tests instead.
         # The evals/ and subprocess or importlib lines name no shape to pin.
         assert missed_key not in _docs_reading_modules(sources)
@@ -1474,6 +1472,19 @@ class TestDocsReadingTestsAudit:
         assert _docs_reading_modules(sources) == {
             "claude/.claude/hooks/tests/test_x.py": "line 1: docs/ path literal 'docs/a.md'",
         }
+
+
+class TestTestTreeModules:
+    def test_a_plugin_test_tree_returns_the_modules_directly_under_it_but_not_a_nested_or_outside_py_file(self, tmp_path):
+        plugin_test_module = "plugins/example/tests/test_x.py"
+        plugin_helper_module = "plugins/example/tests/helper_x.py"
+        nested_module = "plugins/example/tests/nested/test_deep.py"
+        outside_module = "plugins/example/not_a_test_tree.py"
+        (tmp_path / nested_module).parent.mkdir(parents=True)
+        for seeded_module in (plugin_test_module, plugin_helper_module, nested_module, outside_module):
+            (tmp_path / seeded_module).write_text("")
+
+        assert _test_tree_modules(tmp_path) == [plugin_helper_module, plugin_test_module]
 
 
 # Each pair is (select-tests.py attribute of a hand-audited AGENTS_DIR target,
