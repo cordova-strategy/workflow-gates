@@ -2,8 +2,8 @@
 # _worktree-lib.sh — shared helpers for worktree scripts.
 #
 # Sourced by cleanup-merged-branches.sh, cleanup-idle-open-pr-worktrees.sh,
-# worktree-removal-status.sh, worktree-ensure.sh, and
-# resume-context-same-session.sh.
+# worktree-removal-status.sh, worktree-ensure.sh,
+# resume-context-same-session.sh, and import-peer-worktrees.sh.
 # Not executable on its own; source it, do not invoke it directly.
 #
 # Provides:
@@ -24,6 +24,7 @@
 #   worktree_ensure_ref_check            — existing local branches that block a create
 #   worktree_ensure_target_check         — path conditions that block a create
 #   worktree_ensure_describe_record      — one-line description of an ALL_WT_* record
+#   WORKTREE_ADD_LOCK_REASON             — the lock reason git writes while a worktree add is in flight
 #
 # FILTER_ARGS is a caller-assigned array (may be empty) that worktree_matches_filter reads.
 # Assign it before calling -- an unassigned array aborts under `set -u`.
@@ -538,6 +539,8 @@ worktree_ensure_name_check() {
   esac
 }
 
+WORKTREE_ADD_LOCK_REASON="initializing"
+
 # worktree_ensure_classify <branch> <canon-main> <canon-cwd> — reads
 # ALL_WT_PATHS, ALL_WT_BRANCHES and ALL_WT_LOCK_REASONS (main checkout first).
 # Prints `absent`, or `<state> <record index>` for the record holding <branch>:
@@ -557,7 +560,7 @@ worktree_ensure_classify() {
       record_path="${ALL_WT_PATHS[$index]}"
       if [ "$index" -eq 0 ]; then
         printf 'in-main %s' "$index"
-      elif [ "${ALL_WT_LOCK_REASONS[$index]}" = "initializing" ]; then
+      elif [ "${ALL_WT_LOCK_REASONS[$index]}" = "$WORKTREE_ADD_LOCK_REASON" ]; then
         printf 'add-unfinished %s' "$index"
       elif [ ! -d "$record_path" ] || [ ! -e "$record_path/.git" ]; then
         printf 'missing %s' "$index"

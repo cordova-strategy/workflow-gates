@@ -216,7 +216,9 @@ class TestKeyRead:
 
 
 def mount_point_until_the_marker_exists(folder: Path):
-    """Keyed to the marker file, not to a call count, so the first comparison and the smoke test still see the mark."""
+    """Keyed to the marker file, not to a call count, so the mark drops when the marker is created,
+    however many comparisons come first.
+    """
     folder_path = str(folder.resolve())
     return lambda path: str(path) == "/" or (str(path) == folder_path and not (folder / SENTINEL_NAME).exists())
 
