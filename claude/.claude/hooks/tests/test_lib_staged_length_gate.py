@@ -1,7 +1,5 @@
 """Unit tests for _lib.sh's _lib_blob_length and the per-file unit handling of _lib_staged_length_gate.
 
-Each test sources _lib.sh in `bash -c`.
-The gate tests also define a recording `emit_deny` and, unless testing its absence, an inline `limit_for`.
 test_check_skill_length.py and test_check_claude_md_length.py cover the callers' own limits, patterns and messages end-to-end.
 """
 from __future__ import annotations
@@ -49,9 +47,7 @@ CHARACTER_COUNT_CASES = [
     pytest.param(b"a\x00b\n", 4, id="NUL byte counts as one character"),
     # Pins the invalid-UTF-8 undercount: a decoder would likely show this byte as a replacement character.
     pytest.param(b"a\x80b", 2, id="stray continuation byte counts zero"),
-    # U+00BF is the two bytes c2 bf: its trailing byte is the top of the deleted range and its lead byte is 0xC2.
     pytest.param(b"\xc2\xbf", 1, id="inverted question mark: top of the deleted range after a 0xC2 lead byte"),
-    # 0x7f is the byte just below the deleted range, so it must count.
     pytest.param(b"\x7f", 1, id="DEL byte just below the deleted range counts one"),
     pytest.param(b"a\n\n\n", 4, id="trailing blank lines count"),
     pytest.param(b"", 0, id="empty blob"),
@@ -67,7 +63,6 @@ LINE_COUNT_CASES = [
     pytest.param((TWO_BYTE_CHARACTER + "\n").encode() * 3, 3, id="multi-byte lines count by newline"),
 ]
 
-# A 40-digit object name no repository holds, and an index path no staged file has.
 ABSENT_OBJECT_NAMES = [
     pytest.param("0" * 40, id="object id absent from the repository"),
     pytest.param(":absent-file.md", id="path absent from the index"),
