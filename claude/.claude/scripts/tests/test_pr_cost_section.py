@@ -764,8 +764,6 @@ class TestMalformedDisclosureLineFallsThroughToLegacySentinel:
     def test_skipped_line_and_legacy_dollars_publish_the_block_without_a_warning(
         self, tmp_path, script_fixture,
     ):
-        """Pins a known gap the standing-rule record states: a line meant to
-        disable the Cost block publishes it when the legacy file reads dollars."""
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
         malformed_line = 'pr_cost_disclosure = "false"'
