@@ -12,6 +12,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`skill-review` and `agent-review` cite the files that now hold the rules they name.** `skill-review` items 11a and 12 pointed at the repo-root `CLAUDE.md`, and `agent-review` item 7 named a "Model Routing" heading that no longer exists. Plugin bumped: `skill-management` 5.1.1 → 5.1.2.
 - **The `/code-review` disposition challenge runs on every qualifying round for every stow consumer, with no config key.** A qualifying round with any unbarred row makes one Opus `plan-architect` dispatch at `effort: xhigh`, which the round's fixes wait for. On an account that never set the key, the challenge's stops and halt are new. See `docs/design-decisions/architect-disposition-challenge-standing-rule.md`.
   - A flip the orchestrator does not concede leaves an ADDRESS row ADDRESS with no stop, tagged `disputed-orchestrator`. On a DEFER row it still stops for the engineer.
   - Inline, an ADDRESS row without a verdict stays ADDRESS with no stop, so a failed challenge on a round with only ADDRESS rows shows only in the branch's ledger. DEFER rows without a verdict stop. Under `review-orchestrator`, a challenge dispatch that fails or returns nothing usable halts the round.

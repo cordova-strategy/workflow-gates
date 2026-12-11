@@ -24,7 +24,7 @@ A few advisory hooks are opt-in and dormant until a contributor explicitly arms 
 
 ## AI agents don't merge their own PRs
 
-If an AI agent opens a PR, it does not also merge it. CI passing is necessary but not sufficient — wait for the maintainer's explicit "merge it." Open-ended instructions like "handle" or "do the swap" cover writing the change and opening the PR, not landing it.
+An AI agent never merges a PR, by any route, including one it opened itself. The maintainer merges.
 
 ## Redaction
 
