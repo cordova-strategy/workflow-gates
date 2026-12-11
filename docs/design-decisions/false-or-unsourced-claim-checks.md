@@ -36,7 +36,7 @@ GH-1683 records the review round that surfaced this.
 `claude/.claude/agents/comment-discipline-reviewer.md` § "Core review angles" states the doc test and the False predicate. This section records only why.
 
 - A feature doc keeps typical use. An atypical case is malformed input or a failure of the environment or a dependency. A doc names one as a category with what the user gets. Its specific shapes or causes stay out, because reading the code shows them.
-- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Neither reviewer raises a left-out atypical case. `staff-product-engineer` raises an omission only when it leaves out a choice the user makes or what that choice changes.
+- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Neither reviewer is meant to raise a left-out atypical case. `staff-product-engineer` raises an omission only when it leaves out a choice the user makes or what that choice changes.
 
 GH-1683 also records the review round that surfaced this.
 
@@ -140,7 +140,7 @@ Measured on fresh single-prompt runs of the reviewer body, with the model reques
 **Not measured:**
 - Every doc cell was a feature doc, but the doc test's "A doc" reaches every doc in the reviewer's scope: skill and agent bodies, README sections, `REFERENCES.md`, other doc files and instruction files such as `CLAUDE.md`.
 - An unhedged "always" or "every" claim that only a malformed-input or failure branch contradicts.
-- A cut that drops a doc's category of malformed input or failure. By design it draws no finding from either reviewer, because neither judges a left-out atypical case false.
+- A cut that drops a doc's category of malformed input or failure. By design it draws no finding from either reviewer.
 
 ## The guard's limit
 
