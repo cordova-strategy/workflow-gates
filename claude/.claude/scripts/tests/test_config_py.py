@@ -27,7 +27,6 @@ _CONFIG_SH = HOOKS_DIR / "_config.sh"
 _PER_ACCOUNT_OPT_IN_KEYS = [
     "architect_fix_plan_pilot",
     "review_orchestrator_routing",
-    "architect_disposition_challenge_pilot",
     "agent_branch_records",
     "test_selection_tracking",
     "round_consult_round2_pilot",
@@ -95,7 +94,6 @@ class TestSchema:
             "test_selection_tracking": "false",
             "architect_fix_plan_pilot": "false",
             "review_orchestrator_routing": "false",
-            "architect_disposition_challenge_pilot": "false",
             "plugin_bootstrap": "true",
             "agent_branch_records": "false",
         }

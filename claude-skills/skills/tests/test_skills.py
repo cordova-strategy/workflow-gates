@@ -916,9 +916,6 @@ def test_every_config_get_key_named_in_a_skill_is_in_the_config_schema() -> None
         ):
             call_sites.append((skill_md_path, key_match.group(1)))
     # pr-description and transcript-analysis each carry one call site.
-    # The disposition-challenge pilot region adds one more; the floor excludes it so
-    # removing that region leaves this test green. Removing or redirecting it fails
-    # test_disposition_rule_anchors_present and its pin test.
     minimum_call_sites = 2
     assert len(call_sites) >= minimum_call_sites, (
         f"found {len(call_sites)} config-get.sh call sites across shipped skills; "
