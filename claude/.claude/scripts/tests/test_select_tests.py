@@ -789,6 +789,7 @@ _DOCS_NON_READING_TESTS: dict[str, tuple[str, ...]] = {
     "imports test_bash_floor.py's docs citation constants and asserts only their text": (
         "claude/.claude/hooks/tests/test_check_python_floor.py",
         "claude/.claude/hooks/tests/test_install_sh_bash_floor.py",
+        "claude/.claude/hooks/tests/test_lib_gate_repo_root.py",
         "claude/.claude/hooks/tests/test_require_respond_pr.py",
     ),
     "globs the repo root with a pattern that cannot reach docs/": (
