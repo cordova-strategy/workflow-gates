@@ -146,7 +146,7 @@ STORED_DESCRIPTION_ALLOWED: frozenset[str] = frozenset({"\n", "\t"})
 # outside it or missing from it.
 _CONFIRMED_DEFECT_FIELDS: frozenset[str] = frozenset({
     "id", "source", "lens", "base_commit", "head_commit", "fix_commit", "fix_date", "description",
-    "path", "file_is_markdown",
+    "path", "file_is_markdown", "file_is_added",
 })
 
 
@@ -164,8 +164,9 @@ class ConfirmedDefect:
 
     `path` is the candidate's `evidence["path"]` -- the head path for a
     `pr-comment` -- and `file_is_markdown` is the engineer-confirmed kind of
-    that file. Both fields are required, so a record missing either fails to
-    load.
+    that file. `file_is_added` is computed, never ruled on: whether `path` is a
+    created file in the change from `base_commit` to `head_commit`. All three
+    fields are required, so a record missing any fails to load.
     """
 
     id: str
@@ -178,6 +179,7 @@ class ConfirmedDefect:
     description: str
     path: str
     file_is_markdown: bool
+    file_is_added: bool
 
     def __post_init__(self) -> None:
         _validate_common(
@@ -201,6 +203,8 @@ class ConfirmedDefect:
         # isinstance, not truthiness: a JSON string like "false" is truthy.
         if not isinstance(self.file_is_markdown, bool):
             raise ValueError(f"file_is_markdown must be a bool, got {self.file_is_markdown!r}")
+        if not isinstance(self.file_is_added, bool):
+            raise ValueError(f"file_is_added must be a bool, got {self.file_is_added!r}")
 
     def to_dict(self) -> dict:
         return asdict(self)

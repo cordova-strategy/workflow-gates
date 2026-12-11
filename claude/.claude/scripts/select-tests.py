@@ -113,8 +113,7 @@ MEASURE_EXPLORE_RECALL = "evals/measure_explore_recall.py"
 MEASURE_EXPLORE_RECALL_TEST = "evals/test_measure_explore_recall.py"
 # A sibling of REVIEW_BENCH_FIXTURES_DIR, not nested under it: a single file
 # directly in evals/fixtures/. MEASURE_EXPLORE_RECALL_TEST's real-fixture
-# test is its only automated-test consumer. The recall scorer also reads it,
-# but at runtime via --fixtures, not through a test.
+# test reads it.
 MEASURE_EXPLORE_RECALL_FIXTURE = "evals/fixtures/explore-recall-cases.json"
 # The one-time Main session adherence gate: its module imports measure_subagent_model_resolution,
 # measure_explore_recall, run_skill_evals and review_bench.runner, so an edit to any of them also needs its tests.
@@ -122,6 +121,10 @@ MEASURE_MAIN_SESSION_RULE_ADHERENCE = "evals/measure_main_session_rule_adherence
 MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST = "evals/test_measure_main_session_rule_adherence.py"
 MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST = "evals/test_main_session_rule_adherence_fixtures.py"
 MAIN_SESSION_RULE_ADHERENCE_FIXTURES_DIR = "evals/fixtures/main-session-rule-adherence"
+# The skill re-injection eval: its module imports measure_subagent_model_resolution, run_skill_evals and
+# review_bench.runner, so an edit to any of them must select its test.
+MEASURE_SKILL_REINJECTION = "evals/measure_skill_reinjection.py"
+MEASURE_SKILL_REINJECTION_TEST = "evals/test_measure_skill_reinjection.py"
 # The seeded projects the gate copies into every sample and hashes into its run header; its tests assert on their content.
 DISPATCH_PROJECT_FIXTURE_DIR = "evals/fixtures/dispatch-project"
 TEMP_PROJECT_FIXTURE_DIR = "evals/fixtures/temp-project"
@@ -134,27 +137,30 @@ EVALS_PROCESS_TEST_HELPERS = "evals/process_test_helpers.py"
 EVALS_TEST_TARGETS = (
     REVIEW_BENCH_TEST_GLOB, REPLAY_BENCH_TEST_GLOB, MEASURE_SUBAGENT_MODEL_RESOLUTION_TEST,
     MEASURE_EXPLORE_RECALL_TEST, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,
-    MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST,
+    MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST, MEASURE_SKILL_REINJECTION_TEST,
 )
 # Applies to every test under evals/, which are exactly EVALS_TEST_TARGETS.
 EVALS_CONFTEST = "evals/conftest.py"
 
-# Every claude/.claude/scripts module the review_bench sources import,
-# transitively -- the transcript_analysis modules and _config_dir.
-# TestSelectPytestTargets' ground-truth test derives this set by walking the
-# imports, so an added import that this set misses fails there.
+# Every claude/.claude/scripts module that the evals/run_*.py and
+# evals/measure_*.py entry points and the review_bench and replay_bench
+# packages import, transitively -- the transcript_analysis modules and
+# _config_dir. TestSelectPytestTargets' ground-truth test derives this set
+# by walking the imports, so an added import that this set misses fails there.
 _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: frozenset[str] = frozenset({
     "claude/.claude/scripts/_config_dir.py",
     "claude/.claude/scripts/transcript_analysis/__init__.py",
     "claude/.claude/scripts/transcript_analysis/corpus.py",
     "claude/.claude/scripts/transcript_analysis/denials.py",
     "claude/.claude/scripts/transcript_analysis/pricing.py",
+    "claude/.claude/scripts/transcript_analysis/publication_scope.py",
     "claude/.claude/scripts/transcript_analysis/redaction.py",
     "claude/.claude/scripts/transcript_analysis/render.py",
     "claude/.claude/scripts/transcript_analysis/review_rounds.py",
     "claude/.claude/scripts/transcript_analysis/reviewer_yield.py",
     "claude/.claude/scripts/transcript_analysis/scope.py",
     "claude/.claude/scripts/transcript_analysis/session_pricing.py",
+    "claude/.claude/scripts/transcript_analysis/skill_reinjection.py",
 })
 
 # Common ancestor for the repo-wide-scan cross-domain exception below,
@@ -178,19 +184,12 @@ WORKTREES_DIR_NAME = "worktrees"
 # prefix), so it gets its own exact-path constant.
 TRANSCRIPT_ANALYSIS_TEST_GLOB = "claude/.claude/scripts/tests/test_transcript_analysis*.py"
 TRANSCRIPT_DENIALS_TEST_PATH = "claude/.claude/scripts/tests/test_transcript_denials.py"
-# test_transcript_review_rounds.py reads claude/.claude/agents/ by path, to
-# check review_rounds' agent-type mapping names real agent files. It is a
-# SCRIPTS_TESTS_DIR test, so it gets an exact-path constant instead of
-# selecting that whole domain from an agent-file edit.
 TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH = "claude/.claude/scripts/tests/test_transcript_review_rounds.py"
 # test_transcript_cost_counts.py and test_transcript_redaction.py read
 # claude/.claude/agents/ through redaction._REPO_AGENT_DEFINITIONS_DIR, a
 # production constant TestCrossDomainReadCompleteness's scan cannot see.
 TRANSCRIPT_COST_COUNTS_TEST_PATH = "claude/.claude/scripts/tests/test_transcript_cost_counts.py"
 TRANSCRIPT_REDACTION_TEST_PATH = "claude/.claude/scripts/tests/test_transcript_redaction.py"
-# test_transcript_review_trace_spawn_rounds.py reads SKILL.md files by path. It is a
-# SCRIPTS_TESTS_DIR test, so it gets an exact-path constant instead of
-# selecting that whole domain from a SKILL.md edit.
 TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH = "claude/.claude/scripts/tests/test_transcript_review_trace_spawn_rounds.py"
 
 # test_ticket_reference_discipline.py statically scans every tracked .py and
@@ -200,10 +199,7 @@ TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH = "claude/.claude/scripts/tests/t
 # than its containing domain.
 TICKET_REFERENCE_DISCIPLINE_TEST_PATH = "claude/.claude/hooks/tests/test_ticket_reference_discipline.py"
 
-# test_code_file_size.py counts every tracked .py and .sh file and reads
-# CODE_FILE_SIZE_EXCEPTIONS_TOML, so a change to any such file or to the table
-# selects it. SUPPLEMENTARY_RULES adds it for the former and
-# CROSS_DOMAIN_EXCEPTIONS for the latter. A change to CODE_FILE_SIZE_MODULE_PATH also selects test_select_tests.py.
+# test_code_file_size.py counts every tracked .py and .sh file, a sweep TestCrossDomainReadCompleteness cannot see.
 CODE_FILE_SIZE_TEST_PATH = "claude/.claude/tests/test_code_file_size.py"
 CODE_FILE_SIZE_EXCEPTIONS_TOML = "code-file-size-exceptions.toml"
 CODE_FILE_SIZE_MODULE_PATH = "claude/.claude/tests/code_file_size.py"
@@ -221,13 +217,8 @@ SELECT_TESTS_SCRIPT = "claude/.claude/scripts/select-tests.py"
 # file through _is_test_source_change.
 SELECT_TESTS_TEST_PATH = "claude/.claude/scripts/tests/test_select_tests.py"
 
-# check-handoff.py hardcodes this path.
-# test_check_handoff.py reads it directly by path, not by import.
-# Same undeclared-dependency shape as TRANSCRIPT_ANALYSIS_TEST_GLOB.
-# Stays outside SKILL_FILES_READ_BY_HOOK_TESTS
-# below because test_check_handoff.py lives in SCRIPTS_TESTS_DIR, not
-# HOOKS_TESTS_DIR -- that set's shared (HOOKS_TESTS_DIR,) row doesn't carry
-# this file's second target.
+# test_check_handoff.py (SCRIPTS_TESTS_DIR) reads this file through check-handoff.py's SKILL_MD_PATH, a production
+# constant TestCrossDomainReadCompleteness cannot see.
 HANDOFF_SKILL_MD = "claude-skills/skills/handoff/SKILL.md"
 
 # Import dependency of SKILLS_TESTS_DIR's tests; see _skill_auxiliary_files.py's docstring.
@@ -255,15 +246,10 @@ MARKER_CLEAR_STALE_PY = "claude/.claude/scripts/marker-clear-stale.py"
 # so declared here by hand.
 REVIEW_PR_AUDIT_SCRIPT = "claude-skills/skills/review-pr/audit-execution-surface.py"
 
-# SCRIPTS_TESTS_DIR's test_review_pr_post.py reads this exact file by path, to
-# compare its literal script invocations against the settings allow entries,
-# test_review_pr_lib.py reads it for the BASE_IS_DEFAULT_BRANCH token, and
-# test_transcript_period_cost.py reads it for the acquire invocation and skill name.
+# SCRIPTS_TESTS_DIR's test_review_pr_lib.py reads this file from function bodies, which
+# TestCrossDomainReadCompleteness cannot see.
 REVIEW_PR_SKILL_MD = "claude-skills/skills/review-pr/SKILL.md"
 
-# SCRIPTS_TESTS_DIR's test_transcript_period_cost.py reads this exact file by
-# path, to check it names every period-cost notice tag, the report's first-line
-# prefix, and the undetermined group label, and keeps its pinned prose.
 PERIOD_COST_REPORT_SKILL_MD = "claude-skills/skills/period-cost-report/SKILL.md"
 
 # test_doc_counts.py reads the SKILL.md frontmatter of every name-only skill
@@ -290,6 +276,26 @@ RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH = "claude/.claude/hooks/tests/test_re
 # test_restore_session_state_on_compact.py imports its record builders and the script's module from this scripts-tests
 # helper module by name, an import from the hooks tests tree into the scripts tests tree that path-constant scanning cannot see.
 COMPACTION_CONTEXT_TEST_HELPERS = "claude/.claude/scripts/tests/_compaction_context_helpers.py"
+# evals/test_measure_skill_reinjection.py imports its record builders from this scripts-tests helper module by name,
+# which in turn imports COMPACTION_CONTEXT_TEST_HELPERS and through it COMPACTION_CONTEXT_SCRIPT. Path-constant
+# scanning sees none of these edges.
+SKILL_REINJECTION_TEST_HELPERS = "claude/.claude/scripts/tests/_skill_reinjection_helpers.py"
+REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH = "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py"
+# Importing any scripts.tests.<name> module runs these package markers first.
+SCRIPTS_TESTS_PACKAGE_MARKERS: tuple[str, ...] = (
+    "claude/.claude/scripts/__init__.py",
+    "claude/.claude/scripts/tests/__init__.py",
+)
+# Every test outside claude/.claude/scripts/ that imports a scripts.tests.<name> module.
+TESTS_IMPORTING_SCRIPTS_TESTS_PACKAGE: tuple[str, ...] = (
+    RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
+    MEASURE_SKILL_REINJECTION_TEST,
+    REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH,
+)
+
+# test_review_ledger_sweep_archive.py imports account_component and expected_ledger_key from this scripts-tests helper
+# module by name, an import from the hooks tests tree into the scripts tests tree that path-constant scanning cannot see.
+BRANCH_RECORDS_TEST_HELPERS = "claude/.claude/scripts/tests/_branch_records_helpers.py"
 
 # The cross-domain import declarations below (CONFIG_MODULE through
 # SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES) are enumerated by hand from a
@@ -314,6 +320,10 @@ CONFIG_DIR_MODULE = "claude/.claude/scripts/_config_dir.py"
 # just author_outcome.py, so the predicate stays correct when author_outcome's
 # own imports change.
 TRANSCRIPT_ANALYSIS_PACKAGE_DIR = "claude/.claude/scripts/transcript_analysis"
+
+# Import dependency of HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
+# via transcript_analysis.review_ledger, which author_outcome and ledger_dispositions import.
+BRANCH_RECORDS_MODULE = "claude/.claude/scripts/_branch_records.py"
 
 # Import dependency of HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR's test files.
 SKILL_STRUCTURE_VALIDATOR_MODULE = "plugins/skill-management/scripts/validate_skill_structure.py"
@@ -355,7 +365,6 @@ HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS: frozenset[str] = frozenset({
     REVIEW_LEDGER_SCRIPT_TEST_PATH,
 })
 
-# test_global_claude_md_groups.py reads claude/.claude/rules/settings-json-conventions.md.
 GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH = "claude/.claude/hooks/tests/test_global_claude_md_groups.py"
 
 # HOOKS_TESTS_DIR test files that import SKILL_STRUCTURE_VALIDATOR_MODULE by
@@ -406,8 +415,11 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_diff_size_ack.py",
     "claude/.claude/scripts/tests/test_review_ledger_lib.py",
     "claude/.claude/scripts/tests/test_review_pr_lib.py",
+    "claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py",
     "claude/.claude/scripts/tests/test_transcript_publication_scope.py",
     "claude/.claude/scripts/tests/test_transcript_review_ledger.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_copies.py",
+    "claude/.claude/scripts/tests/test_transcript_review_ledger_decode_limits.py",
 })
 
 CODE_REVIEW_SKILL_MD = "claude-skills/skills/code-review/SKILL.md"
@@ -424,13 +436,10 @@ AI_INSTRUCTION_AND_MEMORY_FILES_SKILL_MD = "claude-skills/skills/ai-instruction-
 SKILL_REVIEW_SKILL_MD = "plugins/skill-management/skills/skill-review/SKILL.md"
 BRIEF_SKILL_MD = "claude-skills/skills/brief/SKILL.md"
 
-# Every SKILL.md a HOOKS_TESTS_DIR test reads by exact path rather than by
-# domain membership. TestCrossDomainReadCompleteness
-# (claude/.claude/scripts/tests/test_select_tests.py) derives and enforces
-# this set from each reading test's own module-level path constant, so no
-# per-member citation comment is kept here. HANDOFF_SKILL_MD stays a
-# standalone exception rather than joining this set -- see its own comment
-# above for why.
+# Every skill file a HOOKS_TESTS_DIR test reads by exact path rather than by domain membership, except HANDOFF_SKILL_MD.
+# Its own CROSS_DOMAIN_EXCEPTIONS row already selects HOOKS_TESTS_DIR, so membership would add no selection.
+# TestKnownCrossDomainReadsAudit (claude/.claude/scripts/tests/test_select_tests.py) checks that this set
+# equals the HOOKS_TESTS_DIR reads in _KNOWN_CROSS_DOMAIN_READS.
 SKILL_FILES_READ_BY_HOOK_TESTS: frozenset[str] = frozenset({
     CODE_REVIEW_SKILL_MD,
     PLAN_REVIEW_ROUTING_MD,
@@ -444,24 +453,12 @@ SKILL_FILES_READ_BY_HOOK_TESTS: frozenset[str] = frozenset({
     BRIEF_SKILL_MD,
 })
 
-# test_config_py.py and test_config_parser_parity.py (SCRIPTS_TESTS_DIR) read
-# this exact file by path to drive _config.py against it; test_config_lib.py
-# (HOOKS_TESTS_DIR) reads it via _config.sh's own schema reader. Already
-# covered for HOOKS_TESTS_DIR by the blanket HOOKS_DIR domain rule -- this
-# row exists so a change here (e.g. a resolution-mode or legacy-polarity
-# column edit) also selects SCRIPTS_TESTS_DIR and SKILLS_TESTS_DIR, which
-# otherwise have no path to it.
+# SKILLS_TESTS_DIR's test_skills.py reads this file through _config.py's schema parser, which
+# TestCrossDomainReadCompleteness cannot see.
 CONFIG_KEYS_PSV = "claude/.claude/hooks/config-keys.psv"
 
-# test_hook_alignment.py (HOOKS_TESTS_DIR) reads this file's permissions.allow
-# entries by path. test_doc_counts.py (HOOKS_TESTS_DIR) reads its
-# skillOverrides counts. In SKILLS_TESTS_DIR, test_skills.py reads it in
-# _settings_skill_overrides, test_skill_overrides_documented_in_docs_skills_md,
-# and test_destructive_cleanup_forms_require_ask_not_allow.
-# test_review_orchestrator_and_review_pr.py (SKILLS_TESTS_DIR) reads it in
-# test_review_orchestrator_protocol_marker_check_is_the_whole_allowlisted_command.
-# test_claude_enable_tool.py (SCRIPTS_TESTS_DIR) reads it by path to assert
-# which settings payload backs a re-enabled session.
+# test_doc_counts.py (HOOKS_TESTS_DIR) and SKILLS_TESTS_DIR's test_skills.py and test_review_orchestrator_and_review_pr.py
+# read this file through paths built in function bodies, which TestCrossDomainReadCompleteness cannot see.
 CLAUDE_SETTINGS_JSON = "claude/.claude/settings.json"
 
 PLANS_DIR = ".claude/plans"
@@ -470,64 +467,39 @@ PLANS_DIR = ".claude/plans"
 # CI ignore-paths allowlist entry, independent of the file's content.
 CHANGELOG_MD = "CHANGELOG.md"
 
-# test_transcript_analysis_architecture_doc.py (SCRIPTS_TESTS_DIR) reads
-# this exact file by path.
 TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD = "docs/transcript-analysis-architecture.md"
 
-# Tests under SCRIPTS_TESTS_DIR read these docs through module-level constants,
-# which TestCrossDomainReadCompleteness (test_select_tests.py) resolves and checks.
 TRANSCRIPT_ANALYSIS_DOC_MD = "docs/transcript-analysis.md"
 PRIVATE_PROJECT_REDACTION_DOC_MD = "docs/private-project-redaction.md"
 SESSION_CONFIG_KEYS_LOG_DOC_MD = "docs/session-config-keys-log.md"
 PR_COST_DOC_MD = "docs/pr-cost.md"
 AGENT_BRANCH_RECORDS_DOC_MD = "docs/agent-branch-records.md"
 
-# Blanket for every file under docs/, rather than one exact-match constant
-# per file: test_hook_alignment.py reads docs/hooks.md, test_doc_counts.py
-# reads docs/design-decisions/specialist-reviewer-roster.md,
-# docs/design-decisions/reviewer-findings-path-output.md, docs/skills.md, and
-# docs/handoff-nudge.md, and SKILLS_TESTS_DIR's test_doc_has_no_state_path
-# parametrizes over nearly every docs/**/*.md file for a per-account
-# state-path contract. A per-file constant list would silently under-select
-# the day a new doc gains a test dependency; this rule can't.
+# Blanket for every file under docs/, rather than one exact-match constant per file.
+# test_doc_counts.py (HOOKS_TESTS_DIR) and SKILLS_TESTS_DIR's test_doc_has_no_state_path read docs/ files through
+# paths TestCrossDomainReadCompleteness cannot resolve.
+# A per-file constant list would silently under-select the day a new doc gains a test dependency; this rule can't.
 DOCS_DIR = "docs"
 
-# test_doc_counts.py (HOOKS_TESTS_DIR) pins reviewer-agent and token-cap
-# counts here. SKILLS_TESTS_DIR's test_doc_has_no_state_path
-# also reads it for the per-account state-path contract.
-# test_output_preferences_layering.py (HOOKS_TESTS_DIR) reads its Output
-# preferences section's template block and its pointer to GLOBAL_CLAUDE_MD.
-# test_transcript_routing_guard_capture.py reads it for a heading a printed
-# message cites, through a path built inside a test body that
+# test_doc_counts.py and test_output_preferences_layering.py (HOOKS_TESTS_DIR), SKILLS_TESTS_DIR's
+# test_doc_has_no_state_path, and ROUTING_GUARD_CAPTURE_TEST_PATH read this file through paths
 # TestCrossDomainReadCompleteness cannot resolve.
 README_MD = "README.md"
 ROUTING_GUARD_CAPTURE_TEST_PATH = "claude/.claude/scripts/tests/test_transcript_routing_guard_capture.py"
 
-# The test_install_sh_*.py family and test_shellcheck.py, both in
-# HOOKS_TESTS_DIR, read this file by path.
 INSTALL_SH = "install.sh"
 
-# test_install_dev.py (SCRIPTS_TESTS_DIR) reads this file by path.
-# test_shellcheck.py (HOOKS_TESTS_DIR) also lints it as part of its
-# tracked-shell-script sweep. test_deny_network_installs.py
-# (HOOKS_TESTS_DIR) pins its pip-install command as a regression test.
-# test_install_sh_contributor_intent_prompt.py (HOOKS_TESTS_DIR) asserts
-# that install.sh's hint text names this filename.
+# test_shellcheck.py (HOOKS_TESTS_DIR) lints this file through its tracked-shell-script sweep, which
+# TestCrossDomainReadCompleteness cannot see.
 INSTALL_DEV_SH = "install-dev.sh"
 
-# test_shellcheck.py and test_shell_lib_function_liveness.py (HOOKS_TESTS_DIR)
-# execute scripts/list-shell-files.sh and read every tracked shell file it
-# enumerates, so a file added under scripts/ joins that corpus.
-# test_venv_run.py (SCRIPTS_TESTS_DIR) executes scripts/venv-run.sh by path.
+# test_shellcheck.py and test_shell_lib_function_liveness.py (HOOKS_TESTS_DIR) read every tracked shell file
+# scripts/list-shell-files.sh enumerates, so a file added under scripts/ joins that corpus.
 ROOT_SCRIPTS_DIR = "scripts"
 
 GLOBAL_CLAUDE_MD = "claude/.claude/CLAUDE.md"
 ROOT_CLAUDE_MD = "CLAUDE.md"
 
-# test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs both this directory
-# and RULES_DIR (claude/.claude/rules/) for frontmatter validation —
-# distinct from RULES_DIR's own exception below, since the two directories
-# are separate trees with the same test dependency.
 # Deleting or renaming a file a rule here names in `paths:` fails
 # test_rules_frontmatter.py, which a scoped run may not select (GH-1676).
 ROOT_RULES_DIR = ".claude/rules"
@@ -539,7 +511,6 @@ ROOT_RULES_DIR = ".claude/rules"
 # Add a qualifying test here by hand when TestCrossDomainReadCompleteness cannot
 # see the test's read, such as a function-local path or an rglob over the repo.
 # _resolve_module_level_repo_paths owns that audit's path grammar.
-# test_claude_md_excludes.py rglobs claude/.claude/rules and .claude/rules.
 CLAUDE_MD_EXCLUDES_TEST_PATH = "claude/.claude/hooks/tests/test_claude_md_excludes.py"
 # test_design_decision_files.py reads .claude/rules/design-decisions.md.
 DESIGN_DECISION_FILES_TEST_PATH = "claude/.claude/hooks/tests/test_design_decision_files.py"
@@ -549,9 +520,6 @@ DESIGN_DECISION_FILES_TEST_PATH = "claude/.claude/hooks/tests/test_design_decisi
 # alongside SKILLS_DIR and plugins/*/skills/*/SKILL.md.
 ROOT_SKILLS_DIR = ".claude/skills"
 
-# test_claude_md_excludes.py (HOOKS_TESTS_DIR) reads this exact file's
-# claudeMdExcludes entry by path. test_review_pr_post.py (SCRIPTS_TESTS_DIR)
-# also reads it, for its permissions.allow entries.
 ROOT_SETTINGS_JSON = ".claude/settings.json"
 
 # test_design_decision_files.py (HOOKS_TESTS_DIR) checks that a
@@ -564,10 +532,9 @@ ROOT_PRIVATE_PROJECTS_OPTIN = ".claude/private-projects-optin"
 # test_require_stow_reminder.py (HOOKS_TESTS_DIR) asserts this file exists.
 ROOT_CLAUDE_CONFIG_IDENTITY = ".claude/claude-config-identity"
 
-# test_statusline_command.py (CLAUDE_TESTS_DIR) reads this file by path.
-# test_shellcheck.py (HOOKS_TESTS_DIR) also lints it as part of its
-# tracked-shell-script sweep. test_default_branch_resolution_is_shared.py
-# (SCRIPTS_TESTS_DIR) picks it up via its own recursive *.sh glob.
+# test_shellcheck.py (HOOKS_TESTS_DIR) lints this file through its tracked-shell-script sweep.
+# test_default_branch_resolution_is_shared.py (SCRIPTS_TESTS_DIR) picks it up through its own recursive *.sh glob.
+# TestCrossDomainReadCompleteness sees neither read.
 STATUSLINE_COMMAND_SH = "claude/.claude/statusline-command.sh"
 
 # Directory names directly under claude/.claude/ that DOMAIN_RULES or
@@ -761,6 +728,7 @@ def _is_review_bench_change(path: str) -> bool:
             MEASURE_EXPLORE_RECALL, MEASURE_EXPLORE_RECALL_TEST, MEASURE_EXPLORE_RECALL_FIXTURE, EVALS_CONFTEST,
             MEASURE_MAIN_SESSION_RULE_ADHERENCE, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,
             MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST, EVALS_PROCESS_TEST_HELPERS, TEMP_PROJECT_STAGED_PATCH,
+            MEASURE_SKILL_REINJECTION, MEASURE_SKILL_REINJECTION_TEST,
         )
         or (path.startswith("evals/test_review_bench") and path.endswith(".py"))
     )
@@ -813,37 +781,13 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # A green run therefore means no known read is unmapped, not that none
 # exists.
 #
-# _is_hooks_or_skills_change: TRANSCRIPT_ANALYSIS_TEST_GLOB reads SKILL.md
-# files by path, and TRANSCRIPT_DENIALS_TEST_PATH shells into hook scripts.
 # _is_skill_management_or_evals_change: SKILLS_TESTS_DIR covers the skill
 # validator scripts and eval runner it exercises.
-# SKILL_AUXILIARY_FILES_MODULE: SKILLS_TESTS_DIR's tests import the
-# module, and that import is invisible to path-constant scanning.
-# TIMING_SPLIT_MODULE: PYTEST_COLLECTION_CONFIG_TEST_PATH imports the module
-# by name, which path-constant scanning cannot see.
-# CONFIG_ROWS_MODULE: see that constant's own comment above.
-# CONFIG_MODULE: every HOOKS_TESTS_IMPORTING_CONFIG and
-# SKILLS_TESTS_IMPORTING_CONFIG member imports it by name.
 # CONFIG_DIR_MODULE: same shape as CONFIG_MODULE's row, but each group
 # depends on it transitively rather than by direct name-import:
 # - HOOKS_TESTS_IMPORTING_CONFIG and SKILLS_TESTS_IMPORTING_CONFIG, via _config
 # - REVIEW_LEDGER_SCRIPT_TEST_PATH, via transcript_analysis.author_outcome -> scope
 # - SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER, via run_skill_evals
-# TRANSCRIPT_ANALYSIS_PACKAGE_DIR: HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS's
-# member imports transcript_analysis.author_outcome, a module inside this
-# package.
-# SKILL_STRUCTURE_VALIDATOR_MODULE: every
-# HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR member imports it by name or
-# through test_agent_roster.py.
-# HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: every
-# SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES member imports one of these
-# hooks-test-tree modules by name, directly, through a SCRIPTS_TESTS_DIR helper module,
-# or through another hooks-tree module this set lists.
-# CURSOR_ADAPTER_DIR: see that constant's own comment above.
-# HOOK_HELPERS_RUN_BY_SCRIPTS_TESTS: see its own comment above for citation.
-# _is_plugin_manifest_change: test_plugin_manifests.py (SKILLS_TESTS_DIR)
-# globs every plugin's plugin.json by path.
-# See its own comment above for why it's narrower than _is_plugin_subpath.
 # _is_plugin_hooks_change: test_hook_alignment.py and test_lib_session_identity.py
 # (HOOKS_TESTS_DIR) glob plugins/*/hooks/*.sh.
 # _is_plugin_skills_change: SKILLS_TESTS_DIR's tests glob
@@ -857,50 +801,16 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # _is_scripts_dir_shell_script_change: same test_shellcheck.py dependency as
 # above, for a shell script under claude/.claude/scripts/ rather than
 # plugins/lovable-cloud/scripts/ or /lib/.
-# test_python_floor.py (HOOKS_TESTS_DIR) reads _ci-python-pin-lib.sh by path.
 # SKILLS_TESTS_DIR's test_scripts_are_executable globs
 # SCRIPTS_DIR for a .sh executable-bit check, non-recursively; the
 # corresponding exception below over-selects for a nested SCRIPTS_DIR script
 # that glob wouldn't catch, since over-selection is the safe direction.
-# SKILL_FILES_READ_BY_HOOK_TESTS: see that frozenset's own comment above for
-# what it covers and why HANDOFF_SKILL_MD isn't a member.
-# CODE_REVIEW_SKILL_MD (second row): test_findings_path_suffix.py
-# (SCRIPTS_TESTS_DIR) also reads code-review/SKILL.md by path, for the
-# findings_path template text. Stays a standalone row rather than joining
-# SKILL_FILES_READ_BY_HOOK_TESTS -- that set's shared (HOOKS_TESTS_DIR,)
-# target doesn't cover this file's SCRIPTS_TESTS_DIR need. Its enforcing
-# equality test (test_skill_files_read_by_hook_tests_equals_known_reads_under_hooks_tests_dir)
-# is also scoped to HOOKS_TESTS_DIR readers only, so adding this row there
-# would break that test's invariant too.
-# READY_FOR_REVIEW_SKILL_MD (second row): test_findings_path_suffix.py
-# (SCRIPTS_TESTS_DIR) also reads ready-for-review/SKILL.md by path, for its
-# own findings_path template text. test_pr_create_preflight.py
-# (SCRIPTS_TESTS_DIR) reads it too, to tie the keys and the script path steps
-# 1 and 8 name to the script's. test_transcript_review_trace_spawn_rounds.py
-# (SCRIPTS_TESTS_DIR) reads it for the round= token the [SILENT-SKIP] recovery
-# step names. test_pr_diff_against_base.py (SCRIPTS_TESTS_DIR) reads it for the
-# DIFF_EMPTY: token step 3 keys its halt on. Same standalone-row rationale as
-# CODE_REVIEW_SKILL_MD's second row above.
-# PLAN_REVIEW_SKILL_MD (second row): TRANSCRIPT_REVIEW_TRACE_SPAWN_ROUNDS_TEST_PATH
-# (SCRIPTS_TESTS_DIR) reads plan-review/SKILL.md by path, for the deactivate
-# and completion recipes. Standalone row for the same reason as
-# CODE_REVIEW_SKILL_MD's second row; it names the one reading file rather
-# than all of SCRIPTS_TESTS_DIR.
-# RESUME_CONTEXT_SKILL_MD: test_resume_context_same_session.py
-# (SCRIPTS_TESTS_DIR) reads resume-context/SKILL.md by path, to tie the keys and
-# the argument character set the skill names to the script's.
-# PLAN_IT_SKILL_MD: PLAN_SHAPE_TEST_PATH (SCRIPTS_TESTS_DIR) reads plan-it/SKILL.md
-# by path, to tie the keys and codes Step 5 names to the script's. It is the only
-# test under SCRIPTS_TESTS_DIR that reads the file, so the row selects that file alone.
-# HANDOFF_SKILL_MD: test_check_handoff.py (SCRIPTS_TESTS_DIR) and
-# test_restore_authorization_boundary_on_compact.py (HOOKS_TESTS_DIR) each
-# read this exact file by path.
-# MARKER_CLEAR_STALE_PY: see its own comment above for citation.
-# REVIEW_PR_AUDIT_SCRIPT, REVIEW_PR_SKILL_MD, and PERIOD_COST_REPORT_SKILL_MD:
-# see each constant's own comment above for its citation.
-# DOC_COUNTS_TEST_PATH: see its own comment above for citation.
-# NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH, RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH, and
-# COMPACTION_CONTEXT_TEST_HELPERS: see each constant's own comment above for its citation.
+# CODE_REVIEW_SKILL_MD, READY_FOR_REVIEW_SKILL_MD and PLAN_REVIEW_SKILL_MD
+# (second rows): a SKILL_FILES_READ_BY_HOOK_TESTS member that a
+# SCRIPTS_TESTS_DIR test also reads gets its own row, because that set's
+# shared row selects only HOOKS_TESTS_DIR.
+# Widening that shared row instead would select SCRIPTS_TESTS_DIR for every member, not only those with a
+# SCRIPTS_TESTS_DIR reader.
 # _is_hooks_dir_shell_script_change: test_default_branch_resolution_is_shared.py
 # (SCRIPTS_TESTS_DIR) recursively globs claude/.claude/ for *.sh files,
 # picking up claude/.claude/hooks/ in addition to its own SCRIPTS_DIR.
@@ -919,8 +829,8 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # and _is_plugin_manifest_change match every plugin under plugins/, not only
 # lovable-cloud -- the test globs cited above are plugin-generic, so the
 # predicate has to be too.
-# AGENTS_DIR: test_agent_roster.py (HOOKS_TESTS_DIR) and SKILLS_TESTS_DIR's
-# tests both read claude/.claude/agents/*.md by path.
+# AGENTS_DIR: SKILLS_TESTS_DIR's tests read claude/.claude/agents/*.md through a helper module and function bodies,
+# which TestCrossDomainReadCompleteness cannot see.
 # REVIEW_BENCH_TEST_GLOB is also a target of this row: evals/review_bench/
 # arms.py's LENS_READ_CLAUSES hand-copies each lens's exact read-clause
 # wording out of its own production agent file, so an edit to any agent
@@ -930,39 +840,12 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # Some further targets read the real agents directory through a production
 # constant, which TestCrossDomainReadCompleteness cannot see.
 # test_select_tests.py's _HAND_AUDITED_AGENTS_DIR_READERS lists them.
-# TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH is also a target. Its test file reads
-# the directory through a module-level _AGENTS_DIR constant, so
-# TestCrossDomainReadCompleteness verifies it.
-# RULES_DIR: test_rules_frontmatter.py (SKILLS_TESTS_DIR) rglobs
-# claude/.claude/rules/*.md by path.
-# TRANSCRIPT_ANALYSIS_ARCHITECTURE_DOC_MD: test_transcript_analysis_architecture_doc.py
-# (SCRIPTS_TESTS_DIR) reads this exact file by path, in addition to the
-# DOCS_DIR blanket below.
-# TRANSCRIPT_ANALYSIS_DOC_MD, PRIVATE_PROJECT_REDACTION_DOC_MD, SESSION_CONFIG_KEYS_LOG_DOC_MD,
-# AGENT_BRANCH_RECORDS_DOC_MD and PR_COST_DOC_MD: see their own comment above for citation.
-# DOCS_DIR, README_MD, INSTALL_SH, INSTALL_DEV_SH, ROOT_SCRIPTS_DIR, and CLAUDE_SETTINGS_JSON:
-# see each constant's own comment above for its citation.
-# ROOT_RULES_DIR, ROOT_SKILLS_DIR,
-# ROOT_SETTINGS_JSON, ROOT_PRIVATE_PROJECTS_OPTIN, and ROOT_CLAUDE_CONFIG_IDENTITY:
-# see each constant's own comment above for its citation.
-# STATUSLINE_COMMAND_SH: see its own comment above for citation.
-# CONFIG_KEYS_PSV: see its own comment above for citation.
-# RGIGNORE: see its own comment above for citation.
-# _is_py_source_under_claude_or_plugins: see its own comment above for
-# citation. Selects TICKET_REFERENCE_DISCIPLINE_TEST_PATH directly.
-# _is_test_tree_packaging_change: see its own comment above for citation.
-# Selects CLAUDE_TESTS_DIR directly.
-# _is_test_source_change: see SELECT_TESTS_TEST_PATH's own comment above for
-# citation. A strict subset of _is_py_source_under_claude_or_plugins, since
-# only a test file under one of the five selectable test directories can
-# introduce a constant TestCrossDomainReadCompleteness's own scan would need
-# to see.
-# _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: evals/review_bench imports these
-# claude/.claude/scripts modules by name rather than by directory containment.
-# A change to one of them needs review_bench's own tests re-run, in addition
-# to the SCRIPTS_TESTS_DIR the blanket SCRIPTS_DIR domain rule already selects.
-# Same undeclared-dependency shape as TRANSCRIPT_ANALYSIS_TEST_GLOB's own row
-# below.
+# _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: the evals entry points and both bench
+# packages import these claude/.claude/scripts modules by name rather than by
+# directory containment. A change to one of them needs the evals tests
+# re-run, in addition to the SCRIPTS_TESTS_DIR the blanket SCRIPTS_DIR domain
+# rule already selects. Same undeclared-dependency shape as
+# TRANSCRIPT_ANALYSIS_TEST_GLOB's own row below.
 # SKILL_EVALS_RUNNER: evals/review_bench/runner.py imports run_skill_evals.py
 # and reads its SAMPLE_TIMEOUT_S, DEFAULT_WORKERS, and DISPATCH_TOOL_NAMES.
 # A change here also needs review_bench's own tests re-run. This row stays
@@ -1012,6 +895,10 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # The row is standalone because the review_bench predicate already includes this
 # file, and folding this target in would run test_select_tests.py on every
 # review_bench edit.
+# MEASURE_SKILL_REINJECTION (standalone row): the same import-closure test walks
+# this module, which imports transcript_analysis, so an import it adds can break
+# that test's _REVIEW_BENCH_SCRIPTS_DEPENDENCIES equality. Standalone for the
+# same reason as the row above.
 CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
     (_is_hooks_or_skills_change, (TRANSCRIPT_ANALYSIS_TEST_GLOB, TRANSCRIPT_DENIALS_TEST_PATH)),
     (lambda p: p in _REVIEW_BENCH_SCRIPTS_DEPENDENCIES, EVALS_TEST_TARGETS),
@@ -1022,6 +909,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == REPLAY_BENCH_ARMS_TEST_PATH, (SELECT_TESTS_TEST_PATH,)),
     (lambda p: _is_under(p, REPLAY_BENCH_DIR) or p == REPLAY_BENCH_RUNNER, (SELECT_TESTS_TEST_PATH,)),
     (lambda p: p == MEASURE_MAIN_SESSION_RULE_ADHERENCE, (SELECT_TESTS_TEST_PATH,)),
+    (lambda p: p == MEASURE_SKILL_REINJECTION, (SELECT_TESTS_TEST_PATH,)),
     (_is_skill_management_or_evals_change, (SKILLS_TESTS_DIR,)),
     (lambda p: p == SKILL_AUXILIARY_FILES_MODULE, (SKILLS_TESTS_DIR,)),
     (lambda p: p == TIMING_SPLIT_MODULE, (PYTEST_COLLECTION_CONFIG_TEST_PATH,)),
@@ -1039,18 +927,27 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
             | SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER
         )),
     ),
-    (lambda p: _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR), tuple(sorted(HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS))),
     (
-        lambda p: p in (TRANSCRIPT_ANALYSIS_SCRIPT, CONFIG_MODULE, CONFIG_DIR_MODULE)
+        lambda p: p == BRANCH_RECORDS_MODULE or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
+        tuple(sorted(HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS)),
+    ),
+    (
+        lambda p: p in (TRANSCRIPT_ANALYSIS_SCRIPT, CONFIG_MODULE, CONFIG_DIR_MODULE, BRANCH_RECORDS_MODULE)
         or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
         (NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,),
     ),
     (
         lambda p: p in (COMPACTION_CONTEXT_SCRIPT, CONFIG_DIR_MODULE)
         or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
-        (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,),
+        (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH, MEASURE_SKILL_REINJECTION_TEST),
     ),
-    (lambda p: p == COMPACTION_CONTEXT_TEST_HELPERS, (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,)),
+    (
+        lambda p: p == COMPACTION_CONTEXT_TEST_HELPERS,
+        (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH, MEASURE_SKILL_REINJECTION_TEST),
+    ),
+    (lambda p: p == BRANCH_RECORDS_TEST_HELPERS, (REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH,)),
+    (lambda p: p == SKILL_REINJECTION_TEST_HELPERS, (MEASURE_SKILL_REINJECTION_TEST,)),
+    (lambda p: p in SCRIPTS_TESTS_PACKAGE_MARKERS, TESTS_IMPORTING_SCRIPTS_TESTS_PACKAGE),
     (lambda p: p == SKILL_STRUCTURE_VALIDATOR_MODULE, tuple(sorted(HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR))),
     (lambda p: p in HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS, tuple(sorted(SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES))),
     # claude/.claude/scripts/tests/conftest.py imports this module, so a break in it fails every scripts test.

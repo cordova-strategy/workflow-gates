@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import measure_subagent_model_resolution as msmr
 import process_test_helpers
@@ -780,6 +781,24 @@ class TestRunClaudeToCompletion:
         self._assert_stops_running(int(pid_file.read_text()))
 
     @pytest.mark.timing
+    def test_keyboard_interrupt_before_the_read_loop_still_kills_the_childs_process_group(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pid_file = tmp_path / "grandchild.pid"
+
+        def interrupt_once_child_is_running() -> None:
+            assert is_running(self._wait_for_pid_file(pid_file))
+            raise KeyboardInterrupt
+
+        # Swaps msmr's reference only, so this class's own time.monotonic calls stay real.
+        monkeypatch.setattr(msmr, "time", SimpleNamespace(monotonic=interrupt_once_child_is_running))
+
+        with pytest.raises(KeyboardInterrupt):
+            msmr._run_claude_to_completion(self._sleeping_grandchild_command(pid_file), tmp_path, 60)
+
+        self._assert_stops_running(int(pid_file.read_text()))
+
+    @pytest.mark.timing
     def test_abort_launches_stops_a_running_child_from_another_thread(self, tmp_path: Path) -> None:
         pid_file = tmp_path / "grandchild.pid"
         outcome: dict[str, msmr.LaunchAbortedError | None] = {"error": None}
@@ -1066,6 +1085,37 @@ class TestRunClaudeToCompletion:
 
         assert popen_kwargs["stderr"] is subprocess.DEVNULL
         assert result == ([b"out"], False)
+
+    def test_stdin_defaults_to_devnull_and_a_given_file_passes_through_to_popen(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        recorded_stdin: list[object] = []
+        real_popen = subprocess.Popen
+
+        def recording_popen(*args: object, **kwargs: object) -> subprocess.Popen:
+            recorded_stdin.append(kwargs["stdin"])
+            return real_popen(*args, **kwargs)
+
+        monkeypatch.setattr(msmr.subprocess, "Popen", recording_popen)
+        turns_path = tmp_path / "turns.jsonl"
+        turns_path.write_bytes(b"")
+
+        msmr._run_claude_to_completion(["sh", "-c", "true"], tmp_path, 10)
+        with turns_path.open("rb") as turns_file:
+            msmr._run_claude_to_completion(["sh", "-c", "true"], tmp_path, 10, stdin=turns_file)
+
+        assert recorded_stdin[0] is subprocess.DEVNULL
+        assert recorded_stdin[1] is turns_file
+
+    def test_a_given_stdin_file_reaches_the_child(self, tmp_path: Path) -> None:
+        turns_path = tmp_path / "turns.jsonl"
+        turns_path.write_bytes(b'{"turn": 1}\n{"turn": 2}\n')
+
+        with turns_path.open("rb") as turns_file:
+            lines, timed_out = msmr._run_claude_to_completion(["cat"], tmp_path, 10, stdin=turns_file)
+
+        assert lines == [b'{"turn": 1}', b'{"turn": 2}']
+        assert timed_out is False
 
 
 class TestModelFamily:

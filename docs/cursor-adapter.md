@@ -100,7 +100,9 @@ A gate or deny that cannot reach parity under Cursor is raised to the engineer a
 
 A direct `marker.sh write` in an unprompted mode matches Claude Code's main session, and the Limitations entry "Marker-gated gates" covers it.
 
-A write that newly takes a worktree lock prints no "run `git worktree unlock <path>` if this was unintended" note under Cursor, where Claude Code prints one, because Cursor's hooks reference lists no `additional_context` output for `preToolUse` [unverified: Cursor's hooks reference was not re-read for this claim]. The lock and the collision guard still work.
+A write that newly takes a worktree lock prints no "run `git worktree unlock <worktree root>` if this was unintended" note under Cursor, where Claude Code prints one, because Cursor's hooks reference lists no `additional_context` output for `preToolUse` [unverified: Cursor's hooks reference was not re-read for this claim]. The lock and the collision guard still work.
+
+After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when.
 
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 
@@ -166,14 +168,16 @@ The shim reads `~/.cursor/cursor-adapter/install.json` on every call, and it run
 
 ### A deny from a marker-gated gate
 
-The paragraph before `## Commands` says why they can deny. There are two ways out:
+The paragraph before `## Commands` says why they can deny. A deny that says a review is missing has two ways out:
 
 1. Where the conversation's mode lets a Shell call write the routed config dir, run the review skill in that conversation. It writes the marker through `marker.sh`, and the denied operation then goes through on a retry. That holds in Allowlist mode with the sandbox off and in a mode that runs everything unsandboxed. Under Auto-Review (with Sandbox), the write fails while the sandbox grant is dormant (see "A marker write that the sandbox denies").
 2. Otherwise, make the denied operation from your own terminal, or run `uninstall`.
 
+For any other deny from these gates, follow the deny's own text. Where that text names no way out, or following it leaves the deny in place, take the second way out above.
+
 ### A worktree held by a live process
 
-A write into a linked worktree is denied with "this worktree is held by a live process (pid N, session S) ... ask the engineer in chat, and do not unlock it yourself". The text names the lock's process id, and its session id when the lock records one. An IDE conversation's lock names the `Cursor` main process, so it reads live until Cursor quits, even after the conversation is closed or archived.
+A write into a linked worktree is denied with "this worktree is held by a live process (pid N, session S) ... ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself". The text names the lock's process id, and its session id when the lock records one. An IDE conversation's lock names the `Cursor` main process, so it reads live until Cursor quits, even after the conversation is closed or archived.
 
 Read the process's name with `ps -o comm= -p <pid>`. On macOS the command prints the executable's path, and the adapter compares only its last component. The way out follows that name:
 
@@ -286,10 +290,11 @@ Each is the shim or a hook meeting input it does not translate, or a hook killed
 
 A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor CLI beside the adapter"), and the way out depends on the deny's class. Each way out that needs the CLI to run a skill is pending an unrecorded probe.
 
-- A completion gate's deny, from `require-code-review`, `require-plan-review` or `require-ready-for-review`, has three routes. After the first or second, the CLI retries the gated operation.
+- A completion gate's deny for a missing review, from `require-code-review`, `require-plan-review` or `require-ready-for-review`, has three routes. After the first or second, the CLI retries the gated operation.
   1. Run the review skill in that CLI conversation.
   2. Where the CLI cannot run the skill, end the CLI session and wait until its lock reads dead, then run the same review in an IDE conversation on the same tree and state. These gates match a marker's content under every session suffix (`docs/hooks.md` § "Marker keying and gate-release authority"). While the CLI session is open, its worktree denies the IDE conversation's first write of findings with the live-holder text that names the lock's process id.
   3. While the CLI session is open, make the gated operation from your own terminal.
+- For any other deny from those three completion gates, follow the deny's own text. Where that text names no way out, or following it leaves the deny in place, take the third route above.
 - An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: run the skill in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass. Another conversation's skill run releases nothing for the CLI, because a bypass is keyed on its own conversation's session id.
 - In no case write a marker for the CLI conversation's session id from anywhere else.
 - A deny no IDE call would get, such as `pin-check` or `dir-input-refused` on every CLI call: run `uninstall` and report the finding.
@@ -308,7 +313,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 - **By-design denies, none a fault:**
   - A payload past 8 MiB.
   - A hook stream past 1 MiB.
-- **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal.
+- **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
 - **What `status` shows of a shim fault:**
   - A fault the shim's handler logs shows by class.
   - A missing or unparseable shim, an unusable python3, a signal death or an unwritable state dir leaves no log line on either tail.
@@ -324,7 +329,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - Under Auto-Review (with Sandbox), an agent's `marker.sh` write fails while the sandbox grant is dormant, so a marker-gated commit denies in that mode. "Where the state lives" says which mode to use meanwhile.
   - Under Auto-Review (with Sandbox), a Shell call cannot signal the conversation's host process: on the one IDE version and platform observed, `os.kill(pid, 0)` on it raised EPERM. When `kill -0` fails on a fresh active-bypass file's recorded process, `marker.sh status` asks `marker-clear-stale.py --pid-alive` and keeps and prints live a file whose process exists. The gates never run that probe, and the probe has not yet been run inside the sandbox. Three residuals remain:
     - Where the probe cannot run, or prints `dead` for a live process, `status` removes the conversation's own live marker. For the plan-review kind, the plan-review routing gate (`require-routing-read.sh`) then exits open until the next `activate`. That a sandboxed `rm` succeeds once the sandbox grant is written is inferred and unexercised, and the grant is not yet written ("Where the state lives").
-    - A gate hook's own `kill -0` may evict the conversation's live marker whatever `status` printed, with the same routing-gate effect. In one IDE conversation, `require-plan-review.sh` read as live a marker `activate` wrote under Allowlist. Other hooks, the CLI and a marker a sandboxed `activate` wrote are unobserved.
+    - A gate hook's own `kill -0` may evict the conversation's live marker whatever `status` printed, with the same routing-gate effect. In one IDE conversation, `require-plan-review.sh` read as live a marker `activate` wrote under Allowlist. Other hooks, the CLI and a marker a sandboxed `activate` wrote are unobserved. If the evicting gate hook's `rm` fails, the marker file stays, so the memory-skill, respond-pr and ready-for-review gates repeat their expired-marker note on every deny that carries one. On Claude Code the note repeats that way only while the eviction's capped `rm` fails, as when a stalled filesystem keeps it from completing.
     - The `status` of a CLI launched `--sandbox enabled` is unprobed.
 - **Cursor CLI beside the adapter:** these residuals follow from the rule in "Cursor CLI beside the adapter".
   - A CLI run that a Claude Code session starts takes that session's identity, because the resolver takes a live registered ancestor first. It reads that session's markers and shares its locks. Its calls carry no Claude Code `agent_id`, so a CLI that a Claude Code subagent starts sits outside Claude Code's agent-keyed bars, as the header of `enforce-marker-script-shape.sh` states for a nested `claude -p`.

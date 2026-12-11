@@ -23,12 +23,14 @@
 #     nor a dot.
 #   - The name does not start with an @. The slash script accepts one, but the client may treat a leading @ in a slash argument as a file mention.
 #     That client behavior is assumed, not observed, and the hook withholds the slash form as a precaution.
+#   - The same verdict returns load for the directory /clear would start the next session in: the worktree of an active EnterWorktree binding (_lib_transcript_worktree_binding), else CLAUDE_PROJECT_DIR, the directory the session started in.
 # A brief's `load` announce offers a new session before `/clear`, because a brief is work for another session.
-# In every other case it announces only the shell command, with one of four reasons:
+# In every other case it announces only the shell command, with one of five reasons:
 #   - the session's worktree could not be determined;
 #   - a file the slash script refuses by name or cannot list, or whose name starts with an @,
 #     given only when the verdict would otherwise be `load`, so an unknown-session reason or a
 #     mismatch reason takes precedence over it;
+#   - a directory /clear would start the next session in that gets shell from the verdict or could not be determined, given only when the verdict on .cwd is load and the name is accepted;
 #   - a linked session whose file does not name this worktree as an absolute --cwd;
 #   - a session outside a linked worktree whose file names a target directory
 #     (or whose resume target could not be resolved to one directory, which
@@ -49,7 +51,7 @@
 # `.` and `..` components resolved).
 # A session outside a linked worktree is also what a removed or git-refused
 # worktree looks like (see _lib_linked_worktree_root), so such a session
-# announces /resume-context for a file that names no --cwd.
+# announces /resume-context for a file that names no --cwd only when the verdict also returns load for the directory /clear would start the next session in.
 #
 # Fail posture: fail-silent, never blocks. Each of the following falls
 # through to exit 0 with no output:
@@ -60,6 +62,10 @@
 # A capped or erroring git call (_lib_linked_worktree_root exits 1) still
 # announces the bare command, without the slash form and with a "worktree
 # could not be determined" reason.
+# Each of these also announces the shell route, with the post-/clear "could not be determined" reason:
+#   - an unreadable or empty transcript, a transcript whose worktree-state lines parse as no top-level record, or a reshaped last worktree-state record;
+#   - a transcript grep or jq call that fails or exceeds its 5s cap;
+#   - a capped or erroring git call or directory test on the directory /clear would start the next session in.
 # PostToolUse cannot deny, so there is nothing to fail closed against.
 #
 # Each interpolated value (the written file's path, the linked worktree's
@@ -113,6 +119,29 @@
 #   - A run of the no-argument command that only lists candidates prints no consumed-copy lookup hint, although
 #     find-consumed-continuity-file.sh with no argument lists a consumed copy whose index row and file both remain.
 #   - The no-argument command selects by the Bash $PWD when it runs, not the payload .cwd (residual in docs/scripts.md).
+#   - The post-/clear directory the slash condition above predicts is observed Claude Code behavior, not documented.
+#   - The binding comes from the last top-level worktree-state record in the payload's transcript_path, a format Claude Code does not document.
+#   - The hook assumes that file holds this session's own records, written before the hook runs (unverified).
+#   - A record whose type Claude Code renames, or writes with other spacing, escapes the fixed-string grep, so it reads as no binding and CLAUDE_PROJECT_DIR decides.
+#   - The transcript is scanned whole, so where timeout or gtimeout is on PATH, a transcript too large to scan within the 5s cap gets the shell route, and machine load lowers that size.
+#     When neither is on PATH no cap applies, so the scan is bounded only by the harness's own hook timeout.
+#   - A session with no active binding (no record, or a null last record) gets the shell route when CLAUDE_PROJECT_DIR is unset, empty, or a directory where the file would not load.
+#   - What CLAUDE_PROJECT_DIR holds is unverified for claude --worktree sessions, desktop-app worktree sessions and sessions launched in a worktree nested under the main checkout, so any of them might get the shell route.
+#   - Under the Cursor adapter, the slash form needs one of two arms:
+#     - A last top-level worktree-state record in Cursor's transcript bound to a directory where the file loads.
+#     - No active binding (no record, or a null last record) and a CLAUDE_PROJECT_DIR where the file loads.
+#     Both arms need a readable, non-empty transcript_path as their first condition.
+#     The adapter's field table, `claude/.claude/scripts/cursor-adapter/field-table.json`, records transcript_path as optional.
+#     Cursor's value for CLAUDE_PROJECT_DIR is unverified: its hook environment names the variable, and no value was recorded.
+#     The post-/clear premise (that /clear keeps an EnterWorktree binding or returns to the start directory) was observed under Claude Code and is unverified under Cursor.
+#     Under the adapter's 10 s deadline the announcement can also be lost, as `docs/cursor-adapter.md` § "Limitations" states.
+#   - A transcript line from any writer but Claude Code, an agent's own append included, chooses the directory the hook's test -d and git -C rev-parse calls run on.
+#     It also sets which route and which shell reason are announced.
+#     No text from it reaches either output channel.
+#   - Whether Cursor's transcript keeps content the agent only reads inside escaped strings is unverified.
+#     Where it does not, forging such a line needs no filesystem access or agent action.
+#   - A path component that the filesystem resolves over the network, an automounter hosts map being one example, lets those calls contact a host the path names.
+#   - Those calls also set the hook's wall time.
 #
 # Defense-in-depth: filters tool_name and file_path itself; does not rely
 # solely on the settings.json matcher condition.
@@ -142,18 +171,26 @@ esac
 
 _lib_passes_path_char_allowlist "$FILE_PATH" || exit 0
 
-PAYLOAD_CWD=$(printf '%s\n' "$INPUT" | _lib_jq -r '.cwd // empty' 2>/dev/null) || exit 0
-SESSION_STATE="unknown"
-WORKTREE_ROOT=""
-if WORKTREE_ROOT=$(_lib_linked_worktree_root "$PAYLOAD_CWD"); then
-  if [ -n "$WORKTREE_ROOT" ]; then
-    SESSION_STATE="linked"
+# Sets RESOLVED_STATE (linked, not-linked or unknown) and RESOLVED_ROOT for DIR.
+# Call it directly, not inside $(...), so both globals reach the caller.
+resolve_worktree_state() {
+  RESOLVED_STATE="unknown"
+  RESOLVED_ROOT=""
+  if RESOLVED_ROOT=$(_lib_linked_worktree_root "${1-}"); then
+    if [ -n "$RESOLVED_ROOT" ]; then
+      RESOLVED_STATE="linked"
+    else
+      RESOLVED_STATE="not-linked"
+    fi
   else
-    SESSION_STATE="not-linked"
+    RESOLVED_ROOT=""
   fi
-else
-  WORKTREE_ROOT=""
-fi
+}
+
+PAYLOAD_CWD=$(printf '%s\n' "$INPUT" | _lib_jq -r '.cwd // empty' 2>/dev/null) || exit 0
+resolve_worktree_state "$PAYLOAD_CWD"
+SESSION_STATE="$RESOLVED_STATE"
+WORKTREE_ROOT="$RESOLVED_ROOT"
 
 if [ -n "$WORKTREE_ROOT" ]; then
   RESUME_COMMAND="resume-context --cwd $WORKTREE_ROOT $FILE_PATH"
@@ -188,14 +225,42 @@ SCOPE_NAME="this worktree"
 [ "$SESSION_STATE" = "linked" ] || SCOPE_NAME="this directory"
 PROVENANCE="The command was computed from the resolved config dir and the working directory of this session"
 
+# The engineer runs a handoff's slash route after /clear, so the directory /clear would start the next session in must load the file too.
+# A brief takes the same condition by choice.
+CLEAR_VERDICT="shell"
+CLEAR_STATE="unknown"
+CLEAR_DIR_SOURCE=""
 if [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" = true ]; then
+  TRANSCRIPT_PATH=$(printf '%s\n' "$INPUT" | _lib_jq -r 'if (.transcript_path | type) == "string" then .transcript_path else empty end' 2>/dev/null)
+  CLEAR_DIR=""
+  # The binding reader's stderr stays unredirected on purpose, so its exit-1 cause line can reach a debug log (unverified: docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md says an exit-0 hook's stderr goes to the debug log only, and cites no source).
+  if BINDING_DIR=$(_lib_transcript_worktree_binding "$TRANSCRIPT_PATH"); then
+    if [ -n "$BINDING_DIR" ]; then
+      CLEAR_DIR="$BINDING_DIR"
+      CLEAR_DIR_SOURCE="binding"
+    else
+      CLEAR_DIR="${CLAUDE_PROJECT_DIR-}"
+      CLEAR_DIR_SOURCE="start"
+    fi
+  fi
+  # git reads a directory that no longer exists as not linked, so such a directory is treated as undetermined.
+  if [ -n "$CLEAR_DIR" ] && ! _lib_capped test -d "$CLEAR_DIR" 2>/dev/null; then
+    CLEAR_DIR=""
+  fi
+  resolve_worktree_state "$CLEAR_DIR"
+  CLEAR_STATE="$RESOLVED_STATE"
+  CLEAR_ROOT="$RESOLVED_ROOT"
+  CLEAR_VERDICT=$(_lib_resume_context_verdict "$CLEAR_STATE" "$CLEAR_ROOT" "$FILE_TARGET")
+fi
+
+if [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" = true ] && [ "$CLEAR_VERDICT" = "load" ]; then
   CMD="/resume-context $FILE_NAME"
   if [ "$SESSION_STATE" = "linked" ]; then
     LOAD_REASON="the file's resume command targets this worktree (\`$WORKTREE_ROOT\`)"
   else
     LOAD_REASON="the file's resume command names no directory, and this session is not in a linked worktree"
   fi
-  PROVENANCE="The command names the written file by its file name, and the route compares the working directory of this session with the file's own resume command"
+  PROVENANCE="The command names the written file by its file name, and the route compares the working directory of this session, and the directory /clear is expected to start the next session in, with the file's own resume command"
   # _lib_is_pending_continuity_file already fixed the suffix, so the directory alone picks the wording.
   case "$FILE_PATH" in
     "$CONFIG_DIR"/briefs/*)
@@ -206,7 +271,7 @@ if [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" = true ]; then
       # A command with no file name leaves the model no name to mis-copy.
       if [ "$SESSION_STATE" = "linked" ]; then
         CMD="/resume-context"
-        PROVENANCE="The route compares the working directory of this session with the file's own resume command, and the command names no file"
+        PROVENANCE="The route compares the working directory of this session, and the directory /clear is expected to start the next session in, with the file's own resume command, and the command names no file"
       fi
       LEAD="Resume in this session, because $LOAD_REASON. Run /clear, then:"
       ROUTE="in this session: the engineer runs /clear, then \`$CMD\`, because $LOAD_REASON."
@@ -216,8 +281,17 @@ else
   CMD="$RESUME_COMMAND"
   if [ "$SESSION_STATE" = "unknown" ]; then
     REASON="/resume-context cannot confirm this file belongs to this worktree, because this session's worktree could not be determined."
-  elif [ "$VERDICT" = "load" ]; then
+  elif [ "$VERDICT" = "load" ] && [ "$SLASH_NAME_ACCEPTED" != true ]; then
     REASON="/resume-context cannot load this file by name, because the slash form accepts only a regular file directly in handoffs/ or briefs/ whose name does not start with a dash or a dot, and this hook does not announce it for a name starting with an @."
+  elif [ "$VERDICT" = "load" ]; then
+    # These reasons name no directory, because the predicted one comes from the transcript or the environment.
+    if [ "$CLEAR_STATE" = "unknown" ]; then
+      REASON="/resume-context cannot confirm this file will load after /clear, because the directory /clear would start this session in could not be determined."
+    elif [ "$CLEAR_DIR_SOURCE" = "binding" ]; then
+      REASON="/resume-context cannot confirm this file will load after /clear, because this session's transcript shows an active EnterWorktree binding to another directory, which /clear is expected to keep."
+    else
+      REASON="/resume-context cannot confirm this file will load after /clear, because no active EnterWorktree binding was found in this session's transcript, so /clear is expected to return this session to the directory it started in."
+    fi
   else
     if [ "$FILE_TARGET_USABLE" = true ]; then
       CMD="resume-context --cwd $FILE_TARGET $FILE_PATH"

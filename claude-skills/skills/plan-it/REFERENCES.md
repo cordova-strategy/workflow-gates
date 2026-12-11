@@ -106,11 +106,18 @@ Row 1 [mechanism]: <name> — anchors: root — <one-line justification>
 Row 2 [assumption]: <claim> [verified: <source>] — anchors: row1
 Row 3 [assumption]: <claim> [unverified] — anchors: row1
 Row 4 [assumption]: <claim> [engineer-verified: "<quote>"] — anchors: root
+Row 5 [assumption]: <claim> [verified: <source>] — anchors: row1 — superseded by row<N>: <what is obsolete>
 ```
 
 Every row's `anchors:` value is either `root` or an already-numbered row —
 this is what makes ledger completeness a parse (every row traces back to
 root) rather than another judgment call.
+
+A supersession marker trails the `anchors:` list, so the row's claim, tag
+and anchors stay byte-identical and a later diff shows only the appended
+marker. Step 5's snapshot of an `[engineer-verified` row still covers the
+marker, so the engineer is asked about it unless a later row N's own
+`[engineer-verified: "<quote>"]` quote covers the change.
 
 ### Worked example
 

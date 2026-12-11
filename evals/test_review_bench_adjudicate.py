@@ -193,7 +193,7 @@ class TestRecallJudgeInputLimitsTheFixDiffToTheDefectsPath:
         defect = ConfirmedDefect(
             id="d1", source="review-round", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=introducing_commit, fix_commit=fix_commit, fix_date="2024-01-01",
-            description=description, path=path, file_is_markdown=False,
+            description=description, path=path, file_is_markdown=False, file_is_added=False,
         )
         text = adjudicate.build_recall_judge_input(
             defect, [_run_record("d1", "current-rule", "run-a", "Real finding.")], source_repo=source_repo, seed=1,
@@ -260,7 +260,7 @@ class TestRecallJudgeInputLimitsTheFixDiffToTheDefectsPath:
         defect = ConfirmedDefect(
             id="d1", source="pr-comment", lens="staff-backend-engineer", base_commit=root_commit,
             head_commit=root_commit, fix_commit=root_commit, fix_date="2024-01-01", description="a real concern.",
-            path="target.py", file_is_markdown=False,
+            path="target.py", file_is_markdown=False, file_is_added=False,
         )
 
         with pytest.raises(subprocess.CalledProcessError):
@@ -285,7 +285,7 @@ class TestRecallJudgeInputLimitsTheFixDiffToTheDefectsPath:
         defect = ConfirmedDefect(
             id="d1", source="szz", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=introducing_commit, fix_commit=merge_commit, fix_date="2024-01-01",
-            description="test defect", path="merged_in.py", file_is_markdown=False,
+            description="test defect", path="merged_in.py", file_is_markdown=False, file_is_added=False,
         )
 
         text = adjudicate.build_recall_judge_input(
@@ -317,7 +317,7 @@ class TestCommitDiffsAreFencedLongerThanTheirBackticks:
         defect = ConfirmedDefect(
             id="d1", source="review-round", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=introducing_commit, fix_commit=fix_commit, fix_date="2024-01-01",
-            description="test defect", path="target.py", file_is_markdown=False,
+            description="test defect", path="target.py", file_is_markdown=False, file_is_added=False,
         )
         text = adjudicate.build_recall_judge_input(
             defect, [_run_record("d1", "current-rule", "run-a", "Real finding.")], source_repo=source_repo, seed=1,
@@ -385,7 +385,7 @@ class TestDescriptionAndPathsAreFramedAsData:
         defect = ConfirmedDefect(
             id="d1", source="pr-comment", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=introducing_commit, fix_commit=fix_commit, fix_date="2024-01-01",
-            description=description, path=path, file_is_markdown=False,
+            description=description, path=path, file_is_markdown=False, file_is_added=False,
         )
         return adjudicate.build_recall_judge_input(
             defect, [_run_record("d1", "current-rule", "run-a", "Real finding.")], source_repo=source_repo, seed=1,
@@ -513,7 +513,7 @@ class TestRecallJudgeInputIgnoresTheEngineersGitSetup:
         defect = ConfirmedDefect(
             id="d1", source="szz", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=head_commit, fix_commit=head_commit, fix_date="2024-01-01",
-            description="test defect", path="app.py", file_is_markdown=False,
+            description="test defect", path="app.py", file_is_markdown=False, file_is_added=False,
         )
         records = [_run_record("d1", "current-rule", "run-a", "Real finding.")]
         unaffected_text = adjudicate.build_recall_judge_input(defect, records, source_repo=source_repo, seed=1).text
@@ -574,7 +574,7 @@ class TestRecallJudgeInputToleratesNonUtf8Diffs:
         defect = ConfirmedDefect(
             id="d1", source="review-round", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=head_commit, fix_commit=fix_commit, fix_date="2024-01-01",
-            description="test defect", path="target.py", file_is_markdown=False,
+            description="test defect", path="target.py", file_is_markdown=False, file_is_added=False,
         )
 
         text = adjudicate.build_recall_judge_input(
@@ -624,7 +624,7 @@ class TestRecallJudgeInputToleratesNonUtf8Diffs:
         defect = ConfirmedDefect(
             id="d1", source="review-round", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=head_commit, fix_commit=fix_commit, fix_date="2024-01-01",
-            description="test defect", path="target.py", file_is_markdown=False,
+            description="test defect", path="target.py", file_is_markdown=False, file_is_added=False,
         )
         records = [_run_record("d1", "current-rule", "run-a", "Real finding.")]
 
@@ -656,7 +656,7 @@ class TestRecallJudgeInputToleratesNonUtf8Diffs:
         defect = ConfirmedDefect(
             id="d1", source="review-round", lens="staff-backend-engineer", base_commit=base_commit,
             head_commit=head_commit, fix_commit=fix_commit, fix_date="2024-01-01",
-            description="test defect", path="caf\ufffd.py", file_is_markdown=False,
+            description="test defect", path="caf\ufffd.py", file_is_markdown=False, file_is_added=False,
         )
 
         text = adjudicate.build_recall_judge_input(
@@ -2467,7 +2467,7 @@ class TestCmdJudgeResume:
             ConfirmedDefect(
                 id=defect_id, source="szz", lens="staff-backend-engineer", base_commit="a" * 40,
                 head_commit="b" * 40, fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             )
             for defect_id in defect_ids
         ]
@@ -2518,7 +2518,7 @@ class TestCmdJudgeResume:
             ConfirmedDefect(
                 id=defect_id, source="szz", lens="staff-backend-engineer", base_commit="a" * 40,
                 head_commit="b" * 40, fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             )
             for defect_id in defect_ids
         ])
@@ -2566,7 +2566,7 @@ class TestCmdJudgeResume:
             ConfirmedDefect(
                 id=defect_id, source="szz", lens="staff-backend-engineer", base_commit="a" * 40,
                 head_commit="b" * 40, fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             )
             for defect_id in defect_ids
         ]
@@ -2615,7 +2615,7 @@ class TestCmdJudgeResume:
             ConfirmedDefect(
                 id="d1", source="szz", lens="staff-backend-engineer", base_commit="a" * 40, head_commit="b" * 40,
                 fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             ),
         ]
         defects_path = tmp_path / "defects.json"
@@ -2734,7 +2734,7 @@ def _cmd_judge_args(
         ConfirmedDefect(
             id=defect_id, source="szz", lens="staff-backend-engineer", base_commit="a" * 40,
             head_commit="b" * 40, fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-            path="app.py", file_is_markdown=False,
+            path="app.py", file_is_markdown=False, file_is_added=False,
         )
         for defect_id in defect_ids
     ])
@@ -2972,7 +2972,7 @@ class TestResolveJudgeRunStoreDir:
             ConfirmedDefect(
                 id="d1", source="szz", lens="staff-backend-engineer", base_commit="a" * 40, head_commit="b" * 40,
                 fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             ),
         ]
         defects_path = tmp_path / "defects.json"

@@ -43,7 +43,9 @@ STATUS_SHELL_OPTIONS = ("set -u", STRICT_SHELL_OPTIONS)
 STATUS_SHELL_OPTION_IDS = ("set-u", "strict")
 ARCHIVE_ARGUMENT_NAMES = ["worktree", "branch", "main_worktree", "trigger"]
 STAMP_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
-# A seeded transcript's mtime and the UTC stamp the lib derives from it for a beside copy.
+# The first seeded mtime and its UTC stamp, shared by transcript beside copies and review-ledger copies.
+# 23:30:00Z is the next local date in a zone ahead of UTC (08:30 the next day at UTC+9), so a test run under such a TZ can tell
+# a UTC stamp from a local-time stamp.
 TRANSCRIPT_MTIME_SECONDS = calendar.timegm((2024, 3, 1, 23, 30, 0))
 TRANSCRIPT_STAMP = "20240301T233000Z"
 # The notice that ends each cleanup script's transcripts line, spelled out here so a change to the lib's text fails the tests.
@@ -51,6 +53,12 @@ TRANSCRIPTS_SUFFIX = "(persists regardless of cleanupPeriodDays)"
 STAGING_DIRECTORY_PREFIX = ".archiving."
 SEEDED_SESSION_FILE = "session.jsonl"
 SEEDED_SESSION_BYTES = b'{"turn":1}\n'
+# Spelled out, not read from the writers: the review ledger's directory name, and a second ledger copy's stamp, which
+# is the source file's UTC mtime.
+LEDGER_DIRNAME = "review-narrative-ledger"
+# The second seeded mtime and its UTC stamp, one hour after the first pair.
+SECOND_MTIME = TRANSCRIPT_MTIME_SECONDS + 3600
+SECOND_MTIME_STAMP = "20240302T003000Z"
 
 LIB = SCRIPTS_DIR / "_branch-records-lib.sh"
 HOOKS_LIB = HOOKS_DIR / "_lib.sh"
@@ -122,6 +130,14 @@ def account_config_file(config_dir: Path) -> Path:
 
 def account_directory(env: dict[str, str]) -> Path:
     return archive_root(env) / account_component(Path(env["CLAUDE_CONFIG_DIR"]))
+
+
+def ledger_copy_name(stem: str, stamp: str) -> str:
+    return f"{stem}.{stamp}.jsonl"
+
+
+def ledger_copy_path(env: dict[str, str], stem: str, stamp: str) -> Path:
+    return account_directory(env) / LEDGER_DIRNAME / ledger_copy_name(stem, stamp)
 
 
 def build_archive_env(
