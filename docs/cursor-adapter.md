@@ -168,10 +168,12 @@ The shim reads `~/.cursor/cursor-adapter/install.json` on every call, and it run
 
 ### A deny from a marker-gated gate
 
-The paragraph before `## Commands` says why they can deny. There are two ways out:
+The paragraph before `## Commands` says why they can deny. A deny that says a review is missing has two ways out:
 
 1. Where the conversation's mode lets a Shell call write the routed config dir, run the review skill in that conversation. It writes the marker through `marker.sh`, and the denied operation then goes through on a retry. That holds in Allowlist mode with the sandbox off and in a mode that runs everything unsandboxed. Under Auto-Review (with Sandbox), the write fails while the sandbox grant is dormant (see "A marker write that the sandbox denies").
 2. Otherwise, make the denied operation from your own terminal, or run `uninstall`.
+
+For any other deny from these gates, follow the deny's own text. Where that text names no way out, or following it leaves the deny in place, take the second way out above.
 
 ### A worktree held by a live process
 
@@ -288,10 +290,11 @@ Each is the shim or a hook meeting input it does not translate, or a hook killed
 
 A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor CLI beside the adapter"), and the way out depends on the deny's class. Each way out that needs the CLI to run a skill is pending an unrecorded probe.
 
-- A completion gate's deny, from `require-code-review`, `require-plan-review` or `require-ready-for-review`, has three routes. After the first or second, the CLI retries the gated operation.
+- A completion gate's deny for a missing review, from `require-code-review`, `require-plan-review` or `require-ready-for-review`, has three routes. After the first or second, the CLI retries the gated operation.
   1. Run the review skill in that CLI conversation.
   2. Where the CLI cannot run the skill, end the CLI session and wait until its lock reads dead, then run the same review in an IDE conversation on the same tree and state. These gates match a marker's content under every session suffix (`docs/hooks.md` § "Marker keying and gate-release authority"). While the CLI session is open, its worktree denies the IDE conversation's first write of findings with the live-holder text that names the lock's process id.
   3. While the CLI session is open, make the gated operation from your own terminal.
+- For any other deny from those three completion gates, follow the deny's own text. Where that text names no way out, or following it leaves the deny in place, take the third route above.
 - An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: run the skill in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass. Another conversation's skill run releases nothing for the CLI, because a bypass is keyed on its own conversation's session id.
 - In no case write a marker for the CLI conversation's session id from anywhere else.
 - A deny no IDE call would get, such as `pin-check` or `dir-input-refused` on every CLI call: run `uninstall` and report the finding.

@@ -26,7 +26,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
-from ._lib_sh_helpers import _LIB_SH
+from ._lib_sh_helpers import _LIB_SH, FAILING_CLOSED_CAUSE_MARKER
 
 # require-code-review.sh is an unmodified production caller of
 # _lib_parse_tool_input_or_deny, used by the delimiter-shift regression test
@@ -371,7 +371,7 @@ _FORBIDDEN_CAUSE_MARKERS = (
     "could not encode its deny reason",
     "could not source _lib.sh",
     "could not parse tool-input json",
-    "failing closed",
+    FAILING_CLOSED_CAUSE_MARKER,
 )
 
 

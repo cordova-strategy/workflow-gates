@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,25 @@ from helpers import (
 _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
 # The skill-management plugin ships its own copy of _lib_capped_for, since plugin hooks cannot source the stowed _lib.sh.
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
+# transcript_analysis/denials.py files a deny whose reason holds this fragment under the `helper-proc` cause.
+FAILING_CLOSED_CAUSE_MARKER = "failing closed"
+# The failed status follows this text in _lib_gate_repo_root_status_or_deny's deny reason.
+REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working directory failed with status "
+# The clause of that deny reason that bounds an agent's retries.
+REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
+
+
+def rfr_active_marker(home: Path, session_id: str) -> Path:
+    return home / ".claude" / ".ready-for-review-active.d" / session_id
+
+
+def seed_live_active_marker(home: Path, session_id: str) -> Path:
+    """Write an active marker holding this test process's own (live) PID."""
+    marker = rfr_active_marker(home, session_id)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(str(os.getpid()))
+    return marker
+
 
 # The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
 TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX = "_lib_transcript_worktree_binding: "
@@ -62,14 +82,34 @@ def active_bypass_marker_activate_command(skill_label: str) -> str:
     return f"marker.sh activate {skill_label}"
 
 
+def _active_bypass_marker_content(pid: int | str) -> str:
+    """The bytes `marker.sh activate` writes into an active-bypass marker for `pid`."""
+    return f"{pid}\n"
+
+
+def _write_active_bypass_marker_file(
+    config_dir: Path, marker_dir_name: str, session_id: str, content: str, *, age_seconds: int | None = None
+) -> Path:
+    """Write `<config_dir>/<marker_dir_name>/<session_id>` holding `content` and return its path.
+
+    The `age_seconds` stamp is floored, so the marker is never younger than `age_seconds`.
+    A whole-second stamp survives a copy by a `touch -r` of any timestamp precision.
+    """
+    marker_dir = config_dir / marker_dir_name
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker = marker_dir / session_id
+    marker.write_text(content)
+    if age_seconds is not None:
+        stamp = int(time.time()) - age_seconds
+        os.utime(marker, (stamp, stamp))
+    return marker
+
+
 def write_dead_pid_active_bypass_marker(home: Path, marker_dir_name: str, session_id: str) -> Path:
     """Seed `<home>/.claude/<marker_dir_name>/<session_id>` with a dead PID, which the liveness check evicts."""
-    marker = home / ".claude" / marker_dir_name / session_id
-    marker.parent.mkdir(parents=True, exist_ok=True)
     # Above Linux's and macOS's PID ceilings, so no live process can hold it.
     # A literal rather than conftest's _dead_pid, so scripts tests that import this module do not also load the hooks conftest.
-    marker.write_text("99999999")
-    return marker
+    return _write_active_bypass_marker_file(home / ".claude", marker_dir_name, session_id, "99999999")
 
 
 def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:

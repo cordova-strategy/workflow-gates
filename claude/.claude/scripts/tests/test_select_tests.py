@@ -833,15 +833,16 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
 
-    def test_evals_test_targets_name_exactly_the_six_evals_test_sets(self):
+    def test_evals_test_targets_name_exactly_the_seven_evals_test_sets(self):
         """Hand-typed literal, independent of the constant: every row that selects EVALS_TEST_TARGETS compares against
         the constant itself, so a member dropped from it would otherwise pass all of them."""
         assert set(_mod.EVALS_TEST_TARGETS) == {
             "evals/test_review_bench*.py", "evals/test_replay_bench*.py",
             "evals/test_measure_subagent_model_resolution.py", "evals/test_measure_explore_recall.py",
             "evals/test_measure_main_session_rule_adherence.py", "evals/test_main_session_rule_adherence_fixtures.py",
+            "evals/test_measure_skill_reinjection.py",
         }
-        assert len(_mod.EVALS_TEST_TARGETS) == 6
+        assert len(_mod.EVALS_TEST_TARGETS) == 7
 
     def test_evals_conftest_change_selects_every_test_it_applies_to(self):
         result = _mod.select_pytest_targets([_mod.EVALS_CONFTEST])
@@ -865,6 +866,20 @@ class TestSelectPytestTargets:
         result = _mod.select_pytest_targets([_mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {*_mod.EVALS_TEST_TARGETS, _mod.SELECT_TESTS_TEST_PATH}
+
+    def test_skill_reinjection_eval_module_change_also_selects_test_select_tests(self):
+        """test_select_tests.py walks the eval's imports in its import-closure test, which
+        TestCrossDomainReadCompleteness cannot see."""
+        result = _mod.select_pytest_targets([_mod.MEASURE_SKILL_REINJECTION])
+        assert result.is_full_suite is False
+        assert set(result.target_paths) == {*_mod.EVALS_TEST_TARGETS, _mod.SELECT_TESTS_TEST_PATH}
+
+    def test_skill_reinjection_eval_test_change_selects_the_evals_tests(self):
+        """The test path is hand-typed, so a constant retyped to another existing file fails here."""
+        result = _mod.select_pytest_targets([_mod.MEASURE_SKILL_REINJECTION_TEST])
+        assert result.is_full_suite is False
+        assert set(result.target_paths) == set(_mod.EVALS_TEST_TARGETS)
+        assert "evals/test_measure_skill_reinjection.py" in result.target_paths
 
     def test_evals_process_test_helpers_change_selects_every_evals_test_target(self):
         result = _mod.select_pytest_targets([_mod.EVALS_PROCESS_TEST_HELPERS])
@@ -1710,6 +1725,7 @@ class TestSelectPytestTargets:
             *_mod.HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS,
             _mod.NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
             _mod.RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH,
+            _mod.MEASURE_SKILL_REINJECTION_TEST,
         }
 
     @pytest.mark.parametrize(
@@ -1761,6 +1777,46 @@ class TestSelectPytestTargets:
         result = _mod.select_pytest_targets([changed_path])
         assert result.is_full_suite is False
         assert "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py" in result.target_paths
+
+    @pytest.mark.parametrize(
+        "changed_path",
+        [
+            "claude/.claude/scripts/tests/_skill_reinjection_helpers.py",
+            "claude/.claude/scripts/tests/_compaction_context_helpers.py",
+            _mod.COMPACTION_CONTEXT_SCRIPT,
+            "claude/.claude/scripts/transcript_analysis/user_input.py",
+        ],
+        ids=["skill-reinjection-helpers", "compaction-context-helpers", "script", "package-module"],
+    )
+    def test_skill_reinjection_eval_test_import_chain_selects_the_eval_test(self, changed_path):
+        """evals/test_measure_skill_reinjection.py imports _skill_reinjection_helpers by name, which imports
+        _compaction_context_helpers, which loads compaction-context.py and its transcript_analysis imports.
+        TestCrossDomainReadCompleteness sees none of these edges. The package module lies outside
+        _REVIEW_BENCH_SCRIPTS_DEPENDENCIES, so only the compaction row selects the eval test for it. The test path is
+        hand-typed so a constant retyped to another existing file fails here."""
+        assert (_REPO_ROOT / changed_path).is_file()
+        result = _mod.select_pytest_targets([changed_path])
+        assert result.is_full_suite is False
+        assert "evals/test_measure_skill_reinjection.py" in result.target_paths
+
+    @pytest.mark.parametrize(
+        "changed_path",
+        ["claude/.claude/scripts/__init__.py", "claude/.claude/scripts/tests/__init__.py"],
+        ids=["scripts-marker", "scripts-tests-marker"],
+    )
+    def test_scripts_tests_package_marker_change_selects_every_scripts_tests_importing_test(self, changed_path):
+        """Each test below imports a scripts.tests.<name> module, which runs these markers first. The paths are
+        hand-typed so a constant retyped to another existing file fails here."""
+        assert (_REPO_ROOT / changed_path).is_file()
+        importers = {
+            "evals/test_measure_skill_reinjection.py",
+            "claude/.claude/hooks/tests/test_restore_session_state_on_compact.py",
+            "claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py",
+        }
+        result = _mod.select_pytest_targets([changed_path])
+        assert result.is_full_suite is False
+        uncovered = _importers_outside_selection(importers, result.target_paths)
+        assert not uncovered, f"{changed_path} selects {result.target_paths!r}, missing these importers: {uncovered}"
 
     def test_skill_md_change_selects_the_multi_root_scope_test_file(self):
         """The path is hand-typed, so any rename of the file fails here and must update this pin."""
@@ -2357,6 +2413,8 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE,
     _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,
     _mod.MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST,
+    _mod.MEASURE_SKILL_REINJECTION,
+    _mod.MEASURE_SKILL_REINJECTION_TEST,
     _mod.EVALS_PROCESS_TEST_HELPERS,
     _mod.TEMP_PROJECT_STAGED_PATCH,
     _mod.EVALS_README_MD,
@@ -2365,6 +2423,8 @@ _EXACT_MATCH_LITERAL_PATH_CONSTANTS: tuple[str, ...] = (
     _mod.COMPACTION_CONTEXT_SCRIPT,
     _mod.COMPACTION_CONTEXT_TEST_HELPERS,
     _mod.BRANCH_RECORDS_TEST_HELPERS,
+    _mod.SKILL_REINJECTION_TEST_HELPERS,
+    *_mod.SCRIPTS_TESTS_PACKAGE_MARKERS,
     _mod.CODE_FILE_SIZE_EXCEPTIONS_TOML,
     _mod.CODE_FILE_SIZE_MODULE_PATH,
 )
@@ -2392,6 +2452,7 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     *_mod.CURSOR_ADAPTER_READING_TESTS,
     _mod.MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,
     _mod.MAIN_SESSION_RULE_ADHERENCE_FIXTURES_TEST,
+    _mod.MEASURE_SKILL_REINJECTION_TEST,
     *_mod.HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS,
     *_mod.HOOKS_TESTS_IMPORTING_CONFIG,
     *_mod.SKILLS_TESTS_IMPORTING_CONFIG,
