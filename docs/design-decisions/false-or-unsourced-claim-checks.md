@@ -36,7 +36,7 @@ GH-1683 records the review round that surfaced this.
 `claude/.claude/agents/comment-discipline-reviewer.md` § "Core review angles" states the doc test and the False predicate. This section records only why.
 
 - A feature doc keeps typical use. An atypical case is malformed input or a failure of the environment or a dependency. A doc names one as a category with what the user gets. Its specific shapes or causes stay out, because reading the code shows them.
-- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Both reviewers can raise a left-out case of typical use. Whether leaving out an atypical case misleads is left to `staff-product-engineer`'s Copy accuracy, which raises an omission only when it leaves out a choice the user makes or what that choice changes.
+- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Neither reviewer raises a left-out atypical case. `staff-product-engineer` raises an omission only when it leaves out a choice the user makes or what that choice changes.
 
 GH-1683 also records the review round that surfaced this.
 
