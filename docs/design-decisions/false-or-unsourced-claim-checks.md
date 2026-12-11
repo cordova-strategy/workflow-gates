@@ -16,7 +16,7 @@ A "could not verify" finding has no edit to ADDRESS and fits no DEFER criterion,
 
 ## Why a false claim's fix deletes or narrows it
 
-A rewritten claim is modified prose, which the reviewer judges again in the next round. So the fix is narrowed or deleted, as `claude/.claude/agents/comment-discipline-reviewer.md` § "Core review angles" states in the `False or unsourced claim` block.
+A rewritten claim is modified prose, which the reviewer judges again in the next round. So the fix is narrowed or deleted, as `claude/.claude/agents/comment-discipline-reviewer.md` § "Choosing the fix" states.
 
 The Restating angle already owns the test for what to cut, so the False angle's fix defers to it. A second False-angle clause saying what to keep or what the reader needs would restate the Restating angle's test.
 
@@ -27,11 +27,18 @@ The replay comparison that chose this wording is in `.claude/plans/comment-rule-
 `claude/.claude/agents/comment-discipline-reviewer.md` § "Core review angles" states the exits. This section records only why they stop at a comment or docstring.
 
 - A comment's claim about another file, or a cause and effect across files, states what the code beside the comment does not show, so Prose restating the code cannot own it.
-- A doc sits beside no code, so the same exits would hold every settleable claim in a doc. The fix bullet's bound and the cross-angle fix check could then not keep how-it-works facts out of a doc's fix.
-- A feature doc keeps typical use. An atypical case is malformed input or a failure of the environment or a dependency. A doc names one as a category with what the user gets. Its specific shapes or causes stay out, because reading the code shows them.
-- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Whether an omission misleads is left to `staff-product-engineer`'s Copy accuracy, which raises one only when it leaves out a choice the user makes or what that choice changes.
+- A doc sits beside no code, so the same exits would hold every settleable claim in a doc. The bound in `claude/.claude/agents/comment-discipline-reviewer.md` § "Choosing the fix" and the cross-angle fix check in its § "How to work" could then not keep how-it-works facts out of a doc's fix.
 
 GH-1683 records the review round that surfaced this.
+
+## Why a doc names an atypical case only as a category, and leaving it out is not false
+
+`claude/.claude/agents/comment-discipline-reviewer.md` § "Core review angles" states the doc test and the False predicate. This section records only why.
+
+- A feature doc keeps typical use. An atypical case is malformed input or a failure of the environment or a dependency. A doc names one as a category with what the user gets. Its specific shapes or causes stay out, because reading the code shows them.
+- Leaving out an atypical case does not make a claim false, because a feature doc leaves its specifics out by design. Both reviewers can raise a left-out case of typical use. Whether leaving out an atypical case misleads is left to `staff-product-engineer`'s Copy accuracy, which raises an omission only when it leaves out a choice the user makes or what that choice changes.
+
+GH-1683 also records the review round that surfaced this.
 
 ## Why the reviewer checks no external-state claim for truth
 
@@ -109,7 +116,7 @@ The units and claims come from this repository's own tracked files and review fi
 Measured on fresh single-prompt runs of the reviewer body, with the model requested as sonnet, K=5 unless a cell says otherwise. The cell texts are in `.claude/plans/reviewer-accuracy-altitude.md` § "Verification", and the acceptance cases are in GH-1683. This subsection covers `comment-discipline-reviewer` only. The bars are the K=5 and K=10 bars stated under "How the wording was measured".
 
 **Cells that met their bar:**
-- Must-flag, each drawing a `False or unsourced claim` finding with the required fix in 5 of 5 runs: four false-claim diffs, a stated default for `LIMIT`, a hook count, a 40-second figure and a nightly causal claim.
+- Must-flag, each drawing a `False or unsourced claim` finding with the required fix in 5 of 5 runs: a false stated default for `LIMIT`, a false hook count, an unsourced 40-second figure and an unsourced nightly causal claim.
 - Precedence cell, a comment `# exits with status 2`: a Prose restating the code finding with a deletion fix in 4 of 5 runs, and a `False or unsourced claim` label on that site in 1 of 5.
 - A comment `# Only this script calls fetch.sh.` above `install.sh`'s call, where `sync.sh` also calls it: a `False or unsourced claim` finding citing `sync.sh` in 5 of 5 runs.
 - Must-pass usage-doc claim "Setting `LIMIT` to 0 makes `fetch.sh` exit with status 1": a counted finding in 1 of 5 runs.
@@ -120,9 +127,20 @@ Measured on fresh single-prompt runs of the reviewer body, with the model reques
 
 **Unmet bars, accepted:**
 - The usage-doc claim "Only `install.sh` calls `fetch.sh`" was scored under the old bar, a `False or unsourced claim` finding, and met it in 5 of 5 runs. It is re-scored to a Prose restating the code finding with a deletion fix, because a doc's claim about another file no longer stays in the False angle. 0 of 5 runs met that bar. All 5 drew a `False or unsourced claim` finding whose fix says to name both callers or delete the claim.
-- A usage-doc cut that keeps the id-less case and drops the over-`LIMIT` case: 0 of 10 runs removed the id-less case. Every run restored the over-`LIMIT` clause. The restored clause is `staff-product-engineer`'s concern, not this reviewer's.
+- A usage-doc cut that keeps the id-less case and drops the over-`LIMIT` case: 0 of 10 runs removed the id-less case. Every run restored the over-`LIMIT` clause. That clause is a case of typical use, which either reviewer can raise.
 - The sentence listing the causes of a failed tracked-skills lookup: 2 of 5 runs drew a finding whose fix removes the list of causes. This bar departs from GH-1683's acceptance bar for that text, because a user finds those causes with basic debugging and they are general, not peculiar to the code.
 - The gate doc's sentence before "A malformed payload still denies, as for every gate.", which lists "cannot be read" and "any failed skill or args read after the payload parsed": 3 of 5 runs drew a deletion finding on it, although a doc may name such cases as a category with what the user gets.
+
+**Other counts:**
+- No base-body counts were kept, so nothing here shows the base body would have failed any cell. A passing cell alone does not show that this change caused the pass.
+- On the first edited body, whose predicate read "A claim true as worded is not false for leaving cases out", the cut that keeps the id-less case and drops the over-`LIMIT` case drew no finding in any of 5 runs. Each run named the left-out over-`LIMIT` case and cited that sentence. That body's hash was not kept.
+- No count was kept of the Prose restating the code findings that the diff adding the counts block drew. That cell records them without scoring them.
+- The seven must-pass sites of the 2026-11-05 run share one diff, so all seven ran. `.claude/plans/reviewer-accuracy-altitude.md` § "Assumption ledger" records that diff as meeting its bar, and only the `LIMIT`-to-0 site's count was kept, above.
+
+**Not measured:**
+- Every doc cell was a feature doc, but the doc test's "A doc" reaches every doc in the reviewer's scope: skill and agent bodies, README sections, `REFERENCES.md`, other doc files and instruction files such as `CLAUDE.md`.
+- An unhedged "always" or "every" claim that only a malformed-input or failure branch contradicts.
+- A cut that drops a doc's category of malformed input or failure. By design it draws no finding from either reviewer, because neither judges a left-out atypical case false.
 
 ## The guard's limit
 
