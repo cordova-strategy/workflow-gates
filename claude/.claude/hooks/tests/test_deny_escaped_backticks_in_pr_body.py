@@ -2,8 +2,7 @@
 
 The hook blocks `gh pr create` and `gh pr edit` commands whose PR
 body contains literal backslash-backtick sequences. It fails closed
-on pseudo-file paths, unreadable body-source files, and a command that neither xargs nor the
-fallback tokenizer can split.
+on pseudo-file paths, unreadable body-source files, and a command the parse fails on.
 """
 from __future__ import annotations
 
@@ -20,19 +19,50 @@ from helpers import (
     LARGE_MULTILINE_TAIL,
     assert_cap_engaged,
     bash_input,
-    build_path_with_silent_python3,
     build_path_without,
     heredoc_substitution,
     run_hook,
     run_hook_reason,
 )
 
+from ._shell_parse_expectations import (
+    CLEAN_COMMAND_TREE,
+    FILE_WORKAROUND,
+    GH_BODY_SOURCE_FLAGS,
+    INVALID_BASH_CLAUSE,
+    MAX_PARSE_BYTES,
+    MODULE_OR_AWK_FAULT_CLAUSE,
+    NO_COMMAND_WORDS_CLAUSE,
+    NO_PYTHON3_OR_AWK_CLAUSE,
+    NO_SHFMT_CLAUSE,
+    NO_WORDS_SENTENCE,
+    NOT_LINKED_CLAUSE,
+    OVERSIZE_CLAUSE,
+    PARSE_STEP_FAILED_CLAUSE,
+    STDERR_MARKER,
+    TOOL_FAULT_SENTENCE,
+    TREE_LARGER_THAN_A_PIPE_BUFFER,
+    TREE_WITH_AN_UNKNOWN_TYPE,
+    TREE_WITHOUT_A_COMMAND,
+    UNRECOGNIZED_TREE_CLAUSE,
+    assert_unexpanded_path_reason,
+    copy_lib_without_module,
+    could_not_be_checked_lead,
+    could_not_be_tokenized_lead,
+    failing_parse_stage_setup,
+    locale_that_counts_characters,
+    no_command_words_lead,
+    path_with_stub_shfmt,
+    path_with_stub_shfmt_and_python3,
+    path_without_python3_and_shfmt,
+    path_without_shfmt,
+    run_hook_reason_for_raw_payload,
+    unlisted_status_clause,
+)
+from ._shell_syntax_tree_runners import MODULE_PATH
 from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
 
 DENY_ESCAPED_BACKTICKS_HOOK = HOOKS_DIR / "deny-escaped-backticks-in-pr-body.sh"
-
-# A read-only gh pr subcommand carrying a multi-line quoted --jq value: xargs fails on it, bash accepts it.
-GH_PR_VIEW_XARGS_FAILING_COMMAND = 'gh pr view 12 --json title --jq ".title\n| ascii_downcase"'
 
 
 class TestDenyEscapedBackticksInPrBody:
@@ -179,6 +209,8 @@ class TestDenyEscapedBackticksInPrBody:
         env = {"PATH": f"{stub_dir}:{os.environ['PATH']}"}
         reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(cmd), extra_env=env)
         assert reason is not None and "killed (exit 137)" in reason, reason
+        # A parse-failure deny can carry this status too, but it prints no source path.
+        assert str(body_file) in reason, reason
 
     def test_body_file_cat_nonzero_exit_is_denied(self, tmp_path):
         """A `cat` of the body file that exits 1 (a read error after the
@@ -195,6 +227,7 @@ class TestDenyEscapedBackticksInPrBody:
         env = {"PATH": f"{stub_dir}:{os.environ['PATH']}"}
         reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(cmd), extra_env=env)
         assert reason is not None and "(exit 1)" in reason, reason
+        assert str(body_file) in reason, reason
         assert "killed" not in reason, reason
 
     def test_chained_command_with_escaped_backtick_is_denied(self):
@@ -251,7 +284,7 @@ class TestDenyEscapedBackticksInPrBody:
         assert "could not determine" in reason
 
     # ------------------------------------------------------------------ #
-    # Commands xargs cannot tokenize                                      #
+    # Parsing the command                                                 #
     # ------------------------------------------------------------------ #
 
     @pytest.mark.parametrize(
@@ -262,8 +295,8 @@ class TestDenyEscapedBackticksInPrBody:
         ],
         ids=["flag-after-heredoc-value", "chained-after-heredoc-commit"],
     )
-    def test_body_file_after_xargs_failure_is_scanned(self, tmp_path, command_template):
-        """A body file named after a value xargs cannot tokenize is still read and scanned."""
+    def test_body_file_after_a_heredoc_value_is_scanned(self, tmp_path, command_template):
+        """A body file named after a heredoc substitution is still read and scanned."""
         body_file = tmp_path / "body.md"
         body_file.write_text("## Summary\n\nUse `\\`grep\\`` to search.\n")
         command = command_template.format(
@@ -275,71 +308,339 @@ class TestDenyEscapedBackticksInPrBody:
         assert "literal backslash-backtick sequences" in reason
 
     def test_untokenizable_pr_command_denied(self, tmp_path):
-        """An unterminated quote defeats xargs and the fallback tokenizer, so the gate denies
-        instead of skipping the --body-file that follows."""
+        """shfmt rejects an unterminated quote, so the gate denies instead of skipping the
+        --body-file that follows."""
         body_file = tmp_path / "body.md"
         body_file.write_text("clean body, no escapes\n")
         command = f'gh pr create --title "unterminated --body-file {body_file}'
         reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command))
         assert reason is not None
-        assert "The gh pr command could not be tokenized" in reason
+        assert could_not_be_tokenized_lead("gh pr") in reason
 
-    def test_silent_python3_denies_xargs_failing_pr_command(self, tmp_path):
-        """A python3 that exits 0 with no output is denied as a tokenizer that found no words,
-        not allowed as a command naming no body files."""
+    def test_a_parse_that_finds_no_words_denies_pr_command(self, tmp_path):
+        """A tree with no command is denied, not allowed as a command naming no body files."""
         body_file = tmp_path / "body.md"
         body_file.write_text("clean body, no escapes\n")
-        shim_dir = tmp_path / "silent-python3"
-        shim_dir.mkdir()
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", tree=TREE_WITHOUT_A_COMMAND)
         command_text_marker = "distinctive-marker-text"
-        command = f'gh pr create --title "{command_text_marker}\nsecond line" --body-file {body_file}'
-        reason = run_hook_reason(
-            DENY_ESCAPED_BACKTICKS_HOOK,
-            bash_input(command),
-            extra_env={"PATH": build_path_with_silent_python3(shim_dir)},
-        )
+        command = f"gh pr create --title {command_text_marker} --body-file {body_file}"
+        reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command), extra_env={"PATH": path})
         assert reason is not None
-        assert "The gh pr command could not be checked" in reason
-        assert "found no command words to check" in reason
-        assert "a tool in the extraction step failed" not in reason
+        assert no_command_words_lead("gh pr") in reason
+        assert NO_COMMAND_WORDS_CLAUSE in reason
+        assert NO_WORDS_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+        assert TOOL_FAULT_SENTENCE not in reason
         assert command_text_marker not in reason
         assert str(body_file) not in reason
 
-    def test_gh_pr_view_xargs_failing_command_makes_plain_xargs_fail(self):
-        """Precondition for the python3-absent allow case below: the command must defeat plain
-        xargs, or that case would pass without ever reaching the tokenization skip."""
-        if shutil.which("xargs") is None:
-            pytest.skip("xargs not on PATH")
-        result = subprocess.run(
-            ["xargs", "-n1"],
-            input=GH_PR_VIEW_XARGS_FAILING_COMMAND + "\n",
-            capture_output=True,
-            text=True,
-            check=False,
+    @pytest.mark.parametrize(
+        "command",
+        ['gh pr view 12 --json title --jq ".title\n| ascii_downcase"', "ls"],
+        ids=["gh-pr-view", "ls"],
+    )
+    def test_command_the_gate_does_not_parse_is_allowed_without_shfmt(self, tmp_path, command):
+        """Scope guard: only gh pr create/edit reaches the parse."""
+        decision = run_hook(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input(command),
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
         )
-        assert result.returncode != 0
+        assert decision == "allow"
 
-    def test_gh_pr_view_with_xargs_failing_value_allowed_without_python3(self, tmp_path):
-        """Scope guard: tokenization runs only for gh pr create/edit, so a gh pr subcommand that
-        is neither is allowed even when a quoted value defeats xargs and python3 is absent."""
-        command = GH_PR_VIEW_XARGS_FAILING_COMMAND
+    def test_shfmt_absent_denies_pr_command_with_the_stop_and_ask_wording(self, tmp_path):
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input("gh pr create --title Tidy --body 'clean body no escapes'"),
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead("gh pr") in reason
+        assert NO_SHFMT_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh pr create --title Tidy --body 'clean body no escapes'",
+            'gh pr create --title Tidy --body "line one\nline two"',
+        ],
+        ids=["single-line", "multi-line"],
+    )
+    def test_python3_absent_denies_pr_command(self, tmp_path, command):
         farm_dir = tmp_path / "path-without-python3"
         farm_dir.mkdir()
-        decision = run_hook(
+        reason = run_hook_reason(
             DENY_ESCAPED_BACKTICKS_HOOK,
             bash_input(command),
             extra_env={"PATH": build_path_without("python3", farm_dir)},
         )
-        assert decision == "allow"
+        assert reason is not None
+        assert NO_PYTHON3_OR_AWK_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+
+    def test_a_machine_with_neither_python3_nor_shfmt_is_told_about_python3(self, tmp_path):
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input("gh pr create --title Tidy --body 'clean body no escapes'"),
+            extra_env={"PATH": path_without_python3_and_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert NO_PYTHON3_OR_AWK_CLAUSE in reason
+        assert NO_SHFMT_CLAUSE not in reason
+
+    @pytest.mark.parametrize(
+        ("shfmt_options", "clause"),
+        [
+            ({"tree": TREE_WITH_AN_UNKNOWN_TYPE}, UNRECOGNIZED_TREE_CLAUSE),
+            ({"tree": CLEAN_COMMAND_TREE, "exit_status": 2}, PARSE_STEP_FAILED_CLAUSE),
+        ],
+        ids=["unrecognized-tree", "full-tree-then-nonzero-exit"],
+    )
+    def test_a_parse_step_failure_denies_with_its_cause(self, tmp_path, shfmt_options, clause):
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", **shfmt_options)
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input("gh pr create --title Tidy --body 'clean body no escapes'"),
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead("gh pr") in reason
+        assert clause in reason
+        assert TOOL_FAULT_SENTENCE in reason
+
+    def test_a_parse_failure_reason_holds_neither_the_command_nor_shfmts_stderr(self, tmp_path):
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", stderr_line=STDERR_MARKER, exit_status=1)
+        command_text_marker = "distinctive-marker-text"
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input(f"gh pr create --title {command_text_marker}"),
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert INVALID_BASH_CLAUSE in reason
+        assert command_text_marker not in reason
+        assert STDERR_MARKER not in reason
+
+    def test_a_python3_that_closes_the_pipe_early_denies_with_its_own_status(self, tmp_path):
+        """The stub shfmt is still writing a tree larger than a pipe buffer when python3 exits, and python3's
+        status still words the deny."""
+        path = path_with_stub_shfmt_and_python3(tmp_path / "stubs", "exit 2", tree=TREE_LARGER_THAN_A_PIPE_BUFFER)
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input("gh pr create --title Tidy --body 'clean body no escapes'"),
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert MODULE_OR_AWK_FAULT_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+
+    def _hook_copy(self, tmp_path, *, module_source: str | None):
+        """A copy of the gate and the files it sources, beside `module_source` as the projection module when given."""
+        hooks_copy = tmp_path / "hooks-copy"
+        copy_lib_without_module(hooks_copy)
+        shutil.copy(DENY_ESCAPED_BACKTICKS_HOOK, hooks_copy / DENY_ESCAPED_BACKTICKS_HOOK.name)
+        if module_source is not None:
+            (hooks_copy / MODULE_PATH.name).write_text(module_source)
+        return hooks_copy / DENY_ESCAPED_BACKTICKS_HOOK.name
+
+    @pytest.mark.parametrize(
+        ("failing_stage", "clause_of_the_stage_that_ran"),
+        [("shfmt", INVALID_BASH_CLAUSE), ("python3", unlisted_status_clause(1)), ("module", unlisted_status_clause(1))],
+        ids=["shfmt", "python3", "module"],
+    )
+    def test_a_gate_run_passes_on_no_stage_stderr(self, tmp_path, failing_stage, clause_of_the_stage_that_ran):
+        path, module_source = failing_parse_stage_setup(failing_stage, tmp_path / "stubs")
+        hook = DENY_ESCAPED_BACKTICKS_HOOK
+        if module_source is not None:
+            hook = self._hook_copy(tmp_path, module_source=module_source)
+
+        result = subprocess.run(
+            [str(hook)],
+            input=json.dumps(bash_input("gh pr create --title Tidy --body clean")),
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": path},
+            check=False,
+        )
+
+        hook_reply = json.loads(result.stdout)["hookSpecificOutput"]
+        assert hook_reply["permissionDecision"] == "deny"
+        assert clause_of_the_stage_that_ran in hook_reply["permissionDecisionReason"]
+        assert STDERR_MARKER not in result.stdout
+        assert STDERR_MARKER not in result.stderr
+
+    @pytest.mark.parametrize(
+        ("command_bytes", "expected_oversize"),
+        [(MAX_PARSE_BYTES, False), (MAX_PARSE_BYTES + 1, True)],
+        ids=["at-the-cap", "one-byte-over"],
+    )
+    def test_the_byte_cap_counts_the_payload_commands_bytes(self, request, tmp_path, command_bytes, expected_oversize):
+        """The padding is two-byte characters, so a count of characters would put both commands under the cap."""
+        if not expected_oversize:
+            # The oversize deny comes ahead of shfmt, and pytest.param takes no usefixtures mark.
+            request.getfixturevalue("real_shfmt")
+        body_file = tmp_path / "body.md"
+        body_file.write_text("clean body, no escapes\n")
+        command_start = f"gh pr create --body-file {body_file} --title "
+        padding_bytes = command_bytes - len(command_start.encode())
+        command = command_start + "é" * (padding_bytes // 2) + "a" * (padding_bytes % 2)
+        assert len(command.encode()) == command_bytes
+
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input(command),
+            extra_env={"LC_ALL": locale_that_counts_characters()},
+        )
+
+        if expected_oversize:
+            assert reason is not None
+            assert OVERSIZE_CLAUSE in reason
+            assert FILE_WORKAROUND in reason
+        else:
+            assert reason is None
+
+    def test_a_carriage_return_before_a_hash_denies_the_pr_command(self):
+        """shfmt reads the carriage return as a blank, which would turn the flag and path into a comment."""
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK, bash_input("gh pr create --title x\r# --body-file /dirty.md")
+        )
+        assert reason is not None
+        assert could_not_be_tokenized_lead("gh pr") in reason
+        assert INVALID_BASH_CLAUSE in reason
+        assert FILE_WORKAROUND in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_raw_0xff_byte_in_a_body_file_path_reaches_the_parse_as_the_replacement_character(self):
+        payload = json.dumps(bash_input("gh pr create -F /nonexistent/RAW/body.md")).encode().replace(b"RAW", b"\xff")
+
+        reason = run_hook_reason_for_raw_payload(DENY_ESCAPED_BACKTICKS_HOOK, payload)
+
+        premise = f"the premise is that jq writes U+FFFD in place of the raw byte; reason: {reason!r}"
+        assert reason is not None, premise
+        assert "references a body-source file at '/nonexistent/�/body.md'" in reason, premise
+        assert INVALID_BASH_CLAUSE not in reason, premise
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_top_level_heredoc_body_file_dash_gets_the_pseudo_file_deny(self):
+        """The parse passes a top-level heredoc, and the pseudo-file check still decides it."""
+        command = "gh pr create --title t --body-file - <<'EOF'\nclean body\nEOF"
+        reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command))
+        assert reason is not None
+        assert "pseudo-file path ('-')" in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_the_same_body_in_a_clean_file_is_allowed(self, tmp_path):
+        body_file = tmp_path / "body.md"
+        body_file.write_text("clean body\n")
+        command = f"gh pr create --title t --body-file {body_file}"
+        assert run_hook(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command)) == "allow"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_an_attached_body_file_flag_is_not_read(self, tmp_path):
+        """Pins this gate header's Known-gaps source-flag line: no path is read from an attached `-F`."""
+        body_file = tmp_path / "body.md"
+        body_file.write_text("Use \\`grep\\` to search.\n")
+        spaced_reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK, bash_input(f"gh pr create --title t -F {body_file}")
+        )
+        assert spaced_reason is not None, "control: the gate reads the file after the spaced flag"
+        assert "literal backslash-backtick sequences" in spaced_reason
+
+        assert run_hook(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(f"gh pr create --title t -F{body_file}")) == "allow"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        ("file_text", "expected_decision"),
+        [("clean body, no escapes\n", "allow"), ("Use \\`grep\\` to search.\n", "deny")],
+        ids=["clean-file", "escaped-backtick-in-file"],
+    )
+    def test_a_body_file_flag_on_a_continuation_line_is_read(self, tmp_path, file_text, expected_decision):
+        body_file = tmp_path / "body.md"
+        body_file.write_text(file_text)
+        command = f"gh pr create --title t \\\n--body-file {body_file}"
+        assert run_hook(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command)) == expected_decision
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        ("file_text", "expected_fragment"),
+        [("clean body, no escapes\n", None), ("Use \\`grep\\` to search.\n", "literal backslash-backtick sequences")],
+        ids=["clean-file", "escaped-backtick-in-file"],
+    )
+    def test_a_body_file_held_in_a_multiline_array_is_read(self, tmp_path, file_text, expected_fragment):
+        body_file = tmp_path / "body.md"
+        body_file.write_text(file_text)
+        command = f'body_args=(\n  --body-file\n  {body_file}\n)\ngh pr create --title t "${{body_args[@]}}"'
+
+        reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command))
+
+        if expected_fragment is None:
+            assert reason is None
+        else:
+            assert reason is not None
+            assert expected_fragment in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        "command",
+        [
+            'gh pr create --body-file "$BODY_FILE"',
+            'gh pr create --body-file "/dev/fd/$fd"',
+            'extra=(--body-file "$BODY_FILE"); gh pr create "${extra[@]}"',
+        ],
+        ids=["variable", "variable-in-pseudo-file-path", "compact-array"],
+    )
+    def test_a_body_file_path_held_in_a_variable_asks_for_a_literal_path(self, command):
+        reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command))
+
+        assert_unexpanded_path_reason(reason, "gh pr", GH_BODY_SOURCE_FLAGS)
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_compact_array_element_shaped_like_a_body_flag_is_read_as_a_path(self, tmp_path):
+        """Pins a known over-deny: the array is passed to `grep`, and `needle` is still read as a body file."""
+        command = 'grep_args=(-F needle); grep "${grep_args[@]}" notes.txt && gh pr create --body clean'
+
+        reason = run_hook_reason(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command), cwd=tmp_path)
+
+        assert reason is not None
+        assert "references a body-source file at 'needle'" in reason
+        assert "Create the file before running the gh pr command" in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_continuation_split_pr_command_skips_the_gate(self):
+        """Pins a known gap: no line of the command holds `gh pr create`, so the gate exits before its parse."""
+        unsplit_reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK, bash_input("gh pr create --body-file /dirty.md")
+        )
+        assert unsplit_reason is not None, "control: the gate is live for the unsplit command"
+        assert "body-source file at '/dirty.md'" in unsplit_reason
+
+        command = "gh \\\npr create --body-file /dirty.md"
+        assert run_hook(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command)) == "allow"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_nested_commands_flag_is_read_as_a_body_source(self, tmp_path):
+        """Pins a known over-deny: the parse reads the words of a command inside a quoted substitution."""
+        empty_directory = tmp_path / "empty"
+        empty_directory.mkdir()
+        reason = run_hook_reason(
+            DENY_ESCAPED_BACKTICKS_HOOK,
+            bash_input('gh pr create --body "$(grep -F foo notes.txt)"'),
+            cwd=empty_directory,
+        )
+        assert reason is not None
+        assert "references a body-source file at 'foo'" in reason
 
     def test_untokenizable_non_pr_command_allowed(self):
-        """Scope guard: tokenization runs only for a gh pr create/edit command, so an unbalanced
+        """Scope guard: the parse runs only for a gh pr create/edit command, so an unbalanced
         quote in an unrelated command is not this gate's concern."""
         assert run_hook(DENY_ESCAPED_BACKTICKS_HOOK, bash_input('echo "unterminated')) == "allow"
 
     def test_heredoc_pr_body_with_quotes_and_apostrophes_allowed(self):
-        """Over-deny guard: the dominant heredoc shape with a clean body passes through the
-        fallback tokenizer, whose heredoc-body strip is what keeps the apostrophe harmless."""
+        """Over-deny guard: the dominant heredoc shape with a clean body parses, because the parse
+        reads the body's apostrophe and quotes as heredoc text."""
         command = f"gh pr create --title Tidy --body {heredoc_substitution(HEREDOC_BODY_WITH_GAP_APOSTROPHE)}"
         assert run_hook(DENY_ESCAPED_BACKTICKS_HOOK, bash_input(command)) == "allow"
 
@@ -358,23 +659,21 @@ class TestDenyEscapedBackticksInPrBody:
         assert "references a body-source file at" in reason
         assert str(body_file) in reason
 
-    def test_tokenizer_file_not_linked_denies(self, tmp_path):
-        """With the fallback tokenizer missing from the hooks directory, a command xargs cannot
-        split denies and names ./install.sh; a command xargs can split still passes."""
-        hooks_copy = tmp_path / "hooks-copy"
-        hooks_copy.mkdir()
-        for name in (DENY_ESCAPED_BACKTICKS_HOOK.name, "_lib.sh", "_config.sh", "config-keys.psv"):
-            shutil.copy(HOOKS_DIR / name, hooks_copy / name)
-        hook_copy = hooks_copy / DENY_ESCAPED_BACKTICKS_HOOK.name
+    @pytest.mark.parametrize(
+        "command",
+        [
+            f"gh pr create --title Tidy --body {heredoc_substitution(HEREDOC_BODY_WITH_GAP_APOSTROPHE)}",
+            "gh pr create --title Tidy --body 'clean body no escapes'",
+        ],
+        ids=["multi-line", "single-line"],
+    )
+    def test_module_not_linked_denies(self, tmp_path, command):
+        """With the projection module missing from the hooks directory, every command the gate parses denies."""
+        hook_copy = self._hook_copy(tmp_path, module_source=None)
 
-        multiline_command = (
-            f"gh pr create --title Tidy --body {heredoc_substitution(HEREDOC_BODY_WITH_GAP_APOSTROPHE)}"
-        )
-        reason = run_hook_reason(hook_copy, bash_input(multiline_command))
+        reason = run_hook_reason(hook_copy, bash_input(command))
+
         assert reason is not None
-        assert "not linked into the hooks directory" in reason
-        assert "./install.sh" in reason
-        assert "Write multi-line" not in reason
-
-        single_line_command = "gh pr create --title Tidy --body 'clean body no escapes'"
-        assert run_hook(hook_copy, bash_input(single_line_command)) == "allow"
+        assert NOT_LINKED_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason

@@ -72,10 +72,7 @@
 # by literal spelling — the hook cannot statically verify what git will read.
 # A message-source path that is not a readable regular file is rejected too.
 # Both apply only to the spellings the extractor recognises (see Known gaps).
-# A command is rejected as well when `_lib_command_words` returns nonzero,
-# because the -F path cannot be located. The conditions are in that
-# function's header in _lib.sh. The fallback tokenizer is uncapped without
-# timeout or gtimeout; see split-command-words.py's docstring.
+# A parse failure denies with a reason that names the cause, and docs/hooks.md § "Gate deadlock recovery" gives the recovery.
 #
 # Self-exclusion: claude/.claude/hooks/tests/** is always excluded from
 # the diff scan (this hook's own synthetic-PII test fixtures live there).
@@ -93,14 +90,11 @@
 #   already present verbatim in the Bash tool call the agent issued, so the
 #   -F deny messages below name it for diagnostics, disclosing it to no new
 #   party even if the developer named the file after an identifier.
+#   A path _lib_is_unscannable_unexpanded_path accepts is left out.
 #
 # Known gaps (documented, not closed):
 #  - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #    path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
-#  - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s
-#    header in _lib.sh.
-#    The fallback tokenizer's residual over-denies and misses are listed in
-#    split-command-words.py's module docstring.
 #  - A capped `cat` of a message-source file that ends in any nonzero status
 #    denies; _lib_status_consistent_with_cap_kill only picks whether the
 #    message says "killed".
@@ -496,12 +490,16 @@ fi
 COMMIT_MSG_SOURCES=$(_lib_git_commit_message_source_paths "$COMMAND")
 COMMIT_MSG_SOURCES_STATUS=$?
 if [ "$COMMIT_MSG_SOURCES_STATUS" -ne 0 ]; then
-  emit_deny "$(_lib_command_words_deny_reason 'git commit' '-F/--file' "$COMMIT_MSG_SOURCES_STATUS")"
+  emit_deny "$(_lib_command_words_deny_reason 'git commit' "$_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS" "$COMMIT_MSG_SOURCES_STATUS")"
   exit 0
 fi
 if [ -n "$COMMIT_MSG_SOURCES" ]; then
   while IFS= read -r msg_path; do
     [ -z "$msg_path" ] && continue
+    if _lib_is_unscannable_unexpanded_path "$msg_path"; then
+      emit_deny "$(_lib_unexpanded_path_deny_reason 'git commit' "$_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS")"
+      exit 0
+    fi
     if _lib_is_pseudo_file_path "$msg_path"; then
       emit_deny "git commit passes a message-source flag pointing at a pseudo-file path ('${msg_path}'). The gate cannot statically verify what git will read from '-' / '/dev/stdin' / '/dev/fd/*'. Inline the message with -m or use a real on-disk file."
       exit 0

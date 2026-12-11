@@ -24,6 +24,7 @@ from helpers import (
     install_shell_exec_guard,
     install_unwarmed_stub_guard,
     live_process,
+    require_shfmt,
     run_autonomous_shipping_statement,
     scaled_shim_sleep,
     symlink_hooks_lib_chain,
@@ -42,15 +43,22 @@ TIMEOUT_SHIM_SLEEP_SECONDS = 10
 requires_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="jq not found in PATH")
 
 
+@pytest.fixture
+def real_shfmt() -> None:
+    """For a case whose verdict rests on real shfmt: skips without it, and fails under GITHUB_ACTIONS."""
+    require_shfmt()
+
+
 def pytest_report_header(config):
-    """Name a missing shfmt once, so a skipped shell-syntax-tree test has a stated cause.
+    """Name a missing shfmt once, so a skipped or failing test that needs it has a stated cause.
 
     pytest calls this hook only for initial conftests, so the line prints for a run that names a path under
     claude/.claude/hooks and not for the full-suite command, where `require_shfmt()`'s skip text names the cause.
     """
     if shutil.which("shfmt") is None:
         return (
-            "shfmt: not on PATH; the shell-syntax-tree tests skip without it."
+            "shfmt: not on PATH; the shell-syntax-tree tests skip without it,"
+            " and the hooks that parse Bash commands with it deny every command they parse."
             " Install the build that .github/workflows/tests.yml pins."
         )
     return None

@@ -29,7 +29,6 @@ from helpers import (
     bash_input,
     build_conflicted_merge_with_clean_addition,
     build_conflicted_rebase,
-    build_path_with_silent_python3,
     build_path_without,
     heredoc_substitution,
     read_input,
@@ -37,6 +36,30 @@ from helpers import (
     run_hook_reason,
 )
 
+from ._shell_parse_expectations import (
+    API_REPLY_COMMAND_WITH_A_VARIABLE_FIELD,
+    CLEAN_COMMAND_TREE,
+    FILE_WORKAROUND,
+    GIT_COMMIT_MESSAGE_SOURCE_FLAGS,
+    INVALID_BASH_CLAUSE,
+    NO_COMMAND_WORDS_CLAUSE,
+    NO_PYTHON3_OR_AWK_CLAUSE,
+    NO_SHFMT_CLAUSE,
+    NO_WORDS_SENTENCE,
+    PARSE_STEP_FAILED_CLAUSE,
+    STDERR_MARKER,
+    TOOL_FAULT_SENTENCE,
+    TREE_WITH_AN_UNKNOWN_TYPE,
+    TREE_WITHOUT_A_COMMAND,
+    UNRECOGNIZED_TREE_CLAUSE,
+    assert_unexpanded_path_reason,
+    could_not_be_checked_lead,
+    could_not_be_tokenized_lead,
+    no_command_words_lead,
+    path_with_stub_shfmt,
+    path_without_python3_and_shfmt,
+    path_without_shfmt,
+)
 from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
 
 DENY_PII_IN_COMMITS_HOOK = HOOKS_DIR / "deny-pii-in-commits.sh"
@@ -215,7 +238,7 @@ class TestDenyPiiInCommits:
         assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input("git commit -m wip"), cwd=git_repo) == "deny"
 
     def test_unarmed_untokenizable_commit_command_denied(self, isolated_home, git_repo):
-        """The tokenizer deny does not wait for arming: an unterminated quote hides the -F that follows."""
+        """The parse-failure deny does not wait for arming: an unterminated quote hides the -F that follows."""
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
         msg_file.write_text("a clean commit summary\n")
@@ -223,12 +246,12 @@ class TestDenyPiiInCommits:
         command = f'git commit -m "{command_text_marker} -F {msg_file}'
         reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo)
         assert reason is not None
-        assert "The git commit command could not be tokenized" in reason
+        assert could_not_be_tokenized_lead("git commit") in reason
         assert command_text_marker not in reason
         assert str(msg_file) not in reason
 
-    def test_unarmed_credential_in_F_file_after_xargs_failure_denied(self, isolated_home, git_repo):
-        """The credential-value scan reads a -F file named after a value xargs cannot tokenize, with no arming."""
+    def test_unarmed_credential_in_F_file_after_a_heredoc_value_denied(self, isolated_home, git_repo):
+        """The credential-value scan reads a -F file named after a heredoc substitution, with no arming."""
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
         msg_file.write_text(f"commit summary\n\ntoken {GHP_TOKEN}\n")
@@ -1281,8 +1304,23 @@ class TestDenyPiiInCommits:
         msg_file.write_text("a clean commit summary\n")
         assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input(f"git commit -F {msg_file}"), cwd=git_repo) == "allow"
 
-    def test_F_file_after_xargs_failure_is_scanned(self, isolated_home, git_repo, pii_patterns):
-        """A message file named after a value xargs cannot tokenize is still read and scanned."""
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_bundled_message_file_flag_is_not_read(self, isolated_home, git_repo, pii_patterns, tmp_path):
+        """Pins this gate header's Known-gaps source-flag line: no path is read after a bundled `-sF`."""
+        pii_patterns("# no user patterns\n")
+        _stage(git_repo, "f.txt", "x\nclean\n")
+        msg_file = tmp_path / "msg.txt"
+        msg_file.write_text(f"commit summary\n\nseen SSN {SSN}\n")
+        spaced_reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK, bash_input(f"git commit -s -F {msg_file}"), cwd=git_repo
+        )
+        assert spaced_reason is not None, "control: the gate reads the file after the spaced flag"
+        assert "US Social Security number" in spaced_reason
+
+        assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input(f"git commit -sF {msg_file}"), cwd=git_repo) == "allow"
+
+    def test_F_file_after_a_heredoc_value_is_scanned(self, isolated_home, git_repo, pii_patterns):
+        """A message file named after a heredoc substitution is still read and scanned."""
         pii_patterns("# no user patterns\n")
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
@@ -1293,9 +1331,9 @@ class TestDenyPiiInCommits:
         assert "US Social Security number" in reason
 
     def test_untokenizable_commit_command_denied(self, isolated_home, git_repo, pii_patterns):
-        """An unterminated quote defeats xargs and the fallback tokenizer, so the gate denies
-        instead of skipping the -F that follows. The reason holds no part of the command, which
-        may carry the PII this gate guards."""
+        """shfmt rejects an unterminated quote, so the gate denies instead of skipping the -F
+        that follows. The reason holds no part of the command, which may carry the PII this
+        gate guards."""
         pii_patterns("# no user patterns\n")
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
@@ -1304,62 +1342,244 @@ class TestDenyPiiInCommits:
         command = f'git commit -m "{command_text_marker} -F {msg_file}'
         reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo)
         assert reason is not None
-        assert "The git commit command could not be tokenized" in reason
+        assert could_not_be_tokenized_lead("git commit") in reason
         assert command_text_marker not in reason
         assert str(msg_file) not in reason
 
-    def test_python3_absent_denies_xargs_failing_commit_command(
-        self, isolated_home, git_repo, pii_patterns, tmp_path
+    @pytest.mark.parametrize(
+        "command_prefix", ["", 'echo "first line\nsecond line" && '], ids=["single-line", "multi-line"]
+    )
+    def test_python3_absent_denies_commit_command(
+        self, isolated_home, git_repo, pii_patterns, tmp_path, command_prefix
     ):
-        """Any nonzero tokenizer status denies, not only the unbalanced-quote status: without
-        python3 a command xargs cannot split must not read as having no message-source files."""
+        """Without python3 a command must not read as having no message-source files."""
         pii_patterns("# no user patterns\n")
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
         msg_file.write_text("a clean commit summary\n")
         farm_dir = tmp_path / "path-without-python3"
         farm_dir.mkdir()
-        command_text_marker = "distinctive-marker-text"
-        command = f'echo "{command_text_marker}\nsecond line" && git commit -F {msg_file}'
         reason = run_hook_reason(
             DENY_PII_IN_COMMITS_HOOK,
-            bash_input(command),
+            bash_input(f"{command_prefix}git commit -F {msg_file}"),
             cwd=git_repo,
             extra_env={"PATH": build_path_without("python3", farm_dir)},
         )
         assert reason is not None
-        assert "could not be checked" in reason
-        assert command_text_marker not in reason
+        assert could_not_be_checked_lead("git commit") in reason
+        assert NO_PYTHON3_OR_AWK_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
         assert str(msg_file) not in reason
 
-    def test_silent_python3_denies_xargs_failing_commit_command(
+    def test_a_machine_with_neither_python3_nor_shfmt_is_told_about_python3(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input("git commit -m wip"),
+            cwd=git_repo,
+            extra_env={"PATH": path_without_python3_and_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert NO_PYTHON3_OR_AWK_CLAUSE in reason
+        assert NO_SHFMT_CLAUSE not in reason
+
+    def test_a_parse_that_finds_no_words_denies_commit_command(
         self, isolated_home, git_repo, pii_patterns, tmp_path
     ):
-        """A python3 that exits 0 with no output is denied as a tokenizer that found no words,
-        not allowed as a command naming no message-source files."""
+        """A tree with no command is denied, not allowed as a command naming no message-source files."""
         pii_patterns("# no user patterns\n")
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
         msg_file.write_text("a clean commit summary\n")
-        shim_dir = tmp_path / "silent-python3"
-        shim_dir.mkdir()
-        command_text_marker = "distinctive-marker-text"
-        command = f'echo "{command_text_marker}\nsecond line" && git commit -F {msg_file}'
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", tree=TREE_WITHOUT_A_COMMAND)
         reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input(f"git commit -F {msg_file}"),
+            cwd=git_repo,
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert no_command_words_lead("git commit") in reason
+        assert NO_COMMAND_WORDS_CLAUSE in reason
+        assert NO_WORDS_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+        assert TOOL_FAULT_SENTENCE not in reason
+        assert str(msg_file) not in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_commit_named_in_a_comment_after_a_declaration_gets_the_no_words_deny(self, isolated_home, git_repo):
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK, bash_input("export X=1 # before git commit"), cwd=git_repo
+        )
+        assert reason is not None
+        assert f"{no_command_words_lead('git commit')}: {NO_COMMAND_WORDS_CLAUSE}. {NO_WORDS_SENTENCE}" in reason
+        assert "any file passed by" not in reason
+        assert GIT_COMMIT_MESSAGE_SOURCE_FLAGS not in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        ("file_text", "expected_fragment"),
+        [
+            ("a clean commit summary\n", None),
+            (f"commit summary\n\ntoken {GHP_TOKEN}\n", "referenced commit-message file matches"),
+        ],
+        ids=["clean-file", "credential-in-file"],
+    )
+    def test_a_message_file_held_in_a_multiline_array_is_read(
+        self, isolated_home, git_repo, tmp_path, file_text, expected_fragment
+    ):
+        msg_file = tmp_path / "msg.txt"
+        msg_file.write_text(file_text)
+        command = f'message_args=(\n  -F\n  {msg_file}\n)\ngit commit "${{message_args[@]}}"'
+
+        reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo)
+
+        if expected_fragment is None:
+            assert reason is None
+        else:
+            assert reason is not None
+            assert expected_fragment in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        "command",
+        [
+            'git commit -F "$MESSAGE_FILE"',
+            'git commit -F "/dev/fd/$MESSAGE_FD"',
+            'message_args+=(-F "$MESSAGE_FILE"); git commit "${message_args[@]}"',
+        ],
+        ids=["variable", "variable-in-pseudo-file-path", "compact-array-append"],
+    )
+    def test_a_message_file_path_held_in_a_variable_asks_for_a_literal_path(self, isolated_home, git_repo, command):
+        reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo)
+        assert_unexpanded_path_reason(reason, "git commit", GIT_COMMIT_MESSAGE_SOURCE_FLAGS)
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_chained_commands_field_flag_read_as_a_message_path_clears_in_its_own_call(self, isolated_home, git_repo):
+        """The commit gate reads `-F` from every command in the call, so another command's flag draws this deny."""
+        commit_command = "git commit -m x"
+        chained_command = f"{commit_command} && {API_REPLY_COMMAND_WITH_A_VARIABLE_FIELD}"
+
+        reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(chained_command), cwd=git_repo)
+
+        assert_unexpanded_path_reason(reason, "git commit", GIT_COMMIT_MESSAGE_SOURCE_FLAGS)
+        assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input(commit_command), cwd=git_repo) == "allow"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_compact_array_element_shaped_like_a_message_flag_is_read_as_a_path(self, isolated_home, git_repo):
+        """Pins a known over-deny: the array is passed to `grep`, and `needle` is still read as a message file."""
+        command = 'grep_args=(-F needle); grep "${grep_args[@]}" notes.txt && git commit -m wip'
+
+        reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo)
+
+        assert reason is not None
+        assert "references a message-source file at 'needle'" in reason
+        assert "Create the file, inline the message with -m" in reason
+
+    @pytest.mark.parametrize("staged_change", [True, False], ids=["staged-change", "empty-staged-diff"])
+    def test_shfmt_absent_denies_every_commit_in_a_work_tree(self, isolated_home, git_repo, tmp_path, staged_change):
+        """This gate parses every `git commit` in a work tree, staged changes or not."""
+        if not staged_change:
+            subprocess.run(["git", "reset", "HEAD"], cwd=git_repo, check=True)
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input("git commit -m wip"),
+            cwd=git_repo,
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead("git commit") in reason
+        assert NO_SHFMT_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+
+    @pytest.mark.parametrize("command", ["gh pr view 12", "ls"], ids=["gh-pr-view", "ls"])
+    def test_shfmt_absent_allows_a_command_the_gate_does_not_parse(self, isolated_home, git_repo, tmp_path, command):
+        decision = run_hook(
             DENY_PII_IN_COMMITS_HOOK,
             bash_input(command),
             cwd=git_repo,
-            extra_env={"PATH": build_path_with_silent_python3(shim_dir)},
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert decision == "allow"
+
+    @pytest.mark.parametrize(
+        ("shfmt_options", "clause"),
+        [
+            ({"tree": TREE_WITH_AN_UNKNOWN_TYPE}, UNRECOGNIZED_TREE_CLAUSE),
+            ({"tree": CLEAN_COMMAND_TREE, "exit_status": 2}, PARSE_STEP_FAILED_CLAUSE),
+        ],
+        ids=["unrecognized-tree", "full-tree-then-nonzero-exit"],
+    )
+    def test_a_parse_step_failure_denies_with_its_cause(
+        self, isolated_home, git_repo, tmp_path, shfmt_options, clause
+    ):
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", **shfmt_options)
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK, bash_input("git commit -m wip"), cwd=git_repo, extra_env={"PATH": path}
         )
         assert reason is not None
-        assert "The git commit command could not be checked" in reason
-        assert "found no command words to check" in reason
-        assert "a tool in the extraction step failed" not in reason
+        assert could_not_be_checked_lead("git commit") in reason
+        assert clause in reason
+        assert TOOL_FAULT_SENTENCE in reason
+
+    def test_a_parse_failure_reason_holds_neither_the_command_nor_shfmts_stderr(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", stderr_line=STDERR_MARKER, exit_status=1)
+        command_text_marker = "distinctive-marker-text"
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input(f"git commit -m {command_text_marker}"),
+            cwd=git_repo,
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert INVALID_BASH_CLAUSE in reason
         assert command_text_marker not in reason
-        assert str(msg_file) not in reason
+        assert STDERR_MARKER not in reason
+
+    def test_a_carriage_return_before_a_hash_denies_the_commit(self, isolated_home, git_repo):
+        """shfmt reads the carriage return as a blank, which would turn the flag and path into a comment."""
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK, bash_input("git commit -m x\r# -F /dirty.md"), cwd=git_repo
+        )
+        assert reason is not None
+        assert could_not_be_tokenized_lead("git commit") in reason
+        assert INVALID_BASH_CLAUSE in reason
+        assert FILE_WORKAROUND in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        ("file_text", "expected_decision"),
+        [("a clean commit summary\n", "allow"), (f"commit summary\n\ntoken {GHP_TOKEN}\n", "deny")],
+        ids=["clean-file", "credential-in-file"],
+    )
+    def test_a_message_file_flag_on_a_continuation_line_is_read(
+        self, isolated_home, git_repo, tmp_path, file_text, expected_decision
+    ):
+        msg_file = tmp_path / "msg.txt"
+        msg_file.write_text(file_text)
+        command = f"git commit \\\n-F {msg_file}"
+        assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo) == expected_decision
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_continuation_split_commit_skips_the_gate(self, isolated_home, git_repo):
+        """Pins a known gap: no line of the command holds both `git` and `commit`, so the gate exits before its parse."""
+        unsplit_reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK, bash_input("git commit -F /dirty.md"), cwd=git_repo
+        )
+        assert unsplit_reason is not None, "control: the gate is live for the unsplit command"
+        assert "message-source file at '/dirty.md'" in unsplit_reason
+
+        assert (
+            run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input("git \\\ncommit -F /dirty.md"), cwd=git_repo) == "allow"
+        )
 
     def test_untokenizable_non_commit_command_allowed(self, isolated_home, git_repo, pii_patterns):
-        """Scope guard: tokenization runs only for a git commit, so an unbalanced quote in an
+        """Scope guard: the parse runs only for a git commit, so an unbalanced quote in an
         unrelated command is not this gate's concern."""
         pii_patterns("# no user patterns\n")
         _stage(git_repo, "f.txt", "x\nclean\n")
@@ -1368,8 +1588,8 @@ class TestDenyPiiInCommits:
     def test_heredoc_commit_message_with_quotes_and_apostrophes_allowed(
         self, isolated_home, git_repo, pii_patterns
     ):
-        """Over-deny guard: the dominant heredoc shape with a clean message passes through the
-        fallback tokenizer, whose heredoc-body strip is what keeps the apostrophe harmless."""
+        """Over-deny guard: the dominant heredoc shape with a clean message parses, because the
+        parse reads the body's apostrophe and quotes as heredoc text."""
         pii_patterns("# no user patterns\n")
         _stage(git_repo, "f.txt", "x\nclean\n")
         command = f"git commit -m {heredoc_substitution(HEREDOC_BODY_WITH_GAP_APOSTROPHE)}"
@@ -1460,6 +1680,8 @@ class TestDenyPiiInCommits:
             DENY_PII_IN_COMMITS_HOOK, bash_input(f"git commit -F {msg_file}"), cwd=git_repo, extra_env=env
         )
         assert reason is not None and "killed (exit 137)" in reason, reason
+        # A parse-failure deny can carry this status too, but it prints no source path.
+        assert str(msg_file) in reason, reason
 
     def test_F_file_cat_nonzero_exit_denied(self, isolated_home, git_repo, pii_patterns, tmp_path):
         """A `cat` of the `-F` message file that exits 1 (a read error after
@@ -1478,6 +1700,7 @@ class TestDenyPiiInCommits:
             DENY_PII_IN_COMMITS_HOOK, bash_input(f"git commit -F {msg_file}"), cwd=git_repo, extra_env=env
         )
         assert reason is not None and "(exit 1)" in reason, reason
+        assert str(msg_file) in reason, reason
         assert "killed" not in reason, reason
 
     # ------------------------------------------------------------------ #

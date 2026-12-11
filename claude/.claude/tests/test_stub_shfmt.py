@@ -169,15 +169,6 @@ class TestRequireShfmt:
             require_shfmt()
 
 
-def test_production_shfmt_argv_is_the_shell_arrays_words():
-    argv = production_shfmt_argv()
-    assert argv[0] == "shfmt"
-    assert all(argv)
-    positions = [argv.index(word) for word in ("-ln", "bash", "--to-json")]
-    assert positions == sorted(positions)
-    assert argv[argv.index("-ln") + 1] == "bash"
-
-
 class TestDecodeShfmtArgv:
     def test_returns_each_nul_terminated_word(self):
         assert decode_shfmt_argv(b"shfmt\0-ln\0bash\0") == ["shfmt", "-ln", "bash"]

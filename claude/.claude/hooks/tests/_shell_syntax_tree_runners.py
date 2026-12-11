@@ -1,8 +1,10 @@
-"""Shared by the shell-syntax-tree.py tests: the module, shfmt, real bash, the unguarded divergences, the position matrix."""
+"""Shared by the shell-syntax-tree.py tests: the module, shfmt, real bash, hand-built trees, the unguarded divergences,
+the position matrix and the word-position table."""
 from __future__ import annotations
 
 import functools
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -18,7 +20,7 @@ from .test_bash_floor import _CONFIG_SH, _floor_constants
 
 MODULE_PATH = HOOKS_DIR / "shell-syntax-tree.py"
 
-# No vendor value applies. The guard only ends a hung run, and sits far above a real run's length.
+# No vendor value applies. The guard only ends a hung run.
 SUBPROCESS_HANG_GUARD_SECONDS = 60
 
 
@@ -31,6 +33,44 @@ def load_module():
 
 
 shell_syntax_tree = load_module()
+
+
+def position() -> dict:
+    return {"Offset": 0, "Line": 1, "Col": 1}
+
+
+def lit(value: str) -> dict:
+    return {"Type": "Lit", "ValuePos": position(), "ValueEnd": position(), "Value": value}
+
+
+def untyped_lit(value: str) -> dict:
+    """A `Lit` held in a struct field of type `*Lit`, which shfmt writes without a `Type`."""
+    return {key: field for key, field in lit(value).items() if key != "Type"}
+
+
+def word(*parts: dict) -> dict:
+    return {"Parts": list(parts)}
+
+
+def call_expr(*words: str) -> dict:
+    return {"Type": "CallExpr", "Args": [word(lit(value)) for value in words]}
+
+
+def stmt(command: dict) -> dict:
+    return {"Position": position(), "Cmd": command}
+
+
+def file_tree(*stmts: dict) -> dict:
+    return {"Type": "File", "Stmts": list(stmts)}
+
+
+def tree_json(tree: dict) -> bytes:
+    return json.dumps(tree).encode("utf-8")
+
+
+def words_output(word_groups: tuple[tuple[str, ...], ...]) -> str:
+    """The text the `words` projection writes for `word_groups`: each word on a line, and a blank line after each group."""
+    return "".join("".join(f"{group_word}\n" for group_word in group) + "\n" for group in word_groups)
 
 
 @functools.cache
@@ -127,7 +167,7 @@ def run_real_bash(
     floor = _floor_constants(_CONFIG_SH)
     if real_bash.version < floor:
         pytest.fail(
-            f"{real_bash.version_line} ({real_bash.path}) is below the bash {floor[0]}.{floor[1]} floor"
+            f"{real_bash.version_line} is below the bash {floor[0]}.{floor[1]} floor"
             f" that {_CONFIG_SH.name} defines; put a bash at or above it first on PATH"
         )
     bash_argv = [real_bash.path, "--norc", "--noprofile", "-c", script]
@@ -271,6 +311,7 @@ class UnguardedDivergenceFixture(NamedTuple):
     `seen_on` names the bash builds a member's hidden or shown line was run on.
     `visible_head_words` are words of a HIDDEN member's visible part, which one command must still hold.
     `unflushed_twin` is a member's text without the hiding `#`, which projects FLAG_WORD and PATH_WORD in one command.
+    `visible_word_groups` is every word group `words` writes for a member that holds an array literal.
     """
 
     id: str
@@ -282,6 +323,7 @@ class UnguardedDivergenceFixture(NamedTuple):
     nested_command_names: frozenset[str] = frozenset()
     visible_head_words: tuple[str, ...] = ()
     unflushed_twin: str | None = None
+    visible_word_groups: tuple[tuple[str, ...], ...] | None = None
 
 
 # Closing a member flips its case in every suite that reads this list.
@@ -407,17 +449,27 @@ UNGUARDED_DIVERGENCE_FIXTURES = [
         "flush-comment-in-an-array-literal", MEMBER,
         f'x=( "a"# $({FLAG_AND_PATH})\n)\n', HIDDEN, _FLUSH_COMMENT_SEEN_ON,
         unflushed_twin=f'x=( "a" $({FLAG_AND_PATH})\n)\n',
+        visible_word_groups=(("a",),),
     ),
     UnguardedDivergenceFixture(
         "flush-comment-in-a-declared-array-literal", MEMBER,
         f'declare -a x=( "a"# $({FLAG_AND_PATH})\n)\n', HIDDEN, _FLUSH_COMMENT_SEEN_ON,
         unflushed_twin=f'declare -a x=( "a" $({FLAG_AND_PATH})\n)\n',
+        visible_word_groups=(("a",),),
+    ),
+    # The hidden words are plain elements, which bash keeps in the array and a later `"${x[@]}"` passes on.
+    UnguardedDivergenceFixture(
+        "flush-comment-hiding-plain-array-elements", MEMBER,
+        f'x=( foo -m "x"# {FLAG_WORD} {PATH_WORD}\n)\ngit commit "${{x[@]}}"\n', HIDDEN, "bash 5.3.20",
+        unflushed_twin=f'x=( foo -m "x" {FLAG_WORD} {PATH_WORD}\n)\ngit commit "${{x[@]}}"\n',
+        visible_word_groups=(("foo", "-m", "x"), ("git", "commit", shell_syntax_tree.EXPANSION_PLACEHOLDER)),
     ),
     # A `#` right after an array literal's closing `)` hides the rest of the line at top level too.
     UnguardedDivergenceFixture(
         "flush-comment-after-array-literal-closer", MEMBER,
         f"x=(a)# ; {FLAG_AND_PATH}\n", HIDDEN, "bash 5.3.20",
         unflushed_twin=f"x=(a) ; {FLAG_AND_PATH}\n",
+        visible_word_groups=(("a",),),
     ),
     # A `#` right after an extglob pattern's closing `)` hides the rest of the line in the same containers.
     # The extglob option is set on its own first line, since bash cannot parse the pattern in the same compound command.
@@ -571,3 +623,155 @@ CHILD_POSITION_MATRIX = [
 ]  # fmt: skip
 
 COMMAND_HOLDING_TYPES = frozenset().union(*(row.holder_types for row in CHILD_POSITION_MATRIX))
+
+
+class WordPosition(NamedTuple):
+    """One command with words in or beside a word group, and every word group `words` writes for it."""
+
+    id: str
+    command: str
+    word_groups: tuple[tuple[str, ...], ...]
+
+
+def _position_row(row_id: str, command: str, *word_groups: tuple[str, ...]) -> WordPosition:
+    return WordPosition(row_id, command, word_groups)
+
+
+_EXPANSION = shell_syntax_tree.EXPANSION_PLACEHOLDER
+_BODY_FILE_GROUP = ("--body-file", "/y")
+# The words of `gh pr create "${a[@]}"`, which passes an array or a loop variable on.
+_PR_CREATE_WITH_ONE_EXPANSION = ("gh", "pr", "create", _EXPANSION)
+_PASSES_THE_ARRAY_ON = 'gh pr create "${a[@]}"'
+
+# Each row's command runs `gh pr create`.
+# A row whose id starts `run-time-argument-` pins a gap: no word group holds a literal flag word together with its path.
+# Closing the gap for such a row changes its words.
+WORD_POSITION_TABLE = [
+    _position_row(
+        "array-spaced", f"a=( --body-file /y ); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-multi-line", f"a=(\n  --body-file\n  /y\n)\n{_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-append-spaced", f"a+=( --body-file /y ); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-append-multi-line", f"a+=(\n  --body-file\n  /y\n)\n{_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-flag-against-the-paren", f"a=(--body-file /y); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-append-flag-against-the-paren", f"a+=(--body-file /y); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "declare-array-spaced", f"declare -a a=( --body-file /y ); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "declare-array-multi-line", f"declare -a a=(\n  --body-file\n  /y\n)\n{_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "local-array-spaced", f"local -a a=( --body-file /y ); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "local-array-multi-line", f"local -a a=(\n  --body-file\n  /y\n)\n{_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "for-list", 'for w in --body-file /y; do gh pr create "$w"; done',
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "select-list", 'select w in --body-file /y; do gh pr create "$w"; done',
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-ending-in-the-flag-before-a-later-command", f"a=( --title --body-file ); {_PASSES_THE_ARRAY_ON}",
+        ("--title", "--body-file"), _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "for-list-ending-in-the-flag-before-a-later-command",
+        'for w in --title --body-file; do gh pr create "$w"; done',
+        ("--title", "--body-file"), _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "array-mixing-valued-and-valueless-elements",
+        f"a=([0]=--body-file [1]= [2]=/y); {_PASSES_THE_ARRAY_ON}",
+        _BODY_FILE_GROUP, _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row("all-valueless-array", f"a=([0]= [1]=); {_PASSES_THE_ARRAY_ON}", _PR_CREATE_WITH_ONE_EXPANSION),
+    _position_row("empty-array", f"a=(); {_PASSES_THE_ARRAY_ON}", _PR_CREATE_WITH_ONE_EXPANSION),
+    _position_row("bare-for", 'for w; do gh pr create "$w"; done', _PR_CREATE_WITH_ONE_EXPANSION),
+    _position_row(
+        "quoted-prose-element", f'a=( "fix the -F flag" ); {_PASSES_THE_ARRAY_ON}',
+        ("fix the -F flag",), _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-array-ending-in-the-flag-with-the-path-typed-after",
+        'a=( --body-file ); gh pr create "${a[@]}" /y',
+        ("--body-file",), ("gh", "pr", "create", _EXPANSION, "/y"),
+    ),
+    _position_row(
+        "run-time-argument-array-ending-in-the-flag-with-the-path-appended",
+        f"a=( --body-file ); a+=( /y ); {_PASSES_THE_ARRAY_ON}",
+        ("--body-file",), ("/y",), _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-xargs-fed-from-a-file", "xargs gh pr create --body-file < paths.txt",
+        ("xargs", "gh", "pr", "create", "--body-file"),
+    ),
+    _position_row(
+        "run-time-argument-xargs-fed-from-a-here-string", 'xargs gh pr create <<< "--body-file /y"',
+        ("xargs", "gh", "pr", "create"),
+    ),
+    _position_row(
+        "run-time-argument-xargs-fed-from-a-heredoc", "xargs gh pr create <<'EOF'\n--body-file /y\nEOF\n",
+        ("xargs", "gh", "pr", "create"),
+    ),
+    _position_row(
+        "run-time-argument-read-fed-from-a-heredoc",
+        f"read -r -a a <<'EOF'\n--body-file /y\nEOF\n{_PASSES_THE_ARRAY_ON}",
+        ("read", "-r", "-a", "a"), _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-mapfile-fed-from-a-heredoc",
+        f"mapfile -t a <<'EOF'\n--body-file\n/y\nEOF\n{_PASSES_THE_ARRAY_ON}",
+        ("mapfile", "-t", "a"), _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-unquoted-cat-of-a-heredoc", "gh pr create $(cat <<'EOF'\n--body-file /y\nEOF\n)",
+        _PR_CREATE_WITH_ONE_EXPANSION, ("cat",),
+    ),
+    _position_row(
+        "run-time-argument-flag-in-a-fallback-expansion", "gh pr create ${x:- --body-file /y }",
+        _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-flag-in-an-alternate-expansion", 'gh pr create ${BODY:+--body-file "$BODY"}',
+        _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-unquoted-scalar-variable", 'opts="--body-file /y"; gh pr create $opts',
+        _PR_CREATE_WITH_ONE_EXPANSION,
+    ),
+    _position_row(
+        "run-time-argument-quoted-prose-in-a-plain-assignment",
+        'msg="fix the -F flag"; gh pr create --title "$msg"',
+        ("gh", "pr", "create", "--title", _EXPANSION),
+    ),
+    _position_row(
+        "run-time-argument-quoted-prose-in-a-declaration",
+        'declare msg="fix the -F flag"; gh pr create --title "$msg"',
+        ("gh", "pr", "create", "--title", _EXPANSION),
+    ),
+]  # fmt: skip

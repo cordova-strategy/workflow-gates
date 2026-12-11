@@ -53,3 +53,27 @@ def test_installed_locale_where_skips_outside_ci_when_no_installed_locale_matche
 
     with pytest.raises(pytest.skip.Exception, match="no locale for the probe"):
         installed_locale_where(_ALWAYS_HOLDS, "x", absent_message="no locale for the probe")
+
+
+def test_installed_locale_where_does_not_search_a_non_utf8_locale_by_default(monkeypatch) -> None:
+    monkeypatch.setattr(helpers, "_installed_locale_names", lambda: ["legacy.eucJP"])
+    monkeypatch.delenv("CI", raising=False)
+
+    with pytest.raises(pytest.skip.Exception, match="no locale for the probe"):
+        installed_locale_where(_ALWAYS_HOLDS, "x", absent_message="no locale for the probe")
+
+
+def test_installed_locale_where_with_every_locale_returns_a_non_utf8_locale(monkeypatch) -> None:
+    monkeypatch.setattr(helpers, "_installed_locale_names", lambda: ["legacy.eucJP"])
+    monkeypatch.delenv("CI", raising=False)
+
+    assert installed_locale_where(_ALWAYS_HOLDS, "x", absent_message="unused", every_locale=True) == "legacy.eucJP"
+
+
+def test_installed_locale_where_with_skip_under_ci_skips_under_ci_when_no_installed_locale_matches(monkeypatch) -> None:
+    monkeypatch.setattr(helpers, "_installed_utf8_locale_names", list)
+    monkeypatch.setenv("CI", "true")
+
+    # A `fail` would raise another exception type, so it cannot satisfy this.
+    with pytest.raises(pytest.skip.Exception, match="no locale for the probe"):
+        installed_locale_where(_ALWAYS_HOLDS, "x", absent_message="no locale for the probe", skip_under_ci=True)

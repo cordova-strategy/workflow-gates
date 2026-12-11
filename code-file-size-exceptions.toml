@@ -41,9 +41,14 @@ seam = "Writer half (`_config_set`, `_config_scaffold`, `_config_quote_value_for
 issue = 1117
 
 ["claude/.claude/hooks/_lib.sh"]
-ceiling = 6268
+ceiling = 6369
 verdict = "structural exception"
 reason = "In-file reorganization and the gate for moving any cluster are recorded in #1117, which governs this file's shape and ceiling. No further seam is assessed here."
+
+["claude/.claude/hooks/deny-private-project-refs.sh"]
+ceiling = 1011
+verdict = "split pending"
+seam = "The gh-api source extractors (`extract_gh_api_input_paths`, `extract_gh_api_field_at_paths`) and the per-surface source-file read loops, moved to a sibling helper library the gate sources"
 
 ["claude/.claude/hooks/enforce-marker-script-shape.sh"]
 ceiling = 1121
@@ -101,12 +106,12 @@ verdict = "split pending"
 seam = "One test class, so the seam is test-method families inside `TestDenyInvisibleCommitContent`: chained mutation (`test_semicolon_chained_add_then_commit_denied`), multi-commit (`test_mutation_between_two_commits_denied`), continue forms (`test_mixed_commit_and_continue_fragments_denied`) and missing tools (`test_grep_absent_from_path_denied`)"
 
 ["claude/.claude/hooks/tests/test_deny_pii_in_commits.py"]
-ceiling = 1863
+ceiling = 2086
 verdict = "split pending"
 seam = "One test class, so the seam is test-method families inside `TestDenyPiiInCommits`: card detection (`test_luhn_valid_13_digit_card_denied`), git failure handling (`test_staged_diff_git_timeout_denied`), commit-message forms (`test_F_pseudo_file_rejected`) and user patterns (`test_user_pattern_no_match_allowed`)"
 
 ["claude/.claude/hooks/tests/test_deny_private_project_refs.py"]
-ceiling = 5490
+ceiling = 5782
 verdict = "split pending"
 seam = "One test class, so the seam is test-method families inside `TestDenyPrivateProjectRefs`: structural detectors (`test_structural_ipv4_literal_denied`, `test_structural_long_hex_identifier_denied`), blocklist (`test_blocklist_entry_whitespace_trimmed`), gh dispatch (`test_gh_api_default_get_not_dispatched`) and opt-in marker (`test_optin_marker_allows_tracker_commit_when_staged_diff_is_empty`)"
 issue = 1531
@@ -136,6 +141,11 @@ ceiling = 3770
 verdict = "split pending"
 seam = "Test families by concern: class headers (`TestHookClassHeader`), gate behavior (`TestGateHookBehavior`), regex portability (`test_no_gnu_backslash_s_regex_extension`) and registration shape (`test_every_registered_hook_entry_has_type_and_command`)"
 issue = 1532
+
+["claude/.claude/hooks/tests/test_lib_command_words.py"]
+ceiling = 1162
+verdict = "split pending"
+seam = "Test families by concern: words and extractors under real shfmt (`test_a_path_beside_a_misreadable_shape_reaches_the_extractor`, `test_command_words_returns_each_cut_residual_members_stated_words`), stub-driven parse statuses, input checks and caps (`test_a_failing_shfmt_maps_to_its_parse_status`, `test_a_hung_python3_is_capped_and_returns_the_killed_status`), and the module path with its clauses, tails and deny reasons (`test_failure_clause_wording_by_status`, `test_deny_tail_by_status_under_both_workaround_values`)"
 
 ["claude/.claude/hooks/tests/test_lib_cursor_identity.py"]
 ceiling = 2136
@@ -224,7 +234,7 @@ verdict = "split pending"
 seam = "Test families by concern as plain functions: path floor (`test_path_floor_reviewers_table`), transcript parsing (`test_extract_tool_calls_is_error_absent_false_and_true`), assessment rules (`test_missing_diff_reread_after_last_edit_fails_r5_only`) and hook envelope handling (`test_allow_envelope_preserves_every_other_tool_input_field`)"
 
 ["claude/.claude/hooks/tests/test_shell_syntax_tree_contract.py"]
-ceiling = 1191
+ceiling = 1255
 verdict = "split pending"
 seam = "Test-class families by concern: refusal and internal faults (`TestUnrecognizedTreesExit5`, `TestInternalFaultsExit2`, `TestStderrNeverEchoesTreeText`), build and interpreter isolation (`TestInterpreterIsolation`, `TestRealShfmtIdentity`, `TestDialectIsPinnedToBash`), and the conformance corpus (`TestConformanceCorpus`, `TestAlwaysPresentKeysFollowTheCorpus`, `TestChildPositionMatrix`)"
 
@@ -481,7 +491,7 @@ verdict = "split pending"
 seam = "Scan-root and project scope (`resolve_scan_roots`, `_resolve_project_scope`, `_resolve_cost_roots`), scoped session iteration (`_iter_scoped_sessions`, `_iter_project_dir_sessions`), branch attribution (`_session_branch_context`, `_attributed_branch`, `_pre_branch_run`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4434
+ceiling = 4427
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 

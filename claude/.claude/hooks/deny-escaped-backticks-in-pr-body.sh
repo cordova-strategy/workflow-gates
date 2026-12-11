@@ -27,24 +27,17 @@
 #   is not a regular file, is not readable, or whose capped read ends in any
 #   nonzero status. The deny text says "killed" only for the statuses
 #   _lib_status_consistent_with_cap_kill accepts.
-# - Blocks a command when `_lib_command_words` returns nonzero, because a
-#   body-source flag after the unsplittable value cannot be located. The
-#   conditions are in that function's header in _lib.sh. The fallback
-#   tokenizer is uncapped without timeout or gtimeout; see
-#   split-command-words.py's docstring.
-# - A deny reason that concerns one body-source file names its path. That path
-#   is a command argument already in the Bash tool call, so naming it
-#   discloses nothing new (the rationale deny-pii-in-commits.sh's header
-#   states for its -F deny messages). The tokenizer deny names no path and
-#   echoes none of the command, because an unsplittable value is unbounded.
+# - A parse failure denies with a reason that names the cause, and docs/hooks.md § "Gate deadlock recovery" gives the recovery.
+# - A deny reason that concerns one body-source file names its path, except for a
+#   path _lib_is_unscannable_unexpanded_path accepts. A named path is a command
+#   argument already in the Bash tool call, so naming it discloses nothing new
+#   (the rationale deny-pii-in-commits.sh's header states for its -F deny
+#   messages). The parse-failure deny names no path and echoes none of the
+#   command, because an unparsed command can hold anything.
 #
 # Known gaps (documented, not closed):
 # - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #   path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
-# - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s header
-#   in _lib.sh.
-#   The fallback tokenizer's residual over-denies and misses are listed in
-#   split-command-words.py's module docstring.
 # - A body-source file whose content changes after the hook fires is not
 #   re-read, such as when another command in the same call rewrites an
 #   already-existing path.
@@ -106,12 +99,16 @@ SCAN_TARGET+=$'\n'"$COMMAND"
 BODY_SOURCES=$(_lib_gh_body_source_paths "$COMMAND")
 BODY_SOURCES_STATUS=$?
 if [ "$BODY_SOURCES_STATUS" -ne 0 ]; then
-  emit_deny "$(_lib_command_words_deny_reason 'gh pr' '--body-file/--template/-F/-T' "$BODY_SOURCES_STATUS")"
+  emit_deny "$(_lib_command_words_deny_reason 'gh pr' "$_LIB_GH_BODY_SOURCE_FLAGS" "$BODY_SOURCES_STATUS")"
   exit 0
 fi
 if [ -n "$BODY_SOURCES" ]; then
   while IFS= read -r body_source_path; do
     [ -z "$body_source_path" ] && continue
+    if _lib_is_unscannable_unexpanded_path "$body_source_path"; then
+      emit_deny "$(_lib_unexpanded_path_deny_reason 'gh pr' "$_LIB_GH_BODY_SOURCE_FLAGS")"
+      exit 0
+    fi
     if _lib_is_pseudo_file_path "$body_source_path"; then
       emit_deny "gh pr command passes a body-source flag pointing at a pseudo-file path ('${body_source_path}'). The backtick-escape gate cannot statically verify what gh will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not gh's future stdin. Inline the content with --body or prepare a real on-disk file. See ~/.claude/skills/ready-for-review/SKILL.md 'Backtick hygiene' for the full rationale."
       exit 0

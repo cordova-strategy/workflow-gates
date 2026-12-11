@@ -29,7 +29,6 @@ from helpers import (
     bash_input,
     build_conflicted_merge_with_clean_addition,
     build_conflicted_rebase,
-    build_path_with_silent_python3,
     build_path_without,
     heredoc_substitution,
     init_git_repo,
@@ -38,20 +37,96 @@ from helpers import (
 )
 
 from ._lib_sh_helpers import copy_hooks_tree, remove_lib_function
+from ._shell_parse_expectations import (
+    API_REPLY_COMMAND_WITH_A_VARIABLE_FIELD,
+    CLEAN_COMMAND_TREE,
+    FILE_WORKAROUND,
+    GH_BODY_SOURCE_FLAGS,
+    GIT_COMMIT_MESSAGE_SOURCE_FLAGS,
+    INVALID_BASH_CLAUSE,
+    NO_COMMAND_WORDS_CLAUSE,
+    NO_PYTHON3_OR_AWK_CLAUSE,
+    NO_SHFMT_CLAUSE,
+    NO_WORDS_SENTENCE,
+    OVERSIZE_CLAUSE,
+    PARSE_STEP_FAILED_CLAUSE,
+    STDERR_MARKER,
+    TOOL_FAULT_SENTENCE,
+    TREE_WITH_AN_UNKNOWN_TYPE,
+    TREE_WITHOUT_A_COMMAND,
+    UNRECOGNIZED_TREE_CLAUSE,
+    assert_unexpanded_path_reason,
+    could_not_be_checked_lead,
+    could_not_be_tokenized_lead,
+    no_command_words_lead,
+    path_with_stub_shfmt,
+    path_without_python3_and_shfmt,
+    path_without_shfmt,
+    unlisted_status_clause,
+)
 from .conftest import _write_conditional_sleep_shim
 
 DENY_PRIVATE_PROJECT_REFS_HOOK = HOOKS_DIR / "deny-private-project-refs.sh"
 
 
-# A double-quoted value spanning a newline: xargs fails on it, bash accepts it.
-XARGS_FAILING_MULTILINE_ECHO = 'echo "first line\nsecond line"'
+MULTILINE_ECHO = 'echo "first line\nsecond line"'
 
-# Read-only gh commands that never reach tokenization, each carrying a multi-line quoted --jq value.
-READ_ONLY_GH_XARGS_FAILING_COMMANDS = [
+# Read-only gh commands that never reach the parse, each carrying a multi-line quoted --jq value, and a non-gh command.
+COMMANDS_THAT_NEVER_REACH_THE_PARSE = [
     'gh api repos/owner/repo/pulls --jq ".[]\n| .title"',
     'gh pr view 12 --json title --jq ".title\n| ascii_downcase"',
     'gh pr list --json title --jq ".[]\n| .title"',
+    "ls",
 ]
+
+# One command per gated surface, each naming `{source_file}`, with the surface name its deny reason uses.
+GATED_COMMANDS_WITH_A_SOURCE_FILE = [
+    ("git commit -F {source_file}", "git commit"),
+    ("gh pr create --body-file {source_file}", "gh pr"),
+    ("gh issue create --body-file {source_file}", "gh issue"),
+    ("gh api -X POST --input {source_file} repos/owner/repo/issues", "gh api"),
+]
+GATED_SURFACE_IDS = ["git-commit", "gh-pr", "gh-issue", "gh-api"]
+
+# One command per source-file surface that holds the flag and `{source_file}` in a multi-line array.
+ARRAY_HELD_SOURCE_COMMANDS = {
+    "git-commit-F": 'held=(\n  -F\n  {source_file}\n)\ngit commit "${{held[@]}}"',
+    "gh-pr-body-file": 'held=(\n  --body-file\n  {source_file}\n)\ngh pr create "${{held[@]}}"',
+    "gh-issue-body-file": 'held=(\n  --body-file\n  {source_file}\n)\ngh issue create "${{held[@]}}"',
+    "gh-api-input": 'held=(\n  --input\n  {source_file}\n)\ngh api -X POST repos/o/r/issues "${{held[@]}}"',
+    "gh-api-field-at": 'held=(\n  -F\n  body=@{source_file}\n)\ngh api -X POST repos/o/r/issues "${{held[@]}}"',
+}
+
+# Commands whose source path holds a variable, with the surface and flag each deny reason names.
+# Each of this gate's unreadable-path deny sites has a case with and without a pseudo-file spelling.
+# The "gh-pr-body-file" path has literal text beside its variable.
+VARIABLE_PATH_COMMANDS = {
+    "git-commit-F": ('git commit -F "$MESSAGE_FILE"', "git commit", GIT_COMMIT_MESSAGE_SOURCE_FLAGS),
+    "gh-pr-body-file": ('gh pr create --body-file "$DIR/body.md"', "gh pr", GH_BODY_SOURCE_FLAGS),
+    "gh-issue-body-file": ('gh issue create --body-file "$BODY_FILE"', "gh issue", GH_BODY_SOURCE_FLAGS),
+    "gh-api-input": ('gh api -X POST --input "$INPUT_FILE" repos/o/r/issues', "gh api", "--input"),
+    "gh-api-field-at": (
+        'gh api -X POST -F body=@"$FIELD_FILE" repos/o/r/issues',
+        "gh api",
+        "-f/-F/--field/--raw-field key=@PATH",
+    ),
+    "git-commit-F-pseudo-file": ('git commit -F "/dev/fd/$fd"', "git commit", GIT_COMMIT_MESSAGE_SOURCE_FLAGS),
+    "gh-pr-body-file-pseudo-file": (
+        'gh pr create --body-file "/proc/$$/fd/3"', "gh pr", GH_BODY_SOURCE_FLAGS,
+    ),
+    "gh-issue-body-file-pseudo-file": (
+        'gh issue create --body-file "/dev/fd/$fd"', "gh issue", GH_BODY_SOURCE_FLAGS,
+    ),
+    "gh-api-input-pseudo-file": ('gh api -X POST --input "/dev/fd/$fd" repos/o/r/issues', "gh api", "--input"),
+    "gh-api-field-at-pseudo-file": (
+        'gh api -X POST -F body=@"/dev/fd/$fd" repos/o/r/issues',
+        "gh api",
+        "-f/-F/--field/--raw-field key=@PATH",
+    ),
+    "gh-pr-compact-array": (
+        'extra=(--body-file "$BODY_FILE"); gh pr create "${extra[@]}"', "gh pr", GH_BODY_SOURCE_FLAGS,
+    ),
+}
 
 
 def _stage_clean_file(repo: Path) -> None:
@@ -3349,29 +3424,33 @@ class TestDenyPrivateProjectRefs:
         ],
         ids=["method-flag-only-trigger", "field-flag-only-trigger"],
     )
-    def test_mutating_gh_api_flag_on_first_line_of_large_multiline_command_is_scanned(
+    def test_mutating_gh_api_flag_on_first_line_of_large_multiline_command_arms_the_gate(
         self, claude_config_repo, first_line
     ):
         """Required regression test: a mutating `gh api` flag on the first
-        line of a multi-line command above pipe capacity still gets its body
-        scanned. The mechanism is in the LARGE_MULTILINE_TAIL comment in
-        tests/helpers.py."""
+        line of a multi-line command above pipe capacity still arms the gate.
+        The command is over the parse cap, so nothing is scanned, and the
+        oversize deny shows the gate reached its parse. The mechanism is in
+        the LARGE_MULTILINE_TAIL comment in tests/helpers.py."""
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input(first_line + LARGE_MULTILINE_TAIL),
             cwd=claude_config_repo,
         )
         assert reason is not None
-        assert "tracker-ID tokens" in reason
+        assert could_not_be_checked_lead("gh api") in reason
+        assert OVERSIZE_CLAUSE in reason
 
-    def test_chain_tip_survives_large_multiline_command(self, claude_config_repo):
-        """Required regression test: a deny keeps its `&&` / `||` chain hint
-        when the chain operator is on the first line of a multi-line command
-        above pipe capacity. The mechanism is in the LARGE_MULTILINE_TAIL
-        comment in tests/helpers.py."""
+    def test_chain_tip_is_added_when_a_long_tail_follows_the_operators_line(self, claude_config_repo):
+        """A deny keeps its `&&` / `||` chain hint when the chain operator is
+        on the first line of a long multi-line command. The tail stays under
+        the parse cap, so the command reaches the content scan. The case does
+        not reach the pipe-capacity shape the LARGE_MULTILINE_TAIL comment in
+        tests/helpers.py describes."""
+        tail_under_the_parse_cap = "\n" + "\n".join(["x" * 10_000] * 6)
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
-            bash_input("git add . && git commit -m 'Fix WIDGET-1 issue'" + LARGE_MULTILINE_TAIL),
+            bash_input("git add . && git commit -m 'Fix WIDGET-1 issue'" + tail_under_the_parse_cap),
             cwd=claude_config_repo,
         )
         assert reason is not None
@@ -4312,8 +4391,8 @@ class TestDenyPrivateProjectRefs:
     ):
         """Quoted file-path argument must still be extracted and scanned. A
         body file referenced as --body-file "/path/file.md" (outer quotes
-        present) containing a tracker token must be caught — the xargs
-        tokenizer strips outer quotes and emits the bare path, so the file
+        present) containing a tracker token must be caught — the parse
+        removes the outer quotes and emits the bare path, so the file
         is read and scanned identically to the unquoted form."""
         body_file = tmp_path / "pr-body.md"
         body_file.write_text("See WIDGET-123 for context.\n")
@@ -4416,9 +4495,9 @@ class TestDenyPrivateProjectRefs:
         self, claude_config_repo, tmp_path
     ):
         """Quoted path in a gh api field-at expression (-f body=@"/path")
-        must still be extracted and scanned. The outer quotes around the
-        path are stripped by xargs tokenization, so the bare path is
-        extracted and the file is read and scanned."""
+        must still be extracted and scanned. The parse removes the outer
+        quotes around the path, so the bare path is extracted and the file
+        is read and scanned."""
         field_file = tmp_path / "field-value.txt"
         field_file.write_text("See WIDGET-123 for context.\n")
         assert (
@@ -4433,23 +4512,21 @@ class TestDenyPrivateProjectRefs:
             == "deny"
         )
 
-    # -- Commands xargs cannot tokenize ---------------------------------------
-    # xargs fails on a newline inside a double-quoted value or an unbalanced
-    # quote. The hook retries with the fallback tokenizer and denies only when
-    # that cannot split the command either.
+    # -- Parsing the command ---------------------------------------------------
 
     @pytest.mark.parametrize(
         "command_template",
         [
-            f"{XARGS_FAILING_MULTILINE_ECHO} && git commit -F {{source_file}}",
-            f"{XARGS_FAILING_MULTILINE_ECHO} && gh pr create --body-file {{source_file}}",
-            f"{XARGS_FAILING_MULTILINE_ECHO} && gh issue create --body-file {{source_file}}",
-            f"{XARGS_FAILING_MULTILINE_ECHO} && gh api -X POST --input {{source_file}} repos/owner/repo/issues",
-            f"{XARGS_FAILING_MULTILINE_ECHO} && gh api -X POST -f body=@{{source_file}} repos/owner/repo/issues",
+            f"{MULTILINE_ECHO} && git commit -F {{source_file}}",
+            f"{MULTILINE_ECHO} && gh pr create --body-file {{source_file}}",
+            f"{MULTILINE_ECHO} && gh issue create --body-file {{source_file}}",
+            f"{MULTILINE_ECHO} && gh api -X POST --input {{source_file}} repos/owner/repo/issues",
+            f"{MULTILINE_ECHO} && gh api -X POST -f body=@{{source_file}} repos/owner/repo/issues",
         ],
         ids=["git-commit-F", "gh-pr-body-file", "gh-issue-body-file", "gh-api-input", "gh-api-field-at"],
     )
-    def test_source_file_after_xargs_failure_is_scanned(self, claude_config_repo, tmp_path, command_template):
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_source_file_after_a_multiline_value_is_scanned(self, claude_config_repo, tmp_path, command_template):
         """A source file named after a double-quoted value spanning lines is still read and scanned."""
         source_file = tmp_path / "source.txt"
         source_file.write_text("See WIDGET-123 for context.\n")
@@ -4466,9 +4543,9 @@ class TestDenyPrivateProjectRefs:
     @pytest.mark.parametrize(
         ("command_template", "surface", "flags"),
         [
-            ('git commit -m "unterminated -F {source_file}', "git commit", "-F/--file"),
-            ('gh pr create --title "unterminated --body-file {source_file}', "gh pr", "--body-file/--template/-F/-T"),
-            ('gh issue create --title "unterminated --body-file {source_file}', "gh issue", "--body-file/-F"),
+            ('git commit -m "unterminated -F {source_file}', "git commit", GIT_COMMIT_MESSAGE_SOURCE_FLAGS),
+            ('gh pr create --title "unterminated --body-file {source_file}', "gh pr", GH_BODY_SOURCE_FLAGS),
+            ('gh issue create --title "unterminated --body-file {source_file}', "gh issue", GH_BODY_SOURCE_FLAGS),
             (
                 'gh api -X POST -f body="unterminated --input {source_file} repos/owner/repo/issues',
                 "gh api",
@@ -4480,8 +4557,8 @@ class TestDenyPrivateProjectRefs:
     def test_untokenizable_gated_command_denied(
         self, claude_config_repo, tmp_path, command_template, surface, flags
     ):
-        """An unterminated quote defeats xargs and the fallback tokenizer, so each of the four
-        call sites denies instead of skipping the source file that follows."""
+        """shfmt rejects an unterminated quote, so each of the four call sites denies instead of
+        skipping the source file that follows."""
         source_file = tmp_path / "source.txt"
         source_file.write_text("Nothing private here.\n")
         _stage_clean_file(claude_config_repo)
@@ -4491,34 +4568,22 @@ class TestDenyPrivateProjectRefs:
             cwd=claude_config_repo,
         )
         assert reason is not None
-        assert f"The {surface} command could not be tokenized" in reason
+        assert could_not_be_tokenized_lead(surface) in reason
         assert flags in reason
         assert str(source_file) not in reason
 
-    @pytest.mark.parametrize(
-        ("command_template", "surface"),
-        [
-            ("git commit -F {source_file}", "git commit"),
-            ("gh pr create --body-file {source_file}", "gh pr"),
-            ("gh issue create --body-file {source_file}", "gh issue"),
-            ("gh api -X POST --input {source_file} repos/owner/repo/issues", "gh api"),
-        ],
-        ids=["git-commit", "gh-pr", "gh-issue", "gh-api"],
-    )
-    def test_python3_absent_denies_xargs_failing_gated_command(
-        self, claude_config_repo, tmp_path, command_template, surface
+    @pytest.mark.parametrize("command_prefix", ["", 'echo "first line\nsecond line" && '], ids=["single-line", "multi-line"])
+    @pytest.mark.parametrize(("command_template", "surface"), GATED_COMMANDS_WITH_A_SOURCE_FILE, ids=GATED_SURFACE_IDS)
+    def test_python3_absent_denies_gated_command(
+        self, claude_config_repo, tmp_path, command_prefix, command_template, surface
     ):
-        """Any nonzero tokenizer status denies, not only the unbalanced-quote status: without
-        python3 a command xargs cannot split must not read as naming no source files."""
+        """Without python3 a command must not read as naming no source files."""
         source_file = tmp_path / "source.txt"
         source_file.write_text("Nothing private here.\n")
         _stage_clean_file(claude_config_repo)
         farm_dir = tmp_path / "path-without-python3"
         farm_dir.mkdir()
-        command_text_marker = "distinctive-marker-text"
-        command = (
-            f'echo "{command_text_marker}\nsecond line" && {command_template.format(source_file=source_file)}'
-        )
+        command = command_prefix + command_template.format(source_file=source_file)
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input(command),
@@ -4526,46 +4591,286 @@ class TestDenyPrivateProjectRefs:
             extra_env={"PATH": build_path_without("python3", farm_dir)},
         )
         assert reason is not None
-        assert f"The {surface} command could not be checked" in reason
-        assert command_text_marker not in reason
+        assert could_not_be_checked_lead(surface) in reason
+        assert NO_PYTHON3_OR_AWK_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
         assert str(source_file) not in reason
 
-    @pytest.mark.parametrize(
-        ("command_template", "surface"),
-        [
-            ("git commit -F {source_file}", "git commit"),
-            ("gh pr create --body-file {source_file}", "gh pr"),
-            ("gh issue create --body-file {source_file}", "gh issue"),
-            ("gh api -X POST --input {source_file} repos/owner/repo/issues", "gh api"),
-        ],
-        ids=["git-commit", "gh-pr", "gh-issue", "gh-api"],
-    )
-    def test_silent_python3_denies_xargs_failing_gated_command(
+    def test_a_machine_with_neither_python3_nor_shfmt_is_told_about_python3(self, claude_config_repo, tmp_path):
+        _stage_clean_file(claude_config_repo)
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("gh pr create --title t --body b"),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path_without_python3_and_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert NO_PYTHON3_OR_AWK_CLAUSE in reason
+        assert NO_SHFMT_CLAUSE not in reason
+
+    @pytest.mark.parametrize(("command_template", "surface"), GATED_COMMANDS_WITH_A_SOURCE_FILE, ids=GATED_SURFACE_IDS)
+    def test_a_parse_that_finds_no_words_denies_gated_command(
         self, claude_config_repo, tmp_path, command_template, surface
     ):
-        """A python3 that exits 0 with no output is denied as a tokenizer that found no words,
-        not allowed as a command naming no source files."""
+        """A tree with no command is denied, not allowed as a command naming no source files."""
         source_file = tmp_path / "source.txt"
         source_file.write_text("Nothing private here.\n")
         _stage_clean_file(claude_config_repo)
-        shim_dir = tmp_path / "silent-python3"
-        shim_dir.mkdir()
-        command_text_marker = "distinctive-marker-text"
-        command = (
-            f'echo "{command_text_marker}\nsecond line" && {command_template.format(source_file=source_file)}'
-        )
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", tree=TREE_WITHOUT_A_COMMAND)
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
-            bash_input(command),
+            bash_input(command_template.format(source_file=source_file)),
             cwd=claude_config_repo,
-            extra_env={"PATH": build_path_with_silent_python3(shim_dir)},
+            extra_env={"PATH": path},
         )
         assert reason is not None
-        assert f"The {surface} command could not be checked" in reason
-        assert "found no command words to check" in reason
-        assert "a tool in the extraction step failed" not in reason
-        assert command_text_marker not in reason
+        assert no_command_words_lead(surface) in reason
+        assert NO_COMMAND_WORDS_CLAUSE in reason
+        assert NO_WORDS_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+        assert TOOL_FAULT_SENTENCE not in reason
         assert str(source_file) not in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize("trigger_in_file", [False, True], ids=["clean-file", "tracker-id-in-file"])
+    @pytest.mark.parametrize("command_template", ARRAY_HELD_SOURCE_COMMANDS.values(), ids=ARRAY_HELD_SOURCE_COMMANDS.keys())
+    def test_a_source_file_held_in_a_multiline_array_is_read(
+        self, claude_config_repo, tmp_path, command_template, trigger_in_file
+    ):
+        source_file = tmp_path / "source.txt"
+        source_file.write_text("See WIDGET-123 for context.\n" if trigger_in_file else "Nothing private here.\n")
+        _stage_clean_file(claude_config_repo)
+
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(command_template.format(source_file=source_file)),
+            cwd=claude_config_repo,
+        )
+
+        if trigger_in_file:
+            assert reason is not None
+            assert "contains tracker-ID tokens" in reason
+        else:
+            assert reason is None
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        ("command", "surface", "flags"), VARIABLE_PATH_COMMANDS.values(), ids=VARIABLE_PATH_COMMANDS.keys()
+    )
+    def test_a_source_path_held_in_a_variable_asks_for_a_literal_path(
+        self, claude_config_repo, command, surface, flags
+    ):
+        _stage_clean_file(claude_config_repo)
+
+        reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo)
+
+        assert_unexpanded_path_reason(reason, surface, flags)
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_field_value_held_in_a_variable_is_allowed(self, claude_config_repo):
+        """A `-F key=value` field with no `@` names no file, so its variable must not draw the unexpanded-path deny."""
+        _stage_clean_file(claude_config_repo)
+        hook_input = bash_input(API_REPLY_COMMAND_WITH_A_VARIABLE_FIELD)
+
+        assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, hook_input, cwd=claude_config_repo) == "allow"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_compact_array_element_shaped_like_a_message_flag_is_read_as_a_path(self, claude_config_repo):
+        """Pins a known over-deny: the array is passed to `grep`, and `needle` is still read as a message file."""
+        _stage_clean_file(claude_config_repo)
+        command = 'grep_args=(-F needle); grep "${grep_args[@]}" notes.txt && git commit -m wip'
+
+        reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo)
+
+        assert reason is not None
+        assert "references a message-source file at 'needle'" in reason
+        assert "Create the file before running the git commit command" in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_literal_missing_body_file_keeps_its_path_and_the_create_the_file_advice(
+        self, claude_config_repo, tmp_path
+    ):
+        """The literal twin of the `"$DIR/body.md"` case: the same site, with no text the gate leaves unexpanded."""
+        missing = tmp_path / "missing" / "body.md"
+        _stage_clean_file(claude_config_repo)
+
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(f"gh pr create --body-file {missing}"),
+            cwd=claude_config_repo,
+        )
+
+        assert reason is not None
+        assert f"body-source file at '{missing}'" in reason
+        assert "Create the file before running the gh pr command" in reason
+        assert "holds text this gate does not expand" not in reason
+
+    @pytest.mark.parametrize(("command_template", "surface"), GATED_COMMANDS_WITH_A_SOURCE_FILE, ids=GATED_SURFACE_IDS)
+    def test_shfmt_absent_denies_gated_command_with_the_stop_and_ask_wording(
+        self, claude_config_repo, tmp_path, command_template, surface
+    ):
+        source_file = tmp_path / "source.txt"
+        source_file.write_text("Nothing private here.\n")
+        _stage_clean_file(claude_config_repo)
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(command_template.format(source_file=source_file)),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead(surface) in reason
+        assert NO_SHFMT_CLAUSE in reason
+        assert TOOL_FAULT_SENTENCE in reason
+        assert FILE_WORKAROUND not in reason
+
+    def test_shfmt_absent_allows_a_commit_with_an_empty_staged_diff(self, claude_config_repo, tmp_path):
+        """A commit with nothing staged never reaches the message-source lookup."""
+        subprocess.run(["git", "reset", "HEAD"], cwd=claude_config_repo, check=True)
+        decision = run_hook(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("git commit -m wip"),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert decision == "allow"
+
+    @pytest.mark.parametrize(
+        ("shfmt_options", "clause"),
+        [
+            ({"tree": TREE_WITH_AN_UNKNOWN_TYPE}, UNRECOGNIZED_TREE_CLAUSE),
+            ({"tree": CLEAN_COMMAND_TREE, "exit_status": 2}, PARSE_STEP_FAILED_CLAUSE),
+        ],
+        ids=["unrecognized-tree", "full-tree-then-nonzero-exit"],
+    )
+    def test_a_parse_step_failure_denies_with_its_cause(self, claude_config_repo, tmp_path, shfmt_options, clause):
+        _stage_clean_file(claude_config_repo)
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", **shfmt_options)
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("git commit -m wip"),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead("git commit") in reason
+        assert clause in reason
+        assert TOOL_FAULT_SENTENCE in reason
+
+    def test_a_parse_failure_reason_holds_neither_the_command_nor_shfmts_stderr(self, claude_config_repo, tmp_path):
+        _stage_clean_file(claude_config_repo)
+        path, _stub = path_with_stub_shfmt(tmp_path / "stubs", stderr_line=STDERR_MARKER, exit_status=1)
+        command_text_marker = "distinctive-marker-text"
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(f"git commit -m {command_text_marker}"),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path},
+        )
+        assert reason is not None
+        assert INVALID_BASH_CLAUSE in reason
+        assert command_text_marker not in reason
+        assert STDERR_MARKER not in reason
+
+    def test_a_carriage_return_before_a_hash_denies_the_commit(self, claude_config_repo):
+        """shfmt reads the carriage return as a blank, which would turn the flag and path into a comment."""
+        _stage_clean_file(claude_config_repo)
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("git commit -m x\r# -F /dirty.md"),
+            cwd=claude_config_repo,
+        )
+        assert reason is not None
+        assert could_not_be_tokenized_lead("git commit") in reason
+        assert INVALID_BASH_CLAUSE in reason
+        assert FILE_WORKAROUND in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        ("file_text", "expected_decision"),
+        [("Nothing private here.\n", "allow"), ("See WIDGET-123 for context.\n", "deny")],
+        ids=["clean-file", "tracker-id-in-file"],
+    )
+    def test_a_field_flag_alone_on_a_continuation_line_is_read(
+        self, claude_config_repo, tmp_path, file_text, expected_decision
+    ):
+        field_file = tmp_path / "reply.md"
+        field_file.write_text(file_text)
+        command = (
+            "gh api repos/o/r/pulls/1/comments \\\n-X POST \\\n"
+            f"-F body=@{field_file} \\\n-F in_reply_to=1"
+        )
+        assert (
+            run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo)
+            == expected_decision
+        )
+
+    @pytest.mark.usefixtures("real_shfmt")
+    @pytest.mark.parametrize(
+        "field_template", ["body=WIDGET-123", "body=@{field_file}"], ids=["inline-value", "file-value"]
+    )
+    def test_an_attached_field_flag_leaves_a_call_ungated(self, claude_config_repo, tmp_path, field_template):
+        """Pins this gate header's Known-gaps source-flag lines: with no write method, an attached `-F` leaves a call ungated.
+
+        The gate scans a gated call's command text, so the allowed inline value shows the call is not gated.
+        """
+        field_file = tmp_path / "reply.md"
+        field_file.write_text("See WIDGET-123 for context.\n")
+        field = field_template.format(field_file=field_file)
+        _stage_clean_file(claude_config_repo)
+        endpoint = "repos/o/r/pulls/1/comments"
+        spaced_reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(f"gh api {endpoint} -F {field}"),
+            cwd=claude_config_repo,
+        )
+        assert spaced_reason is not None, "control: the gate is live for the spaced flag"
+        assert "contains tracker-ID tokens" in spaced_reason
+
+        attached_command = f"gh api {endpoint} -F{field}"
+        assert (
+            run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(attached_command), cwd=claude_config_repo) == "allow"
+        )
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_an_attached_field_flag_file_is_not_read_in_a_gated_call(self, claude_config_repo, tmp_path):
+        """Pins an accepted miss: in a call the gate already scans, the field-file lookup skips an attached `-Fbody=@`."""
+        field_file = tmp_path / "reply.md"
+        field_file.write_text("See WIDGET-123 for context.\n")
+        _stage_clean_file(claude_config_repo)
+        gated_call = "gh api repos/o/r/pulls/1/comments -X POST"
+        spaced_reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(f"{gated_call} -F body=@{field_file}"),
+            cwd=claude_config_repo,
+        )
+        assert spaced_reason is not None, "control: the gate reads the spaced flag's file"
+        assert "contains tracker-ID tokens" in spaced_reason
+
+        attached_command = f"{gated_call} -Fbody=@{field_file}"
+        assert (
+            run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(attached_command), cwd=claude_config_repo) == "allow"
+        )
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_continuation_split_commit_skips_the_gate(self, claude_config_repo):
+        """Pins a known gap: no line of the command holds both `git` and `commit`, so the gate exits before its parse."""
+        _stage_clean_file(claude_config_repo)
+        unsplit_reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input("git commit -F /dirty.md"), cwd=claude_config_repo
+        )
+        assert unsplit_reason is not None, "control: the gate is live for the unsplit command"
+        assert "message-source file at '/dirty.md'" in unsplit_reason
+
+        assert (
+            run_hook(
+                DENY_PRIVATE_PROJECT_REFS_HOOK,
+                bash_input("git \\\ncommit -F /dirty.md"),
+                cwd=claude_config_repo,
+            )
+            == "allow"
+        )
 
     @pytest.mark.parametrize(
         "command_template",
@@ -4578,8 +4883,8 @@ class TestDenyPrivateProjectRefs:
         ids=["git-commit", "gh-pr", "gh-issue", "gh-api"],
     )
     def test_heredoc_body_with_quotes_allowed(self, claude_config_repo, command_template):
-        """Over-deny guard: the dominant heredoc shape with a clean body passes through the
-        fallback tokenizer, whose heredoc-body strip is what keeps the apostrophe harmless."""
+        """Over-deny guard: the dominant heredoc shape with a clean body parses, because the parse
+        reads the body's apostrophe and quotes as heredoc text."""
         _stage_clean_file(claude_config_repo)
         command = command_template.format(substitution=heredoc_substitution(HEREDOC_BODY_WITH_GAP_APOSTROPHE))
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo) == "allow"
@@ -4600,7 +4905,7 @@ class TestDenyPrivateProjectRefs:
         assert "WIDGET-123" in reason
 
     def test_untokenizable_command_outside_the_gated_surfaces_allowed(self, claude_config_repo):
-        """Scope guard: tokenization runs only after a gated surface is detected, so an unbalanced
+        """Scope guard: the parse runs only after a gated surface is detected, so an unbalanced
         quote in an unrelated command is not this gate's concern."""
         _stage_clean_file(claude_config_repo)
         command = 'echo "unterminated'
@@ -4614,35 +4919,19 @@ class TestDenyPrivateProjectRefs:
         assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo) == "allow"
 
     @pytest.mark.parametrize(
-        "command", READ_ONLY_GH_XARGS_FAILING_COMMANDS, ids=["gh-api-get", "gh-pr-view", "gh-pr-list"]
+        "command", COMMANDS_THAT_NEVER_REACH_THE_PARSE, ids=["gh-api-get", "gh-pr-view", "gh-pr-list", "ls"]
     )
-    def test_read_only_gh_xargs_failing_commands_make_plain_xargs_fail(self, command):
-        """Precondition for the python3-absent allow cases below: each command must defeat plain
-        xargs, or those cases would pass without ever reaching the tokenization skip."""
-        if shutil.which("xargs") is None:
-            pytest.skip("xargs not on PATH")
-        result = subprocess.run(
-            ["xargs", "-n1"], input=command + "\n", capture_output=True, text=True, check=False
-        )
-        assert result.returncode != 0
-
-    @pytest.mark.parametrize("python3_available", [True, False], ids=["python3-present", "python3-absent"])
-    @pytest.mark.parametrize(
-        "command", READ_ONLY_GH_XARGS_FAILING_COMMANDS, ids=["gh-api-get", "gh-pr-view", "gh-pr-list"]
-    )
-    def test_read_only_gh_command_with_xargs_failing_value_allowed(
-        self, claude_config_repo, tmp_path, command, python3_available
+    def test_command_that_never_reaches_the_parse_is_allowed_without_shfmt(
+        self, claude_config_repo, tmp_path, command
     ):
-        """Scope guard: a read-only gh api GET and a gh pr subcommand other than create/edit never
-        reach tokenization, so a quoted value xargs cannot split is allowed even without python3."""
+        """Scope guard: a read-only gh api GET, a gh pr subcommand other than create/edit and a
+        non-gh command never reach the parse."""
         _stage_clean_file(claude_config_repo)
-        extra_env = None
-        if not python3_available:
-            farm_dir = tmp_path / "path-without-python3"
-            farm_dir.mkdir()
-            extra_env = {"PATH": build_path_without("python3", farm_dir)}
         decision = run_hook(
-            DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input(command), cwd=claude_config_repo, extra_env=extra_env
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input(command),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
         )
         assert decision == "allow"
 
@@ -4670,7 +4959,7 @@ class TestDenyPrivateProjectRefs:
         awk_shim.write_text(
             "#!/bin/bash\n"
             'case "$*" in\n'
-            f"  *{failing_program_marker}*) exit 7 ;;\n"
+            f"  *{failing_program_marker}*) exit 42 ;;\n"
             "esac\n"
             f'exec {shlex.quote(real_awk)} "$@"\n'
         )
@@ -4683,8 +4972,9 @@ class TestDenyPrivateProjectRefs:
             extra_env={"PATH": f"{shim_dir}:{os.environ['PATH']}"},
         )
         assert reason is not None
-        assert "The gh api command could not be checked" in reason
-        assert "a tool in the extraction step failed (exit 7)" in reason
+        assert could_not_be_checked_lead("gh api") in reason
+        # 42 is a status with no clause of its own.
+        assert unlisted_status_clause(42) in reason
         assert source_flag in reason
 
     # -- Shape-aware chain-detection hint ------------------------------------
@@ -5106,7 +5396,7 @@ class TestDenyPrivateProjectRefs:
         shim_dir.mkdir()
         _write_conditional_sleep_shim(shim_dir, "cat", real_cat, f"[ \"$1\" = {shlex.quote(str(body_file))} ]")
         command = command_template.format(path=body_file)
-        with assert_cap_engaged(shim_dir, production_cap=5):
+        with assert_cap_engaged(shim_dir, production_cap=5, command="cat"):
             reason = run_hook_reason(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
                 bash_input(command),
@@ -5133,7 +5423,7 @@ class TestDenyPrivateProjectRefs:
         shim_dir.mkdir()
         _write_conditional_sleep_shim(shim_dir, "cat", real_cat, f"[ \"$1\" = {shlex.quote(str(msg_file))} ]")
         command = f"git commit -F {msg_file}"
-        with assert_cap_engaged(shim_dir, production_cap=5):
+        with assert_cap_engaged(shim_dir, production_cap=5, command="cat"):
             reason = run_hook_reason(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
                 bash_input(command),
@@ -5160,7 +5450,7 @@ class TestDenyPrivateProjectRefs:
         shim_dir.mkdir()
         _write_conditional_sleep_shim(shim_dir, "cat", real_cat, f"[ \"$1\" = {shlex.quote(str(body_file))} ]")
         command = f"gh api repos/x/y/pulls/1/comments -X POST --input {body_file}"
-        with assert_cap_engaged(shim_dir, production_cap=5):
+        with assert_cap_engaged(shim_dir, production_cap=5, command="cat"):
             reason = run_hook_reason(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
                 bash_input(command),
@@ -5187,7 +5477,7 @@ class TestDenyPrivateProjectRefs:
         shim_dir.mkdir()
         _write_conditional_sleep_shim(shim_dir, "cat", real_cat, f"[ \"$1\" = {shlex.quote(str(leak_file))} ]")
         command = f"gh api repos/x/y/pulls/1/comments -X POST -F body=@{leak_file}"
-        with assert_cap_engaged(shim_dir, production_cap=5):
+        with assert_cap_engaged(shim_dir, production_cap=5, command="cat"):
             reason = run_hook_reason(
                 DENY_PRIVATE_PROJECT_REFS_HOOK,
                 bash_input(command),
@@ -5235,6 +5525,8 @@ class TestDenyPrivateProjectRefs:
         )
         assert reason is not None
         assert f"(exit {cat_status})" in reason
+        # A parse-failure deny can carry this status too, but it prints no source path.
+        assert str(source_file) in reason
         assert "within the timeout" not in reason
         if cat_status in (124, 137):
             assert "killed" in reason

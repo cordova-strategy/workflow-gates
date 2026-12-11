@@ -34,7 +34,7 @@ shape checks:
 - No hook in claude/.claude/hooks/*.sh or plugins/*/hooks/*.sh (excluding
   every helper library) tokenizes a command with a bare `xargs -n1`.
   An xargs failure drops every word after the failing one, so a file named
-  by a later flag goes unscanned. Main hooks tokenize through
+  by a later flag goes unscanned. Main hooks read a command's words through
   `_lib_command_words` instead. A plugin hook sources its own `_lib.sh`,
   which does not define it, so it splits with another tool.
 - No hook config registers a helper library as a command.
@@ -108,8 +108,8 @@ def _all_hook_files(*, include_helper_libraries: bool = False) -> list[Path]:
     Excludes every helper library by default. Pass include_helper_libraries=True
     to keep them. The `\\s` and early-exit-grep detectors opt in, because
     neither primitive is defined in a helper library. The bare-xargs check does
-    not opt in, because _lib.sh holds status-checked `xargs -n1` sites in
-    `_lib_command_words` and `_lib_commit_fragment_has_worktree_target`. The
+    not opt in, because _lib.sh holds a status-checked `xargs -n1` site in
+    `_lib_commit_fragment_has_worktree_target`. The
     bare-jq and inline-matcher detectors stay off helper libraries because
     _lib.sh defines the primitive each one detects, a guaranteed self-match.
     """
@@ -1609,8 +1609,8 @@ def test_hooks_tokenize_through_lib_command_words(hook: Path) -> None:
 
     A bare `xargs -n1` that fails on an unbalanced quote loses every word
     after the failing one, so a file named by a later flag goes unscanned
-    and the gate fails open. `_lib_command_words` falls back to a second
-    tokenizer after an xargs failure.
+    and the gate fails open. `_lib_command_words` returns a failure with no
+    words when its parse fails.
 
     There is no exemption dict. See `_all_hook_files` for why this check
     sweeps no helper library. Ids are repo-relative paths, so a
