@@ -22,7 +22,7 @@ from typing import NamedTuple
 import pytest
 from helpers import bare_remote_with_default_branch, isolated_git_env
 
-from ._branch_records_helpers import capture_source_state, requires_non_root
+from ._branch_records_helpers import capture_source_state, requires_non_root, shim_path_env, write_cp_shim
 from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
 from ._worktree_probe_helpers import no_git_reason
 from .conftest import (
@@ -210,14 +210,9 @@ def _staging_entries(live: Path) -> list[Path]:
 
 def _cp_wrapper_env(tmp_path: Path, env: dict[str, str], after_real_cp: str) -> dict[str, str]:
     """Returns env with a `cp` first on PATH that runs the real cp, then the given shell lines."""
-    real_cp = shutil.which("cp", path=env["PATH"])
-    assert real_cp is not None
     wrapper_dir = tmp_path / "cp-wrapper"
-    wrapper_dir.mkdir()
-    wrapper = wrapper_dir / "cp"
-    wrapper.write_text(f'#!/bin/sh\n{shlex.quote(real_cp)} "$@" || exit 1\n{after_real_cp}')
-    wrapper.chmod(0o755)
-    return {**env, "PATH": f"{wrapper_dir}{os.pathsep}{env['PATH']}"}
+    write_cp_shim(wrapper_dir, f'"$REAL_CP" "$@" || exit 1\n{after_real_cp}')
+    return shim_path_env(env, wrapper_dir)
 
 
 def test_import_carries_branches_upstream_and_reviews_and_writes_nothing_in_the_peer(tmp_path):
@@ -533,7 +528,7 @@ def test_abort_before_the_last_step_prints_no_import_line(tmp_path):
     fixture = _make_import_fixture(tmp_path)
     shim_dir = _git_shim_that_fails_on_subcommand(tmp_path, "*for-each-ref*", exit_status=1)
 
-    result = _run_import(fixture, {**fixture.run_env, "PATH": f"{shim_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+    result = _run_import(fixture, shim_path_env(fixture.run_env, shim_dir))
 
     _assert_report(result, _import_record_lines(fixture), 1)
     _assert_die_token(result, "peer-read-failed")
@@ -642,7 +637,7 @@ def test_failed_removal_of_the_staging_directory_leaves_it_and_does_not_end_the_
     unreadable = fixture.feat / "agent-reviews" / "nested" / "review.md"
     unreadable.chmod(0)
     try:
-        result = _run_import(fixture, {**fixture.run_env, "PATH": f"{failing_rm_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+        result = _run_import(fixture, shim_path_env(fixture.run_env, failing_rm_dir))
     finally:
         unreadable.chmod(0o644)
 
@@ -821,7 +816,7 @@ def test_failed_remote_key_write_leaves_only_the_merge_key_and_a_rerun_writes_bo
     live, env = fixture.clones.live, fixture.clones.env
     shim_dir = _git_shim_that_fails_on_subcommand(tmp_path, "*config branch.feat.remote origin*", exit_status=1)
 
-    first = _run_import(fixture, {**fixture.run_env, "PATH": f"{shim_dir}{os.pathsep}{fixture.run_env['PATH']}"})
+    first = _run_import(fixture, shim_path_env(fixture.run_env, shim_dir))
 
     assert f"skipped {fixture.feat}: upstream not written" in first.stdout.splitlines()
     assert _git_under(env, live, "config", "branch.feat.merge") == "refs/heads/remote-feat"
