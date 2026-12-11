@@ -448,6 +448,49 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   - `fetch-failed` with git's `couldn't find remote ref` line above it: `origin/HEAD` still names a default branch the remote has renamed or removed. Clear it with the `fetch` and `remote set-head origin -a` pair from the `no-origin-head` item.
   - `fetch-failed`: if the network and credentials check out, look recursively for `*.lock` under `refs/remotes/origin/` in the git common directory, which `git rev-parse --git-common-dir` prints. If one is there, first confirm no git process is running in that repository, then remove it. A killed fetch may leave such a lock, and it blocks the fetch only once the remote's default branch has advanced.
 
+- **`import-peer-worktrees.sh`** — imports the worktrees of a second clone of this repository (the peer) into the live checkout, so two clones can merge into one. Run it from any tree of the live checkout. For each clean peer worktree whose branch no live worktree holds, it fetches the branch, carries its upstream when that is on `origin`, adds a worktree at `<live>/.claude/worktrees/<branch>`, and copies the worktree's `agent-reviews/`. A branch a live worktree already holds also receives that copy when the live worktree sits at the import path, is not reported as unfinished, and has no entry at `agent-reviews`, a link included. This write never replaces an entry that exists when the run checks for one. It neither carries nor reports local tags or notes, or ignored files other than `agent-reviews/`. The script's own git calls write nothing in the peer, but git may run commands the peer's attributes and config name, so import only from a clone you trust. The script's header says which.
+
+  ```bash
+  ~/.claude/scripts/import-peer-worktrees.sh ~/old-clone   # import that clone's worktrees into this checkout
+  ```
+
+  It skips and reports:
+  - a peer worktree that git marks prunable;
+  - a peer worktree with a detached HEAD;
+  - a peer worktree whose directory is missing;
+  - a peer worktree whose branch has no commit;
+  - a peer worktree whose status check cannot run;
+  - a peer worktree holding uncommitted changes, untracked files included;
+  - a branch name `worktree-ensure.sh` would refuse;
+  - a branch name with more than one `/`;
+  - a blocked import target;
+  - a failed fetch, such as one where the live branch has diverged;
+  - a failed upstream write;
+  - a failed add.
+
+  The report also names each peer worktree outside the peer. It names an upstream it does not carry to a live branch that has none:
+  - one on a remote other than `origin`;
+  - for a branch a live worktree already holds, one on `origin` with a merge ref set.
+
+  For each branch a live worktree already holds, it says whether the peer worktree holds uncommitted changes or commits the live branch lacks. It names each peer branch whose tip the live branch of that name does not contain and that holds a commit no remote-tracking ref of the peer contains. It also reports the peer's stash count.
+
+  Only the two origin reads, one of the live checkout and one of the peer, are time-capped. Each is capped at 5 seconds, with 2 more before a kill, and only when `timeout` or `gtimeout` is on `PATH`. A cap kill reads as the refusal for an origin that is unset or does not parse as owner/repo. Every other call is uncapped, so a stalled peer volume hangs the run until it is interrupted.
+
+  A run with no refusal or failure ends with `Import: complete, <n> items`, and exits 0 when `<n>` is 0 and 1 otherwise. Every line before it is an item except these:
+  - `stashes 0`;
+  - an `imported` line;
+  - a `held` line answering `no` twice.
+
+  An `imported` or `held` line is an item anyway when it carries any note other than `; agent-reviews copied`. A refusal, or a failure that ends the run, prints no `Import:` line and exits 1. Bad arguments exit 2.
+
+  A rerun finishes a partial import, such as a branch fetched with no worktree added, apart from these cases:
+  - `; live worktree unfinished`: a killed add left the live worktree locked `initializing`. Clear it as the `add-unfinished` item under `worktree-ensure.sh` says, and a rerun then imports the branch again.
+  - The copy of `agent-reviews/` is not compared again after a run. Before deleting or moving the peer, run `diff -r <peer worktree>/agent-reviews <live worktree>/agent-reviews` for each `imported` or `held` branch, and carry over by hand anything only the peer holds or holds differently. This catches a review the peer wrote after the import. `Only in <live worktree>` lines are live sessions' own reviews.
+  - `; agent-reviews not copied (destination not created)` on an `imported` line: an `agent-reviews` entry was already at the import target, such as one the branch tracks. A rerun's `held` line for that branch carries no `agent-reviews` note, so the `diff -r` check above is what still shows the peer's reviews.
+  - A run killed during a fetch or an upstream write can leave `*.lock` files in the live git common directory. A stale `refs/heads/<branch>.lock` or `config.lock` makes each rerun report `fetch failed` or `upstream not written`. Remove the locks as the `fetch-failed` item under `worktree-ensure.sh` says, looking recursively for any `*.lock` under the common directory instead.
+
+  Before the peer is moved, deleted, or has branches deleted or pruned, check the live checkout's `.git/objects/info/alternates`. A clone made with `--shared` or `--reference` names the peer's object store there and borrows objects from it. Run `git repack -a` in the live checkout, which git-clone(1) says breaks a `--shared` clone's dependency on its source. Then remove the peer's line from that file, a step no git man page states (unverified), and run `git fsck --full` to confirm nothing is missing.
+
 - **`claude-auto.sh`** — starts an interactive Claude Code session in auto mode on a model auto mode accepts. Auto mode anchors a session to one concrete model for its whole lifetime, so `opusplan` (a plan-mode/execution pair) is not a valid session model for it — resolving that mismatch, for whoever has `opusplan` set as their own default, is the script's job; the repo's own default, `sonnet`, is already valid. It takes the same `--model` flag as `claude` and passes a caller-supplied one through untouched rather than injecting a competing second flag; with no flag it uses `ANTHROPIC_MODEL`, and with neither it falls back to `sonnet`, whose alias resolves to a model every provider accepts for auto mode. That final fallback is flat rather than a compatibility check — the script cannot read which model the user's settings resolve to, so it also fires when the configured default was already eligible. Scanning stops at a literal `--`, since everything after it is positional text rather than a flag to defer to. See [`docs/auto-mode.md`](auto-mode.md) for the eligible-model set and the rest of auto mode's setup.
 
   ```bash

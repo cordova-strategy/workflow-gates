@@ -717,9 +717,9 @@ def _push_new_base_commit(repo: Path, tmp_path: Path) -> str:
     ).stdout.strip()
 
 
-def _git_commit_is_present(repo: Path, commit_sha: str) -> bool:
+def _git_commit_is_present(repo: Path, commit_sha: str, env: dict[str, str] | None = None) -> bool:
     return subprocess.run(
-        ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo, capture_output=True, timeout=60,
+        ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo, env=env, capture_output=True, timeout=60,
     ).returncode == 0
 
 
@@ -1934,8 +1934,8 @@ _STACKED_BRANCH = "feat/own"
 
 def _commit_new_file(repo: Path, file_name: str) -> None:
     (repo / file_name).write_text(f"{file_name} content\n")
-    subprocess.run(["git", "add", file_name], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", f"add {file_name}"], cwd=repo, check=True)
+    subprocess.run(["git", "add", file_name], cwd=repo, env=_clean_env(), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", f"add {file_name}"], cwd=repo, env=_clean_env(), check=True)
 
 
 def _make_stacked_repo(tmp_path: Path, stack_base: str = "stack", *, key_value: str | None = None) -> tuple[Path, Path]:
@@ -2054,7 +2054,7 @@ def _lock_worktree(repo: Path, wt_path: Path, reason: str | None) -> None:
     command = ["git", "worktree", "lock", str(wt_path)]
     if reason is not None:
         command += ["--reason", reason]
-    subprocess.run(command, cwd=repo, check=True, capture_output=True)
+    subprocess.run(command, cwd=repo, env=_clean_env(), check=True, capture_output=True)
 
 
 def _break_worktree_git_link(wt_path: Path) -> None:

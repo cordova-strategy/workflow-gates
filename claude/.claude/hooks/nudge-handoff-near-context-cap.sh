@@ -662,10 +662,9 @@ fi
 # This glob idiom mirrors scripts/marker.sh's own enumeration
 # (marker.sh:435-437) instead of maintaining a second, separate list of
 # skill names.
-# The whole block is wrapped in _lib_capped_for like every other external
-# call on this hook's fire path, since up to five marker directories, each
-# probed via _lib_active_bypass_marker_live's own subshell/cat/kill -0,
-# could otherwise chain 10-15 uncapped subprocess spawns in the worst case.
+# The whole block is wrapped in _lib_capped_for, since
+# _lib_active_bypass_marker_live can spawn several subprocesses per marker
+# directory and nothing else caps the loop's total.
 # Every label but "handoff" reads through the unrefreshing base predicate, a
 # status-only read for this hook's SKILLS_FIELD display. "handoff" alone
 # refreshes on read; see docs/hooks.md's "Gate deadlock recovery" section for

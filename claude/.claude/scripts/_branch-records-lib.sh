@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # _branch-records-lib.sh — copies a worktree's agent-reviews/ and session transcripts, or a stale review-ledger file, into the branch-records archive before its remover deletes it.
 #
-# Sourced by cleanup-merged-branches.sh, cleanup-idle-open-pr-worktrees.sh and review-ledger.sh, after hooks/_lib.sh.
+# Sourced by cleanup-merged-branches.sh, cleanup-idle-open-pr-worktrees.sh, review-ledger.sh and import-peer-worktrees.sh, after hooks/_lib.sh.
 # Not executable on its own; source it, do not invoke it.
 # No archive function depends on the caller's `pipefail`.
 # Call the archive functions in the current shell, not in a command substitution or pipeline, because their outputs and the snapshot counter live in the caller's shell.
@@ -12,6 +12,7 @@
 #   branch_records_status              — whether the archive is disabled, ready or unavailable
 #   branch_records_archive_worktree    — a verified copy of one worktree's session transcripts and a verified snapshot of its agent-reviews/
 #   branch_records_archive_ledger_file — a verified copy of one review-ledger file
+#   _branch_records_tree_is_plain      — whether a tree, its root included, holds only regular files and directories
 
 _BRANCH_RECORDS_SENTINEL_NAME='.agent-branch-records-root'
 _BRANCH_RECORDS_MANIFEST_SCHEMA_VERSION=1

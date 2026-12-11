@@ -21,6 +21,7 @@ import pytest
 from config_rows import append_config_rows
 from helpers import (
     absolute_git_dir,
+    build_path_without,
     git_toplevel,
     init_git_repo_with_commit,
     install_shell_exec_guard,
@@ -115,6 +116,18 @@ def _dead_pid() -> int:
     proc = subprocess.Popen(["true"])
     proc.wait()
     return proc.pid
+
+
+def _build_path_without_cap_binaries(farm_dir: Path) -> str:
+    """Return a PATH mirroring the real one inside the already-created `farm_dir`, resolving neither cap binary.
+
+    `_lib_capped` probes both `timeout` and `gtimeout`, so a PATH that drops only one still caps.
+    """
+    path_without_cap_binaries = build_path_without("timeout", farm_dir)
+    (farm_dir / "gtimeout").unlink(missing_ok=True)
+    assert shutil.which("timeout", path=path_without_cap_binaries) is None
+    assert shutil.which("gtimeout", path=path_without_cap_binaries) is None
+    return path_without_cap_binaries
 
 
 _DEFAULT_BRANCH_CANDIDATES = ("main", "master", "develop")
