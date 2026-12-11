@@ -3128,8 +3128,7 @@ _lib_command_invokes_tool_subcmd() {
 # Current behavior on a non-integer or empty LIMIT: `[ "$new" -gt "$limit" ]`
 # exits 2 with "integer expression expected" stderr noise, which every
 # caller's `if _lib_length_ratchet_exceeded ...; then deny; fi` treats the
-# same as "not exceeded" -- i.e. this fails open. Pre-existing property
-# inherited from the inline code before extraction, not a new defect.
+# same as "not exceeded" -- i.e. this fails open.
 _lib_length_ratchet_exceeded() {
   local new="$1" old="$2" limit="$3"
   [ "$new" -gt "$limit" ] && [ "$new" -gt "$old" ]
@@ -3141,9 +3140,10 @@ _LIB_LENGTH_UNIT_CHARACTERS="characters"
 # _lib_blob_length REPO_ROOT OBJECT UNIT
 # Print the length of the git object OBJECT (`:path` or `<rev>:path`) in UNIT:
 # $_LIB_LENGTH_UNIT_CHARACTERS counts characters, anything else counts lines.
-# A missing object, or a read that fails or times out, counts 0 in both units.
-# A missing wc, or a failing tr or wc, counts 0 in the character unit, which
-# lets a growing over-limit file through.
+# A missing object counts 0 in both units.
+# A read that fails or times out counts only what it wrote before it stopped.
+# A missing or failing counter (awk for lines, tr or wc for characters)
+# undercounts, which lets a growing over-limit file through.
 # The read pipes into the counter instead of being captured, so trailing
 # newlines and NUL bytes reach it.
 # The character branch counts UTF-8 code points by deleting continuation
@@ -3176,13 +3176,11 @@ _lib_blob_length() {
 # an ambient-cwd call here would let a session whose shell drifted to a
 # different working tree of the same repo compare against the wrong tree.
 #
-# BYTE_LIMIT is optional and opt-in. When set, the byte check derives
-# counts via `git cat-file -s` rather than counting a `git show` read.
-# check-skill-length.sh's call site omits it (3-arg form, unchanged
-# behavior). check-claude-md-length.sh passes it. The length dimensions
-# (lines or characters, and bytes) accumulate into the same $messages/$fail
-# pair below, producing one combined emit_deny call at the bottom rather
-# than two.
+# BYTE_LIMIT is optional and opt-in. check-skill-length.sh's call site omits
+# it. check-claude-md-length.sh passes it.
+# The length dimensions (lines or characters, and bytes) accumulate into the
+# same $messages/$fail pair below, producing one combined emit_deny call at
+# the bottom rather than two.
 #
 # Callback-by-convention, the same shape _lib_parse_tool_input_or_deny
 # already establishes: CALLER MUST define `emit_deny` (as every gate hook
@@ -3218,9 +3216,10 @@ _lib_blob_length() {
 # deny-pii-in-commits.sh, which fails closed on the same class of timeout
 # because an unscanned commit there is an unscanned leak vector.
 #
-# The "HEAD:$f" show call is the one exception: its timeout yields old=0,
-# which can flip a shrinking-but-still-over-limit file to a false deny (see
-# test_check_skill_length.py's HEAD-timeout characterization test).
+# A timeout on a read that measures old (the show read, or the cat-file -s
+# read when BYTE_LIMIT is set) undercounts old, which can flip a
+# shrinking-but-still-over-limit file to a false deny.
+# test_check_skill_length.py's HEAD-timeout test pins the show read's case.
 #
 # The rev-parse, diff, and both show calls' cap-engagement characterization
 # tests live in test_check_skill_length.py, valid for both callers because
@@ -3249,8 +3248,7 @@ _lib_blob_length() {
 _lib_staged_length_gate() {
   local repo_root="$1" pattern="$2" over_limit_message="$3" byte_limit="${4:-}"
 
-  # Fail closed if a caller forgot to define limit_for, rather than letting
-  # the call below silently yield empty and skip the length check.
+  # Name a missing limit_for as the cause, and deny even when no staged file matches.
   if ! declare -f limit_for >/dev/null 2>&1; then
     emit_deny "internal error — limit_for is not defined. This is a caller-contract violation, not a policy violation; report it."
     return 0

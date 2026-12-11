@@ -1,6 +1,7 @@
 """Unit tests for _lib.sh's _lib_blob_length and the per-file unit handling of _lib_staged_length_gate.
 
-Each test sources _lib.sh in `bash -c` with an inline `limit_for` and a recording `emit_deny`.
+Each test sources _lib.sh in `bash -c`.
+The gate tests also define a recording `emit_deny` and, unless testing its absence, an inline `limit_for`.
 test_check_skill_length.py and test_check_claude_md_length.py cover the callers' own limits, patterns and messages end-to-end.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ from ._lib_sh_helpers import (
     isolated_git_config,  # noqa: F401  # autouse fixture: pytest applies it to this module through the import
 )
 
-# Code points that take two, three and four UTF-8 bytes, written as escapes so this source holds no raw non-ASCII.
+# Code points that take two, three and four UTF-8 bytes.
 TWO_BYTE_CHARACTER = "é"
 THREE_BYTE_CHARACTER = "€"
 FOUR_BYTE_CHARACTER = "\U0001F600"
@@ -44,7 +45,6 @@ CHARACTER_COUNT_CASES = [
     pytest.param(b"a", 1, id="one-byte character"),
     pytest.param(TWO_BYTE_CHARACTER.encode(), 1, id="two-byte character"),
     pytest.param(THREE_BYTE_CHARACTER.encode(), 1, id="three-byte character"),
-    # UTF-16 counts this one as two, so the case pins the undercount against JavaScript's string length.
     pytest.param(FOUR_BYTE_CHARACTER.encode(), 1, id="four-byte character counts one, not two as UTF-16 does"),
     pytest.param(b"a\x00b\n", 4, id="NUL byte counts as one character"),
     # Pins the invalid-UTF-8 undercount: a decoder would likely show this byte as a replacement character.
@@ -157,8 +157,7 @@ def _limit_for_source(limit_outputs: dict[str, str]) -> str:
 def _run_gate(
     repo: Path, tmp_path: Path, limit_for_source: str | None, *, extra_shell: str = ""
 ) -> GateRun:
-    """Source _lib.sh, define `emit_deny` to append each reason NUL-terminated to a log, then run the gate over `repo`.
-    `limit_for_source=None` leaves `limit_for` undefined. `extra_shell` runs after sourcing and before the gate."""
+    """`limit_for_source=None` leaves `limit_for` undefined. `extra_shell` runs after sourcing and before the gate."""
     deny_log = tmp_path / "denials.log"
     script = (
         f". {shlex.quote(str(_LIB_SH))}\n"
@@ -189,8 +188,8 @@ def _repo_with_committed_files(tmp_path: Path, committed: dict[str, bytes]) -> P
 
 
 def _character_lines(character_count: int) -> bytes:
-    """`character_count` two-byte characters in lines of 100 characters (newline included), so the byte length
-    is not the character length. A partial last line has no newline."""
+    """`character_count` characters, newlines included, in lines of 99 two-byte characters and a newline, so the
+    byte length is not the character length. A partial last line has no newline."""
     line_characters = 100
     whole_lines, remainder = divmod(character_count, line_characters)
     text = (TWO_BYTE_CHARACTER * (line_characters - 1) + "\n") * whole_lines + TWO_BYTE_CHARACTER * remainder
@@ -198,7 +197,8 @@ def _character_lines(character_count: int) -> bytes:
 
 
 def _two_line_characters(character_count: int) -> bytes:
-    """`character_count` two-byte characters on two lines, the first ending in a newline."""
+    """`character_count` characters on two lines, counting the newline that ends the first. Every character but
+    the newline is two-byte."""
     first_line_characters = character_count // 2
     text = (
         TWO_BYTE_CHARACTER * (first_line_characters - 1)
@@ -233,7 +233,7 @@ class TestGateUnitSelection:
 
         run = _run_gate(repo, tmp_path, _limit_for_source({"a.md": CHARACTER_LIMIT_OUTPUT}))
 
-        assert len(content) > CHARACTER_LIMIT, "premise: the byte length exceeds the limit, so only a character count allows"
+        assert len(content) > CHARACTER_LIMIT, "premise: the byte length exceeds the limit, so a byte count would deny"
         assert run.denials == []
 
     def test_characters_limit_denies_one_character_over_a_committed_copy_at_the_limit(self, tmp_path: Path) -> None:
@@ -265,8 +265,10 @@ class TestGateUnitSelection:
     def test_lines_file_and_characters_file_are_each_judged_in_their_own_unit(
         self, tmp_path: Path, lines_path: str, characters_path: str
     ) -> None:
-        """The lines file's 201 lines are far under the character limit, and the characters file's two lines
-        are far under the line limit, so a unit that carried over from the other file would allow both."""
+        """Counted in the other file's unit, either file's deny line changes: the characters file in lines allows,
+        and the lines file in characters denies in the wrong unit. Both orders run, so a unit carried over to the
+        next file fails an exact deny-line assertion either way.
+        The diff base resolves once per run, not once per staged file."""
         repo = _repo_with_committed_files(
             tmp_path,
             {lines_path: _lines("l", LINE_LIMIT).encode(), characters_path: _two_line_characters(CHARACTER_LIMIT)},
