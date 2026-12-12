@@ -800,7 +800,9 @@ _DOCS_NON_READING_TESTS: dict[str, tuple[str, ...]] = {
 # Test path -> the name of the function in it that reads docs/ through a shape the scan cannot see.
 # Each entry also goes in DOCS_READING_TESTS.
 # An entry stays when the scan flags its file, since the flag may rest on an incidental literal.
-_DOCS_READERS_THE_SCAN_CANNOT_SEE: dict[str, str] = {}
+_DOCS_READERS_THE_SCAN_CANNOT_SEE: dict[str, str] = {
+    "claude/.claude/hooks/tests/test_send_back_hook_design_record_citations.py": "test_cited_headings_exist_in_design_record",
+}
 
 
 def _docs_audit_problems(
@@ -894,9 +896,8 @@ def _synthetic_audit_inputs(
 
 class TestDocsReadingTestsAudit:
     """Fails when a test whose source the scan flags as reading docs/ is neither
-    selected by a docs/ change nor classified as a non-reader. The audit never re-verifies that a
-    classified non-reader still has no real docs/ read, and a reader in a shape the scan misses needs
-    a hand entry."""
+    selected by a docs/ change nor classified as a non-reader. The scan's known misses are listed in
+    `_docs_reading_modules`."""
 
     def test_the_real_corpus_has_no_docs_audit_problem(self):
         result = _mod.select_pytest_targets(["docs/any-doc.md"])

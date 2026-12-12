@@ -523,6 +523,7 @@ DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_nudge_handoff_near_context_cap.py",
     "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py",
     "claude/.claude/hooks/tests/test_record_session_config_keys.py",
+    "claude/.claude/hooks/tests/test_send_back_hook_design_record_citations.py",
     "claude/.claude/scripts/tests/test_branch_records_lib.py",
     "claude/.claude/scripts/tests/test_setup_branch_records_archive.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_architecture_doc.py",
