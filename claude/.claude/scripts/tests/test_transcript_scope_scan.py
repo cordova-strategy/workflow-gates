@@ -804,9 +804,12 @@ class TestRemovedWorktreeSlugs:
         sibling_fork = self._MAIN_SLUG + "-fork"
         # Nested under a live worktree that is not the main checkout: only the main worktree's prefix widens the scope.
         under_non_main_live = scope._path_to_project_slug("/home/user/elsewhere/feature/.claude/worktrees/nested")
+        # The same repository checked out under another root: the prefix appears, but not at the start.
+        other_root_copy = "-mnt-backup" + self._REMOVED_SLUG
         names = [
             self._MAIN_SLUG, self._LIVE_UNDER_PREFIX_SLUG, self._LIVE_ELSEWHERE_SLUG,
             self._REMOVED_SLUG, self._REMOVED_SLUG, bare_prefix, sibling_fork, under_non_main_live,
+            other_root_copy,
         ]
 
         slugs = scope._with_removed_worktree_slugs(self._LIVE_SLUGS, names)

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 _ROUTING_DENY_LABEL_TEXT = "review-orchestrator routing"
 _ROUTING_GUARD_HEADING = "## routing-guard"
+_CAPTURE_OUTSIDE_CHECKOUT_REFUSAL = "must run from a worktree of the checkout holding this script"
 
 
 def _routing_deny_record(

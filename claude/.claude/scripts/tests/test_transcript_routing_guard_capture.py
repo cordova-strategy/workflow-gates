@@ -38,6 +38,7 @@ from ._review_round_corpus_helpers import (
 from ._review_round_helpers import _SONNET, _marker_write_use
 from ._routing_guard_helpers import (
     _BANNER_PROVENANCE_SENTENCE,
+    _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL,
     _JQ_ABSENT,
     _JQ_ABSENT_SKIP_REASON,
     _LOG_FILE_NAME,
@@ -2417,10 +2418,31 @@ class TestScope:
         outcome = _run(capsys, world)
 
         assert outcome.code == 1
+        assert _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL in outcome.err
         assert not any(path.endswith(".jsonl") for path in spies.opened_paths())
         assert _published_files(world) == []
         combined = outcome.out + outcome.err
         for identifying_text in (str(world.repo), str(other_checkout), world.main_slug, "other-checkout"):
+            assert identifying_text not in combined
+
+    def test_a_run_from_a_sibling_checkout_sharing_the_slug_exits_1_reads_no_session_and_names_neither_path(
+        self, world, capsys, monkeypatch,
+    ):
+        sibling_checkout = Path(f"{world.repo.parent}_{world.repo.name}")
+        assert scope._path_to_project_slug(str(sibling_checkout)) == world.main_slug
+        monkeypatch.setattr(routing_guard, "_CHECKOUT_ROOT", sibling_checkout)
+        _write_session(world, _clean_loop())
+        _write_note(world, _note_line(world.config_dir, _BRANCH))
+        spies = _install_path_spies(monkeypatch)
+
+        outcome = _run(capsys, world)
+
+        assert outcome.code == 1
+        assert _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL in outcome.err
+        assert not any(path.endswith(".jsonl") for path in spies.opened_paths())
+        assert _published_files(world) == []
+        combined = outcome.out + outcome.err
+        for identifying_text in (str(world.repo), str(sibling_checkout), world.main_slug):
             assert identifying_text not in combined
 
     def test_a_run_from_a_linked_worktree_of_the_checkout_passes_the_check(self, world, capsys, monkeypatch):

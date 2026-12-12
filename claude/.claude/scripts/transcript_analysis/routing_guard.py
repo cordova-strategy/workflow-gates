@@ -940,13 +940,14 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
     """The slugs come from `git worktree list` in the cwd, so a cwd outside this checkout's worktrees would read
     that repo's transcripts.
     """
-    slugs = scope._repo_scoped_project_slugs(_COMMAND)
-    if scope._path_to_project_slug(str(_CHECKOUT_ROOT)) not in slugs:
+    worktree_paths = scope._repo_worktree_paths(_COMMAND)
+    if _CHECKOUT_ROOT not in {Path(path).resolve() for path in worktree_paths}:
         _refuse(
             f"{_COMMAND}: --capture must run from a worktree of the checkout holding this script;"
             " run it from a worktree of that checkout",
             1,
         )
+    slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
     on_root = scope._list_dir_recording_gaps(root, scan_gaps, scope._SCAN_GAP_ROOT)
     scoped_slugs = scope._with_removed_worktree_slugs(slugs, (entry.name for entry in on_root))
     wanted = set(scoped_slugs)

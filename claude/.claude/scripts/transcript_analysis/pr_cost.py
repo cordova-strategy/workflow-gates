@@ -783,8 +783,6 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     1 after its summary. A re-capture that moves a row into the repo capture
     scope may carry fewer or less complete rounds (see _review_rounds_force_refusal).
 
-    A run with neither --projects nor --this-repo reads the repo scope and
-    records capture_scope "repo"; an explicit --projects records "glob".
     A merged-PR payload the join guard cannot read exits 1 before any account work.
 
     Every stdout/stderr path below routes branch/repo values through
