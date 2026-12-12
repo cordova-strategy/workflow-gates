@@ -22,6 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from helpers import init_git_repo, isolated_git_env
+
+from .conftest import _clean_env
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "relocate-claude-config.sh"
 # The hang guard for the subprocess calls that pass it as `timeout`: a loop that never ends fails the test instead of stalling CI.
@@ -65,6 +68,26 @@ def _make_repo(tmp_path: Path, name: str = "repo") -> Path:
     return repo
 
 
+def _fixture_env(tmp_path: Path) -> dict[str, str]:
+    empty_xdg_config_home = tmp_path / "fixture-xdg-config-home"
+    empty_xdg_config_home.mkdir(exist_ok=True)
+    return isolated_git_env(_clean_env(), empty_xdg_config_home)
+
+
+def _fixture_git(tmp_path: Path, cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=_fixture_env(tmp_path), capture_output=True, text=True, check=True
+    ).stdout
+
+
+def _make_git_checkout(tmp_path: Path, name: str = "old-repo", *, parent: Path | None = None) -> Path:
+    repo = _make_repo(parent or tmp_path, name)
+    init_git_repo(repo, branch="main", env=_fixture_env(tmp_path))
+    _fixture_git(tmp_path, repo, "add", "-A")
+    _fixture_git(tmp_path, repo, "commit", "-q", "-m", "seed")
+    return repo
+
+
 def _stow(repo: Path, home: Path, *, with_claude_skills: bool = False) -> subprocess.CompletedProcess:
     """Stow `repo`'s claude package into `home`, per-entry form (both
     target directories pre-created, matching install.sh's own tree-fold
@@ -87,6 +110,42 @@ def _stow(repo: Path, home: Path, *, with_claude_skills: bool = False) -> subpro
             cwd=repo, check=True, capture_output=True, text=True, env=_script_env(home),
         )
     return result
+
+
+_CLAUDE_PACKAGE = Path("claude") / ".claude"
+
+
+def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:
+    """Returns (home, checkout), the checkout stowed into home with these untracked entries planted afterwards:
+    - `a.b`, a file whose name differs from the committed sibling `axb` only where the dot is, with a real file
+      of the same name in ~/.claude;
+    - `projects`, a directory that is not one of the names the script fixes, with a real directory of the same
+      name in ~/.claude;
+    - `plans`, a directory, with ~/.claude/plans a relative link into it as Stow writes it;
+    - a `__pycache__` file inside the committed `hooks`;
+    - a top-level `.DS_Store`, which the stow always ignores, so the script gives it no notice.
+    The root .gitignore names the first four, so each is ignored as well as untracked."""
+    home = tmp_path / "home"
+    checkout = _make_git_checkout(tmp_path, "old-repo")
+    package = checkout / _CLAUDE_PACKAGE
+    (package / "axb").write_text("tracked sibling\n")
+    (checkout / ".gitignore").write_text("a.b\nprojects/\nplans/\n__pycache__/\n")
+    _fixture_git(tmp_path, checkout, "add", "-A")
+    _fixture_git(tmp_path, checkout, "commit", "-q", "-m", "tracked sibling and ignore file")
+    _stow(checkout, home)
+    (package / "a.b").write_text("package dotted file\n")
+    (package / "projects").mkdir()
+    (package / "projects" / "session.json").write_text("package project state\n")
+    (package / "plans").mkdir()
+    (package / "plans" / "plan.md").write_text("plan content\n")
+    (package / "hooks" / "__pycache__").mkdir()
+    (package / "hooks" / "__pycache__" / "_lib.pyc").write_text("bytecode\n")
+    (package / ".DS_Store").write_text("package finder metadata\n")
+    (home / ".claude" / "a.b").write_text("my dotted file\n")
+    (home / ".claude" / "projects").mkdir()
+    (home / ".claude" / "projects" / "mine.json").write_text("my project state\n")
+    (home / ".claude" / "plans").symlink_to(os.path.relpath(package / "plans", home / ".claude"))
+    return home, checkout
 
 
 def _stow_tree_folded(repo: Path, home: Path) -> subprocess.CompletedProcess:
@@ -175,12 +234,14 @@ def _run_script(
     bin_dir: Path | None = None,
     leading_path_dirs: Sequence[Path] = (),
     timeout: float | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess:
     """Run the whole script against the fake `home`. `leading_path_dirs` (a shim dir, say) precede `bin_dir`
-    on PATH, and `timeout` ends a hung run as a failure."""
+    on PATH, `timeout` ends a hung run as a failure, and `cwd` is the directory the script starts in."""
     env = _script_env(home, *leading_path_dirs, *([bin_dir] if bin_dir is not None else []))
     return subprocess.run(
         [str(_SCRIPT), *args],
+        cwd=cwd,
         capture_output=True,
         text=True,
         env=env,

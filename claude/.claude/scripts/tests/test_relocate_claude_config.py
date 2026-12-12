@@ -302,10 +302,10 @@ class TestClaudeCliMissing:
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home)
 
-        # A PATH containing every external tool this run reaches (readlink,
+        # A PATH containing the external tools this run needs to finish (readlink,
         # dirname, basename, mv, mkdir, stow, install, cat, head, tr) and bash for
-        # its shebang, but no claude -- so `command -v claude` fails. Mirrors
-        # test_cleanup_merged_branches.py's TestGhMissing technique.
+        # its shebang, but no claude, git, python3 or env -- so `command -v claude` fails.
+        # Mirrors test_cleanup_merged_branches.py's TestGhMissing technique.
         min_bin = tmp_path / "min_bin"
         min_bin.mkdir()
         for tool in ("readlink", "dirname", "basename", "mv", "mkdir", "stow", "install", "cat", "head", "tr"):
@@ -638,22 +638,36 @@ class TestPersonalSkillsRelinkFailure:
         assert "no dangling stow-managed entries found to quarantine" in retry.stdout
         assert not (home / ".claude-config-relocate-backup").exists()
 
-    def test_conflicting_real_file_is_kept_not_adopted(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("package_dir", "expected_exit_status"),
+        [("claude-skills", 3), ("claude/.claude", 1)],
+        ids=["claude-skills", "claude"],
+    )
+    def test_conflicting_real_file_is_kept_not_adopted(
+        self, tmp_path: Path, package_dir: str, expected_exit_status: int
+    ) -> None:
         """A plain stow refuses a real file at a package path, where --adopt
-        would move it into the package and link it in its place."""
+        would move it into the package and link it in its place. A refused
+        claude-skills re-link exits 3, and a refused claude stow exits with
+        Stow's conflict status, 1."""
         home = tmp_path / "home"
         old_repo = _make_repo(tmp_path, "old-repo")
-        (old_repo / "claude-skills" / "notes.md").write_text("package notes\n")
         _stow(old_repo, home)
+        (old_repo / package_dir / "notes.md").write_text("package notes\n")
         user_notes = home / ".claude" / "notes.md"
         user_notes.write_text("my own notes\n")
         bin_dir, _, _ = _claude_shim(tmp_path)
+        new_repo = home / "new-repo"
 
-        result = _run_script(str(home / "new-repo"), home=home, bin_dir=bin_dir)
+        result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
 
-        assert result.returncode == 3, result.stderr
+        assert result.returncode == expected_exit_status, result.stderr
+        assert new_repo.is_dir(), "the exit came from a stow, not from an earlier refusal"
+        if package_dir == "claude/.claude":
+            assert ".claude/notes.md" in result.stderr, "the exit came from Stow's refusal of the conflicting file"
         assert user_notes.is_file() and not user_notes.is_symlink()
         assert user_notes.read_text() == "my own notes\n"
+        assert (new_repo / package_dir / "notes.md").read_text() == "package notes\n"
 
     def test_live_skills_link_outside_the_checkout_is_left_in_place(self, tmp_path: Path) -> None:
         home = tmp_path / "home"

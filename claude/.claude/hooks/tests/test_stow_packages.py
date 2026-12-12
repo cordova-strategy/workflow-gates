@@ -119,6 +119,51 @@ class TestRelocateRelinkPackagesMatchManifest:
         )
 
 
+class TestRelocateClaudeStowArgumentsMatchInstallSh:
+    def test_the_claude_stow_arguments_equal_install_shs_when_no_package_entry_is_untracked(
+        self, tmp_path: Path
+    ) -> None:
+        """relocate-claude-config.sh cannot source install.sh, so it restates the fixed ignore names, their
+        `^\\.claude/<name>$` anchoring and the .DS_Store pattern. Without this pin, a change to install.sh's
+        values would leave a relocation's stow refusing an entry an install links or ignores."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        pkg_root = _make_claude_and_claude_skills_repo(tmp_path)
+        checkout = tmp_path / "checkout"
+        checkout.mkdir()
+        argument_printing_stow = 'stow() { printf "stow-call"; printf "\\t%s" "$@"; printf "\\n"; }\n'
+        install_script = (
+            f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
+            "set -e\n"
+            'cd "$1"\n' + argument_printing_stow + _extract_stow_adopt_block()
+        )
+        relocate_script = (
+            'source "$1"\n'
+            '_list_untracked_claude_paths() { printf "ok\\0"; }\n'
+            + argument_printing_stow
+            + 'stow_claude_package "$2"\n'
+        )
+        env = {**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)}
+
+        install_run = subprocess.run(
+            ["bash", "-c", install_script, "run_stow", str(pkg_root)],
+            capture_output=True, text=True, check=False, env=env,
+        )
+        relocate_run = subprocess.run(
+            ["bash", "-c", relocate_script, "run_relocate", str(_RELOCATE_SH), str(checkout)],
+            capture_output=True, text=True, check=False, env=env,
+        )
+
+        assert install_run.returncode == 0, f"stderr={install_run.stderr!r}"
+        assert relocate_run.returncode == 0, f"stderr={relocate_run.stderr!r}"
+        install_claude_call = [
+            line.split("\t")[1:] for line in install_run.stdout.splitlines() if line.endswith("\tclaude")
+        ]
+        relocate_claude_call = [line.split("\t")[1:] for line in relocate_run.stdout.splitlines() if "\t" in line]
+        assert len(relocate_claude_call) == 1
+        assert install_claude_call == relocate_claude_call
+
+
 class TestRefusesWhenResolvedRootLacksAPackage:
     def test_refuses_when_resolved_repo_dir_is_missing_a_listed_package(
         self, tmp_path: Path

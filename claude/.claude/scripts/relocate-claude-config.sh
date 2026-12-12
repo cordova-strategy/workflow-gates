@@ -13,7 +13,7 @@
 # otherwise depend on ~/.claude/ being intact: repairing that dependency is
 # exactly this script's job. Both modes also re-point links in each config dir
 # listed in ~/.claude/transcript-config-dirs and run `git worktree repair` for
-# the checkout's linked worktrees. See README "Repo relocation" and
+# the checkout's linked worktrees. See docs/repo-relocation.md and
 # docs/scripts.md.
 #
 # Threat model: <new-path> is semi-trusted, not only a deliberate human
@@ -52,8 +52,8 @@
 #      The status alone therefore does not identify the cause.
 #      A 3 from that stow or write comes with no closing --repair line.
 #      The last `unstowing`, `moving`, `mv failed`, `re-stowing at` or
-#      `stowing at` line the output printed identifies it, and README "Repo
-#      relocation" maps each to the state it leaves.
+#      `stowing at` line the output printed identifies it, and
+#      docs/repo-relocation.md maps each to the state it leaves.
 #      After a move the retry is
 #      `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with
 #      the flag when the primary run passed it.
@@ -78,6 +78,8 @@ RELINK_PACKAGES=($'claude-skills\t.claude')
 RELINK_FAILURES=()
 DECLARED_DIRS_FILE="$HOME/.claude/transcript-config-dirs"
 DECLARED_CONFIG_DIRS=()
+# The (^|/) alternation keeps the pattern off a tracked name that merely ends in .DS_Store, as in install.sh.
+DS_STORE_IGNORE='(^|/)\.DS_Store$'
 
 usage() {
   cat >&2 <<EOF
@@ -387,7 +389,7 @@ _quarantine_dangling_children() {
 
 # --repair only. Quarantine-moves every dangling symlink under BOTH
 # ~/.claude (handling both the tree-folded and per-entry forms) AND
-# ~/.local/bin — `stow --adopt` refuses outright when a dangling entry is in
+# ~/.local/bin — `stow` refuses outright when a dangling entry is in
 # its way, so leaving ~/.local/bin unquarantined would make --repair's own
 # re-stow step fail. No tree-folded form applies to ~/.local/bin
 # (install.sh's mkdir -p always precedes stow), so only the per-entry case
@@ -494,7 +496,7 @@ _relink_package() (
   done
 
   # The .DS_Store ignore matches install.sh's stow of a non-claude package.
-  cd -- "$new_path" && stow -v --ignore='(^|/)\.DS_Store$' -t "$target_dir" "$package"
+  cd -- "$new_path" && stow -v --ignore="$DS_STORE_IGNORE" -t "$target_dir" "$package"
 )
 
 # Re-link every RELINK_PACKAGES row from the checkout at $1. A failed package
@@ -512,6 +514,49 @@ relink_packages() {
     fi
   done
   return 0
+}
+
+# Print each path under claude/.claude/ of the physical checkout $1 that git does not track,
+# ignored ones included, with a NUL after each. A successful run ends with `ok`, which no such path equals.
+# Naming the git directory and work tree keeps git from discovering an enclosing repository, and a checkout with no .git of its own fails.
+_list_untracked_claude_paths() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE \
+    git -C "$1" -c core.fsmonitor=false --git-dir "$1/.git" --work-tree "$1" ls-files -z --others --directory -- claude/.claude/ && printf 'ok\0'
+}
+
+# Run the `claude` stow from the checkout $1 in install.sh's form: no --adopt, and one --ignore for each
+# top-level package entry git does not track. A failure to build the list only drops those ignores, as in install.sh.
+stow_claude_package() {
+  local checkout="$1" listed_path name known_name escaped_name listing_complete=false
+  local -a ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$')
+  local -a ignored_names=(plans handoffs briefs) listed_paths=()
+  mapfile -d '' -t listed_paths < <(_list_untracked_claude_paths "$(canonicalize_for_comparison "$checkout")")
+  for listed_path in "${listed_paths[@]}"; do
+    if [ "$listed_path" = ok ]; then listing_complete=true; continue; fi
+    [[ "$listed_path" == claude/.claude/* ]] || continue
+    name="${listed_path#claude/.claude/}"
+    name="${name%/}"
+    # A path inside a tracked directory names that directory's entry, which is tracked.
+    if [ -z "$name" ] || [[ "$name" == */* ]]; then continue; fi
+    for known_name in "${ignored_names[@]}"; do
+      [ "$known_name" = "$name" ] && continue 2
+    done
+    if ! escaped_name=$(python3 -c 'import re, sys
+print(re.escape(sys.argv[1]))' "$name" 2>/dev/null); then
+      err "warning: could not regex-escape an untracked claude/.claude/ entry's name for a stow --ignore, so stow may link it or refuse"
+      continue
+    fi
+    ignored_names+=("$name")
+    ignore_args+=(--ignore="^\\.claude/${escaped_name}\$")
+  done
+  $listing_complete || err "warning: could not list the untracked claude/.claude/ entries, so stow may link them or refuse"
+  for name in "${ignored_names[@]}"; do
+    [ "$name" = .DS_Store ] && continue
+    if [ -e "$checkout/claude/.claude/$name" ] || [ -L "$checkout/claude/.claude/$name" ]; then
+      printf '[relocate-claude-config] the claude stow is told to ignore %q. Its content stays at that path.\n' "$checkout/claude/.claude/$name"
+    fi
+  done
+  ( cd -- "$checkout" && stow -v "${ignore_args[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude )
 }
 
 # Warn that line $1 of the roots file is skipped. It names the line only, because
@@ -919,7 +964,7 @@ Not done by this command:
     Run `git -C <new-path> worktree repair <path>` with its current path once it is reachable.
     A listed path may be a worktree that moved, or one on a volume that is not mounted, and still exists, so remove its record yourself only after you confirm its directory is gone.
   - Anything outside this repo that names the old path, such as a scheduled job or a shell startup file, still names it.
-  See README "Repo relocation".
+  See docs/repo-relocation.md in the claude-config checkout.
 EOF
 }
 
@@ -1004,15 +1049,15 @@ relocate_repo() {
 
   echo "[relocate-claude-config] moving $current_repo -> $new_path"
   if ! mv -- "$current_repo" "$new_path"; then
-    err "mv failed while relocating '$current_repo' -> '$new_path' — restoring the previous stow state at '$current_repo' so ~/.claude and ~/.local/bin keep working. Diagnose the failure (disk space, permissions, a cross-device rename) and re-run once resolved."
+    err "mv failed while relocating '$current_repo' -> '$new_path' — re-linking the claude package's tracked entries from '$current_repo' so ~/.claude and ~/.local/bin keep working. Diagnose the failure (disk space, permissions, a cross-device rename) and re-run once resolved."
     mkdir -p "$HOME/.claude" "$HOME/.local/bin"
-    ( cd -- "$current_repo" && stow -v --adopt -t "$HOME" claude )
+    stow_claude_package "$current_repo"
     exit 1
   fi
 
   mkdir -p "$HOME/.claude" "$HOME/.local/bin"
   echo "[relocate-claude-config] re-stowing at $new_path"
-  ( cd -- "$new_path" && stow -v --adopt -t "$HOME" claude )
+  stow_claude_package "$new_path"
 
   relink_packages "$new_path"
   finish_relocation "$new_path"
@@ -1038,7 +1083,7 @@ repair_repo() {
 
   mkdir -p "$HOME/.claude" "$HOME/.local/bin"
   echo "[relocate-claude-config] stowing at $new_path"
-  ( cd -- "$new_path" && stow -v --adopt -t "$HOME" claude )
+  stow_claude_package "$new_path"
 
   relink_packages "$new_path"
   finish_relocation "$new_path"

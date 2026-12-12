@@ -371,7 +371,7 @@ class _FailureRow:
 
 # The backup copy is written before the recheck and the rename, and no later step removes it.
 # So the recheck-* and rename rows keep one `hooks` copy although `hooks` was not re-pointed,
-# and the README says each retry before the fix can add another copy.
+# and the doc says each retry before the fix can add another copy.
 _FAILURE_ROWS: dict[str, _FailureRow] = {
     "temp-link": _FailureRow(
         prelude=_intercepting_function(
