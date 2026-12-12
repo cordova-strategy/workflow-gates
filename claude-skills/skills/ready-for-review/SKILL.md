@@ -160,7 +160,7 @@ Create it ready for review, not `--draft`: this gate has already verified the wo
 ~/.claude/scripts/marker.sh deactivate ready-for-review
 ```
 
-Removes only this session's file. Only `deactivate` removes ready-for-review's run record, which persists until this step; if the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends — the hook checks PID liveness on each gate hit.
+Removes only this session's file. Only `deactivate` removes the empty run record step 0's `activate` writes, so that record persists until this step. If the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends. The hook checks PID liveness on each gate hit.
 
 ## Completion
 

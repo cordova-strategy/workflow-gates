@@ -36,6 +36,7 @@ from helpers import (
     edit_input,
     git_toplevel,
     head_sha,
+    init_git_repo_with_commit,
     live_process,
     plan_review_marker_path,
     plant_traversal_canary,
@@ -2163,6 +2164,11 @@ class TestMarkerScriptResume:
         assert rfr_run_record(isolated_home, self.SID).exists()
         assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
         assert self.NO_MATCH_RESTART_INSTRUCTION in result.stderr
+        status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+        assert "cumulative-review: historical" in status.stdout, "resume and status must agree on the same state"
+        assert "cumulative-review: could not verify" not in status.stderr, (
+            "historical must come from a computed diff mismatch, not a failed diff computation"
+        )
 
     def test_resume_refuses_when_the_matching_review_was_recorded_for_another_repo(
         self, isolated_home, cumulative_diff_repo, tmp_path
@@ -2177,7 +2183,10 @@ class TestMarkerScriptResume:
         result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
 
         self._assert_refused(result, isolated_home)
+        assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
         assert self.NO_MATCH_RESTART_INSTRUCTION in result.stderr
+        status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+        assert "cumulative-review: absent" in status.stdout, "resume and status must agree on the same state"
 
     def test_resume_refuses_and_names_the_diagnostic_when_the_diff_cannot_be_computed(
         self, isolated_home, cumulative_diff_repo, tmp_path
@@ -2277,6 +2286,54 @@ class TestMarkerScriptResume:
         own_session_marker = _cumulative_review_marker_path(isolated_home, cumulative_diff_repo, self.SID)
         repo_hash, _, _ = own_session_marker.name.rpartition(".")
         own_session_marker.rename(own_session_marker.with_name(f"{repo_hash}.another-session-in-the-same-repo"))
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_accepts_another_trees_own_matching_review_for_a_run_opened_in_a_different_tree(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        """Pins the accepted residual named in require-ready-for-review.sh's Known gaps: the run record is keyed
+        to the session id alone, so a session resumes from another tree on that tree's own matching review."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._open_run_with_lapsed_marker(isolated_home, git_repo)
+        other_tree = init_git_repo_with_commit(tmp_path / "other-tree", branch="main")
+        _arm_default_branch_ref_and_second_commit(other_tree)
+        assert _record_subject(other_tree, isolated_home, env).returncode == 0
+        written = _run(["write", "cumulative-review"], cwd=other_tree, home=isolated_home, extra_env=env)
+        assert written.returncode == 0, written.stderr
+
+        result = _run(["resume", "ready-for-review"], cwd=other_tree, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_accepts_a_review_recorded_many_days_earlier(self, isolated_home, cumulative_diff_repo, tmp_path):
+        """A review whose marker mtime is far older than the run still releases the push gate, pinning the
+        Known-gaps residual in require-ready-for-review.sh that the matched review "may predate the current run"."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        review_marker = _cumulative_review_marker_path(isolated_home, cumulative_diff_repo, self.SID)
+        # Older than a year, so any age check `resume` might add with a bound under a year fails this test.
+        long_ago = time.time() - 400 * 24 * 60 * 60
+        os.utime(review_marker, (long_ago, long_ago))
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_accepts_a_run_record_left_many_days_earlier(self, isolated_home, cumulative_diff_repo, tmp_path):
+        """Pins the Known-gaps residual in require-ready-for-review.sh that a session continued with
+        `claude --resume` "can resume against its record however long ago the run halted": resume checks
+        the run record's existence, not its age."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        # Older than a year, so any age check `resume` might add with a bound under a year fails this test.
+        long_ago = time.time() - 400 * 24 * 60 * 60
+        os.utime(rfr_run_record(isolated_home, self.SID), (long_ago, long_ago))
 
         result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
 

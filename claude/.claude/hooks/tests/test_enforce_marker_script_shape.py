@@ -1017,6 +1017,16 @@ class TestGateReleaseAuthority:
             == "allow"
         )
 
+    @pytest.mark.parametrize("agent_type", GATE_RELEASE_ALLOWED_AGENTS)
+    def test_gate_release_agents_may_still_resume(self, agent_type):
+        assert (
+            run_hook(
+                ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+                bash_input(READY_FOR_REVIEW_RESUME_COMMAND, agent_type=agent_type),
+            )
+            == "allow"
+        )
+
     def test_main_session_may_still_write(self):
         """Absent agent_type is the main session — the ordinary path."""
         assert (
