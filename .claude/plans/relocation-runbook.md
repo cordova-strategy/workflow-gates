@@ -483,7 +483,7 @@ Alternatives set aside:
     - Two clauses of step 2's folded-layout fix:
       - "outside a Claude Code session", because the hand-over lead's first item already says to quit every session and run from a plain terminal (M3);
       - "once `[ -L '<dir>' ]` holds", because a plain `rm` with no `-r` refuses a directory, so the guard protects nothing the `rm` clause leaves exposed. [unverified: POSIX `rm`'s rule for a directory operand without `-r`, not re-read] — superseded by row117: "A failed run's own stderr line already says the key may be on", which holds only for a run that ends through the script's handlers; and the `[unverified]` closer on `rm`, which a probe settles for macOS `/bin/rm`
-116. This plan goes ahead at about 599 changed lines. [engineer-verified: "Proceed at about 599 (Recommended)"] (anchors: root) The question was "PR size, at 599". Its options were "Proceed at about 599 (Recommended)", "Trim toward 555" and "Split the relocate change out", and the engineer selected the first. Read against that question, Verification step 4's size gate keys to about 599 in place of row114's figure [unverified: this plan's reading of the answer]. The question's and options' wording and the 599 figure were the session's, not the engineer's.
+116. This plan goes ahead at about 599 changed lines. [engineer-verified: "Proceed at about 599 (Recommended)"] (anchors: root) The question was "PR size, at 599". Its options were "Proceed at about 599 (Recommended)", "Trim toward 555" and "Split the relocate change out", and the engineer selected the first. Read against that question, Verification step 4's size gate keys to about 599 in place of row114's figure [unverified: this plan's reading of the answer]. The question's and options' wording and the 599 figure were the session's, not the engineer's. — superseded by row119: "Verification step 4's size gate keys to about 599 in place of row114's figure", because the gate now keys to row119's about 690
 117. Round 1797047184's corrections to row115:
     - A real run that started the key write and ends through the script's own handlers, by an exit 1 or by SIGINT, SIGTERM or SIGHUP, prints the key line. After a caught signal it also prints a line routing to § "Setup" step 6. [verified: `setup-branch-records-archive.py:174, 397, 612, 617`]
     - A SIGKILL, or a call stuck in uninterruptible I/O past all three signals, can leave the key on with no key line. [verified: `setup-branch-records-archive.py:95-96, 101-106`] Step 3's 600000 ms Bash `timeout` makes such a kill reachable.
@@ -491,6 +491,8 @@ Alternatives set aside:
     - So the key read's cut covers every failure except a run killed past the script's handlers. That run is § "Setup" step 6's interrupted run (`docs/agent-branch-records.md:34`: rerun `--check`, report its lines, remove nothing), which the skill already follows, so the skill adds no line for it (row105). [unverified: this plan's design choice under row105] Verification step 5's comparison checks that step 6's wording covers a run the tool's timeout killed.
     - Plain `rm` with no `-r` refuses a directory operand: macOS `/bin/rm` exits 1 with "is a directory" and removes nothing. [verified: probe on macOS /bin/rm, round 14, run by the testing, security and platform reviewers] GNU `rm` was not run. [unverified: GNU `rm`]
     - Step 2's `rm` operand is the account dir's own path, never its canonical form, because a folded `~/.claude`'s canonical form is `<live>/claude/.claude`, the checkout's copy of the account's state. [unverified: this plan's design choice]
+118. `claude/.claude/hooks/tests/test_stow_packages.py` joins this plan's Critical files. [engineer-verified: "Keep it (Recommended)"] (anchors: root)
+119. This plan goes ahead at about 690 changed lines. [engineer-verified: "Proceed at about 690 (Recommended)"] (anchors: root) The question was "The branch is at 687 changed lines excluding the plan, and the step 6 check fix will add a few. The plan still records your approval at about 599; a later answer of about 681 reached me only through the handoff. Do you approve proceeding at about 690?", and the engineer selected "Proceed at about 690 (Recommended)". Read against that question, Verification step 4's size gate keys to about 690 in place of row116's figure [unverified: this plan's reading of the answer]. The question's and options' wording and the 687 and 690 figures were the session's, not the engineer's.
 
 **Mechanism justifications:**
 
@@ -807,15 +809,16 @@ The dispatch runs after Verification step 1, and its prompt carries that step's 
     - the real dotted file in `~/.claude` is unchanged and not a link;
     - the committed sibling and `hooks` are linked into the moved checkout;
     - the output's M6 lines are exactly one for `a.b` and one for `plans`, each naming its path in the checkout.
-  - One case for the failure branch: a checkout with no `.git` inside a directory that is a git repository, run with `--repair`. It asserts two things:
+  - One case for the failure branch: a stowed checkout with no `.git`, run with `--repair` after `~/.claude/hooks`'s link is removed, so only the run's own stow can re-make it. It asserts two things:
     - the output holds the function's warning;
-    - a tracked entry is linked.
+    - `hooks` is linked again.
 
-    Together they show that git neither answered from the parent nor emptied the stow.
+    Together they show that a failed listing did not empty the stow.
 - `claude/.claude/scripts/tests/test_relocate_claude_config.py`: `test_conflicting_real_file_is_kept_not_adopted` is parametrized over the package dir, `claude-skills` and `claude/.claude`, writing `notes.md` into it after `_stow` (row113). The `claude-skills` arm keeps its exit 3. The `claude` arm expects exit 1, Stow's conflict status under the script's `set -e`. Both arms keep the real-file assertions and add one that the checkout moved, so the exit came from a stow and not from an earlier refusal.
   - Edit `TestClaudeCliMissing`'s comment at line 305, which lists every external tool the run reaches. Afterwards it says that the `PATH` leaves off `claude`, `git` and `python3`, and that `command -v claude` therefore fails. With `git` and `python3` off the run's `PATH`, M6's list takes its warning path in that test.
 - `claude/.claude/scripts/tests/test_relocate_claude_config_declared_dirs.py`: the line-374 comment says "the doc" for "the README".
 - `CHANGELOG.md`: `[Unreleased]` entries for the skill, the moved section, the import's fetch flag and the relocate script's untracked-entry handling (row14, row32). The skill, moved-section and relocate entries each say that a pull plus `./install.sh` makes them live, because the installed relocate copy changes only then.
+- `claude/.claude/hooks/tests/test_stow_packages.py` (row118): one case pinning that M6's function, `stow_claude_package`, passes the same `claude` stow arguments as `install.sh`'s stow block when nothing is untracked. Both run with `stow` stubbed to print its arguments, and the existing `_extract_stow_adopt_block` supplies `install.sh`'s block.
 
 Changed lines per file, which the `Projected diff:` line below totals:
 
@@ -847,7 +850,7 @@ Changed lines per file, which the `Projected diff:` line below totals:
     - the dangling-link test and the re-ask's wording, on the entry's lines.
   - A draft past 125 returns to the plan (M2).
 - The import script: at most 3. Its test: at most 24.
-- The other files, about 190 together. Each figure past the first five is an estimate (row109, row113):
+- The other files, about 235 together. Each figure past the first five is an estimate (row109, row113, row118):
   - `docs/scripts.md` 2, `docs/hooks.md` 2, `docs/skills.md` 6 (lines 57 and 70 change, plus a list entry and a table row), `settings.json` 1 and the declared-dirs test comment 2;
   - the relocate script about 45: 8 for the README references and about 37 for M6, of which about 7 are row113's `.DS_Store` variable with line 497's use of it, the canonical path, the de-duplication and the existence test;
   - `code-file-size-exceptions.toml` 2;
@@ -855,9 +858,10 @@ Changed lines per file, which the `Projected diff:` line below totals:
   - the worktrees test module about 24, the same helpers removed and an import list changed;
   - the new relocate test about 62, row113's two fixture lines included;
   - `test_relocate_claude_config.py` about 12: the `claude` arm's parametrize, its moved write, its exit and its new assertion, about 10, and the `TestClaudeCliMissing` comment, 2;
-  - `CHANGELOG.md` 8, four entries of one bullet each with at most one sub-bullet.
+  - `CHANGELOG.md` 8, four entries of one bullet each with at most one sub-bullet;
+  - `test_stow_packages.py` about 45 (row118).
 
-Projected diff: about 599 changed lines (row116). The per-file figures above are the plan's estimates and total about 555 (row109, row113). The engineer approved going ahead at about 599 (row116).
+Projected diff: about 599 changed lines (row116). The per-file figures above are the plan's estimates and total about 600 (row109, row113, row118). The engineer approved going ahead at about 690 (row119).
 
 ## Verification
 
@@ -989,7 +993,7 @@ Projected diff: about 599 changed lines (row116). The per-file figures above are
    - `git grep --untracked -n -F "SKILL.md' ] && cd '" -- docs/repo-relocation.md` lists one line, in § "Re-linking and recovery"'s rules, and the same grep over `claude-skills/skills/repo-relocation/` lists nothing, so the gate has one home (M3).
    - `wc -l claude/.claude/scripts/relocate-claude-config.sh` prints the `ceiling` that `code-file-size-exceptions.toml` records for it.
    - Each case of `test_relocate_claude_config_untracked_entries.py`, and the `claude` arm of `test_conflicting_real_file_is_kept_not_adopted`, run on its own against `<base>`'s relocate script, fails, and every case passes on this branch, so the change is what each case shows (M6, row113).
-   - `git diff --shortstat <base> -- ':!.claude/plans'` gives the total the PR body reports. A total above the figure the engineer last approved, about 599 in row116, goes to the engineer before `/ready-for-review`.
+   - `git diff --shortstat <base> -- ':!.claude/plans'` gives the total the PR body reports. A total above the last figure the ledger records the engineer approving, about 690 in row119, goes to the engineer before `/ready-for-review`.
    - `diff -w` of the section body and the hardening paragraph at `<base>` (`git show <base>:README.md`, found by the `### Repo relocation` heading) against the doc's moved lines, the new headings and the session-start rules left out, shows only heading-level, link-target and list-indentation changes.
    - `git grep -n -e lsof -e 'idle-git' -- docs/repo-relocation.md claude-skills/skills/repo-relocation/` lists nothing (row58).
    - Every relative link in `docs/repo-relocation.md`, and each re-pointed link in `docs/hooks.md` and `docs/scripts.md`, resolves to an existing file from its doc's directory.
