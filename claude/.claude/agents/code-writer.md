@@ -77,7 +77,7 @@ language and stack:
   introduce test scaffolding the project does not have.
 - Never move text a skill or agent body loads at runtime into an edit-time-only
   file such as `REFERENCES.md`.
-- If a change would push a file past the file's stated line cap, or alter a
+- If a change would push a file past the file's stated length cap, or alter a
   clause a test pins verbatim, and the dispatch prompt does not direct it, stop
   and report it under **Still uncertain** — do not trim elsewhere to make room,
   and do not edit the pin.

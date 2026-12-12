@@ -76,7 +76,7 @@ After a `TRIGGER`-block change, run `scripts/venv-run.sh python3 evals/run_skill
 
 ## 4. Length and the behavior test
 
-Target under **200 lines per file** (diminishing returns past 300).
+A `SKILL.md` is at most **19,000 characters**, counting the whole file. Claude Code keeps only the first 5,000 tokens of each invoked skill when it re-attaches skills after a compaction, and 19,000 sits a margin below that cut. Other files target **200 lines** (diminishing returns past 300).
 Skill bodies are advisory; hooks and structural tests are
 deterministic. When a rule can be encoded mechanically, prefer
 mechanical enforcement.
@@ -138,8 +138,9 @@ When the staged diff is (or includes) `plan-review/ROUTING.md`, items 1-4 do not
    action verbs, not vague context cues alone. A skill that triggers
    on "thinking about X" is too soft to fire reliably.
 4. **DO NOT TRIGGER coverage** — adjacent-skill surfaces are named explicitly; verify every domain-adjacent skill appears.
-5. **Length** — under the 200-line target. Flag anything that drifts
-   past 200 (and especially past 300) without a load-bearing reason.
+5. **Length** — the target in section 4. Flag a file that grows past it,
+   or grows while already over it, without a load-bearing reason; never
+   its standing size.
 6. **Behavior test per line** — every line should change Claude's
    behavior on at least one realistic input. Cut narrative,
    editorial meta-commentary, and incident retellings.
