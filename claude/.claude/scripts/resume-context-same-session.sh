@@ -70,9 +70,9 @@ find_hint() {
 stop_nothing_pending() {
   if [ "$SKIPPED_UNPRINTABLE" -gt 0 ]; then
     printf 'SKIPPED_UNPRINTABLE: %s\n' "$SKIPPED_UNPRINTABLE"
-    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; a consumed one can be found with $(find_hint "[<slug>]")"
+    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; a consumed one can usually be found with $(find_hint "[<slug>]")"
   fi
-  stop nothing-pending "no pending handoff or brief exists; a consumed one can be found with $(find_hint "[<slug>]")"
+  stop nothing-pending "no pending handoff or brief exists; a consumed one can usually be found with $(find_hint "[<slug>]")"
 }
 
 # collect_pending: fills PENDING, PENDING_COUNT and SKIPPED_UNPRINTABLE.
@@ -427,8 +427,10 @@ fi
 
 # A typed /resume-context can pass its argument padded with ASCII blanks, or only blanks when bare.
 # The set is spelled out, since [[:space:]] follows LC_CTYPE and would give a locale-dependent verdict.
-# The trailing strip costs about body length times trailing blanks (about 2 s at an 8 KB body plus 8 KB of
-# trailing blanks), which is accepted because the operator types the argument.
+# The trailing strip costs about body length times trailing blanks (measured once: about 2 s for 16 KB in total,
+# an 8 KB body plus 8 KB of trailing blanks, under bash 5.3).
+# The engineer's typed text sets those lengths, and on the residual routes in docs/scripts.md the model's text does.
+# The cost is CPU time on this one run, which is accepted.
 ASCII_BLANKS=$' \t\n\r\v\f'
 if [ "$#" -eq 1 ]; then
   STRIPPED_ARGUMENT=${1#"${1%%[!"$ASCII_BLANKS"]*}"}

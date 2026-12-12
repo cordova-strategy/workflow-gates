@@ -560,17 +560,26 @@ _PINNED_RESUME_CONTEXT_CLAUSES: dict[str, str] = {
         "Never run `resume-context-same-session.sh` yourself, with or without an argument. "
         "Each `/resume-context` the engineer types runs it once, and a retry is theirs to type."
     ),
-    "report_other_output_and_name_the_shell_route": (
-        "On any other output, report it and stop. When no recognized line appears, also "
-        "tell the engineer to list the pending files themselves under "
+    "report_other_output_and_stop": (
+        "On any other output, report it and stop. When no recognized line appears, also:"
+    ),
+    "other_output_tell_engineer_to_list_pending_files": (
+        "Tell the engineer to list the pending files themselves under "
         "`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/handoffs/` and "
         "`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/briefs/`, since you neither `Read` nor list "
-        "them. Tell them to load "
-        "the one they want by running the shell `resume-context` command with that file's "
-        "full path in a new terminal, adding `--cwd <that worktree>` when the file's "
-        "resume command names a worktree. A file no longer listed may already have been "
-        "moved, so also tell them that "
-        "`~/.claude/scripts/find-consumed-continuity-file.sh <slug>` finds the moved copy. "
+        "them."
+    ),
+    "other_output_name_the_shell_route": (
+        "Tell them to load the one they want by running the shell `resume-context` command "
+        "with that file's full path in a new terminal, adding `--cwd <that worktree>` when "
+        "the file's resume command names a worktree."
+    ),
+    "other_output_name_the_moved_file_finder": (
+        "Tell them that a file no longer listed may already have been moved, and that "
+        "`~/.claude/scripts/find-consumed-continuity-file.sh <slug>` usually finds the "
+        "moved copy."
+    ),
+    "other_output_do_not_look_up_the_path": (
         "Do not look the path up yourself."
     ),
     "never_read_pending_path": (
@@ -595,7 +604,7 @@ _PINNED_RESUME_CONTEXT_CLAUSES: dict[str, str] = {
         "Recovery text: the file is already consumed, so tell the engineer to `cd` to "
         "the directory named here and run `claude --append-system-prompt-file <LOAD path>`. "
         "Also tell them that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` "
-        "finds the copy later. The directory is the `FILE_TARGET:` path when it is a path "
+        "usually finds the copy later. The directory is the `FILE_TARGET:` path when it is a path "
         "(on `LOAD:` it equals `SESSION_TARGET:`). When `FILE_TARGET:` is `none`, the "
         "script printed no directory for the file: say the directory is unknown and must "
         "come from the session that wrote the file; name none."
@@ -656,6 +665,8 @@ _PINNED_RESUME_CONTEXT_CLAUSES: dict[str, str] = {
         "relay them and stop."
     ),
 }
+# The clause that ends step 5's bullet list, so a bullet appended after it must fail its pin.
+_RESUME_CONTEXT_LAST_STEP_FIVE_CLAUSE_KEY = "other_output_do_not_look_up_the_path"
 
 
 class TestResumeContextSkill:
@@ -692,6 +703,30 @@ class TestResumeContextSkill:
             pinned_text,
             body,
             context=f"resume-context/SKILL.md: the {clause_key!r} clause no longer matches its pinned text.",
+            closes_bullet_run=clause_key == _RESUME_CONTEXT_LAST_STEP_FIVE_CLAUSE_KEY,
+        )
+
+    def test_step_five_lead_line_and_its_four_bullets_are_one_run(self) -> None:
+        step_five_bullet_clause_keys = (
+            "other_output_tell_engineer_to_list_pending_files",
+            "other_output_name_the_shell_route",
+            "other_output_name_the_moved_file_finder",
+            _RESUME_CONTEXT_LAST_STEP_FIVE_CLAUSE_KEY,
+        )
+        step_five_run = " ".join(
+            [
+                _PINNED_RESUME_CONTEXT_CLAUSES["report_other_output_and_stop"],
+                *(f"- {_PINNED_RESUME_CONTEXT_CLAUSES[clause_key]}" for clause_key in step_five_bullet_clause_keys),
+            ]
+        )
+        _assert_pinned_clause_right_bounded(
+            " ".join(step_five_run.split()),
+            _skill_file("resume-context").read_text(),
+            context=(
+                "resume-context/SKILL.md: step 5's lead line and its four bullets are no longer one "
+                "contiguous run, so a bullet was inserted, moved or removed."
+            ),
+            closes_bullet_run=True,
         )
 
     def test_session_target_comparison_precedes_the_read(self) -> None:

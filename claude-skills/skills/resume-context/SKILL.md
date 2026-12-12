@@ -32,7 +32,7 @@ In chat replies, put each command this skill has you relay or suggest alone in i
 
    - Then check the target. When the script printed `FILE_TARGET: none` and the file's §4 header (§3 in a brief) names a directory other than this session's, say so and stop without acting on the file. Give the recovery text below.
 
-   - Recovery text: the file is already consumed, so tell the engineer to `cd` to the directory named here and run `claude --append-system-prompt-file <LOAD path>`. Also tell them that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` finds the copy later. The directory is the `FILE_TARGET:` path when it is a path (on `LOAD:` it equals `SESSION_TARGET:`). When `FILE_TARGET:` is `none`, the script printed no directory for the file: say the directory is unknown and must come from the session that wrote the file; name none.
+   - Recovery text: the file is already consumed, so tell the engineer to `cd` to the directory named here and run `claude --append-system-prompt-file <LOAD path>`. Also tell them that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` usually finds the copy later. The directory is the `FILE_TARGET:` path when it is a path (on `LOAD:` it equals `SESSION_TARGET:`). When `FILE_TARGET:` is `none`, the script printed no directory for the file: say the directory is unknown and must come from the session that wrote the file; name none.
 
    - Otherwise, continue from the file. Its artifact preamble governs.
 
@@ -58,4 +58,12 @@ In chat replies, put each command this skill has you relay or suggest alone in i
 
    - Relay `SKIPPED_UNPRINTABLE:` whenever it appears, with or without candidates. It means n pending files under `<config-dir>/handoffs/` or `<config-dir>/briefs/` have names with a character outside `[A-Za-z0-9._/@+-]`, so the script does not print them. The engineer can resume one with the shell `resume-context` and its full path; do not list or name them yourself.
 
-5. On any other output, report it and stop. When no recognized line appears, also tell the engineer to list the pending files themselves under `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/handoffs/` and `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/briefs/`, since you neither `Read` nor list them. Tell them to load the one they want by running the shell `resume-context` command with that file's full path in a new terminal, adding `--cwd <that worktree>` when the file's resume command names a worktree. A file no longer listed may already have been moved, so also tell them that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` finds the moved copy. Do not look the path up yourself.
+5. On any other output, report it and stop. When no recognized line appears, also:
+
+   - Tell the engineer to list the pending files themselves under `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/handoffs/` and `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/briefs/`, since you neither `Read` nor list them.
+
+   - Tell them to load the one they want by running the shell `resume-context` command with that file's full path in a new terminal, adding `--cwd <that worktree>` when the file's resume command names a worktree.
+
+   - Tell them that a file no longer listed may already have been moved, and that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` usually finds the moved copy.
+
+   - Do not look the path up yourself.
