@@ -439,6 +439,8 @@ FAILURE_OUTCOME_TOKENS = frozenset(
         "stdin-read",
         "pin-check",
         "hook-output-cap",
+        "unattributed",
+        "active-set-unreadable",
     }
 )
 # The tokens of calls that succeed or are skipped.
@@ -460,6 +462,9 @@ NON_FAILURE_OUTCOME_TOKENS = frozenset(
         "pin-no-host",
         "pin-unchanged",
         "pin-check-ok",
+        "attribution",
+        "no-parent",
+        "unattributed-pass",
     }
 )
 LOGGED_OUTCOME_TOKENS = FAILURE_OUTCOME_TOKENS | NON_FAILURE_OUTCOME_TOKENS

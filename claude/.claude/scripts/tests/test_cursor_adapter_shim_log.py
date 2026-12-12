@@ -14,6 +14,15 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR
 
+from ._cursor_gates_helpers import (
+    attribution_args,
+    classify_args,
+    gates_env,
+    keyed_stand_in,
+    marked,
+    plant_entry,
+    start_payload,
+)
 from ._cursor_shim_helpers import (
     SHIM_MODULE,
     SHIM_MODULE_EVENTS,
@@ -400,6 +409,61 @@ class TestShimExecCount:
         _, events, _ = self._run(tmp_path, payload, hook_args("PreToolUse", script=script))
         assert [event["event"] for event in events] == ["subprocess.Popen"]
         assert where.read_text().strip() == str(second)
+
+    def test_a_subagent_start_starts_one_process_and_a_malformed_start_none(self, tmp_path: Path) -> None:
+        root = _workspace(tmp_path)
+        env = make_shim_env(tmp_path)
+        _, events, _ = self._run(tmp_path, start_payload(root, "plan-architect"), attribution_args("start"), env=env)
+        assert [event["event"] for event in events] == ["subprocess.Popen"]
+        malformed = {**start_payload(root, "plan-architect"), "subagent_type": ""}
+        _, events, _ = self._run(tmp_path, malformed, attribution_args("start"), env=env)
+        assert events == []
+
+    @pytest.mark.parametrize(
+        ("types", "denier", "expected"),
+        [
+            (("alpha-type", "beta-type"), "", 2),
+            (("alpha-type", "alpha-type"), "", 1),
+            (("alpha-type", "beta-type"), "alpha-type", 1),
+        ],
+        ids=["two-types-first-passes", "one-type", "first-denies"],
+    )
+    def test_an_agent_keyed_hook_runs_once_per_distinct_type_until_a_deny(
+        self, tmp_path: Path, types: tuple[str, str], denier: str, expected: int
+    ) -> None:
+        env = gates_env(tmp_path)
+        for index, agent_type in enumerate(types):
+            plant_entry(env, agent_type, f"subagent-{index}")
+        script = keyed_stand_in(tmp_path, denier)
+        payload = marked(shell_pre_payload(_workspace(tmp_path), "ls"))
+        _, events, _ = self._run(tmp_path, payload, hook_args("PreToolUse", script=script), env=env)
+        assert [event["event"] for event in events] == ["subprocess.Popen"] * expected
+
+    def test_a_hook_that_is_not_agent_keyed_runs_once_over_two_entries(self, tmp_path: Path) -> None:
+        env = make_shim_env(tmp_path)
+        plant_entry(env, "alpha-type", "subagent-0")
+        plant_entry(env, "beta-type", "subagent-1")
+        script = write_hook_script(tmp_path / "hook.sh", "cat > /dev/null\n")
+        payload = marked(shell_pre_payload(_workspace(tmp_path), "ls"))
+        _, events, _ = self._run(tmp_path, payload, hook_args("PreToolUse", script=script), env=env)
+        assert [event["event"] for event in events] == ["subprocess.Popen"]
+
+    def test_a_marked_read_under_an_empty_set_starts_only_the_hooks_that_are_not_agent_keyed(self, tmp_path: Path) -> None:
+        env = gates_env(tmp_path)
+        payload = marked(file_tool_payload(_workspace(tmp_path), "Read", str(tmp_path / "workspace" / "src" / "a.txt")))
+        _, keyed, _ = self._run(tmp_path, payload, hook_args("PreToolUse", script=keyed_stand_in(tmp_path, "")), env=env)
+        _, classify, _ = self._run(tmp_path, payload, classify_args(), env=env)
+        plain = write_hook_script(tmp_path / "hook.sh", "cat > /dev/null\n")
+        _, other, _ = self._run(tmp_path, payload, hook_args("PreToolUse", script=plain), env=env)
+        assert (len(keyed), len(classify), len(other)) == (0, 0, 1)
+
+    def test_classify_mode_starts_one_process_over_two_entries(self, tmp_path: Path) -> None:
+        env = gates_env(tmp_path)
+        plant_entry(env, "alpha-type", "subagent-0")
+        plant_entry(env, "beta-type", "subagent-1")
+        payload = marked(shell_pre_payload(_workspace(tmp_path), "ls"))
+        _, events, _ = self._run(tmp_path, payload, classify_args(), env=env)
+        assert [event["event"] for event in events] == ["subprocess.Popen"]
 
     def test_a_call_the_matcher_does_not_select_starts_no_process(self, tmp_path: Path) -> None:
         script = write_hook_script(tmp_path / "hook.sh", "cat > /dev/null\n")

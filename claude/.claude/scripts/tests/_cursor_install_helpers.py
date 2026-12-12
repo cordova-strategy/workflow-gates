@@ -33,6 +33,9 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 
 RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum")
 
+TOOL_MAP_DRIFT_FINDING = "tool-map.json differs from the map the install recorded. Quit Cursor, re-run `install` and relaunch."
+NOT_EXECUTABLE_FIX_SENTENCE = "Restore the file's execute mode in the checkout."
+
 
 @dataclass
 class Result:

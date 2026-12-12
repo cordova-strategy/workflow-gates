@@ -16,6 +16,16 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR
 
+from ._cursor_gates_helpers import (
+    RUNNING_SIBLING_TEXT,
+    STALE_ENTRY_HEADING_TEXT,
+    STALE_ENTRY_SENTENCE_TEXT,
+    gates_env,
+    keyed_stand_in,
+    marked,
+    plant_entry,
+    started_marker,
+)
 from ._cursor_shim_helpers import (
     HOOK_STARTED_THEN_SLEEP,
     HOOK_STARTED_TOUCH,
@@ -31,9 +41,12 @@ from ._cursor_shim_helpers import (
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
+    ShimEnv,
+    build_spec,
     hook_args,
     make_shim_env,
     read_log_lines,
+    recorded_tool_paths,
     recording_probe_script,
     run_audited,
     run_shim,
@@ -49,6 +62,11 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 
 # Longer than the 300 runs of the contention row take, so the hogs never expire mid-row.
 CONTENTION_HOG_LIFETIME_SECONDS = 300
+# A PreToolUse hook's ask, which the shim maps to Cursor's `permission: ask` on beforeShellExecution.
+ASK_REASON = "check"
+ASK_DOCUMENT = json.dumps(
+    {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": ASK_REASON}}
+)
 
 
 @pytest.fixture
@@ -71,6 +89,39 @@ def _timed_run(tmp_path: Path, body: str, *, deadline: int, payload: bytes | dic
 
 def _timing_bound(deadline: int) -> float:
     return SHIM_MODULE.worst_case_wall_seconds(deadline) + SHIM_MODULE.MARGIN_SECONDS
+
+
+def _recording_wrapper_paths(tmp_path: Path) -> dict:
+    """Recorded tool paths whose wrapper is a stand-in that appends its argv to `wrapper-argv` and runs the real one."""
+    real = _recorded_wrapper()
+    name = os.path.basename(real)
+    stand_in = tmp_path / "wrapper-bin" / name
+    stand_in.parent.mkdir()
+    write_hook_script(stand_in, f'printf \'%s\\n\' "$*" >> "{tmp_path / "wrapper-argv"}"\nexec "{real}" "$@"\n')
+    paths = {key: value for key, value in recorded_tool_paths().items() if key not in ("timeout", "gtimeout")}
+    return {**paths, name: str(stand_in)}
+
+
+def _per_type_run(tmp_path: Path, sleep_for: dict, denier: str, *, deadline: int) -> tuple[dict, float, list[str], ShimEnv]:
+    """A marked Shell call over an `alpha-type` and a `beta-type` entry, run through an agent-keyed stand-in under a
+    recording wrapper. Returns (the output document, the elapsed seconds, the wrapper's argv lines, the env)."""
+    env = gates_env(tmp_path, tool_paths=_recording_wrapper_paths(tmp_path))
+    for index, agent_type in enumerate(["alpha-type", "beta-type"]):
+        plant_entry(env, agent_type, f"subagent-{index}")
+    script = keyed_stand_in(tmp_path, denier, sleep_for=sleep_for)
+    args = hook_args("PreToolUse", script=script, matcher="Bash", deadline=deadline)
+    started = time.monotonic()
+    result = run_shim(env, marked(shell_pre_payload(_workspace(tmp_path), "ls")), args, cwd=_scratch(tmp_path))
+    elapsed = time.monotonic() - started
+    assert result.returncode == 0, result.stderr
+    argv_file = tmp_path / "wrapper-argv"
+    return shim_json(result), elapsed, argv_file.read_text().splitlines() if argv_file.exists() else [], env
+
+
+def _time_left_seconds(argv_line: str) -> float:
+    """The duration argument of a recorded wrapper call: the word after the `-k` option and its kill-grace value."""
+    words = argv_line.split()
+    return float(words[words.index("-k") + 2])
 
 
 def _big_command_payload(tmp_path: Path, size: int) -> dict:
@@ -406,6 +457,174 @@ class TestShimHookRun:
         control, _ = self._peak_kib(tmp_path / "control", "cat > /dev/null\n")
         endless, _ = self._peak_kib(tmp_path / "endless", self.ENDLESS_STDOUT, raised_cap=True)
         assert endless - control > 16 * 1024
+
+    # --- a marked call's runs, one per distinct type, on the call's one clock ---
+
+    def test_a_second_runs_time_left_is_at_most_the_deadline_less_the_first_runs_sleep(self, tmp_path: Path) -> None:
+        output, _, argv_lines, _ = _per_type_run(tmp_path, {"alpha-type": 1}, "", deadline=10)
+        assert output == {}
+        assert len(argv_lines) == 2
+        assert _time_left_seconds(argv_lines[1]) <= 10 - 1
+
+    @pytest.mark.timing
+    def test_a_second_run_that_sleeps_past_the_deadline_takes_the_timeout_outcome_within_the_bound(
+        self, tmp_path: Path
+    ) -> None:
+        output, elapsed, _, env = _per_type_run(tmp_path, {"beta-type": 30}, "", deadline=2)
+        assert "outcome timeout" in output["agent_message"]
+        assert RUNNING_SIBLING_TEXT not in output["agent_message"]
+        assert elapsed < _timing_bound(2)
+        assert read_log_lines(env)[-1]["runs"] == "2"
+
+    def test_a_first_run_that_leaves_less_than_the_floor_starts_no_second_run(self, tmp_path: Path) -> None:
+        sleep = 2 - SHIM_MODULE.TIME_LEFT_FLOOR_SECONDS
+        output, _, argv_lines, env = _per_type_run(tmp_path, {"alpha-type": sleep}, "beta-type", deadline=2)
+        assert "outcome timeout" in output["agent_message"]
+        assert len(argv_lines) == 1
+        assert read_log_lines(env)[-1]["runs"] == "1"
+        assert not started_marker(tmp_path, "beta-type").exists()
+
+    def test_the_per_type_floor_check_refuses_a_run_it_cannot_start_and_counts_only_the_runs_started(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The clock reads a time left below the floor before the second run, so only `run_per_type`'s own floor check can
+        refuse it: the stubbed run never times out, and a refusal from the run would set the denier."""
+        started = []
+
+        def run_mapped(call, arguments, record, facts, document, *placement):
+            started.append(json.loads(document)["agent_type"])
+            return {"out": {}, "outcome": "ok", "dropped": 0}
+
+        deadline_at = 10.0
+        monkeypatch.setattr(SHIM_MODULE, "run_mapped", run_mapped)
+        monkeypatch.setattr(SHIM_MODULE, "time", _Clock(0.0, deadline_at - SHIM_MODULE.TIME_LEFT_FLOOR_SECONDS / 2))
+        call = SHIM_MODULE.CallState()
+        entries = [("alpha-type", "first"), ("beta-type", "second")]
+
+        with pytest.raises(SHIM_MODULE.Refusal) as raised:
+            SHIM_MODULE.run_per_type(call, None, None, None, {}, entries, ("/", {}, None), deadline_at)
+
+        assert raised.value.outcome == "timeout"
+        assert "The call started 1 of its 2 runs" in raised.value.detail
+        assert (call.runs, call.denier) == ("1", "")
+        assert started == ["alpha-type"]
+
+    @pytest.mark.parametrize("result_kind", ["deny", "ask-in-chat", "fault"])
+    @pytest.mark.parametrize(
+        "entries",
+        [
+            [("alpha-type", "first")],
+            [("alpha-type", "first"), ("alpha-type", "second")],
+            [("alpha-type", "first"), ("beta-type", "second")],
+            [("alpha-type", "first"), ("beta-type", "second"), ("gamma-type", "third")],
+        ],
+        ids=["one-entry", "two-of-one-type", "two-types", "three-types"],
+    )
+    def test_the_appended_text_follows_a_deny_by_the_sets_distinct_types_and_never_an_ask_in_chat_or_a_fault(
+        self, monkeypatch: pytest.MonkeyPatch, entries: list, result_kind: str
+    ) -> None:
+        """A deny takes the stale-entry sentence in every set and the running-sibling sentence only where the set holds two
+        distinct types. An ask the shim turned into a deny and a fault name no type's bar, so they take neither."""
+        denial = {"permission": "deny", "user_message": "no", "agent_message": "no"}
+        stand_in_outcome = {"deny": "deny", "ask-in-chat": "ask-in-chat", "fault": "exit-nonzero"}[result_kind]
+        monkeypatch.setattr(
+            SHIM_MODULE, "run_mapped", lambda *arguments: {"out": dict(denial), "outcome": stand_in_outcome, "dropped": 0}
+        )
+        placement = ("/", {}, None)
+
+        output = SHIM_MODULE.run_per_type(
+            SHIM_MODULE.CallState(), None, None, None, {}, entries, placement, time.monotonic() + 100
+        )
+
+        message = output["agent_message"]
+        assert output["user_message"] == message
+        assert (STALE_ENTRY_SENTENCE_TEXT in message) is (result_kind == "deny")
+        distinct_types = len({agent_type for agent_type, _ in entries})
+        assert (RUNNING_SIBLING_TEXT in message) is (result_kind == "deny" and distinct_types >= 2)
+
+    @pytest.mark.parametrize("fault", ["exit 3\n", "printf 'not json'\nexit 0\n"], ids=["bad-status", "unparseable"])
+    def test_a_first_run_that_faults_denies_and_starts_no_second_run(self, tmp_path: Path, fault: str) -> None:
+        env = gates_env(tmp_path, tool_paths=_recording_wrapper_paths(tmp_path))
+        plant_entry(env, "alpha-type", "first")
+        plant_entry(env, "beta-type", "second")
+        script = keyed_stand_in(tmp_path, "", body_for={"alpha-type": fault})
+        args = hook_args("PreToolUse", script=script, matcher="Bash", deadline=10)
+        output = shim_json(run_shim(env, marked(shell_pre_payload(_workspace(tmp_path), "ls")), args, cwd=_scratch(tmp_path)))
+        assert output.get("permission") == "deny"
+        assert not started_marker(tmp_path, "beta-type").exists()
+        # A fault names no type, so neither the stale-entry nor the running-sibling sentence follows it.
+        assert STALE_ENTRY_HEADING_TEXT not in output["agent_message"]
+        assert STALE_ENTRY_SENTENCE_TEXT not in output["agent_message"]
+        assert RUNNING_SIBLING_TEXT not in output["agent_message"]
+
+    @pytest.mark.parametrize("event", ["beforeShellExecution", "preToolUse"])
+    def test_a_first_run_that_asks_decides_the_call_with_neither_sentence_and_starts_no_second_run(
+        self, tmp_path: Path, event: str
+    ) -> None:
+        """beforeShellExecution is the one event whose ask reaches Cursor as an ask, so a later passing run could replace it.
+        On preToolUse the shim turns the ask into a deny that gives its own way out."""
+        env = gates_env(tmp_path)
+        plant_entry(env, "alpha-type", "first")
+        plant_entry(env, "beta-type", "second")
+        script = keyed_stand_in(tmp_path, "", body_for={"alpha-type": f"printf '%s' '{ASK_DOCUMENT}'\nexit 0\n"})
+        args = hook_args("PreToolUse", script=script, matcher="Bash", deadline=10)
+        if event == "beforeShellExecution":
+            payload = marked(build_spec("shell_before_execution", _workspace(tmp_path)).cursor)
+        else:
+            payload = marked(shell_pre_payload(_workspace(tmp_path), "ls"))
+        output = shim_json(run_shim(env, payload, args, cwd=_scratch(tmp_path)))
+        if event == "beforeShellExecution":
+            assert output.get("permission") == "ask", output
+            assert (output["agent_message"], output["user_message"]) == (ASK_REASON, ASK_REASON)
+        else:
+            assert output.get("permission") == "deny", output
+            assert ASK_REASON in output["agent_message"]
+        for message in (output["agent_message"], output["user_message"]):
+            assert STALE_ENTRY_SENTENCE_TEXT not in message
+            assert RUNNING_SIBLING_TEXT not in message
+        assert started_marker(tmp_path, "alpha-type").exists()
+        assert not started_marker(tmp_path, "beta-type").exists()
+
+    def test_a_multi_type_timeout_names_the_runs_started_the_entry_count_and_the_way_out(self) -> None:
+        refusal = SHIM_MODULE.Refusal("timeout", "The hook ran past the deadline.")
+
+        detail = SHIM_MODULE.marked_timeout(refusal, 3, 10, 10).detail
+
+        assert detail.startswith(refusal.detail)
+        assert "The call started 3 of its 10 runs, one per distinct subagent type, over 10 active-set entries" in detail
+        assert "The engineer waits for this conversation's running subagents to finish and re-dispatches the work" in detail
+        assert f'the Recovery entry "{STALE_ENTRY_HEADING_TEXT}" applies' in detail
+
+    def test_a_timeout_on_the_third_of_ten_runs_reaches_the_deny_as_the_multi_run_text_with_no_sibling_sentence(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The wiring of `run_per_type` to `marked_timeout`, on a stand-in run that times out, with no sleep."""
+        timeout = SHIM_MODULE.Refusal("timeout", "The hook ran past the deadline.")
+        entries = [(f"type-{index:02d}", f"subagent-{index}") for index in range(10)]
+        started = []
+
+        def run_mapped(call, arguments, record, facts, document, *placement):
+            started.append(json.loads(document)["agent_type"])
+            if len(started) == 3:
+                raise timeout
+            return {"out": {}, "outcome": "ok", "dropped": 0}
+
+        monkeypatch.setattr(SHIM_MODULE, "run_mapped", run_mapped)
+        monkeypatch.setattr(SHIM_MODULE, "time", _Clock(0.0))
+        call = SHIM_MODULE.CallState()
+
+        with pytest.raises(SHIM_MODULE.Refusal) as raised:
+            SHIM_MODULE.run_per_type(call, None, None, None, {}, entries, ("/", {}, None), 10.0)
+
+        assert started == ["type-00", "type-01", "type-02"]
+        assert raised.value.detail == SHIM_MODULE.marked_timeout(timeout, 3, 10, 10).detail
+        assert (call.runs, call.denier) == ("3", "type-02")
+        assert RUNNING_SIBLING_TEXT not in raised.value.detail
+
+    def test_a_timeout_over_a_single_type_carries_no_multi_run_text(self) -> None:
+        refusal = SHIM_MODULE.Refusal("timeout", "The hook ran past the deadline.")
+        assert SHIM_MODULE.marked_timeout(refusal, 1, 1, 3) is refusal
+        assert "The call started 1 of its 2 runs" in SHIM_MODULE.marked_timeout(refusal, 1, 2, 3).detail
 
     # --- unit rows, in-process, with a recording stand-in for Popen ---
 

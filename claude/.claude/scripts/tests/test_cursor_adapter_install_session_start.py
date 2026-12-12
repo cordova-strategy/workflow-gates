@@ -16,6 +16,16 @@ import pytest
 from helpers import CLAUDE_DIR
 
 from . import _cursor_install_helpers as install_helpers
+from ._cursor_gates_helpers import (
+    ENTRY_MALFORMED,
+    PARENT_ID,
+    attribution_args,
+    gates_env,
+    keyed_stand_in,
+    marked,
+    plant_entry,
+    start_payload,
+)
 from ._cursor_install_helpers import (
     HOOK_ENV_SURFACE,
     Result,
@@ -23,13 +33,18 @@ from ._cursor_install_helpers import (
     replace_tool,
     run_surface,
 )
+from ._cursor_shim_helpers import _scratch, _workspace
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import build_fake_process_tree, install_ps_stub  # noqa: E402
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
     ADAPTER_SOURCE,
     CONVERSATION_ID,
+    hook_args,
     load_shim,
+    read_log_lines,
+    run_shim,
+    shell_pre_payload,
 )
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
@@ -41,6 +56,36 @@ fast_world = install_helpers.fast_world
 
 
 class TestLogFieldTable:
+    def test_a_marked_calls_line_holds_its_entry_count_run_count_and_denier_within_their_maximums(self, tmp_path: Path) -> None:
+        env = gates_env(tmp_path)
+        denier = "d" * 64
+        plant_entry(env, denier, "first")
+        plant_entry(env, "e" * 64, "second")
+        script = keyed_stand_in(tmp_path, denier)
+        args = hook_args("PreToolUse", script=script, matcher="Bash")
+        run_shim(env, marked(shell_pre_payload(_workspace(tmp_path), "ls")), args, cwd=_scratch(tmp_path))
+        shim = load_shim()
+        fields = read_log_lines(env)[-1]
+        assert (fields["entries"], fields["runs"], fields["denier"]) == ("2", "1", denier)
+        maximums = dict(shim.LOG_FIELDS)
+        assert all(len(fields[name]) <= maximums[name] for name in ("entries", "runs", "denier"))
+        assert all(len(line) + 1 < shim.LOG_LINE_MAX_BYTES for line in env.log_path.read_bytes().split(b"\n"))
+
+    def test_a_subagent_starts_line_holds_its_host_walk_entry_and_cause_within_their_maximums(self, tmp_path: Path) -> None:
+        env = gates_env(tmp_path)
+        root = _workspace(tmp_path)
+        for conversation_id in (PARENT_ID, "../x"):
+            payload = start_payload(root, "plan-architect", conversation_id=conversation_id)
+            run_shim(env, payload, attribution_args("start"), cwd=_scratch(tmp_path))
+        shim = load_shim()
+        added, malformed = read_log_lines(env)[-2:]
+        assert added["hostwalk"] in ("found", "not-found")
+        assert added["entry"] == "added"
+        assert (malformed["entry"], malformed["cause"]) == (ENTRY_MALFORMED, "conversation_id:grammar")
+        maximums = dict(shim.LOG_FIELDS)
+        for fields in (added, malformed):
+            assert all(len(value) <= maximums[name] for name, value in fields.items())
+
     def test_the_check_entrys_line_fits_its_field_and_the_line_stays_under_the_cap(self, fast_world: World) -> None:
         world = fast_world
         shim = world.adapter.load_shim()
@@ -207,6 +252,20 @@ class TestSessionStartReports:
 
         assert ("host walk found no Cursor or CLI host" in status) is (token == "not-found")
         assert ('"A host walk that found no host" entry' in status) is (token == "not-found")
+
+    @pytest.mark.parametrize(("event", "flagged"), [("subagentStart", False), ("sessionStart", True)])
+    def test_only_a_sessionstart_lines_not_found_walk_raises_the_status_flag(
+        self, fast_world: World, event: str, flagged: bool
+    ) -> None:
+        """A subagentStart line's walk result is its entry's host, not the conversation's."""
+        world = fast_world
+        world.install()
+        line = {"reg": "planted", "ev": event, "hostwalk": "not-found", "out": "ok"}
+        (world.state_dir / "shim.log").write_bytes(world.adapter.load_shim().format_log_line(line))
+
+        status = world.run("status").out
+
+        assert ("host walk found no Cursor or CLI host" in status) is flagged
 
     def test_a_walk_whose_ps_fails_at_its_first_read_reports_not_found(
         self, fast_world: World, monkeypatch: pytest.MonkeyPatch
@@ -604,7 +663,7 @@ class TestHookEnvAlwaysAnswers:
         world = fast_world
         world.install()
 
-        def raising_comparison(record, hooks_path, generation_failure_fix):
+        def raising_comparison(record, hooks_path, generation_failure_fix, agent_table_failure_fix):
             raise RuntimeError("boom")
 
         monkeypatch.setattr(world.adapter, "compare_install", raising_comparison)

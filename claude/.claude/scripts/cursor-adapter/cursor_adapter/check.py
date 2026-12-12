@@ -1,6 +1,7 @@
 """The hook log, the `check` and `status` commands and the sessionStart check."""
 
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -10,9 +11,11 @@ import subprocess
 import sys
 import time
 
+from .attribution_reports import attribution_log_lines, unattributed_deny_count_line
 from .core import (
     AGENT_RESTORE_SENTENCE,
     AGENT_RESTRAINT_SENTENCE,
+    AGENTS_DIRECTORY_NAME,
     BASH_FLOOR,
     CURSOR_VERSION_CHANGED_LINE,
     CURSOR_VERSION_OTHER,
@@ -24,8 +27,6 @@ from .core import (
     HOST_WALK_BOUND_SECONDS,
     HOST_WALK_CLAUDE_FIRST,
     HOST_WALK_CLAUDE_FIRST_LINE,
-    HOST_WALK_FOUND,
-    HOST_WALK_NOT_FOUND,
     HOST_WALK_NOT_FOUND_ENTRY,
     HOST_WALK_NOT_FOUND_LINE,
     HOST_WALK_STATUS_CLAUDE_FIRST,
@@ -48,6 +49,8 @@ from .core import (
     AdapterError,
     ProbeStalled,
     adapter_directory,
+    capped_lines,
+    checkout_claude_directory,
     cursor_directory,
     home_directory,
     load_shim,
@@ -70,7 +73,16 @@ from .hooks_json import (
     safe_label,
     top_level_lines,
 )
-from .install import has_owned_entry, missing_prerequisites, pre_image_state, run_mode_label, run_mode_lines
+from .install import (
+    MISSING_PREREQUISITE_PROBLEM,
+    agent_tools_table,
+    has_owned_entry,
+    missing_prerequisites,
+    pre_image_state,
+    prerequisite_fix_sentence,
+    run_mode_label,
+    run_mode_lines,
+)
 from .sandbox import grant_pending, promoted_sandbox_record, recorded_while_pending_text, sandbox_comparison_lines
 from .tools import (
     bash_floor_status,
@@ -211,6 +223,173 @@ def read_log(state_dir):
     return result
 
 
+# --- the active set ---
+
+
+# Seams: `check` and `status` reach the active set only through these, so a test can make one step fail.
+def signal_host(pid):
+    os.kill(pid, 0)
+
+
+def list_names(path):
+    return os.listdir(path)
+
+
+def read_entry_bytes(path):
+    """The entry's bytes, read as the shim reads them, so an entry unreadable to the shim is unreadable here."""
+    return load_shim().read_active_entry(path)
+
+
+def unlink_entry(path):
+    os.unlink(path)
+
+
+def remove_set_directory(path):
+    os.rmdir(path)
+
+
+def entry_host(shim, data):
+    """("unreadable", None) for an entry the shim's reader rejects, else ("ok", the host PID or None when it names none)."""
+    if shim.parse_active_entry(data) is None:
+        return "unreadable", None
+    host = shim.parse_strict_json(data).get(shim.ENTRY_HOST_KEY)
+    if isinstance(host, str) and shim.is_valid_host_pid(host):
+        return "ok", int(host)
+    return "ok", None
+
+
+class ActiveSetReport:
+    """What one pass over the active sets found. `failures` holds one line per set the pass could not read or reclaim,
+    naming the set's full path, and `notes` counts the entries and sets it removed and the entries it holds or kept."""
+
+    def __init__(self, removing):
+        self.removing = removing
+        self.counts = {}
+        self.live = {}
+        self.failures = []
+        self.removed_entries = 0
+        self.removed_sets = 0
+        self.no_host_entries = 0
+        self.no_host_sets = set()
+
+    @property
+    def failure_lines(self):
+        return capped_lines(self.failures, "active set failure(s)")
+
+    @property
+    def notes(self):
+        lines = []
+        if self.removed_entries or self.removed_sets:
+            lines.append(
+                f"active set: removed {self.removed_entries} entry(s) whose host has exited "
+                f"and {self.removed_sets} emptied set(s)"
+            )
+        if self.removing:
+            lines += capped_lines(
+                [f"active set {parent}: {count} entry(s) kept, their host is running" for parent, count in self.live.items()],
+                "active set(s)",
+            )
+        else:
+            # An emptied set stays until `check` removes it, so `status` lists only the sets that hold an entry.
+            lines += capped_lines(
+                [f"active set {parent}: {count} entry(s)" for parent, count in self.counts.items() if count], "active set(s)"
+            )
+        if self.no_host_entries:
+            lines.append(
+                f"active set: {self.no_host_entries} entry(s) in {len(self.no_host_sets)} set(s) name no host, so `check` "
+                "keeps each. Removing a set's directory once Cursor has quit clears it"
+            )
+        return lines
+
+
+def walk_active_sets(state_dir, removing):
+    """One pass over `<state dir>/active-set/`. With `removing`, an entry whose recorded host has exited is unlinked and an
+    emptied set's directory removed. No failure raises: each kept set with an error is one failure line naming it."""
+    shim = load_shim()
+    report = ActiveSetReport(removing)
+    root = os.path.join(state_dir, shim.ACTIVE_SET_DIR_NAME)
+    try:
+        parents = list_names(root)
+    except FileNotFoundError:
+        return report
+    except OSError as error:
+        report.failures.append(f"active set: {root} cannot be listed ({shim.error_name(error)})")
+        return report
+    # A level the walk lists through a link is reported and left as it is, as the publisher refuses it.
+    if not shim.usable_state_dir(root):
+        report.failures.append(f"active set: {root} is not a real directory")
+        return report
+    for parent in sorted(name for name in parents if shim.is_valid_session_id(name)):
+        walk_one_set(shim, os.path.join(root, parent), parent, removing, report)
+    return report
+
+
+def walk_one_set(shim, directory, parent, removing, report):
+    # Only `check` decides to keep a set, so only its failure lines say so.
+    kept = "kept, " if removing else ""
+    try:
+        names = list_names(directory)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        report.failures.append(f"active set {directory}: {kept}its listing failed ({shim.error_name(error)})")
+        return
+    if not shim.usable_state_dir(directory):
+        report.failures.append(f"active set {directory}: {kept}it is not a real directory")
+        return
+    problem = None
+    count = 0
+    for name in sorted(name for name in names if re.fullmatch(shim.ENTRY_NAME_PATTERN, name)):
+        path = os.path.join(directory, name)
+        try:
+            state, host = entry_host(shim, read_entry_bytes(path))
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            problem, state, host = problem or shim.error_name(error), "kept", None
+        count += 1
+        if state == "unreadable":
+            problem = problem or "an unreadable entry"
+        if state != "ok":
+            continue
+        if host is None:
+            report.no_host_entries += 1
+            report.no_host_sets.add(parent)
+            continue
+        if not removing or host_is_running(host):
+            report.live[parent] = report.live.get(parent, 0) + 1
+            continue
+        try:
+            unlink_entry(path)
+            report.removed_entries += 1
+            count -= 1
+        except FileNotFoundError:
+            count -= 1
+        except OSError as error:
+            problem = problem or shim.error_name(error)
+    report.counts[parent] = count
+    if removing:
+        try:
+            remove_set_directory(directory)
+            report.removed_sets += 1
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.ENOENT, errno.EEXIST):
+                problem = problem or shim.error_name(error)
+    if problem is not None:
+        report.failures.append(f"active set {directory}: {kept}{problem}")
+
+
+def host_is_running(pid):
+    """Only ProcessLookupError reads as exited, so a PID `os.kill` cannot signal or cannot take keeps its entry."""
+    try:
+        signal_host(pid)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError, ValueError):
+        return True
+    return True
+
+
 # --- check and status ---
 
 
@@ -239,10 +418,22 @@ def note_comparison_failure(comparison, error, fix_sentence=""):
         comparison.findings.append(f"{text} {fix_sentence}" if fix_sentence else text)
 
 
-def compare_install(record, hooks_path, generation_failure_fix=RESTORE_CHECKOUT_SENTENCE):
+# `check` cuts a refusal at PRINT_VALUE_MAX_CHARS, and `install` prints the whole text.
+AGENT_TABLE_REFUSAL_SENTENCE = (
+    "`install` prints the full refusal. Fix the agent file it names, then quit Cursor, re-run `install` and relaunch."
+)
+
+
+def compare_install(
+    record,
+    hooks_path,
+    generation_failure_fix=RESTORE_CHECKOUT_SENTENCE,
+    agent_table_failure_fix=AGENT_TABLE_REFUSAL_SENTENCE,
+):
     """The tamper comparison `status`, `check` and the sessionStart entry share. It names labels, event names, positions and
-    counts only, never an entry's text, and a failure to build the expected entries is a finding, not an exception.
-    `generation_failure_fix` ends that finding, so a surface whose reader is not the engineer can attribute the fix.
+    counts only, never an entry's text, and a failure to build the expected entries or to re-read the agent files is a
+    finding, not an exception. `generation_failure_fix` and `agent_table_failure_fix` end those findings, so a surface whose
+    reader is not the engineer can attribute the fix.
 
     The checks that need no generated entries run whether or not generation failed. When it failed, foreign and duplicated
     entries are classified without the generated entries, as `uninstall` does."""
@@ -294,6 +485,16 @@ def compare_install(record, hooks_path, generation_failure_fix=RESTORE_CHECKOUT_
             )
     except LOAD_FAILURES as error:
         note_comparison_failure(comparison, error)
+    try:
+        if record.get(load_shim().AGENT_TOOLS_RECORD_KEY) != agent_tools_table(
+            os.path.join(checkout_claude_directory(), AGENTS_DIRECTORY_NAME)
+        ):
+            comparison.findings.append(
+                "The allowlist table the agent files give differs from the one the install recorded, "
+                "or the install recorded none. Quit Cursor, re-run `install` and relaunch."
+            )
+    except LOAD_FAILURES as error:
+        note_comparison_failure(comparison, error, agent_table_failure_fix)
     add_sandbox_comparison(comparison)
     return comparison
 
@@ -414,19 +615,54 @@ def run_check(arguments):
     findings += comparison.findings
     if comparison.emitted is not None:
         findings += [
-            f"{path} is missing, so an entry in hooks.json cannot run: a stale install. "
-            f"{STOW_FIX_SENTENCE} Then quit Cursor, re-run `install` and relaunch."
-            for path in missing_prerequisites(comparison.emitted)
+            f"{path} {problem}, so an entry in hooks.json cannot run"
+            f"{': a stale install' if problem == MISSING_PREREQUISITE_PROBLEM else ''}. "
+            f"{prerequisite_fix_sentence(problem)} Then quit Cursor, re-run `install` and relaunch."
+            for path, problem in missing_prerequisites(comparison.emitted)
         ]
+    try:
+        active_set_findings, active_set_lines = active_set_check_report(record)
+        findings += active_set_findings
+    except LOAD_FAILURES as error:
+        active_set_lines = []
+        findings.append(f"The active-set check failed ({failure_cause(error)}).")
     for line in run_mode_lines(record):
         print(line)
     for note in comparison.notes:
         print(f"note: {note}")
+    for line in active_set_lines:
+        print(line)
     for finding in findings:
         print(f"finding: {finding}")
     if not findings:
         print("no findings")
     return 1 if findings else 0
+
+
+def active_set_check_report(record):
+    """(findings, printed lines): `check` removes the active-set entries whose recorded host has exited.
+
+    A set it cannot read or reclaim and an unusable state dir are findings, because each stays until the engineer removes
+    its cause. A kept entry is a note, the expected state of a running subagent. The log's attribution flags stay flags,
+    because the log lines they count outlive their cause."""
+    state_dir = state_directory(record)
+    try:
+        shim = load_shim()
+    except LOAD_FAILURES:
+        return [], []
+    if not shim.usable_state_dir(state_dir):
+        return [
+            f"The state directory {bounded_text(state_dir)} is missing or not a real directory, so the shim publishes no "
+            "active-set entry and a subagent's every call but Read and Grep meets the unattributed deny. Quit Cursor and "
+            "re-run `install`, which creates the directory or names what to remove, then relaunch."
+        ], []
+    report = walk_active_sets(state_dir, removing=True)
+    findings = [
+        f'{failure}. See the Recovery entry "{shim.STALE_ENTRY_HEADING}" in docs/cursor-adapter.md.'
+        for failure in report.failure_lines
+    ]
+    lines = [f"note: {note}" for note in report.notes]
+    return findings, lines + attribution_log_lines(read_log(state_dir).lines)
 
 
 def hook_env_payload(shim):
@@ -452,7 +688,7 @@ def host_walk_result(record, shim):
     """One of the HOST_WALK_* tokens, from the same walk the shim's `pin` mode runs. Any failure to run it is `not-found`."""
     bash = record["tool_paths"].get("bash")
     if bash is None:
-        return HOST_WALK_NOT_FOUND
+        return shim.HOST_WALK_NOT_FOUND
     try:
         completed = subprocess.run(
             [bash, "-c", shim.HOST_WALK_PROGRAM, "walk", stow_hook_path("_lib.sh")],
@@ -465,10 +701,10 @@ def host_walk_result(record, shim):
             check=False,
         )
     except (subprocess.TimeoutExpired, OSError):
-        return HOST_WALK_NOT_FOUND
+        return shim.HOST_WALK_NOT_FOUND
     if completed.returncode == 0:
-        return HOST_WALK_FOUND
-    return HOST_WALK_CLAUDE_FIRST if completed.returncode == HOST_WALK_STATUS_CLAUDE_FIRST else HOST_WALK_NOT_FOUND
+        return shim.HOST_WALK_FOUND
+    return HOST_WALK_CLAUDE_FIRST if completed.returncode == HOST_WALK_STATUS_CLAUDE_FIRST else shim.HOST_WALK_NOT_FOUND
 
 
 def cursor_version_token(version):
@@ -553,12 +789,13 @@ def hook_env_check_body():
         if first_call_usable:
             sweep_first_call_marks(state_dir, time.time())
         payload = hook_env_payload(shim) if shim is not None else None
-        host_walk = host_walk_result(record, shim) if shim is not None else ""
-        host_walk_lines = {
-            HOST_WALK_NOT_FOUND: HOST_WALK_NOT_FOUND_LINE,
-            HOST_WALK_CLAUDE_FIRST: HOST_WALK_CLAUDE_FIRST_LINE,
-        }
-        if host_walk:
+        host_walk = ""
+        if shim is not None:
+            host_walk = host_walk_result(record, shim)
+            host_walk_lines = {
+                shim.HOST_WALK_NOT_FOUND: HOST_WALK_NOT_FOUND_LINE,
+                HOST_WALK_CLAUDE_FIRST: HOST_WALK_CLAUDE_FIRST_LINE,
+            }
             lines.append(f"Host walk: {host_walk}.")
             if host_walk in host_walk_lines:
                 lines.append(host_walk_lines[host_walk])
@@ -569,7 +806,9 @@ def hook_env_check_body():
             if cursor_version_changed(shim, state_dir, token):
                 reported_version = token
                 lines.append(CURSOR_VERSION_CHANGED_LINE.format(version=token))
-        comparison = compare_install(record, os.path.join(cursor_directory(), HOOKS_JSON_NAME), AGENT_RESTORE_SENTENCE)
+        comparison = compare_install(
+            record, os.path.join(cursor_directory(), HOOKS_JSON_NAME), AGENT_RESTORE_SENTENCE, AGENT_RESTORE_SENTENCE
+        )
         findings += comparison.findings
         notes += comparison.notes
         conversation = hook_env_conversation_id(shim, payload) if shim is not None else None
@@ -679,12 +918,22 @@ def run_status(arguments):
                 f"flag: the Shell-selecting registration {label} has not fired in the lines read, though other Shell calls "
                 "logged. Run `check` to compare the entries with what the checkout generates."
             )
-    not_found_walks = sum(1 for fields in lines if fields.get("hostwalk") == HOST_WALK_NOT_FOUND)
+    # A subagentStart line carries `hostwalk` too, and its walk's result is the entry's, not the conversation's.
+    not_found_walks = sum(
+        1 for fields in lines if fields.get("ev") == "sessionStart" and fields.get("hostwalk") == shim.HOST_WALK_NOT_FOUND
+    )
     if not_found_walks:
         print(
             f"flag: the sessionStart entry's host walk found no Cursor or CLI host in {not_found_walks} conversation(s). "
             f"The engineer follows the Recovery section's \"{HOST_WALK_NOT_FOUND_ENTRY}\" entry in docs/cursor-adapter.md."
         )
+    if shim.usable_state_dir(state_dir):
+        report = walk_active_sets(state_dir, removing=False)
+        for line in [*report.failure_lines, *report.notes]:
+            print(line)
+    unattributed_line = unattributed_deny_count_line(lines)
+    for line in [*attribution_log_lines(lines), *([unattributed_line] if unattributed_line else [])]:
+        print(line)
     for outcome, name in (("pin-check", "pin-check denies"), ("stale-install", "stale-install calls"), ("usage", "usage faults")):
         count = sum(1 for fields in lines if fields.get("out") == outcome)
         if count:
