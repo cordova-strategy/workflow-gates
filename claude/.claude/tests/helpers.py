@@ -1798,6 +1798,23 @@ SLASH_COMMAND_PREFIX = "/resume-context "
 SLASH_COMMAND_BARE = "/resume-context"
 SHELL_COMMAND_PREFIX = "resume-context "
 
+# Spelled out because Claude Code substitutes this token into a skill's injected command.
+SKILL_ARGUMENTS_PLACEHOLDER = "$ARGUMENTS"
+_RESUME_CONTEXT_INJECTED_LINE = re.compile(
+    rf"^!`(?P<command>(?P<script_path>\S+) '{re.escape(SKILL_ARGUMENTS_PLACEHOLDER)}')`$", flags=re.MULTILINE
+)
+
+
+def resume_context_injected_line(skill_text: str) -> re.Match[str]:
+    """The match of `resume-context/SKILL.md`'s injected line in `skill_text`. Group `script_path` is the script
+    path and group `command` is the injected command without its `` !` `` and closing backtick."""
+    found = _RESUME_CONTEXT_INJECTED_LINE.search(skill_text)
+    assert found, (
+        f"resume_context_injected_line: no line of the form !`<script path> '{SKILL_ARGUMENTS_PLACEHOLDER}'` "
+        "in the given SKILL.md text"
+    )
+    return found
+
 
 def announced_route(command: str) -> str:
     """`load` for an announced slash command and `shell` for an announced shell command."""

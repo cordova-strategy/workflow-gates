@@ -27,7 +27,7 @@ Full descriptions for skills, slash commands, and project-scoped plugins in this
     - A session in a linked worktree reads a file naming that worktree's root as its `--cwd`.
     - A session outside any linked worktree reads a file naming no `--cwd`.
 
-    It runs `resume-context-same-session.sh`, which loads the file only when it matches the worktree named in the file's own text, and otherwise prints the shell command to run instead. With no argument in a linked worktree it loads a unique file under 7 days old that names this worktree, and lists up to 5 candidates otherwise. The announced slash form is the no-argument command for a handoff written in a linked worktree. Elsewhere, such as a main checkout, a no-argument run only lists candidates, so the announced slash form takes the file name as the argument. The announced slash form takes the file name for every brief.
+    Claude Code runs `resume-context-same-session.sh` with the typed argument before the model reads the skill. The script loads the file only when it matches the worktree named in the file's own text, and otherwise prints the shell command to run instead. With no argument in a linked worktree it loads a unique file under 7 days old that names this worktree, and lists up to 5 candidates otherwise. The announced slash form is the no-argument command for a handoff written in a linked worktree. Elsewhere, such as a main checkout, a no-argument run only lists candidates, so the announced slash form takes the file name as the argument. The announced slash form takes the file name for every brief.
   - The **shell** `resume-context [--cwd <dir>] <path>` applies in every other case:
     - A file naming another directory.
     - A linked session whose file names no usable `--cwd`.
@@ -42,7 +42,7 @@ Full descriptions for skills, slash commands, and project-scoped plugins in this
   - To keep the file in the system prompt, or to get the worktree's own hooks after an `EnterWorktree`, run the shell route by hand instead: `resume-context --cwd <this worktree> <path>`, or `resume-context <path>` for a session outside any linked worktree.
   - The announce message after a `/handoff` or `/brief` write applies this lookup (`_lib_resume_context_verdict` in `claude/.claude/hooks/_lib.sh`) and names only the route that applies (the third input included), with its command alone on its own line in single backticks. Because the engineer runs a handoff's slash route after `/clear`, the announce names it only when the directory `/clear` would start the next session in passes the same lookup. A brief's announce applies the same condition by design, although a brief's slash route can also run in a new session. The hook takes that directory to be the worktree the session holds an `EnterWorktree` binding to, or else the directory the session started in, so a session that reached its worktree by `cd` alone gets the shell route, although the lookup on the session's own worktree alone says slash. The post-/clear cases where the hook picks the shell route for a file the slash script would load are listed under Known gaps in the `announce-resume-command.sh` header. The other such cases, and the gaps of its no-argument command, are listed in the `announce-resume-command.sh` entry of [`docs/hooks.md`](hooks.md).
   - Whether to write a handoff at all, or `/compact` instead, is a separate judgment, covered in [`docs/handoff-nudge.md`](handoff-nudge.md) "Compaction as an alternative to /handoff".
-  - Not description-triggered: the skill is for the engineer to type, and its body bars the model from running it unprompted. Script details are in [`docs/scripts.md`](scripts.md). Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
+  - Hidden from the model with `skillOverrides: user-invocable-only` and `disable-model-invocation: true`, so the argument of its injected run is the text the engineer typed. Script details are in the `resume-context-same-session.sh` entry of [`docs/scripts.md`](scripts.md), whose residuals list the known exceptions and cover the model running the script itself through Bash. A chat request to resume does not start the skill, and only a typed `/resume-context` does. A second bare `/resume-context` in a conversation is a new run, which loads or lists as described above. When Claude Code aborts or times out a typed `/resume-context`, the same `docs/scripts.md` entry gives the recovery.
 - **`/read-docx-comments`** — extract comments from `.docx` files with anchored text context. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
 - **`/transcript-analysis`** — reference guidance for the `transcript-analysis.py` toolkit: which subcommand answers which analysis question, how to read `fail-seq` convergence-vs-thrashing output, and the measurement caveats. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
 - **`/transcript-narrative`** — workflow for producing a narrative case study / annotated timeline from Claude Code session transcripts: verbatim prompts bucketed into phases, quantitative appendix from `transcript-analysis`, and extracted lessons. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
@@ -54,7 +54,7 @@ Full descriptions for skills, slash commands, and project-scoped plugins in this
 - **`/review-loop-cost-audit`** — decompose why a branch's review loop cost what it did and ran as many rounds as it did, by where the cost concentrated and what triggered each expensive round. A corpus-wide sweep ranks candidates; a single-branch deep audit reports shares, causes, and cheaper levers. The post-freeze flags (stuck loop, plan-grinding, gate-denial churn) are among several. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
 - **`/period-cost-report`** — report one Claude Code account's per-PR and per-review spend for an inclusive UTC date range as Slack mrkdwn, for the one project owner that account works for. Runs `transcript-analysis.py period-cost`, holds before presenting on the notices that need an engineer decision, and has the engineer confirm the repositories, the channel, and the account before anything is pasted. Reference: `docs/transcript-analysis.md` § "period-cost". Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
 
-Unlike the twelve workflow-utility name-only skills (brief, handoff, resume-context, read-docx-comments, pr-description, transcript-analysis, transcript-narrative, error-mode-analysis, tighten-prose, measure-check-output, review-loop-cost-audit, period-cost-report), six other categories of name-only skill exist:
+Unlike the eleven workflow-utility name-only skills (brief, handoff, read-docx-comments, pr-description, transcript-analysis, transcript-narrative, error-mode-analysis, tighten-prose, measure-check-output, review-loop-cost-audit, period-cost-report), six other categories of name-only skill exist:
 
 - **Knowledge-domain skills** (`error-handling`, `test-conventions`, `sql-query-conventions`, `feature-flags`) — reached by name from the review skills and by `Read` from reviewer agents. The first three are name-only because their trigger surfaces are too broad to scope reliably. `feature-flags` is name-only for a different reason: every realistic arrival moment is already covered by an in-budget skill, a reviewer agent, or a path-scoped rule that can name it.
 - **Debugging playbook** (`root-cause-analysis`) — invoke-only, no TRIGGER blocks, consulted by name during investigation planning.
@@ -67,7 +67,7 @@ Each skill lives in `claude-skills/skills/<skill-name>/SKILL.md`. A skill direct
 
 ## Skills available by name (no description budget cost)
 
-Twenty skills in this repo use `skillOverrides: name-only` — the model can invoke them when referenced by name in conversation, but their descriptions are excluded from the always-loaded listing budget. These skills are also slash-invocable directly. Requires Claude Code **v2.1.129+**; on older Claude Code versions (pre-v2.1.129) the override is silently ignored and these skills fall back to `on` (description loaded). Thirteen skills carry no TRIGGER blocks: eleven of the twelve workflow utilities — all but `transcript-analysis` — one debugging playbook, and one user-invocable pipeline skill.
+Nineteen skills in this repo use `skillOverrides: name-only` — the model can invoke them when referenced by name in conversation, but their descriptions are excluded from the always-loaded listing budget. These skills are also slash-invocable directly. Requires Claude Code **v2.1.129+**; on older Claude Code versions (pre-v2.1.129) the override is silently ignored and these skills fall back to `on` (description loaded). Twelve skills carry no TRIGGER blocks: ten of the eleven workflow utilities — all but `transcript-analysis` — one debugging playbook, and one user-invocable pipeline skill.
 
 The other seven carry TRIGGER blocks and may fire via description match on older versions:
 
@@ -80,7 +80,6 @@ The other seven carry TRIGGER blocks and may fire via description match on older
 |---|---|
 | `/brief` | Cold-start task briefing for a fresh session to pick up well-scoped work |
 | `/handoff` | Cross-session handoff file capturing mid-flight session state |
-| `/resume-context` | Load a pending handoff or brief into the current session when it belongs to this worktree; otherwise prints the shell `resume-context` command |
 | `/pr-description` | PR-body authoring and accuracy sync; dispatched from `/ready-for-review` and the `/handoff` pre-write checklist |
 | `/read-docx-comments` | Extract comments from `.docx` files (Google Docs / Word feedback) |
 | `/transcript-analysis` | Reference guide for the `transcript-analysis.py` toolkit |
@@ -111,6 +110,12 @@ The `skillOverrides` setting controls skill visibility from settings rather than
 | `off` | hidden | no | no | no |
 
 Source: [Claude Code settings — skillOverrides](https://code.claude.com/docs/en/settings) · [Override skill visibility from settings](https://code.claude.com/docs/en/skills#override-skill-visibility-from-settings).
+
+`resume-context` is the repo's one `user-invocable-only` skill, and it also carries `disable-model-invocation: true` (see its [entry](#skills-slash-commands)).
+
+| Skill | Role |
+|---|---|
+| `/resume-context` | Load a pending handoff or brief into the current session when it belongs to this worktree; otherwise prints the shell `resume-context` command |
 
 Note: `skillOverrides` does not apply to plugin skills — plugin visibility is managed via the `/plugin` command and `enabledPlugins` in settings.json.
 

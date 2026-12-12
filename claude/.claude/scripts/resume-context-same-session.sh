@@ -155,7 +155,7 @@ canonical_or_raw() {
   fi
 }
 
-# resolve_session_state: sets SESSION_STATE and SESSION_ROOT from the Bash $PWD.
+# resolve_session_state: sets SESSION_STATE and SESSION_ROOT from the $PWD.
 resolve_session_state() {
   local root canon
   SESSION_STATE="unknown"
@@ -275,7 +275,7 @@ load_file() {
   # A rewrite of the pending path between the parse and this move loads bytes the verdict never saw.
   # On a temp root (RESUME_CONTEXT_TMPDIR or TMPDIR) that another uid can write without the sticky bit, that uid can swap the destination before the model's Read.
   # Every resume-context.sh move has the same residual, and it is accepted.
-  # The consume has no time cap, as in the shell resume-context, so a hung config-dir filesystem holds the call until the Bash tool's timeout and can leave the file pending or moved.
+  # The consume has no time cap, as in the shell resume-context, so a hung config-dir filesystem stalls the run and can leave the file pending or moved.
   dest=$(RESUME_CONTEXT_EXACT_SOURCE=1 "$CONSUMER" --consume-only "$file") || consume_status=$?
   if [ "$consume_status" -eq 0 ] && is_usable_destination "$dest" "$tmpdir_root"; then
     printf 'LOAD: %s\n' "$dest"
@@ -425,6 +425,20 @@ if ! _lib_passes_path_char_allowlist "$CONFIG_DIR"; then
   stop config-dir-unprintable "the config dir has characters outside the printable allowlist; run the shell resume-context command instead"
 fi
 
+# A typed /resume-context can pass its argument padded with ASCII blanks, or only blanks when bare.
+# The set is spelled out, since [[:space:]] follows LC_CTYPE and would give a locale-dependent verdict.
+# The trailing strip costs about body length times trailing blanks (about 2 s at an 8 KB body plus 8 KB of
+# trailing blanks), which is accepted because the operator types the argument.
+ASCII_BLANKS=$' \t\n\r\v\f'
+if [ "$#" -eq 1 ]; then
+  STRIPPED_ARGUMENT=${1#"${1%%[!"$ASCII_BLANKS"]*}"}
+  STRIPPED_ARGUMENT=${STRIPPED_ARGUMENT%"${STRIPPED_ARGUMENT##*[!"$ASCII_BLANKS"]}"}
+  if [ -n "$STRIPPED_ARGUMENT" ]; then
+    set -- "$STRIPPED_ARGUMENT"
+  else
+    set --
+  fi
+fi
 if [ "$#" -gt 1 ]; then
   stop argument-not-allowed "accepted forms are one slug, one file name, or one absolute path; the slash form takes no --cwd and no second argument"
 fi
@@ -433,7 +447,7 @@ if [ "$#" -eq 1 ]; then
     -*) stop argument-not-allowed "an argument cannot start with a dash; accepted forms are one slug, one file name, or one absolute path, and the slash form takes no --cwd" ;;
   esac
   if ! _lib_passes_path_char_allowlist "$1"; then
-    stop argument-not-allowed "an argument must be non-empty and use only letters, digits and the characters . _ / @ + -; accepted forms are a slug, a file name, or an absolute path"
+    stop argument-not-allowed "an argument must use only letters, digits and the characters . _ / @ + -; accepted forms are a slug, a file name, or an absolute path"
   fi
 fi
 
