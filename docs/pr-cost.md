@@ -378,7 +378,14 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
 - P is not captured (empty): allowed, because that row holds no rounds.
 - N is empty: refused, with the reason the absence gives. A P whose lists are all empty is a recorded zero, so it refuses here too.
 - N's `rule` is lower than P's: refused.
-- P's `capture_scope` is not `repo` (empty included) and N's is `repo`: allowed, whatever the counts. To keep a `glob` row's sessions, repeat its `--projects` glob. The guard cannot tell why N is smaller. P's rounds held another repository's sessions, or transcripts aged out, or the repo scope does not read sessions P's wider scope did (a session started in a subdirectory of the main checkout, see "Capture scope, rounds absence and earliest activity"). The new row's `earliest_surviving_activity_at` shows an aged-out loss only after the append.
+- P's `capture_scope` is not `repo` (empty included) and N's is `repo`: allowed, whatever the counts.
+  To keep a `glob` row's sessions, repeat its `--projects` glob.
+  The guard cannot tell why N is smaller. The causes are:
+  - P's rounds held another repository's sessions.
+  - Transcripts aged out.
+  - The repo scope does not read sessions P's wider scope did (a session started in a subdirectory of the main checkout, see "Capture scope, rounds absence and earliest activity").
+
+  The new row's `earliest_surviving_activity_at` shows an aged-out loss only after the append.
 - Equal `rule` values, where some skill in P has a longer list or a higher summed `agents` than in N, a missing skill key counting as empty: refused. Under one rule, a skill's list gets shorter when a session transcript is gone, and its summed `agents` falls when a dispatch transcript is gone. A narrower re-run scope does both. A later session that adds rounds raises the round count and lowers neither figure, so this check never refuses it.
 - Otherwise allowed, a higher N `rule` included.
 

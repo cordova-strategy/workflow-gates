@@ -245,7 +245,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 - `capture_scope` passes through as a closed enum (row 24).
 - `review_rounds_absence` passes through when it is empty or in `pr_cost._ROUNDS_ABSENCES`, and any other value exports as `unrecognized` (row 51). This mirrors the vocabulary filter the export applies to `review_rounds`. The import adds no cycle, because only `cli.py` imports `pr_cost_export`.
 
-**`claude/.claude/scripts/transcript_analysis/review_cost_by_size.py` (dispatch 2).** `_SCOPE_UNVERIFIED_NOTICE` reads, verbatim: `Scope unverified -- this report selects pr-cost ledger rows by this checkout's origin repository and does not filter on the capture scope a row records. A PR's rounds can include another repository's session on a same-named branch; see docs/transcript-analysis.md § "review-cost-by-size".` Only the wording changes. The report still selects rows by origin host and repository (`ledger_rounds.py:96-104`), then applies its own exclusions (`ledger_rounds.py:82-93`), and it reads no capture scope (rows 6, 25).
+**`claude/.claude/scripts/transcript_analysis/review_cost_by_size.py` (dispatch 2).** `_SCOPE_UNVERIFIED_NOTICE` reads, verbatim: `Scope unverified -- this report selects pr-cost ledger rows by this checkout's origin repository and does not filter on the capture scope a row records. A PR's rounds can include another repository's session on a same-named branch; see docs/transcript-analysis.md § "review-cost-by-size".` Only the wording changes. The report still selects rows by origin host and repository (`ledger_rounds.py:96-104`). It then applies its own exclusions (`ledger_rounds.py:82-93`). It reads no capture scope (rows 6, 25).
 
 **Docs (dispatch 3, except the one sample line named below).** Each edit states what the code now does (row 25).
 - `docs/pr-cost.md`:
@@ -579,6 +579,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
     - That reproduces the original scan only when a bare run recorded the row. After a `--this-repo` or explicit-glob original, `--projects '*'` can read more than the original did, and the guard refuses only a loss [verified: `docs/pr-cost.md:339`].
     - `docs/pr-cost.md:364` states that limit for the help sentence. The legacy hint hedges with "by default" and states no limit.
     - The imprecision is an accepted residual. The branch's review ledger already decided this wording, in SETTLED 9072d9c855dd and DEFER c475b6e726fb, so this plan does not reopen the copy [verified: the branch's review-ledger digest, by row id].
+69. [engineer-verified: "Fix both, add the skill file (Recommended)"] `claude-skills/skills/transcript-analysis/SKILL.md` joins this plan's Critical files. The label answers the session's question, in the session's wording: whether to fix the stale `--projects` default claim at that file's line 116 in this PR, beyond the plan.
 
 **Mechanisms.**
 - M1. Repo default through the `repo_scope_default` and `projects_help` keywords, with the default applied inline in `_pr_cost_report`. anchors: row4, row11, row12, row28, row41, row46. Lighter options set aside: (a) a pr-cost-only scope group, as skill-invocation has, which copies the group a third time; (b) `set_defaults(this_repo=True)`, which keeps the repo arm under an explicit `--projects`.
@@ -742,6 +743,9 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
 - `tests/test_transcript_pr_cost_export.py`, the new `tests/test_transcript_pr_cost_export_capture_scope.py` and `tests/_pr_cost_helpers.py` (row 65): the export tests this PR added move to the new file, and `_export_ledger_rows` moves to the shared helper module so neither file copies it. The pr-cost test-family paragraph of `docs/transcript-analysis-architecture.md` (near `:946`) names the new file.
 - `docs/transcript-analysis-architecture.md` (`:894-896`): the sentence naming each `scope.py` test file names the new file.
 - Verification: `tests/test_code_file_size.py`, plus steps 1 to 3 below.
+
+**Skill-file fix (row 69).**
+- `claude-skills/skills/transcript-analysis/SKILL.md`: line 116's claim that `--projects` defaults to `*` is corrected to name the `pr-cost` repo-scope default.
 
 **Reuse.** `scope._DEFAULT_BRANCH_CANDIDATES` and `scope._names_no_pr_branch`, through the new helper; routing-guard's prefix rule, moved; `scope._list_dir_recording_gaps`; `scope._path_to_project_slug`; `_MODEL_BREAKDOWN_KEY_RE`; `pr_cost._ROUNDS_ABSENCES`; `_repo_scoped_project_slugs`'s existing fail-closed exits; `_pr_cost_export_date_only`; `_CANONICAL_SAMPLE_REVIEW_ROUNDS_CELL`, `_FROZEN_HEADER_CASES`, `_spy_on_scans` and `_fake_pr_cost_subprocess_run`.
 
