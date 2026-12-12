@@ -445,8 +445,7 @@ class TestPrCostLedgerFrozenHeaders:
     def test_row_width_is_checked_against_its_own_files_header_with_the_hint_the_last_column_implies(
         self, header_line, make_row_line, short_row_hint,
     ):
-        """The hint follows the header's last column: a JSON column gets append-a-tab, a column with a
-        non-empty default gets restore-the-value, and a column with no default entry gets none."""
+        """Only this test pins _short_row_hint's one-cell hints; TestShortRowHintFollowsTheMissingColumns pins the rest."""
         width = len(header_line.split("\t"))
         valid_cells = make_row_line().split("\t")
         assert len(valid_cells) == width, "fixture row must match its header's width"

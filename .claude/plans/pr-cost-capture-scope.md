@@ -75,7 +75,7 @@ A second architect consult reviewed those four choices and agreed with all four 
 
 - The export date fix is cut. `_pr_cost_export_date_only` keeps its current truncation, and the export gains one line applying it to `earliest_surviving_activity_at`, whose strict parser check guarantees a `T`. The gap for a space-separated `merged_at` or `captured_at` is pre-existing, reachable only by a hand edit, and goes under Out of scope.
 - The empty-scope stderr line stays but names no causes. It points at `docs/pr-cost.md`, which is the one home for the list of sessions the repo scope does not read.
-- The helper move stays with a corrected list: `_NOW`, `_arrange_record_run`, `_ledger_rows`, `_run_record` and `_cell_of`. `_arrange_round_run`, `_write_four_round_corpus` and `_fail_the_pass` stay where they are, and the `pass-failed` and captured-cell checks become assertions added to the existing tests.
+- The helper move stays with a corrected list: `_NOW`, `_arrange_record_run`, `_ledger_rows`, `_run_record` and `_cell_of`. `_fail_the_pass` stays where it is, and `_arrange_round_run`, `_write_four_round_corpus` and the older-rule seeding helpers also move, because the capture-scope tests need them (see Critical files), and the `pass-failed` and captured-cell checks become assertions added to the existing tests.
 - Three tests are cut: the verbatim help-string pins, the `select_ledger_prs` pin in `tests/test_transcript_ledger_rounds.py`, and the `_pr_is_joinable` unit cases for a missing, `None` or string flag, which the payload check makes unreachable.
 - The reader PR's three residuals have one home, `docs/pr-cost.md`, and the PR body links to it. The plan prescribes no edit to any GitHub issue.
 
@@ -401,7 +401,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
 - G4. `isCrossRepository` is a boolean field of `gh pr list --json`, and gh owns it. [verified: `period_cost.py:85,764-769` requests it and classifies a non-boolean as an unexpected payload; `claude/.claude/scripts/_review-pr-lib.sh:170,193` does the same] That gh always returns a field the argv requests is [unverified].
 
 **Rows.**
-1. [engineer-verified: "Rule unchanged (Recommended)"] The publication rule stays as it is. The engineer selected this label when asked whether review-cost-by-size should become publishable under the existing rule, unchanged, once rows record scope and the report excludes rows not captured repo-scoped. Whether it then can is row 61's.
+1. [engineer-verified: "Rule unchanged (Recommended)"] The publication rule stays as it is. Context records the question. Whether review-cost-by-size can then meet the rule is row 61's.
 2. [engineer-verified: "No row at all (Recommended)"] `--record` writes no row for a PR whose head branch is `main`, `master`, `develop`, a detached `HEAD` or a `worktree-agent-*` name.
 3. [engineer-verified: "Skip fork PRs (Recommended)"] `--record` skips every cross-repository PR.
 4. [engineer-verified: "Repo default, glob allowed (Recommended)"] A bare `pr-cost --record` defaults to a repo scope, and an explicit `--projects` glob stays allowed. What that repo scope reads is row 62's.
@@ -486,14 +486,14 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
     - `--this-repo` in the other subcommands stays live-worktree only.
     - Row 32's question named pr-cost.
     - Widening everywhere would change the corpus of the `--this-repo` instruments `docs/private-project-redaction.md` lists, and would extend row 35's hole to them.
-37. [unverified] The first consult's additions, which Context lists, and the status of each in that order:
-    - not built; the engineer deferred it to the reader PR (row 40);
-    - built (M1);
-    - built (M3, M9);
-    - built (row 25);
-    - built (M3);
-    - adopted (Shipping);
-    - not built; the engineer chose the `--projects` help instead (row 41).
+37. [unverified] The first consult's additions, which Context lists, and the status of each:
+    - the `--force` scope-downgrade refusal: not built; the engineer deferred it to the reader PR (row 40);
+    - telling a bare run from an explicit `--projects '*'` without changing the shared default: built (M1);
+    - the date-truncated earliest-surviving-activity marker in `pr-cost-export` and the closed-enum scope cell: built (M3, M9);
+    - correcting in this PR every statement it makes false: built (row 25);
+    - the scope-class literals in `pr_cost_ledger.py`: built (M3);
+    - a PR body that does not close GH-1426 unless the reader rule is first split into its own issue: adopted (Shipping);
+    - the glob stderr line: not built; the engineer chose the `--projects` help instead (row 41).
 38. Read mode prints one dollar figure from its scan: the stderr line of unbranched dollars, which sums over the run's scope. Its ledger listing prints repo, PR, machine, status, join confidence, capture time and round counts, and its gap listing prints a PR number, a branch label and a merge date. [verified: `pr_cost.py:607-658,798-804`]
 39. [retired] Superseded by row 40: the scope-downgrade refusal left this plan.
 40. [engineer-verified: "Defer to reader PR (Recommended)"] This plan builds no refusal for `pr-cost --record --force --pr N --projects <glob>` over a repo-scoped row; the reader PR decides it.
@@ -511,7 +511,7 @@ None. The engineer settled size at about 1,350 lines (row 49), and the removed-w
     - `_pr_cost_report` sets `capture_scope` from that field after its inline default and before either pass resolves;
     - no code in `pr_cost.py` writes `args.this_repo` today [verified: Grep of `pr_cost.py` for `this_repo`, no match];
     - a test pins that both passes resolved with the field the row's class names.
-48. [engineer-verified: "One value, repo (Recommended)"] `capture_scope` keeps one `repo` value for the identity scope and the prefix-widened scope. The label answers the round-2 question quoted in Context. The label covers that sentence only. Dropping the content check, and the Reason, Departure and Cost sub-bullets below, are the session's own text and are not covered by it.
+48. [engineer-verified: "One value, repo (Recommended)"] `capture_scope` keeps one `repo` value for the identity scope and the prefix-widened scope. The label answers the round-2 question quoted in Context. The label covers only this row's first sentence. Dropping the content check, and the Reason, Departure and Cost sub-bullets below, are the session's own text.
     - Reason: the prefix admits any directory whose slug starts with it, which are the directories under this checkout's own `.claude/worktrees/` and a path whose lossy slug collides (row 35). Contamination needs another repository cloned under that directory, or a colliding path, with a branch named like a merged PR here.
     - Departure: `repo` no longer matches guarantee 2's "Only an identity-resolved repo scope earns the repo class" (row 8). The docs, the CHANGELOG and the PR body say what `repo` covers. Its residuals live in one place, `docs/pr-cost.md`, which the PR body links for the reader PR (Shipping).
     - Cost: a `repo` row cannot be re-labelled later, because the ledger is append-only and its scope cannot be reconstructed once transcripts age out (G1, G2).
@@ -643,10 +643,12 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
   - a new `withheld_fields: frozenset[str] = frozenset()` parameter drops those fields from every returned PR;
   - `_ScanSpy` also records each resolution's `args.this_repo`; its `kwargs` already carry `include_removed_worktrees`;
   - `_pr_cost_args` annotates `projects: str | None`, and its docstring says, verbatim: "projects defaults to "*", the glob arm; pass None for the parser's bare default.".
-- `tests/_pr_cost_helpers.py`, the move: five helpers move here unchanged from `tests/test_transcript_pr_cost.py` (row 58).
-  - Moved, with any test-local helper they call: `_NOW` (`:1069`), `_arrange_record_run` (`:1620`), `_ledger_rows` (`:1672`), `_run_record` (`:2326`) and `_cell_of` (`:3115`).
+- `tests/_pr_cost_helpers.py`, the move: these helpers move here unchanged from `tests/test_transcript_pr_cost.py`.
+  - Moved for the record-run tests (row 58), with any test-local helper they call: `_NOW` (`:1069`), `_arrange_record_run` (`:1620`), `_ledger_rows` (`:1672`), `_run_record` (`:2326`) and `_cell_of` (`:3115`).
   - New imports they need: `pr_cost`, `subprocess`, `datetime` and `UTC`, and `_write_jsonl` and `_priced` from `.conftest`, as `_review_round_corpus_helpers.py` imports them.
-  - Staying in `test_transcript_pr_cost.py`: `_arrange_round_run`, `_write_four_round_corpus`, `_fail_the_pass`, `_write_account_session` and the `_REASON_*` constants.
+  - Moved because `TestUnforcedReRecordUnderAnOlderRuleAcrossScopes` in `tests/test_transcript_pr_cost_capture_scope.py` needs them: `_write_four_round_corpus`, `_arrange_round_run`, `_older_rule_row_of`, `_seed_an_older_rule_row`, `_PRE_MERGE_TS` and `_CAPTURED_AT_FORMAT`.
+  - New imports they need: `date` and `timedelta`, and `_agent_use`, `_skill_block`, `_slash_user`, `_user_msg` and `_write_subagent_dispatch` from `.conftest`.
+  - Staying in `test_transcript_pr_cost.py`: `_fail_the_pass`, `_write_account_session` and the `_REASON_*` constants.
 - `tests/test_transcript_pr_cost.py`:
   - imports the moved helpers from `_pr_cost_helpers.py`;
   - the pass-failure test at `:2718` also asserts that each row's `review_rounds_absence` is `pass-failed`, beside its `review_rounds` check at `:2735`;
@@ -718,7 +720,9 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
     - a fork N and a guarded-head N each exit 1 with their verbatim line and leave the ledger unchanged;
     - a fork N whose head a same-repository PR M shares records no row for M;
     - under `--all-accounts`, with no session in scope, the empty-scope line carries ` in account-K` and prints before the `--pr` refusal;
-  - (9) a merged-PR entry with `isCrossRepository` withheld (`withheld_fields`), parametrized over read mode and `--record`, exits 1 and ends stderr with the payload line, which pins that both modes call the check. Its fixture holds no session and it compares only stderr's last line, so it pins neither that the check runs before any account work nor that it runs before any ledger write. Design states that order, and no test pins it;
+  - (9) a merged-PR entry with `isCrossRepository` withheld (`withheld_fields`), parametrized over read mode and `--record`, exits 1 and ends stderr with the payload line. This pins that both modes call the check. It does not pin the order Design states, because its fixture holds no session and it compares only stderr's last line. No test pins either part of that order:
+    - the check runs before any account work;
+    - the check runs before any ledger write;
   - (10) one `--force --pr 1` re-capture under the repo scope appends its row over a seeded row with an empty `capture_scope` that holds more rounds, which proves the call site passes both scopes;
   - (10)'s shape is the refusal test at `test_transcript_pr_cost.py:3310`: `_arrange_record_run` over one plain priced session, and a row seeded through `_sample_pr_cost_row` with a `_cell_of` cell, keeping that helper's own `captured_at`.
 - `tests/test_transcript_pr_cost_gh.py`: the real-parser test at `:998` patches `scope._repo_scoped_project_slugs` and asserts the recorded row's `capture_scope` is `repo`. It stays the one parser-to-report composition test.
@@ -732,7 +736,7 @@ Paths under `transcript_analysis/` and `tests/` are under `claude/.claude/script
 - `tests/test_transcript_package_module_prefixes.py`: `TEST_FILES` (`:62`) registers both new test files. Each new file keeps an unaliased absolute `from transcript_analysis import <module>` and at least one `<module>.<name>` read, which that file's other pins need.
 - Verification: steps 1 to 3 below.
 
-**Dispatch 3 (`code-writer`): the docs, after dispatch 2 lands.** It shares no line with dispatch 2, Design's Docs section specifies every edit, and the text must describe the behavior dispatch 2 shipped. The verbatim doc sentences, docstrings and comments in Design are drafts: where one disagrees with what dispatch 2 shipped, the code wins, and the docs diff's own review is the check.
+**Dispatch 3 (`code-writer`): the docs, after dispatch 2 lands.** The verbatim doc sentences, docstrings and comments in Design are drafts: where one disagrees with what dispatch 2 shipped, the code wins. Review of the docs diff checks that the text describes the behavior dispatch 2 shipped. Design's Docs section specifies every edit. This dispatch shares no line with dispatch 2.
 - `docs/pr-cost.md`, `docs/transcript-analysis.md` (every edit but `:1530`), `docs/transcript-analysis-architecture.md` (`:443` and `:827-837`), `docs/private-project-redaction.md` and `CHANGELOG.md`, as Design's Docs section states.
 - Verification: steps 1 to 3 below.
 

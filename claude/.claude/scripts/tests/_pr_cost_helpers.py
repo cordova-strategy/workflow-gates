@@ -6,14 +6,14 @@ import os
 import subprocess
 import tempfile
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
 from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost, pr_cost_export, pr_cost_ledger, pricing, review_rounds, scope
 
-from .conftest import _priced, _write_jsonl
+from .conftest import _agent_use, _priced, _skill_block, _slash_user, _user_msg, _write_jsonl, _write_subagent_dispatch
 
 # Frozen ledger header lines, oldest first, hand-written: the single test-side source for every older header.
 # Never derive an entry from the live column tuple. When a column is added, append the outgoing header
@@ -893,3 +893,75 @@ def _cell_of(rule: int, **agents_by_skill: list[int]) -> dict:
             for skill, agents_list in agents_by_skill.items()
         },
     }
+
+
+_PRE_MERGE_TS = "2025-12-31T23:00:00.000Z"  # before _merged_pr's mergedAt of 2026-01-01
+_CAPTURED_AT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _write_four_round_corpus(proj: Path, branch: str = "feature-a") -> None:
+    """Two code-review rounds (the second dispatching one opus subagent), a plan-review round and a
+    ready-for-review round, each priced by hand: sonnet-5 input $2 and output $10 per million tokens, opus-5 output
+    $25 per million."""
+    _write_jsonl(proj / "sess-rounds.jsonl", [
+        _priced(
+            "claude-sonnet-5", input=1_000_000, branch=branch, ts=_PRE_MERGE_TS, content=[_skill_block("s1", "code-review")],
+        ),
+        _user_msg("next", branch=branch, ts="2026-01-02T09:00:00.000Z"),
+        _priced(
+            "claude-sonnet-5", output=100_000, branch=branch, ts="2026-01-02T10:00:00.000Z",
+            content=[_skill_block("s2", "code-review"), _agent_use("d1", "staff-sdet")],
+        ),
+        _user_msg("next", branch=branch, ts="2026-01-02T10:30:00.000Z"),
+        _slash_user("plan-review", branch=branch, ts="2026-01-02T11:00:00.000Z"),
+        _priced("claude-sonnet-5", input=500_000, branch=branch, ts="2026-01-02T11:01:00.000Z"),
+        _user_msg("next", branch=branch, ts="2026-01-02T11:30:00.000Z"),
+        _priced(
+            "claude-sonnet-5", input=250_000, branch=branch, ts="2026-01-02T12:00:00.000Z",
+            content=[_skill_block("s3", "ready-for-review")],
+        ),
+    ])
+    subagent_turn = _priced("claude-opus-5", output=100_000, branch=branch, ts="2026-01-02T10:00:30.000Z")
+    subagent_turn["isSidechain"] = True
+    _write_subagent_dispatch(proj, "sess-rounds", "agent-1", "d1", [subagent_turn])
+
+
+def _arrange_round_run(fake_projects, tmp_path, monkeypatch, write_corpus=_write_four_round_corpus, branch="feature-a") -> Path:
+    """Opt in, write a round corpus onto `branch`, give it one merged PR #1, and fake git/gh. Returns the (not yet
+    existing) ledger path."""
+    _enable_pr_cost(tmp_path)
+    ledger_path = tmp_path / "pr-cost-ledger.tsv"
+    monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
+    write_corpus(fake_projects, branch)
+    monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, branch)]))
+    return ledger_path
+
+
+def _older_rule_row_of(current_row: dict, row_changes=lambda current_row: {}) -> dict:
+    """A copy of `current_row` whose cell sits one rule below the current one and holds an extra code-review
+    round, so only a re-record can correct it."""
+    current_rounds = current_row["review_rounds"]["rounds"]
+    older_rate_stamp = date.fromisoformat(current_row["rate_stamp"]) - timedelta(days=1)
+    older_captured_at = datetime.strptime(current_row["captured_at"], _CAPTURED_AT_FORMAT) - timedelta(days=1)
+    return {
+        **current_row,
+        "captured_at": older_captured_at.strftime(_CAPTURED_AT_FORMAT),
+        "rate_stamp": older_rate_stamp.isoformat(),
+        "cache_read_usd": current_row["cache_read_usd"] + 1.0,
+        "review_rounds": {
+            "rule": review_rounds.REVIEW_ROUND_RULE - 1,
+            "rounds": {**current_rounds, "code-review": [*current_rounds["code-review"], current_rounds["code-review"][0]]},
+        },
+        **row_changes(current_row),
+    }
+
+
+def _seed_an_older_rule_row(fake_projects, ledger_path: Path, row_changes=lambda current_row: {}) -> dict:
+    """Records the four-round corpus through a real run, then replaces that row with an older-rule one. The
+    writer refuses to change a row already on disk, so the ledger file is replaced rather than rewritten."""
+    _run_record(fake_projects)
+    (current_row,) = _ledger_rows(ledger_path)
+    seeded_row = _older_rule_row_of(current_row, row_changes)
+    ledger_path.unlink()
+    pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [seeded_row])
+    return seeded_row

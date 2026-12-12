@@ -27,6 +27,7 @@ from transcript_analysis import (
 )
 
 from ._pr_cost_helpers import (
+    _CAPTURED_AT_FORMAT,
     _COUNT_LINE_STEM,
     _EMPTY_SCOPE_RESCOPE_HINT,
     _FORCE_REFUSAL_STEM,
@@ -36,6 +37,7 @@ from ._pr_cost_helpers import (
     _NO_ACTIVITY_ACCOUNT_SKIP_STEM,
     _NOW,
     _PER_PR_DEGRADE_STEM,
+    _PRE_MERGE_TS,
     _PRE_MODEL_HEADER_LINE,
     _PRE_REVIEW_ROUNDS_HEADER_LINE,
     _PRIOR_ROW_MARKER,
@@ -45,6 +47,7 @@ from ._pr_cost_helpers import (
     _UPGRADE_NOTICE_STEM,
     _already_captured_line,
     _arrange_record_run,
+    _arrange_round_run,
     _cell_of,
     _cell_with,
     _current_line_with_cell,
@@ -56,6 +59,7 @@ from ._pr_cost_helpers import (
     _ledger_rows,
     _make_mkstemp_create_0644,
     _merged_pr,
+    _older_rule_row_of,
     _opt_in_pr_cost,
     _parse_pr_cost_export_row,
     _pr_cost_args,
@@ -72,10 +76,12 @@ from ._pr_cost_helpers import (
     _sample_pr_cost_row,
     _sample_review_round,
     _sample_review_rounds,
+    _seed_an_older_rule_row,
     _spy_on_scans,
     _tokens,
     _unforced_refusal_line,
     _upgrade_notice_line,
+    _write_four_round_corpus,
     _write_ledger_row_on_lock_acquire,
 )
 from ._review_round_corpus_helpers import (
@@ -96,7 +102,6 @@ from .conftest import (
     _two_declared_roots,
     _user_msg,
     _write_jsonl,
-    _write_subagent_dispatch,
     _write_subagent_jsonl,
 )
 
@@ -2322,7 +2327,6 @@ class TestPrCostOlderLedgerIsNotTouchedOutsideAConsentedWrite:
 
 # --- review_rounds capture -------------------------------------------------------------------------------------
 
-_PRE_MERGE_TS = "2025-12-31T23:00:00.000Z"  # before _merged_pr's mergedAt of 2026-01-01
 _SKILL_SENTINEL = _leak_sentinel("non-review-skill")
 
 
@@ -2339,33 +2343,6 @@ def _expected_round(
         "unpriced_turns": 0, "unpriced_tokens": 0, "invalid_usage_records": 0, "after_merge": after_merge,
         "main_tokens": main_tokens, "agent_tokens": agent_tokens or {},
     }
-
-
-def _write_four_round_corpus(proj: Path, branch: str = "feature-a") -> None:
-    """Two code-review rounds (the second dispatching one opus subagent), a plan-review round and a
-    ready-for-review round, each priced by hand: sonnet-5 input $2 and output $10 per million tokens, opus-5 output
-    $25 per million."""
-    _write_jsonl(proj / "sess-rounds.jsonl", [
-        _priced(
-            "claude-sonnet-5", input=1_000_000, branch=branch, ts=_PRE_MERGE_TS, content=[_skill_block("s1", "code-review")],
-        ),
-        _user_msg("next", branch=branch, ts="2026-01-02T09:00:00.000Z"),
-        _priced(
-            "claude-sonnet-5", output=100_000, branch=branch, ts="2026-01-02T10:00:00.000Z",
-            content=[_skill_block("s2", "code-review"), _agent_use("d1", "staff-sdet")],
-        ),
-        _user_msg("next", branch=branch, ts="2026-01-02T10:30:00.000Z"),
-        _slash_user("plan-review", branch=branch, ts="2026-01-02T11:00:00.000Z"),
-        _priced("claude-sonnet-5", input=500_000, branch=branch, ts="2026-01-02T11:01:00.000Z"),
-        _user_msg("next", branch=branch, ts="2026-01-02T11:30:00.000Z"),
-        _priced(
-            "claude-sonnet-5", input=250_000, branch=branch, ts="2026-01-02T12:00:00.000Z",
-            content=[_skill_block("s3", "ready-for-review")],
-        ),
-    ])
-    subagent_turn = _priced("claude-opus-5", output=100_000, branch=branch, ts="2026-01-02T10:00:30.000Z")
-    subagent_turn["isSidechain"] = True
-    _write_subagent_dispatch(proj, "sess-rounds", "agent-1", "d1", [subagent_turn])
 
 
 def _write_one_round_corpus(proj: Path, branch: str) -> None:
@@ -2395,17 +2372,6 @@ _FOUR_ROUND_CELL = {
         ],
     },
 }
-
-
-def _arrange_round_run(fake_projects, tmp_path, monkeypatch, write_corpus=_write_four_round_corpus, branch="feature-a") -> Path:
-    """Opt in, write a round corpus onto `branch`, give it one merged PR #1, and fake git/gh. Returns the (not yet
-    existing) ledger path."""
-    _enable_pr_cost(tmp_path)
-    ledger_path = tmp_path / "pr-cost-ledger.tsv"
-    monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
-    write_corpus(fake_projects, branch)
-    monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, branch)]))
-    return ledger_path
 
 
 def _write_account_session(root: Path, branch: str = "feature-a") -> None:
@@ -3633,46 +3599,13 @@ class TestReviewRoundsForceGuardIntegration:
         assert recaptured_row["supersedes"] == _EARLIER_CAPTURED_AT
 
 
-_CAPTURED_AT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-
-
 def _one_second_after(captured_at: str) -> str:
     return (datetime.strptime(captured_at, _CAPTURED_AT_FORMAT) + timedelta(seconds=1)).strftime(_CAPTURED_AT_FORMAT)
 
 
 class TestUnforcedReRecordUnderAnOlderRule:
     @staticmethod
-    def _older_rule_row_of(current_row: dict, row_changes=lambda current_row: {}) -> dict:
-        """A copy of `current_row` whose cell sits one rule below the current one and holds an extra code-review
-        round, so only a re-record can correct it."""
-        current_rounds = current_row["review_rounds"]["rounds"]
-        older_rate_stamp = date.fromisoformat(current_row["rate_stamp"]) - timedelta(days=1)
-        older_captured_at = datetime.strptime(current_row["captured_at"], _CAPTURED_AT_FORMAT) - timedelta(days=1)
-        return {
-            **current_row,
-            "captured_at": older_captured_at.strftime(_CAPTURED_AT_FORMAT),
-            "rate_stamp": older_rate_stamp.isoformat(),
-            "cache_read_usd": current_row["cache_read_usd"] + 1.0,
-            "review_rounds": {
-                "rule": review_rounds.REVIEW_ROUND_RULE - 1,
-                "rounds": {**current_rounds, "code-review": [*current_rounds["code-review"], current_rounds["code-review"][0]]},
-            },
-            **row_changes(current_row),
-        }
-
-    @classmethod
-    def _seed_an_older_rule_row(cls, fake_projects, ledger_path: Path, row_changes=lambda current_row: {}) -> dict:
-        """Records the four-round corpus through a real run, then replaces that row with an older-rule one. The
-        writer refuses to change a row already on disk, so the ledger file is replaced rather than rewritten."""
-        _run_record(fake_projects)
-        (current_row,) = _ledger_rows(ledger_path)
-        seeded_row = cls._older_rule_row_of(current_row, row_changes)
-        ledger_path.unlink()
-        pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [seeded_row])
-        return seeded_row
-
-    @classmethod
-    def _seed_two_older_rule_rows(cls, fake_projects, monkeypatch, ledger_path: Path, first_row_changes=lambda current_row: {}):
+    def _seed_two_older_rule_rows(fake_projects, monkeypatch, ledger_path: Path, first_row_changes=lambda current_row: {}):
         """Records feature-a and feature-b through a real run, then replaces both rows with older-rule ones, the first
         changed by `first_row_changes`. Returns the recorded rows and the two seeded rows. Leaves the two-PR
         `subprocess.run` fake (PRs 1 and 2, branches feature-a and feature-b) installed for the record run that follows."""
@@ -3681,7 +3614,7 @@ class TestUnforcedReRecordUnderAnOlderRule:
             merged_prs=[_merged_pr(1, "feature-a"), _merged_pr(2, "feature-b")]))
         _run_record(fake_projects)
         current_rows = _ledger_rows(ledger_path)
-        seeded_rows = [cls._older_rule_row_of(current_rows[0], first_row_changes), cls._older_rule_row_of(current_rows[1])]
+        seeded_rows = [_older_rule_row_of(current_rows[0], first_row_changes), _older_rule_row_of(current_rows[1])]
         ledger_path.unlink()
         pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, seeded_rows)
         return current_rows, seeded_rows
@@ -3692,7 +3625,7 @@ class TestUnforcedReRecordUnderAnOlderRule:
         self, fake_projects, tmp_path, monkeypatch, capsys, run_flags,
     ):
         ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        self._seed_an_older_rule_row(fake_projects, ledger_path)
+        _seed_an_older_rule_row(fake_projects, ledger_path)
         capsys.readouterr()
         read_before = ledger_rounds.select_ledger_prs([_ledger_rows(ledger_path)], "github.com", "owner/repo")
 
@@ -3717,7 +3650,7 @@ class TestUnforcedReRecordUnderAnOlderRule:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        self._seed_an_older_rule_row(
+        _seed_an_older_rule_row(
             fake_projects, ledger_path, lambda current_row: {"turn_count": current_row["turn_count"] + 1},
         )
         capsys.readouterr()
@@ -3780,7 +3713,7 @@ class TestUnforcedReRecordUnderAnOlderRule:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        self._seed_an_older_rule_row(fake_projects, ledger_path)
+        _seed_an_older_rule_row(fake_projects, ledger_path)
         capsys.readouterr()
         bytes_before = ledger_path.read_bytes()
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
@@ -3799,7 +3732,7 @@ class TestUnforcedReRecordUnderAnOlderRule:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        seeded_row = self._seed_an_older_rule_row(fake_projects, ledger_path)
+        seeded_row = _seed_an_older_rule_row(fake_projects, ledger_path)
         concurrent_row = {
             **seeded_row,
             "captured_at": _one_second_after(seeded_row["captured_at"]),
@@ -3842,7 +3775,7 @@ class TestUnforcedReRecordUnderAnOlderRule:
         self, fake_projects, tmp_path, monkeypatch, capsys, failure, run_flags, expected_exit_code, expected_line,
     ):
         ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        self._seed_an_older_rule_row(fake_projects, ledger_path)
+        _seed_an_older_rule_row(fake_projects, ledger_path)
         capsys.readouterr()
         bytes_before = ledger_path.read_bytes()
         if failure == "pass":

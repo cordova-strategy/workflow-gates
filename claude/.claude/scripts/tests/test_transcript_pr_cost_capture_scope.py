@@ -16,6 +16,7 @@ from ._pr_cost_helpers import (
     _SEEDED_MACHINE_IDENTITY,
     _already_captured_line,
     _arrange_record_run,
+    _arrange_round_run,
     _cell_of,
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
@@ -25,6 +26,7 @@ from ._pr_cost_helpers import (
     _pr_cost_args,
     _run_record,
     _sample_pr_cost_row,
+    _seed_an_older_rule_row,
     _spy_on_scans,
 )
 from .conftest import _priced, _skill_block, _two_declared_roots, _write_jsonl
@@ -54,6 +56,11 @@ _PAYLOAD_REFUSAL_LINE = (
     " PR; update gh, and report it if it repeats (see docs/pr-cost.md)"
 )
 _REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under the same round rule"
+
+_REPO_SCOPED_RUN_ARGS = [
+    pytest.param({"projects": None}, id="bare-run"),
+    pytest.param({"projects": None, "this_repo": True}, id="explicit-this-repo"),
+]
 
 
 def _empty_scope_line(for_account: str = "") -> str:
@@ -85,10 +92,11 @@ def _fork_pr(number: int, branch: str, **overrides) -> dict:
     return {**_merged_pr(number, branch), "isCrossRepository": True, **overrides}
 
 
-def _stub_repo_slugs(monkeypatch) -> None:
-    """Resolve this checkout's live worktrees without git: the main worktree, one under .claude/worktrees/, and
-    one elsewhere."""
-    live_slugs = [_MAIN_SLUG, _LIVE_UNDER_PREFIX_SLUG, _LIVE_ELSEWHERE_SLUG]
+def _stub_repo_slugs(monkeypatch, live_slugs: list[str] | None = None) -> None:
+    """Resolve this checkout's live worktrees without git: `live_slugs`, by default the main worktree, one under
+    .claude/worktrees/, and one elsewhere."""
+    if live_slugs is None:
+        live_slugs = [_MAIN_SLUG, _LIVE_UNDER_PREFIX_SLUG, _LIVE_ELSEWHERE_SLUG]
     monkeypatch.setattr(scope, "_repo_scoped_project_slugs", lambda command_label="skill-invocation": list(live_slugs))
 
 
@@ -290,10 +298,7 @@ class TestPrCostSubparserScopeDefault:
 
 
 class TestCaptureScopeOfARecordRun:
-    @pytest.mark.parametrize("arg_overrides", [
-        pytest.param({"projects": None}, id="bare-run"),
-        pytest.param({"projects": None, "this_repo": True}, id="explicit-this-repo"),
-    ])
+    @pytest.mark.parametrize("arg_overrides", _REPO_SCOPED_RUN_ARGS)
     def test_a_repo_scoped_record_reads_live_and_removed_worktrees_skips_a_foreign_directory_and_records_repo(
         self, tmp_path, monkeypatch, capsys, arg_overrides,
     ):
@@ -616,9 +621,7 @@ class TestForceRecaptureCallSitePassesBothScopes:
         self, fake_projects, tmp_path, monkeypatch,
     ):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        monkeypatch.setattr(
-            scope, "_repo_scoped_project_slugs", lambda command_label="skill-invocation": [fake_projects.name],
-        )
+        _stub_repo_slugs(monkeypatch, [fake_projects.name])
         pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [_sample_pr_cost_row(
             pr_number=1, machine=_SEEDED_MACHINE_IDENTITY, captured_at="2026-01-01T00:00:00Z",
             review_rounds=_cell_of(review_rounds.REVIEW_ROUND_RULE, code_review=[1, 1]),
@@ -636,9 +639,7 @@ class TestForceRecaptureCallSitePassesBothScopes:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        monkeypatch.setattr(
-            scope, "_repo_scoped_project_slugs", lambda command_label="skill-invocation": [fake_projects.name],
-        )
+        _stub_repo_slugs(monkeypatch, [fake_projects.name])
         pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [_sample_pr_cost_row(
             pr_number=1, machine=_SEEDED_MACHINE_IDENTITY, captured_at="2026-01-01T00:00:00Z",
             capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO,
@@ -673,3 +674,67 @@ class TestAlreadyCapturedLineNamesTheRowsScope:
 
         assert exc_info.value.code == 1
         assert _already_captured_line(1) + expected_hint in capsys.readouterr().err.splitlines()
+
+
+class TestUnforcedReRecordUnderAnOlderRuleAcrossScopes:
+    @pytest.mark.parametrize("repo_scoped_run_args", _REPO_SCOPED_RUN_ARGS)
+    @pytest.mark.parametrize(("seeded_capture_scope", "expected_hint"), [
+        pytest.param(pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB, _GLOB_RESCOPE_HINT, id="glob-row"),
+        pytest.param("", _EMPTY_SCOPE_RESCOPE_HINT, id="legacy-empty-scope-row"),
+    ])
+    def test_a_glob_or_legacy_row_whose_corpus_reaches_outside_the_repo_is_skipped_by_a_repo_scoped_run_before_any_round_scan(
+        self, fake_projects, tmp_path, monkeypatch, capsys, repo_scoped_run_args, seeded_capture_scope, expected_hint,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _stub_repo_slugs(monkeypatch)
+        _write_session(fake_projects.parent, _LIVE_UNDER_PREFIX_SLUG, "in-repo", [_branch_turn("feature-a")])
+        _seed_an_older_rule_row(
+            fake_projects, ledger_path, lambda current_row: {"capture_scope": seeded_capture_scope},
+        )
+        capsys.readouterr()
+        bytes_before = ledger_path.read_bytes()
+        spy = _spy_on_scans(monkeypatch)
+
+        _run_record(fake_projects, **repo_scoped_run_args)
+
+        assert _already_captured_line(1) + expected_hint in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+        assert spy.round_scans == []
+
+    @pytest.mark.parametrize("repo_scoped_run_args", _REPO_SCOPED_RUN_ARGS)
+    @pytest.mark.parametrize("seeded_capture_scope", [
+        pytest.param(pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB, id="glob-row"),
+        pytest.param("", id="legacy-empty-scope-row"),
+    ])
+    def test_a_glob_or_legacy_row_the_repo_scope_reads_in_full_is_re_recorded_by_a_repo_scoped_run_as_a_repo_row(
+        self, fake_projects, tmp_path, monkeypatch, repo_scoped_run_args, seeded_capture_scope,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _stub_repo_slugs(monkeypatch, [fake_projects.name])
+        seeded_row = _seed_an_older_rule_row(
+            fake_projects, ledger_path, lambda current_row: {"capture_scope": seeded_capture_scope},
+        )
+
+        _run_record(fake_projects, **repo_scoped_run_args)
+
+        seeded_in_ledger, re_recorded_row = _ledger_rows(ledger_path)
+        assert seeded_in_ledger["capture_scope"] == seeded_capture_scope
+        assert re_recorded_row["capture_scope"] == "repo"
+        assert re_recorded_row["supersedes"] == seeded_row["captured_at"]
+        assert re_recorded_row["review_rounds"]["rule"] == review_rounds.REVIEW_ROUND_RULE
+
+    def test_a_repo_row_is_re_recorded_by_a_machine_wide_glob_run_as_a_glob_row(
+        self, fake_projects, tmp_path, monkeypatch,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        seeded_row = _seed_an_older_rule_row(
+            fake_projects, ledger_path, lambda current_row: {"capture_scope": "repo"},
+        )
+
+        _run_record(fake_projects, projects="*")
+
+        seeded_in_ledger, re_recorded_row = _ledger_rows(ledger_path)
+        assert seeded_in_ledger["capture_scope"] == "repo"
+        assert re_recorded_row["capture_scope"] == "glob"
+        assert re_recorded_row["supersedes"] == seeded_row["captured_at"]
+        assert re_recorded_row["review_rounds"]["rule"] == review_rounds.REVIEW_ROUND_RULE
