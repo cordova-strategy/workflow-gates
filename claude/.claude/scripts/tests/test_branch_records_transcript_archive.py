@@ -14,7 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import assert_cap_engaged, installed_locale_where, scaled_shim_sleep, write_scaled_timeout_shim
+from helpers import (
+    SLUG_PAIR_ASCII_NAME,
+    SLUG_PAIR_ASCII_PATH,
+    SLUG_PAIR_NON_ASCII_NAME,
+    SLUG_PAIR_NON_ASCII_PATH,
+    assert_cap_engaged,
+    installed_locale_where,
+    scaled_shim_sleep,
+    write_scaled_timeout_shim,
+)
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
@@ -32,7 +41,6 @@ from ._branch_records_helpers import (
     ordered_find_listing_body,
     plant_archive_directory,
     plant_archive_file,
-    project_slug,
     requires_non_root,
     run_lib_checked,
     seed_transcripts,
@@ -43,10 +51,8 @@ reason = records_helpers.reason
 status_shell_options = records_helpers.status_shell_options
 process_isolation = records_helpers.process_isolation
 
-# A worktree path holding a dot, a space and an underscore, which the slug rule writes as `-`.
-# It also holds an uppercase letter and a digit, which the rule keeps.
-_WORKTREE_PATH = "/Ab.c d_e/w7"
-_SLUG = "-Ab-c-d-e-w7"
+_WORKTREE_PATH = SLUG_PAIR_ASCII_PATH
+_SLUG = SLUG_PAIR_ASCII_NAME
 _MTIME_NS = TRANSCRIPT_MTIME_SECONDS * 1_000_000_000
 # Characters a glob, a `patsub_replacement` replacement or a backslash escape would act on, kept in both directories' paths.
 _AWKWARD_DIRECTORY_NAME = "dir*[&\\x"
@@ -139,7 +145,6 @@ class TestFaithfulCopy:
         self, tmp_path, status_shell_options
     ):
         layout = _make_layout(tmp_path, _FAITHFUL_FILES)
-        assert project_slug(_WORKTREE_PATH) == _SLUG
 
         report = _run_step(tmp_path, layout, status_shell_options)
 
@@ -262,10 +267,10 @@ class TestEmptyWorktree:
         assert os.listdir(layout.account_dir) == []
 
 
-_NON_ASCII_WORKTREE = "/café/w"
+_NON_ASCII_WORKTREE = SLUG_PAIR_NON_ASCII_PATH
 # Bash 5.2 writes `é` as one `-` per byte in the C locale and as one `-` in a UTF-8 locale.
 _C_LOCALE_SLUG = "-caf---w"
-_UTF8_LOCALE_SLUG = "-caf--w"
+_UTF8_LOCALE_SLUG = SLUG_PAIR_NON_ASCII_NAME
 
 
 def _utf8_locale_writing_one_dash_for_a_non_ascii_character() -> str:

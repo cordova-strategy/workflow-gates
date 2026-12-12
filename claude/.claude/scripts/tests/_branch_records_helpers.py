@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, real_binary_shim_env, write_prewarmed_stub
+from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, project_slug, real_binary_shim_env, write_prewarmed_stub
 
 from .conftest import (
     _INHERITED_GIT_VARIABLES,
@@ -714,11 +714,6 @@ def assert_no_group_or_other_permission_bits(directory: Path, *, must_exist: boo
             continue
         mode = stat.S_IMODE(info.st_mode)
         assert mode & 0o077 == 0, f"{path} has mode {oct(mode)}"
-
-
-def project_slug(worktree: str | Path) -> str:
-    """The directory name Claude Code gives a session started in `worktree`."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
 
 
 def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, bytes]) -> Path:

@@ -22,7 +22,7 @@ _HYPHENATED_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 _UNHYPHENATED_HEX_RE = re.compile(r"[0-9a-f]{32,}", re.IGNORECASE)
 _HOME_ROOT = "/" + "Users" + "/"
 _LINUX_HOME_ROOT = "/" + "home" + "/"
-# The project-state directory name Claude Code derives from a path replaces every "/" with "-".
+# Home and temp roots as a project directory's name spells them, by the rule in `docs/transcript-analysis.md` § "Terms".
 _PROJECT_SLUG_FRAGMENTS = ("-" + "Users" + "-", "-" + "home" + "-", "-private-var-")
 _WINDOWS_DRIVE_ROOT_RE = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 _FORBIDDEN_PATH_RULES = (

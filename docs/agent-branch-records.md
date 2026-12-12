@@ -134,7 +134,7 @@ For transcript copies:
 With the key on, each cleanup script copies a worktree's session transcripts into the archive before it removes the worktree. No original is deleted.
 
 - Layout and content: `<account directory>/projects/<slug>/`, where `<slug>` is the worktree path that `git worktree list --porcelain` prints, with every character other than an ASCII letter or digit written as `-`.
-  - A path with a non-ASCII character is not confirmed to match the slug Claude Code uses, so its sessions can be missed with no message.
+  - A path with `é` matched the slug Claude Code uses in a UTF-8 locale, where bash writes one `-` per character. The C locale writes one `-` per byte, so the copy misses that path's sessions with no message. A character outside the Basic Multilingual Plane is not confirmed to match.
   - The copy holds every regular file under `<config dir>/projects/<slug>/` except that directory's own `memory/` and every `tool-results/` directory: each `<id>.jsonl`, each subagent transcript under `<id>/subagents/` and each `.meta.json`.
   - These files hold prompts, replies, the tool output a transcript records and anything pasted. They persist regardless of `cleanupPeriodDays`.
   - Tool output over the harness's inline limit is saved to a file under `tool-results/`, which the copy omits. Depending on the tool, a transcript records all or nearly all of it, or only part, and the `cleanupPeriodDays` sweep may delete the part it lacks.

@@ -30,6 +30,11 @@ For question-driven routing ("which subcommand answers X?"), use the `/transcrip
 ## Terms
 
 - **transcript** — one session log file under `<config-dir>/projects/<project-dir>/*.jsonl`. A session's subagent records are merged into their parent's file by `read_session_file`, never counted as their own transcript.
+- **project directory** — the `<config-dir>/projects/<project-dir>/` directory Claude Code files a session under. It names the directory from the session's startup directory, writing every character other than an ASCII letter or digit as `-`, so `/w/my_app` and `/w/my-app` share one directory. The readers (`_path_to_project_slug`) and the branch-records archive writer apply the same rule for an ASCII path. For a non-ASCII path they agree only in a UTF-8 locale, because the writer's `${worktree//[^A-Za-z0-9]/-}` writes one `-` per byte in the C locale. The `--this-repo` readers apply it to the path `git worktree list` prints, and `analyze-context.py` applies it to the physical working directory.
+  - Claude Code shortens a name past 200 characters. That threshold was seen on one 232-character name, and names of 201 to 231 characters were not probed. No reader computes the shortened name, so that path's sessions are missed.
+  - Only `/ . space _ @ + ~` and `é` were probed. Other punctuation, such as parentheses, apostrophes and ampersands, is assumed to follow the same rule. If Claude Code keeps one, a checkout whose path holds it reads as zero sessions.
+  - A character outside the Basic Multilingual Plane is not confirmed. Claude Code may write it as two `-`, one per UTF-16 code unit, where the readers write one.
+  - A checkout reached through a symlink is not confirmed. What `git worktree list` prints for it and what name Claude Code gives it are both unconfirmed. The `--this-repo` readers slug the printed path, and `analyze-context.py` slugs the physical working directory. If the names differ, either may read zero sessions.
 - **transcripts scanned** — files matched by the run's `--projects`/`--this-repo` scope, counted before any `--branches`/`--since` record filter narrows what is priced. It is legitimately far larger than the priced counts.
 - **unreadable** — the subset of scanned transcripts that failed an open probe. A subset, never an addition.
 - **project directory that fails to resolve** (an unreadable ancestor on an existing entry) — how a scan treats it depends on the scan path:
@@ -84,11 +89,13 @@ The default differs by subcommand: `skill-invocation` defaults to repo-scoped, r
 **What `--this-repo` does not cover, and the documented fallback:**
 
 - **Other clones of this repo.** `git worktree list` enumerates the linked worktrees of the checkout you ran it from — a second, independent clone of the same repo elsewhere on the machine is correctly outside that set. There is no fallback for this; it is not this checkout's data. The exception is any checkout, of this repo or not, whose path maps to the same project-directory slug as one of this checkout's worktrees, such as `/w/app.v2` and `/w/app-v2`. Its sessions share that project directory, so `--this-repo` reads them as this repo's, and `cost --summary` counts them under its `this repository only` caption. Its scanned-files count includes them whatever the branch and date filters, while priced sessions, priced turns, tokens, and dollars include only their turns whose branch and timestamp match those filters.
-- **A session started in a repo subdirectory.** Claude Code slugs a project directory from the session's *startup cwd*, not the repo root — replacing `/` and `.` with `-` — so a session started inside a subdirectory of a worktree has a slug that is string-unequal to that worktree's own slug — `--this-repo`'s exact-identity match excludes it. The fallback is a prefix glob derived from `--git-common-dir`, not `pwd` (`--git-common-dir` resolves to the main repo's `.git` from inside any worktree, so the prefix is stable regardless of which worktree the session started in):
+- **A session started in a repo subdirectory.** Claude Code names a project directory from the session's *startup cwd*, not the repo root (see "Terms"), so a session started inside a subdirectory of a worktree has a slug that is string-unequal to that worktree's own slug — `--this-repo`'s exact-identity match excludes it. The fallback is a prefix glob derived from `--git-common-dir`, not `pwd` (`--git-common-dir` resolves to the main repo's `.git` from inside any worktree, so the prefix is stable regardless of which worktree the session started in):
 
   ```bash
-  --projects="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)" | tr '/.' '-')*"
+  --projects="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g')*"
   ```
+
+  The result is right for an ASCII path in every locale. For a non-ASCII path, copy the name from `<config-dir>/projects/` instead. The fallback writes a non-ASCII character as one `-` per byte, where Claude Code writes one per character, as probed for `é` only.
 
   The trailing `*` picks up both per-worktree project dirs and sessions started in a subdirectory. A stricter `<slug>-*` prefix match is not used because it still collides with a sibling clone like `<repo>-fork`. Because it is a prefix, it also over-includes rows for any other sibling sharing that prefix; for `buckets` that shows up as extra rows in the output, visibly, rather than silently returning nothing. On a narrowed command the fallback glob reads the active account only. Adding `--all-accounts` reads it in every declared account, under the one-level glob rule that applies above one root.
 - **An orphaned project directory.** If a worktree is removed, its project directory under `<config-dir>/projects/` is not cleaned up automatically, and its slug no longer matches any live `git worktree list` entry — it is silently excluded from `--this-repo`. This is the same behavior `skill-invocation`'s default scope has always had. For a `routing-guard` deny on an unlisted branch, see "Deny reconciliation" under `routing-guard` for the lookup that reads these directories.
@@ -2377,7 +2384,7 @@ python3 ~/.claude/scripts/transcript-analysis.py --config-dir <config-dir> revie
 python3 ~/.claude/scripts/transcript-analysis.py --config-dir <config-dir> review-trace --deny-only --projects='<main-project-slug>--claude-worktrees-*'
 ```
 
-`--this-repo` skips a removed worktree's project directory, which capture reads, so the second lookup covers it. `<main-project-slug>` is the main checkout's project slug, its path with `/` and `.` replaced by `-`. Attach the `--projects` value with `=`, because the slug starts with `-` and the parser reads a separate argument starting with `-` as an option.
+`--this-repo` skips a removed worktree's project directory, which capture reads, so the second lookup covers it. `<main-project-slug>` is the main checkout's project directory name (see "Terms"). Attach the `--projects` value with `=`, because the slug starts with `-` and the parser reads a separate argument starting with `-` as an option.
 
 When capture's dropped-deny notice prints, run both lookups and list any routing-gate branch the note omits before running compute.
 
@@ -2431,7 +2438,10 @@ No quantity the guard computes is published. `docs/private-project-redaction.md`
 - A round replayed into a second session file may form a second loop with the same overhead. Capture deduplicates denies across session files but not rounds, and whether a replay occurs is unverified.
 - Negative growth after a compaction is averaged at face value, and a loop's later turns run to the end of the session, across any compaction.
 - List every merged key-on branch in the note. Deny reconciliation sees only routing denies, so an unlisted key-on branch that left none shrinks its arm undetected.
-- Capture admits an orphaned project directory by the main checkout's name prefix plus the worktrees infix, so a foreign clone under the worktrees directory is read as this repo's.
+- Capture selects project directories by two name tests, so it can read sessions that are not this repo's.
+  - An equal name: a directory named for one of this repo's worktrees, as "Terms" defines the name. A sibling checkout whose path differs only in characters other than an ASCII letter or digit has that name. Every run the refusal lets through reads the sibling's sessions as this repo's, so the refusal does not keep them out.
+  - A name that begins with the main checkout's name and the worktrees infix. Besides an orphaned worktree's directory, it admits the sibling's linked worktrees, a foreign clone under the worktrees directory, and a session started in a subdirectory whose path the rule maps under that prefix.
+  - The refusal trusts the `git worktree list` output of the repo the run starts in. It resolves each listed path, so it accepts a checkout listed through a symlink, a case "Terms" names unconfirmed.
 - The key-off carry figure leaves out later turns on a model priced by prompt length (`claude-haiku-5-5`), and the loop counts as degraded.
 - A capture written before `claude-haiku-5-5` was priced is affected only when it holds an overhead group for that model, which the pattern `"claude-haiku-5-5": {` finds. That group was skipped before and is priced now, so its degraded notice no longer prints and a sample's figures can move after upgrading, even where no turn crossed 100,000 tokens. Its turns over 100,000 prompt tokens price at the lower tier, so a PASSED or FAILED verdict can rest on that undercount.
   - Run the listing below in the owner's terminal outside any agent session, as "The captures directory" states.

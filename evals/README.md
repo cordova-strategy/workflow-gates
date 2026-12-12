@@ -273,9 +273,10 @@ once per sample because priming is shared. The priming prompt **forbids delegati
 context, not the parent's, defeating the warm-up purpose.
 
 **Session cleanup.** Session files are stored externally at `<config-dir>/projects/<hash>/` (`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`)
-where `<hash>` is the dispatch project's absolute path with `/` replaced by `-`. The
+where `<hash>` is the dispatch project's directory name, defined in `docs/transcript-analysis.md` § "Terms". The
 harness cleans this directory in its `finally` block for both warm and cold runs (cold
 runs also accumulate session files that `shutil.rmtree` on the tempdir does not reach).
+On macOS, `run_skill_evals.py`'s cleanup may leave its store, because its temp path runs through the `/var` symlink.
 
 **What behavioral-dispatch actually measures.** Native delegation propensity
 under a warmed context window, not skill-body efficacy — the model never
