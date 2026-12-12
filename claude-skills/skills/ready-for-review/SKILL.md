@@ -34,7 +34,7 @@ Write the active-session marker so this skill's own pushes (step 6, reached afte
 ~/.claude/scripts/marker.sh activate ready-for-review
 ```
 
-If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this session's id — abort and report; the gate will block step 6's push without this marker. Exit 3 is a separate branch, not that failure: an earlier run in this session never reached step 9 and its marker lapsed, so run `~/.claude/scripts/marker.sh resume ready-for-review`, follow its message if it refuses, and otherwise continue with step 1. Any other nonzero exit is a failure: abort and report.
+If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this session's id — abort and report; the gate will block step 6's push without this marker. On exit 3, which is not that failure, run `~/.claude/scripts/marker.sh resume ready-for-review`. Exit 3 means an earlier run in this session never reached step 9 and its marker lapsed. If `resume` exits 0, continue with step 1. If it exits 3, follow its message. Any other nonzero exit, from `activate` or `resume`, is a failure: abort and report.
 
 ## 1. Preconditions (halt on fail)
 
@@ -160,7 +160,7 @@ Create it ready for review, not `--draft`: this gate has already verified the wo
 ~/.claude/scripts/marker.sh deactivate ready-for-review
 ```
 
-Removes only this session's file. If the skill errors before reaching this step, the gate will evict the orphan automatically once the session's process ends — the hook checks PID liveness on each gate hit.
+Removes only this session's file. Only `deactivate` removes ready-for-review's run record, which persists until this step; if the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends — the hook checks PID liveness on each gate hit.
 
 ## Completion
 

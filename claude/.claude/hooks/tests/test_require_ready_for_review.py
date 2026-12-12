@@ -36,6 +36,7 @@ from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD,
     ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION,
     ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE,
+    READY_FOR_REVIEW_ACTIVE_DIR_NAME,
     READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND,
     READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND,
     REPO_ROOT_LOOKUP_DENY_PREFIX,
@@ -57,7 +58,7 @@ PUSH_DENY_RESUME_STOP_RULE = (
     " stop and report instead of retrying."
 )
 PUSH_DENY_RESUME_ROUTING_SENTENCE = (
-    "If a /ready-for-review run in this session is mid-way, run `{resume_command}` and retry the push."
+    "If a /ready-for-review run in this session is mid-way, run `{resume_command}` and, if it exits 0, retry the push."
 )
 PUSH_DENY_NO_RUN_MIDWAY_SENTENCE = "Follow the rest of this deny only when no run in this session is mid-way."
 PUSH_DENY_RESUME_SUBAGENT_CLAUSE = (
@@ -724,9 +725,7 @@ class TestRequireReadyForReview:
         loop), the active marker bypasses the gate so the skill doesn't
         self-deny."""
         sid = "session-active"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
+        seed_live_active_marker(isolated_home, sid)
         assert (
             run_hook(
                 READY_FOR_REVIEW_HOOK,
@@ -744,10 +743,7 @@ class TestRequireReadyForReview:
         advance on a gate hit, or a reverted call site would pass every
         allow/deny assertion in this file silently."""
         sid = "session-active-touch"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text(str(os.getpid()))
+        marker = seed_live_active_marker(isolated_home, sid)
         old_time = time.time() - 300  # in-window, but old enough to detect a refresh
         os.utime(marker, (old_time, old_time))
         assert (
@@ -767,9 +763,7 @@ class TestRequireReadyForReview:
     ):
         """Active marker whose stored PID is alive bypasses the gate."""
         sid = "session-alive-pid"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
+        seed_live_active_marker(isolated_home, sid)
         assert (
             run_hook(
                 READY_FOR_REVIEW_HOOK,
@@ -784,7 +778,7 @@ class TestRequireReadyForReview:
     ):
         """The push deny names the eviction and the checked `resume`, never `activate`: the gate is tiered irreversible."""
         sid = "session-dead-pid"
-        marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+        marker = write_dead_pid_active_bypass_marker(isolated_home, READY_FOR_REVIEW_ACTIVE_DIR_NAME, sid)
         hook_output = run_hook_payload(
             READY_FOR_REVIEW_HOOK,
             bash_input("git push origin feature", session_id=sid),
@@ -807,7 +801,7 @@ class TestRequireReadyForReview:
     ):
         sid = "session-push-deny-resume"
         if marker_state == "evicted-marker":
-            write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+            write_dead_pid_active_bypass_marker(isolated_home, READY_FOR_REVIEW_ACTIVE_DIR_NAME, sid)
         reason = run_hook_reason(
             READY_FOR_REVIEW_HOOK,
             bash_input("git push origin feature", session_id=sid),
@@ -815,16 +809,24 @@ class TestRequireReadyForReview:
         )
         assert reason is not None and "Push to a branch with an open PR" in reason
         assert READY_FOR_REVIEW_RESUME_COMMAND in reason
-        assert reason.index(READY_FOR_REVIEW_RESUME_COMMAND) < reason.index(PUSH_DENY_RUN_SKILL_INSTRUCTION)
-        assert PUSH_DENY_RESUME_ROUTING_SENTENCE.format(resume_command=READY_FOR_REVIEW_RESUME_COMMAND) in reason
-        assert PUSH_DENY_NO_RUN_MIDWAY_SENTENCE in reason
-        assert f"If resume exits {MARKER_REFUSAL_EXIT_STATUS}, follow its message." in reason
-        assert PUSH_DENY_RESUME_STOP_RULE in reason
-        assert "a clean cumulative review matches the current diff. That review may predate this run." in reason
+        routing_sentence = PUSH_DENY_RESUME_ROUTING_SENTENCE.format(resume_command=READY_FOR_REVIEW_RESUME_COMMAND)
+        exit_refusal_sentence = f"If resume exits {MARKER_REFUSAL_EXIT_STATUS}, follow its message."
         subagent_sentence = (
             f"A dispatched subagent cannot tell whether that run is mid-way, so it {PUSH_DENY_RESUME_SUBAGENT_CLAUSE}"
         )
-        assert subagent_sentence in reason
+        assert "a clean cumulative review matches the current diff. That review may predate this run." in reason
+        ordered_sentences = [
+            routing_sentence,
+            exit_refusal_sentence,
+            PUSH_DENY_RESUME_STOP_RULE,
+            PUSH_DENY_NO_RUN_MIDWAY_SENTENCE,
+            subagent_sentence,
+            PUSH_DENY_RUN_SKILL_INSTRUCTION,
+        ]
+        for sentence in ordered_sentences:
+            assert sentence in reason, f"push deny lost a sentence: {sentence!r}"
+        positions = [reason.index(sentence) for sentence in ordered_sentences]
+        assert positions == sorted(positions), f"push deny sentences are out of order: {ordered_sentences!r}"
 
     @pytest.mark.parametrize("marker_state", ["no-marker", "live-marker"])
     @pytest.mark.parametrize(
@@ -864,7 +866,7 @@ class TestRequireReadyForReview:
         """A live marker never releases `gh pr create` or `gh pr ready`, so their denies name no expiry after an eviction."""
         request.getfixturevalue(gh_fixture)
         sid = "session-dead-pid-pr-command"
-        marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+        marker = write_dead_pid_active_bypass_marker(isolated_home, READY_FOR_REVIEW_ACTIVE_DIR_NAME, sid)
         reason = run_hook_reason(
             READY_FOR_REVIEW_HOOK,
             bash_input(command, session_id=sid),
@@ -881,9 +883,7 @@ class TestRequireReadyForReview:
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
     ):
         """Per-session keying: A's active marker must NOT authorize B's push."""
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / "session-A").write_text(str(os.getpid()))
+        seed_live_active_marker(isolated_home, "session-A")
         assert (
             run_hook(
                 READY_FOR_REVIEW_HOOK,
@@ -898,9 +898,9 @@ class TestRequireReadyForReview:
     ):
         """Empty marker content (non-numeric) fails the PID regex — fails closed."""
         sid = "session-empty"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text("")
+        marker = rfr_active_marker(isolated_home, sid)
+        marker.parent.mkdir(parents=True)
+        marker.write_text("")
         assert (
             run_hook(
                 READY_FOR_REVIEW_HOOK,
@@ -933,10 +933,7 @@ class TestRequireReadyForReview:
         """The active-marker check runs before the command-shape filter, so
         a non-gated command still refreshes a live marker's mtime."""
         sid = "session-non-gated"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text(str(os.getpid()))
+        marker = seed_live_active_marker(isolated_home, sid)
         old_time = time.time() - 300  # in-window, but old enough to detect a refresh
         os.utime(marker, (old_time, old_time))
         assert (
@@ -975,9 +972,7 @@ class TestRequireReadyForReview:
         (shim_dir / "sed").chmod(0o755)
 
         sid = "session-live-despite-sed-failure"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        (marker_dir / sid).write_text(str(os.getpid()))
+        seed_live_active_marker(isolated_home, sid)
 
         assert (
             run_hook(
@@ -1001,10 +996,7 @@ class TestRequireReadyForReview:
         restricted_path = build_path_without("sed", farm_dir)
 
         sid = "session-live-total-sed-absence"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text(str(os.getpid()))
+        marker = seed_live_active_marker(isolated_home, sid)
 
         assert (
             run_hook(
@@ -1024,7 +1016,7 @@ class TestRequireReadyForReview:
         command itself is still allowed, since it never reaches a gated
         shape."""
         sid = "session-dead-pid-non-gated"
-        marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+        marker = write_dead_pid_active_bypass_marker(isolated_home, READY_FOR_REVIEW_ACTIVE_DIR_NAME, sid)
         assert (
             run_hook(
                 READY_FOR_REVIEW_HOOK,
@@ -1042,10 +1034,7 @@ class TestRequireReadyForReview:
         so a live marker still refreshes even when the gated command's cwd
         is not a git repo (REPO_ROOT resolves empty)."""
         sid = "session-gated-non-repo-cwd"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text(str(os.getpid()))
+        marker = seed_live_active_marker(isolated_home, sid)
         old_time = time.time() - 300
         os.utime(marker, (old_time, old_time))
 
@@ -1075,10 +1064,7 @@ class TestRequireReadyForReview:
         test_non_gated_command_advances_active_marker_mtime for the refresh
         mechanism itself, pinned separately."""
         sid = "session-cross-branch-reuse"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text(str(os.getpid()))
+        seed_live_active_marker(isolated_home, sid)
 
         # A branch unrelated to whatever PR the marker was activated under --
         # the marker was never branch-scoped, before or after this diff.

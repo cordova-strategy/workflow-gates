@@ -644,11 +644,25 @@ class TestReadyForReviewRunExitAndStep3Pins:
 
 _READY_FOR_REVIEW_STEP0_HEADING = "## 0. Activate gate session"
 
-# Step 0's branch for the status `marker.sh activate` and `resume` exit with on a refusal, which the agent routes on.
-_PINNED_STEP0_REFUSAL_BRANCH_CLAUSE = (
-    f"Exit {MARKER_REFUSAL_EXIT_STATUS} is a separate branch, not that failure: an earlier run in this session "
-    f"never reached step 9 and its marker lapsed, so run `{READY_FOR_REVIEW_RESUME_COMMAND}`, follow its message "
-    "if it refuses, and otherwise continue with step 1. Any other nonzero exit is a failure: abort and report."
+# Step 0's routing sentences for the status `marker.sh activate` and `resume` exit with on a refusal, in the order
+# the agent reads them. The sentence explaining what that status means sits between the first and second and is not
+# pinned. The first starts at the end of the preceding chain-failure sentence so the instruction must follow it directly.
+# Pins 3 and 4 must follow the previous pin directly.
+_PINNED_STEP0_REFUSAL_BRANCH_SENTENCES = (
+    (
+        "run the resume command on the refusal status",
+        f"without this marker. On exit {MARKER_REFUSAL_EXIT_STATUS}, which is not that failure, "
+        f"run `{READY_FOR_REVIEW_RESUME_COMMAND}`.",
+    ),
+    ("continue with step 1 when resume exits 0", "If `resume` exits 0, continue with step 1."),
+    (
+        "follow resume's message when it exits with the refusal status",
+        f"If it exits {MARKER_REFUSAL_EXIT_STATUS}, follow its message.",
+    ),
+    (
+        "abort and report on any other nonzero exit",
+        "Any other nonzero exit, from `activate` or `resume`, is a failure: abort and report.",
+    ),
 )
 
 
@@ -657,10 +671,26 @@ class TestReadyForReviewStep0RefusalBranch:
 
     def test_step0_routes_the_refusal_status_to_resume_and_every_other_nonzero_exit_to_abort(self) -> None:
         raw_section = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP0_HEADING)
+        normalized_section = " ".join(raw_section.split())
+        search_from = 0
+        for pin_index, (sentence_purpose, sentence) in enumerate(_PINNED_STEP0_REFUSAL_BRANCH_SENTENCES):
+            if pin_index < 2:
+                position = normalized_section.find(sentence, search_from)
+            else:
+                # The normalized text joins words with one space, so the next pin starts one character after the last.
+                position = search_from + 1 if normalized_section.startswith(sentence, search_from + 1) else -1
+            assert position != -1, (
+                f"ready-for-review/SKILL.md: step 0's sentence to {sentence_purpose} drifted: it is missing, "
+                f"changed, out of order or, for the third and fourth pins, not directly after the previous pinned "
+                f"sentence.\n  pinned:  {sentence!r}\n  section: {normalized_section!r}"
+            )
+            search_from = position + len(sentence)
+
+        final_purpose, final_sentence = _PINNED_STEP0_REFUSAL_BRANCH_SENTENCES[-1]
         _assert_pinned_clause_right_bounded(
-            " ".join(_PINNED_STEP0_REFUSAL_BRANCH_CLAUSE.split()),
+            final_sentence,
             raw_section,
-            context="ready-for-review/SKILL.md: step 0's refusal-status branch no longer matches.",
+            context=f"ready-for-review/SKILL.md: step 0's sentence to {final_purpose} drifted.",
         )
 
 

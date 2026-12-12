@@ -513,9 +513,9 @@ _review_pr_findings_body_fixed_path() {
   _lib_review_pr_artifact_path "$CONFIG_DIR" "$1" body
 }
 
-# _ready_for_review_run_record_path SESSION_ID
+# _ready_for_review_run_record_path SESSION_ID ACTIVE_BYPASS_DIR
 _ready_for_review_run_record_path() {
-  printf '%s/%s/%s%s' "$CONFIG_DIR" "$(_active_bypass_dir_for ready-for-review)" "$1" "$READY_FOR_REVIEW_RUN_RECORD_SUFFIX"
+  printf '%s/%s/%s%s' "$CONFIG_DIR" "$2" "$1" "$READY_FOR_REVIEW_RUN_RECORD_SUFFIX"
 }
 
 # _write_active_bypass_marker DIR_NAME
@@ -929,11 +929,11 @@ case "$SUBCOMMAND" in
     fi
     _resolve_session_and_pid || exit 2
     if [ "$SKILL" = "ready-for-review" ]; then
-      RUN_RECORD=$(_ready_for_review_run_record_path "$SESSION_ID")
+      RUN_RECORD=$(_ready_for_review_run_record_path "$SESSION_ID" "$ACTIVE_BYPASS_DIR")
       # The push gate's own liveness predicate, so this refuses where that gate reads the marker not live, when both run in one privilege context.
       if [ -e "$RUN_RECORD" ] && ! _lib_active_bypass_marker_live "$ACTIVE_BYPASS_DIR" "$SESSION_ID"; then
         # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark a command to run, not a substitution.
-        printf 'marker.sh: refused, nothing written: an earlier /ready-for-review run in this session never ran deactivate, and its active-bypass marker lapsed. Run `~/.claude/scripts/marker.sh resume ready-for-review`, then continue from the first unfinished step of the /ready-for-review run you are executing, which is step 1 when you are at its step 0. Only if resume refuses, follow its message.\n' >&2
+        printf 'marker.sh: refused, nothing written: an earlier /ready-for-review run in this session never ran deactivate, and its active-bypass marker lapsed. Run `~/.claude/scripts/marker.sh resume ready-for-review`. If it exits 0, continue from the first unfinished step of the /ready-for-review run you are executing, which is step 1 when you are at its step 0. If it exits %s, follow its message. If it exits with any other nonzero status, stop and report.\n' "$MARKER_REFUSAL_STATUS" >&2
         exit "$MARKER_REFUSAL_STATUS"
       fi
     fi
@@ -978,7 +978,7 @@ case "$SUBCOMMAND" in
       rm -f "$CONFIG_DIR/.plan-review-pending-read.d/$SESSION_ID"
     elif [ "$SKILL" = "ready-for-review" ]; then
       # Removed before, and apart from, the repo-root resolution below, because a record left behind makes the next activate refuse.
-      RUN_RECORD=$(_ready_for_review_run_record_path "$SESSION_ID")
+      RUN_RECORD=$(_ready_for_review_run_record_path "$SESSION_ID" "$ACTIVE_BYPASS_DIR")
       if ! rm -f "$RUN_RECORD"; then
         MARKER_REMOVAL_STATUS=1
         # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark a command to run, not a substitution.
@@ -1006,9 +1006,12 @@ case "$SUBCOMMAND" in
       printf "marker.sh: 'resume %s' is not valid. 'resume' supports: ready-for-review\n" "$SKILL" >&2
       exit 2
     fi
-    ACTIVE_BYPASS_DIR=$(_active_bypass_dir_for "$SKILL")
+    if ! ACTIVE_BYPASS_DIR=$(_active_bypass_dir_for "$SKILL"); then
+      printf "marker.sh: ACTIVE_BYPASS_SKILLS has no active-bypass directory for '%s'. Abort without writing a marker.\n" "$SKILL" >&2
+      exit 2
+    fi
     _resolve_session_and_pid || exit 2
-    if [ ! -e "$(_ready_for_review_run_record_path "$SESSION_ID")" ]; then
+    if [ ! -e "$(_ready_for_review_run_record_path "$SESSION_ID" "$ACTIVE_BYPASS_DIR")" ]; then
       printf 'marker.sh: resume refused, nothing written: this session has no open /ready-for-review run on record, which includes a run whose step 0 ran a marker.sh that wrote no record. Run /ready-for-review from step 0.\n' >&2
       exit "$MARKER_REFUSAL_STATUS"
     fi
