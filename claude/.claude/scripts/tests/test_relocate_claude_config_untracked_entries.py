@@ -13,6 +13,7 @@ import pytest
 
 from ._relocate_helpers import (
     _CLAUDE_PACKAGE,
+    _UNTRACKED_LISTING_WARNING_FRAGMENT,
     _checkout_with_untracked_entries,
     _claude_shim,
     _make_repo,
@@ -45,7 +46,7 @@ def test_untracked_entries_are_left_unlinked_and_untouched(tmp_path: Path, mode:
     user_dotted_file = home / ".claude" / "a.b"
     user_projects_dir = home / ".claude" / "projects"
     assert result.returncode == 0, result.stderr
-    assert "could not list the untracked" not in result.stderr
+    assert _UNTRACKED_LISTING_WARNING_FRAGMENT not in result.stderr
     assert not os.path.lexists(home / ".claude" / "plans")
     assert (package / "plans" / "plan.md").read_text() == "plan content\n"
     assert (package / "a.b").read_text() == "package dotted file\n"
@@ -75,5 +76,5 @@ def test_untracked_entry_list_failure_warns_and_still_links_the_tracked_entries(
     result = _run_script("--repair", "--allow-outside-home", str(checkout), home=home, bin_dir=bin_dir)
 
     assert result.returncode == 0, result.stderr
-    assert "could not list the untracked claude/.claude/ entries" in result.stderr
+    assert _UNTRACKED_LISTING_WARNING_FRAGMENT in result.stderr
     assert (home / ".claude" / "hooks").resolve() == (checkout.resolve() / _CLAUDE_PACKAGE / "hooks")

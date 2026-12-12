@@ -113,6 +113,7 @@ def _stow(repo: Path, home: Path, *, with_claude_skills: bool = False) -> subpro
 
 
 _CLAUDE_PACKAGE = Path("claude") / ".claude"
+_UNTRACKED_LISTING_WARNING_FRAGMENT = "could not list the untracked claude/.claude/ entries"
 
 
 def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:

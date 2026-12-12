@@ -24,9 +24,12 @@ from helpers import link_bash_into
 from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
     _SCRIPT,
+    _UNTRACKED_LISTING_WARNING_FRAGMENT,
     _backup_entry_names,
     _claude_shim,
+    _fixture_git,
     _last_nonempty_line,
+    _make_git_checkout,
     _make_repo,
     _read_log,
     _relocation_args_for_mode,
@@ -651,9 +654,11 @@ class TestPersonalSkillsRelinkFailure:
         claude-skills re-link exits 3, and a refused claude stow exits with
         Stow's conflict status, 1."""
         home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
+        old_repo = _make_git_checkout(tmp_path, "old-repo")
         _stow(old_repo, home)
         (old_repo / package_dir / "notes.md").write_text("package notes\n")
+        _fixture_git(tmp_path, old_repo, "add", "-A")
+        _fixture_git(tmp_path, old_repo, "commit", "-q", "-m", "package notes")
         user_notes = home / ".claude" / "notes.md"
         user_notes.write_text("my own notes\n")
         bin_dir, _, _ = _claude_shim(tmp_path)
@@ -665,6 +670,9 @@ class TestPersonalSkillsRelinkFailure:
         assert new_repo.is_dir(), "the exit came from a stow, not from an earlier refusal"
         if package_dir == "claude/.claude":
             assert ".claude/notes.md" in result.stderr, "the exit came from Stow's refusal of the conflicting file"
+            assert _UNTRACKED_LISTING_WARNING_FRAGMENT not in result.stderr, "the untracked-entry listing succeeded"
+        else:
+            _assert_relink_failure_reported(result.stderr)
         assert user_notes.is_file() and not user_notes.is_symlink()
         assert user_notes.read_text() == "my own notes\n"
         assert (new_repo / package_dir / "notes.md").read_text() == "package notes\n"
