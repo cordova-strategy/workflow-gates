@@ -83,14 +83,15 @@ def _projects_dir() -> Path:
 
 
 def _path_to_project_slug(path: str) -> str:
-    """Map an absolute path to Claude Code's project-directory slug.
+    """The name Claude Code gives the project directory of a session started in `path`.
 
-    Claude Code names each project dir under ~/.claude/projects/ by taking the
-    session's cwd and replacing every '/' and '.' with '-'. Verified against real
-    dirs: /home/<user>/repo -> -home-<user>-repo;
-    /home/<user>/repo/.claude/worktrees/b -> -home-<user>-repo--claude-worktrees-b.
+    `_branch-records-lib.sh` writes the same rule for an ASCII path, and for a non-ASCII path in a UTF-8 locale.
+    `test_transcript_scope.py` and the transcript-archive tests pin this function and that writer to one set of shared names.
+    The `--projects` fallback recipe in the "Scoping to this repo" section of `docs/transcript-analysis.md`
+    computes the rule a third time, and no test pins it.
+    Claude Code shortens a name past 200 characters with a suffix this function does not compute.
     """
-    return re.sub(r"[/.]", "-", path)
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
 def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[str]:
@@ -99,15 +100,19 @@ def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[
     This is the minimization control for any caller (`command_label`) that must
     scope a transcript read to this repo, since transcripts under
     ~/.claude/projects/ span every project on the machine. Scoping the read to
-    this repository — by *identity*, via `git worktree list`, matched as exact dir
-    names — keeps other projects' own sessions out of the read. It bounds
+    this repository — via `git worktree list`, matched as exact dir names — keeps
+    other projects' sessions out of the read. The match is on the directory name,
+    not on the repository: a checkout whose path maps to the same name as one of
+    this repo's worktrees is read as this repo's (see the "Other clones of this
+    repo" bullet under "What `--this-repo` does not cover" in
+    `docs/transcript-analysis.md`). It bounds
     projects, not accounts: a caller that reads every declared account still
     pools them, so its output is local-only. A subagent file
     under an in-repo session is read regardless of the repo the subagent worked
     in, so scoping alone does not bound skill names under `--include-subagents`.
     The scope is deliberately not a path glob: a `<slug>*`-style match scopes by where a dir
     sits in the path string, which a foreign repo cloned under this repo's
-    worktrees/, a sibling `<repo>-fork`, or a lossy-slug collision all defeat. A
+    worktrees/ or a sibling `<repo>-fork` defeats. A
     session started in a repo *subdirectory* is a known exception this exactness
     does not cover: its project dir is slugged from that subdirectory path and
     is string-unequal to every worktree-root slug, so it is silently excluded —
@@ -387,10 +392,8 @@ def _iter_scoped_sessions(
     each root in `roots` (default: PROJECTS_DIR alone, so every caller other
     than cost's --config-dir is unaffected) and keep only those whose name is
     string-equal to one of the scoped slugs. This deliberately does NOT route
-    the slug through Path.glob — a slug containing a glob metacharacter (a
-    `*`/`?`/`[` in the machine's home or username path) would otherwise be
-    interpreted as a wildcard and could widen the match beyond this repo's own
-    worktrees. Visiting each directory at most once (by resolved real path,
+    the slug through Path.glob, so a name is never read as a wildcard.
+    Visiting each directory at most once (by resolved real path,
     spanning every root — covers a root nested inside another, not just two
     identical roots) also makes double-counting impossible.
 
