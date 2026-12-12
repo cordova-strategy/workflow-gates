@@ -519,7 +519,7 @@ DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_generated_entries.py",
     DESIGN_DECISION_FILES_TEST_PATH,
     DOC_COUNTS_TEST_PATH,
-    "claude/.claude/hooks/tests/test_hook_alignment.py",
+    HOOK_ALIGNMENT_TEST_PATH,
     "claude/.claude/hooks/tests/test_nudge_handoff_near_context_cap.py",
     "claude/.claude/hooks/tests/test_nudge_transcript_toolkit.py",
     "claude/.claude/hooks/tests/test_record_session_config_keys.py",

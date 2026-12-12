@@ -431,10 +431,9 @@ def _docs_reading_modules(sources: dict[str, str]) -> dict[str, str]:
 
 
 @functools.cache
-def _corpus_docs_reading_modules() -> dict[str, str]:
+def _test_tree_docs_reading_modules() -> dict[str, str]:
     sources = {relpath: (_REPO_ROOT / relpath).read_text() for relpath in _test_tree_modules(_REPO_ROOT)}
-    corpus = set(_test_corpus(_REPO_ROOT))
-    return {relpath: evidence for relpath, evidence in _docs_reading_modules(sources).items() if relpath in corpus}
+    return _docs_reading_modules(sources)
 
 
 class TestModuleLevelRepoPathResolver:
@@ -853,15 +852,23 @@ def _docs_audit_problems(
 
 def _hand_listed_reader_problems(unseen_readers: dict[str, str], *, repo_root: Path) -> list[str]:
     problems: list[str] = []
+    repo_root_names = {name for name, repo_path in _SEED_REPO_PATHS.items() if repo_path == ""}
     for test_path, reader_function_name in sorted(unseen_readers.items()):
         test_file = repo_root / test_path
         if not test_file.is_file():
             problems.append(f"{test_path}: does not exist as a file")
             continue
-        definition_count = len(_function_definitions_named(test_file.read_text(), reader_function_name))
-        if definition_count != 1:
+        definitions = _function_definitions_named(test_file.read_text(), reader_function_name)
+        if len(definitions) != 1:
             problems.append(
-                f"{test_path}: defines {definition_count} functions named {reader_function_name}; expected exactly one"
+                f"{test_path}: defines {len(definitions)} functions named {reader_function_name}; expected exactly one"
+            )
+            continue
+        referenced_names = {node.id for node in ast.walk(definitions[0]) if isinstance(node, ast.Name)}
+        if repo_root_names.isdisjoint(referenced_names):
+            problems.append(
+                f"{test_path}: {reader_function_name} references none of {sorted(repo_root_names)}; "
+                f"widen this check if the reader reaches the repository root another way"
             )
     return problems
 
@@ -873,6 +880,7 @@ def _is_under_skills_tests(path: str) -> bool:
 _SELECTED_BY_DOCS_CHANGE = "claude/.claude/hooks/tests/test_selected_by_docs_change.py"
 _NOT_SELECTED_BY_DOCS_CHANGE = "claude/.claude/hooks/tests/test_not_selected_by_docs_change.py"
 _UNDER_SKILLS_TESTS = f"{_mod.SKILLS_TESTS_DIR}/test_under_skills_tests.py"
+_OUTSIDE_THE_CORPUS = "claude/.claude/hooks/tests/test_outside_the_corpus.py"
 _SYNTHETIC_DOCS_SELECTION = (_mod.SKILLS_TESTS_DIR, _SELECTED_BY_DOCS_CHANGE)
 _SYNTHETIC_FLAG_EVIDENCE = "line 7: docs/ path literal 'docs/x.md'"
 
@@ -903,7 +911,7 @@ class TestDocsReadingTestsAudit:
         result = _mod.select_pytest_targets(["docs/any-doc.md"])
         assert result.is_full_suite is False
         problems = _docs_audit_problems(
-            flagged=_corpus_docs_reading_modules(),
+            flagged=_test_tree_docs_reading_modules(),
             corpus=_test_corpus(_REPO_ROOT),
             docs_selection=result.target_paths,
             listed_readers=_mod.DOCS_READING_TESTS,
@@ -912,7 +920,7 @@ class TestDocsReadingTestsAudit:
         )
         assert not problems, "\n".join(problems)
 
-    def test_each_hand_listed_reader_defines_its_reader_function(self):
+    def test_each_hand_listed_reader_is_one_function_reaching_the_repo_root(self):
         problems = _hand_listed_reader_problems(_DOCS_READERS_THE_SCAN_CANNOT_SEE, repo_root=_REPO_ROOT)
         assert not problems, "\n".join(problems)
 
@@ -925,6 +933,16 @@ class TestDocsReadingTestsAudit:
                 "def test_reads_docs():\n    pass\n\ndef test_reads_docs():\n    pass\n",
                 "defines 2 functions named test_reads_docs",
                 id="two-definitions",
+            ),
+            pytest.param(
+                "def test_reads_docs(tmp_path):\n    return tmp_path\n",
+                "test_reads_docs references none of",
+                id="reads-only-tmp-path",
+            ),
+            pytest.param(
+                "def test_reads_docs():\n    return HOOKS_DIR\n",
+                "test_reads_docs references none of",
+                id="reads-only-a-non-root-seed-path",
             ),
         ],
     )
@@ -940,7 +958,7 @@ class TestDocsReadingTestsAudit:
         assert expected_substring in problems[0]
 
     def test_hand_listed_reader_problems_are_empty_for_a_single_definition(self, tmp_path):
-        (tmp_path / "test_reader.py").write_text("def test_reads_docs():\n    pass\n")
+        (tmp_path / "test_reader.py").write_text("def test_reads_docs():\n    return REPO_ROOT / 'docs'\n")
         assert _hand_listed_reader_problems({"test_reader.py": "test_reads_docs"}, repo_root=tmp_path) == []
 
     @pytest.mark.parametrize(
@@ -1035,6 +1053,10 @@ class TestDocsReadingTestsAudit:
                     unseen_readers=(_SELECTED_BY_DOCS_CHANGE,),
                 ),
                 id="hand-listed-reader-flagged-and-selected",
+            ),
+            pytest.param(
+                _synthetic_audit_inputs(flagged=(_OUTSIDE_THE_CORPUS,)),
+                id="flagged-and-outside-the-corpus",
             ),
         ],
     )
