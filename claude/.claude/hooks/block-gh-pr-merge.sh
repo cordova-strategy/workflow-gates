@@ -3,7 +3,7 @@
 # tier-threat-model: cooperative, untrusted-input, irreversible
 # Gate: block every shape of `gh pr merge` issued by the AI agent.
 # Enforces the repo-root CLAUDE.md rule "AI agents: don't merge your own PRs":
-# CI passing is necessary but not sufficient — the engineer merges directly.
+# an agent never merges a PR, by any route; the engineer merges directly.
 #
 # Dispatch: no `if`-pattern in settings.json — intentional. `Bash(gh pr merge *)`
 # would miss the bare `gh pr merge` (no-args) form; self-filtering is the only
@@ -74,7 +74,7 @@ fi
 _lib_command_invokes_tool_subcmd "$COMMAND" gh pr merge
 GH_PR_MERGE_MATCH_STATUS=$?
 if [ "$GH_PR_MERGE_MATCH_STATUS" -eq 0 ]; then
-  emit_deny "'${COMMAND:0:200}' would merge a PR. Per the repo-root CLAUDE.md rule \"AI agents: don't merge your own PRs\", an AI agent that opens a PR does not also merge it — CI passing is necessary but not sufficient. Surface the merge intent to the engineer and wait for their explicit \"merge it\" instruction. (The engineer can run the command directly via the ! shell escape.)"
+  emit_deny "'${COMMAND:0:200}' would merge a PR. Per the repo-root CLAUDE.md rule \"AI agents: don't merge your own PRs\", never merge a PR, by any route: surface the merge intent and leave the merge to the engineer. (The engineer can run the command directly via the ! shell escape.)"
   exit 0
 fi
 if [ "$GH_PR_MERGE_MATCH_STATUS" -ne 1 ]; then

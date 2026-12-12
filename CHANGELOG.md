@@ -6,11 +6,21 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A new script, `import-peer-worktrees.sh`, imports each clean worktree of a second clone of this repository into the live checkout, with its `origin` upstream and `agent-reviews/`, and reports the worktrees, unpushed branches and stashes it leaves.** It neither carries nor reports local tags or notes, or ignored files other than `agent-reviews/`. See `docs/scripts.md` for how to use it, the report, the exit codes, what a rerun cannot finish and the trust it needs.
 - **`transcript-analysis.py skill-reinjection --this-repo` counts how often each skill is re-attached after a compaction and how often Claude Code cuts the re-attached copy.** See `docs/transcript-analysis.md` § "skill-reinjection" for use and limits. Before publishing a figure, see `docs/private-project-redaction.md` § "This repository, one account".
 - **A new stowed rule, `claude/.claude/rules/go-conventions.md`, loads when a session opens a `.go`, `go.mod`, or `go.work` file.** It covers naming, errors, interfaces, context and goroutine lifetime, testing, and module hygiene, each traced to Go project documentation in `docs/rules-references.md`. It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
 
 ### Changed
 
+- **`skill-review` and `agent-review` cite the files that now hold the rules they name.** `skill-review` items 11a and 12 pointed at the repo-root `CLAUDE.md`, and `agent-review` item 7 named a "Model Routing" heading that no longer exists. Plugin bumped: `skill-management` 5.1.1 → 5.1.2.
+- **The `/code-review` disposition challenge runs on every qualifying round for every stow consumer, with no config key.** A qualifying round with any unbarred row makes one Opus `plan-architect` dispatch at `effort: xhigh`, which the round's fixes wait for. On an account that never set the key, the challenge's stops and halt are new. See `docs/design-decisions/architect-disposition-challenge-standing-rule.md`.
+  - A flip the orchestrator does not concede leaves an ADDRESS row ADDRESS with no stop, tagged `disputed-orchestrator`. On a DEFER row it still stops for the engineer.
+  - Inline, an ADDRESS row without a verdict stays ADDRESS with no stop, so a failed challenge on a round with only ADDRESS rows shows only in the branch's ledger. DEFER rows without a verdict stop. Under `review-orchestrator`, a challenge dispatch that fails or returns nothing usable halts the round.
+  - The `architect_disposition_challenge_pilot` key is removed. Delete its line by hand from each config dir's `claude-config.toml`, and from any script that appends it. Do not paste the warning a leftover line prints into a PR body or issue, because it names the config file's path. The installer scaffolded the line on every account it has run on since the key shipped. Left in place, the line, `false` or `true`, changes nothing, but every read prints a stderr warning, repeated many times per session or install run. A `config-get.sh` or `config-set.sh` call naming the key exits 2. `docs/config-file.md` § "Format" covers a line for a removed key.
+  - A session that loaded `/code-review` before the pull may skip the challenge until it reads `code-review/SKILL.md` again.
+  - The change is live on `git pull`, and rolling it back means reverting the whole change.
+  - The new record's Known gaps name an unmarked invariant finding that can still end DEFER with no stop, through an upheld DEFER or a conceded flip toward DEFER. They also name that no detective control replaces the pilot's safety guardrail or its end-of-window DEFER list.
+  - The new record's Known gaps name the contradiction route's notice overstating the PR-body scan outside opted-in repositories.
 - **`announce-resume-command.sh` names the `/resume-context` route only when it predicts that `/clear` keeps the session where the written file loads.** It predicts from the transcript's `worktree-state` record, a format Claude Code does not document, and from `CLAUDE_PROJECT_DIR`. A session that reached its worktree by `cd` alone, with no `EnterWorktree` binding, now gets the shell command with a reason. Sessions where the hook cannot predict that directory also get the shell command. The hook header's Fail posture and Known gaps name them. The change is live on `git pull`.
 - **`ci-watch.sh` retries while checks register, and `/ready-for-review` and `/pr-description` point at it instead of `gh pr checks`.** The script makes up to 5 `gh pr checks --watch` attempts, 30 seconds apart, while it reports zero checks, so a PR whose checks had not registered yet is no longer reported as having none right away.
   - When no check registers within that 120-second window, the script reports `CI_RESULT: unregistered <reason>` if this checkout's `HEAD` has a workflow file directly under `.github/workflows/` or that directory could not be read, and `CI_RESULT: none <reason>` only when it was read and holds none. Neither says the repo has no CI.
@@ -29,6 +39,23 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Step 8 composes a one-line summary and passes it to `pr-create-preflight.py create <body path> [<summary>]` as a single-quoted word. The script prepends the branch's `<TICKET-ID>: ` when there is one, applies its existing 70-character cut to the whole title and holds the result to its existing sink rule.
   - When the sink rule refuses the title, or the redaction gate denies the PR-creation call over tracker IDs or blocklist entries that all appear in the summary, step 8 rewrites the summary and re-runs the command instead of halting (text-pinned and unmeasured). Step 8 halts on any other denial.
   - With no summary, `create` still derives the title from the branch. The change is live on `git pull`.
+- **`require-plan-review.sh`, `require-code-review.sh` and `require-ready-for-review.sh` now deny when the repo-root lookup for the session's working directory fails, a cap kill included, where they allowed before.**
+  - A lookup git answers with 128, its status outside a work tree, still allows.
+  - 128 is also git's status for some other fatal errors, such as a dubious-ownership refusal, and those still allow.
+  - `require-plan-review.sh`'s deny covers every Write, Edit, MultiEdit and ExitPlanMode, in projects that never use plan review too.
+  - `require-ready-for-review.sh` also denies when it cannot `cd` into the session's working directory, such as after the directory was removed.
+  - In `require-ready-for-review.sh`, a live active marker still releases a `git push` before the lookup and its `cd` run, unless the same call also holds a `gh pr ready` or `gh pr create` that the hook recognizes.
+  - Recovery is in `docs/hooks.md` § "Gate deadlock recovery".
+  - The change is live on `git pull`.
+- **`comment-discipline-reviewer` and `staff-product-engineer` no longer flag prose that is true as worded for leaving out how the code works, and `comment-discipline-reviewer` now sends a doc's how-it-works detail to deletion.**
+  - `comment-discipline-reviewer`'s `False or unsourced claim` predicate gains three sentences, which apply to comments and docstrings as well as docs. "In part" means some of what the claim asserts is unsupported. A hedge such as "most", "can" or "such as" concedes the cases it leaves out. A claim is not false for leaving out what the code does with malformed input, or on a failure of its environment or a dependency.
+  - The angle's exits for a claim about another file and a cause and effect across files now apply only to a comment or docstring. A doc has no code beside it, so those exits held every settleable claim in a doc and kept how-it-works facts out of reach of the Prose restating the code finding.
+  - A doc restates the code when it says more than what its user chooses, and what each choice gets them in typical use.
+  - The body now treats a doc's list of the specific shapes or causes behind malformed input or a failure as saying how the code works, and says a doc names such a case only as a category with what the user gets. Measured runs apply this unevenly, and `docs/design-decisions/false-or-unsourced-claim-checks.md` lists the cells that missed.
+  - A new "Choosing the fix" section orders the fix for a Prose restating the code, wrong-altitude or `False or unsourced claim` finding. It deletes a restating part first, then deletes or relocates a wrong-altitude part, then rewords what remains to the narrowest statement its subject supports. A wrong-altitude part another file already states is now deleted, not moved.
+  - `staff-product-engineer` gains a decision order for a changed sentence in a feature doc, and only there. It raises an omission only when the sentence leaves out a choice its user makes or what that choice changes, and a fix adds nothing that belongs to `comment-discipline-reviewer`. A sentence that leaves out such a choice stays flaggable.
+  - See `docs/design-decisions/false-or-unsourced-claim-checks.md` for the False angle's measured rates and the bars that were not met.
+  - The change is live on `git pull`.
 - **The global `CLAUDE.md` gains an Agent Core rule, "Point only at content your reader received", that applies to every agent.** Before an agent refers to content ("above", "that example"), it confirms the content is in the current message or question or in text its reader received, and restates it otherwise. The change is live on `git pull`.
 - **The `CLAUDE.md`/`AGENTS.md` byte cap that `check-claude-md-length.sh` enforces rises from 31,744 to 31,872 bytes for every stow consumer.** A denial needs the staged size to exceed both the limit and the committed size, so the raise only removes denials: a file that grows to a size between 31,745 and 31,872 bytes is no longer denied. The cap is checked per file, and Codex's combined 32 KiB limit (`ai-instruction-and-memory-files/REFERENCES.md` § "OpenAI") still applies. The new figure is 31.125 KiB, leaving a single file 896 bytes below that limit. A consumer whose Codex chain has more than one file, one of them at the cap, now has 896 bytes below that limit for the rest of the chain, not 1,024.
 - **`/code-review` sends a finding at a settled or twice-rewritten site to the contradiction consult before the engineer.** A finding there used to go straight to the engineer with no consult. The new rules are text-pinned and unmeasured.
@@ -1146,6 +1173,21 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **An interrupted skill's gate bypass now ends after 60 idle minutes instead of reviving on the next subagent spawn.**
+  - **Cause:** `capture-session-id.sh` wrote the current Claude Code process into every one of the session's bypass markers at each session start and subagent start, which gave an expired marker a live owner and a fresh 60-minute window.
+  - **Behavior:** an idle-expired bypass stays expired. A resumed session takes over its markers that are still inside the window. A resume keeps each marker's idle clock, so a resume late in the window keeps only what is left of it. A session resumed after the window must re-run the skill to get its bypass back.
+  - Only the checks of the four gates that grant a bypass, and for `/handoff` the context-cap nudge, extend a bypass's idle clock. `require-architect-consult.sh` never does. A subagent spawn or a compaction no longer does.
+  - For `/plan-review`, an in-repo write outside the plan files and `agent-reviews/`, while a plan is outstanding, extends the clock. For the memory skill, a `MEMORY.md` write or creating a new topic file does. For `/respond-pr` and `/ready-for-review`, every Bash call does.
+  - A memory-skill run that goes 60 minutes without a `MEMORY.md` write or a new topic file loses its bypass.
+  - A `/plan-review` run's own plan and findings writes do not extend the clock.
+  - Its bypass can therefore lapse 60 minutes after activation, while its reviewers are still running.
+  - After a memory-skill lapse, the skill's next gated write is denied until the skill runs again.
+  - After a `/plan-review` lapse, only an in-repo write outside the plan files and `agent-reviews/` is denied.
+  - After a `/plan-review` lapse, that run's later subagent spawns are no longer held for a recent ROUTING.md read.
+  - Once a `/plan-review` bypass lapses, that run's later reviewer dispatches stop being exempt from round counting.
+  - A reviewer dispatch at a reviewed state not yet recorded counts as a `/code-review` round, up to the consult threshold.
+  - Once at the threshold, a reviewer dispatch can be denied mid-review until a `plan-architect` consult runs.
+  - The change is live on `git pull`.
 - **The worktree guard's deny for a lock with no reason it can read no longer tells the agent to run `git worktree unlock`.**
   - **Cause:** that deny advised `git worktree unlock` for any lock whose reason the guard could not read, an empty one included. Following it would strip the lock of whoever was still working in the worktree, such as a lock Claude Code wrote in a form the guard does not read.
   - **Behavior:** the deny names the worktree and its lock file and tells the agent to ask the engineer.

@@ -615,6 +615,18 @@ _lib_repo_root() {
   printf '%s' "$root"
 }
 
+# _lib_gate_repo_root_status_or_deny STATUS
+# STATUS is the exit status of a gate's git rev-parse --show-toplevel lookup.
+# Returns 0 when STATUS is 0, or 128, git's status outside any work tree.
+# 128 is also git's status for other fatal errors, such as a dubious-ownership refusal or a directory that does not exist.
+# Any other STATUS, a fired cap included, calls the caller-defined emit_deny and exits 0.
+# Call it in the hook's own shell, never in a command substitution or pipeline, so the exit reaches the hook.
+_lib_gate_repo_root_status_or_deny() {
+  case "${1-}" in 0|128) return 0 ;; esac
+  emit_deny "the repo-root lookup for the session's working directory failed with status ${1-}, so the gate is failing closed. You may retry once. If the retry also fails, stop and report this deny to the user. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository."
+  exit 0
+}
+
 # Main-tree root: dirname of --git-common-dir, which points at the shared .git
 # directory from any linked worktree (git-worktree(1), "Details").
 # review-pr-checkout.sh, review-pr-finish.sh, and
@@ -3111,16 +3123,42 @@ _lib_command_invokes_tool_subcmd() {
 # bloat is not. Extracted out of _lib_staged_length_gate's loop body so this
 # boundary is reachable without a real git repo. NEW, OLD, and LIMIT are
 # plain integers regardless of whether the caller derived them from a line
-# count or a byte count — both dimensions in _lib_staged_length_gate below
-# call this same predicate.
+# count, a byte count or a character count — every dimension in
+# _lib_staged_length_gate below calls this same predicate.
 # Current behavior on a non-integer or empty LIMIT: `[ "$new" -gt "$limit" ]`
 # exits 2 with "integer expression expected" stderr noise, which every
 # caller's `if _lib_length_ratchet_exceeded ...; then deny; fi` treats the
-# same as "not exceeded" -- i.e. this fails open. Pre-existing property
-# inherited from the inline code before extraction, not a new defect.
+# same as "not exceeded" -- i.e. this fails open.
 _lib_length_ratchet_exceeded() {
   local new="$1" old="$2" limit="$3"
   [ "$new" -gt "$limit" ] && [ "$new" -gt "$old" ]
+}
+
+# The word a limit_for prints after its number to cap characters instead of lines.
+_LIB_LENGTH_UNIT_CHARACTERS="characters"
+
+# _lib_blob_length REPO_ROOT OBJECT UNIT
+# Print the length of the git object OBJECT (`:path` or `<rev>:path`) in UNIT:
+# $_LIB_LENGTH_UNIT_CHARACTERS counts characters, anything else counts lines.
+# A missing object counts 0 in both units.
+# A read that fails or times out counts only what it wrote before it stopped.
+# A missing or failing counter (awk for lines, tr or wc for characters)
+# undercounts, which lets a growing over-limit file through.
+# The read pipes into the counter instead of being captured, so trailing
+# newlines and NUL bytes reach it.
+# The character branch counts UTF-8 code points by deleting continuation
+# bytes under LC_ALL=C, so it needs no UTF-8 locale. A stray continuation byte
+# counts zero, and a code point outside the Basic Multilingual Plane counts
+# one where UTF-16 counts two.
+_lib_blob_length() {
+  local repo_root="$1" object="$2" unit="$3" count
+  count=$(_lib_capped git -C "$repo_root" show "$object" 2>/dev/null | if [ "$unit" = "$_LIB_LENGTH_UNIT_CHARACTERS" ]; then
+    LC_ALL=C tr -d '\200-\277' | wc -c
+  else
+    awk 'END{print NR}'
+  fi)
+  # wc -c pads its count on BSD, and a missing counter leaves it empty.
+  echo $(( count ))
 }
 
 # _lib_staged_length_gate REPO_ROOT PATTERN OVER_LIMIT_MESSAGE [BYTE_LIMIT]
@@ -3138,20 +3176,20 @@ _lib_length_ratchet_exceeded() {
 # an ambient-cwd call here would let a session whose shell drifted to a
 # different working tree of the same repo compare against the wrong tree.
 #
-# BYTE_LIMIT is optional and opt-in. When set, the byte check derives
-# counts via `git cat-file -s` rather than reusing the `git show` reads
-# captured for the line-count check — bash command substitution silently
-# drops embedded NUL bytes, which would undercount `wc -c` over that
-# captured content. check-skill-length.sh's call site omits it (3-arg
-# form, unchanged behavior). check-claude-md-length.sh passes it. Both
-# dimensions accumulate into the same $messages/$fail pair below,
-# producing one combined emit_deny call at the bottom rather than two.
+# BYTE_LIMIT is optional and opt-in. check-skill-length.sh's call site omits
+# it. check-claude-md-length.sh passes it.
+# The length dimensions (lines or characters, and bytes) accumulate into the
+# same $messages/$fail pair below, producing one combined emit_deny call at
+# the bottom rather than two.
 #
 # Callback-by-convention, the same shape _lib_parse_tool_input_or_deny
 # already establishes: CALLER MUST define `emit_deny` (as every gate hook
 # does, per that function's own contract comment) and `limit_for` (a
-# function mapping a repo-root-relative staged path to its line-count
-# limit) before calling this.
+# function mapping a repo-root-relative staged path to its limit) before
+# calling this.
+# limit_for prints either a bare number, which caps lines, or a number, one
+# space and $_LIB_LENGTH_UNIT_CHARACTERS, which caps characters. Any other
+# output denies the whole run as an internal error.
 #
 # Also relies on the caller having already:
 # - populated $COMMAND and $TOOL_NAME via _lib_parse_tool_input_or_deny
@@ -3178,20 +3216,23 @@ _lib_length_ratchet_exceeded() {
 # deny-pii-in-commits.sh, which fails closed on the same class of timeout
 # because an unscanned commit there is an unscanned leak vector.
 #
-# The "HEAD:$f" show call is the one exception: its timeout yields old=0,
-# which can flip a shrinking-but-still-over-limit file to a false deny (see
-# test_check_skill_length.py's HEAD-timeout characterization test).
+# A timeout on a read that measures old (the show read, or the cat-file -s
+# read when BYTE_LIMIT is set) undercounts old, which can flip a
+# shrinking-but-still-over-limit file to a false deny.
+# test_check_skill_length.py's HEAD-timeout test pins the show read's case.
 #
 # The rev-parse, diff, and both show calls' cap-engagement characterization
 # tests live in test_check_skill_length.py, valid for both callers because
-# these capped calls are caller-invariant. The two cat-file -s calls (one
-# per revision, feeding the byte-count check) are covered by
-# test_byte_cap_cat_file_git_timeout_engages_cap in
+# these capped calls are caller-invariant.
+# Both units read a revision through the same capped show call, so those
+# tests cover both units.
+# The two cat-file -s calls (one per revision, feeding the byte-count check)
+# are covered by test_byte_cap_cat_file_git_timeout_engages_cap in
 # test_check_claude_md_length.py.
 #
-# `old` (the previously committed version, for both the line-count and
-# byte-count checks) is measured against _lib_gate_diff_base's resolved
-# base, not the literal HEAD, resolved once above the loop below rather than
+# `old` (the previously committed version, for the line, character and byte
+# checks) is measured against _lib_gate_diff_base's resolved base, not the
+# literal HEAD, resolved once above the loop below rather than
 # per staged file -- a per-file resolution would spawn state detection and a
 # full merge-tree --write-tree once per staged file for a value identical on
 # every iteration. This is a delta comparison (new > limit && new > old),
@@ -3207,8 +3248,7 @@ _lib_length_ratchet_exceeded() {
 _lib_staged_length_gate() {
   local repo_root="$1" pattern="$2" over_limit_message="$3" byte_limit="${4:-}"
 
-  # Fail closed if a caller forgot to define limit_for, rather than letting
-  # `limit=$(limit_for "$f")` silently yield empty and skip the length check.
+  # Name a missing limit_for as the cause, and deny even when no staged file matches.
   if ! declare -f limit_for >/dev/null 2>&1; then
     emit_deny "internal error — limit_for is not defined. This is a caller-contract violation, not a policy violation; report it."
     return 0
@@ -3226,24 +3266,25 @@ _lib_staged_length_gate() {
   # shellcheck disable=SC2034 # base_status is captured for a future log line, not consumed today -- see the comment above.
   base_status=$?
 
-  local fail=0 messages="" f new old limit new_content old_content
+  local fail=0 messages="" f new old limit unit limit_output
+  local limit_output_regex="^([0-9]+)( ${_LIB_LENGTH_UNIT_CHARACTERS})?$"
   while IFS= read -r f; do
-    # The trailing 'x' sentinel, stripped back off via "${var%x}", preserves
-    # trailing blank lines that command substitution would otherwise strip,
-    # so the line count below doesn't undercount a file ending in blank
-    # lines. Byte counts do NOT go through this captured content — they use
-    # the separate `git cat-file -s` calls below, precisely to avoid this
-    # same command substitution's NUL-byte-dropping behavior (see the
-    # BYTE_LIMIT comment on _lib_staged_length_gate's header above).
-    new_content=$(_lib_capped git -C "$repo_root" show ":$f" 2>/dev/null; printf x)
-    new_content="${new_content%x}"
-    old_content=$(_lib_capped git -C "$repo_root" show "${base:-HEAD}:$f" 2>/dev/null; printf x)
-    old_content="${old_content%x}"
-    new=$(printf '%s' "$new_content" | awk 'END{print NR}')
-    old=$(printf '%s' "$old_content" | awk 'END{print NR}')
-    limit=$(limit_for "$f")
+    limit_output=$(limit_for "$f")
+    # A match assigns both limit and unit, so nothing carries over from the
+    # previous file. Without one, a non-integer limit would fail open in
+    # _lib_length_ratchet_exceeded, so the run denies instead.
+    if [[ "$limit_output" =~ $limit_output_regex ]]; then
+      limit="${BASH_REMATCH[1]}"
+      unit="lines"
+      [ -n "${BASH_REMATCH[2]:-}" ] && unit="$_LIB_LENGTH_UNIT_CHARACTERS"
+    else
+      emit_deny "internal error — limit_for returned an unrecognized limit for $f. This is a caller-contract violation, not a policy violation; report it."
+      return 0
+    fi
+    new=$(_lib_blob_length "$repo_root" ":$f" "$unit")
+    old=$(_lib_blob_length "$repo_root" "${base:-HEAD}:$f" "$unit")
     if _lib_length_ratchet_exceeded "$new" "$old" "$limit"; then
-      messages="${messages}  $f: $new lines (was $old, limit $limit)\n"
+      messages="${messages}  $f: $new $unit (was $old, limit $limit)\n"
       fail=1
     fi
     if [ -n "$byte_limit" ]; then
@@ -3443,14 +3484,52 @@ _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS=2
 # Idle minutes after which an active-bypass marker is evicted, also stated in the eviction note.
 _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 
+# _lib_active_bypass_marker_stored_pid_in_window MARKER_PATH
+# - Prints the PID MARKER_PATH stores, with no trailing newline, and returns 0
+#   iff that PID is a positive decimal without leading zeros and the marker is
+#   inside its _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. Prints
+#   nothing and returns 1 otherwise.
+# - The digit grammar `^[1-9][0-9]*$` matches marker-clear-stale.py's
+#   `pid_alive`. This helper deletes all whitespace first, while the sweep
+#   trims only the ends.
+# - Never runs `kill -0`, because capture-session-id.sh's resume repoint calls
+#   it on a marker whose stored PID belongs to the pre-resume process.
+# - Never evicts and never touches the marker. Eviction stays with
+#   _lib_active_bypass_marker_live, and the window refresh with its touch
+#   wrapper.
+# - Session-id validation is each caller's, since this takes a built path.
+# Return 1 is an ordinary outcome, so a caller under `set -e` calls this in a
+# conditional context.
+#
+# Usage: if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker"); then ...; fi
+_lib_active_bypass_marker_stored_pid_in_window() {
+  [ "$#" -eq 1 ] || return 1
+  local marker="$1" stored_pid
+  # `|| true` keeps this line's status irrelevant to a caller's shell options.
+  # The pipeline reports failure under `pipefail` when `cat` loses a race with
+  # the marker's removal even though `tr` succeeds on empty stdin; a `set -e`
+  # caller would then abort mid-check rather than fall through to the grammar
+  # rejection below. No caller sets `-e` today — this keeps that from mattering.
+  stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]' 2>/dev/null) || true
+  # PID 0 names the caller's process group, so a caller's `kill -0 0` always succeeds.
+  [[ "$stored_pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
+  # This is not a hard age cap: the touch-on-use wrapper below slides this
+  # same idle window forward on every gating call that finds the marker live.
+  [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ] || return 1
+  printf '%s' "$stored_pid"
+}
+
 # _lib_active_bypass_marker_live MARKER_DIR_NAME SESSION_ID
 # - Returns 0 iff MARKER_DIR_NAME/SESSION_ID, under the directory
 #   _lib_config_dir resolves, holds a PID that `kill -0` succeeds on, within
-#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. On a marker that
-#   exists but is not live (a PID `kill -0` fails on, an unreadable PID, or an
-#   aged-out mtime), runs the eviction branch and returns
-#   _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a session that never cleaned
-#   up can't wedge a gate open indefinitely. Returns 1 otherwise.
+#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. "Holds a PID" means
+#   the grammar _lib_active_bypass_marker_stored_pid_in_window's header states.
+#   On a marker that exists but is not live (a PID `kill -0` fails on, an
+#   unreadable PID, a zero or zero-padded PID, or an aged-out mtime), runs the
+#   eviction branch and returns _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a
+#   session that never cleaned up can't wedge a gate open indefinitely.
+#   Returns 1 otherwise.
 #   The eviction branch's rm is attempted, not verified, so the marker file
 #   can remain after that status.
 #   docs/hooks.md's "Gate deadlock recovery" section covers how
@@ -3476,8 +3555,6 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
 # gap this leaves open and why the idle window matches
 # session-marker-dashboard.sh's own staleness threshold.
-# marker.sh's _status_report_active_bypass repeats this function's PID read
-# and `^[0-9]+$` grammar, so they must change together.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live() {
@@ -3502,17 +3579,7 @@ _lib_active_bypass_marker_live() {
   local marker="$config_dir/$marker_dir_name/$session_id"
   [ -f "$marker" ] || return 1
   local stored_pid
-  # `|| true` keeps this line's status irrelevant to a caller's shell options.
-  # The pipeline reports failure under `pipefail` when `cat` loses a race with
-  # the marker's removal even though `tr` succeeds on empty stdin; a `set -e`
-  # caller would then abort mid-gate-check rather than fall through to the
-  # eviction below. No caller sets `-e` today — this keeps that from mattering.
-  stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]') || true
-  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
-  # This is not a hard age cap: the touch-on-use wrapper below slides this
-  # same idle window forward on every gating call that finds the marker live.
-  if [[ "$stored_pid" =~ ^[0-9]+$ ]] && kill -0 "$stored_pid" 2>/dev/null \
-    && [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
+  if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker") && kill -0 "$stored_pid" 2>/dev/null; then
     return 0
   fi
   # Two races also reach this branch, so the evicted status can misname its cause:
@@ -5602,8 +5669,8 @@ _LIB_APPEND_LOCK_RETRIES=5
 # Shared lock-acquisition/dead-holder-eviction/retry logic behind
 # _lib_append_line_locked and _lib_append_json_line_locked below.
 # Acquires via the same noclobber idiom as _lib_worktree_collision_guard.
-# Evicts a dead lock holder via the same PID-liveness check as
-# _lib_active_bypass_marker_live.
+# Treats the holder as dead, and evicts the lock, when the lock file's content
+# is all digits and `kill -0` on it fails.
 # Sets a bare `trap ... EXIT` to release the lock, which per this repo's
 # shell-script-conventions rule silently clobbers any other EXIT trap
 # already registered in the calling process -- a future caller sharing

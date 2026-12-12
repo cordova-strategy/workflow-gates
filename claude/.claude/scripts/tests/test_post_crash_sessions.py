@@ -97,7 +97,7 @@ def _write_lock(path: Path, **overrides) -> Path:
 def _write_lookup_file(
     sessions_dir: Path, pid: int, *, session_id: str, proc_start: str | None = "Mon Jan  1 00:00:00 2024",
 ) -> Path:
-    """Mirrors capture-session-id.sh:106's own two-line format: session id on
+    """Mirrors capture-session-id.sh's own lookup-file write: session id on
     line 1, `ps -o lstart=` output on line 2. proc_start=None writes only the
     first line, matching a one-line file (_read_lookup_entries must still
     classify a dead pid off a one-line file)."""

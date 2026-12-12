@@ -65,21 +65,24 @@ def test_tooling_measurement_citation_resolves_to_real_heading(
 @pytest.mark.parametrize(
     "relative_path",
     [
-        "CLAUDE.md",
+        ".claude/rules/hook-conventions.md",
+        ".claude/rules/plan-files.md",
         "plugins/claude-hook-review/skills/claude-hook-review/SKILL.md",
         ".claude/skills/code-review-claude-config/SKILL.md",
         ".claude/skills/plan-review-claude-config/SKILL.md",
     ],
 )
 def test_threat_model_tiers_citation_resolves_to_real_heading(relative_path: str) -> None:
-    """CLAUDE.md's '## Hook threat model' section, claude-hook-review's SKILL.md
-    tier-header paragraph, and the claude-config code-review and plan-review
-    layers each cite `docs/hooks.md` § "Threat-model tiers" — resolves to a
-    real heading there.
+    """The hook-conventions rule's '## Hook threat model' section, the plans
+    rule's gate-tier line, claude-hook-review's SKILL.md tier-header paragraph,
+    and the claude-config code-review and plan-review layers each cite
+    `docs/hooks.md` § "Threat-model tiers" — resolves to a real heading there.
 
     The layer and plugin entries pin that the citation is still present, since
-    the repo-wide citation scan only checks that existing citations resolve.
-    CLAUDE.md is outside that scan, so this test checks resolution for it.
+    the citation-resolution scan only checks that existing citations resolve.
+    The two rule files are outside that scan, which covers SKILL.md files and
+    their SKILL_AUXILIARY_MD_NAMES siblings only, so this test checks
+    resolution for them.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -89,9 +92,48 @@ def test_threat_model_tiers_citation_resolves_to_real_heading(relative_path: str
     )
 
 
+def test_plan_files_rule_cites_hook_threat_model_section() -> None:
+    """The plans rule's gate-tier line cites hook-conventions.md's
+    '## Hook threat model' section, and that citation resolves to a real heading.
+
+    `.claude/rules/*.md` sits outside the citation-resolution scan, which
+    covers SKILL.md files and their SKILL_AUXILIARY_MD_NAMES siblings only, so
+    this test both pins the citation's presence and checks its resolution.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / ".claude" / "rules" / "plan-files.md",
+        ".claude/rules/hook-conventions.md",
+        "Hook threat model",
+        repo_root=REPO_ROOT,
+    )
+
+
+@pytest.mark.parametrize(
+    ("citing_path", "expected_target", "expected_heading"),
+    [
+        (
+            ".claude/skills/plan-review-claude-config/SKILL.md",
+            ".claude/rules/plan-files.md",
+            "Plans in this repo affect all stow users",
+        ),
+        ("CLAUDE.md", "README.md", "Updating after git pull"),
+    ],
+)
+def test_unguarded_pointers_resolve_to_real_headings(
+    citing_path: str, expected_target: str, expected_heading: str
+) -> None:
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / citing_path,
+        expected_target,
+        expected_heading,
+        repo_root=REPO_ROOT,
+    )
+
+
 # Tier-disposition clauses that keep the review layers fail-closed.
 # The `hooks-doc-regression-rule` entry pins the regression-judging block in its single home.
 # The `hooks-doc-debt-admission` entry pins the existing-debt admission rule, the disclosure-gate pointer to it, and the lead.
+# The `hooks-doc-no-tier-line` entry pins the clause that a gate with no tier line gets no waiver.
 # The code-review-layer phrases for the DEFER ban, the ask and the Known-gaps recording pin the ask-and-record path.
 # The layer entries pin the per-vector-gap versus genuinely-lax question.
 # The layer entries pin that a regression stays blocking at every tier.
@@ -127,6 +169,7 @@ _TIER_DISPOSITION_SECTIONS = [
             "per-vector gap",
             "genuinely-lax failure stays under the base rules",
             "lists `untrusted-input` stays under the base rules",
+            "is present but omits `untrusted-input`",
             "stays an enforcement-invariant finding",
             "is not an enforcement-invariant finding",
             "at every tier",
@@ -176,6 +219,12 @@ _TIER_DISPOSITION_SECTIONS = [
             "**Existing debt** is a closed set",
         ],
         id="hooks-doc-debt-admission",
+    ),
+    pytest.param(
+        "docs/hooks.md",
+        "## Threat-model tiers",
+        ["A gate with no tier line at all is not yet classified and gets no waiver."],
+        id="hooks-doc-no-tier-line",
     ),
 ]
 

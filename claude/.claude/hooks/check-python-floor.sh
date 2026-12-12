@@ -21,7 +21,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
   exit 0
 fi
 
-# Repo CLAUDE.md "Hook defense-in-depth": the hook filters .source itself.
+# .claude/rules/hook-conventions.md "Hook defense-in-depth": the hook filters .source itself.
 payload_source=$(printf '%s\n' "$INPUT" \
   | _lib_jq -r 'select(.hook_event_name == "SessionStart" and (.source == "startup" or .source == "resume")) | .source') || exit 0
 [ -n "$payload_source" ] || exit 0

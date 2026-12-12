@@ -73,18 +73,23 @@ from pathlib import Path
 import pytest
 from helpers import (
     _HEADER_SCAN_LINE_COUNT,
+    REDACTION_OPTIN_MARKER_RELATIVE_PATH,
     _hook_class,
     _is_gate_hook,
     assert_cap_engaged,
     bash_input,
     build_path_without,
+    heading_texts,
     helper_libraries,
     init_git_repo_with_commit,
     is_helper_library,
+    normalize_heading,
     pretooluse_matcher_groups_for,
     pretooluse_wired_entries,
     run_hook,
+    run_hook_reason,
     scaled_shim_sleep,
+    write_arming_marker,
     write_input,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
@@ -92,6 +97,8 @@ from helpers import (
 
 from ._lib_sh_helpers import DIFF_SIZE_ACK_COMMAND
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
+from .test_block_gh_pr_merge import BLOCK_GH_PR_MERGE_HOOK
+from .test_deny_private_project_refs import DENY_PRIVATE_PROJECT_REFS_HOOK
 
 # ------------------------------------------------------------------ #
 # Paths                                                               #
@@ -2125,7 +2132,7 @@ def _diff_table_against_headers(
     }
 
 
-_CLAUDE_MD = _REPO_ROOT / "CLAUDE.md"
+_HOOK_CONVENTIONS_RULE = _REPO_ROOT / ".claude" / "rules" / "hook-conventions.md"
 _HOOKS_DOC_TEXT = _HOOKS_DOC.read_text()
 _TIER_TABLE_ROWS = _parse_tier_table(_HOOKS_DOC_TEXT)
 _GATE_HOOK_TIER_KEYS = {_tier_hook_key(h) for h in GATE_HOOKS}
@@ -2424,13 +2431,13 @@ def test_tier_rationale_doc_sentence_pinned(
 
 
 def test_hook_threat_model_section_names_every_tier_token() -> None:
-    """CLAUDE.md's '## Hook threat model' section names every token in
+    """hook-conventions.md's '## Hook threat model' section names every token in
     _THREAT_MODEL_TIERS, so the two vocabularies can't drift silently."""
-    section = _markdown_section_text(_CLAUDE_MD.read_text(), "Hook threat model")
-    assert section, "CLAUDE.md has no '## Hook threat model' section"
+    section = _markdown_section_text(_HOOK_CONVENTIONS_RULE.read_text(), "Hook threat model")
+    assert section, "hook-conventions.md has no '## Hook threat model' section"
     for tier in _THREAT_MODEL_TIERS:
         assert tier in section, (
-            f"CLAUDE.md's '## Hook threat model' section never mentions '{tier}'"
+            f"hook-conventions.md's '## Hook threat model' section never mentions '{tier}'"
         )
 
 
@@ -2458,11 +2465,11 @@ _HOOK_THREAT_MODEL_SECTION = (
 
 
 def test_hook_threat_model_section_matches_pinned_text() -> None:
-    """CLAUDE.md's '## Hook threat model' section, whitespace-normalized,
+    """hook-conventions.md's '## Hook threat model' section, whitespace-normalized,
     equals _HOOK_THREAT_MODEL_SECTION."""
-    section = _markdown_section_text(_CLAUDE_MD.read_text(), "Hook threat model")
+    section = _markdown_section_text(_HOOK_CONVENTIONS_RULE.read_text(), "Hook threat model")
     assert " ".join(section.split()) == _HOOK_THREAT_MODEL_SECTION, (
-        "CLAUDE.md's '## Hook threat model' section changed. The text is waiver "
+        "hook-conventions.md's '## Hook threat model' section changed. The text is waiver "
         "scope: an edit needs _HOOK_THREAT_MODEL_SECTION updated and the "
         "rationale stated in the commit message"
     )
@@ -3767,4 +3774,37 @@ def test_gate_handlers_register_with_on_failure_block() -> None:
     )
     assert plugin_gate_handlers == _PLUGIN_GATE_HANDLER_COUNT, (
         f"plugin hooks.json files register {plugin_gate_handlers} gate handlers, expected {_PLUGIN_GATE_HANDLER_COUNT}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("hook", "command", "heading_citation_pattern"),
+    [
+        (BLOCK_GH_PR_MERGE_HOOK, "gh pr merge 291 --squash", r'CLAUDE\.md rule "([^"]+)"'),
+        (
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            "gh pr create --body 'Fixes WIDGET-123'",
+            r"CLAUDE\.md section '([^']+)'",
+        ),
+    ],
+    ids=["block-gh-pr-merge", "deny-private-project-refs"],
+)
+def test_deny_text_cites_a_heading_root_claude_md_still_has(
+    git_repo: Path, hook: Path, command: str, heading_citation_pattern: str
+) -> None:
+    """The root CLAUDE.md heading a hook's deny reason quotes still exists there.
+
+    The heading is read from the emitted reason, so this test holds no copy of it.
+    It runs the one deny path each command triggers, not the other deny paths that
+    quote the same heading.
+    """
+    # Only deny-private-project-refs.sh needs the marker: it exits 0 in a repo that has not opted in.
+    write_arming_marker(git_repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+    reason = run_hook_reason(hook, bash_input(command), cwd=git_repo)
+    assert reason is not None, f"{hook.name} did not deny {command!r}"
+    cited = re.search(heading_citation_pattern, reason)
+    assert cited, f"{hook.name}'s deny reason changed the quoting form of its root CLAUDE.md heading citation"
+    root_claude_md_headings = heading_texts((_REPO_ROOT / "CLAUDE.md").read_text())
+    assert normalize_heading(cited.group(1)) in root_claude_md_headings, (
+        f"{hook.name} quotes {cited.group(1)!r}, which is no longer a heading in root CLAUDE.md"
     )

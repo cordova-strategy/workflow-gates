@@ -315,8 +315,8 @@ emit_deny() { _lib_emit_deny "$1"; }
 _lib_parse_tool_input_or_deny "could not parse tool-input JSON. Refusing to evaluate redaction under malformed input."
 
 # Defense-in-depth: only act on Bash calls. settings.json already matches
-# the Bash tool, but the hook does not rely on that alone (see repo
-# CLAUDE.md, "Hook defense-in-depth").
+# the Bash tool, but the hook does not rely on that alone (see
+# .claude/rules/hook-conventions.md, "Hook defense-in-depth").
 if [ "$TOOL_NAME" != "Bash" ]; then
   exit 0
 fi
@@ -507,9 +507,9 @@ OPTIN_DENY_NOTE=" This repo opted in to this gate via .claude/private-projects-o
 #   Open-source license IDs:      AGPL, BSD — same unbounded-digit tradeoff
 #                                 as GH/BUG/GPT above rather than a fixed set.
 #   Designated placeholders:      PROJ, TICKET — reserved for examples
-#                                 and docs; see repo CLAUDE.md
-#                                 "Redact private-project-identifying
-#                                 content" for the rationale.
+#                                 and docs; the rationale is in
+#                                 docs/private-project-redaction.md
+#                                 § "The three scans", item 1.
 OSS_ALLOWLIST='^(CVE|CWE|RFC|PEP|ISO|IETF|IEEE|W3C|NIST|ECMA|ANSI|OSC|AIP|GH|BUG|JEP|JDK|LLVM|GCC|GPT|SHA|MD|HTTP|HTTPS|TLS|SSL|UTF|UTC|GMT|AGPL|BSD|PROJ|TICKET)-'
 
 # The gh-pr, gh-issue, and git-commit source-path extractors are

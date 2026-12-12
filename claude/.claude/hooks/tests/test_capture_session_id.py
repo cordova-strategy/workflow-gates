@@ -3,18 +3,58 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 from helpers import (
-    CANARY_CONTENT,
     HOOKS_DIR,
     TRAVERSAL_SESSION_ID,
     plant_traversal_canary,
+    real_binary_shim_env,
 )
 
+from ._lib_sh_helpers import (
+    ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
+    _active_bypass_marker_content,
+    _write_active_bypass_marker_file,
+)
+from .conftest import _dead_pid, _seed_session
+
 CAPTURE_SESSION_ID_HOOK = HOOKS_DIR / "capture-session-id.sh"
+
+# Idle ages either side of the active-bypass idle window.
+_FRESH_MARKER_AGE_SECONDS = ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 // 2
+_EXPIRED_MARKER_AGE_SECONDS = ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 100
+
+_UNTIED_LIVE_PID_SESSION_ID = "resume-untied-live-pid-session"
+
+
+def _resume_payload(session_id: str) -> str:
+    return json.dumps({"hook_event_name": "SessionStart", "source": "resume", "session_id": session_id})
+
+
+def _marker_state(marker: Path) -> tuple[bytes, int, int, int]:
+    """Content, mtime, ctime and inode: ctime exposes an in-place write, the inode a rename."""
+    marker_stat = marker.stat()
+    return (marker.read_bytes(), marker_stat.st_mtime_ns, marker_stat.st_ctime_ns, marker_stat.st_ino)
+
+
+def _assert_marker_untouched(marker: Path, state_before: tuple[bytes, int, int, int]) -> None:
+    content_before, mtime_before, ctime_before, inode_before = state_before
+    content_after, mtime_after, ctime_after, inode_after = _marker_state(marker)
+    assert content_after == content_before, "content"
+    assert mtime_after == mtime_before, "mtime"
+    assert ctime_after == ctime_before, "ctime"
+    assert inode_after == inode_before, "inode"
+
+
+def _assert_marker_repointed_to_hook_pid(marker: Path, mtime_before: int) -> None:
+    assert marker.read_text() == _active_bypass_marker_content(os.getpid()), "content"
+    assert marker.stat().st_mtime_ns == mtime_before, "mtime"
+    assert list(marker.parent.iterdir()) == [marker], "a repoint must leave no temp file beside the marker"
 
 
 class TestCaptureSessionId:
@@ -88,7 +128,7 @@ class TestCaptureSessionId:
         sid = "shim-session"
         payload = json.dumps({"session_id": sid})
         env = {**os.environ, "HOME": str(isolated_home), "CLAUDE_PID": str(os.getpid())}
-        result = subprocess.run(
+        subprocess.run(
             ["sh", "-c", f'"{CAPTURE_SESSION_ID_HOOK}"; true'],
             input=payload,
             capture_output=True,
@@ -96,7 +136,6 @@ class TestCaptureSessionId:
             check=False,
             env=env,
         )
-        assert result.returncode == 0
         files = self._sessions_files(isolated_home)
         assert len(files) == 1, f"expected one lookup file, got {files}"
         assert files[0].name == str(os.getpid()), (
@@ -127,29 +166,24 @@ class TestCaptureSessionId:
         assert len(files) == 1, f"expected one lookup file, got {files}"
         assert files[0].name == str(os.getpid())
 
-    def test_live_non_ancestor_claude_pid_is_rejected(self, isolated_home):
+    def test_live_non_ancestor_claude_pid_is_rejected(self, isolated_home, live_pid):
         """A numeric, live $CLAUDE_PID outside the one-hop bound (not $PPID,
         not $PPID's immediate parent) must be rejected -- the sole invariant
         the one-hop design exists to enforce. A `sleep` child of pytest is
         live but not an ancestor of the hook process at all."""
         from helpers import run_hook
 
-        sleeper = subprocess.Popen(["sleep", "30"])
-        try:
-            sid = "non-ancestor-claude-pid-session"
-            run_hook(
-                CAPTURE_SESSION_ID_HOOK,
-                {"session_id": sid},
-                extra_env={"CLAUDE_PID": str(sleeper.pid)},
-            )
-            files = self._sessions_files(isolated_home)
-            assert len(files) == 1, f"expected one lookup file, got {files}"
-            assert files[0].name == str(os.getpid()), (
-                "a live non-ancestor CLAUDE_PID must be rejected, falling back to $PPID"
-            )
-        finally:
-            sleeper.terminate()
-            sleeper.wait()
+        sid = "non-ancestor-claude-pid-session"
+        run_hook(
+            CAPTURE_SESSION_ID_HOOK,
+            {"session_id": sid},
+            extra_env={"CLAUDE_PID": str(live_pid)},
+        )
+        files = self._sessions_files(isolated_home)
+        assert len(files) == 1, f"expected one lookup file, got {files}"
+        assert files[0].name == str(os.getpid()), (
+            "a live non-ancestor CLAUDE_PID must be rejected, falling back to $PPID"
+        )
 
     def _run_capturing_stderr(
         self, payload: str, extra_env: dict | None = None
@@ -164,8 +198,15 @@ class TestCaptureSessionId:
             env=env,
         )
 
-    def test_empty_session_id_writes_nothing_with_stderr_diagnostic(self, isolated_home):
-        result = self._run_capturing_stderr(json.dumps({"session_id": ""}))
+    @pytest.mark.parametrize(
+        "payload_fields",
+        [{}, {"hook_event_name": "SessionStart", "source": "resume"}],
+        ids=["no-event-name", "session-start"],
+    )
+    def test_empty_session_id_writes_nothing_with_stderr_diagnostic(self, isolated_home, payload_fields):
+        """With a resume source beside it, an empty id must not take the resume source's place
+        when the hook splits the two fields it reads from the payload."""
+        result = self._run_capturing_stderr(json.dumps({**payload_fields, "session_id": ""}))
         assert result.returncode == 0
         assert self._sessions_files(isolated_home) == []
         assert "[capture-session-id]" in result.stderr
@@ -267,12 +308,12 @@ class TestCaptureSessionId:
         session's active markers must stay byte-identical under their old id
         and none may appear under the new one: every gate keys on the caller's
         current id, so a carried-over bypass would silently authorize the new
-        session. The markers hold a sentinel PID that differs from the live
-        one, so a rewrite of them is visible."""
+        session."""
         old_id = "predecessor-session-before-clear"
         new_id = "successor-session-after-clear"
-        sentinel_pid = "1\n"
-        pid_lookup = isolated_home / ".claude" / "sessions" / str(os.getpid())
+        config_dir = isolated_home / ".claude"
+        old_marker_content = _active_bypass_marker_content(_dead_pid())
+        pid_lookup = config_dir / "sessions" / str(os.getpid())
 
         started = self._run_capturing_stderr(
             json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": old_id})
@@ -281,12 +322,9 @@ class TestCaptureSessionId:
         assert pid_lookup.read_text().split("\n")[0] == old_id
 
         old_markers = [
-            isolated_home / ".claude" / ".handoff-active.d" / old_id,
-            isolated_home / ".claude" / ".ready-for-review-active.d" / old_id,
+            _write_active_bypass_marker_file(config_dir, marker_dir_name, old_id, old_marker_content)
+            for marker_dir_name in (".handoff-active.d", ".ready-for-review-active.d")
         ]
-        for marker in old_markers:
-            marker.parent.mkdir(parents=True)
-            marker.write_text(sentinel_pid)
 
         cleared = self._run_capturing_stderr(
             json.dumps({"hook_event_name": "SessionStart", "source": "clear", "session_id": new_id})
@@ -295,30 +333,24 @@ class TestCaptureSessionId:
         assert cleared.returncode == 0
         assert pid_lookup.read_text().split("\n")[0] == new_id
         for marker in old_markers:
-            assert marker.read_text() == sentinel_pid
+            assert marker.read_text() == old_marker_content
         assert list((isolated_home / ".claude").glob(f".*-active.d/{new_id}")) == []
 
     def test_traversal_session_id_does_not_overwrite_active_marker_canary(
         self, isolated_home
     ):
-        """The lookup file (sessions/$CLAUDE_PID) is keyed by claude_pid, not
-        session_id, so it isn't this hook's traversal sink. The active.d
-        rewrite loop is: it builds `$_active_dir/$SESSION_ID` directly from
-        the payload and, when that path already exists, overwrites it with
-        the resolved claude_pid — an escape here truncates and rewrites an
-        attacker-chosen file. A session_id of '../canary' with
-        .plan-review-active.d present must not touch a file living one
-        level up, in ~/.claude directly."""
+        """The resume repoint builds `$_active_dir/$SESSION_ID` from the payload, so an unvalidated
+        '../canary' id would replace a file one level up, in ~/.claude. The canary is planted in that shape."""
         active_dir = isolated_home / ".claude" / ".plan-review-active.d"
         active_dir.mkdir(parents=True)
         canary = plant_traversal_canary(isolated_home)
+        canary.write_text(_active_bypass_marker_content(_dead_pid()))
+        canary_state = _marker_state(canary)
 
-        result = self._run_capturing_stderr(
-            json.dumps({"session_id": TRAVERSAL_SESSION_ID})
-        )
+        result = self._run_capturing_stderr(_resume_payload(TRAVERSAL_SESSION_ID))
 
         assert result.returncode == 0
-        assert canary.read_text() == CANARY_CONTENT
+        _assert_marker_untouched(canary, canary_state)
         assert self._sessions_files(isolated_home) == []
         assert "[capture-session-id]" in result.stderr
         assert "not a valid path component" in result.stderr
@@ -356,3 +388,393 @@ class TestCaptureSessionId:
         assert self._sessions_files(isolated_home) == []
         assert "[capture-session-id]" in result.stderr
         assert "could not resolve start time" in result.stderr
+
+    def test_resume_skips_idle_expired_marker_and_repoints_fresh_one(self, isolated_home):
+        """An idle-expired marker must stay expired across a resume: the hook never
+        repoints it, whatever PID it holds. `.plan-review-active.d` sorts after
+        `.handoff-active.d`, so its repoint shows the loop moves past a skipped entry.
+        A fresh marker under a session id that extends the resumed one stays untouched, so
+        the loop addresses only `<dir>/<session id>` and never a prefix match.
+        An earlier-sorting directory with no entry for this session does not stop the loop."""
+        sid = "resume-expired-and-fresh-session"
+        config_dir = isolated_home / ".claude"
+        stale_content = _active_bypass_marker_content(_dead_pid())
+        other_session_marker = _write_active_bypass_marker_file(
+            config_dir, ".aaa-active.d", "resume-other-session", stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
+        )
+        expired_marker = _write_active_bypass_marker_file(
+            config_dir, ".handoff-active.d", sid, stale_content, age_seconds=_EXPIRED_MARKER_AGE_SECONDS
+        )
+        sibling_marker = _write_active_bypass_marker_file(
+            config_dir, ".handoff-active.d", f"{sid}-sibling", stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
+        )
+        fresh_marker = _write_active_bypass_marker_file(
+            config_dir, ".plan-review-active.d", sid, stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
+        )
+        other_session_state = _marker_state(other_session_marker)
+        expired_state = _marker_state(expired_marker)
+        sibling_state = _marker_state(sibling_marker)
+        fresh_mtime = fresh_marker.stat().st_mtime_ns
+
+        result = self._run_capturing_stderr(_resume_payload(sid))
+
+        assert result.returncode == 0
+        _assert_marker_untouched(other_session_marker, other_session_state)
+        _assert_marker_untouched(expired_marker, expired_state)
+        _assert_marker_untouched(sibling_marker, sibling_state)
+        _assert_marker_repointed_to_hook_pid(fresh_marker, fresh_mtime)
+        assert result.stderr == ""
+
+    @pytest.mark.parametrize(
+        "malformed_content",
+        ["", "0\n"],
+        ids=["empty", "zero"],
+    )
+    def test_resume_leaves_fresh_malformed_pid_marker_untouched(self, isolated_home, malformed_content):
+        """A fresh marker whose content is not a positive PID is left for the predicate to
+        evict. An empty one is what `marker.sh activate`'s truncating write leaves before its
+        content lands, so a resume on the same session id can meet one."""
+        sid = "resume-malformed-pid-session"
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            malformed_content,
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+
+        result = self._run_capturing_stderr(_resume_payload(sid))
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        assert result.stderr == ""
+
+    def test_resume_repoints_fresh_marker_and_keeps_its_mtime(self, isolated_home):
+        """Keeping the mtime means a resume never moves the marker's idle window."""
+        sid = "resume-fresh-session"
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        mtime_before = marker.stat().st_mtime_ns
+
+        result = self._run_capturing_stderr(_resume_payload(sid))
+
+        assert result.returncode == 0
+        _assert_marker_repointed_to_hook_pid(marker, mtime_before)
+        assert result.stderr == ""
+
+    def test_resume_repoints_only_the_markers_under_the_config_dir_override(self, isolated_home, tmp_path):
+        """A set CLAUDE_CONFIG_DIR replaces `$HOME/.claude` as the repoint's search root."""
+        sid = "resume-config-dir-override-session"
+        override_dir = tmp_path / "profile"
+        override_marker = _write_active_bypass_marker_file(
+            override_dir,
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        home_marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        override_mtime = override_marker.stat().st_mtime_ns
+        home_state = _marker_state(home_marker)
+
+        result = self._run_capturing_stderr(
+            _resume_payload(sid), extra_env={"CLAUDE_CONFIG_DIR": str(override_dir)}
+        )
+
+        assert result.returncode == 0
+        _assert_marker_repointed_to_hook_pid(override_marker, override_mtime)
+        _assert_marker_untouched(home_marker, home_state)
+        assert result.stderr == ""
+
+    def test_resume_reads_the_live_owner_registry_under_the_config_dir_override(
+        self, isolated_home, tmp_path, live_pid
+    ):
+        """The live-owner registry is read from the CLAUDE_CONFIG_DIR override, so a marker whose
+        live owner is registered there stays untouched."""
+        sid = "resume-config-dir-override-live-owner-session"
+        # `_seed_session` writes under `<home>/.claude`, so `tmp_path` stands in as the override's
+        # parent, and nothing is registered under `isolated_home`. The assertion fails loudly if a
+        # fixture relayout makes HOME and the override one directory.
+        override_dir = tmp_path / ".claude"
+        assert override_dir.resolve() != (isolated_home / ".claude").resolve()
+        _seed_session(tmp_path, sid, live_pid)
+        marker = _write_active_bypass_marker_file(
+            override_dir,
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(live_pid),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+
+        result = self._run_capturing_stderr(
+            _resume_payload(sid), extra_env={"CLAUDE_CONFIG_DIR": str(override_dir)}
+        )
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        assert result.stderr == ""
+
+    def test_resume_behind_shim_repoints_fresh_marker_to_claude_pid_not_shim_pid(self, isolated_home):
+        """The hook runs as a child of `sh`, so its `$PPID` is the shell's pid. The marker must hold
+        `$CLAUDE_PID` (pytest's own pid), the process the gates probe for liveness, and not the
+        shell's pid, which exits as soon as the hook returns."""
+        sid = "resume-behind-shim-session"
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        mtime_before = marker.stat().st_mtime_ns
+        env = {**os.environ, "HOME": str(isolated_home), "CLAUDE_PID": str(os.getpid())}
+
+        result = subprocess.run(
+            ["sh", "-c", f'"{CAPTURE_SESSION_ID_HOOK}"; true'],
+            input=_resume_payload(sid),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+
+        _assert_marker_repointed_to_hook_pid(marker, mtime_before)
+        assert result.stderr == ""
+
+    @pytest.mark.parametrize("owner", ["second-process", "hook-own-pid"])
+    def test_resume_leaves_fresh_marker_holding_live_pid_untouched(self, isolated_home, live_pid, owner):
+        """A marker holding a live PID that the `sessions/` registry ties to the resumed id is
+        left alone. A second live process on the same session id, such as a headless
+        `claude -p --continue`, may also fire a `resume` SessionStart. Repointing the owner's
+        marker to it would let the owner's next gate check evict the marker once
+        that process exits. `hook-own-pid` models an in-process `/resume`. No `sessions/` entry
+        is seeded, so only the hook's own lookup write ties the PID to the id. The case therefore
+        pins that the lookup write runs before the loop. The later dead-PID marker's repoint shows
+        the loop moves past that skip."""
+        sid = "resume-live-owner-session"
+        config_dir = isolated_home / ".claude"
+        if owner == "second-process":
+            owner_pid = live_pid
+            _seed_session(isolated_home, sid, owner_pid)
+        else:
+            owner_pid = os.getpid()
+        marker = _write_active_bypass_marker_file(
+            config_dir,
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(owner_pid),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        later_marker = _write_active_bypass_marker_file(
+            config_dir,
+            ".plan-review-active.d",
+            sid,
+            _active_bypass_marker_content(_dead_pid()),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+        later_mtime = later_marker.stat().st_mtime_ns
+
+        result = self._run_capturing_stderr(_resume_payload(sid))
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        _assert_marker_repointed_to_hook_pid(later_marker, later_mtime)
+        assert result.stderr == ""
+
+    @pytest.mark.parametrize(
+        ("registered_session_id", "registered_start_time"),
+        [
+            ("successor-session-after-clear", None),
+            # No live process started at the epoch, so this start time never matches live_pid's.
+            (_UNTIED_LIVE_PID_SESSION_ID, "Thu Jan  1 00:00:00 1970"),
+        ],
+        ids=["another-session", "stale-start-time"],
+    )
+    def test_resume_repoints_fresh_marker_holding_live_pid_not_tied_to_the_session(
+        self, isolated_home, live_pid, registered_session_id, registered_start_time
+    ):
+        """A live stored PID that its `sessions/` entry does not tie to the resumed id is
+        repointed. After a `/clear` the old process stays alive under another session id,
+        so a resume of the old id in a second process must still take that id's markers.
+        Otherwise the resumed bypass dies when the old process exits. A reused PID leaves
+        an entry naming the resumed id under another process's start time, so the tie
+        checks the start time too."""
+        sid = _UNTIED_LIVE_PID_SESSION_ID
+        _seed_session(isolated_home, registered_session_id, live_pid, start_time=registered_start_time)
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(live_pid),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        mtime_before = marker.stat().st_mtime_ns
+
+        result = self._run_capturing_stderr(_resume_payload(sid))
+
+        assert result.returncode == 0
+        _assert_marker_repointed_to_hook_pid(marker, mtime_before)
+        assert result.stderr == ""
+
+    def test_unwritable_lookup_path_emits_only_the_hook_diagnostic(self, isolated_home):
+        """A lookup path the hook cannot open yields its one diagnostic line, with
+        bash's own redirect error kept off stderr."""
+        lookup_path = isolated_home / ".claude" / "sessions" / str(os.getpid())
+        lookup_path.mkdir(parents=True)
+
+        result = self._run_capturing_stderr(json.dumps({"session_id": "unwritable-lookup-session"}))
+
+        assert result.returncode == 0
+        assert lookup_path.is_dir()
+        assert result.stderr == (
+            f"[capture-session-id] could not write lookup file {lookup_path}; "
+            "respond-pr skill will fail at Step 0\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("failing_tool", "stub_failure_arm"),
+        [
+            ("mktemp", "echo 'stub mktemp failed' >&2; exit 1"),
+            ("touch", "echo 'stub touch failed' >&2; exit 1"),
+            ("mv", "echo 'stub mv failed' >&2; exit 1"),
+            # The named temp's directory does not exist, so the `printf` redirect cannot open it.
+            ("mktemp", "printf '%s\\n' \"${1%/*}/missing-dir/${1##*/}\"; exit 0"),
+        ],
+        ids=["mktemp", "touch", "mv", "printf-redirect"],
+    )
+    def test_failed_repoint_keeps_marker_and_moves_on(
+        self, isolated_home, tmp_path, failing_tool, stub_failure_arm
+    ):
+        """A step failing partway leaves the marker's prior bytes, no temp file and one
+        diagnostic. Neither the stub's own stderr line nor bash's redirect error may
+        reach the hook's stderr."""
+        sid = "resume-failed-repoint-session"
+        config_dir = isolated_home / ".claude"
+        stale_content = _active_bypass_marker_content(_dead_pid())
+        failing_marker = _write_active_bypass_marker_file(
+            config_dir, ".handoff-active.d", sid, stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
+        )
+        later_marker = _write_active_bypass_marker_file(
+            config_dir, ".plan-review-active.d", sid, stale_content, age_seconds=_FRESH_MARKER_AGE_SECONDS
+        )
+        failing_mtime = failing_marker.stat().st_mtime_ns
+        later_mtime = later_marker.stat().st_mtime_ns
+        stub_body = (
+            'case "$*" in\n'
+            f"  *{shlex.quote(str(failing_marker.parent))}*) {stub_failure_arm} ;;\n"
+            "esac\n"
+            'exec "$REAL" "$@"'
+        )
+        shim_env = real_binary_shim_env(tmp_path / "stub-bin", {failing_tool: stub_body})
+
+        result = self._run_capturing_stderr(_resume_payload(sid), extra_env=shim_env)
+
+        assert result.returncode == 0
+        assert failing_marker.read_text() == stale_content
+        assert failing_marker.stat().st_mtime_ns == failing_mtime
+        assert list(failing_marker.parent.iterdir()) == [failing_marker]
+        _assert_marker_repointed_to_hook_pid(later_marker, later_mtime)
+        assert result.stderr == (
+            f"[capture-session-id] could not repoint {failing_marker}; "
+            "the next gate check evicts it if its stored PID is dead\n"
+        )
+
+    @pytest.mark.parametrize(
+        "payload_fields",
+        [
+            {"hook_event_name": "SubagentStart"},
+            {},
+            {"source": "resume"},
+            {"hook_event_name": "SessionStart", "source": "compact"},
+            {"hook_event_name": "SessionStart"},
+            {"hook_event_name": "SubagentStart", "source": "resume"},
+            {"hook_event_name": "SessionStart", "source": "startup"},
+            {"hook_event_name": "SessionStart", "source": "clear"},
+        ],
+        ids=[
+            "subagent-start",
+            "no-event-name",
+            "resume-source-without-event-name",
+            "compact",
+            "session-start-without-source",
+            "subagent-start-with-resume-source",
+            "startup",
+            "clear",
+        ],
+    )
+    @pytest.mark.parametrize("stored_pid_owner", ["dead-pid", "hook-own-pid"])
+    def test_non_resume_payload_leaves_fresh_marker_untouched(self, isolated_home, payload_fields, stored_pid_owner):
+        """The event name must be positively `SessionStart`, so a payload with a `source` but no
+        event name must not repoint."""
+        sid = "non-resume-session"
+        stored_pid = _dead_pid() if stored_pid_owner == "dead-pid" else os.getpid()
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(stored_pid),
+            age_seconds=_FRESH_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+
+        result = self._run_capturing_stderr(json.dumps({**payload_fields, "session_id": sid}))
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        assert result.stderr == ""
+
+    @pytest.mark.parametrize(
+        "payload_fields",
+        [
+            {"hook_event_name": "SubagentStart"},
+            {"hook_event_name": "SessionStart", "source": "compact"},
+            {"hook_event_name": "SessionStart", "source": "resume"},
+        ],
+        ids=["subagent-start", "compact", "resume"],
+    )
+    @pytest.mark.parametrize("stored_pid_owner", ["hook-own-pid", "live-pid-of-another-session"])
+    def test_idle_expired_marker_holding_live_pid_is_never_repointed(
+        self, isolated_home, live_pid, payload_fields, stored_pid_owner
+    ):
+        """An idle-expired marker is never repointed, whatever live PID it holds. The
+        `hook-own-pid` marker is also protected by the registry skip, since the hook's lookup
+        write ties its PID to the session id. The `live-pid-of-another-session` marker has no
+        such tie, so on a resume only the idle-window check keeps it from the repoint, and on
+        any other event the event gate and the idle-window check each do."""
+        sid = "expired-live-pid-session"
+        if stored_pid_owner == "hook-own-pid":
+            stored_pid = os.getpid()
+        else:
+            stored_pid = live_pid
+            _seed_session(isolated_home, "successor-session-after-clear", stored_pid)
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            ".handoff-active.d",
+            sid,
+            _active_bypass_marker_content(stored_pid),
+            age_seconds=_EXPIRED_MARKER_AGE_SECONDS,
+        )
+        state_before = _marker_state(marker)
+
+        result = self._run_capturing_stderr(json.dumps({**payload_fields, "session_id": sid}))
+
+        assert result.returncode == 0
+        _assert_marker_untouched(marker, state_before)
+        assert result.stderr == ""
+        if stored_pid_owner == "hook-own-pid":
+            lookup_lines = (isolated_home / ".claude" / "sessions" / str(os.getpid())).read_text().split("\n")
+            assert lookup_lines[0] == sid, "the hook's lookup write must tie the stored PID to the session id"

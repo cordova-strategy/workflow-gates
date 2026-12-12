@@ -326,22 +326,19 @@ _status_reconciliation_flag() {
 # never itself extend a marker's life.
 # A bypass-release check reaches only the predicate's verdict, never the --pid-alive probe's.
 # `docs/cursor-adapter.md` § "Limitations" records the sandbox case the probe serves.
-# The PID read and the `^[0-9]+$` grammar repeat
-# _lib_active_bypass_marker_live's, so they must change together.
 # Session-id validity is the caller's contract here, while the predicate checks
 # it itself.
 # Known bound: if a process `kill -0` cannot signal reuses a dead session's PID
 # within the window, its marker prints live here.
 # Known bound: a hung probe costs the _lib_capped cap (5 seconds plus the
 # 2-second grace) per fresh dead-PID marker.
+# Known bound: a hung `find` costs that cap twice per well-formed marker.
 _status_report_active_bypass() {
   local label="$1" dir_name="$2" session_id="$3"
   local marker_path="$CONFIG_DIR/$dir_name/$session_id"
   local stored_pid probe_output liveness_status
   if [ -f "$marker_path" ]; then
-    stored_pid=$(_lib_capped cat "$marker_path" 2>/dev/null | _lib_capped tr -d '[:space:]' 2>/dev/null) || true
-    if [[ "$stored_pid" =~ ^[0-9]+$ ]] && ! kill -0 "$stored_pid" 2>/dev/null \
-      && [ -n "$(_lib_capped find "$marker_path" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
+    if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker_path") && ! kill -0 "$stored_pid" 2>/dev/null; then
       if probe_output=$(_lib_capped python3 -I "$CLEAR_STALE_SCRIPT" --pid-alive "$stored_pid" 2>/dev/null) \
         && [ "$probe_output" = alive ]; then
         printf '  %s: live (bypass marker present for this session)\n' "$label"

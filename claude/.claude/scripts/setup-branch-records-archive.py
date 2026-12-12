@@ -67,9 +67,9 @@ Other refusals and their next steps:
   any failed create or link in the real form: an agent stops, and the engineer fixes it by hand (step 5).
     When an entry appeared at the root path or a readiness path, rerun `--check` instead.
     The reason names the step's role and the error's text, with no file name.
-  a smoke-test failure: run § "Setup"'s smoke-test block on the folder the smoke test ran in
-    (`~/.local/state` for `--default-folder`, otherwise the named folder) to see the tool's own message,
-    or choose another folder. The reason carries none of the tool's output.
+  a smoke-test failure: the engineer runs § "Setup"'s smoke-test block on the folder the smoke test ran in
+    (`~/.local/state` for `--default-folder`, otherwise the named folder) for the tool's own message, or chooses another
+    folder. The reason carries none of the tool's output.
   a failed `config-set.sh`: its own stderr and `docs/config-file.md` § "Writing a value".
   a sibling script (config-get.sh, config-set.sh or review-ledger.sh) that cannot start: the reason is the exception's type
     name only. Repair the claude-config install so it can run, then rerun --check.
@@ -95,7 +95,7 @@ Known limits:
 - No call is time-capped, so a stalled volume hangs the run until it is interrupted. A call stuck in uninterruptible I/O can
   outlast all three signals, and § "Setup" step 6 recovers what a SIGKILL then leaves.
 - The disk check identifies a mount point, not a drive. It does not prove the folder is the same directory at both comparisons,
-  and a volume that drops and returns between the readiness file's create and the recheck can pass it.
+  and a volume that drops before the readiness file's create and returns before the recheck can pass it.
 - When the disk recheck fails after the volume changed, the undo unlinks the readiness file by path and does not prove it is
   the file this run created.
 - A SIGKILL, or any signal, first or later, during the key line or the undo, can leave:
@@ -105,7 +105,7 @@ Known limits:
   - a live archive with the key on.
   The key line may be missing.
 - One interrupt landing inside a create call or the scratch removal can leave that call's entry, or part of the scratch
-  directory, because an entry is recorded for the undo only after its creating call returns.
+  directory, because every entry but the root link is recorded for the undo only after its creating call returns.
 - The named folder's owner is not checked, nor whether group and other are shut out of it.
 - The named folder is not checked against the root's own path. An empty `~/.local/state` passes, and the root then links to
   the folder that holds it.
@@ -153,7 +153,7 @@ NEXT_ENVIRONMENT = (
 NEXT_CHOOSE_FOLDER = "the engineer chooses the default folder or names one (step 2)"
 NEXT_HAND_FIX = "an agent stops, and the engineer fixes it by hand (step 5)"
 NEXT_PREVIEW_AGAIN = "preview again with --check --folder and ask the engineer, and never reuse a mount point from a refusal"
-NEXT_SMOKE_BLOCK = "run the smoke-test block on that folder to see the tool's own message, or choose another folder"
+NEXT_SMOKE_BLOCK = "the engineer runs the smoke-test block on that folder for the tool's own message, or chooses another folder"
 NEXT_RERUN_CHECK = "rerun --check"
 NEXT_STEP_6 = "rerun --check and follow step 6"
 NEXT_KEY_ROW = (
@@ -479,7 +479,10 @@ class ArchiveSetup:
         return next((line for line in result.stdout.splitlines() if line.startswith(ARCHIVE_LINE_PREFIX)), None)
 
     def read_key_state(self) -> str | None:
-        """Exit 1 of config-get.sh also covers an unreadable key, so `clear-stale` is read first."""
+        """config-get.sh exits 1 for an off key and for an unreadable one.
+
+        Only an off key leaves `clear-stale` with no `Archive:` line.
+        """
         archive_line = self.clear_stale_archive_line()
         returncode = run_sibling_script("config-get.sh", KEY_NAME).returncode
         if returncode == 0:

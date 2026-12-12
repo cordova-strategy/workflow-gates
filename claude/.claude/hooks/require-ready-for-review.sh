@@ -58,9 +58,8 @@
 #   releases.
 #
 # Known gaps:
-# - The default-branch bypass runs before any command-type check, so
-#   `gh pr create` from the default branch is also exempted — believed inert
-#   in practice, since gh errors on a same-branch PR regardless of this hook.
+# - The default-branch bypass applies to every gated command, so
+#   `gh pr create` and `gh pr ready` from the default branch are also exempted.
 # - The gh pr ready and gh pr create arms detect via plain-text regex on the
 #   literal `gh pr ready`/`gh pr create` tokens, not the git-push arm's
 #   token-walking tokenizer, so a full-path invocation (`/usr/bin/gh pr
@@ -105,6 +104,17 @@
 # - The completion marker names the cwd's HEAD at hook time, not the target
 #   of the command, so a create chained after a commit, checkout, or cd is
 #   authorized by the marker recorded before it.
+# - The gate judges the session cwd's repository, branch, PR and HEAD, not the
+#   command's target.
+#   So from the default branch, or from a branch with no open PR, a push of
+#   another branch skips the completion-marker check, even when that branch has
+#   an open PR.
+#   Not closed here: closing it means looking up the PR and the tip of each
+#   branch a push names, not only of the cwd's branch.
+# - The gate skips its checks when git answers the repo-root lookup with 128, as
+#   it does outside any work tree, inside `.git` and in a bare repository.
+#   A session can enter that state itself, such as by running `cd .git` in an
+#   earlier Bash call.
 # - The gh pr create/gh pr ready detection misses shapes including these, so a
 #   live marker still releases a push chained with one of them:
 #   - a glued single `&` (`git push origin feature &gh pr create`)
@@ -118,19 +128,23 @@
 #   gate run is active. The recovery is rewording it.
 # - A failed or timed-out eviction `rm` can leave a marker that a later check reads live.
 # Every git rev-parse/symbolic-ref call in this script, and the gh pr view
-# network call, are capped via _lib_capped, so a stalled filesystem, locked
-# index, or hanging gh fails fast (5s) instead of hanging indefinitely.
-# Two independent paths allow outright on timeout. A REPO_ROOT timeout
-# exits 0 immediately. A gh pr view timeout allows via the same
-# empty-output check that handles gh failing outright (see that call
-# site's own comment below).
+# network call, are capped via _lib_capped, so a locked index or hanging gh
+# fails fast (5s) instead of hanging indefinitely.
+# The `cd "$CWD"` before the repo-root, current-branch, `gh pr view` and HEAD
+# lookups has no time limit, so a session cwd on a stalled filesystem can still
+# hang the gate.
+# A gh pr view timeout allows outright, through the same empty-output check that
+# handles gh failing outright (see that call site's own comment below).
 # A CURRENT_BRANCH timeout, or a candidate-loop timeout in isolation, does
 # not allow directly: it withholds the default-branch bypass and lets the
 # gate below decide, which can still deny.
 # DEFAULT_BRANCH resolves via _lib_default_branch_or_guess (see _lib.sh for
 # the resolution recipe). A symbolic-ref or verify timeout alone only
 # withholds the bypass if the candidate loop also fails.
-# Only CURRENT_HEAD fails closed on that timeout (see its own comment below).
+# The repo-root lookup and CURRENT_HEAD fail closed on a timeout (see
+# `_lib_gate_repo_root_status_or_deny` in `_lib.sh` and CURRENT_HEAD's own
+# comment below).
+# The repo-root lookup also denies when `cd` cannot enter the session cwd.
 #
 # Dispatch: wired on the PreToolUse `Bash` matcher with NO `if`-condition —
 # intentional, because a prefix glob (`Bash(gh pr create *)`) cannot deliver
@@ -365,6 +379,8 @@ fi
 
 # Are we in a git repo?
 REPO_ROOT=$(cd "$CWD" 2>/dev/null && _lib_capped git rev-parse --show-toplevel 2>/dev/null)
+REPO_ROOT_STATUS=$?
+_lib_gate_repo_root_status_or_deny "$REPO_ROOT_STATUS"
 if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi

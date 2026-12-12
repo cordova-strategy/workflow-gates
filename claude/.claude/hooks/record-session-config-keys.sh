@@ -43,7 +43,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
   exit 0
 fi
 
-# Repo CLAUDE.md "Hook defense-in-depth".
+# .claude/rules/hook-conventions.md "Hook defense-in-depth".
 event_name=$(printf '%s\n' "$INPUT" | _lib_jq -r '.hook_event_name // empty') || exit 0
 [ "$event_name" = SessionStart ] || exit 0
 
