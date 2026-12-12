@@ -219,7 +219,7 @@ verdict = "split pending"
 seam = "Test-class families following the ledger library's validation and render halves: append (`TestReviewLedgerAppendHappyPath`, `TestReviewLedgerRoundValidation`), render (`TestReviewLedgerRenderOutConfinement`), `TestReviewLedgerShow`, `TestReviewLedgerCarryAcrossSessions` and `TestReviewLedgerCreationMode`"
 
 ["claude/.claude/hooks/tests/test_send_back_skipped_self_review.py"]
-ceiling = 2437
+ceiling = 2425
 verdict = "split pending"
 seam = "Test families by concern as plain functions: path floor (`test_path_floor_reviewers_table`), transcript parsing (`test_extract_tool_calls_is_error_absent_false_and_true`), assessment rules (`test_missing_diff_reread_after_last_edit_fails_r5_only`) and hook envelope handling (`test_allow_envelope_preserves_every_other_tool_input_field`)"
 
@@ -259,7 +259,7 @@ verdict = "structural exception"
 reason = "install.sh installs it as a standalone real-file copy at ~/.local/bin/relocate-claude-config that must run while ~/.claude is broken, so it sources no sibling file and every split would change how it is installed (the script's header; install.sh's real-file-copy step)."
 
 ["claude/.claude/scripts/select-tests.py"]
-ceiling = 1486
+ceiling = 1492
 verdict = "split pending"
 seam = "Rule tables (`DOMAIN_RULES`, `CROSS_DOMAIN_EXCEPTIONS`, `GLOBAL_TRIGGER_PATHS`) apart from git plumbing (`compute_changed_paths`), worker sizing (`compute_worker_count`, `pytest_subprocess_env`) and selection logging (`record_selection`)"
 issue = 1603
@@ -375,7 +375,7 @@ verdict = "split pending"
 seam = "Test-class families by check: usage and marker (`TestUsageErrors`, `TestMissingCompletionMarker`, `TestCompletionMarkerSelfConsuming`), hash and identity (`TestBodyHashMismatch`, `TestPrIdentityCrossCheck`), authorship (`TestRequestChangesAuthorshipCheck`), mode and target (`TestModeGating`, `TestTargetArgument`), allowlist (`TestAllowEntryMatcher`, `TestSettingsAllowlistKeepsReviewPrFetchAndPostBehindThePrompt`)"
 
 ["claude/.claude/scripts/tests/test_select_tests.py"]
-ceiling = 4298
+ceiling = 5250
 verdict = "split pending"
 seam = "Test-class families matching the script's parts: selection (`TestSelectPytestTargets`, `TestCursorAdapterSelection`, `TestResolveTargetPaths`), rule-table audits (`TestCrossDomainReadCompleteness`, `TestKnownCrossDomainReadsAudit`, `TestRuleTablePathFidelity`), run and workers (`TestBuildPytestArgv`, `TestComputeWorkerCount`, `TestPytestSubprocessEnv`), git paths (`TestComputeChangedPathsGitSmoke`, `TestComputeChangedPathsFailureModes`), logging (`TestRecordSelection`, `TestRecordSelectionReasonCoverage`), main (`TestMainComposition`)"
 issue = 1603

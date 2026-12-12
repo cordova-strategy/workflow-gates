@@ -12,6 +12,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`select-tests.py` now selects `claude-skills/skills/tests/` and the tests outside it that read `docs/` for a change under `docs/`, instead of every hooks test and, for six docs files, every scripts test.** A test that starts reading `docs/` must now be added to `DOCS_READING_TESTS` in `select-tests.py`, whose comment describes the audit that checks it. The audit's scan is a heuristic that cannot see every read shape, so a reader it misses needs a hand entry.
 - **`skill-review` and `agent-review` cite the files that now hold the rules they name.** `skill-review` items 11a and 12 pointed at the repo-root `CLAUDE.md`, and `agent-review` item 7 named a "Model Routing" heading that no longer exists. Plugin bumped: `skill-management` 5.1.1 → 5.1.2.
 - **The `/code-review` disposition challenge runs on every qualifying round for every stow consumer, with no config key.** A qualifying round with any unbarred row makes one Opus `plan-architect` dispatch at `effort: xhigh`, which the round's fixes wait for. On an account that never set the key, the challenge's stops and halt are new. See `docs/design-decisions/architect-disposition-challenge-standing-rule.md`.
   - A flip the orchestrator does not concede leaves an ADDRESS row ADDRESS with no stop, tagged `disputed-orchestrator`. On a DEFER row it still stops for the engineer.
