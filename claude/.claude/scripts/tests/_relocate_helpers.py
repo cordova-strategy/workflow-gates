@@ -120,7 +120,7 @@ def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:
     - `a.b`, a file whose name differs from the committed sibling `axb` only where the dot is, with a real file
       of the same name in ~/.claude;
     - `projects`, a directory that is not one of the names the script fixes, with a real directory of the same
-      name in ~/.claude;
+      name in ~/.claude and a committed `.local/bin/projects` file whose path ends in that name;
     - `plans`, a directory, with ~/.claude/plans a relative link into it as Stow writes it;
     - a `__pycache__` file inside the committed `hooks`;
     - a top-level `.DS_Store`, which the stow always ignores, so the script gives it no notice.
@@ -129,6 +129,7 @@ def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:
     checkout = _make_git_checkout(tmp_path, "old-repo")
     package = checkout / _CLAUDE_PACKAGE
     (package / "axb").write_text("tracked sibling\n")
+    (checkout / "claude" / ".local" / "bin" / "projects").write_text("tracked wrapper\n")
     (checkout / ".gitignore").write_text("a.b\nprojects/\nplans/\n__pycache__/\n")
     _fixture_git(tmp_path, checkout, "add", "-A")
     _fixture_git(tmp_path, checkout, "commit", "-q", "-m", "tracked sibling and ignore file")

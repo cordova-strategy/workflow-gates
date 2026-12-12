@@ -125,7 +125,7 @@ class TestRelocateClaudeStowArgumentsMatchInstallSh:
     ) -> None:
         """relocate-claude-config.sh cannot source install.sh, so it restates the fixed ignore names, their
         `^\\.claude/<name>$` anchoring and the .DS_Store pattern. Without this pin, a change to install.sh's
-        values would leave a relocation's stow refusing an entry an install links or ignores."""
+        values would leave the two stows treating an entry differently."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         pkg_root = _make_claude_and_claude_skills_repo(tmp_path)

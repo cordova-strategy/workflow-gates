@@ -54,6 +54,8 @@ def test_untracked_entries_are_left_unlinked_and_untouched(tmp_path: Path, mode:
     assert user_projects_dir.is_dir() and not user_projects_dir.is_symlink()
     assert (user_projects_dir / "mine.json").read_text() == "my project state\n"
     assert (package / "projects" / "session.json").read_text() == "package project state\n"
+    assert not os.path.lexists(user_projects_dir / "session.json")
+    assert (home / ".local" / "bin" / "projects").resolve() == new_repo.resolve() / "claude" / ".local" / "bin" / "projects"
     assert (home / ".claude" / "axb").resolve() == (package / "axb").resolve()
     assert (home / ".claude" / "hooks").resolve() == (package / "hooks").resolve()
     assert _skip_notice_lines(result.stdout) == sorted(

@@ -516,8 +516,8 @@ relink_packages() {
   return 0
 }
 
-# Print each path under claude/.claude/ of the physical checkout $1 that git does not track,
-# ignored ones included, with a NUL after each. A successful run ends with `ok`, which no such path equals.
+# Print the untracked paths, ignored ones included, under claude/.claude/ of the physical checkout $1, with a NUL after each.
+# A wholly untracked directory is one path. A successful run ends with `ok`, which no such path equals.
 # Naming the git directory and work tree keeps git from discovering an enclosing repository, and a checkout with no .git of its own fails.
 _list_untracked_claude_paths() {
   env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE \
