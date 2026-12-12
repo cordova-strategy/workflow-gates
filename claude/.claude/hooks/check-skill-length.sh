@@ -1,32 +1,18 @@
 #!/usr/bin/env bash
 # hook-class: gate
 # tier-threat-model: cooperative
-# Gate: block git commit when a staged SKILL.md grows past its per-skill ceiling.
+# Gate: block git commit when a staged SKILL.md grows past its cap.
 #
 # Policy: deny when the staged file is over its limit AND longer than the
 # previously committed version. This allows reducing an already-over-limit
 # file commit by commit without blocking the work, while still catching new
 # bloat.
 #
-# Default limit is 200 lines. Structural-dispatcher skills such as
-# plan-review carry item-ownership / routing tables that legitimately run
-# longer and get a higher cap from limit_for().
-# code-review/SKILL.md is the exception, temporarily capped above the
-# 500-line ceiling (see limit_for()). For the ceiling's source, see:
-# `docs/skills.md` § "Skill architecture notes"
-# plan-review/ROUTING.md shares plan-review/SKILL.md's cap in limit_for(): it
-# holds the item-ownership / spawn-routing table extracted from
-# plan-review/SKILL.md, the same content class the cap was written for.
-# pr-description/DEFAULT_TEMPLATE.md has no override and falls to the
-# 200-line default.
-# Plugin-scoped skills (plugins/*/skills/) currently have no override path
-# and all fall to the 200-line default — extend limit_for() if a plugin
-# skill earns the same exception.
-# pr-description/SKILL.md has its own cap in limit_for().
-# It holds the authoring standard and every check a PR body must pass.
-# It writes one paragraph per line with no hard-wrap, so trimming words never
-# reduces the line count; only removing a whole paragraph, heading, or blank
-# line does.
+# Every gated SKILL.md has one character cap, which limit_for() holds.
+# For why it counts characters and why it has that value, see:
+# `docs/design-decisions/skill-character-cap-for-compaction-reinjection.md`
+# plan-review/ROUTING.md and pr-description/DEFAULT_TEMPLATE.md keep line caps
+# in limit_for(), because their skills Read them at runtime.
 #
 # Dispatched on every Bash tool call; the internal commit-shape check below is
 # the sole dispatch gate. See require-code-review.sh for the same pattern.
@@ -43,12 +29,16 @@
 #
 # Fail posture: the gate denies when _lib.sh cannot be sourced, when the
 # tool-input JSON cannot be parsed, or when the commit shape is undetermined.
+# It also denies every commit-concluding call when _lib.sh lacks the character
+# unit, since an older _lib.sh would read limit_for()'s character cap as no
+# limit and allow every commit.
 # It allows when git cannot resolve REPO_ROOT, whether git is absent, errors
 # or times out.
 #
 # Known gap: some git failures or timeouts inside the length check can
 # falsely deny a commit that stages an over-limit file.
-# A missing awk or grep makes the check silently allow a commit that grows a file past its limit.
+# A missing awk, grep or wc, or a tr or wc that fails during a character count, makes the check silently allow a commit that grows a file past its limit.
+# A stray UTF-8 continuation byte counts as zero characters.
 # A commit aimed at another tree with `git -C` or `cd` is length-checked
 # against the session's index, so growth in the target tree is silently
 # allowed.
@@ -121,6 +111,14 @@ if [ "$GIT_COMMIT_MATCH_STATUS" -ne 0 ]; then
   exit 0
 fi
 
+# Runs before the repo and path filters, so it covers every commit-concluding
+# call, including the commit that reverts a mismatched checkout.
+# The default expansion keeps a bare read from aborting under `set -u` before the deny.
+if [ -z "${_LIB_LENGTH_UNIT_CHARACTERS:-}" ]; then
+  emit_deny "_lib.sh does not define the character length unit that limit_for() below uses, so _lib.sh and this hook come from different versions of the checkout. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository; the user, not the agent, pulls a fix or reverts the checkout's change from a separate terminal."
+  exit 0
+fi
+
 # Resolve the repo from the payload's cwd rather than this hook process's
 # ambient cwd, matching require-code-review.sh's shape -- an ambient-cwd
 # resolution would let a session whose shell drifted to a different working
@@ -133,24 +131,16 @@ if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi
 
-# Per-skill limit override. Listed paths are repo-root-relative.
+# Each gated path's limit. Listed paths are repo-root-relative.
+# A bare number caps lines, and a number plus the unit word caps characters.
 limit_for() {
   case "$1" in
-    # Temporary exception to the 500-line ceiling until #1351 restructures code-review.
-    claude-skills/skills/code-review/SKILL.md)
-      echo 550 ;;
-    claude-skills/skills/plan-review/SKILL.md|claude-skills/skills/plan-review/ROUTING.md)
+    claude-skills/skills/plan-review/ROUTING.md)
       echo 500 ;;
-    claude-skills/skills/pr-description/SKILL.md)
-      echo 250 ;;
-    # Hosts the review-orchestrator dispatch protocol, whose one home is this skill.
-    claude-skills/skills/subagent-delegation/SKILL.md)
-      echo 218 ;;
-    # Hosts the handoff template: check-handoff.py reads its preamble fixture and the compaction hooks' tests read its headings and §3.5 list.
-    claude-skills/skills/handoff/SKILL.md)
-      echo 220 ;;
-    *)
+    claude-skills/skills/pr-description/DEFAULT_TEMPLATE.md)
       echo 200 ;;
+    *)
+      echo "19000 $_LIB_LENGTH_UNIT_CHARACTERS" ;;
   esac
 }
 
@@ -163,12 +153,10 @@ limit_for() {
 #   stow consumer that adopts it, not a claude-config-internal no-op.
 #   Anchored at line start so it cannot also match claude/.claude/skills/
 #   (the stowed source tree).
-# - runtime auxiliary files, matched by exact path in the regex below:
-#   - plan-review/ROUTING.md (limit override in limit_for() above)
-#   - pr-description/DEFAULT_TEMPLATE.md (no override; 200-line default)
-#
-# A repo-root skill has no override path in limit_for() and resolves to the
-# 200-line default, same as plugins/*/skills/.
-_lib_staged_length_gate "$REPO_ROOT" '(claude-skills/skills/|plugins/[^/]+/skills/).+/SKILL\.md|^skills/.+/SKILL\.md$|^\.claude/skills/.+/SKILL\.md$|^claude-skills/skills/plan-review/ROUTING\.md$|^claude-skills/skills/pr-description/DEFAULT_TEMPLATE\.md$' "one or more SKILL.md files grew past their per-skill limit."
+# - runtime auxiliary files, matched by exact path in the regex below, each
+#   with its line cap in limit_for() above:
+#   - plan-review/ROUTING.md
+#   - pr-description/DEFAULT_TEMPLATE.md
+_lib_staged_length_gate "$REPO_ROOT" '(claude-skills/skills/|plugins/[^/]+/skills/).+/SKILL\.md|^skills/.+/SKILL\.md$|^\.claude/skills/.+/SKILL\.md$|^claude-skills/skills/plan-review/ROUTING\.md$|^claude-skills/skills/pr-description/DEFAULT_TEMPLATE\.md$' "one or more skill files grew past their limit. A SKILL.md is counted in characters over the whole file, frontmatter included, and its cap sits a margin below the length at which Claude Code cuts a skill it re-attaches after a compaction, so a skill past the cap can lose its later steps."
 
 exit 0

@@ -15,14 +15,15 @@ from helpers import init_git_repo, init_git_repo_with_commit, installed_locale_w
 
 from ._lib_sh_helpers import (
     _LIB_SH,
+    TWO_BYTE_CHARACTER,
     _commit_staged,
     _lines,
     _stage_file,
+    character_lines,
     isolated_git_config,  # noqa: F401  # autouse fixture: pytest applies it to this module through the import
 )
 
-# Code points that take two, three and four UTF-8 bytes.
-TWO_BYTE_CHARACTER = "é"
+# Code points that take three and four UTF-8 bytes. TWO_BYTE_CHARACTER comes from the shared helpers.
 THREE_BYTE_CHARACTER = "€"
 FOUR_BYTE_CHARACTER = "\U0001F600"
 
@@ -84,7 +85,15 @@ def _write_blob(repo: Path, content: bytes) -> str:
 
 def _blob_length(repo: Path, object_name: str, unit: str, locale: str) -> int:
     result = subprocess.run(
-        ["bash", "-c", f'. {shlex.quote(str(_LIB_SH))}; _lib_blob_length "$1" "$2" "$3"', "bash", str(repo), object_name, unit],
+        [
+            "bash",
+            "-c",
+            f'set -uo pipefail; . {shlex.quote(str(_LIB_SH))}; _lib_blob_length "$1" "$2" "$3"',
+            "bash",
+            str(repo),
+            object_name,
+            unit,
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -154,6 +163,7 @@ def _run_gate(
     """`limit_for_source=None` leaves `limit_for` undefined. `extra_shell` runs after sourcing and before the gate."""
     deny_log = tmp_path / "denials.log"
     script = (
+        "set -uo pipefail\n"
         f". {shlex.quote(str(_LIB_SH))}\n"
         "emit_deny() { printf '%s\\0' \"$1\" >> \"$DENY_LOG\"; }\n"
         f"{limit_for_source or ''}"
@@ -179,14 +189,6 @@ def _repo_with_committed_files(tmp_path: Path, committed: dict[str, bytes]) -> P
     if committed:
         _commit_staged(repo)
     return repo
-
-
-def _character_lines(character_count: int) -> bytes:
-    """`character_count` characters, newlines included, mostly two-byte, so the byte length is not the character length."""
-    line_characters = 100
-    whole_lines, remainder = divmod(character_count, line_characters)
-    text = (TWO_BYTE_CHARACTER * (line_characters - 1) + "\n") * whole_lines + TWO_BYTE_CHARACTER * remainder
-    return text.encode()
 
 
 def _two_line_characters(character_count: int) -> bytes:
@@ -221,7 +223,7 @@ class TestGateUnitSelection:
 
     def test_characters_limit_allows_multi_byte_lines_at_exactly_the_limit(self, tmp_path: Path) -> None:
         repo = _repo_with_committed_files(tmp_path, {})
-        content = _character_lines(CHARACTER_LIMIT)
+        content = character_lines(CHARACTER_LIMIT)
         _stage_file(repo, "a.md", content)
 
         run = _run_gate(repo, tmp_path, _limit_for_source({"a.md": CHARACTER_LIMIT_OUTPUT}))
@@ -230,8 +232,8 @@ class TestGateUnitSelection:
         assert run.denials == []
 
     def test_characters_limit_denies_one_character_over_a_committed_copy_at_the_limit(self, tmp_path: Path) -> None:
-        repo = _repo_with_committed_files(tmp_path, {"a.md": _character_lines(CHARACTER_LIMIT)})
-        _stage_file(repo, "a.md", _character_lines(CHARACTER_LIMIT + 1))
+        repo = _repo_with_committed_files(tmp_path, {"a.md": character_lines(CHARACTER_LIMIT)})
+        _stage_file(repo, "a.md", character_lines(CHARACTER_LIMIT + 1))
 
         run = _run_gate(repo, tmp_path, _limit_for_source({"a.md": CHARACTER_LIMIT_OUTPUT}))
 
@@ -282,6 +284,21 @@ class TestGateUnitSelection:
         assert f"{lines_path}: 201 lines (was 200, limit 200)" in run.deny_lines()
         assert f"{characters_path}: 19001 characters (was 19000, limit 19000)" in run.deny_lines()
         assert base_calls_log.read_text().splitlines() == ["called"]
+
+
+class TestGateDenyText:
+    def test_deny_tells_the_reader_to_return_to_the_was_figure_or_the_limit_whichever_is_larger(
+        self, tmp_path: Path
+    ) -> None:
+        """The predicate allows a count at or under the larger of `was` and the limit, so the deny says so."""
+        repo = _repo_with_committed_files(tmp_path, {"a.md": _lines("a", LINE_LIMIT + 50).encode()})
+        _stage_file(repo, "a.md", _lines("a", LINE_LIMIT + 51).encode())
+
+        run = _run_gate(repo, tmp_path, _limit_for_source({"a.md": str(LINE_LIMIT)}))
+
+        assert len(run.denials) == 1
+        assert 'Bring each listed count back to its "was" figure or its limit, whichever is larger' in run.denials[0]
+        assert "a.md: 251 lines (was 250, limit 200)" in run.deny_lines()
 
 
 class TestGateBadLimitOutput:
