@@ -129,14 +129,17 @@ def _resolve_repo_path_expr(
 
 
 def _resolve_module_level_repo_paths(source: str, *, test_file_relpath: str) -> dict[str, str]:
-    """Maps each module-level, single-`Name`-target assignment in `source`
+    return _resolve_module_level_repo_paths_in_tree(ast.parse(source), test_file_relpath=test_file_relpath)
+
+
+def _resolve_module_level_repo_paths_in_tree(tree: ast.Module, *, test_file_relpath: str) -> dict[str, str]:
+    """Maps each module-level, single-`Name`-target assignment in `tree`
     to the repo-relative prefix string it resolves to, walking `tree.body`
     in source order and never descending into a FunctionDef, ClassDef, or
     If. A name rebound to an unresolvable expression shadows any seed of
     the same name in the returned environment, rather than falling back to
     the seed.
     """
-    tree = ast.parse(source)
     env: dict[str, str | None] = dict(_SEED_REPO_PATHS)
     resolved: dict[str, str] = {}
     for node in tree.body:
@@ -200,10 +203,14 @@ def _importers_outside_selection(importers: set[str], target_paths: tuple[str, .
 
 
 def _imported_module_basenames(source: str) -> set[str]:
-    """The last dotted segment of every module and imported name in `source`'s
+    return _imported_module_basenames_in_tree(ast.parse(source))
+
+
+def _imported_module_basenames_in_tree(tree: ast.Module) -> set[str]:
+    """The last dotted segment of every module and imported name in `tree`'s
     import statements. A mention in a comment or string does not count."""
     basenames: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             basenames.update(alias.name.rsplit(".", 1)[-1] for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -341,7 +348,7 @@ def _docs_read_summary(key: str, source: str) -> _DocsReadSummary:
         "ignored_node_ids": _prose_and_needle_node_ids(tree),
         "repo_root_names": {
             "REPO_ROOT",
-            *(name for name, prefix in _resolve_module_level_repo_paths(source, test_file_relpath=key).items()
+            *(name for name, prefix in _resolve_module_level_repo_paths_in_tree(tree, test_file_relpath=key).items()
               if prefix == ""),
         },
     }
@@ -355,7 +362,7 @@ def _docs_read_summary(key: str, source: str) -> _DocsReadSummary:
             first_line_by_referenced_name[referenced] = min(lineno, first_line_by_referenced_name.get(referenced, lineno))
     definitions = _top_level_definitions(tree)
     return _DocsReadSummary(
-        imported_basenames=_imported_module_basenames(source),
+        imported_basenames=_imported_module_basenames_in_tree(tree),
         first_signal=min((signal for signals, _ in scan_by_statement_id.values() for signal in signals), default=None),
         first_line_by_referenced_name=first_line_by_referenced_name,
         referenced_names_by_definition={
@@ -1017,6 +1024,22 @@ class TestDocsReadingTestsAudit:
                 _UNDER_SKILLS_TESTS,
                 ("SKILLS_TESTS_DIR",),
                 id="listed-reader-under-skills-tests",
+            ),
+            pytest.param(
+                _synthetic_audit_inputs(
+                    flagged=(_SELECTED_BY_DOCS_CHANGE,),
+                    unseen_readers=(_SELECTED_BY_DOCS_CHANGE,),
+                    non_readers=(_SELECTED_BY_DOCS_CHANGE,),
+                ),
+                _SELECTED_BY_DOCS_CHANGE,
+                ("both",),
+                id="hand-listed-reader-also-listed-as-non-reader",
+            ),
+            pytest.param(
+                _synthetic_audit_inputs(unseen_readers=(_UNDER_SKILLS_TESTS,)),
+                _UNDER_SKILLS_TESTS,
+                ("SKILLS_TESTS_DIR",),
+                id="hand-listed-reader-under-skills-tests",
             ),
         ],
     )
