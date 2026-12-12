@@ -10,7 +10,7 @@ import types
 from collections.abc import Iterable
 
 import pytest
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, ready_for_review_run_record_name
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -174,7 +174,10 @@ class TestSandboxWritableDirs:
         activated = self.run_marker(scene, "activate", skill)
 
         assert activated.returncode == 0, activated.stderr
-        assert self.written(scene, ACTIVATE_DIRECTORIES[skill]) == [WRITABLE_DIRS_SESSION_ID]
+        expected = [WRITABLE_DIRS_SESSION_ID]
+        if skill == "ready-for-review":
+            expected.append(ready_for_review_run_record_name(WRITABLE_DIRS_SESSION_ID))
+        assert self.written(scene, ACTIVATE_DIRECTORIES[skill]) == expected
         assert self.run_marker(scene, "deactivate", skill).returncode == 0
         assert self.written(scene, ACTIVATE_DIRECTORIES[skill]) == []
 

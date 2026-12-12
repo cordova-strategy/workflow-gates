@@ -34,7 +34,7 @@ Write the active-session marker so this skill's own pushes (step 6, reached afte
 ~/.claude/scripts/marker.sh activate ready-for-review
 ```
 
-If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this session's id — abort and report; the gate will block step 6's push without this marker.
+If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this session's id — abort and report; the gate will block step 6's push without this marker. Exit 3 is a separate branch, not that failure: an earlier run in this session never reached step 9 and its marker lapsed, so run `~/.claude/scripts/marker.sh resume ready-for-review`, follow its message if it refuses, and otherwise continue with step 1. Any other nonzero exit is a failure: abort and report.
 
 ## 1. Preconditions (halt on fail)
 

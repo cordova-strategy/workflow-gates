@@ -14,6 +14,8 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     LARGE_MULTILINE_TAIL,
+    MARKER_REFUSAL_EXIT_STATUS,
+    READY_FOR_REVIEW_RESUME_COMMAND,
     SKILLS_DIR,
     assert_cap_engaged,
     assert_gate_handles_traversal_session_id,
@@ -27,7 +29,6 @@ from helpers import (
     run_hook_payload,
     run_hook_reason,
     run_skill_command,
-    write_prewarmed_stub,
 )
 
 from ._lib_sh_helpers import (
@@ -42,24 +43,34 @@ from ._lib_sh_helpers import (
     rfr_active_marker,
     seed_live_active_marker,
     write_dead_pid_active_bypass_marker,
+    write_fake_gh_pr_exists,
 )
 from .conftest import _seed_session
 
 READY_FOR_REVIEW_HOOK = HOOKS_DIR / "require-ready-for-review.sh"
 READY_FOR_REVIEW_SKILL = SKILLS_DIR / "ready-for-review" / "SKILL.md"
 
+# Fixed text of the push deny's resume instruction.
+PUSH_DENY_RUN_SKILL_INSTRUCTION = "Run the /ready-for-review skill now"
+PUSH_DENY_RESUME_STOP_RULE = (
+    "If resume exits with any other nonzero status, or the push is denied again right after resume exited 0,"
+    " stop and report instead of retrying."
+)
+PUSH_DENY_RESUME_ROUTING_SENTENCE = (
+    "If a /ready-for-review run in this session is mid-way, run `{resume_command}` and retry the push."
+)
+PUSH_DENY_NO_RUN_MIDWAY_SENTENCE = "Follow the rest of this deny only when no run in this session is mid-way."
+PUSH_DENY_RESUME_SUBAGENT_CLAUSE = (
+    "must report this denial to its caller instead of running resume or the skill itself,"
+    " and that rule overrides this deny's own instructions"
+)
+
 
 @pytest.fixture
 def fake_gh_pr_exists(tmp_path, monkeypatch):
     """Inject a fake gh that reports an open PR (`pr view ...` returns 42)."""
     bin_dir = tmp_path / "fake-bin-pr"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    write_prewarmed_stub(
-        gh,
-        '#!/bin/bash\n'
-        'case "$*" in *"pr view"*) echo 42 ;; *) exit 1 ;; esac\n',
-    )
+    gh = write_fake_gh_pr_exists(bin_dir)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     return gh
 
@@ -771,7 +782,7 @@ class TestRequireReadyForReview:
     def test_dead_pid_active_marker_evicts_and_denies(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
     ):
-        """The push deny names the eviction but no re-activation path, because this gate is tiered irreversible."""
+        """The push deny names the eviction and the checked `resume`, never `activate`: the gate is tiered irreversible."""
         sid = "session-dead-pid"
         marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
         hook_output = run_hook_payload(
@@ -783,11 +794,62 @@ class TestRequireReadyForReview:
         assert hook_output["permissionDecision"] == "deny"
         reason = hook_output["permissionDecisionReason"]
         assert f"ready-for-review {ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD}" in reason
+        assert READY_FOR_REVIEW_RESUME_COMMAND in reason
         assert active_bypass_marker_activate_command("ready-for-review") not in reason
         assert ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION not in reason
         assert ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE not in reason
         assert ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE not in reason
         assert not marker.exists(), "hook must evict the orphan marker on dead PID"
+
+    @pytest.mark.parametrize("marker_state", ["no-marker", "evicted-marker"])
+    def test_push_deny_names_resume_ahead_of_the_skill_run_with_its_stop_rule_and_subagent_clause(
+        self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists, marker_state
+    ):
+        sid = "session-push-deny-resume"
+        if marker_state == "evicted-marker":
+            write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+        reason = run_hook_reason(
+            READY_FOR_REVIEW_HOOK,
+            bash_input("git push origin feature", session_id=sid),
+            cwd=repo_on_feature_branch,
+        )
+        assert reason is not None and "Push to a branch with an open PR" in reason
+        assert READY_FOR_REVIEW_RESUME_COMMAND in reason
+        assert reason.index(READY_FOR_REVIEW_RESUME_COMMAND) < reason.index(PUSH_DENY_RUN_SKILL_INSTRUCTION)
+        assert PUSH_DENY_RESUME_ROUTING_SENTENCE.format(resume_command=READY_FOR_REVIEW_RESUME_COMMAND) in reason
+        assert PUSH_DENY_NO_RUN_MIDWAY_SENTENCE in reason
+        assert f"If resume exits {MARKER_REFUSAL_EXIT_STATUS}, follow its message." in reason
+        assert PUSH_DENY_RESUME_STOP_RULE in reason
+        assert "a clean cumulative review matches the current diff. That review may predate this run." in reason
+        subagent_sentence = (
+            f"A dispatched subagent cannot tell whether that run is mid-way, so it {PUSH_DENY_RESUME_SUBAGENT_CLAUSE}"
+        )
+        assert subagent_sentence in reason
+
+    @pytest.mark.parametrize("marker_state", ["no-marker", "live-marker"])
+    @pytest.mark.parametrize(
+        ("command", "gh_fixture", "deny_lead"),
+        [
+            pytest.param("gh pr create --title t --body-file /tmp/b", "fake_gh_no_pr", "PR creation —", id="create"),
+            pytest.param("gh pr ready", "fake_gh_pr_exists", "PR ready-for-review marking —", id="ready"),
+        ],
+    )
+    def test_pr_command_deny_does_not_name_resume(
+        self, request, isolated_home, repo_on_feature_branch, command, gh_fixture, deny_lead, marker_state
+    ):
+        """A live marker never releases `gh pr create` or `gh pr ready`, so re-activating it cannot help."""
+        request.getfixturevalue(gh_fixture)
+        sid = "session-pr-command-deny-resume"
+        if marker_state == "live-marker":
+            seed_live_active_marker(isolated_home, sid)
+        reason = run_hook_reason(
+            READY_FOR_REVIEW_HOOK,
+            bash_input(command, session_id=sid),
+            cwd=repo_on_feature_branch,
+        )
+        assert reason is not None and deny_lead in reason, "premise: the deny for this command fired"
+        assert READY_FOR_REVIEW_RESUME_COMMAND not in reason
+        assert PUSH_DENY_RESUME_SUBAGENT_CLAUSE not in reason
 
     @pytest.mark.parametrize(
         ("command", "gh_fixture", "deny_lead"),

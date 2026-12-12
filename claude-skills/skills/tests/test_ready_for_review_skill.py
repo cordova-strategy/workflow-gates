@@ -17,9 +17,11 @@ from _skill_md_helpers import (
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
 from helpers import (
+    MARKER_REFUSAL_EXIT_STATUS,
     PR_TITLE_CHARACTER_LIST,
     PR_TITLE_MAX_CHARACTERS,
     PR_TITLE_STOP_REASON_CODE,
+    READY_FOR_REVIEW_RESUME_COMMAND,
     SCRIPTS_DIR,
     SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE,
 )
@@ -637,6 +639,28 @@ class TestReadyForReviewRunExitAndStep3Pins:
             "ready-for-review/SKILL.md: step 3 forbids re-reviewing a fix's own "
             f"output ({_STEP3_SKIP_REREVIEW_PHRASE!r}); the fix loop requires "
             "that re-review."
+        )
+
+
+_READY_FOR_REVIEW_STEP0_HEADING = "## 0. Activate gate session"
+
+# Step 0's branch for the status `marker.sh activate` and `resume` exit with on a refusal, which the agent routes on.
+_PINNED_STEP0_REFUSAL_BRANCH_CLAUSE = (
+    f"Exit {MARKER_REFUSAL_EXIT_STATUS} is a separate branch, not that failure: an earlier run in this session "
+    f"never reached step 9 and its marker lapsed, so run `{READY_FOR_REVIEW_RESUME_COMMAND}`, follow its message "
+    "if it refuses, and otherwise continue with step 1. Any other nonzero exit is a failure: abort and report."
+)
+
+
+class TestReadyForReviewStep0RefusalBranch:
+    """Tripwire on prose, not a behavioral check: marker.sh's and the push deny's own tests pin the exit status itself."""
+
+    def test_step0_routes_the_refusal_status_to_resume_and_every_other_nonzero_exit_to_abort(self) -> None:
+        raw_section = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP0_HEADING)
+        _assert_pinned_clause_right_bounded(
+            " ".join(_PINNED_STEP0_REFUSAL_BRANCH_CLAUSE.split()),
+            raw_section,
+            context="ready-for-review/SKILL.md: step 0's refusal-status branch no longer matches.",
         )
 
 

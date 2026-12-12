@@ -1279,9 +1279,9 @@ _lib_cumulative_review_value() {
 
 # _lib_cumulative_diff_hash REPO_ROOT PR_DIFF_SCRIPT
 # Hashes PR_DIFF_SCRIPT's (pr-diff-against-base.sh's) stdout for REPO_ROOT --
-# the completion-marker value for the `cumulative-review` kind. Only `status`
-# calls this helper; `write cumulative-review` hashes a recorded subject via
-# _lib_cumulative_review_value instead (design-decisions.md §50).
+# the completion-marker value for the `cumulative-review` kind. marker.sh's
+# `status` and `resume` call this helper; `write cumulative-review` hashes a
+# recorded subject via _lib_cumulative_review_value (design-decisions.md §50).
 #
 # Two-outcome contract, matching _lib_active_plan_hash:
 #   - exit 0, non-empty stdout: the _lib_cumulative_review_value of the diff.
@@ -3583,7 +3583,7 @@ _lib_active_bypass_marker_live() {
     return 0
   fi
   # Two races also reach this branch, so the evicted status can misname its cause:
-  # - a check between `marker.sh activate`'s truncate and its write;
+  # - a check between the truncate and the write of `marker.sh activate` or `resume`;
   # - a check after a concurrent `deactivate` or `clear-stale` removed the file once `[ -f ]` passed.
   # Stdout goes to /dev/null so this call holds no captured pipe of a capped `$(...)` caller, per _lib_capped_for's Bound bullets.
   _lib_capped rm -f "$marker" >/dev/null 2>&1 || true
@@ -5292,8 +5292,8 @@ _lib_is_plan_writer_agent() {
 
 # Agent identities that may never release a review gate — every review-only
 # persona above, every plan-writer agent, plus the code-writer implementer.
-# Sourced by enforce-marker-script-shape.sh to deny `marker.sh write` and
-# `marker.sh activate` from these callers.
+# Sourced by enforce-marker-script-shape.sh and require-diff-size-prompt.sh;
+# each call site names what it denies these callers.
 #
 # The boundary rests on two different grounds, and conflating them misleads
 # whoever adds the next entry:

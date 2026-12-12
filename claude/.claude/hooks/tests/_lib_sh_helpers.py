@@ -18,9 +18,11 @@ from helpers import (
     _run_git,
     bare_remote_with_default_branch,
     isolated_git_config_env,
+    ready_for_review_run_record_name,
     reviewer_round_state_key,
     set_origin_head,
     transcript_line,
+    write_prewarmed_stub,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
@@ -39,12 +41,26 @@ def rfr_active_marker(home: Path, session_id: str) -> Path:
     return home / ".claude" / ".ready-for-review-active.d" / session_id
 
 
+def rfr_run_record(home: Path, session_id: str) -> Path:
+    return rfr_active_marker(home, session_id).parent / ready_for_review_run_record_name(session_id)
+
+
 def seed_live_active_marker(home: Path, session_id: str) -> Path:
     """Write an active marker holding this test process's own (live) PID."""
     marker = rfr_active_marker(home, session_id)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(str(os.getpid()))
     return marker
+
+
+def write_fake_gh_pr_exists(bin_dir: Path) -> Path:
+    """Create `bin_dir` holding a `gh` that reports an open PR (`pr view ...` prints 42) and exits 1 for any other call."""
+    bin_dir.mkdir()
+    return write_prewarmed_stub(
+        bin_dir / "gh",
+        '#!/bin/bash\n'
+        'case "$*" in *"pr view"*) echo 42 ;; *) exit 1 ;; esac\n',
+    )
 
 
 # The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
