@@ -25,7 +25,7 @@ from transcript_analysis.corpus import SUBAGENT_SUBDIR
 _TOKEN_CLASSES: tuple[str, ...] = ("cache_read", "cache_write_5m", "cache_write_1h", "output", "input")
 
 _PRICING_SOURCE_URL = "https://platform.claude.com/docs/en/about-claude/pricing"
-_PRICING_FETCH_DATE = date(2026, 9, 5)
+_PRICING_FETCH_DATE = date(2026, 12, 5)
 
 # Multipliers vs. a model's base input rate, per the pricing page's stated ratios.
 _OUTPUT_RATE_MULTIPLIER = 5
@@ -43,6 +43,7 @@ _CACHE_READ_MULTIPLIER_OVERRIDES: dict[str, float] = {
     "claude-fable-5-1": 0.025,
     "claude-fable-5-2": 0.025,
     "claude-opus-5-5": 0.05,
+    "claude-sonnet-5-5": 0.05,
 }
 
 # Multipliers applied to every dollar class when usage.speed/usage.inference_geo

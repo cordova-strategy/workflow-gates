@@ -20,6 +20,7 @@ from ._pr_cost_helpers import (
     _argv_carries_repo_pin,
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
+    _opt_in_pr_cost,
     _pr_cost_args,
     _sample_pr_cost_row,
     _spy_on_scans,
@@ -476,7 +477,7 @@ class TestPrCostAllAccounts:
     """--all-accounts: lifts the multi-root refusal and loops the full
     report (local corpus scan, ledger read/print, and -- under --record --
     ledger write) once per resolved account, with each account's own
-    ~/.claude/.pr-cost-enabled sentinel still individually gating whether
+    `pr_cost_recording` opt-in still individually gating whether
     that account's row is durably written. gh auth/identity resolution and
     merged-PR discovery are resolved once for the whole run, shared across
     every account's iteration below.
@@ -522,7 +523,7 @@ class TestPrCostAllAccounts:
     ):
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -566,7 +567,7 @@ class TestPrCostAllAccounts:
         denominator is "declared accounts", not "rows written"."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a = roots[0].parent
-        (acct_a / ".pr-cost-enabled").touch()  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -601,7 +602,7 @@ class TestPrCostAllAccounts:
         branch loop, not from a branch-loop increment."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -626,8 +627,8 @@ class TestPrCostAllAccounts:
         which keeps writing the zero-valued row when --all-accounts is absent."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
+        _opt_in_pr_cost(acct_b)
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -663,8 +664,8 @@ class TestPrCostAllAccounts:
         print is ever reached -- the skip's own `continue` fires first."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
+        _opt_in_pr_cost(acct_b)
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -703,7 +704,7 @@ class TestPrCostAllAccounts:
         single-account --pr N does at the same guard."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a = roots[0].parent
-        (acct_a / ".pr-cost-enabled").touch()  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -780,7 +781,7 @@ class TestPrCostAllAccounts:
         covered by the two tests above."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a = roots[0].parent
-        (acct_a / ".pr-cost-enabled").touch()  # acct_b deliberately left without a sentinel
+        _opt_in_pr_cost(acct_a)  # acct_b deliberately left without an opt-in
         proj_a = roots[0] / "-home-user-testrepo"
         proj_a.mkdir(parents=True)
         _write_jsonl(proj_a / "sess.jsonl", [
@@ -902,8 +903,8 @@ class TestPrCostAllAccounts:
         identity, with no existing test catching it."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
+        _opt_in_pr_cost(acct_b)
         for root in roots:
             proj = root / "-home-user-testrepo"
             proj.mkdir(parents=True)

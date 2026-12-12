@@ -694,20 +694,22 @@ class TestRoundBlocks:
         rows = [_ledger_row(round=True, disposition="ADDRESS"), _ledger_row(round=False, disposition="DEFER")]
         assert ao._round_blocks(_entries(rows)) == []
 
-    def test_round_cap_verdict_rows_belong_to_no_block(self):
-        """A CONSULT row records a round-cap consult's verdict, not a review outcome."""
+    @pytest.mark.parametrize("disposition", ["CONSULT", "STOP"])
+    def test_round_cap_verdict_and_stop_rows_belong_to_no_block(self, disposition):
+        """A CONSULT row records a round-cap consult's verdict and a STOP row a stop's answer, not a review outcome."""
         rows = [
-            _ledger_row(round=1, disposition="CONSULT", finding="", source="n/a"),
+            _ledger_row(round=1, disposition=disposition, finding="", source="n/a"),
             _ledger_row(round=1, disposition="ADDRESS"),
-            _ledger_row(round=2, disposition="CONSULT", finding="", source="n/a"),
+            _ledger_row(round=2, disposition=disposition, finding="", source="n/a"),
         ]
         blocks = ao._round_blocks(_entries(rows))
         assert [[row["disposition"] for row in block] for block in blocks] == [["ADDRESS"]]
 
-    def test_a_round_cap_verdict_row_between_two_rows_of_one_round_does_not_split_the_block(self):
+    @pytest.mark.parametrize("disposition", ["CONSULT", "STOP"])
+    def test_a_round_cap_verdict_or_stop_row_between_two_rows_of_one_round_does_not_split_the_block(self, disposition):
         rows = [
             _ledger_row(round=1, disposition="ADDRESS"),
-            _ledger_row(round=1, disposition="CONSULT", finding="", source="n/a"),
+            _ledger_row(round=1, disposition=disposition, finding="", source="n/a"),
             _ledger_row(round=1, disposition="ADDRESS"),
         ]
         blocks = ao._round_blocks(_entries(rows))

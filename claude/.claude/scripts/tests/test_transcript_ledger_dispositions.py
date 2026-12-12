@@ -2,7 +2,6 @@
 import json
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -13,7 +12,7 @@ import pytest
 from helpers import init_git_repo
 from transcript_analysis import author_outcome, corpus, ledger_dispositions, publication_scope, review_ledger
 
-from ._ledger_reader_helpers import LINES_OVER_DECODER_LIMITS, OVER_LIMIT_INTEGER_LINE
+from ._ledger_reader_helpers import LINES_OVER_DECODER_LIMITS, OVER_LIMIT_INTEGER_LINE, run_review_ledger_append
 from ._review_round_corpus_helpers import _LEAK_SENTINEL_PREFIX, _leak_sentinel
 from .conftest import (
     _WINDOW_EDGE_TIMESTAMPS,
@@ -35,7 +34,6 @@ _ADDRESS = author_outcome._DISPOSITION_ADDRESS
 _DEFER = author_outcome._DISPOSITION_DEFER
 _SETTLED = author_outcome._DISPOSITION_SETTLED
 _ABSENT = object()
-_REVIEW_LEDGER_SH = Path(__file__).parent.parent / "review-ledger.sh"
 # An open of a FIFO with no writer blocks forever, so a read that opens one is told apart from a refusal by this deadline.
 _FIFO_READ_DEADLINE_SECONDS = 10
 
@@ -309,8 +307,8 @@ class TestSupersessionEdges:
 
         assert ledger.count() == _expect(terminal_by_disposition=expected_terminal, sessions_with_disposition_row=1)
 
-    @pytest.mark.parametrize("neutral_disposition", ["CONSULT", "CLEAN"])
-    def test_a_consult_or_clean_row_is_neither_terminal_nor_a_superseder(self, ledger, neutral_disposition):
+    @pytest.mark.parametrize("neutral_disposition", ["CONSULT", "CLEAN", "STOP"])
+    def test_a_row_that_takes_no_finding_is_neither_terminal_nor_a_superseder(self, ledger, neutral_disposition):
         neutral = _row(neutral_disposition, "n1", ref="d1", session_id="session-neutral")
         ledger.write("session-a", [_row(_DEFER, "d1"), neutral])
 
@@ -880,11 +878,7 @@ class TestWriterToReader:
     _SESSION_ID = "writer-reader-session"
 
     def _append(self, args: list[str], *, cwd: Path, home: Path) -> None:
-        env = _clean_env(HOME=str(home), CLAUDE_CONFIG_DIR=None)
-        result = subprocess.run(
-            ["bash", str(_REVIEW_LEDGER_SH), "append", "code-review", *args],
-            cwd=cwd, env=env, capture_output=True, text=True, timeout=60,
-        )
+        result = run_review_ledger_append(args, cwd=cwd, home=home)
         assert result.returncode == 0, result.stderr
 
     def _last_row_id(self, ledger_directory: Path) -> str:

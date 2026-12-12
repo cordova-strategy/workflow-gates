@@ -58,6 +58,8 @@ _REPO_ROOT = REPO_ROOT
 _PROJECT_RULES_DIR = _REPO_ROOT / ".claude" / "rules"
 _STOWED_RULES_DIR = _REPO_ROOT / "claude" / ".claude" / "rules"
 _CLAUDE_MD_CONVENTIONS_RULE = _STOWED_RULES_DIR / "claude-md-conventions.md"
+_HOOK_CONVENTIONS_RULE = _PROJECT_RULES_DIR / "hook-conventions.md"
+_PLAN_FILES_RULE = _PROJECT_RULES_DIR / "plan-files.md"
 # One representative path per instruction-file location shape this rule's
 # `paths` list targets: bare root, one directory down, root `.claude/`, and
 # a nested `.claude/` — plus CLAUDE.local.md, which has no `.claude/` form.
@@ -85,6 +87,44 @@ _CLAUDE_MD_EXPECTED_PATHS = [
     "**/CLAUDE.local.md",
     "**/.claude/CLAUDE.md",
     "**/.claude/AGENTS.md",
+]
+
+# hook-conventions.md also restrains the shared `_lib.sh` helpers, so the
+# candidates cover a main gate, the main helper, a plugin gate and a plugin
+# helper.
+_HOOK_CONVENTIONS_CANDIDATE_PATHS = [
+    "claude/.claude/hooks/deny-private-project-refs.sh",
+    "claude/.claude/hooks/_lib.sh",
+    "plugins/skill-management/hooks/require-skill-review.sh",
+    "plugins/skill-management/hooks/_lib.sh",
+]
+_HOOK_CONVENTIONS_EXPECTED_PATHS = [
+    "claude/.claude/hooks/**",
+    "plugins/*/hooks/**",
+]
+_PLAN_FILES_CANDIDATE_PATHS = [".claude/plans/example-plan.md"]
+_PLAN_FILES_EXPECTED_PATHS = [".claude/plans/**"]
+
+# (rule file, representative candidate paths, expected `paths` list). A
+# missing rule file fails these tests rather than skipping them, so a
+# deleted rule cannot pass silently.
+_PINNED_RULES = [
+    (_CLAUDE_MD_CONVENTIONS_RULE, _CLAUDE_MD_CANDIDATE_PATHS, _CLAUDE_MD_EXPECTED_PATHS),
+    (
+        _HOOK_CONVENTIONS_RULE,
+        _HOOK_CONVENTIONS_CANDIDATE_PATHS,
+        _HOOK_CONVENTIONS_EXPECTED_PATHS,
+    ),
+    (_PLAN_FILES_RULE, _PLAN_FILES_CANDIDATE_PATHS, _PLAN_FILES_EXPECTED_PATHS),
+]
+_PINNED_RULE_CANDIDATE_CASES = [
+    pytest.param(rule_file, candidate_path, id=f"{rule_file.name}:{candidate_path}")
+    for rule_file, candidate_paths, _expected in _PINNED_RULES
+    for candidate_path in candidate_paths
+]
+_PINNED_RULE_LIST_CASES = [
+    pytest.param(rule_file, expected_paths, id=rule_file.name)
+    for rule_file, _candidates, expected_paths in _PINNED_RULES
 ]
 
 # `{` is included even though `glob.has_magic()` doesn't treat it as magic.
@@ -319,54 +359,49 @@ def test_no_two_rule_files_declare_the_same_full_paths_set():
     )
 
 
-@pytest.mark.skipif(
-    not _CLAUDE_MD_CONVENTIONS_RULE.is_file(),
-    reason="claude-md-conventions.md not present",
-)
-@pytest.mark.parametrize("candidate_path", _CLAUDE_MD_CANDIDATE_PATHS)
-def test_claude_md_conventions_globs_match_representative_paths(candidate_path: str):
-    """Self-consistency check: claude-md-conventions.md's five `paths` globs,
-    taken together, must fire on every representative instruction-file
-    location it targets.
+@pytest.mark.parametrize(("rule_file", "candidate_path"), _PINNED_RULE_CANDIDATE_CASES)
+def test_pinned_rule_globs_match_representative_paths(rule_file: Path, candidate_path: str):
+    """Self-consistency check: a pinned rule's `paths` globs (see
+    `_PINNED_RULES`), taken together, must fire on every representative path
+    the rule targets.
 
     Matches via `_matches_paths_glob`, not plain `fnmatch`, so a root-level
     candidate is covered the same way Claude Code's real harness covers it
     (provenance: `docs/rules-references.md`). This only catches the
     typo/self-inconsistency class this module's own docstring names (e.g.
     `"cluade/.claude/rules/**"`): a candidate path matched by none of the
-    five globs signals a broken or dropped pattern.
+    rule's globs signals a broken or dropped pattern. `_matches_paths_glob`
+    uses `fnmatch`, whose `*` also matches `/`, so a pass shows a match under
+    that approximation, not under the harness's matcher.
     """
-    frontmatter = parse_frontmatter(_CLAUDE_MD_CONVENTIONS_RULE)
+    frontmatter = parse_frontmatter(rule_file)
     paths = frontmatter["paths"]
     matched = [pattern for pattern in paths if _matches_paths_glob(candidate_path, pattern)]
     assert matched, (
         f"{candidate_path!r} matched none of {paths!r} — "
-        "typo or dropped pattern in claude-md-conventions.md's paths list"
+        f"typo or dropped pattern in {rule_file.name}'s paths list"
     )
 
 
-@pytest.mark.skipif(
-    not _CLAUDE_MD_CONVENTIONS_RULE.is_file(),
-    reason="claude-md-conventions.md not present",
-)
-def test_claude_md_conventions_paths_list_is_unchanged():
-    """Pins claude-md-conventions.md's `paths` list to its exact expected contents, in order.
+@pytest.mark.parametrize(("rule_file", "expected_paths"), _PINNED_RULE_LIST_CASES)
+def test_pinned_rule_paths_list_is_unchanged(rule_file: Path, expected_paths: list[str]):
+    """Pins a rule's `paths` list to its exact expected contents, in order.
 
     An exact-list comparison catches a substitution (a typo'd pattern that
-    preserves the count), which no count assertion can. Revisit
-    `_CLAUDE_MD_CANDIDATE_PATHS` alongside any change to this list.
+    preserves the count), which no count assertion can. Revisit the rule's
+    candidate paths in `_PINNED_RULES` alongside any change to its list.
     """
-    frontmatter = parse_frontmatter(_CLAUDE_MD_CONVENTIONS_RULE)
-    assert frontmatter["paths"] == _CLAUDE_MD_EXPECTED_PATHS, (
-        "claude-md-conventions.md's `paths` list changed — revisit "
-        "_CLAUDE_MD_CANDIDATE_PATHS alongside this change"
+    frontmatter = parse_frontmatter(rule_file)
+    assert frontmatter["paths"] == expected_paths, (
+        f"{rule_file.name}'s `paths` list changed — revisit its candidate "
+        "paths in _PINNED_RULES alongside this change"
     )
 
 
 class TestMatchesPathsGlob:
     """Unit tests for `_matches_paths_glob()`, independent of any rule file's
     actual `paths` list — the parametrized test above only ever exercises
-    claude-md-conventions.md's five pinned patterns.
+    the pinned rules' patterns in `_PINNED_RULES`.
     """
 
     def test_leading_double_star_matches_root_level_candidate(self):

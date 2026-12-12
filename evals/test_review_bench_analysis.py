@@ -567,7 +567,7 @@ def _frozen_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[
         defects.ConfirmedDefect(
             id=defect_id, source="szz", lens="staff-backend-engineer", base_commit="a" * 40, head_commit="b" * 40,
             fix_commit="b" * 40, fix_date="2024-01-01", description="test defect",
-            path="app.py", file_is_markdown=False,
+            path="app.py", file_is_markdown=False, file_is_added=False,
         )
         for defect_id in ("d1", "d2")
     ])
@@ -1117,12 +1117,13 @@ _EXPECTED_GATE_OF_CELL = {
 }
 
 
-def _defect_in_cell(source: str, file_is_markdown: bool) -> defects.ConfirmedDefect:
+def _defect_in_cell(source: str, file_is_markdown: bool, *, file_is_added: bool = False) -> defects.ConfirmedDefect:
     return defects.ConfirmedDefect(
-        id=f"{source}-{'md' if file_is_markdown else 'code'}", source=source, lens="staff-backend-engineer",
+        id=f"{source}-{'md' if file_is_markdown else 'code'}{'-added' if file_is_added else ''}", source=source,
+        lens="staff-backend-engineer",
         base_commit="a" * 40, head_commit="b" * 40, fix_commit="c" * 40, fix_date="2024-01-01",
         description="test defect", path="notes.md" if file_is_markdown else "app.py",
-        file_is_markdown=file_is_markdown,
+        file_is_markdown=file_is_markdown, file_is_added=file_is_added,
     )
 
 
@@ -1147,6 +1148,22 @@ class TestGatingRulePartition:
         assert analysis.gate_of(defect) == _EXPECTED_GATE_OF_CELL[(source, is_markdown)]
         placed = analysis.gate_defect_ids([defect], [defect.id])
         assert [name for name, ids in placed.items() if defect.id in ids] == [_EXPECTED_GATE_OF_CELL[(source, is_markdown)]]
+
+    @pytest.mark.parametrize("is_markdown", [False, True])
+    @pytest.mark.parametrize("source", sorted(defects.KNOWN_SOURCES))
+    def test_an_added_defect_lands_in_the_added_stratum_whatever_its_cell(
+        self, source: str, is_markdown: bool,
+    ) -> None:
+        defect = _defect_in_cell(source, is_markdown, file_is_added=True)
+
+        assert analysis.gate_of(defect) == analysis.STRATUM_ADDED
+        placed = analysis.gate_defect_ids([defect], [defect.id])
+        assert [name for name, ids in placed.items() if defect.id in ids] == [analysis.STRATUM_ADDED]
+
+    def test_gate_defect_ids_holds_every_gate_and_stratum_key_empty_when_nothing_lands_there(self) -> None:
+        placed = analysis.gate_defect_ids([], [])
+
+        assert placed == {"code": [], "markdown": [], "added": [], "secondary": []}
 
     def test_the_two_gate_sets_are_disjoint_over_a_record_set_holding_all_six_cells(self) -> None:
         cells = sorted(_EXPECTED_GATE_OF_CELL)
@@ -1192,6 +1209,13 @@ class TestGatingRulePartition:
         split = analysis.source_defect_ids(confirmed, [defect.id for defect in confirmed])
 
         assert split == {"pr-comment": ["pr-comment-md"], "review-round": [], "szz": ["szz-code"]}
+
+    def test_a_sources_per_source_split_holds_that_sources_added_defects(self) -> None:
+        confirmed = [_defect_in_cell("szz", False, file_is_added=True), _defect_in_cell("szz", False)]
+
+        split = analysis.source_defect_ids(confirmed, [defect.id for defect in confirmed])
+
+        assert split["szz"] == ["szz-code-added", "szz-code"]
 
 
 class TestFixtureClusterBootstrap:
@@ -1278,7 +1302,7 @@ class TestFixtureClusterBootstrap:
             defects.ConfirmedDefect(
                 id=defect_id, source="szz", lens="staff-backend-engineer", base_commit=base_commit,
                 head_commit="b" * 40, fix_commit="c" * 40, fix_date="2024-01-01", description="test defect",
-                path="app.py", file_is_markdown=False,
+                path="app.py", file_is_markdown=False, file_is_added=False,
             )
             for defect_id, base_commit in (("d1", "a" * 40), ("d2", "e" * 40), ("d3", "a" * 40))
         ]

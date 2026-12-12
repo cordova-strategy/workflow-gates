@@ -32,7 +32,7 @@ _CODE_REVIEW_THREE_PLUS_DEFER_LEAD = "If you find yourself tagging 3+ findings D
 _CODE_REVIEW_PROJECT_LAYER_HEADING = "## Step 0.5 — Load project-specific layer"
 _CODE_REVIEW_DIFF_ARTIFACT_LEAD = "**Resolving `comment-discipline-reviewer`'s diff artifact.**"
 _DISPOSITION_CHALLENGE_RECORD_PATH = (
-    REPO_ROOT / "docs" / "design-decisions" / "architect-disposition-challenge-pilot.md"
+    REPO_ROOT / "docs" / "design-decisions" / "architect-disposition-challenge-standing-rule.md"
 )
 _PLAN_ARCHITECT_MODE_SELECTION_HEADING = "## Mode selection"
 
@@ -40,10 +40,9 @@ _PLAN_ARCHITECT_MODE_SELECTION_HEADING = "## Mode selection"
 # visible change to this constant. The mid-sentence "- " tokens are SKILL.md's list markers
 # for the region's verdict and outcome bullets after whitespace collapse, not typos.
 _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
-    "**Once dispositions are tagged, outside a `/review-pr` pass, if any ADDRESS "
-    "or DEFER is the orchestrator's own decision, run "
-    "`~/.claude/scripts/config-get.sh architect_disposition_challenge_pilot`; "
-    "only exit 0 applies this rule.** A `/review-pr` pass is one run under that "
+    "**Once dispositions are tagged, outside a `/review-pr` pass, this rule "
+    "applies when any ADDRESS or DEFER is the orchestrator's own decision.** "
+    "A `/review-pr` pass is one run under that "
     "skill's standing override to report findings and change nothing. This rule "
     "runs after the contradiction route's carries and settled-site stops, and the "
     "round's heavier-mechanism consults and any "
@@ -69,22 +68,26 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "**`<n>. uphold`** keeps the row. - **`<n>. flip`.** Re-evaluate the row once "
     "under the rules above and a loaded project layer's bar from DEFER, with the "
     "architect's argument in front of you, and concede, applying the flip, only "
-    "when you then reach its result. Otherwise the row is a blocking stop-and-ask "
-    "to the human, relaying the row, your reasoning, and the flip line and its "
-    "argument verbatim. - **A row without exactly one such line**, and every row "
-    "when the dispatch failed or its return ends in a `Stance:` line, which only "
-    "a consult writes, is one blocking stop-and-ask for all such rows, relaying "
-    "the return verbatim. Nothing re-dispatches, and a row the human does not "
-    "decide keeps its disposition. Before the human answers a stop here, give the "
+    "when you then reach its result. Otherwise an ADDRESS row stays ADDRESS, and "
+    "a DEFER row is a blocking stop-and-ask to the human, relaying the row, your "
+    "reasoning, and the flip line and its argument verbatim. - **A row without "
+    "exactly one such line**, and every row when the dispatch failed or its "
+    "return ends in a `Stance:` line, which only a consult writes, has no "
+    "verdict. Such an ADDRESS row stays ADDRESS, and such DEFER rows are one "
+    "blocking stop-and-ask, relaying the return verbatim. Nothing re-dispatches, "
+    "and a row the human does not decide keeps its disposition. Before the human "
+    "answers a stop here, give the "
     "contradiction route's notice once. Log a row the human decides at such a "
     "stop ADDRESS when it is to be fixed, and otherwise as the contradiction "
     "route logs a human keep. After the last concession and stop, re-state the "
-    "disposition and the `Fix route:` line of each row whose disposition changed, "
-    "applying the heavier-mechanism rule to each one now ADDRESS, and apply the "
-    "3+ DEFER re-read above to the new count. Start the `--rationale` of each "
+    "disposition and the `Fix route:` line of each row whose disposition changed. "
+    "Apply the heavier-mechanism rule to each row "
+    "now ADDRESS, and apply the 3+ DEFER re-read above to the new count. Start "
+    "the `--rationale` of each "
     "barred and each numbered row with `challenge:<outcome>:<scope>`. `<outcome>` "
     "is `barred` on a barred row, and on a numbered row is: - `upheld` on a row "
     "the architect upheld. - `conceded` on a flip you conceded. - "
+    "`disputed-orchestrator` on an ADDRESS row whose flip you did not concede. - "
     "`escalated-architect` when the human, at a flip's stop, chose the flip. - "
     "`escalated-orchestrator` when the human, at a flip's stop, chose the row's "
     "original disposition. - `ran-as-consult` on every numbered row when the "
@@ -111,11 +114,6 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "enough for the dispatching session to re-evaluate the row against, and "
     "name what you did not verify. End with no `Stance:` line, because only a "
     "consult return ends with one."
-)
-
-_DISPOSITION_CHALLENGE_PIN_RECOVERY_NOTE = (
-    "If the key is on, this edit needs the key set false and the fixture set re-run: see "
-    'docs/design-decisions/architect-disposition-challenge-pilot.md, in its "Changes after enabling" bullet.'
 )
 
 
@@ -146,8 +144,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
         assert live_text == pinned_text, (
             f"{_CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR} no longer matches its pinned text.\n"
             f"  live:   {live_text!r}\n"
-            f"  pinned: {pinned_text!r}\n"
-            f"{_DISPOSITION_CHALLENGE_PIN_RECOVERY_NOTE}"
+            f"  pinned: {pinned_text!r}"
         )
 
     def test_agent_mode_section_matches_pin(self) -> None:
@@ -157,8 +154,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
         assert live_text == _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION, (
             f"{_PLAN_ARCHITECT_PATH}'s challenge section no longer matches its pinned text.\n"
             f"  live:   {live_text!r}\n"
-            f"  pinned: {_PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION!r}\n"
-            f"{_DISPOSITION_CHALLENGE_PIN_RECOVERY_NOTE}"
+            f"  pinned: {_PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION!r}"
         )
 
     def test_region_follows_three_plus_defer_paragraph_and_precedes_ledger_section(
@@ -320,6 +316,31 @@ class TestCodeReviewDispositionChallengeRegionPin:
         assert phrase in mode_section, (
             f"plan-architect.md's challenge section no longer carries {phrase!r}: {invariant}."
         )
+
+    @pytest.mark.parametrize(
+        "clause",
+        [
+            pytest.param(
+                "Otherwise an ADDRESS row stays ADDRESS, and a DEFER row is a blocking stop-and-ask to the human, "
+                "relaying the row, your reasoning, and the flip line and its argument verbatim.",
+                id="an-unconceded-flip-leaves-address-row-address-and-stops-a-defer-row",
+            ),
+            pytest.param(
+                "Such an ADDRESS row stays ADDRESS, and such DEFER rows are one blocking stop-and-ask, "
+                "relaying the return verbatim.",
+                id="no-verdict-leaves-address-row-address-and-stops-defer-rows",
+            ),
+            pytest.param(
+                "Re-evaluate the row once under the rules above and a loaded project layer's bar from DEFER, "
+                "with the architect's argument in front of you, and concede, applying the flip, "
+                "only when you then reach its result.",
+                id="the-concession-gate-is-never-weakened-to-agreement",
+            ),
+        ],
+    )
+    def test_region_carries_clause(self, clause: str) -> None:
+        """Wiring-presence tripwire: claims presence only, so the whole-region pin stays the change detector."""
+        assert clause in self._region_text(), f"the disposition-challenge region no longer carries {clause!r}"
 
     def test_region_stance_token_in_consult_stance_line(self) -> None:
         """Claims presence only: the line the region detects as a consult return is

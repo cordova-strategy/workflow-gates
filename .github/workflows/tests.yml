@@ -147,7 +147,7 @@ jobs:
         id: pin-git
         if: steps.detect.outputs.changed == 'true'
         env:
-          CI_GIT_PACKAGE_VERSION: "1:2.43.0-1ubuntu7.4"
+          CI_GIT_PACKAGE_VERSION: "1:2.43.0-1ubuntu7.5"
         run: |
           set -euo pipefail
           : "${CI_GIT_PACKAGE_VERSION:?}"

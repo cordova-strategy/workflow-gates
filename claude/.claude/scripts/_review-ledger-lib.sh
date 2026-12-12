@@ -22,6 +22,18 @@ _REVIEW_LEDGER_DEFER_CRITERIA=(
 # The three round-cap consult verdicts, named after the verdict words in code-review/SKILL.md's round-cap section.
 _REVIEW_LEDGER_CONSULT_VERDICTS=(re-plan noise one-defect)
 
+# The ids --stop accepts: the DISPOSITION_RULE block names in code-review/SKILL.md plus the non-block ids its Review-narrative ledger section names.
+_REVIEW_LEDGER_STOP_RULES=(
+  code-review-contradiction-route
+  code-review-defer-invariant
+  code-review-disposition-challenge
+  code-review-new-primitive-route
+  code-review-round-cap-consult-verdict
+  code-review-out-of-scope-file-edits
+  code-review-review-narrative-ledger
+  code-review-project-layer
+)
+
 # The lanes that name a source of findings with no roster agent. No entry may
 # be an agent name or an --authoring-agent value.
 _REVIEW_LEDGER_NON_AGENT_LANES=(orchestrator skill-tool unrostered-agent)
@@ -43,8 +55,12 @@ _REVIEW_LEDGER_REF_INFO=""
 _REVIEW_LEDGER_REF_RETIRED_BY=""
 _REVIEW_LEDGER_REF_RETIRED_DISP=""
 
+# Prints MESSAGE to stderr through `clean`, so a caller value it echoes cannot carry a control character or a line break.
+# When jq fails, the `[[:cntrl:]]` fallback leaves some characters `clean` replaces, a bidi override among them.
 _review_ledger_reject() {
-  printf 'review-ledger.sh: %s\n' "$1" >&2
+  local shown
+  shown=$(_review_ledger_clean_text "$1") || shown="${1//[[:cntrl:]]/ }"
+  printf 'review-ledger.sh: %s\n' "$shown" >&2
   return 1
 }
 
@@ -56,10 +72,11 @@ _review_ledger_defer_hint() {
   printf 'DEFER needs --source <repo-relative path>[:<start>[-<end>]] and --defer-criterion, one of: %s' "${names//,/, }"
 }
 
-# Appended to a CONSULT rationale rejection, so the message alone tells a caller how to correct its call.
-_review_ledger_consult_hint() {
+# _review_ledger_pass_one_of_hint VALUE...
+# Appended to a rejection of a value outside a closed list, so the message alone tells a caller how to correct its call.
+_review_ledger_pass_one_of_hint() {
   local names
-  names=$(IFS=,; printf '%s' "${_REVIEW_LEDGER_CONSULT_VERDICTS[*]}")
+  names=$(IFS=,; printf '%s' "$*")
   printf 'Pass one of: %s' "${names//,/, }"
 }
 
@@ -79,34 +96,71 @@ _review_ledger_lane_hint() {
     accepted_lanes+="$lane$gloss, "
   done
   accepted_lanes=${accepted_lanes%, }
-  printf 'Pass --reviewer <lane> once for each lane that raised the finding. Accepted lanes: %s. CLEAN and CONSULT take neither --reviewer nor --relog. Pass --relog instead only when this row records no raise of its own and only re-logs its --ref decision, whose raise an earlier row records, as a reopen, a gate-denial recovery or a --carry-forward withdrawal does.' "$accepted_lanes"
+  printf 'Pass --reviewer <lane> once for each lane that raised the finding. Accepted lanes: %s. CLEAN, CONSULT and STOP take neither --reviewer nor --relog. Pass --relog instead only when this row records no raise of its own and only re-logs its --ref decision, whose raise an earlier row records, as a reopen, a gate-denial recovery or a --carry-forward withdrawal does.' "$accepted_lanes"
 }
 
-_review_ledger_is_criterion() {
-  local candidate="$1" known
-  for known in "${_REVIEW_LEDGER_DEFER_CRITERIA[@]}"; do
-    [ "$candidate" = "$known" ] && return 0
-  done
+# _review_ledger_takes_no_finding DISPOSITION: true iff DISPOSITION is a kind whose row records no finding.
+# A new kind with no finding must also be added to the three readers that name the kinds they skip: the `--trend` jq filter in this library, `_round_blocks` in transcript_analysis/author_outcome.py and `_UNCOUNTED_DISPOSITIONS` in transcript_analysis/ledger_dispositions.py.
+_review_ledger_takes_no_finding() {
+  case "$1" in
+    CLEAN|CONSULT|STOP) return 0 ;;
+  esac
   return 1
 }
 
-_review_ledger_is_consult_verdict() {
-  local candidate="$1" known
-  for known in "${_REVIEW_LEDGER_CONSULT_VERDICTS[@]}"; do
-    [ "$candidate" = "$known" ] && return 0
-  done
-  return 1
-}
-
-# _review_ledger_validate_consult FINDING RATIONALE SOURCE
-# The round-cap verdict rules of a CONSULT row, with no I/O. An absent SOURCE is "n/a".
+# _review_ledger_validate_non_finding DISPOSITION FINDING RATIONALE SOURCE
+# The rules of a CLEAN, CONSULT or STOP row, with no ledger or filesystem I/O, and a rejection runs one capped jq. An absent SOURCE is "n/a".
 # Prints the reason to stderr and returns 1 on the first violation.
-_review_ledger_validate_consult() {
-  local finding="$1" rationale="$2" source="$3"
-  [ -z "$finding" ] || { _review_ledger_reject "--finding must be omitted for --disposition CONSULT"; return 1; }
-  [ "$source" = "n/a" ] || { _review_ledger_reject "--source must be omitted for --disposition CONSULT"; return 1; }
-  if ! _review_ledger_is_consult_verdict "$rationale"; then
-    _review_ledger_reject "--rationale '$rationale' is missing or not a round-cap verdict for --disposition CONSULT. $(_review_ledger_consult_hint)"
+_review_ledger_validate_non_finding() {
+  local disposition="$1" finding="$2" rationale="$3" source="$4"
+  [ -z "$finding" ] || { _review_ledger_reject "--finding must be omitted for --disposition $disposition"; return 1; }
+  if [ "$disposition" = CLEAN ] && [ -n "$rationale" ]; then
+    _review_ledger_reject "--rationale must be omitted for --disposition CLEAN"
+    return 1
+  fi
+  [ "$source" = "n/a" ] || { _review_ledger_reject "--source must be omitted for --disposition $disposition"; return 1; }
+  case "$disposition" in
+    CONSULT)
+      if ! _lib_list_contains "$rationale" "${_REVIEW_LEDGER_CONSULT_VERDICTS[@]}"; then
+        _review_ledger_reject "--rationale '$rationale' is missing or not a round-cap verdict for --disposition CONSULT. $(_review_ledger_pass_one_of_hint "${_REVIEW_LEDGER_CONSULT_VERDICTS[@]}")"
+        return 1
+      fi
+      ;;
+    STOP)
+      [ -n "$rationale" ] || { _review_ledger_reject "--rationale is required for --disposition STOP"; return 1; }
+      ;;
+  esac
+  return 0
+}
+
+# _review_ledger_validate_stop DISPOSITION DECIDED_BY STOP ARCHITECT_MATCHED
+# The --stop and --architect-matched rules. An absent flag is "".
+# Prints the reason to stderr and returns 1 on the first violation.
+_review_ledger_validate_stop() {
+  local disposition="$1" decided_by="$2" stop="$3" architect_matched="$4"
+  case "$architect_matched" in
+    ''|yes|no|neither) ;;
+    *) _review_ledger_reject "--architect-matched '$architect_matched' must be yes, no or neither"; return 1 ;;
+  esac
+  if [ -z "$stop" ]; then
+    [ "$disposition" != STOP ] || { _review_ledger_reject "--stop is required for --disposition STOP"; return 1; }
+    [ -z "$architect_matched" ] || { _review_ledger_reject "--architect-matched is only accepted with --stop"; return 1; }
+    return 0
+  fi
+  if ! _lib_list_contains "$stop" "${_REVIEW_LEDGER_STOP_RULES[@]}"; then
+    _review_ledger_reject "--stop '$stop' is not a listed rule id. $(_review_ledger_pass_one_of_hint "${_REVIEW_LEDGER_STOP_RULES[@]}")"
+    return 1
+  fi
+  if [ "$disposition" = CLEAN ] || [ "$disposition" = CONSULT ]; then
+    _review_ledger_reject "--stop is not accepted on a $disposition row, which records no stop"
+    return 1
+  fi
+  if [ "$decided_by" = carry ]; then
+    _review_ledger_reject "--stop is not accepted on a $disposition carry, which records no engineer answer"
+    return 1
+  fi
+  if [ "$decided_by" = plan-architect ]; then
+    _review_ledger_reject "--stop is not accepted on a plan-architect decision: if an engineer answered, log --decided-by engineer with their --engineer-quote, and if none answered, no stop occurred, so drop --stop"
     return 1
   fi
   return 0
@@ -132,8 +186,8 @@ _review_ledger_is_object_id() {
 }
 
 # _review_ledger_validate_flags DISPOSITION DECIDED_BY QUOTE INVARIANT CARRY_FORWARD CRITERION REF CITED_LINE SOURCE [EMPTY_VALUE_FLAGS]
-# Flag-shape rules only, with no I/O. INVARIANT and CARRY_FORWARD are "1" when
-# the flag was given. An absent SOURCE is "n/a". EMPTY_VALUE_FLAGS lists, space
+# Flag-shape rules only, with no ledger or filesystem I/O, and a rejection runs one capped jq. INVARIANT and
+# CARRY_FORWARD are "1" when the flag was given. An absent SOURCE is "n/a". EMPTY_VALUE_FLAGS lists, space
 # separated, each value flag the caller received with an empty value, since an
 # empty value is otherwise indistinguishable from an omitted flag. Prints the
 # reason to stderr and returns 1 on the first violation.
@@ -150,7 +204,7 @@ _review_ledger_validate_flags() {
   fi
 
   case "$disposition" in
-    ADDRESS|CLEAN|CONSULT)
+    ADDRESS|CLEAN|CONSULT|STOP)
       [ -z "$decided_by" ] || { _review_ledger_reject "--decided-by is only accepted on SETTLED, or as carry on DEFER (got it on $disposition)"; return 1; }
       ;;
     DEFER)
@@ -167,7 +221,7 @@ _review_ledger_validate_flags() {
       esac
       ;;
     *)
-      _review_ledger_reject "--disposition must be ADDRESS, DEFER, SETTLED, CLEAN, or CONSULT, got '$disposition'"
+      _review_ledger_reject "--disposition must be ADDRESS, DEFER, SETTLED, CLEAN, CONSULT, or STOP, got '$disposition'"
       return 1
       ;;
   esac
@@ -202,7 +256,7 @@ _review_ledger_validate_flags() {
   fi
 
   if [ "$disposition" = DEFER ]; then
-    if ! _review_ledger_is_criterion "$criterion"; then
+    if ! _lib_list_contains "$criterion" "${_REVIEW_LEDGER_DEFER_CRITERIA[@]}"; then
       _review_ledger_reject "--defer-criterion '$criterion' is missing or not a known criterion. $(_review_ledger_defer_hint)"
       return 1
     fi
@@ -211,7 +265,7 @@ _review_ledger_validate_flags() {
     return 1
   fi
 
-  if { [ "$disposition" = CLEAN ] || [ "$disposition" = CONSULT ]; } && [ -n "$ref" ]; then
+  if _review_ledger_takes_no_finding "$disposition" && [ -n "$ref" ]; then
     _review_ledger_reject "--ref must be omitted for --disposition $disposition"
     return 1
   fi
@@ -243,7 +297,7 @@ _review_ledger_validate_flags() {
 }
 
 # _review_ledger_validate_lanes DISPOSITION DECIDED_BY REF RELOG [LANE...]
-# Lane rules only, with no I/O. RELOG is "1" when --relog was given. Every LANE
+# Lane rules only, with no ledger or filesystem I/O, and a rejection runs one capped jq. RELOG is "1" when --relog was given. Every LANE
 # must be a roster persona or one of _REVIEW_LEDGER_NON_AGENT_LANES. Prints the
 # reason, then the lane hint, to stderr and returns 1 on the first violation.
 _review_ledger_validate_lanes() {
@@ -257,7 +311,7 @@ _review_ledger_validate_lanes() {
     fi
   done
 
-  if [ "$disposition" = CLEAN ] || [ "$disposition" = CONSULT ]; then
+  if _review_ledger_takes_no_finding "$disposition"; then
     if [ "$#" -gt 0 ]; then
       _review_ledger_reject "--reviewer is not accepted with --disposition $disposition, which takes no lanes. $(_review_ledger_lane_hint)"
       return 1
@@ -785,6 +839,16 @@ _review_ledger_carry_ref_advice() {
   fi
 }
 
+# _review_ledger_carry_rejection_next_step DECISION_DISPOSITION DECISION_DECIDED_BY
+# SETTLED:* is the plan-architect arm: check_ref rejects a carry ref first, and the writer stores no other decider.
+_review_ledger_carry_rejection_next_step() {
+  case "$1:$2" in
+    SETTLED:engineer) printf 'ask the engineer' ;;
+    SETTLED:*) printf 'send the finding to the contradiction route' ;;
+    *) printf 'log a fresh disposition' ;;
+  esac
+}
+
 # _review_ledger_check_ref SCOPE_NOUN LEDGER_FILE DISPOSITION DECIDED_BY INVARIANT REF [DEFER_RETIRED]
 # Checks the one-hop --ref rules against LEDGER_FILE, the only file read.
 # SCOPE_NOUN ("branch" or "session") names the ledger in messages. The row
@@ -803,7 +867,7 @@ _review_ledger_carry_ref_advice() {
 _review_ledger_check_ref() {
   local scope_noun="$1" ledger_file="$2" disposition="$3" decided_by="$4" invariant="$5" ref="$6" defer_retired="${7:-}"
   local info found is_decision ref_of retired_by retired_disp ref_disposition ref_decided_by
-  local ref_invariant ref_carry_forward ref_site_hash
+  local ref_invariant ref_carry_forward ref_site_hash next_step
   _REVIEW_LEDGER_REF_INFO=""
   _REVIEW_LEDGER_REF_RETIRED_BY=""
   _REVIEW_LEDGER_REF_RETIRED_DISP=""
@@ -841,16 +905,17 @@ _review_ledger_check_ref() {
       return 1
     fi
     if [ -z "$ref_site_hash" ]; then
-      _review_ledger_reject "decision $ref has a path-only source, so it never carries; log a fresh disposition"
+      next_step=$(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")
+      _review_ledger_reject "decision $ref has a path-only source, so it never carries; $next_step"
       return 1
     fi
     if [ "$ref_disposition" = SETTLED ]; then
       if [ "$ref_decided_by" != engineer ]; then
-        _review_ledger_reject "decision $ref was decided by $ref_decided_by, and only an engineer decision logged --carry-forward carries"
+        _review_ledger_reject "decision $ref was decided by $ref_decided_by, and only an engineer decision logged --carry-forward carries; $(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")"
         return 1
       fi
       if [ "$ref_carry_forward" != 1 ]; then
-        _review_ledger_reject "decision $ref was not logged with --carry-forward (an enforcement-invariant decision never is), so it never carries; take the settled-site stop"
+        _review_ledger_reject "decision $ref was not logged with --carry-forward (an enforcement-invariant decision never is), so it never carries; $(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")"
         return 1
       fi
     fi
@@ -898,9 +963,9 @@ _review_ledger_check_not_retired() {
 # Prints the carry's site hash on stdout. Returns 1 with the reason on stderr.
 _review_ledger_check_carry() {
   local repo_root="$1" disposition="$2" criterion="$3" source="$4" cited_line="$5" info="$6"
-  local ref_site_hash ref_criterion
+  local ref_disposition ref_decided_by ref_site_hash ref_criterion next_step
   local source_parts source_path source_start source_end cited_parts cited_path cited_start cited_end site_hash
-  IFS="$_REVIEW_LEDGER_FIELD_SEP" read -r _ _ _ _ _ _ _ _ _ ref_site_hash _ ref_criterion _ <<<"$info"
+  IFS="$_REVIEW_LEDGER_FIELD_SEP" read -r _ _ _ _ _ ref_disposition ref_decided_by _ _ ref_site_hash _ ref_criterion _ <<<"$info"
   if [ "$disposition" = DEFER ] && [ "$criterion" != "$ref_criterion" ]; then
     _review_ledger_reject "--defer-criterion '$criterion' differs from the decision's '$ref_criterion'; re-run the criteria against the current code and log a fresh DEFER if the criterion changed"
     return 1
@@ -915,7 +980,8 @@ _review_ledger_check_carry() {
   fi
   site_hash=$(_review_ledger_site_hash "$repo_root" "$source_path" "$source_start" "$source_end") || return 1
   if [ "$site_hash" != "$ref_site_hash" ]; then
-    _review_ledger_reject "the text at $source no longer matches the decided block (edited, reflowed, or changed line endings); log a fresh disposition"
+    next_step=$(_review_ledger_carry_rejection_next_step "$ref_disposition" "$ref_decided_by")
+    _review_ledger_reject "the text at $source no longer matches the decided block (edited, reflowed, or changed line endings); $next_step"
     return 1
   fi
   printf '%s' "$site_hash"
@@ -1082,7 +1148,7 @@ def round_entry:
   ([.[] | select(raised)] | length) as $count
   | "round \(.[0].round): \(if $count == 0 then "clean" else $count end)";
 
-[inputs | select(type == "object" and (.round | counted_round) and ((.disposition | s) != "CONSULT")) | .round |= floor]
+[inputs | select(type == "object" and (.round | counted_round) and ((.disposition | s) as $disposition | $disposition != "CONSULT" and $disposition != "STOP")) | .round |= floor]
 | if length == 0 then empty
   else group_by(.round) | map(round_entry) | join(", ")
   end

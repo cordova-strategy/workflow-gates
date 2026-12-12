@@ -40,7 +40,7 @@ def _confirmed_defect(*, base_commit: str, head_commit: str, lens: str = "staff-
     return ConfirmedDefect(
         id="defect-1", source="szz", lens=lens, base_commit=base_commit, head_commit=head_commit,
         fix_commit=head_commit, fix_date="2024-01-01", description="test defect",
-        path="app.py", file_is_markdown=False,
+        path="app.py", file_is_markdown=False, file_is_added=False,
     )
 
 
@@ -643,12 +643,134 @@ class TestChangedFilesAcrossDeletedRenamedAndNonAsciiPaths:
         assert self.NON_ASCII_PATH in fixture_paths
 
 
+_UNCHANGED_FILE_TEXT = "".join(f"stays the same, line {number}\n" for number in range(1, 9))
+_STATUS_NON_ASCII_PATH = "café notes.py"
+
+# Each case is (path, status): the letter `--name-status` gives the path, or None when the change leaves it untouched.
+_STATUS_CASES = {
+    "new-file": ("brand_new.py", "A"),
+    "modified-file": ("modified.py", "M"),
+    "pure-rename": ("moved_to.txt", "R"),
+    "rename-with-edits": ("edited_to.txt", "R"),
+    "copy-of-an-unchanged-file": ("copied.txt", "A"),
+    "rename-too-dissimilar-to-pair": ("dissimilar_to.txt", "A"),
+    "path-the-change-leaves-untouched": ("untouched.py", None),
+    "new-file-with-a-space-and-a-non-ascii-character": (_STATUS_NON_ASCII_PATH, "A"),
+}
+
+
+def _commit_pair_covering_every_status_case(tmp_path: Path) -> tuple[Path, str, str]:
+    """Returns (repo, base_sha, head_sha). The head commit holds one change per `_STATUS_CASES` entry."""
+    repo = _init_repo(tmp_path / "source")
+    _write(repo, "untouched.py", "untouched = True\n")
+    _write(repo, "modified.py", "modified = 1\n")
+    _write(repo, "unchanged_source.txt", _UNCHANGED_FILE_TEXT)
+    _write(repo, "moved_from.txt", "moved one\nmoved two\nmoved three\nmoved four\n")
+    _write(repo, "edited_from.txt", "edit one\nedit two\nedit three\nedit four\nedit five\n")
+    _write(repo, "dissimilar_from.txt", "".join(f"alpha {number}\n" for number in range(1, 9)))
+    base_sha = _commit(repo, "base")
+    _write(repo, "brand_new.py", "brand_new = 1\n")
+    _write(repo, "modified.py", "modified = 2\n")
+    _git(repo, "mv", "moved_from.txt", "moved_to.txt")
+    _git(repo, "mv", "edited_from.txt", "edited_to.txt")
+    _write(repo, "edited_to.txt", "edit one\nedit two\nedit three changed\nedit four\nedit five\n")
+    _write(repo, "copied.txt", _UNCHANGED_FILE_TEXT)
+    _git(repo, "rm", "-q", "dissimilar_from.txt")
+    _write(repo, "dissimilar_to.txt", "".join(f"omega {number}\n" for number in range(1, 9)))
+    _write(repo, _STATUS_NON_ASCII_PATH, "line one\nline two\n")
+    head_sha = _commit(repo, "change")
+    return repo, base_sha, head_sha
+
+
+class TestPathDiffStatus:
+    @pytest.mark.parametrize(("path", "expected_status"), _STATUS_CASES.values(), ids=_STATUS_CASES.keys())
+    def test_reads_the_one_letter_status_the_change_gives_the_path(
+        self, tmp_path: Path, path: str, expected_status: str | None,
+    ) -> None:
+        repo, base_sha, head_sha = _commit_pair_covering_every_status_case(tmp_path)
+
+        assert fixture_repo.path_diff_status(repo, base_sha, head_sha, path) == expected_status
+        assert fixture_repo.path_is_added(repo, base_sha, head_sha, path) is (expected_status == "A")
+
+    def test_a_new_file_after_a_two_path_rename_record_still_reads_added(self, tmp_path: Path) -> None:
+        repo = _init_repo(tmp_path / "source")
+        _write(repo, "a_old.txt", "one\ntwo\nthree\nfour\n")
+        base_sha = _commit(repo, "base")
+        _git(repo, "mv", "a_old.txt", "a_new.txt")
+        _write(repo, "z_new.py", "z = 1\n")
+        head_sha = _commit(repo, "change")
+
+        assert fixture_repo.path_diff_status(repo, base_sha, head_sha, "z_new.py") == "A"
+        assert fixture_repo.path_diff_status(repo, base_sha, head_sha, "a_new.txt") == "R"
+        assert fixture_repo.path_diff_status(repo, base_sha, head_sha, "a_old.txt") is None
+
+    def test_an_unresolvable_commit_raises(self, tmp_path: Path) -> None:
+        repo, _base_sha, head_sha = _commit_pair_covering_every_status_case(tmp_path)
+
+        with pytest.raises(subprocess.CalledProcessError):
+            fixture_repo.path_diff_status(repo, "f" * 40, head_sha, "brand_new.py")
+
+    def test_an_ambient_git_dir_changes_no_answer(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        repo, base_sha, head_sha = _commit_pair_covering_every_status_case(tmp_path)
+        decoy_repo = _init_repo(tmp_path / "decoy")
+        monkeypatch.setenv("GIT_DIR", str(decoy_repo / ".git"))
+
+        assert fixture_repo.path_is_added(repo, base_sha, head_sha, "brand_new.py") is True
+        assert fixture_repo.path_diff_status(repo, base_sha, head_sha, "moved_to.txt") == "R"
+
+
+def _git_quoted_header_suffix(path: str) -> str:
+    """The `b/<path>` end of a `diff --git` header line, in git's C-quoted form for a non-ASCII path."""
+    escaped = "".join(
+        chr(byte) if byte < 0x80 else f"\\{byte:03o}" for byte in path.encode("utf-8")
+    )
+    return f'"b/{escaped}"' if escaped != path else f"b/{path}"
+
+
+def _new_file_mode_in_the_diff_block_of(diff_text: str, path: str) -> bool:
+    """True when the `diff --git` block whose header ends with `path`'s quoted `b/` form holds `new file mode`."""
+    header_suffix = _git_quoted_header_suffix(path)
+    blocks = [block for block in diff_text.split("\ndiff --git ") if block.split("\n", 1)[0].endswith(f" {header_suffix}")]
+    assert len(blocks) == 1, f"no single diff block ends with {header_suffix!r}"
+    return "\nnew file mode" in blocks[0]
+
+
+class TestPathIsAddedAgreesWithTheFixturesDiffs:
+    """The fixture's diffs detect renames by git's default, so a path the helper calls added must read as a created file there."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [path for path, status in _STATUS_CASES.values() if status is not None],
+        ids=[name for name, (_path, status) in _STATUS_CASES.items() if status is not None],
+    )
+    def test_the_fixture_shows_new_file_mode_for_a_path_exactly_when_the_helper_says_added(
+        self, tmp_path: Path, path: str,
+    ) -> None:
+        source_repo, base_sha, head_sha = _commit_pair_covering_every_status_case(tmp_path)
+        dest_dir = tmp_path / "fixture"
+        dest_dir.mkdir()
+        fixture_repo.build_defect_fixture(
+            source_repo, _confirmed_defect(base_commit=base_sha, head_commit=head_sha), dest_dir,
+        )
+
+        is_added = fixture_repo.path_is_added(source_repo, base_sha, head_sha, path)
+
+        for diff_name in ("change.diff", "change-function-context.diff"):
+            diff_text = (dest_dir / ".bench" / diff_name).read_text()
+            assert _new_file_mode_in_the_diff_block_of(diff_text, path) is is_added
+        raw_added_paths = subprocess.run(
+            ["git", "diff", "--diff-filter=A", "--name-only", "-z", "HEAD~1", "HEAD"],
+            cwd=dest_dir, capture_output=True, check=True,
+        ).stdout.decode("utf-8").split("\0")
+        assert (path in raw_added_paths) is is_added
+
+
 class TestFixCommitPaths:
     def _defect_fixed_by(self, fix_commit: str) -> ConfirmedDefect:
         return ConfirmedDefect(
             id="defect-1", source="szz", lens="staff-backend-engineer", base_commit=fix_commit,
             head_commit=fix_commit, fix_commit=fix_commit, fix_date="2024-01-01", description="test defect",
-            path="app.py", file_is_markdown=False,
+            path="app.py", file_is_markdown=False, file_is_added=False,
         )
 
     def test_a_merge_fix_commit_lists_what_the_merge_brought_in_against_its_first_parent(self, tmp_path: Path) -> None:

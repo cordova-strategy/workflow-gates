@@ -24,11 +24,25 @@ from helpers import (
     git_toplevel,
     head_sha,
     run_hook,
+    run_hook_payload,
     run_hook_reason,
     run_skill_command,
     write_prewarmed_stub,
 )
 
+from ._lib_sh_helpers import (
+    ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE,
+    ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD,
+    ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION,
+    ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE,
+    READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND,
+    READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND,
+    REPO_ROOT_LOOKUP_DENY_PREFIX,
+    active_bypass_marker_activate_command,
+    rfr_active_marker,
+    seed_live_active_marker,
+    write_dead_pid_active_bypass_marker,
+)
 from .conftest import _seed_session
 
 READY_FOR_REVIEW_HOOK = HOOKS_DIR / "require-ready-for-review.sh"
@@ -90,24 +104,12 @@ def repo_on_feature_branch(tmp_path):
 STALE_HEAD_SHA = "0" * 40
 
 
-def rfr_active_marker(home: Path, session_id: str) -> Path:
-    return home / ".claude" / ".ready-for-review-active.d" / session_id
-
-
 def rfr_completion_marker(
     home: Path, repo: Path, session_id: str, config_dir: Path | None = None
 ) -> Path:
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
     config_dir = config_dir if config_dir is not None else home / ".claude"
     return config_dir / "ready-for-review-markers" / f"{repo_hash}.{session_id}"
-
-
-def seed_live_active_marker(home: Path, session_id: str) -> Path:
-    """Write an active marker holding this test process's own (live) PID."""
-    marker = rfr_active_marker(home, session_id)
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(str(os.getpid()))
-    return marker
 
 
 def seed_completion_marker(
@@ -769,20 +771,48 @@ class TestRequireReadyForReview:
     def test_dead_pid_active_marker_evicts_and_denies(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
     ):
-        """Orphaned marker with a dead PID is evicted; gate denies."""
+        """The push deny names the eviction but no re-activation path, because this gate is tiered irreversible."""
         sid = "session-dead-pid"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text("99999999")  # PID outside Linux/macOS max range → always dead
-        assert (
-            run_hook(
-                READY_FOR_REVIEW_HOOK,
-                bash_input("git push origin feature", session_id=sid),
-                cwd=repo_on_feature_branch,
-            )
-            == "deny"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+        hook_output = run_hook_payload(
+            READY_FOR_REVIEW_HOOK,
+            bash_input("git push origin feature", session_id=sid),
+            cwd=repo_on_feature_branch,
         )
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        reason = hook_output["permissionDecisionReason"]
+        assert f"ready-for-review {ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD}" in reason
+        assert active_bypass_marker_activate_command("ready-for-review") not in reason
+        assert ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION not in reason
+        assert ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE not in reason
+        assert ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE not in reason
+        assert not marker.exists(), "hook must evict the orphan marker on dead PID"
+
+    @pytest.mark.parametrize(
+        ("command", "gh_fixture", "deny_lead"),
+        [
+            pytest.param("gh pr create", "fake_gh_no_pr", "PR creation —", id="create"),
+            pytest.param("gh pr ready", "fake_gh_pr_exists", "PR ready-for-review marking —", id="ready"),
+        ],
+    )
+    def test_dead_pid_active_marker_pr_command_deny_omits_eviction_note(
+        self, request, isolated_home, repo_on_feature_branch, command, gh_fixture, deny_lead
+    ):
+        """A live marker never releases `gh pr create` or `gh pr ready`, so their denies name no expiry after an eviction."""
+        request.getfixturevalue(gh_fixture)
+        sid = "session-dead-pid-pr-command"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
+        reason = run_hook_reason(
+            READY_FOR_REVIEW_HOOK,
+            bash_input(command, session_id=sid),
+            cwd=repo_on_feature_branch,
+        )
+        assert reason is not None
+        assert deny_lead in reason, "premise: the deny for this command fired"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in reason
+        assert READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND not in reason
+        assert READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND not in reason
         assert not marker.exists(), "hook must evict the orphan marker on dead PID"
 
     def test_other_sessions_active_marker_does_not_bypass(
@@ -932,10 +962,7 @@ class TestRequireReadyForReview:
         command itself is still allowed, since it never reaches a gated
         shape."""
         sid = "session-dead-pid-non-gated"
-        marker_dir = isolated_home / ".claude" / ".ready-for-review-active.d"
-        marker_dir.mkdir(parents=True)
-        marker = marker_dir / sid
-        marker.write_text("99999999")  # PID outside Linux/macOS max range → always dead
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".ready-for-review-active.d", sid)
         assert (
             run_hook(
                 READY_FOR_REVIEW_HOOK,
@@ -1013,14 +1040,15 @@ class TestRequireReadyForReview:
     def test_no_marker_denies(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
     ):
-        assert (
-            run_hook(
-                READY_FOR_REVIEW_HOOK,
-                bash_input("git push origin feature", session_id="s"),
-                cwd=repo_on_feature_branch,
-            )
-            == "deny"
+        """A session that never held an active marker gets no eviction note."""
+        hook_output = run_hook_payload(
+            READY_FOR_REVIEW_HOOK,
+            bash_input("git push origin feature", session_id="s"),
+            cwd=repo_on_feature_branch,
         )
+        assert hook_output is not None
+        assert hook_output["permissionDecision"] == "deny"
+        assert ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD not in hook_output["permissionDecisionReason"]
 
     def test_completion_marker_matching_head_allows(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists
@@ -1094,25 +1122,23 @@ class TestRequireReadyForReview:
         assert decision == "deny"
 
     @pytest.mark.timing
-    def test_repo_root_git_timeout_allows(
+    def test_repo_root_git_timeout_denies(
         self, isolated_home, repo_on_feature_branch, fake_gh_pr_exists, git_timeout_shim, tmp_path
     ):
-        """Required regression test for a fail-open path: the header
-        documents REPO_ROOT's git-timeout as the only one of this hook's
-        rev-parse/symbolic-ref timeout paths that allows directly rather
-        than falling through to the gate below. A timed-out `git rev-parse
-        --show-toplevel` leaves REPO_ROOT empty, matching the
-        `[ -z "$REPO_ROOT" ]` early exit — inverting the baseline deny this
-        fixture combination otherwise produces."""
+        """A completion marker at HEAD is seeded, so a resolved lookup would allow and the deny comes from the timeout."""
+        sid = "s"
+        seed_completion_marker(isolated_home, repo_on_feature_branch, sid, head_sha(repo_on_feature_branch))
+
         env = git_timeout_shim('[ "$1" = "rev-parse" ] && [ "$2" = "--show-toplevel" ]')
         with assert_cap_engaged(tmp_path, production_cap=5):
-            decision = run_hook(
+            reason = run_hook_reason(
                 READY_FOR_REVIEW_HOOK,
-                bash_input("git push origin feature", session_id="s"),
+                bash_input("git push origin feature", session_id=sid),
                 cwd=repo_on_feature_branch,
                 extra_env=env,
             )
-        assert decision == "allow"
+        assert reason is not None, "the gate allowed silently"
+        assert REPO_ROOT_LOOKUP_DENY_PREFIX in reason
 
     @pytest.mark.timing
     def test_current_branch_git_timeout_arms_the_gate(
@@ -2204,8 +2230,8 @@ class TestRequireReadyForReview:
             cwd=repo_on_feature_branch,
         )
         assert reason is not None
-        assert "marker.sh write ready-for-review" in reason
-        assert "marker.sh deactivate ready-for-review" in reason
+        assert READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND in reason
+        assert READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND in reason
 
     @pytest.mark.parametrize(
         "command",
@@ -2225,8 +2251,8 @@ class TestRequireReadyForReview:
             cwd=repo_on_feature_branch,
         )
         assert reason is not None
-        assert "marker.sh write ready-for-review" not in reason
-        assert "marker.sh deactivate ready-for-review" not in reason
+        assert READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND not in reason
+        assert READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND not in reason
 
     @pytest.mark.parametrize(
         "command",

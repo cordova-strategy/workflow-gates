@@ -93,15 +93,20 @@ Also owns the `--this-repo` subagent_type disclosure allowlist:
 
 - `_BUILT_IN_AGENT_TYPES` — the Claude Code built-in `subagent_type` values present in every
   install.
-- `_REPO_AGENT_DEFINITIONS_DIR` — this repo's own tracked `agents/` directory.
+- `_REPO_AGENT_DEFINITIONS_DIR` — this repo's own tracked `agents/` directory, `None` when the module is outside the checkout layout.
 - `_repo_tracked_agent_type_names` — the stems of every `agents/*.md` file that directory
   git-tracks, unioned with `_BUILT_IN_AGENT_TYPES`.
 
-`subagent_mix.py`'s `cmd_subagent_mix` and `cmd_cost_counts` call
+`subagent_mix.py`'s `cmd_subagent_mix` and `cmd_cost_counts`, `read_cost.py`'s `_read_cost_report` and
+`reviewer_reads.py`'s `_reviewer_reads_report` call
 `redaction._repo_tracked_agent_type_names` (attribute access) to gate which raw `subagent_type`
 values a `--this-repo` report may disclose versus fold into a withheld row. `reviewer_yield.py`'s
 `cmd_reviewer_yield` calls `redaction._untracked_agent_type_labels` (attribute access) under `--redact`,
 which keeps each tracked name and numbers every other name `agent-type-<N>`.
+
+It also owns `_repo_tracked_skill_names`, the skill-name allowlist `skill_reinjection.py` prints against, taken from this
+module's own checkout, never the working directory. Both allowlists' `git` calls run without the variables in
+`_REPOSITORY_LOCATING_GIT_VARIABLES`, such as `GIT_DIR`.
 
 ### `pricing.py`
 
@@ -327,11 +332,17 @@ shape, and documented scope gaps.
 
 ### `review_ledger.py`
 
-Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. A leaf: it imports no other
-package module. `_LedgerIndex` holds one config-dir root's parsed ledger files, refreshed on
+Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports `scope`
+by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
+config-dir root's parsed ledger files, refreshed on
 every session lookup, and attributes each row to a session by its `session_id` field or, for a row without one, by its
 filename. `_read_ledger_row_entries_for_session` returns one session's rows sorted by `event_time`.
 `_read_ledger_rows_from_file` prints the file's path on an open failure, with an `author-outcome:` prefix.
+It also reads the archived copies of a ledger stem as one history.
+`LEDGER_STEM_PATTERN` and the copy-name rule say which names are a stem and its copies, and `group_ledger_files` returns one
+`LedgerFile` per stem. `read_ledger_file` reads a `LedgerFile` through the caller's own one-file reader, so each caller
+keeps its failure policy. It also skips a copy whose rows another opened member begins with. `LedgerArchive` holds one run's
+per-root archive lookups and copy counts.
 `author_outcome.py` and `ledger_dispositions.py` import it by module.
 
 ### `denials.py`
@@ -392,6 +403,16 @@ private reads include `session_pricing._usage_is_invalid`, `redaction._repo_trac
 and the skipped-input line are separate functions, so another command can print them over its own counters.
 `_read_call` is the one Read predicate (tool name, path rule, id rule and whole-file test) that `_scan_window` and
 `reviewer_reads.py`'s round-window count share.
+
+### `skill_reinjection.py`
+
+The skill-reinjection command: `cmd_skill_reinjection`, its `_add_skill_reinjection_subparser` registration, and every
+helper used only by it. Every skill name this repo does not track folds into one withheld row before anything prints,
+and the print function takes only that fold's output. Imports `corpus`, `publication_scope`,
+`redaction` and `scope` all by module (attribute access). `cli.py` reads `_add_skill_reinjection_subparser` bare.
+Cross-module private reads include `corpus._parse_iso_datetime`, `redaction._repo_tracked_skill_names`,
+`scope._resolve_project_scope` and `scope`'s scan-gap tags, plus the single-account root, scope refusal and scope header
+from `publication_scope`, called with the `skill-reinjection` label.
 
 ### `publication_scope.py`
 
@@ -970,8 +991,9 @@ live in `tests/test_author_outcome.py`. Most exercise the package module directl
 `from transcript_analysis import author_outcome as ao`. That alias is the exception to the
 unaliased rule, so the file is absent from `TEST_FILES`. A small `spec_from_file_location`-loaded
 shim copy is reserved for the argparse-wiring tests. `review_ledger.py`'s tests live in
-`tests/test_transcript_review_ledger.py` and `tests/test_transcript_review_ledger_decode_limits.py`.
-Both import `review_ledger` unaliased and are listed in `TEST_FILES`.
+`tests/test_transcript_review_ledger.py`, `tests/test_transcript_review_ledger_copies.py` and
+`tests/test_transcript_review_ledger_decode_limits.py`.
+All three import `review_ledger` unaliased and are listed in `TEST_FILES`.
 
 `fake_projects`, `cost_ledger_file`, and `cost_ledger_enabled` patch the package modules directly, so a
 test file that uses them needs no `transcript-analysis.py` loader of its own.

@@ -30,7 +30,7 @@ CLAUDE_MD_PATH = "claude/.claude/CLAUDE.md"
 # Mirrors GLOBAL_CLAUDE_MD_BYTE_LIMIT in check-claude-md-length.sh.
 # test_byte_limit_constant_matches_hook_source below cross-checks the two
 # stay in sync.
-BYTE_LIMIT = 31744
+BYTE_LIMIT = 31872
 
 _GLOBAL_CLAUDE_MD_BYTE_LIMIT_RE = re.compile(r"^GLOBAL_CLAUDE_MD_BYTE_LIMIT=(\d+)", re.MULTILINE)
 
@@ -341,6 +341,20 @@ class TestCheckClaudeMdLength:
             )
             == "deny"
         )
+
+    def test_agents_md_one_byte_over_byte_limit_denies(self, isolated_home, tmp_path):
+        """The byte cap covers AGENTS.md, not only CLAUDE.md; the single-line
+        content keeps the line cap out of play."""
+        repo = make_repo_with_byte_file(tmp_path, "AGENTS.md", BYTE_LIMIT - 100)
+        (repo / "AGENTS.md").write_text(make_bytes(BYTE_LIMIT + 1))
+        subprocess.run(["git", "add", "AGENTS.md"], cwd=repo, check=True)
+        reason = run_hook_reason(
+            CHECK_CLAUDE_MD_LENGTH_HOOK,
+            bash_input("git commit -m foo"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert f"AGENTS.md: {BYTE_LIMIT + 1} bytes (was" in reason
 
     def test_byte_cap_deny_message_includes_both_byte_counts(
         self, isolated_home, tmp_path

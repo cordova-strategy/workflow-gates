@@ -78,6 +78,7 @@ _DISPOSITION_SETTLED = "SETTLED"
 _DISPOSITION_CONSULT = "CONSULT"
 _DISPOSITION_DEFER = "DEFER"
 _DISPOSITION_CLEAN = "CLEAN"
+_DISPOSITION_STOP = "STOP"
 _DECIDED_BY_CARRY = "carry"
 _AUTHORING_AGENT_CODE_WRITER = "code-writer"
 _AUTHORING_AGENT_INLINE = "inline"
@@ -246,8 +247,9 @@ def _round_blocks(row_entries: list[tuple[int, dict]]) -> list[list[dict]]:
     """Group a session's round-keyed rows into blocks: each maximal run of
     one (file, round) pair is one block, in entry order. A row without an
     integer, non-bool `round` (a pre-round legacy row, or a JSON boolean)
-    belongs to no block. A CONSULT row records a round-cap consult's verdict,
-    not a review outcome, so it belongs to no block either.
+    belongs to no block. A CONSULT row records a round-cap consult's verdict
+    and a STOP row a blocking stop's answer, not a review outcome, so neither
+    belongs to a block.
 
     A round value whose rows are split across two non-adjacent runs keeps a
     second, separate block, which dict-style first-occurrence dedup would
@@ -256,7 +258,7 @@ def _round_blocks(row_entries: list[tuple[int, dict]]) -> list[list[dict]]:
     keyed_entries = [
         (file_index, row) for file_index, row in row_entries
         if isinstance(row.get("round"), int) and not isinstance(row.get("round"), bool)
-        and row.get("disposition") != _DISPOSITION_CONSULT
+        and row.get("disposition") not in (_DISPOSITION_CONSULT, _DISPOSITION_STOP)
     ]
     return [
         [row for _file_index, row in run]

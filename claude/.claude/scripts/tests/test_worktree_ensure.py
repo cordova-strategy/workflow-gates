@@ -52,9 +52,11 @@ from typing import NamedTuple
 
 import pytest
 
+from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
 from .conftest import (
     _clean_env,
     _git,
+    _lock_worktree,
     _make_feature_branch,
     _make_repo_with_remote,
     _make_worktree,
@@ -622,7 +624,7 @@ class TestRefusals:
         decoy = _make_decoy_worktree(fixture.main)
         blocker = _expected_target(fixture.main, _BRANCH)
         _git(fixture.main, "worktree", "add", "-q", "-b", _BRANCH, str(blocker))
-        _git(fixture.main, "worktree", "lock", str(blocker))
+        _lock_worktree(fixture.main, blocker, None)
         shutil.rmtree(blocker)
 
         result, before, after = _run_refusal(fixture, _BRANCH)
@@ -636,9 +638,8 @@ class TestRefusals:
         decoy = _make_decoy_worktree(fixture.main)
         blocker = _expected_target(fixture.main, _BRANCH)
         _git(fixture.main, "worktree", "add", "-q", "-b", _BRANCH, str(blocker))
-        admin_dir = Path(_git(blocker, "rev-parse", "--absolute-git-dir").strip())
-        (admin_dir / "locked").write_text("initializing")
-        assert "locked initializing\n" in _git(fixture.main, "worktree", "list", "--porcelain")
+        _lock_worktree(fixture.main, blocker, ADD_IN_FLIGHT_LOCK_REASON)
+        assert f"locked {ADD_IN_FLIGHT_LOCK_REASON}\n" in _git(fixture.main, "worktree", "list", "--porcelain")
 
         result, before, after = _run_refusal(fixture, _BRANCH)
 
