@@ -19,10 +19,15 @@
 All of these come from this branch's own ledger and review records, read by hand, so the counts are manual, not instrument output.
 
 - **Volume.** The ledger holds 33 rounds and 63 dispositioned findings: 45 ADDRESS, 12 SETTLED, 6 DEFER.
-- **The Gaps cluster.** About 20 of the 63 concerned the Gaps comment or the wording of the audit's guarantee around it. It is the largest single cluster, not a majority. Rounds 3, 4 and 15 to 17 were fix-generated. Rounds 8, 14 and 21 were independent omissions on old text. Round 11 was a false positive that a probe refuted. The engineer's choice of non-exhaustive wording in round 14 turned ADDRESS rows into SETTLED ones and stopped fix churn. Later rounds still raised the sibling comment.
+- **The Gaps cluster.** About 20 of the 63 concerned the Gaps comment or the wording of the audit's guarantee around it. It is the largest single cluster, not a majority.
+  - Rounds 3, 4 and 15 to 17 were fix-generated.
+  - Rounds 8, 14 and 21 were independent omissions on old text.
+  - Round 11 was a false positive that a probe refuted.
+
+  The engineer's choice of non-exhaustive wording in round 14 turned ADDRESS rows into SETTLED ones and stopped fix churn. Later rounds still raised the sibling comment.
 - **No second look until round 8.** Rounds 2 to 7 were one `staff-sdet` lane on staged deltas, or CLEAN rounds with no reviewers. The first whole-diff, multi-lane review ran in round 8 and found a memory problem no earlier round had.
 - **A real defect sat unseen for three cumulative passes.** One test file was in the non-reader list from the first commit and survived cumulative passes in rounds 8, 11 and 14. Round 21 found it.
-- **Fixes add surface.** Nearly every ADDRESS rationale reads "add a case", "pin it" or "name it". That is the part of `docs/design-decisions/defect-class-exit-rule.md` that decision never evaluated (a fix that adds a mechanism, a test family or prose is a design question).
+- **Fixes add surface.** Nearly every ADDRESS rationale reads "add a case", "pin it" or "name it". Part 3 of `docs/design-decisions/defect-class-exit-rule.md` would make a fix that adds a mechanism, a test family or prose a design question, and that decision never evaluated this pattern.
 - **Reviewer inputs differ every round.** Staged passes are narrowed and cumulative passes are not. The orchestrator writes a different question for each spawn. The ledger digest handed to a reviewer carries only DEFER and SETTLED rows, so a reviewer cannot see that an ADDRESS fix removed a line on purpose. One removed line was re-raised in rounds 8 and 11 until a probe settled it.
 - **The prose reviewer runs late by design.** `comment-discipline-reviewer` does not spawn on a staged-diff pass. It ran only in rounds 8, 11, 14, 21, 31 and 33, all cumulative. Prose-accuracy findings still appeared earlier, from `staff-sdet`.
 
@@ -82,8 +87,6 @@ Pooled read of the unfiltered ledger directory, 2026-12-12.
 
 ## Does a clean round predict a clean next round?
 
-Pooled read of the unfiltered ledger directory, 2026-12-12.
-
 Over reviews of 8 or more rounds in the unfiltered ledger directory, read on 2026-12-12:
 
 - **About 83% of CLEAN rounds were followed by a round that raised findings.**
@@ -100,7 +103,7 @@ Over reviews of 8 or more rounds in the unfiltered ledger directory, read on 202
 
 ## Revisit trigger
 
-Re-run the inside-or-outside split over at least 20 branches once the ledger records `pass_kind` and `review_base`, taking findings from the third cumulative pass onward. These readings were proposed in review, as a judgment and not derived from any recorded result:
+Re-run the inside-or-outside split over at least 20 branches once the ledger records `pass_kind` and `review_base`, taking findings from the third cumulative pass onward. These readings are a judgment, not derived from any recorded result:
 
 - **Cap cumulative passes** only if 80% or more of those findings fall outside the lines changed since the previous pass, and a blind check by the engineer marks at most 10% of 30 or more such findings must-fix.
 - **No change** if the engineer marks 25% or more must-fix.
@@ -110,6 +113,7 @@ Re-run the inside-or-outside split over at least 20 branches once the ledger rec
 
 - **This branch's ledger and records.** `review-ledger.sh show` output and the disposition records under `agent-reviews/`, both gitignored and local to the author. The replay used `git diff -U0` between the trees the ledger records. The six probe files were written under the same directory. The mechanism counts (28 staged and 35 cumulative findings, 24 of the staged on fix deltas) are manual counts from a reviewer's read of those records.
 - **Blind classification and CLEAN-followed-by-findings figures.** One-off scripts, not committed, read every ledger file in one account's unfiltered ledger directory. The classification drew its stratified random sample from the ledgers of 20 or more rounds and of 8 to 14 rounds. The CLEAN-followed-by-findings figures read the ledgers of 8 or more rounds. Both ran on 2026-12-12, and the sample and labels are not published. A check run in the same scripts on that date found that no ledger file supplied more than half of the denominator of any published ratio, in any stratum.
+- **Composition check.** The check in `docs/private-project-redaction.md` § "New figures against the grandfathered set". From the pooled read, this case study publishes only ratios, with no count and no denominator. A reader therefore has no path to subtract one of those ratios from a grandfathered figure.
 - **A keyword-proxy scan** of the same ledger directory looked for findings that pair an accuracy claim with an enumeration. It is a crude proxy, so it only supports "rare outside this branch". No figure from it is published.
 - **`claude-skills/skills/code-review/SKILL.md`.** Step 0.6 and its `code-review-comment-row-deferred` rule, for the staged-pass deferral.
 - **[`review-loop-cost-forensics.md`](review-loop-cost-forensics.md).** The earlier study of per-PR review cost, whose baseline this record does not repeat.

@@ -374,16 +374,27 @@ def test_owner_authorized_figure_citation_resolves_to_real_heading() -> None:
     )
 
 
-def test_claude_md_pooled_ledger_ratio_citation_resolves_to_real_heading() -> None:
-    """CLAUDE.md cites `docs/private-project-redaction.md` § "Pooled
-    review-ledger ratios" as the limit on its wider-corpus exception —
-    resolves to a real heading there.
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        "CLAUDE.md",
+        ".claude/skills/code-review-claude-config/SKILL.md",
+    ],
+)
+def test_pooled_ledger_ratio_citation_resolves_to_real_heading(relative_path: str) -> None:
+    """CLAUDE.md and the claude-config code-review layer each cite
+    `docs/private-project-redaction.md` § "Pooled review-ledger ratios" as
+    the limit on the exception to the wider-corpus rule — resolves to a real
+    heading there.
 
-    A heading rename would otherwise orphan the one exception to an
-    absolute publication bar with no reader-visible symptom.
+    A heading rename or a deleted citation would orphan the exception to the
+    wider-corpus rule with no reader-visible symptom. Each parametrized entry
+    pins both that the citation is present and that the heading exists,
+    because the citation-resolution sweep only checks that existing citations
+    resolve, and CLAUDE.md is outside that sweep.
     """
     _assert_citation_resolves_to_heading(
-        REPO_ROOT / "CLAUDE.md",
+        REPO_ROOT / relative_path,
         "docs/private-project-redaction.md",
         "Pooled review-ledger ratios",
         repo_root=REPO_ROOT,

@@ -240,7 +240,7 @@ A public artifact may record that the read happened and what it
 decided: which lever was adopted or declined, and which way the
 reading pointed. It names no figure from it. The withholding sites in
 `docs/cost-levers-considered.md` and `docs/design-decisions/` are the
-worked shape. The one exception is the ratio class in "Pooled review-ledger ratios" below.
+worked shape. Two sections below make exceptions to this bar: the next one, figure by figure, and "Pooled review-ledger ratios", for one class of ratio.
 
 ### The owner can authorize one figure, case by case
 
@@ -344,7 +344,21 @@ composition check every new figure clears, own-history or not.
 
 ### Pooled review-ledger ratios
 
-A ratio read from the review ledger's whole directory is outside the corpus-scope bar above and needs no per-figure authorization. The owner accepted what such a ratio can reveal about the size of the account's review work. Every other bar in this document still applies to it, including the dimension bar, the calendar-time axis bar and "Account cardinality". The acceptance covers only a share of findings, rounds or reviews read from ledger rows, a review being the rounds of one ledger file, and a labeler-agreement statistic. A split of a ratio by review length, class or labeler is the same ratio class. A split by any dimension that names a project, account or engagement is not. The acceptance does not cover any `transcript-analysis.py` output, `--share-only` output, `review-round-cost --pooled` output, or a ratio of dollars or tokens. A ratio of rounds that overlaps a grandfathered share is subject to the check in "New figures against the grandfathered set" and is not covered here.
+A ratio read from the review ledger's whole directory is a standing exception to the corpus-scope bar above: it needs no per-figure authorization. Every other bar in this document still applies to it, including the dimension bar, the calendar-time axis bar and "Account cardinality".
+
+The exception covers:
+
+- a share of findings, rounds or reviews read from ledger rows, a review being the rounds of one ledger file;
+- a labeler-agreement statistic;
+- a split of either by review length, class or labeler.
+
+It does not cover:
+
+- any `transcript-analysis.py`, `--share-only` or `review-round-cost --pooled` output;
+- a ratio of dollars or tokens;
+- a ratio of rounds that overlaps a grandfathered share, which takes the check in "New figures against the grandfathered set".
+
+The owner accepted what such a ratio can reveal about the size of the account's review work.
 
 Publish a share as a whole percent. Publish agreement as a whole percent or a coefficient at two decimals. Name the corpus as the unfiltered ledger directory, and the run date, in the artifact's scope paragraph and under every table of such ratios. A published ratio stands as published; the next measurement goes to the owner privately.
 

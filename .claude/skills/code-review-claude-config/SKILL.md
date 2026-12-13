@@ -48,7 +48,7 @@ So is any of:
   not)
 
 Do not flag a pooled review-ledger ratio under the wider-corpus or no-command
-bullets when it is published within the limits of `docs/private-project-redaction.md` § "Pooled review-ledger ratios".
+bullets when it is published within the limits of `docs/private-project-redaction.md` § "Pooled review-ledger ratios", and only after checking the artifact against each limit of that section and naming them.
 
 Give a rounded or generalized figure more scrutiny, not less. The five
 always-on structural detectors already catch raw pastes, so what reaches
