@@ -445,7 +445,7 @@ class TestNoArgument:
 
         assert not outcome.has("LOAD")
         assert outcome.stop_code == "nothing-pending"
-        assert outcome.first("STOP_REASON").endswith("/scripts/find-consumed-continuity-file.sh [<slug>]")
+        assert re.search(r"usually .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
 
     def test_all_pending_names_unprintable_gives_nothing_pending_beside_skipped_count(
         self, sandbox: _Sandbox
@@ -458,7 +458,7 @@ class TestNoArgument:
         assert outcome.stop_code == "nothing-pending"
         assert outcome.first("SKIPPED_UNPRINTABLE") == "1"
         assert "has a name inside the printable allowlist" in outcome.first("STOP_REASON")
-        assert outcome.first("STOP_REASON").endswith("/scripts/find-consumed-continuity-file.sh [<slug>]")
+        assert re.search(r"usually .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
 
     @pytest.mark.parametrize(
         ("session_directory", "expected_parses"),
@@ -1750,7 +1750,7 @@ class TestSkillContract:
         named_bytes = re.findall(r"`(.)`", step_four_sentence.group(1))
         assert sorted(named_bytes) == sorted(listed_shell_bytes)
 
-    def test_the_skipped_names_charset_the_skill_states_equals_the_scripts_allowlist(self) -> None:
+    def test_the_skipped_names_charset_the_skill_states_equals_the_scripts_allowlist(self, sandbox: _Sandbox) -> None:
         """Step 4 tells the engineer which names the script skips, so the charset it states must equal the script's allowlist."""
         found = re.search(r"have names with a character outside `(\[[^`]+\])`", _SKILL_MD.read_text())
         assert found, "resume-context/SKILL.md no longer states the skipped names' charset in backticks"
@@ -1774,6 +1774,8 @@ class TestSkillContract:
         script_accepts = [char for char, verdict in zip(printable_ascii, result.stdout, strict=True) if verdict == "Y"]
         skill_accepts = [char for char in printable_ascii if skill_charset.fullmatch(char)]
         assert script_accepts == skill_accepts
+        refusal_listed = re.search(r"digits and the characters ([^;]+);", sandbox.run("a:b").first("STOP_REASON"))
+        assert refusal_listed and sorted(refusal_listed.group(1).split()) == sorted(c for c in script_accepts if not c.isalnum())
 
     @pytest.mark.parametrize(("argument", "refused"), [("a:b", True), ("a+b", False)], ids=["colon-refused", "plus-passed"])
     def test_the_script_applies_the_path_character_allowlist_to_its_argument(
@@ -1789,8 +1791,6 @@ class TestSkillContract:
     def test_the_injected_line_runs_an_empty_or_blank_argument_as_no_argument(
         self, sandbox: _Sandbox, typed_text: str
     ) -> None:
-        """Runs the empty-argument rule through the injected line, with `$ARGUMENTS` replaced by an empty string
-        and by one space."""
         mine = sandbox.write_pending("mine", sandbox.worktree_a)
 
         outcome = sandbox.run_shell_line(_injected_command_line(typed_text), cwd=sandbox.worktree_a)
@@ -1821,7 +1821,6 @@ class TestSkillContract:
 
 
 def _injected_command_line(typed_text: str) -> str:
-    """The injected command with the placeholder replaced as text."""
     injected_command = resume_context_injected_line(_SKILL_MD.read_text()).group("command")
     return injected_command.replace(SKILL_ARGUMENTS_PLACEHOLDER, typed_text)
 
