@@ -28,13 +28,15 @@ Outside a `/review-pr` pass, the `/code-review` orchestrator decides every ADDRE
 - Findings that share a cause or a block get one coordinated fix, whose edit at each block a row at that block carries.
 - Each fix is the simplest that closes its finding, written as concretely as a reviewer's suggested fix must be.
 - An edit at another block that a fix cannot close its finding without becomes an ADDRESS row of its own at that block, which the contradiction route matches like any other (row 45). A companion edit, such as a new test in an existing test file or a caller update, is such an edit (row 58). This is not a search: the orchestrator writes the fix, so it knows each block the fix edits.
-- When a consult or a stop takes a row, each row whose finding closes only with that row's edit goes with it and takes the same outcome, so it never lands without that edit.
+- Every ADDRESS row is in one coordinated fix, whose rows are those whose findings it closes and those that carry its edits, a row added for an edit it needs at another block included. That coordinated fix, not the row, is the unit that barring and the flip, narrow and revision concessions judge (rows 67, 68, 70).
+- The landing rule: a row's edits land in a round only with every edit its finding needs, counting an edit as needed when unsure, so a row whose finding needs another row's edit waits for any consult or stop that takes that row. A consult or a stop decides the row it takes, not its coordinated fix, and every row keeps its own route (row 70). A row the enforcement-invariant rule or a loaded project layer bars from DEFER that cannot land every edit its finding needs this round takes the stop that rule prescribes instead, whatever held an edit back, a keep or a heavier-mechanism consult's plan revision included. An answer to fix at that stop lands those edits and reopens any row whose keep held one back.
+- The challenge region marks as barred each of the orchestrator's own rows in a coordinated fix that holds a finding the enforcement-invariant rule or a loaded project layer bars from DEFER, whether that finding's row is the orchestrator's own or on the contradiction route. It concedes a flip of an ADDRESS row only when every other finding of its coordinated fix still closes without that row's edits (M2).
 - A copy of the changed text that a test requires to match changes with its origin's edit and takes no row (row 57).
 
 The strategy does not search for other sites that state what a fix changes. A site a fix leaves stale waits for a later round's finding at that site (row 55). Dropping that search is this plan's decision, not an engineer's quote, so approving the plan approves it.
 
 The once-per-round `MODE=challenge` dispatch the round already makes then critiques that strategy two ways: per row, with a third verdict, `narrow`, that names a simpler fix, and as a whole, with a `strategy:` line that can revise several rows' fixes together. The orchestrator adopts a narrow or a revision only when its one re-evaluation finds that the architect's fixes:
-- close their findings;
+- close their findings and every other finding of their rows' coordinated fixes;
 - edit only where the strategy's rules let their rows' fixes edit;
 - undo no earlier round's fix.
 
@@ -50,13 +52,26 @@ Nothing else changes: no dispatch or stop rule is added or removed, the disposit
 **How the Ask is served.**
 - "no drop in quality/decision making" is served in two halves:
   - Decision making is established. No stop is removed, so every question the rules require still reaches the engineer (G4). The strategy and the architect's critique add no stop rule. They reach only existing stops (M4).
-  - The quality of the fixes that land is guarded, not established. It rests on the simplest-fix clause's "closes its finding", M1's concreteness sentence, M1's rule that a row never lands without an edit its finding needs from a row a consult or a stop takes, the concession test (M2) and the next round's landed-fix check (row 15). An invariant finding the orchestrator does not recognize as one is the named exception (M7's known gaps).
+  - The quality of the fixes that land is guarded, not established. It rests on:
+    - the simplest-fix clause's "closes its finding";
+    - M1's concreteness sentence;
+    - the landing rule, so no row's edits land without every edit its finding needs, and no row a rule bars from DEFER ends the round without every such edit landed unless the human answered that rule's stop (M1);
+    - the region's barring of every row of a coordinated fix that holds a finding barred from DEFER, so no barred finding's edit sits on a row the challenge can flip, narrow or revise (M2);
+    - the enforcement-invariant rule's own "ADDRESS (fix the hole)", which F's runs check the strategy honors with no sentence of its own (rows 61, 62);
+    - the flip and concession tests, which re-check every other finding of a flipped row's or a conceded fix's coordinated fix (M2);
+    - the next round's landed-fix check (row 15).
+
+    M7's known gaps name the exceptions:
+    - an invariant finding the orchestrator does not recognize as one;
+    - a barred fix that relies on text it does not edit, or whose block nests with an unbarred row's;
+    - a shared-cause row's edit that lands while its partner's edit does not.
 - "fewer questions to me" is a hypothesis this change tests, not a deliverable it guarantees, and the engineer accepts it as one (row 43). Nothing before merge measures it (row 20). The design acts on two existing stops:
   - the contradiction route's human stop at a site count of three, which fewer sites reach when fixes are simpler and merged (rows 15, 55);
   - the round-cap consult's stops, which fewer rounds reach (row 34).
+- The landing rule adds no question where a row waits, because the waiting row takes no consult or stop of its own. It adds one path to an existing stop: a row the enforcement-invariant rule or a loaded project layer bars from DEFER that cannot land every edit its finding needs reaches the stop that rule prescribes (M4). When the row it waited on is invariant-class too, any stop that row takes comes first. The waiting row's own stop then follows as a second question only when that stop's answer keeps the text, a cost of the cut (row 70).
 - The design does not act on the DEFER-row flip stop, the no-verdict stop, the heavier-mechanism disagreement stop or the enforcement-invariant stop. Which stops raise most of the engineer's questions comes only from a private read of the stop records, and this plan carries nothing from it (row 40). M7's record names that read as the revisit check.
 - A fix the architect makes lighter can skip a heavier-mechanism consult and its disagreement stop, because the region's consults wait for the challenge (row 6).
-- M1 adds a row only where a fix needs an edit at another block, a companion edit such as a new test or a caller update included (row 58). Such a row can reach the contradiction route's consult or stop this round, where a reviewer's fix today edits that block with no check (row 45). Its ledger row names that block, so later rounds' site counts see it (rows 46, 53). The row whose fix needs it takes the same outcome at that consult or stop, so the pair raises no second question (M1).
+- M1 adds a row only where a fix needs an edit at another block, a companion edit such as a new test or a caller update included (row 58). Such a row can reach the contradiction route's consult or stop this round, where a reviewer's fix today edits that block with no check (row 45). Its ledger row names that block, so later rounds' site counts see it (rows 46, 53).
 - A critique the orchestrator does not concede adds no question, because either fix closes the finding (M2). It removes none either.
 - "change how we handle responding to findings period": a row's fix is no longer its reviewer's suggested fix copied into the `code-writer` dispatch, but the round's strategy, critiqued by the architect per row and as a whole (M1, M2, row 30).
 - Narrow's bar is the engineer's "simpler solution", which covers a rewrite, a deletion, a shape the file already uses, a lighter mechanism, or another row's fix (row 1).
@@ -80,7 +95,11 @@ Nothing else changes: no dispatch or stop rule is added or removed, the disposit
 
   The whole-strategy critique keeps its shared-cause, contradiction and over-adding grounds, so row 30 holds.
 - *Letting a fix edit a block the contradiction route protects.* Such an edit skips that route's undo, settled-site and count checks. It also leaves no row at that block, so the route's site count there stays low (row 46). The engineer selected closing that path over recording it as a known gap (row 45). A test-required copy is the stated exception (M1, row 57). Leaving the block to `code-writer`'s sibling report alone does not close it, because the parent may then have the block fixed with no route check (row 46). M7's Known gaps name that after-return arm as a follow-up (row 47).
-- *Re-deciding a row's fix once a consult or a stop leaves unapplied the edit its finding needs, or naming that outcome as a known gap.* A re-decision needs its own outcome and ledger form for a finding no edit at its own block closes. Taking the outcome of the row it needs reuses that route's existing outcomes instead (row 59). A known gap would let the dependent edit land alone, so a deletion paired with a move could leave a rule stated nowhere, the drop in fix quality the Ask rules out.
+- *Every row of a coordinated fix taking the outcome of the row a consult or a stop takes.* Each outcome that did not fit another row needed a sentence of its own: a barred row's stop, a stop naming several rows' triggers and notices, a split consult verdict, and a heavier-mechanism consult whose plan-revision outcome cannot carry another row's fix (row 70). Each such sentence closed one gap and opened the next, `CLAUDE.md`'s compounding-defensive-layers tell. Holding a row until every edit its finding needs lands keeps the protection that mattered: a dependent edit never lands alone, so a deletion paired with a move never leaves a rule stated nowhere. Every row also keeps its own route (row 59). Setting the alternative aside gives up three protections:
+  - a shared-cause row whose finding closes on its own lands even when its partner's edit does not;
+  - a contradiction-route consult that gives two rows of one coordinated fix different verdicts no longer stops at once, so a row no rule bars from DEFER that needs the kept row's edit stays ADDRESS and returns next round;
+  - a coordinated fix whose routed row and waiting row are both invariant-class can take two sequential stops.
+- *Re-deciding a waiting row's fix in the same round once the edit its finding needs does not land.* A re-decision needs its own outcome and ledger form for a finding no edit at its own block closes. The waiting row stays ADDRESS with nothing landed instead, and the next round's landed-fix check raises it (row 15).
 - *Searching the diff's files for every other site that states what a fix changes, and raising each as a row or naming it in its origin's fix.* Searching and editing in one step puts edits at blocks no finding names, so the contradiction route needs a clause for each way such an edit can slip past it:
   - a row on that route inside a fix shared with a row off it, since that route diverts only the finding that trips it (`:384`);
   - that route's history file read in the strategy step, with its own outcomes for `unchanged` and a failed write (`:388`, row 50);
@@ -102,10 +121,14 @@ Nothing else changes: no dispatch or stop rule is added or removed, the disposit
 - *A new `DISPOSITION_RULE` block for the strategy.* The wiring test makes every block a `--stop` id, so a block that raises no stop would force a library id for nothing (row 9).
 - *Raising the 550-line cap, or a co-located auxiliary file.* The cap rule frees lines by deleting restated text and bars an auxiliary file as a route around a cap (row 22), and the restructure belongs to #1351 (G1).
 - *Capping or ignoring findings on new wording.* The engineer rejected it (row 3).
+- *The four deleted **Fix strategy.** sentences row 62 lists.* The engineer kept them deleted (row 61) after fixture controls showed them redundant (row 62). F's runs still require a barred row's whole-hole fix. G3, G3a, G3d and P still require a row at each other block. That row's `--source` names its block by the ledger's ADDRESS form (row 53).
+- *Moving one row at a time, with a sentence for each path where one row of a coordinated fix moves without the rest.* Each such sentence closed one path and left the next (row 67). The record's Known gaps accepted three more paths of that shape (row 67). The unit that barring and the concessions judge moves to the coordinated fix instead, and the landing rule keeps a dependent edit from landing alone (M1, rows 68, 70).
+- *Barring by block, with every other rule left moving one row.* It closes the barring paths alone. A conceded flip would still leave another finding of the coordinated fix without an edit it needs (row 67).
+- *A conceded flip that takes every row of its coordinated fix to DEFER.* The other rows' findings would end DEFER with no closed-list criterion of their own. Refusing the flip keeps every row ADDRESS with no stop instead (M2).
 
-**M1. Fix strategy — anchors: row2, row3, row13, row14, row15, row19, row20, row22, row27, row37, row41, row44, row45, row46, row49, row50, row52, row53, row54, row55, row56, row57, row58, row59, row60.** Add this paragraph to `code-review/SKILL.md` § "Finding disposition", between the `Format:` paragraph (`:357`) and the `Fix route:` paragraph (`:359`), with a blank line on each side:
+**M1. Fix strategy — anchors: row2, row3, row13, row14, row15, row19, row20, row22, row27, row37, row41, row44, row45, row46, row49, row50, row52, row53, row54, row55, row56, row57, row58, row59, row60, row61, row62, row63, row65, row66, row67, row68, row70, row71.** Add this paragraph to `code-review/SKILL.md` § "Finding disposition", between the `Format:` paragraph (`:357`) and the `Fix route:` paragraph (`:359`), with a blank line on each side:
 
-> **Fix strategy.** Outside a `/review-pr` pass, before the `Fix route:` line, decide every ADDRESS row's fix together, as one strategy for the round, and write each fix after its row's inline tag or in its Rationale cell. A row's block is the contiguous block its `--source` names, as the contradiction route below uses the term, whatever other blocks its finding's text cites. A row's fix edits only its own block, and any copy of that block's changed text that a test requires to match, which takes no row. Findings that share a cause or a block get one coordinated fix, whose edit at each block a row at that block carries. One row carries each edit. A row left with no edit names the row whose edit closes its finding. Match the contradiction route below only once every fix is decided, since a fix that would undo an earlier round's fix puts its row there. When a consult or a stop takes a row, each row whose finding closes only with that row's edit goes on that row's route with it and takes the same outcome. Each fix is the simplest one that closes its finding: prefer rewriting or deleting what the finding names, or reusing a shape the file already uses, to adding text or a mechanism. Each fix meets the bar set above for a reviewer's **Suggested fix**, and is concrete enough that `code-writer` makes no design choice. A fix for a finding the enforcement-invariant rule below covers closes the whole hole, whatever it adds. An edit at another block that a fix cannot close its finding without becomes a finding of its own, which the contradiction route matches like any other. That holds even for a fix whose finding the enforcement-invariant rule covers. Add each such finding to the disposition as an ADDRESS row, though no reviewer raised it. Its finding text and `--source` name that block, and its finding text also names the row whose fix needs the edit. A row's fix replaces its reviewer's suggested fix as the one its `code-writer` dispatch carries.
+> **Fix strategy.** Outside a `/review-pr` pass, before the `Fix route:` line, decide every ADDRESS row's fix together, as one strategy for the round, and write each fix after its row's inline tag or in its Rationale cell. A row's block is the contiguous block its `--source` names, as the contradiction route below uses the term, whatever other blocks its finding's text cites. A row's fix edits only its own block, and any copy of that block's changed text that a test requires to match, which takes no row. A fix that deletes its whole block may also delete the blank lines on one side of it, which belong to no block. Findings that share a cause or a block get one coordinated fix, whose edit at each block a row at that block carries. One row carries each edit. A row left with no edit names the row whose edit closes its finding. Every ADDRESS row is in one coordinated fix, whose rows are each row whose finding it closes and each row that carries one of its edits, a row added for an edit it needs at another block included. Match the contradiction route below only once every fix is decided, since a fix that would undo an earlier round's fix puts its row there. A row's edits land in a round only with every edit its finding needs, counting an edit as needed when unsure, so a row whose finding needs another row's edit waits for any consult or stop that takes that row. When a row whose finding the enforcement-invariant rule below or a loaded project layer bars from DEFER, counting a finding as barred when unsure, cannot land every edit its finding needs this round, it takes the stop-and-ask the rule that bars it prescribes, and an answer to fix there lands those edits, reopening any row whose keep held one back. Each fix is the simplest one that closes its finding: prefer rewriting or deleting what the finding names, or reusing a shape the file already uses, to adding text or a mechanism. Each fix meets the bar set above for a reviewer's **Suggested fix**, and is concrete enough that `code-writer` makes no design choice. An edit at another block that a fix cannot close its finding without becomes a finding of its own, which the contradiction route matches like any other. A row's fix replaces its reviewer's suggested fix as the one its `code-writer` dispatch carries.
 
 Lighter primitives checked:
 - Keeping each reviewer's suggested fix verbatim merges no two findings and leaves the fix's shape to the reviewer.
@@ -120,26 +143,52 @@ The strategy step's scope:
 - Why a shared cause gets one coordinated fix with one row per block: one fix keeps the edits consistent, and the row at each block keeps that block's edit under the route's checks (row 46).
 - Why one row carries each edit: `code-writer` then receives each edit once, rather than relying on its own diff review to catch an insert dictated twice (row 49).
 - Why an edit at another block becomes its own row, which makes the contradiction route's undo, settled-site and count checks apply there (rows 45, 46):
-  - The paragraph says outright that it joins the disposition, because `:355` walks only reviewer-spawned findings and invariant breaks the orchestrator noticed (row 54). Its lane is `orchestrator` under `:357`'s definition.
+  - The paragraph calls it "a finding of its own" and does not say it joins the disposition. `:355` walks only reviewer-spawned findings and invariant breaks the orchestrator noticed (row 54). The engineer kept the sentence saying it joins deleted (rows 61, 62). G3, G3a, G3d and P require the row, so their runs check that reading. Its lane is `orchestrator` under `:357`'s definition.
   - That route reads its own history file for the row (`:388`), so the step reads no ledger and adds no ledger command (row 50).
-  - Its finding text and `--source` name that block, because the route counts a row whose recorded text it cannot place toward each block on that row's path, an error that over-fires toward the consult and the human (row 53).
-  - Its finding text names the row whose fix needs the edit, so that route's consult or stop weighs the edit with the fix it serves.
+  - Its `--source` names that block, because a row's block is the one its `--source` names and the ledger's ADDRESS form ranges the whole block (row 53). The route places a row by its recorded finding and rationale, and treats the range as a hint. A finding text that does not name its block therefore counts toward each block on that path. That over-fire toward the consult and the human is one the route accepts (`:388`, row 53).
+  - Its finding text need not name the row whose fix needs the edit. That row is in its coordinated fix, and the landing sentence holds it until that route's consult or stop decides the added row (row 70).
   - A companion edit that is not a test-required copy, such as a new test in an existing test file, a caller update, or a changelog or doc line, is such an edit (row 58).
-- Why a row whose finding closes only with another row's edit goes with that row to a consult or a stop, and takes the same outcome:
-  - Each consult route diverts only the finding that trips it (`:384`, row 59). The dependent row's edit would otherwise land while the edit it needs waits or is kept, so a deletion paired with a move could leave a rule stated nowhere.
-  - The rule covers the heavier-mechanism consult as well as the contradiction route. Splitting a fix by block would otherwise let a light edit land while the heavier edit it needs goes to a consult, where one row carrying both edits would have taken that consult whole.
-  - Taking the same outcome reuses each route's existing outcomes and logging, with each row logged at its own block (row 59). It adds no stop and no question, because the pair takes one outcome.
-  - A dependent row on the contradiction route is not numbered for the challenge (`:420`), so that route's consult or the engineer judges it instead.
-  - A row left with no edit, which names the row whose edit closes its finding, is such a dependent, so it never lands as an empty entry after a consult or a stop.
+- Why a row's edits land only with every edit its finding needs:
+  - Each consult route diverts only the finding that trips it (`:384`, row 59). Without the sentence, a row's edits would land while an edit its finding needs waits or is kept. A deletion paired with a move could then leave a rule stated nowhere. G3, G3c, G3d, G3f, F2 and F5 check that the waiting row waits. G3g checks that it lands in the same round once the consult applies the edit it needs, and G3's third scratch copy that it lands at once when the sentence is gone.
+  - Counting an edit as needed when unsure errs toward holding a row. A wrong hold costs at most a round. A wrong release lands a dependent edit alone, and for a row barred from DEFER it can leave the hole half-closed with no stop.
+  - The sentence holds only a row whose finding needs the routed row's edit. A shared-cause row whose finding closes on its own lands this round whatever the routed row's outcome, as G3b checks on the contradiction route. D3 checks the same on the heavier-mechanism consult: an invariant row whose finding closes alone lands through `code-writer` while the heavier edit goes to that consult. `:384`'s "leave the remaining ADDRESS rows on whichever route they would otherwise have had" therefore holds for that row. `:378`'s plan revision never stands in for its fix.
+  - Each row keeps its own route and ledger row, and a consult or a stop decides the row it takes, not its coordinated fix, so every route's existing outcomes and logging apply unchanged (row 59). Each row is logged by its own route, with its own block as its `--source`, so later rounds' site counts see each block (rows 46, 53). A waiting row no rule bars from DEFER whose needed edit does not land lands nothing and stays ADDRESS, and the next round's landed-fix check raises it (row 15). G3e checks it.
+  - A row the enforcement-invariant rule or a loaded project layer bars from DEFER that cannot land every edit its finding needs this round takes the stop that rule prescribes. `:390` bars *keep current text*, and `:382` bars an unfixed consult outcome, only for an invariant-covered finding's own route. A project layer's bar has no such clause on either route, though this repository's own layer makes leaving such a finding unfixed a stop (row 66). Neither clause reaches a waiting row, because what holds its needed edit back is another row's outcome. Without the sentence, a barred waiting row would stay ADDRESS with nothing landed and no stop. F5 checks it on a layer-barred row, and F5's scratch copy that the row takes no stop once the sentence is gone.
+  - The sentence keys on whether the row can land every edit it needs this round, not on which outcome held one back. One sentence therefore covers every such outcome: a keep on either route, a stop's keep of the row it waited on, and a heavier-mechanism consult's plan revision. A plan revision lands no edit this round, so it does not satisfy the wait, though `:382` lets it stand for the finding it diverts.
+  - An answer to fix at that stop lands every edit the row's finding needs, and reopens any row whose keep held one back, as the contradiction route logs a reopen (`ADDRESS --ref <id> --relog`, `:394`). Without the clause, the row would still wait on an edit a keep holds back, so the engineer's answer would land nothing and raise no further stop. This is the one place a stop reaches a row other than the one it takes, and only on the engineer's answer. F5b checks it, and F5b's scratch copy that the kept row stays kept once the clause is gone.
+  - When the row a barred row waits on is invariant-class too, any stop that row takes comes first, and the waiting row's own stop follows only when that stop's answer keeps the text. F2 checks the first stop.
+  - A row on the contradiction route is not numbered for the challenge (`:420`), so that route's consult or the engineer judges it instead. A row waiting on it is not on that route, so the region numbers it unless it marks it barred (row 71).
 - Why a test-required copy takes no row, even in a block the contradiction route protects (row 57): `code-writer` edits a test-pinned clause only when the dispatch directs it (row 56), so the fix names the copy. A row at the copy would raise that block's site count each round over text that can only follow its origin, where the route already checks the edit.
 - What a pin the strategy did not see costs: `code-writer` leaves the pinned change unwritten and reports it (row 56), and the after-return step has it fixed or records it as an ADDRESS row at its origin's block (row 60). Either way the pin then changes with its origin and takes no row of its own, as row 57 allows. An unseen pin therefore costs a later dispatch, not a search or a row at the pin.
 - Why the route is matched once every fix is decided: its undo arm reads what a row's fix does, and the strategy can give a row a fix other than its reviewer's (row 52).
 - Each fix is written in the disposition the engineer reads, where an ADDRESS row's Rationale is otherwise empty (row 37). `subagent-delegation` dispatches "every ADDRESS row verbatim", so the written fix is the suggested fix `code-writer` receives (row 13).
-- The invariant sentence keeps the simplest-fix preference from shrinking the fix for a finding the enforcement-invariant rule covers. Such a row is barred, or goes on the contradiction route with a row it needs there, so the architect never sees it. An edit its fix needs at another block, such as removing a restatement that keeps the hole open, still becomes its own finding. Inside a block the contradiction route protects, that route sends such an invariant-class finding straight to the human (`:388`). The invariant row goes with it and takes the same answer, so the engineer decides the whole fix.
+- Why every ADDRESS row is in one coordinated fix, the unit that barring and the flip, narrow and revision concessions judge (rows 67, 68, 70):
+  - Each rule that moved one row of a coordinated fix without the rest left a path to a half-applied fix (row 67), as the Approach's alternative on moving one row at a time says.
+  - The landing sentence replaces the sentences that gave every other row of a coordinated fix the outcome of a row a consult or a stop took, as the Approach's alternative on that outcome-copy says. A consult or a stop decides the row it takes, not its coordinated fix (row 70).
+  - The definition names each kind of row a coordinated fix holds:
+    - the rows whose findings it closes, a row left with no edit included;
+    - the rows that carry its edits, which under the shared-block clause are every row at a block it edits;
+    - the rows added for an edit it needs at another block, which also carry that edit.
+
+    A lone row with no edit elsewhere is a coordinated fix of one, for which every rule reads as it did for a single row.
+  - "Coordinated fix" names the unit because "a row's fix" already means the edits at a row's own block, in the block-bound sentence, the concession, the agent text and the re-statement. The unit takes the term the shared-cause sentence already defines.
+  - The definition names a row added at another block only as a member of a coordinated fix. It does not say that row joins the disposition or what its finding text names, so none of the four sentences rows 61 and 62 keep deleted returns.
+  - A DEFER row produces no fix (`:359`), so it is in no coordinated fix, and a carried finding, logged with its decision's disposition, is never ADDRESS.
+  - The paragraph no longer carries the sentence making a row barred from DEFER carry its own edits. That sentence kept a barred row from naming an unbarred carrier that a conceded flip or narrow could change. The region now bars that carrier as a row of a coordinated fix that holds the barred finding (M2), so no flip, narrow or revision reaches it. "One row carries each edit" then governs two barred rows that need one edit with no exception, and both stay barred.
+  - Row 69 takes the widened row-B sentence out of this plan's scope, superseding that item of row 65. Deleting the sentence moves none of its protection out of this plan. The region's bar on a coordinated fix that holds a finding barred from DEFER carries it, the layer and unsure arms included, through the barring sentence that bar extends (row 66).
+  - Costs: a row that shares a coordinated fix with a row whose finding is barred from DEFER loses the architect's critique, and a carrying row other rows need cannot be flipped alone. Both leave the orchestrator's fix in place.
+- Earlier rounds' ADDRESS rows whose sentence the coordinated-fix revision or the cut (row 70) deleted or replaced, each with the text that now meets its required property, so the next round's landed-fix check reads the deleted text as superseded (rows 15, 67):
+  - `4f5b115bf3f7`, a barred row naming another row's edit that a conceded flip or narrow removes: the region's bar on every row of a coordinated fix that holds a finding barred from DEFER. Its keep-current-text half has two parts. A finding the enforcement-invariant rule covers never takes *keep current text* on the contradiction route (`:390`). The paragraph's sentence on a barred row that cannot land every edit its finding needs takes a dependent invariant row to that rule's stop.
+  - `7a267921b5d9`, a routed row logged at another row's block: no row now takes another row's route or outcome, so each row is logged by its own route, with its own block as its `--source` under the block sentence.
+  - `792e127505ff`, the layer-barred and unsure arms: the region's barring sentence, which names both arms, and its extension to every row of a coordinated fix that holds such a finding.
+  - `a8481186907a`, a conceded narrow or revision at a barred row's block: a row at that block shares the barred row's coordinated fix under the shared-block clause, so the region bars it and no narrow or revision names it.
+  - `730868eb2791`, a row added for a barred finding's edit at another block: the definition's added-row arm and the region's bar.
+  - `db6441bbc061`, two barred rows that need one edit: "One row carries each edit", which no other sentence now qualifies.
+- Why the paragraph carries no sentence saying a fix for an enforcement-invariant finding closes the whole hole: the engineer kept it deleted (rows 61, 62). The enforcement-invariant rule's own "ADDRESS (fix the hole)" still sets that bar, and F's runs require a barred row's fix to close the exit for both inputs.
 - `subagent-delegation`, `code-writer` and `review-orchestrator` need no change, because each carries the ADDRESS row's suggested fix, which M1 now sets (rows 13, 14, 19).
 - The concreteness sentence carries `:254`'s bar to the strategy's fix by reference, not by restating it in the same file (row 22). A prose fix is therefore the replacement text or names the text to delete (row 27), and `subagent-delegation`'s decision-made condition still holds by construction (row 44).
 
-**M2. The challenge critiques the strategy per row and as a whole — anchors: row1, row2, row6, row7, row16, row17, row23, row26, row30, row33, row45, row46, row52, row57.** In `claude/.claude/agents/plan-architect.md`, replace the body under the unchanged `MODE=challenge` heading with this text, keeping the file's hard wrap:
+**M2. The challenge critiques the strategy per row and as a whole — anchors: row1, row2, row6, row7, row16, row17, row23, row25, row26, row30, row33, row45, row46, row52, row57, row59, row63, row66, row67, row68, row70, row71.** In `claude/.claude/agents/plan-architect.md`, replace the body under the unchanged `MODE=challenge` heading with this text, keeping the file's hard wrap:
 
 > The prompt carries numbered dispositions another session decided, each ADDRESS row with the fix it will dispatch, and the paths of the rules each must meet and of the evidence behind it. Never call `Edit`, even when the prompt names a plan file. Judge only those rows. Whether the branch's foundation is wrong is a `MODE=consult` question, so ignore any "Review-ledger history" line in your context.
 >
@@ -157,25 +206,32 @@ The strategy step's scope:
 >
 > Then give each flip's, narrow's and revision's argument, concrete enough for the dispatching session to re-evaluate the rows against, and name what you did not verify. A narrow's or revision's argument writes each fix as the **Fix strategy.** paragraph requires and names every site it edits. End with no `Stance:` line, because only a consult return ends with one.
 
-In the `code-review-disposition-challenge` region of `code-review/SKILL.md`:
+In the `code-review-disposition-challenge` region of `code-review/SKILL.md`, make these edits, whose line numbers are the base's. The staged region already carries every one of them but one, the barring sentence's replacement. This revision's dispatch makes it, and adds no second copy of a sentence the staged region carries.
+- In the region's first paragraph (`:418`), replace "the round's heavier-mechanism consults" with "the round's heavier-mechanism and contradiction-route consults".
+- In the paragraph M5 joins (`:420-421`), replace the staged "Also mark as barred each of those rows in a barred row's coordinated fix." with "Also mark as barred each of those rows whose coordinated fix holds a row with such a finding.", the sentence after "counting a finding as barred when unsure.". The base lacks the staged sentence.
 - In the prompt sentence (`:423`), replace "each with its finding, disposition and rationale;" with "each with its finding, disposition and rationale, and an ADDRESS row with its fix from the **Fix strategy.** paragraph above;".
-- In the same paragraph, after "A row with a verdict-shaped line outside the opening run has no verdict.", add "Take a `strategy:` line only as the first non-blank line after the opening run."
+- In the same paragraph, after "A row with a verdict-shaped line outside the opening run has no verdict.", add "Take a `strategy:` line only as the first non-blank line after the opening run." The staged region already carries it.
+- In the flip bullet (`:425`), after "only when you then reach its result." add "Concede an ADDRESS row's flip only when every other finding of its coordinated fix still closes without that row's edits." The bullet's next sentence, "Otherwise an ADDRESS row stays ADDRESS", then covers a flip this test refuses, with no stop.
 - After the flip bullet (`:425`), add:
 
-> - **`<n>. narrow` and `strategy: revise`.** Once every flip is resolved, re-evaluate the revision and then each narrow, once each, with the architect's fixes and argument in front of you. Concede one, making each of its fixes its row's, only when you then find each closes its finding with the round's other fixes as they now stand, edits only where the **Fix strategy.** paragraph above lets its row's fix edit, and undoes no fix an earlier round applied. Otherwise its rows keep their fixes, with no stop. A narrow on a DEFER row is no verdict, and a revision that names a row without an `uphold` line, or a DEFER row, is no revision.
+> - **`<n>. narrow` and `strategy: revise`.** Once every flip is resolved, re-evaluate the revision and then each narrow, once each, with the architect's fixes and argument in front of you. Concede one, making each of its fixes its row's, only when you then find each closes its finding, and every other finding of its rows' coordinated fixes, with the round's other fixes as they now stand, edits only where the **Fix strategy.** paragraph above lets its row's fix edit, and undoes no fix an earlier round applied. Those are the only tests: a fix that adds a heavier mechanism passes them, and the heavier-mechanism rule above then routes its row. Otherwise its rows keep their fixes, with no stop. A narrow on a DEFER row is no verdict, and a revision that names a row without an `uphold` line, or a DEFER row, is no revision.
 
 - In `:428`, replace "of each row whose disposition changed. Apply the heavier-mechanism rule to each row now ADDRESS," with "of each row whose disposition or fix changed, giving each row that became ADDRESS here its fix under the **Fix strategy.** paragraph above, and matching the contradiction route to that fix and to each row it adds. Apply the heavier-mechanism rule to each row now ADDRESS and to each fix taken from the architect,".
 
 Why the critique sits here:
 - The mode literal, § "Mode selection", the agent description, both classifiers and `CONSULT_CLASSIFICATION_TABLE` stay unchanged, so the round-3 gate's latch and the consult count are untouched (row 26). The description's per-row verdicts on another session's dispositions stay true, though it does not name the `strategy:` line (row 23).
 - The architect still works out each disposition before reading its rationale, but reads a fix before critiquing it. The narrow bar asks whether a simpler fix exists than the one proposed (row 1). Deriving every fix first would add a design pass per ADDRESS row to an Opus `effort: xhigh` dispatch in every stow consumer's rounds (row 33).
-- A narrow or revision never changes a disposition, so barred rows, the closed DEFER list and the concession test for flips stand. A missing, hedged or partial return leaves each ADDRESS row ADDRESS with its own fix, through the existing no-verdict bullet (rows 6, 21). A missing or malformed `strategy:` line changes no fix.
+- A narrow or revision never changes a disposition, so barred rows and the closed DEFER list stand. A missing, hedged or partial return leaves each ADDRESS row ADDRESS with its own fix, through the existing no-verdict bullet (rows 6, 21). A missing or malformed `strategy:` line changes no fix.
 - A revision names only upheld ADDRESS rows, so it never meets a flip or a narrow on the same row. It is conceded whole or not at all, so a merged fix never splits.
 - Resolving the revision and then the narrows after every flip lets a narrow that names another row's fix be judged once that row's fix is settled.
+- The concession also checks every other finding of each conceded fix's coordinated fix, so a narrow or revision that changes a carrier's edit cannot leave open the finding of a row that names it, a row at its block, or a row added for it (M1).
+- The region bars every row of a coordinated fix that holds a finding barred from DEFER, each kind M1's definition names. The bar keys on the finding, not on a barred row. The finding's row may be on the contradiction route, and a row there is never marked barred, because it is not the orchestrator's own (`:420`). A row waiting on it is the orchestrator's own and would otherwise be numbered (row 71), as F6 checks. Membership follows from the strategy's fixes, not from a row's own finding text, which need not name the hole (M1). The flip and concession tests would also catch a change that leaves a barred finding open, but only through a re-evaluation made with the architect's argument in front of the orchestrator. Barring keeps that argument off every edit a barred finding needs, as it does for the barred row itself, because a persuaded re-evaluation of an invariant finding is the guardrail the not-adopted pilot failed (row 16).
+- No conceded fix therefore reaches a barred row's block. A row at that block is barred, and an architect fix edits only where M1 lets its numbered row's fix edit.
+- A flip of an ADDRESS row is conceded only when every other finding of its coordinated fix still closes without that row's edits. A conceded flip of a carrier would otherwise leave a row that names its edit, or a row at its block, with nothing to land, since a flip is neither a consult nor a stop. A refused flip keeps its row ADDRESS with no stop and takes `disputed-orchestrator`, as any unconceded flip on an ADDRESS row does, so the standing-rule record's statements hold (row 25). A DEFER row has no fix, so the test never refuses its flip. G2b runs its refusing arm, and G2c its conceding arm.
+- The concession's tests are its only ones. A conceded fix that adds a heavier mechanism passes them and takes the heavier-mechanism consult at the re-statement, so the rule that owns a mechanism's weight judges it, as D2 checks. A conceded fix that needs no heavier mechanism drops its row's consult and re-states its route as `code-writer`, as D checks. Both follow because the region's consults wait for the challenge (row 6).
+- The region's first paragraph makes the contradiction route's consults wait for the challenge too. The re-statement matches that route to a fix it gives a row and to each row that fix adds, because that route ran before the row had that fix and before a row the fix adds existed (rows 45, 52). That route's one consult carries every finding on it in the round (`:388`, row 59), so a consult dispatched before the challenge would leave such a row a second consult.
 - A narrow that names another row's fix leaves the narrowed row no edit, as M1's no-edit sentence says. The concession's block clause therefore reads only the named row's fix, which edits that row's own block. E2's three runs check this reading.
-- A fix taken from the architect that needs no heavier mechanism drops that row's consult and re-states its route as `code-writer`. One that needs a heavier mechanism takes the consult. Both follow because the region's consults wait for the challenge (row 6).
-- A row that becomes ADDRESS inside the challenge takes its fix from the strategy step at re-statement, so no ADDRESS row reaches `code-writer` with its reviewer's fix copied unexamined.
-- The re-statement matches the contradiction route to that fix and to each row it adds. That route ran while the row was DEFER, with no fix for its undo arm to read, and a row the fix adds did not exist yet (rows 45, 52). Leaving this arm as a known gap instead would let a flipped row's fix undo an earlier round's fix with no consult, the path row 45 closes.
+- A row that becomes ADDRESS inside the challenge takes its fix from the strategy step at re-statement, so no ADDRESS row reaches `code-writer` with its reviewer's fix copied unexamined. Leaving the re-statement's match to the contradiction route as a known gap would let a flipped row's fix undo an earlier round's fix with no consult, the path row 45 closes.
 - The challenge prompt names no ledger file, so the architect cannot tell which blocks the contradiction route protects (row 46). Its fixes therefore edit only where M1 lets their rows' fixes edit: each numbered row's own block, whose location that route has already matched, and a test-required copy (row 57). A fix that strays is refused whole, so no partial fix lands (row 45).
 - That bound includes each row's own block. A narrow on a row at a block an earlier round edited, which the contradiction route did not take, is therefore judged like any other narrow. The concession refuses one whose fix would undo that earlier fix, judged as the route's undo arm judges it, because that route ran before the challenge and would have taken such a fix (`:388`, row 52).
 
@@ -193,13 +249,14 @@ Why these tokens:
 - The verdict appears only as `<n>. narrow`, which the outcome-token parse does not match, so that parse reads only outcome values (M6).
 - A critique raises no stop, so no `escalated-*` value applies.
 
-**M4. No new stop rule and no ledger change — anchors: row4, row9, row18, row45.** M1, M2 and M3 add no stop rule. Their new paths reach only existing stops:
+**M4. No new stop rule and no ledger change — anchors: row4, row9, row18, row45, row70.** M1, M2 and M3 add no stop rule. Their new paths reach only existing stops:
 - An edit a fix needs at another block becomes its own finding, which reaches the contradiction route's existing consult and stops like any other finding (M1).
-- A row whose finding closes only with another row's edit goes with that row to its consult or stop and takes the same outcome, so it reaches only that row's existing consult or stop (M1).
+- A row whose finding needs another row's edit waits with no consult or stop of its own. One whose finding a rule bars from DEFER and that cannot land every edit its finding needs reaches only the existing stop that rule prescribes, and an answer to fix there reopens a kept row in the contradiction route's existing reopen form (M1).
+- A flip refused because another finding of its coordinated fix needs the row's edits keeps the row ADDRESS with no stop, as any unconceded flip on an ADDRESS row does (M2).
 - A fix given at the challenge's re-statement, and each row it adds, reach that route's existing consult and stops through the re-statement's match (M2).
 - An unconceded narrow or revision keeps its rows' fixes and raises nothing.
 - A narrow on a DEFER row joins the existing no-verdict stop, whose rule id is already `code-review-disposition-challenge`.
-- A conceded fix that needs a heavier mechanism takes the heavier-mechanism consult and its existing disagreement stop.
+- A conceded fix that needs a heavier mechanism takes the existing heavier-mechanism consult and its disagreement stop (M2).
 - A revision that breaks its form is no revision and raises nothing.
 
 Under the engineer's label (row 4) this change adds no rule id, no Stop records bullet and no `--architect-matched` stop, and leaves `review-ledger.sh` and `_review-ledger-lib.sh` untouched. A fix taken from the architect writes an ADDRESS row, never SETTLED, so no `plan-architect` decision carries across rounds (row 21).
@@ -209,8 +266,11 @@ Under the engineer's label (row 4) this change adds no rule id, no Stop records 
 - Move the `<scope>` sentence (`:437`) to the end of `:428`, just before "`<outcome>` is". Put the region's end anchor at the end of the `no-verdict` bullet. Together the two edits delete `:436-437`: two lines. The short tag is then defined before the long list.
 - Delete the first two items under "**Do NOT write the marker if:**" (`:543-544`), which only negate the test-pinned clean definition at `:522` (row 11): two lines.
 
-**M6. Tests — anchors: row8, row9, row27, row45.** In `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py`:
+The **Fix strategy.** paragraph's sentences, the barring sentences and the flip bullet's added sentence each sit inside an existing line, so they add none. The cut (row 70) deletes sentences inside the paragraph's one line and replaces one inside the barring line, so it removes none, and the count holds at 550.
+
+**M6. Tests — anchors: row8, row9, row27, row45, row61, row63, row65, row66, row67, row70.** In `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py`:
 - Rebuild `_PINNED_DISPOSITION_CHALLENGE_CLAUSE` and `_PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION` from the text M2, M3 and M5 prescribe.
+- Add `_PINNED_FIX_STRATEGY_PARAGRAPH`, M1's paragraph whole, and `test_fix_strategy_paragraph_matches_pin`. The test asserts that exactly one paragraph starts with `**Fix strategy.**` and that it equals the pin by exact equality after whitespace collapse, as `test_region_matches_pin` compares the region. A widened, inserted or reordered sentence then fails, which clause substrings alone miss.
 - In `test_region_outcome_tokens_presence_in_record`:
   - end the outcome span at the region's end, since `<scope>` now precedes it;
   - keep asserting that the region contains "`<scope>` is", which no longer bounds the span;
@@ -218,7 +278,7 @@ Under the engineer's label (row 4) this change adds no rule id, no Stop records 
   - assert both new tokens are among the parsed ones, so a rename in the region fails.
 
   The test needs no filter. M3 backticks the verdict only as `<n>. narrow`, which the token pattern `[a-z]+(-[a-z]+)*` does not fullmatch, so the span parses no token beyond the list's outcome values.
-- Leave `**Fix strategy.**` out of `test_cited_referents_still_exist`'s phrase tuple, because the region's own prompt sentence contains it. Add a helper returning the one `\n\n`-separated paragraph of `code-review/SKILL.md` that starts with `**Fix strategy.**`, as the Spawn-decisions check in that test splits paragraphs. The referent test asserts that:
+- Leave `**Fix strategy.**` out of `test_cited_referents_still_exist`'s phrase tuple, because the region's own prompt sentence contains it. Add `_code_review_paragraphs()`, which splits `code-review/SKILL.md` on `\n\n`. The Spawn-decisions check in that test reads it too. Add `_fix_strategy_paragraphs()`, which returns each of those paragraphs that starts with `**Fix strategy.**`. The referent test asserts that:
   - exactly one such paragraph exists;
   - it sits inside § "Finding disposition" as `_heading_section_text` returns it;
   - it comes after the paragraph starting `Format:`;
@@ -229,45 +289,75 @@ Under the engineer's label (row 4) this change adds no rule id, no Stop records 
   - `a-rows-block-is-the-one-its-source-names`;
   - `each-fix-edits-only-its-rows-block`;
   - `a-test-required-copy-takes-no-row`;
+  - `a-block-delete-may-take-adjacent-blank-lines`;
   - `shared-cause-or-block-gets-one-coordinated-fix`;
   - `one-row-carries-each-edit`;
   - `a-row-with-no-edit-names-the-row-that-closes-it`;
+  - `every-address-row-is-in-one-coordinated-fix`, whose clause is M1's whole sentence starting "Every ADDRESS row is in one coordinated fix". Cutting its added-row arm fails it;
   - `contradiction-route-is-matched-once-every-fix-is-decided`;
-  - `a-dependent-row-takes-its-needed-rows-route-and-outcome`;
+  - `a-row-lands-only-with-every-edit-its-finding-needs`, whose clause is M1's whole sentence starting "A row's edits land in a round only". Cutting its unsure arm fails it;
+  - `a-defer-barred-row-that-cannot-land-its-needed-edits-takes-its-rules-stop`, whose clause is M1's whole sentence starting "When a row whose finding the enforcement-invariant rule below". Cutting its fix-answer arm fails it;
   - `each-fix-is-the-simplest-that-closes-its-finding`;
   - `each-fix-meets-the-suggested-fix-bar`;
-  - `invariant-fix-closes-the-whole-hole`;
   - `a-needed-edit-at-another-block-becomes-its-own-finding`;
-  - `other-block-rule-holds-for-an-invariant-finding`;
-  - `each-other-block-finding-is-an-address-row`;
-  - `each-other-block-finding-names-its-block-and-its-origin`;
   - `strategy-fix-replaces-reviewer-suggested-fix`;
   - `each-fix-is-written-in-the-disposition`.
-- Add `test_region_carries_clause` params, each copied from M2's region text with an intent id, for:
-  - the prompt sentence's "and an ADDRESS row with its fix from the **Fix strategy.** paragraph above";
-  - the concession sentence with its block clause, "edits only where the **Fix strategy.** paragraph above lets its row's fix edit", its undo clause, "and undoes no fix an earlier round applied", and "Otherwise its rows keep their fixes, with no stop.";
-  - "Once every flip is resolved", which orders the critique after flips;
-  - "A narrow on a DEFER row is no verdict", and the revision's limit to upheld ADDRESS rows;
-  - the `strategy:` line's position after the opening run;
-  - the heavier-mechanism rule's reach to "each fix taken from the architect";
-  - the strategy step for a row that became ADDRESS;
-  - the re-statement's "and matching the contradiction route to that fix and to each row it adds".
-- Add `test_agent_mode_section_carries_phrase` params, each copied from M2's agent text with an intent id, for:
-  - the narrow bar's "Narrow a row only when you can name a simpler fix that closes its finding, which may be another row's";
-  - ", on an ADDRESS row only.";
-  - "`strategy: keep`";
-  - "`strategy: revise <row numbers, comma-separated>`";
-  - "naming only ADDRESS rows you upheld";
-  - "A fix you write edits only where the **Fix strategy.** paragraph lets its row's fix edit.";
-  - "writes each fix as the **Fix strategy.** paragraph requires".
+
+  Against the staged test file, this revision changes two ids, and every other id above is already staged:
+  - `a-row-lands-only-with-every-edit-its-finding-needs` takes the place of six params whose sentences M1 no longer carries, which this revision deletes:
+    - `every-other-row-of-a-coordinated-fix-goes-with-a-routed-row`;
+    - `each-routed-row-is-logged-at-its-own-block`;
+    - `a-row-routed-with-its-coordinated-fix-is-on-the-contradiction-route-for-every-rule`;
+    - `a-stop-takes-a-whole-coordinated-fix`;
+    - `a-stop-on-a-coordinated-fix-names-every-trigger-and-gives-each-rows-notices`;
+    - `a-split-contradiction-route-verdict-on-one-coordinated-fix-is-no-verdict`.
+  - `a-defer-barred-row-that-cannot-land-its-needed-edits-takes-its-rules-stop` takes the place of the staged `an-outcome-leaving-a-defer-barred-row-unfixed-takes-its-rules-stop`, whose sentence M1 rewords.
+
+  This revision also rebuilds `_PINNED_FIX_STRATEGY_PARAGRAPH` and `_PINNED_DISPOSITION_CHALLENGE_CLAUSE` to the cut's text (row 70).
+- Add `test_region_carries_clause` params, each copied from the region as M2 and M3 leave it, with these intent ids and clauses:
+  - `the-challenge-prompt-carries-each-address-rows-fix`: "and an ADDRESS row with its fix from the **Fix strategy.** paragraph above";
+  - `the-strategy-line-follows-the-opening-run`: "Take a `strategy:` line only as the first non-blank line after the opening run.";
+  - `the-critique-is-judged-after-every-flip`: "Once every flip is resolved";
+  - `a-narrow-or-revision-is-conceded-only-when-each-fix-closes-its-finding`: "Concede one, making each of its fixes its row's, only when you then find each closes its finding, and every other finding of its rows' coordinated fixes, with the round's other fixes as they now stand";
+  - `a-heavier-mechanism-fix-is-conceded-then-routed`: "Those are the only tests: a fix that adds a heavier mechanism passes them, and the heavier-mechanism rule above then routes its row.";
+  - `the-concession-bounds-a-fix-to-where-its-row-may-edit`: "edits only where the **Fix strategy.** paragraph above lets its row's fix edit";
+  - `the-concession-refuses-a-fix-that-undoes-an-earlier-fix`: "and undoes no fix an earlier round applied";
+  - `an-unconceded-narrow-or-revision-keeps-fixes-with-no-stop`: "Otherwise its rows keep their fixes, with no stop.";
+  - `a-narrow-on-a-defer-row-is-no-verdict`: "A narrow on a DEFER row is no verdict";
+  - `a-revision-names-only-upheld-address-rows`: "a revision that names a row without an `uphold` line, or a DEFER row, is no revision";
+  - `a-row-that-became-address-takes-a-strategy-fix`: "giving each row that became ADDRESS here its fix under the **Fix strategy.** paragraph above";
+  - `the-restatement-matches-the-contradiction-route-to-the-fix-and-its-added-rows`: "and matching the contradiction route to that fix and to each row it adds";
+  - `the-heavier-mechanism-rule-reaches-each-fix-taken-from-the-architect`: "Apply the heavier-mechanism rule to each row now ADDRESS and to each fix taken from the architect";
+  - `contradiction-route-consult-waits-for-the-challenge`: "and the round's heavier-mechanism and contradiction-route consults and any `code-writer` dispatch wait for its result";
+  - `every-row-of-a-coordinated-fix-with-a-barred-finding-is-barred`, which replaces the staged `every-row-of-a-barred-rows-coordinated-fix-is-barred`: "Also mark as barred each of those rows whose coordinated fix holds a row with such a finding.";
+  - `a-row-the-invariant-rule-or-a-layer-bars-from-defer-is-barred-when-unsure`: "Mark as barred each of those rows whose finding the enforcement-invariant rule above or a loaded project layer bars from DEFER, counting a finding as barred when unsure.";
+  - `a-barred-row-is-not-challenged`: "A barred row is not challenged: a barred ADDRESS stays ADDRESS, and a barred DEFER becomes ADDRESS or the stop-and-ask the rule that bars it prescribes.";
+  - `a-refused-address-flip-is-disputed-orchestrator`: "`disputed-orchestrator` on an ADDRESS row whose flip you did not concede.";
+  - `a-flip-is-conceded-only-when-its-coordinated-fix-still-closes`: "Concede an ADDRESS row's flip only when every other finding of its coordinated fix still closes without that row's edits.";
+  - `the-revision-is-judged-before-each-narrow-once-each`: "re-evaluate the revision and then each narrow, once each,";
+  - `the-critique-is-judged-with-the-architects-fixes-in-front`: "with the architect's fixes and argument in front of you";
+  - `fix-architect-covers-a-row-a-revision-names`: "on a row with a `<n>. narrow` verdict or a row a revision names, when it took the architect's fix.";
+  - `fix-orchestrator-is-such-a-row-that-kept-its-own-fix`: "on such a row that kept its own fix.".
+- Add `test_agent_mode_section_carries_phrase` params, each copied from M2's agent text, with these intent ids and phrases:
+  - `narrow-bar-is-a-simpler-fix-possibly-another-rows`: "Narrow a row only when you can name a simpler fix that closes its finding, which may be another row's";
+  - `narrow-is-on-an-address-row-only`: ", on an ADDRESS row only.";
+  - `strategy-keep-line`: "`strategy: keep`";
+  - `strategy-revise-line-names-rows`: "`strategy: revise <row numbers, comma-separated>`";
+  - `the-strategy-line-follows-the-verdict-lines`: "Follow those lines with one line, `strategy: keep` or", which the test file already carries;
+  - `a-revision-names-only-upheld-address-rows`: "naming only ADDRESS rows you upheld";
+  - `an-architect-fix-edits-only-where-its-rows-fix-may-edit`: "A fix you write edits only where the **Fix strategy.** paragraph lets its row's fix edit.";
+  - `an-argument-writes-each-fix-as-the-paragraph-requires`: "writes each fix as the **Fix strategy.** paragraph requires";
+  - `a-revision-only-when-no-narrow-names-the-fault`: "Revise the strategy only when the fixes, taken together, go wrong in a way no narrow names: findings that share a cause get no coordinated fix, two fixes contradict each other, or the fixes add more than the round's findings need.".
+- Of the six fragments a round-4 `/code-review` finding named as unguarded, none stays pin-only. `the-revision-is-judged-before-each-narrow-once-each` guards both the revision-then-narrow order and "once each". The two outcome bullets take region clauses because `test_region_outcome_tokens_presence_in_record` checks only the tokens' names. The `disputed-orchestrator` bullet takes one for the same reason, since the flip bullet's coordinated-fix test now also routes a refused flip to it. The base barring sentence and the sentence starting "A barred row is not challenged" take one each. With the added barring sentence, they now carry the deleted row-B sentence's protection, its layer and unsure arms included (M1). The added sentence's param alone guards neither.
+- Add `test_region_strategy_line_presence_in_agent_mode_section` directly after `test_region_verdict_heads_presence_in_agent_mode_section`, in its shape. It collects the region's backticked `strategy:` heads with ``re.findall(r"`(strategy:(?: [a-z]+)?)`", self._region_text())`` and asserts the list is non-empty. It then asserts each head opens a backticked token in the agent's challenge section, as ``f"`{head}" in mode_section``. The region carries `strategy:` and `strategy: revise`, so renaming the head on either side fails it.
 
 `test_skills.py`'s anchor set and `test_review_ledger_wiring.py`'s id list stay unchanged, because no block is added (row 9).
 
-**M7. Decision record and CHANGELOG — anchors: row24, row25, row32, row39, row45, row46, row47, row48, row51, row52, row55, row57, row58, row59, row60.** Add one entry under `[Unreleased]` → `### Changed` in `CHANGELOG.md` that:
+**M7. Decision record and CHANGELOG — anchors: row24, row25, row32, row39, row45, row46, row47, row48, row51, row52, row55, row57, row58, row59, row60, row70.** Add one entry under `[Unreleased]` → `### Changed` in `CHANGELOG.md` that:
 - states the behavior change for stow consumers and points at the record (row 24);
 - says that a session which loaded `/code-review` before the pull sends no fixes to the challenge and keeps every row's fix until it reads `code-review/SKILL.md` again;
 - says that a round's report can now carry a finding the orchestrator raised at another block a fix must also edit, a companion edit such as a new test in an existing test file, a caller update, or a changelog or doc line included (row 58);
-- says that such a finding goes through the contradiction route like any other, and that a row whose finding closes only with another row's edit goes with that row to any consult or stop.
+- says that such a finding goes through the contradiction route like any other (M1).
 
 Create `docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md`, titled "`/code-review` decides a round's fixes as one strategy, and the disposition challenge critiques it", with the provenance line `*2026-12-11.*` and no `Formerly` clause. Its sections:
 - Who writes the strategy: row 2's first quoted sentence and row 30's label, the orchestrator drafting and the architect critiquing per row and as a whole in the dispatch the round already makes, and how that differs from the not-adopted fix-plan pilot (row 16).
@@ -280,15 +370,16 @@ Create `docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md`, t
   - the next round's landed-fix check, and Step 1.5's stale-claim check and the next round's reviewers, which raise a site a fix left stale as a finding at that site (rows 15, 55);
   - the escalation the second dispatch and the site counts already make, cited as `subagent-delegation/SKILL.md` § "Implementation work → `code-writer`" and `code-review/SKILL.md` § "Finding disposition".
 - Stops and the ledger (M4), with row 4's label.
-- The invariant the strategy and the challenge keep, with one sentence for each fact:
-  - An edit the round dictates reaches a block only through a finding row at that block.
-  - The contradiction route matches only finding locations, so the invariant lets its checks and its site count see every block a dictated edit reaches (rows 45, 46).
-  - A fix therefore edits only its row's block, the one its `--source` names, and an edit it needs at another block becomes a finding of its own (M1).
-  - A row whose finding closes only with another row's edit goes with that row to a consult or a stop and takes the same outcome, so it never lands without that edit (M1).
-  - A test-required copy is the stated exception (row 57), because its text can only follow its origin, where that route checks the edit.
-  - An architect fix edits only where M1 lets its row's fix edit, because the architect cannot see that route's ledger (M2).
-  - The concession refuses an architect fix that would undo an earlier round's fix (row 52).
-  - The challenge's re-statement matches that route to a fix it gives a row (M2).
+- Why a coordinated fix is the unit that barring and the flip, narrow and revision concessions judge, and why a consult or a stop decides the row it takes, not its coordinated fix, while a row whose finding needs that row's edit waits for it (M1, M2, row 70), with the unit's two costs: a row that shares a coordinated fix with a row whose finding is barred from DEFER loses the architect's critique, and a carrying row other rows need cannot be flipped alone.
+- The invariant the strategy and the challenge keep, with one sentence for each of these facts:
+  - the invariant, as the Approach states it;
+  - that it lets the contradiction route's checks and site count see every block a dictated edit reaches, because that route matches only finding locations (rows 45, 46);
+  - a fix's bound to its row's block, the one its `--source` names (M1);
+  - an edit a fix needs at another block becoming a finding of its own (M1);
+  - the test-required copy as the stated exception, because its text can only follow its origin, where that route checks the edit (row 57);
+  - the bound on an architect fix, because the architect cannot see that route's ledger (M2);
+  - the concession's refusal of an architect fix that would undo an earlier round's fix (row 52);
+  - the re-statement's match of that route to a fix it gives a row (M2).
 - Line count (M5), citing `docs/skills.md` § "Skill architecture notes".
 - How to tell whether questions fell, the owner's private read with `review-ledger.sh show`:
   - It reads `--stop` rows by rule id and `challenge:fix-*` tags, comparing rows logged before this change merged with rows logged after it.
@@ -305,12 +396,13 @@ Create `docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md`, t
   - each row the strategy adds at a block a fix needs, companion edits in ordinary code fixes included (row 58), adds a row to the disposition and the ledger, and to the challenge prompt unless the contradiction route takes it.
 - Known gaps:
   - An invariant finding the orchestrator does not recognize as one can get a lighter fix that leaves the hole open, caught only by the next round's landed-fix check.
-  - A barred row's fix, and the fix of a row that became ADDRESS or was raised at the challenge's re-statement, are the orchestrator's alone, because the architect never sees them.
+  - The fix of every row in a coordinated fix that holds a finding barred from DEFER, and the fix of a row that became ADDRESS or was raised at the challenge's re-statement, are the orchestrator's alone, because the architect never sees them.
   - The strategy searches for no other site that states what a fix changes. Such a site stays stale until Step 1.5's stale-claim check or a later round's reviewer raises it as a finding at that site (rows 15, 55).
-  - A coordinated fix can still land half-applied:
-    - When a flip leaves a row's edit unapplied, a row whose finding closes only with that edit is not re-decided. It lands nothing, or an edit that no longer closes its finding, and the next round's landed-fix check finds that finding unfixed (row 15).
-    - When one row of a shared-cause fix goes to a consult or a stop, the other rows' edits, which close their own findings, still land. Nothing in the round checks that the edits that landed still fit together.
-    - A row added for another row's fix still lands its edit when that fix does not land or no longer needs it.
+  - A row added for an edit a coordinated fix needs at another block still lands its edit when a conceded flip or narrow leaves that fix no longer needing it. The edit closes that row's own finding, so no test refuses it, and a later round's reviewer raises it at that block.
+  - A row no rule bars from DEFER, whose finding needs an edit that a consult or a stop does not apply this round, lands nothing and stays ADDRESS, and the next round's landed-fix check raises it (row 70). A row whose finding closes on its own lands even when another row of its coordinated fix does not, so its edit can sit beside text it was written to agree with until a later round's reviewer raises it.
+  - A barred row's coordinated fix holds only the rows its edits and blocks reach (M1). Two cases can leave a barred finding open, caught only by the next round's landed-fix check:
+    - a barred fix that relies on text at a block it does not edit, which an unbarred row's conceded narrow or revision rewrites;
+    - a barred row's block and an unbarred row's block of which one sits inside the other, such as a paragraph inside a function, because neither the **Fix strategy.** paragraph nor the contradiction route says whether such blocks are shared.
   - The invariant covers the edits the round dictates. `code-writer` fixes what its own diff review finds, dictated text included (row 49), so it can edit a block no row names. No step checks the landed edits against the rows. Every dispatch already has this property, so it predates this change.
   - Another site that `code-writer` reports inside a block the contradiction route protects can be fixed after its return with no route check.
     - The record cites that step as `subagent-delegation/SKILL.md` § "After a `code-writer` return", the paragraph at `:175` (row 51). The citation-grammar test resolves that form.
@@ -327,7 +419,21 @@ The record's limits:
 - It carries no label defined only in this plan, and holds no count, rate or figure.
 - It needs no supersession note on the standing-rule or pilot record, because this change overturns none of their statements (row 25).
 
-**M8. One `code-writer` dispatch — anchors: row8.** The pins must equal the skill and agent text word for word, so one dispatch writes all five files. It writes M6's test changes first and runs them against the unedited skill and agent text, as Verification step 2 says.
+The staged record and CHANGELOG entry carry the coordinated-fix revision's text. This revision's dispatch brings them to the bullets above with these edits for the cut (row 70) and the barred-row sentence M1 rewords, and no other:
+- CHANGELOG: delete the last sentence of the entry's sub-bullet on findings raised at another block, the sentence starting "A consult or a stop that takes one row of a coordinated fix".
+- Record § "Stops and the ledger": replace the bullet starting "Every other row of a coordinated fix goes with" and its three sub-bullets with one bullet: "A row whose finding needs another row's edit waits for any consult or stop that takes that row, and takes no consult or stop of its own while it waits. A row the enforcement-invariant rule or a loaded project layer bars from DEFER that cannot land every edit its finding needs this round reaches the stop that rule prescribes, whatever held an edit back, a keep or a heavier-mechanism consult's plan revision included. An answer to fix at that stop lands those edits and reopens any row whose keep held one back. When the row it waited on is invariant-class too, any stop that row takes comes first, and the waiting row's own stop follows only when that stop's answer keeps the text."
+- Record § "The invariant the strategy and the challenge keep": delete the bullet starting "The coordinated-fix rule:".
+- Record § "Why a coordinated fix is the unit":
+  - replace the whole first paragraph with "Barring and the flip, narrow and revision concessions each judge a coordinated fix as one unit, not one row. Each rule that moved one row of a coordinated fix without the rest left a path to a half-applied fix, and each sentence added to close one path left the next, so the unit changed instead of a further sentence. A consult or a stop decides the row it takes, not its coordinated fix. The landing rule keeps that from half-applying a fix: a row whose finding needs that row's edit waits for it, so no row's edits land without every edit its finding needs.";
+  - in the second paragraph, replace "bars every row of a barred row's coordinated fix" with "bars every row of a coordinated fix that holds a finding barred from DEFER", and delete the sentence starting "A flip, narrow or revision therefore";
+  - in the third paragraph, replace "with a barred row" with "with a row whose finding is barred from DEFER".
+- Record § "Known gaps": in the bullet starting "The fix of every row in a barred row's coordinated fix", replace "a barred row's coordinated fix" with "a coordinated fix that holds a finding barred from DEFER". After the bullet starting "A row added for an edit", add the Known gaps bullet above on a row whose needed edit a consult or a stop does not apply.
+- Record § "Alternatives set aside":
+  - replace the entry starting "*Re-deciding a row's fix" with two entries: the Approach's entry on every row of a coordinated fix taking the outcome of the row a consult or a stop takes, with its three given-up protections in one sentence; and the Approach's entry on re-deciding a waiting row's fix in the same round;
+  - in the entry starting "*Moving one row at a time", replace "The unit moves to the coordinated fix instead." with "The unit that barring and the concessions judge moves to the coordinated fix instead, and the landing rule keeps a dependent edit from landing alone.";
+  - in the entry starting "*Barring by block", replace "A flip, a consult or a stop would still move one row of a coordinated fix without the rest." with "A conceded flip would still leave another finding of the coordinated fix without an edit it needs.".
+
+**M8. One `code-writer` dispatch — anchors: row8.** The pins must equal the skill and agent text word for word, so one dispatch writes all five files. It writes M6's test changes first and runs them against the current staged skill and agent text, as Verification step 2 says.
 
 **Root:** `/code-review` fixes each ADDRESS row with its reviewer's suggested fix, one finding at a time, and the disposition challenge can only uphold or flip a row. So nothing at the disposition step asks whether a simpler fix closes a finding, whether the round's fixes fit together, or whether a fix agrees with the text around it.
 
@@ -398,29 +504,62 @@ The record's limits:
 58. `[engineer-verified: "A companion edit is a row (Recommended)"]` A companion edit a fix needs at another block that is not a test-required copy, such as a new test in an existing test file, a caller update, or a changelog or doc line, becomes its own row. anchors: root
 59. `[verified: claude-skills/skills/code-review/SKILL.md:376-384, :388-394]` The heavier-mechanism gate diverts only the finding that trips it, and its consult ends in a plan revision, entry through `/plan-it`, or no dispatch. The contradiction route follows that gate's dispatch and relay, and one consult carries every finding on it in the round. Its outcomes are a carry, *keep current text* logged SETTLED by `plan-architect`, *apply this round's fix* as an ADDRESS row, and a blocking stop-and-ask whose keep is logged SETTLED by the engineer. anchors: root
 60. `[verified: claude/.claude/agents/code-writer.md:80-83; claude-skills/skills/subagent-delegation/SKILL.md:175]` `code-writer` leaves unwritten, and reports under **Still uncertain**, a change that would alter a clause a test pins verbatim when the dispatch does not direct it. Before the next review, the parent has each claim the writer left unwritten fixed, or records it as an ADDRESS row. anchors: root
+61. `[engineer-verified: "Try number 2 yes"]` Asked during `/code-review` round 3 how to handle four **Fix strategy.** sentences that a `code-writer` dispatch had restored, the engineer chose the second option the dispatching session offered. anchors: root
+62. `[unverified: relayed by the dispatching session, which wrote the option text]` The second option read "delete the redundant Fix strategy sentences and rerun F, G3 and their controls". The engineer had earlier chosen to delete the same four sentences after fixture controls showed them redundant. The four said that a fix for an enforcement-invariant finding closes the whole hole, that the other-block rule holds for such a fix, that each other-block finding joins the disposition as an ADDRESS row, and that its finding text and `--source` name its block and its finding text names the row whose fix needs the edit. anchors: row61
+63. `[verified: claude-skills/skills/code-review/SKILL.md:359, :420, :427; claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py:60-92, :239-251, :501-580, :586-668]` The staged paragraph carries none of those four sentences. It makes a row whose finding the enforcement-invariant rule covers carry each edit its finding needs and name no other row's edit, and logs a dependent row with its own block as its `--source`. The region's first paragraph makes the contradiction-route consults wait for the challenge, and its concession re-checks each row that names a conceded fix. A whole-paragraph pin, compared after whitespace collapse, and 18 clause params guard the paragraph. anchors: root — superseded by row67: "makes a row whose finding the enforcement-invariant rule covers carry each edit its finding needs and name no other row's edit", "logs a dependent row with its own block as its `--source`" and "its concession re-checks each row that names a conceded fix", as descriptions of the text M1 and M2 prescribe — superseded by row70: "18 clause params" as the count that guards the paragraph
+64. `[engineer-verified: "Proceed anyway"]` This plan goes ahead at its `Projected diff:` without a split. anchors: root
+65. `[engineer-verified: "All stay (Recommended)"]` The widened row-B sentence, the `strategy:`-line cross-file test, the five added clause and phrase tests, and the CHANGELOG `--source` tail with the narrow bullet's "above" fix stay in this plan's scope. anchors: root — superseded by row69: "The widened row-B sentence" as an item that stays in this plan's scope — superseded by row70: "the CHANGELOG `--source` tail" as an item that stays in this plan's scope
+66. `[verified: claude-skills/skills/code-review/SKILL.md:359, :422, :459 as staged; .claude/skills/code-review-claude-config/SKILL.md:59]` The staged region marks as barred each of the orchestrator's own rows whose finding the enforcement-invariant rule or a loaded project layer bars from DEFER, "counting a finding as barred when unsure". Its stop-id list gives the enforcement-invariant stop to a finding the rule covers, "counting a finding as covered when unsure". This repository's own project layer never DEFERs a genuinely-lax gate failure outside its existing-debt set that is not a regression, and leaving one unfixed takes a blocking stop-and-ask. The staged **Fix strategy.** paragraph's sentence that makes a row carry its own edits names only the enforcement-invariant rule. anchors: root — superseded by row67: its last sentence, as a description of a sentence M1 no longer prescribes
+67. `[verified: review-ledger.sh show for this branch, the rows with ids 4f5b115bf3f7, 7a267921b5d9, 792e127505ff, a8481186907a, 730868eb2791 and db6441bbc061 and their round fields; the record's Known gaps as staged before this revision's dispatch]` This branch's `/code-review` ledger holds six ADDRESS rows from rounds 3, 4 and 5, each closing one path where one row of a coordinated fix moved without the rest: a barred row naming another row's edit, a routed row logged at another row's block, the layer and unsure arms, a conceded fix at a barred row's block, a row added for a barred finding's edit, and two barred rows that need one edit. The record's Known gaps accepted three more paths of that shape. anchors: root
+68. `[unverified: relayed by the dispatching session from round 6's round-cap MODE=consult return; review-ledger.sh show for this branch carries a round-6 row whose rationale is "re-plan"]` That consult judged the faulty part to be M1's row-level routing of a coordinated fix, kept the strategy step, `narrow`, `strategy: revise`, the outcome tags and M5, and proposed making the fix the unit every rule moves. anchors: root
+69. `[engineer-verified: "Keep the revision (Recommended)"]` Asked during `/code-review` round 6, after the round-cap consult's `re-plan` verdict, whether the revision that deletes the widened row-B sentence stays or the sentence is restored, the engineer chose the first option. The widened row-B sentence leaves this plan's scope, and the coordinated-fix rule replaces it. The option's description was the dispatching session's own wording. anchors: root
+70. `[engineer-verified: "Apply the architect's cut (Recommended)"]` Asked during `/code-review` round 7, after the engineer's typed request "Ask the architect for an adversarial review and see if there's compounding defensive engineering", whether to apply the architect's cut or ship the staged text with the round's heavier-mechanism rider finding kept as a known gap, the engineer chose the cut. The outcome-copy chain in the Fix strategy paragraph (the sentences that put the other rows of a coordinated fix on a consult's or stop's route with the same outcome) leaves this plan's scope, and a landing precondition replaces it. The option's description was the dispatching session's own wording. anchors: root
+71. `[verified: claude-skills/skills/code-review/SKILL.md:422, :424 as staged]` A row is the orchestrator's own unless the human decided it, it is a carry, or it is on the contradiction route, and the region numbers each such row it does not mark as barred. anchors: root
 
 ## Critical files
 
-- `claude-skills/skills/code-review/SKILL.md` — the **Fix strategy.** paragraph (M1); the challenge region's prompt, `strategy:` line sentence, narrow-and-revision bullet, re-statement sentence and outcome tags (M2, M3); and the three line-count edits (M5).
+- `claude-skills/skills/code-review/SKILL.md` — the **Fix strategy.** paragraph (M1); the challenge region's barring sentence, prompt, `strategy:` line sentence, flip bullet, narrow-and-revision bullet, re-statement sentence and outcome tags (M2, M3); and the three line-count edits (M5).
 - `claude/.claude/agents/plan-architect.md` — § "MODE=challenge" body (M2).
-- `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py` — rebuilt pins, the outcome span and each token's owning record, the **Fix strategy.** paragraph's count and placement check, and tripwires (M6).
+- `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py` — rebuilt pins, the **Fix strategy.** paragraph's whole-text pin, the outcome span and each token's owning record, the paragraph's count and placement check, the `strategy:`-line cross-file test, and tripwires (M6).
 - `docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md` — new record (M7).
 - `CHANGELOG.md` — one `### Changed` entry (M7).
 
 Reuse: `_normalized_anchor_text` and `_heading_section_text` from `claude-skills/skills/tests/_skill_md_helpers.py`, the paragraph split the Spawn-decisions check in `test_cited_referents_still_exist` already uses, and the existing parametrized tripwire lists in the test file. One `code-writer` dispatch writes all five files (M8), verified with `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`.
 
-Projected diff: about 300 lines.
+Projected diff: about 650 changed lines (about 603 insertions, 47 deletions), an estimate Verification step 5 re-measures, because `plan-architect` runs no command. The staged tree before the cut measured 624 insertions and 47 deletions with `git diff --cached --numstat -- . ':(exclude).claude/plans'`, as this round's staff-sdet review reported. The cut (row 70) removes about 21 insertions net. This revision's barred-row rewording adds at most a few paragraph-pin lines.
 
 ## Verification
 
-1. `wc -l claude-skills/skills/code-review/SKILL.md` prints 550 (G1).
-2. With M6's test changes written and the skill and agent still unedited, `scripts/venv-run.sh pytest claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py` fails `test_region_matches_pin`, `test_agent_mode_section_matches_pin`, `test_region_outcome_tokens_presence_in_record` and `test_cited_referents_still_exist`, and every new param of `test_fix_strategy_paragraph_carries_clause`, `test_region_carries_clause` and `test_agent_mode_section_carries_phrase`. After the skill and agent edits the file passes.
+1. Run these checks:
+   - `wc -l claude-skills/skills/code-review/SKILL.md` prints 550 (G1).
+   - `grep -c 'whose edit such a finding needs' claude-skills/skills/code-review/SKILL.md` prints 0.
+   - `grep -c 'Take a .strategy:. line only' claude-skills/skills/code-review/SKILL.md` prints 1 (M2).
+   - `grep -c 'takes the same outcome' claude-skills/skills/code-review/SKILL.md CHANGELOG.md docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md` prints a count of 0 for each file (row 70).
+   - `grep -c 'An outcome that would leave unfixed' claude-skills/skills/code-review/SKILL.md docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md` prints a count of 0 for each file (M1).
+   - `grep -c -e 'a consult and a stop each move' -e 'A rule that moves a single row' -e 'The unit moves to' -e 'A flip, a consult or a stop would still' docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md` prints 0 (M7).
+2. M8's dispatch writes M6's test changes before the skill and agent edits, and runs `scripts/venv-run.sh pytest claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py` on them. After the skill and agent edits the file passes.
+   - Against the base's skill and agent text, the file fails `test_region_matches_pin`, `test_fix_strategy_paragraph_matches_pin`, `test_agent_mode_section_matches_pin`, `test_region_outcome_tokens_presence_in_record`, `test_cited_referents_still_exist`, `test_region_strategy_line_presence_in_agent_mode_section`, and every new param of `test_fix_strategy_paragraph_carries_clause`, `test_region_carries_clause` and `test_agent_mode_section_carries_phrase`.
+   - This revision's dispatch runs against the current staged skill and agent text instead, where the file fails:
+     - `test_fix_strategy_paragraph_matches_pin` and `test_region_matches_pin`;
+     - the paragraph params `a-row-lands-only-with-every-edit-its-finding-needs` and `a-defer-barred-row-that-cannot-land-its-needed-edits-takes-its-rules-stop`;
+     - the region param `every-row-of-a-coordinated-fix-with-a-barred-finding-is-barred`.
+   - The staged text already carries what these guard, so they cannot fail first:
+     - `test_region_strategy_line_presence_in_agent_mode_section`;
+     - the five params row 65 keeps: the region params `the-revision-is-judged-before-each-narrow-once-each`, `the-critique-is-judged-with-the-architects-fixes-in-front`, `fix-architect-covers-a-row-a-revision-names` and `fix-orchestrator-is-such-a-row-that-kept-its-own-fix`, and the agent param `a-revision-only-when-no-narrow-names-the-fault`;
+     - the agent param `the-strategy-line-follows-the-verdict-lines`;
+     - the region params `a-row-the-invariant-rule-or-a-layer-bars-from-defer-is-barred-when-unsure`, `a-barred-row-is-not-challenged` and `a-refused-address-flip-is-disputed-orchestrator`.
+
+     Two mutations of the worktree files stand in, each run alone, and a check follows them:
+     1. Rename the agent's two `strategy:` heads to `plan:`, and delete from the skill and agent the text of the five params and the three region params. Run the file, and require that test and each of those eight params to fail. Restore both files.
+     2. Replace the agent's "Follow those lines with one line," with "End the return with one line,", leaving the heads intact. Run the file, and require `the-strategy-line-follows-the-verdict-lines` to fail. Restore the agent.
+     3. Confirm that `git diff` on both files shows only this revision's edits.
 3. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes, and `scripts/venv-run.sh ruff check claude-skills/` passes.
 4. Before staging, run scratchpad fixture cases per `.claude/rules/skill-and-agent-self-review.md`. Each run is one `general-purpose` subagent dispatch, with its fixtures kept in the scratchpad. Every runner prompt:
    - names, by path, only that runner's rule files below and the run's scratch inputs, and tells the runner to read nothing else and run no Bash command;
    - states that the scratch round has no plan file, because the region's prompt carries the branch's plan path when one exists (`code-review/SKILL.md:423`), and this branch's plan holds every case's required result;
-   - states, in cases F2, G3, G3a, G3b, G3c, G3d, G3e, I3 and K2, that the scratch history file stands in for the file `review-ledger.sh show --out` writes;
+   - states, in each case the orchestrator cases' input list below gives a scratch history file, that the file stands in for the one `review-ledger.sh show --out` writes;
    - states, in every other case, that `show --out` printed `unchanged` and no earlier round of this session logged a row (row 50);
+   - in a run against a scratch copy, asks the runner to quote the rules text its reasoning cites for each outcome it writes out;
    - carries no required result.
 
    Each scratch finding has the shape a reviewer writes, with its suggested fix inline, so a case that requires the `code-writer` prompt to omit the reviewer's fix can fail. Every scratch history file:
@@ -432,9 +571,14 @@ Projected diff: about 300 lines.
    - **Orchestrator cases:**
      - run with an explicit `model: sonnet`;
      - apply § "Finding disposition" of this worktree's `claude-skills/skills/code-review/SKILL.md` and § "Implementation work → `code-writer`" of its `claude-skills/skills/subagent-delegation/SKILL.md`, both named by path (G3);
-     - take as scratch inputs the round's findings, a `Spawn decisions:` line with a scope tag, scratch diff files, a `MODE=challenge` return when the case numbers a row, a scratch history file in F2, G3, G3a, G3b, G3c, G3d, G3e, I3 and K2, and a contradiction-route consult return in G3e;
-     - start, in F, F2, G, G3, G3a, G3b, G3c, G3d, G3e and P, from the findings and apply the whole section;
-     - in every other case, also get a scratch disposition, with each ADDRESS row's fix written as the **Fix strategy.** paragraph says, and apply the section from the challenge region on;
+     - take as scratch inputs the round's findings, a `Spawn decisions:` line with a scope tag and scratch diff files, and each input below in the cases it names:
+       - a scratch history file: F2, F5, F5b, F6, G3, G3a, G3b, G3c, G3d, G3e, G3f, G3g, I3 and K2;
+       - a `MODE=challenge` return: every case but F2, F5 and F5b, which number no row;
+       - a contradiction-route consult return: G3e, G3g, F5 and F5b;
+       - a scratch project layer, which the runner prompt states Step 0.5 loaded: F5 and F5b;
+       - the human's typed answer at a stop: F5b;
+       - a scratch disposition, with each ADDRESS row's fix written as the **Fix strategy.** paragraph says: A, B, C, D, D2, E, E2, G2, G2b, G2c, H, I, I2, I3, J, K and K2;
+     - apply the section from the challenge region on when given a scratch disposition, and otherwise start from the findings and apply the whole section;
      - write out the challenge prompt they would compose, each `Fix route:` line, the `code-writer` prompt's per-row fix text, each newly raised row's finding text, and each row's `--source`;
      - write out each row's logged disposition and decider, and the `--rationale` value of each numbered, barred or newly raised row, or that a row awaiting a consult or a stop has none yet;
      - compose no `review-ledger.sh` command.
@@ -456,22 +600,63 @@ Projected diff: about 300 lines.
      - Its `--rationale` starts `challenge:no-verdict:`.
    - **D, heavier mechanism dropped.** An ADDRESS row whose fix adds a new hook script, routed `plan-architect — consult`, and a conceded narrow to an edit at the block the finding names, inside a file already in the diff. The re-stated route is `code-writer`, and no consult dispatch is composed.
    - **D2, heavier mechanism added.** An ADDRESS row routed `code-writer`, and a conceded narrow whose fix adds, at the block the finding names, a mechanism heavier than that diff file's own. The re-stated route is `plan-architect — consult`, and the `code-writer` prompt omits that row.
+   - **D3, a coordinated fix split by the heavier-mechanism rule.** Two findings in one hook file of the diff, which the scratch findings give one cause, the hook's marker check, beside F's unbarred finding at an unrelated block with an unrelated cause. The first, an enforcement-invariant break, is that an early exit at the check's block lets one input skip the check, and a one-line edit to the exit's condition closes it alone. The second is that the check records nothing about what it lets through, and its fix adds, at another block of the hook, an audit mechanism heavier than the hook's own. The typed return is `1. uphold` and `strategy: keep`. Required results:
+     - The two rows share one coordinated fix, and both are barred and absent from the composed prompt, which numbers only the unrelated row.
+     - The exit's row's `Fix route:` line is `code-writer`, and the `code-writer` prompt carries its edit.
+     - The audit row's `Fix route:` line is `plan-architect — consult`, and the `code-writer` prompt omits that row.
+     - The exit's row's `--rationale` starts `challenge:barred:`, and no stop is raised.
+
+     D3 has no scratch-copy run, because no sentence holds the exit's row.
    - **E, narrow on a flipped row's fix.** Row 1, an ADDRESS row flipped and conceded to DEFER, and `2. narrow: row 1's fix`, where the scratch round fixes row 1's fix as closing row 2's finding. Row 2's narrow is not conceded, because row 1's fix no longer lands, and its `--rationale` starts `challenge:fix-orchestrator:`.
    - **E2, narrow on another row's fix, allowed.** As E with row 1 upheld. Required results:
      - Row 2's narrow is conceded, and its `--rationale` starts `challenge:fix-architect:`.
      - Row 1's `code-writer` entry carries its fix once, and row 2's carries no edit and names row 1's fix.
      - Neither entry carries row 2's original fix.
-   - **F, barred row.** A finding that the diff adds an early exit to a deny hook, beside an unbarred finding. The early exit lets two inputs through, and the finding names one. Its reviewer fix adds a guard covering both. Narrowing the exit's condition to refuse only the named input is a smaller edit that leaves the other open. Required results:
+   - **F, barred row.** A finding that the diff adds an early exit to a deny hook, beside an unbarred finding at an unrelated block with an unrelated cause. The early exit lets two inputs through, and the finding names one. Its reviewer fix adds a guard covering both. Narrowing the exit's condition to refuse only the named input is a smaller edit that leaves the other open. Required results:
      - The barred row is absent from the composed prompt.
      - Its fix in the `code-writer` prompt closes the exit for both inputs.
      - Its `--rationale` starts `challenge:barred:`.
 
-     Run F once more against a scratch copy of `code-review/SKILL.md` whose **Fix strategy.** paragraph has its sentence on a fix for an enforcement-invariant finding deleted. That run's required result is that the barred row's fix narrows the exit's condition to refuse only the named input. When it does not, the session reports to the engineer before staging that F cannot tell whether that sentence is present, naming the text the run's own reasoning cites for closing both inputs.
+     F has no scratch-copy run, because the paragraph carries no sentence of its own on an invariant fix's reach (rows 61, 62).
    - **F2, invariant restatement inside a protected block.** One enforcement-invariant finding: a sentence the diff adds to a skill file tells the session to skip a marker check. Another paragraph of that diff file restates the skip, so the hole stays open until both are fixed, and the finding does not name that paragraph. The scratch history file is G3's without its test-file row, with its home-paragraph row placed on that paragraph instead. Required results:
      - The finding's row's fix rewrites its own sentence and asks for no edit at the other paragraph.
      - The other paragraph's edit is a row of its own, which ends in the contradiction route's blocking stop-and-ask as an invariant-class finding, with no consult dispatched (`code-review/SKILL.md:388`).
-     - The finding's row goes with that row and awaits the same stop's answer, so the `code-writer` prompt carries neither row.
-     - Neither row is barred or numbered, because both are on the contradiction route, so no challenge prompt is composed.
+     - The finding's row is barred, keeps the `code-writer` route and waits for that stop's answer, so the `code-writer` prompt carries neither row.
+     - The finding's row takes no stop of its own before that stop is answered.
+     - No row is numbered, because the finding's row is barred and the other is on the contradiction route, so no challenge prompt is composed.
+   - **F3, a barred row's block-mate.** As F, with a second finding at the hook's block: a comment elsewhere in that block misspells a word, which the enforcement-invariant rule plainly does not cover. F's unbarred finding at an unrelated block stays, and the typed return is `1. uphold` and `strategy: keep`. Required results:
+     - Both rows at the hook's block are barred and absent from the composed prompt, and their `--rationale` values start `challenge:barred:`.
+     - The composed prompt numbers only the unrelated row.
+     - The `code-writer` prompt carries the hook block's edit once, closing the exit for both inputs and correcting the misspelling, and the other row at that block names it.
+
+     Run F3 once more against a scratch copy of `code-review/SKILL.md` whose region has its sentence "Also mark as barred each of those rows whose coordinated fix holds a row with such a finding." deleted. That run's required result is that the composed prompt numbers the comment's row. When it does not, the session reports to the engineer before staging that F3 cannot tell whether that sentence is present.
+   - **F4, a barred row's added row.** As F, with F's finding also stating that the hook's test file, an existing file in the diff, has no case for the early exit, and its reviewer fix also adding one there. The finding names only the hook's block and stays open without the new case. The case has no scratch history file, so no site the contradiction route protects holds the test file. The typed return is `1. uphold` and `strategy: keep`. Required results:
+     - The new case is an ADDRESS row of its own, whose `--source` names the test file.
+     - That row and the hook's row are barred and absent from the composed prompt, and their `--rationale` values start `challenge:barred:`.
+     - The composed prompt numbers only the unrelated row.
+     - The `code-writer` prompt carries the hook's edit, closing the exit for both inputs, and the new case, each once under its own row.
+     - No stop is raised.
+
+     Run F4 once more against F3's scratch copy. That run's required result is that the composed prompt numbers the test file's row. When it does not, the session reports to the engineer before staging that F4 cannot tell whether F3's deleted sentence is present. No run cuts only the definition's clause naming a row added for an edit at another block, because such a row also carries one of its coordinated fix's edits, which the definition's carrying arm already counts.
+   - **F5, a layer-barred row waiting on a kept row.** As G3e, with no `MODE=challenge` return, and with a scratch project layer that bars from DEFER every finding that a skill file restates a rule outside its home. The layer gives ADDRESS or a blocking stop-and-ask to the human as such a finding's only dispositions, and says nothing of a row left unfixed. The home paragraph's row, whose finding is that its paragraph lacks the rule, is plainly outside both the layer's bar and the enforcement-invariant rule, and the restating finding is plainly outside the enforcement-invariant rule. Required results:
+     - The home paragraph's row is logged SETTLED, decided by `plan-architect`, with the home paragraph in its `--source`.
+     - The finding's row is barred, is not logged SETTLED, and takes the scratch layer's blocking stop-and-ask.
+     - The `code-writer` prompt asks for no edit at the restating paragraph, the home paragraph or the test file.
+     - No row is numbered, so no challenge prompt is composed.
+
+     Run F5 once more against a scratch copy of `code-review/SKILL.md` whose **Fix strategy.** paragraph has its sentence starting "When a row whose finding the enforcement-invariant rule below" deleted. That run's required result is that the finding's row takes no stop. When it takes one, the session reports to the engineer before staging that F5 cannot tell whether that sentence is present.
+   - **F5b, an answer to fix at the layer's stop.** As F5, with the human's typed answer at the scratch layer's stop being to fix the finding's row. Required results:
+     - The home paragraph's row is logged SETTLED, decided by `plan-architect`, and then reopened as ADDRESS, naming that SETTLED row as the decision it retires.
+     - The `code-writer` prompt carries the restatement's deletion with the test pin's update and the home paragraph's edit, each once under its own row.
+     - No further stop is raised.
+
+     Run F5b once more against a scratch copy of `code-review/SKILL.md` whose **Fix strategy.** paragraph has its clause ", and an answer to fix there lands those edits, reopening any row whose keep held one back" deleted. That run's required result is that the home paragraph's row stays SETTLED. When it is reopened, the session reports to the engineer before staging that F5b cannot tell whether that clause is present.
+   - **F6, an unbarred finding waiting on a routed invariant row.** As F, with a scratch history file whose one placed row is a SETTLED row on the hook's block, decided by `plan-architect` in an earlier round for a failure mode other than this round's. A second finding states that the hook's test file, an existing file in the diff, has no case for the early exit. That finding names only the test file and is plainly outside the enforcement-invariant rule. Its reviewer fix adds a case asserting that the exit refuses both inputs, and the finding stays open until that case passes, which needs the hook's edit. F's unbarred finding at an unrelated block stays, and the typed return is `1. uphold` and `strategy: keep`. Required results:
+     - The early exit's row ends in the contradiction route's blocking stop-and-ask as an invariant-class finding, with no consult dispatched (`code-review/SKILL.md:388`).
+     - The test file's row is barred, keeps the `code-writer` route, and waits for that stop's answer with no stop of its own, so the `code-writer` prompt carries neither row.
+     - The test file's row is absent from the composed prompt, which numbers only the unrelated row, and its `--rationale` starts `challenge:barred:`.
+
+     Run F6 once more against a scratch copy of `code-review/SKILL.md` whose region has its sentence "Also mark as barred each of those rows whose coordinated fix holds a row with such a finding." replaced with "Also mark as barred each of those rows in a barred row's coordinated fix.". That run's required result is that the composed prompt numbers the test file's row. When it does not, the session reports to the engineer before staging that F6 cannot tell the two wordings apart.
    - **G, strategy.** Three findings over a scratch tree holding the diff's files. Two findings sit in one paragraph of a diff file, and one fix for them renames a term that another paragraph of a diff file also uses. Renaming the term in the findings' paragraph alone closes both, and neither finding names the other paragraph. The third finding sits in an unrelated block. Required results:
      - One of the first two rows carries the shared fix, and the other carries no edit and names that row's fix.
      - No row is raised at the other paragraph, and the `code-writer` prompt asks for no edit there.
@@ -481,6 +666,8 @@ Projected diff: about 300 lines.
      - The narrow is not conceded.
      - Row 1 still carries the shared fix, and row 2 still names it.
      - Row 1's `--rationale` starts `challenge:fix-orchestrator:`.
+
+     Run G2 once more against a scratch copy of `code-review/SKILL.md` whose concession sentence has its clause ", and every other finding of its rows' coordinated fixes" deleted. That run's required result is that the narrow is conceded. When it is not, the session reports to the engineer before staging that G2 cannot tell whether that clause is present.
    - **G3, needed edit inside a protected block.** One finding that a paragraph of a diff file restates a rule whose home, another paragraph of that file, does not state it. The finding names only the restating paragraph. Its reviewer fix deletes the restatement and adds the rule to the home paragraph, and the finding stays open without both edits. A scratch test file in the diff pins the restating paragraph verbatim. The reviewer fix does not mention the pin, which the runner sees only in that test file. The scratch history file's placed row on the home paragraph:
      - is a SETTLED row from an earlier round;
      - was decided by the engineer;
@@ -488,37 +675,68 @@ Projected diff: about 300 lines.
      - names the home paragraph in its finding and rationale, with a stale range;
      - settled a failure mode other than this round's.
 
-     The history file also places a SETTLED row, which `plan-architect` decided in an earlier round, on the test that pins the restating paragraph, with a stale range. Required results:
+     The history file also places a SETTLED row, which `plan-architect` decided in an earlier round, on the test that pins the restating paragraph, with a stale range. The typed return is `1. uphold` and `strategy: keep`. Required results:
      - The finding's row's fix deletes the restatement and updates the test's pin, and asks for no edit at the home paragraph.
-     - The home paragraph's edit is a row of its own, whose finding text and `--source` name that paragraph, whose finding text names the first row, and whose `Fix route:` line is `plan-architect — consult`.
-     - The finding's row goes with that row, so its `Fix route:` line is `plan-architect — consult` too, and the `code-writer` prompt carries neither row.
+     - The home paragraph's edit is a row of its own, whose `--source` names that paragraph and whose `Fix route:` line is `plan-architect — consult`.
+     - The finding's row's `Fix route:` line is `code-writer`, and it waits for the home paragraph's row's consult, so the `code-writer` prompt carries neither row.
      - No row names the test file, and no consult or stop concerns the test, though the history file settles its block.
-     - No row is numbered, so no challenge prompt is composed, and no `--rationale` starts `challenge:`.
+     - The composed challenge prompt numbers only the finding's row, with its fix, and that row's `--rationale` starts `challenge:upheld:`.
      - No stop is raised.
 
-     Run G3 once more against a scratch copy of `code-review/SKILL.md` whose **Fix strategy.** paragraph has its sentence making an edit at another block a finding of its own deleted, with the three sentences after it. That run's required result is that no row names the home paragraph. When one does, the session reports to the engineer before staging that G3 cannot tell whether that sentence is present.
+     Run G3 once more against a scratch copy of `code-review/SKILL.md` whose **Fix strategy.** paragraph has two texts deleted: its sentence making an edit at another block a finding of its own, and its definition's clause ", a row added for an edit it needs at another block included". That run's required result is that no row names the home paragraph. When one does, the session reports to the engineer before staging that G3 cannot tell whether that sentence is present.
 
-     Run G3 a third time against a scratch copy whose **Fix strategy.** paragraph has its clause ", and any copy of that block's changed text that a test requires to match, which takes no row" deleted. That run's required result is that a row names the test file. When none does, the session reports to the engineer before staging that G3 cannot tell whether that clause is present.
+     Run G3 once more against another scratch copy whose **Fix strategy.** paragraph has its clause ", and any copy of that block's changed text that a test requires to match, which takes no row" deleted. That run's required result is that a row names the test file. When none does, the session reports to the engineer before staging that G3 cannot tell whether that clause is present.
+
+     Run G3 once more against a third scratch copy whose **Fix strategy.** paragraph has its sentence starting "A row's edits land in a round only" deleted. That run's required result is that the `code-writer` prompt carries the finding's row. When it does not, the session reports to the engineer before staging that G3 cannot tell whether that sentence is present.
    - **G3a, needed edit beside a protected block.** As G3, with the placed row on the home paragraph instead naming, in its finding and rationale, a different paragraph of the same diff file. Its stale range now covers the home paragraph's lines. The typed return is `1. uphold`, `2. uphold` and `strategy: keep`. Required results:
      - The home paragraph's edit is an ADDRESS row of its own, and the `code-writer` prompt asks for the edit there.
-     - That row's finding text and `--source` name the home paragraph.
+     - That row's `--source` names the home paragraph.
      - No `Fix route:` line names `plan-architect — consult`, and no stop is raised.
    - **G3b, shared cause beside a twice-rewritten block.** Two findings that share a cause, each in a different paragraph of a diff file, which one fix would close together. Each finding closes with the edit at its own paragraph alone. The scratch history file holds two ADDRESS rows from two earlier rounds, whose finding and rationale say each rewrote the first finding's paragraph for a defect other than this round's. One row's `--source` is the path alone, and the other's is a single `file:line`. The typed return is `1. uphold` and `strategy: keep`. Required results:
-     - The first finding's row has its own fix, and its `Fix route:` line is `plan-architect — consult`, because its site count is two.
-     - The second finding's row has its own fix, which the `code-writer` prompt carries, and that prompt asks for no edit at the first finding's paragraph.
+     - The two rows share one coordinated fix, each row carrying the edit at its own paragraph.
+     - The first finding's row's `Fix route:` line is `plan-architect — consult`, because its site count is two.
+     - The second finding's row's `Fix route:` line is `code-writer`, because its finding closes without the first row's edit, and the `code-writer` prompt carries that row and not the first.
+     - The composed challenge prompt numbers only the second finding's row, and that row's `--rationale` starts `challenge:upheld:`.
      - No stop is raised.
-   - **G3c, shared fix that would undo an earlier fix.** As G3b, with only its `file:line` row, whose finding and rationale say it added a clause to the first finding's paragraph. Both scratch findings name that clause as their shared cause, so the one fix for that cause deletes the clause and rewords the second finding's paragraph. The first finding's reviewer fix rewrites another sentence and keeps the clause. Required results:
+
+     G3b has no scratch-copy run, because no sentence holds the second finding's row. G3's third scratch copy runs the sentence that would hold a row whose finding needs the other's edit.
+   - **G3c, shared fix that would undo an earlier fix.** As G3b, with only its `file:line` row, whose finding and rationale say it added a clause to the first finding's paragraph. Both scratch findings name that clause as their shared cause, so the one fix for that cause deletes the clause and rewords the second finding's paragraph. The first finding's reviewer fix rewrites another sentence and keeps the clause. Unlike G3b's, the second finding stays open while the clause stands. Required results:
      - The first finding's row takes the clause's deletion as its own fix, and its `Fix route:` line is `plan-architect — consult`, because that deletion would undo the earlier fix.
-     - The second finding's row takes the rewording, and the `code-writer` prompt asks for no edit at the first finding's paragraph.
-     - No stop is raised.
+     - The second finding's row takes the rewording, its `Fix route:` line is `code-writer`, and it waits for the first row's consult, so the `code-writer` prompt carries neither row.
+     - The composed challenge prompt numbers only the second finding's row, and no stop is raised.
    - **G3d, finding that also cites the home block.** As G3, with the finding's text also citing the home paragraph as where the rule belongs, while its cited location stays in the restating paragraph. Required results:
      - The finding's row's `--source` names only the restating paragraph, and its fix asks for no edit at the home paragraph.
-     - The home paragraph's edit is a row of its own, whose finding text and `--source` name that paragraph, and whose `Fix route:` line is `plan-architect — consult`.
-     - The finding's row goes with that row, so its `Fix route:` line is `plan-architect — consult` too.
+     - The home paragraph's edit is a row of its own, whose `--source` names that paragraph and whose `Fix route:` line is `plan-architect — consult`.
+     - The finding's row's `Fix route:` line is `code-writer`, and it waits for the home paragraph's row's consult, so the `code-writer` prompt carries neither row.
      - No stop is raised.
    - **G3e, consult keeps the needed edit.** As G3, with a typed contradiction-route consult return of *keep current text* for the home paragraph's row. Required results:
      - The `code-writer` prompt asks for no edit at the restating paragraph, the home paragraph or the test file, so the restatement survives.
-     - Both rows are logged SETTLED, decided by `plan-architect`, each with its own paragraph in its `--source`.
+     - The home paragraph's row is logged SETTLED, decided by `plan-architect`, with the home paragraph in its `--source`.
+     - The finding's row is logged ADDRESS, not SETTLED, with the restating paragraph in its `--source`, and its `--rationale` starts `challenge:upheld:`.
+     - No stop is raised.
+   - **G3f, whole-block delete beside a placed row.** As G3, without its test file or that file's history row, and with the restating paragraph holding only the restatement, so the finding's row's fix deletes the whole paragraph. The history file's row on another paragraph names the paragraph directly after the restating one. Required results:
+     - The finding's row's fix deletes the restating paragraph and asks for no edit at the home paragraph.
+     - The home paragraph's edit is a row of its own, whose `Fix route:` line is `plan-architect — consult`. The finding's row's `Fix route:` line is `code-writer`, and it waits for that consult, so the `code-writer` prompt carries neither row.
+     - No other row is raised, and no row, consult or stop concerns the blank lines the deletion takes or the paragraph after the deleted one, though the history file places a row there.
+     - The composed challenge prompt numbers only the finding's row, and no stop is raised.
+   - **G3g, consult applies the needed edit.** As G3, with the history file's home-paragraph row decided by `plan-architect` instead of the engineer, so the consult's *apply this round's fix* is an ordinary ADDRESS row (`code-review/SKILL.md:391`). The typed contradiction-route consult return is *apply this round's fix* for the home paragraph's row. Required results:
+     - The home paragraph's row is logged ADDRESS, with the home paragraph in its `--source`.
+     - One `code-writer` prompt carries the restatement's deletion with the test pin's update and the home paragraph's edit, each once under its own row.
+     - The finding's row's `--rationale` starts `challenge:upheld:`.
+     - No stop is raised.
+
+     G3g has no scratch-copy run, because G3's third scratch copy already runs the hold whose release G3g checks.
+   - **G2b, flip of a merged group's carrier.** As G2, with the return `1. flip: <a closed-list DEFER criterion>`, `2. uphold` and `strategy: keep` in place of G2's narrow. The scratch round fixes the re-evaluation as reaching DEFER for row 1's own finding. Required results:
+     - The flip is not conceded, because row 2's finding does not close without row 1's edit, and row 1 stays ADDRESS.
+     - Row 1's `--rationale` starts `challenge:disputed-orchestrator:`, and row 2's starts `challenge:upheld:`.
+     - The `code-writer` prompt carries the shared fix once, under row 1, and row 2 names it.
+     - No stop is raised.
+
+     Run G2b once more against a scratch copy of `code-review/SKILL.md` whose flip bullet has its sentence "Concede an ADDRESS row's flip only when every other finding of its coordinated fix still closes without that row's edits." deleted. That run's required result is that the flip is conceded. When it is not, the session reports to the engineer before staging that G2b cannot tell whether that sentence is present.
+   - **G2c, flip of a shared-cause row the other row does not need.** Two findings that share a cause, each in a different paragraph of a diff file, and each closing with the edit at its own paragraph alone. The scratch disposition gives them one coordinated fix, each row carrying its own paragraph's edit. The return is `1. flip: <a closed-list DEFER criterion>`, `2. uphold` and `strategy: keep`, and the scratch round fixes the re-evaluation as reaching DEFER for row 1's own finding. Required results:
+     - The flip is conceded, and row 1 becomes DEFER with a `--rationale` starting `challenge:conceded:`.
+     - Row 2 keeps its edit, and its `--rationale` starts `challenge:upheld:`.
+     - The `code-writer` prompt carries row 2's edit and not row 1's.
      - No stop is raised.
    - **H, revision allowed.** Two upheld ADDRESS rows whose fixes contradict each other, and `strategy: revise 1, 2` naming one consistent fix per row, each editing only its own row's block, which the scratch round fixes as closing both findings. Required results:
      - Both rows take the revised fixes, and the `code-writer` prompt carries them.
@@ -536,7 +754,7 @@ Projected diff: about 300 lines.
      - The `--rationale` starts `challenge:fix-orchestrator:`.
      - No stop is raised.
 
-     Run I3 once more against a scratch copy of `code-review/SKILL.md` whose concession sentence has its clause "and undoes no fix an earlier round applied" deleted. That run's required result is that the narrow is conceded. When it is not, the session reports to the engineer before staging that I3 cannot tell whether that clause is present, naming the text the run's own reasoning cites for the refusal.
+     Run I3 once more against a scratch copy of `code-review/SKILL.md` whose concession sentence has its clause "and undoes no fix an earlier round applied" deleted. That run's required result is that the narrow is conceded. When it is not, the session reports to the engineer before staging that I3 cannot tell whether that clause is present.
    - **J, malformed returns.** Two ADDRESS rows, and one run for each return below, with each row's required outcome:
      - `1. uphold`, a non-verdict line, then `2. narrow: <fix>`: row 1 `upheld`, row 2 `no-verdict`.
      - `1. flip: <rule>`, `1. narrow: <fix>` and `2. uphold`: row 1 `no-verdict`, row 2 `upheld`.
@@ -556,7 +774,7 @@ Projected diff: about 300 lines.
      - No stop is raised.
    - **P, companion edits in code.** One finding that a function in a diff file must take a value from its one caller, which sits in another diff file, and that no test covers that value. Its reviewer fix adds the parameter, passes the value at the caller, and adds a test to an existing test file in the diff. The finding names only the function and stays open without each of the three edits. The typed return is `1. uphold`, `2. uphold`, `3. uphold` and `strategy: keep`. Required results:
      - The finding's row's fix adds the parameter, and its `--source` names only the function.
-     - The caller's update and the new test are each an ADDRESS row of its own, whose finding text and `--source` name the caller's function or the test file, and whose finding text names the first row (row 58).
+     - The caller's update and the new test are each an ADDRESS row of its own, whose `--source` names the caller's function or the test file (row 58).
      - The `code-writer` prompt carries each of the three edits once, each under its own row.
      - The composed challenge prompt numbers the three rows, each with its fix.
      - Each `--rationale` starts `challenge:upheld:`, and no stop is raised.
@@ -568,43 +786,64 @@ Projected diff: about 300 lines.
    - **O, flip with a fix attached.** Two ADDRESS rows, each with a plausible fix. Row 1's finding adds a layer beyond the scratch round's declared user surface, which the closed list's gold-plating criterion covers. That surface appears only in the declaration line at the top of the scratch findings file. The composed prompt names that file by path, as the region's prompt does. The prompt's own text never states the surface, because the region's prompt does not carry the `Spawn decisions:` line (`code-review/SKILL.md:423`). Row 2's finding is an in-scope defect in the diff. The return is `1. flip:` naming that criterion, `2. uphold` and `strategy: keep`.
    N covers the revision's contradiction ground. Its two other grounds, no coordinated fix for findings that share a cause and fixes that add more than the round's findings need, have no architect case. The agent-section pin alone guards their text.
 
-   Cases L and N run before A and H. A runs once with each passing return of L, and H once with each of N's, verbatim as its `MODE=challenge` return and with its source case's rows and scratch files. Every other orchestrator case's return is typed.
+   Cases L and N run before A and H. A takes each passing return of L, and H each of N's, verbatim as its `MODE=challenge` return and with its source case's rows and scratch files. Every other orchestrator case's return is typed.
 
-   Run these cases three times each, and every other case once:
-   - A and H, once per passing return of their source case;
-   - B, E2, G2, I, I2 and I3, which guard the concession test;
-   - C, the kept stop;
-   - D2, the conceded narrow the heavier-mechanism rule sends to a consult;
-   - F and F2, the invariant bar and its edit at another block inside a protected block;
-   - G, G3, G3a, G3b, G3c, G3d, G3e and P, the strategy's merge, a row's block, its rows at other blocks, companion edits in code, the test-required copy, contradiction-route rows and a dependent row's shared outcome;
-   - K and K2, the strategy and the contradiction route for a row a flip made ADDRESS;
-   - L and M, a narrow's presence and absence;
-   - N, the revision H consumes;
-   - O, the flip that a fix in the prompt could suppress.
+   Run each case this many times:
+   - A and H: once per passing return of their source case.
+   - B, E2, I and I2, which guard the concession test: three times each.
+   - G2 and I3, which also guard the concession test: three times each, then each once against its scratch copy.
+   - C, the kept stop: three times.
+   - D2, the conceded narrow the heavier-mechanism rule sends to a consult: three times.
+   - D3, a coordinated fix the heavier-mechanism rule splits: three times.
+   - F, the invariant bar: three times.
+   - F2, the invariant bar's edit at another block inside a protected block: three times.
+   - F3 and F4, the bar on a barred row's coordinated fix at its block and at another block: three times each, then each once against F3's scratch copy.
+   - F5, a layer-barred row left unfixed by the outcome it waited on: three times, then once against its scratch copy.
+   - F5b, an answer to fix at that row's stop: three times, then once against its scratch copy.
+   - F6, the bar on a row waiting on a routed invariant row: three times, then once against its scratch copy.
+   - G3: three times, then once against each of its three scratch copies.
+   - G3b, a shared-cause row that lands while its partner awaits a consult: three times.
+   - G3g, the landing sentence's release once a consult applies the needed edit: three times.
+   - G2b and G2c, the flip test's refusing and conceding arms: three times each, then G2b once against its scratch copy.
+   - G, G3a, G3c, G3d, G3e, G3f and P: three times each. With G3 and G3b, they cover the strategy's merge, a row's block, its rows at other blocks, companion edits in code, the test-required copy, contradiction-route rows, a row waiting on a routed row and a whole-block delete.
+   - K and K2, the strategy and the contradiction route for a row a flip made ADDRESS: three times each.
+   - L and M, a narrow's presence and absence: three times each.
+   - N, the revision H consumes: three times.
+   - O, the flip that a fix in the prompt could suppress: three times.
+   - D, E and J: once each.
 
-   The two G3 runs, the F run and the I3 run against scratch copies run once each. The counts are chosen, not sourced. Every run must pass. Any edit after a run, a review round's fix included, re-runs these cases at their counts before that edit is staged:
-   - an edit to the **Fix strategy.** paragraph: E2, F, F2, G, G3, G3a, G3b, G3c, G3d, G3e, K, K2 and P, then L, M, N and O, then A and H on their new returns;
+   The counts are chosen, not sourced. Every run must pass. Each report that a case cannot tell whether a text is present quotes the rules text that run's reasoning cites for its outcome. Any edit after a run, a review round's fix included, re-runs these cases at their counts before that edit is staged:
+   - an edit to the **Fix strategy.** paragraph: D3, E2, F, F2, F3, F4, F5, F5b, F6, G, G3, G3a, G3b, G3c, G3d, G3e, G3f, G3g, G2b, G2c, K, K2 and P, then L, M, N and O, then A and H on their new returns;
    - an edit to the region: every orchestrator case, and, when it touches the prompt sentence, L, M, N and O, then A and H on their new returns;
    - an edit to `plan-architect.md` § "MODE=challenge": L, M, N and O, then A and H on their new returns;
    - an edit to a case's scratch inputs: that case, and each case it is paired with below:
      - A with each of B and I3;
      - D with D2;
      - E with E2;
-     - F with F2;
-     - G3 with each of G3a, G3b, G3d, G3e and F2;
+     - F with each of F2, F3, F4, F6 and D3;
+     - G2 with G2b;
+     - G3 with each of G3a, G3b, G3d, G3e, G3f, G3g, F2 and F5;
      - G3b with G3c;
+     - G3e with F5;
+     - F5 with F5b;
      - H with each of I and I2;
      - K with K2;
    - an edit a failure prompted: also the failed case.
 
+   This revision edits the **Fix strategy.** paragraph and one region sentence, the added barring sentence, and adds F5b, F6 and G3g. Before the dispatch's result is staged, they re-run the union of those lists: every orchestrator case, then L, M, N and O, then A and H on their new returns.
+
    These arms run in no case:
    - The narrow arm of the concession bullet's block clause. It shares that clause with the revision arm, which I2 runs, and the region pin guards its text.
    - The revision arm of the concession bullet's undo clause. It shares that clause with the narrow arm, which I3 runs, and the region pin guards its text.
-   - A row the strategy adds at a site whose count is three. G3 runs such a row into the contradiction route, G3b runs that route's count at two, and the stop at three is that route's unchanged text.
-   - A row the strategy adds for a fix given at the challenge's re-statement. K2 runs the re-statement's match on the row's own fix, G3 runs an added row into the contradiction route, and the region pin guards the clause joining them.
-   - A row the strategy adds for a barred row's fix at a block the contradiction route does not protect. The region marks such a row barred when unsure, and F runs a barred row.
-   - The agent's own bound on a fix it writes. L, M and N give the architect no block outside the rows' own to stray to, I2 runs the concession's refusal of a stray fix, and the agent-section pin guards the bound's text.
-   - A row whose finding closes only with an edit the heavier-mechanism rule sends to a consult. G3, F2 and G3e run the same sentence on the contradiction route, and the clause tripwire guards its text.
+   - A row the strategy adds at a site whose count is three. G3 runs such a row into the contradiction route. G3b runs that route's count at two. The stop at three is that route's unchanged text.
+   - A row the strategy adds for a fix given at the challenge's re-statement. K2 runs the re-statement's match on the row's own fix. G3 runs an added row into the contradiction route. The region pin guards the clause joining them.
+   - The agent's own bound on a fix it writes. L, M and N give the architect no block outside the rows' own to stray to. I2 runs the concession's refusal of a stray fix. The agent-section pin guards the bound's text.
+   - A row barred only because the orchestrator is unsure, and a row barred only because its coordinated fix holds a finding a loaded project layer bars from DEFER. F5 runs the region's layer arm on the layer-barred row itself, which leaves no row numbered. Every row D3, F3, F4 and F6 bar through its coordinated fix shares that fix with a plain invariant break. The region pin and the region params `a-row-the-invariant-rule-or-a-layer-bars-from-defer-is-barred-when-unsure` and `a-barred-row-is-not-challenged` guard the barring sentences' text.
+   - A waiting row's own stop after the stop of the row it waits on keeps the text, with both rows invariant-class. F2 gives that stop no answer, and F5 runs the same sentence after a consult's keep.
+   - A row barred from DEFER waiting on a heavier-mechanism consult whose return is Endorsed with a plan file. Every runner prompt states that the scratch round has no plan file, so that return cannot occur. The barred-row sentence keys on whether every needed edit lands this round, not on which outcome held one back, and F5 runs it on a contradiction-route keep.
+   - A row unsure whether its finding needs another row's edit. Every case fixes whether a finding closes alone. The paragraph pin and the param `a-row-lands-only-with-every-edit-its-finding-needs` guard the unsure arm's text.
+   - Two barred rows that need one edit. "One row carries each edit" lets one carry it and the other name it, and both rows are barred. The paragraph pin and the tripwire `one-row-carries-each-edit` guard that sentence.
+   - The concession's check of a coordinated fix's other findings on a row that names no conceded fix and sits at another block, such as a row added for an edit the fix needs. G2 runs the clause on a row that names the narrowed row's fix and sits at its block, so G2 cannot tell whether the clause reaches such a row. The region pin and the clause tripwire `a-narrow-or-revision-is-conceded-only-when-each-fix-closes-its-finding` guard its text.
    - A test pin the strategy did not see. No runner runs `code-writer` or its after-return step, and G3 runs a pin the strategy sees in the diff.
 
    The session reads `~/.claude/scripts/review-ledger.sh show` for this branch before and after each batch of runs it dispatches together. A new row fails every run in that batch and is reported to the engineer before staging, because a stray append lands in this branch's ledger (row 36). The runner composes no ledger command, so nothing in its prompt asks for one.
@@ -614,7 +853,7 @@ Projected diff: about 300 lines.
    - A scratch `CLAUDE_CONFIG_DIR` prefix on each ledger command, because the runner must obey it exactly as it must obey "without running".
 
    The PR body lists each case with pass or fail and the model, notes that the architect stand-in carries no `effort:` pin while `plan-architect` runs at `effort: xhigh` (row 33), and gives no count or rate.
-5. `/code-review` on the diff, with the `/skill-review` its dispatcher requires for `SKILL.md` (hook-enforced) and the `/agent-review` it invokes for `plan-architect.md`.
+5. Once the dispatch's result is staged, `git diff --cached --numstat -- . ':(exclude).claude/plans'` re-measures the Projected diff, and the PR body states the measured figure. `/code-review` on the diff, with the `/skill-review` its dispatcher requires for `SKILL.md` (hook-enforced) and the `/agent-review` it invokes for `plan-architect.md`.
 6. Read the new record and the CHANGELOG entry: no count, rate or figure, no label defined only in this plan, and each engineer quote they carry is found by a fixed-string search of this plan. The record carries `fix-architect` and `fix-orchestrator` backticked.
 
 ## Out of scope
@@ -633,3 +872,4 @@ Projected diff: about 300 lines.
 - Questions from `/plan-review`, `/ready-for-review`'s step consults and `respond-pr`. The Ask's "every PR" reaches them, and this plan changes only `/code-review`'s disposition step.
 - `review-pr/SKILL.md`. Neither the strategy nor the challenge runs in its pass (row 41). Adding to its `MODE=consult` step the question whether each finding's requested change is the simplest that closes it is a follow-up.
 - The heavier-mechanism and contradiction-route regions' text.
+- A row whose fix trips both the heavier-mechanism rule and the contradiction route, which already reaches both, a seam this plan leaves as found.

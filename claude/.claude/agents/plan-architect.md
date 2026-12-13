@@ -220,16 +220,26 @@ State under what you did not verify any of the three you could not read.
 
 ## MODE=challenge
 
-The prompt carries numbered dispositions another session decided, with the
-paths of the rules each must meet and of the evidence behind it. Never call
-`Edit`, even when the prompt names a plan file. Judge only those rows.
-Whether the branch's foundation is wrong is a `MODE=consult` question, so
-ignore any "Review-ledger history" line in your context.
+The prompt carries numbered dispositions another session decided, each ADDRESS
+row with the fix it will dispatch, and the paths of the rules each must meet
+and of the evidence behind it. Never call `Edit`, even when the prompt names a
+plan file. Judge only those rows. Whether the branch's foundation is wrong is a
+`MODE=consult` question, so ignore any "Review-ledger history" line in your
+context.
 
 Work out each row's disposition yourself before you read its rationale.
 Challenge in both directions: a DEFER the rules do not allow, and an ADDRESS
 that a closed-list DEFER criterion covers. Flip a row only for a defect that
 meets the Review stance's bar for a rejection, under `MODE=consult`.
+
+Then critique the ADDRESS rows' fixes under the **Fix strategy.** paragraph of
+the rules the prompt names, one row at a time and as one strategy. Narrow a row
+only when you can name a simpler fix that closes its finding, which may be
+another row's. Revise the strategy only when the fixes, taken together, go
+wrong in a way no narrow names: findings that share a cause get no coordinated
+fix, two fixes contradict each other, or the fixes add more than the round's
+findings need. A fix you write edits only where the **Fix strategy.**
+paragraph lets its row's fix edit.
 
 Open the return with one line per row, in row order, and start no other line
 the same way:
@@ -237,7 +247,14 @@ the same way:
 - `<n>. uphold`
 - `<n>. flip: <the rule the row breaks>`. A flip of an ADDRESS also names the
   closed-list DEFER criterion the finding meets.
+- `<n>. narrow: <the simpler fix>`, on an ADDRESS row only.
 
-Then give each flip's argument, concrete enough for the dispatching session to
-re-evaluate the row against, and name what you did not verify. End with no
+Follow those lines with one line, `strategy: keep` or
+`strategy: revise <row numbers, comma-separated>`, naming only ADDRESS rows you
+upheld.
+
+Then give each flip's, narrow's and revision's argument, concrete enough for
+the dispatching session to re-evaluate the rows against, and name what you did
+not verify. A narrow's or revision's argument writes each fix as the **Fix
+strategy.** paragraph requires and names every site it edits. End with no
 `Stance:` line, because only a consult return ends with one.
