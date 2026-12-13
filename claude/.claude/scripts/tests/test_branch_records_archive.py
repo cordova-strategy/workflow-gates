@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR, assert_cap_engaged, ignore_agent_reviews, scaled_shim_sleep, write_scaled_timeout_shim
+from helpers import assert_cap_engaged, ignore_agent_reviews, scaled_shim_sleep, write_scaled_timeout_shim
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
@@ -50,6 +50,7 @@ from ._branch_records_helpers import (
     write_shim,
     write_tree,
 )
+from ._review_ledger_append_argv import review_ledger_append_argv
 from .conftest import _clean_env, _commit, _git, _init_repo, _seed_session
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
@@ -130,10 +131,7 @@ class TestArchiveWorktree:
         config_dir = Path(env["CLAUDE_CONFIG_DIR"])
         _seed_session(Path(env["HOME"]), "branch-records-session", config_dir=config_dir)
         writer = subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"), "append", "code-review",
-                "--disposition", "CLEAN", "--round", "1", "--pass-kind", "staged",
-            ],
+            review_ledger_append_argv("--disposition", "CLEAN", "--round", "1"),
             cwd=archive_worktree.worktree, env=env, capture_output=True, text=True, check=False,
         )
         assert writer.returncode == 0, writer.stderr
