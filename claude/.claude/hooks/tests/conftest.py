@@ -74,9 +74,14 @@ def _real_timeout_is_gnu_coreutils() -> bool:
 
 
 def _seed_session(
-    home: Path, session_id: str, pid: int | None = None, *, start_time: str | None = None
+    home: Path,
+    session_id: str,
+    pid: int | None = None,
+    *,
+    start_time: str | None = None,
+    config_dir: Path | None = None,
 ) -> None:
-    """Write $HOME/.claude/sessions/<pid> in the two-line format
+    """Write <config_dir>/sessions/<pid> (default $HOME/.claude) in the two-line format
     capture-session-id.sh writes: the session id, then that pid's
     `TZ=UTC LC_ALL=C ps -o lstart=` start time. The start time is captured
     the same way the writer's `$(...)` does — trailing newline stripped,
@@ -93,7 +98,7 @@ def _seed_session(
     cannot report on) or carry a chosen start time.
     """
     target_pid = os.getpid() if pid is None else pid
-    sessions_dir = home / ".claude" / "sessions"
+    sessions_dir = (home / ".claude" if config_dir is None else config_dir) / "sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
     if start_time is None:
         start_time = subprocess.run(

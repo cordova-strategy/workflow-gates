@@ -18,9 +18,11 @@ from helpers import (
     _run_git,
     bare_remote_with_default_branch,
     isolated_git_config_env,
+    ready_for_review_run_record_name,
     reviewer_round_state_key,
     set_origin_head,
     transcript_line,
+    write_prewarmed_stub,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
@@ -35,8 +37,15 @@ REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working d
 REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
 
 
-def rfr_active_marker(home: Path, session_id: str) -> Path:
-    return home / ".claude" / ".ready-for-review-active.d" / session_id
+READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
+
+
+def rfr_active_marker(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return (home / ".claude" if config_dir is None else config_dir) / READY_FOR_REVIEW_ACTIVE_DIR_NAME / session_id
+
+
+def rfr_run_record(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return rfr_active_marker(home, session_id, config_dir=config_dir).parent / ready_for_review_run_record_name(session_id)
 
 
 def seed_live_active_marker(home: Path, session_id: str) -> Path:
@@ -45,6 +54,16 @@ def seed_live_active_marker(home: Path, session_id: str) -> Path:
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(str(os.getpid()))
     return marker
+
+
+def write_fake_gh_pr_exists(bin_dir: Path) -> Path:
+    """Create `bin_dir` holding a `gh` that reports an open PR (`pr view ...` prints 42) and exits 1 for any other call."""
+    bin_dir.mkdir()
+    return write_prewarmed_stub(
+        bin_dir / "gh",
+        '#!/bin/bash\n'
+        'case "$*" in *"pr view"*) echo 42 ;; *) exit 1 ;; esac\n',
+    )
 
 
 # The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).

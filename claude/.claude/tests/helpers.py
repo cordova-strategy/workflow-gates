@@ -1398,6 +1398,22 @@ def pretooluse_matcher_groups_for(hook: Path) -> list[str]:
     return [matcher for matcher, _entry in pretooluse_wired_entries(hook)]
 
 
+# The command marker.sh, require-ready-for-review.sh's push deny, enforce-marker-script-shape.sh's shape list and
+# ready-for-review/SKILL.md emit to re-activate a lapsed /ready-for-review run's marker.
+READY_FOR_REVIEW_RESUME_COMMAND = "~/.claude/scripts/marker.sh resume ready-for-review"
+READY_FOR_REVIEW_ACTIVATE_COMMAND = "~/.claude/scripts/marker.sh activate ready-for-review"
+READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate ready-for-review"
+# The status marker.sh exits with on an `activate` or `resume` refusal, which require-ready-for-review.sh's push
+# deny and ready-for-review/SKILL.md step 0 name.
+MARKER_REFUSAL_EXIT_STATUS = 3
+# The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
+READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+
+
+def ready_for_review_run_record_name(session_id: str) -> str:
+    return f"{session_id}{READY_FOR_REVIEW_RUN_RECORD_SUFFIX}"
+
+
 # activate-handoff-bypass.sh wraps its marker.sh call in a 2s `_lib_capped_for`
 # cap that can be exceeded under parallel-test-worker contention -- see that
 # hook's own header comment. Retrying is safe because `marker.sh activate` is

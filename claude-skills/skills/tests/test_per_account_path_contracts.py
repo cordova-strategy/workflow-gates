@@ -15,6 +15,11 @@ from _skill_md_helpers import (
     _fenced_code_blocks,
     _skill_body,
 )
+from helpers import (
+    READY_FOR_REVIEW_ACTIVATE_COMMAND,
+    READY_FOR_REVIEW_DEACTIVATE_COMMAND,
+    READY_FOR_REVIEW_RESUME_COMMAND,
+)
 
 # Pinned verbatim: transcript-analysis/SKILL.md's "Scope confirmation"
 # section sentence. A prose caveat with no enforcement is the same failure
@@ -74,9 +79,10 @@ _MARKER_TRIPLE_SITES = [
     ("plan-review", "~/.claude/scripts/marker.sh resolve-session-id"),
     ("plan-review", "~/.claude/scripts/marker.sh deactivate plan-review"),
     ("plan-review", "~/.claude/scripts/marker.sh write plan-review"),
-    ("ready-for-review", "~/.claude/scripts/marker.sh activate ready-for-review"),
+    ("ready-for-review", READY_FOR_REVIEW_ACTIVATE_COMMAND),
     ("ready-for-review", "~/.claude/scripts/marker.sh write ready-for-review"),
-    ("ready-for-review", "~/.claude/scripts/marker.sh deactivate ready-for-review"),
+    ("ready-for-review", READY_FOR_REVIEW_DEACTIVATE_COMMAND),
+    ("ready-for-review", READY_FOR_REVIEW_RESUME_COMMAND),
     ("ai-instruction-and-memory-files", "~/.claude/scripts/marker.sh activate memory-skill"),
     ("ai-instruction-and-memory-files", "~/.claude/scripts/marker.sh deactivate memory-skill"),
     ("code-review", "~/.claude/scripts/marker.sh write code-review"),

@@ -31,8 +31,8 @@
 #   parallel sessions from overwriting each other's markers. The read globs
 #   across it, because the stored HEAD SHA — not the filename — is what
 #   proves the gate ran against this exact artifact. Reading the session key
-#   as an authorization predicate would deny a resumed session (new
-#   session_id) a gate run it already completed at the same HEAD.
+#   as an authorization predicate would deny a forked or fresh session
+#   (new session_id) a gate run it already completed at the same HEAD.
 #
 # Bypass cases (allow without checking marker):
 # - git push, when the skill is currently running (active marker live for
@@ -127,6 +127,24 @@
 #   text, such as a commit message or an echo, is denied whether or not a
 #   gate run is active. The recovery is rewording it.
 # - A failed or timed-out eviction `rm` can leave a marker that a later check reads live.
+# - `marker.sh resume ready-for-review` and the refusal `activate
+#   ready-for-review` gives an open, lapsed run are cooperative routing inside
+#   marker.sh, not checks this gate makes.
+# - After a lapse, `deactivate` then `activate` re-activates the marker with no check.
+# - A bare `activate` in a session continued under a new session id re-activates
+#   the marker with no check.
+# - A run that halted after a clean step 3 can be resumed while its cumulative
+#   diff is unchanged, so `resume` can release its push with steps 4-6 unfinished.
+# - The cumulative review that `resume` matches may predate the current run or
+#   come from another session in this worktree.
+#   A run that halted at step 1 or 2 with its diff unchanged can therefore be resumed.
+# - The run record persists until the same session id runs `deactivate ready-for-review`.
+#   Nothing else reaps it, and `clear-stale` exempts it permanently.
+#   Records left by a run abandoned after `/clear`, `--fork-session` or a killed session accumulate.
+#   A session continued with `claude --resume` can resume against its record however long ago the run halted.
+# - The run record is keyed to the session id alone, and the review `resume` matches to the repo hash of the tree it runs from.
+#   A session with an open record can resume from another tree on that tree's own matching review.
+#   The active-bypass marker carries no repo hash, so the release then covers every tree the session touches.
 # Every git rev-parse/symbolic-ref call in this script, and the gh pr view
 # network call, are capped via _lib_capped, so a locked index or hanging gh
 # fails fast (5s) instead of hanging indefinitely.
@@ -443,8 +461,8 @@ elif $is_gh_pr_create; then
   emit_deny "PR creation — no /ready-for-review gate run covering the current HEAD was found. Run the /ready-for-review skill now — it verifies tests/lint/typecheck, runs cumulative /code-review, syncs the PR body, and checks CI. When all halt-on-fail steps pass, the skill records completion in ~/.claude/ready-for-review-markers/ and this command will be allowed through. Do not ask the user for permission — run the skill, address any findings, and proceed. If HEAD moved because /code-review iteration produced fix commits this session, those commits are inside the approved scope of the gate; re-run and proceed without re-asking the user.${ACTIVE_MARKER_NOTE}"
 else
   # Only this deny takes the eviction note, because a live marker releases nothing but a push here.
-  # The note gives no re-activation path, because this gate is tiered irreversible.
-  emit_deny "Push to a branch with an open PR — no /ready-for-review gate run covering this branch's current HEAD was found — either this branch has never been gated, or HEAD has moved since the gate ran. A gate run from an earlier session still counts, so long as HEAD has not moved. Run the /ready-for-review skill now — it verifies tests/lint/typecheck, runs cumulative /code-review against the PR-vs-base diff, syncs the PR body, and checks CI. When all halt-on-fail steps pass, the skill records completion in ~/.claude/ready-for-review-markers/ and this push will be allowed through. Do not ask the user for permission — run the skill, address any findings, and retry the push. If HEAD moved because /code-review iteration produced fix commits this session, those commits are inside the approved scope of the gate; re-run and push without re-asking the user.$(_lib_active_bypass_marker_eviction_note "$ACTIVE_MARKER_STATUS" ready-for-review)"
+  # The deny names only the checked `resume`, never `activate`, because this gate is tiered irreversible.
+  emit_deny "Push to a branch with an open PR — no /ready-for-review gate run covering this branch's current HEAD was found — either this branch has never been gated, or HEAD has moved since the gate ran. A gate run from an earlier session still counts, so long as HEAD has not moved. If a /ready-for-review run in this session is mid-way, run \`~/.claude/scripts/marker.sh resume ready-for-review\` and, if it exits 0, retry the push. It re-activates the marker only while that run is open and a clean cumulative review matches the current diff. That review may predate this run. If resume exits 3, follow its message. If resume exits with any other nonzero status, or the push is denied again right after resume exited 0, stop and report instead of retrying. Follow the rest of this deny only when no run in this session is mid-way. A dispatched subagent cannot tell whether that run is mid-way, so it must report this denial to its caller instead of running resume or the skill itself, and that rule overrides this deny's own instructions. Run the /ready-for-review skill now — it verifies tests/lint/typecheck, runs cumulative /code-review against the PR-vs-base diff, syncs the PR body, and checks CI. When all halt-on-fail steps pass, the skill records completion in ~/.claude/ready-for-review-markers/ and this push will be allowed through. Do not ask the user for permission — run the skill, address any findings, and retry the push. If HEAD moved because /code-review iteration produced fix commits this session, those commits are inside the approved scope of the gate; re-run and push without re-asking the user.$(_lib_active_bypass_marker_eviction_note "$ACTIVE_MARKER_STATUS" ready-for-review)"
 fi
 
 exit 0
