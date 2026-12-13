@@ -4,9 +4,9 @@
 
 The hook system in `claude-config` protects against three failure modes:
 
-1. **Committing project identifiers to a public repo** — the tracker-ID regex and private-projects blocklist run before every `git commit` and PR create/edit.
-2. **Claiming work is done before tests pass or code review ran** — `require-code-review` and `require-ready-for-review` deny the commit or push until the review marker exists for the current staged state.
-3. **Two concurrent Claude sessions racing on the same working tree** — `require-worktree-for-git-writes` denies write-path git operations unless the session is inside a linked worktree.
+1. **Committing project identifiers to a public repo** — an opt-in hook screens some `git` and `gh` commands for tracker IDs and structural shapes. It guards a cooperative agent's honest mistakes and is not a confidentiality control. Whether it runs, which commands it covers, and what it misses are in [Opting in another repository](docs/private-project-redaction.md#opting-in-another-repository).
+2. **Claiming work is done before tests pass or code review ran** — `require-code-review` and `require-ready-for-review` gate some commits and pushes on a review marker, to catch a cooperative agent's honest mistakes. Which commands they gate is in [Gate hooks](docs/hooks.md#gate-hooks). Each hook's script header lists known gaps, and neither list is exhaustive.
+3. **Two concurrent Claude sessions racing on the same working tree** — an opt-in hook, `require-worktree-for-git-writes`, denies a git write whose working directory it reads as the main working tree. Whether it runs and what it misses are in [Worktree enforcement](README.md#worktree-enforcement).
 
 ## Out of scope
 
@@ -14,6 +14,6 @@ The hook system does not protect against a skill or hook script itself being mal
 
 ## Reporting a vulnerability
 
-To report a security vulnerability privately: [open a GitHub security advisory](https://github.com/jcdendrite/claude-config/security/advisories/new).
+To report a security vulnerability privately: [open a GitHub security advisory](https://github.com/cordova-strategy/workflow-gates/security/advisories/new).
 
-For non-security bugs, feature requests, or questions: [GitHub Issues](https://github.com/jcdendrite/claude-config/issues).
+For non-security bugs, feature requests, or questions: [GitHub Issues](https://github.com/cordova-strategy/workflow-gates/issues).

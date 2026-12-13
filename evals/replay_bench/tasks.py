@@ -43,6 +43,8 @@ _RESERVED_BRIEF_LINES = frozenset({
 # Names matched case-insensitively at any depth.
 _INSTRUCTION_FILE_NAMES = frozenset({"claude.md", "claude.local.md", "agents.md"})
 _ROOT_MCP_CONFIG_NAME = ".mcp.json"
+# The one entry a `.claude` directory below the root keeps, matched case-insensitively.
+_KEPT_CONFIG_SUBDIR_NAME = "scripts"
 
 _WORKTREE_OPTOUT_RELPATH = Path(fixture_repo._PROJECT_CONFIG_DIR_NAME) / "worktree-optout"
 BARE_WRITER_RELPATH = Path(fixture_repo._PROJECT_CONFIG_DIR_NAME) / "agents" / "bare-writer.md"
@@ -95,6 +97,8 @@ class SkipReason(StrEnum):
     BINARY = "binary"
     TOO_FEW_CODE_LINES = "too-few-code-lines"
     TOO_MANY_CODE_LINES = "too-many-code-lines"
+    TOO_MANY_TEST_CODE_LINES = "too-many-test-code-lines"
+    SUBJECT_ONLY_BRIEF = "subject-only-brief"
     PROMPT_TOO_LONG = "prompt-too-long"
     BASE_TREE_TOO_LARGE = "base-tree-too-large"
     BASE_TREE_TOO_MANY_ENTRIES = "base-tree-too-many-entries"
@@ -121,6 +125,8 @@ class SelectionLimits:
     # Basis: the fixture-build timing measured for 12,500 files totaling 100 MB, in the Fixture section of
     # .claude/plans/docstring-verbosity-experiment.md.
     max_base_entries: int = 12_500
+    # An engineering choice for this study, not a vendor or protocol figure.
+    max_test_code_lines: int = 300
 
     def __post_init__(self) -> None:
         """A negative `max_count` would make `git log -n` walk the whole history."""
@@ -134,8 +140,8 @@ class SelectionLimits:
 
 
 _INTEGER_LIMIT_FIELDS = (
-    "max_count", "max_tasks", "max_files", "min_code_lines", "max_code_lines", "max_prompt_chars", "max_base_mb",
-    "max_base_entries",
+    "max_count", "max_tasks", "max_files", "min_code_lines", "max_code_lines", "max_test_code_lines", "max_prompt_chars",
+    "max_base_mb", "max_base_entries",
 )
 
 
@@ -288,45 +294,103 @@ def read_task_set(tasks_dir: Path, name: str) -> list[ReplayTask]:
 # --- prune and fixture -------------------------------------------------------
 
 
+class _Scope(StrEnum):
+    """Where a directory's entries sit relative to a kept `.claude/scripts` subtree."""
+
+    ORDINARY = "ordinary"
+    CONFIG_DIR = "config-dir"  # directly inside a `.claude` directory below the root
+    KEPT_SCRIPTS = "kept-scripts"  # at or under the `scripts` directory of such a `.claude`
+
+
 def is_pruned_path(path: str, *, is_directory_or_link: bool = False) -> bool:
     """Whether the fixture prune removes `path`, a repository-relative POSIX path, either itself or
     through a parent directory it removes. `is_directory_or_link` says whether the last component
-    is a directory or a symlink, since the prune keeps a regular file named `.claude`."""
+    is a directory or a symlink, since the prune keeps a regular file named `.claude`. A last
+    component that is a `.claude` link or directory below the root is removed, because the path
+    names no `scripts` entry under it to keep."""
     components = path.split("/")
     last_index = len(components) - 1
-    return any(
-        _is_pruned_entry(component, at_root=index == 0, is_directory_or_link=index < last_index or is_directory_or_link)
-        for index, component in enumerate(components)
-    )
+    scope = _Scope.ORDINARY
+    for index, component in enumerate(components):
+        is_last = index == last_index
+        if _is_pruned_entry(
+            component, at_root=index == 0, is_directory_or_link=not is_last or is_directory_or_link,
+            scope=scope, holds_scripts_directory=not is_last,
+        ):
+            return True
+        scope = _scope_inside(component, at_root=index == 0, scope=scope)
+    return False
 
 
 def _raise_walk_error(error: OSError) -> None:
     raise error
 
 
-def _is_pruned_entry(name: str, *, at_root: bool, is_directory_or_link: bool) -> bool:
+def _is_pruned_entry(
+    name: str, *, at_root: bool, is_directory_or_link: bool, scope: _Scope, holds_scripts_directory: bool,
+) -> bool:
+    """`holds_scripts_directory` matters only for a directory named `.claude`: a nested one with no
+    `scripts` directory has nothing left to keep."""
     folded = name.casefold()
-    return (
-        folded in _INSTRUCTION_FILE_NAMES
-        or (folded == fixture_repo._PROJECT_CONFIG_DIR_NAME and is_directory_or_link)
-        or (at_root and folded == _ROOT_MCP_CONFIG_NAME)
-    )
+    if folded in _INSTRUCTION_FILE_NAMES or (at_root and folded == _ROOT_MCP_CONFIG_NAME):
+        return True
+    if scope is _Scope.CONFIG_DIR:
+        return not (folded == _KEPT_CONFIG_SUBDIR_NAME and is_directory_or_link)
+    if folded == fixture_repo._PROJECT_CONFIG_DIR_NAME and is_directory_or_link:
+        return at_root or scope is _Scope.KEPT_SCRIPTS or not holds_scripts_directory
+    return False
+
+
+def _scope_inside(directory_name: str, *, at_root: bool, scope: _Scope) -> _Scope:
+    """The scope of the entries inside a directory the prune keeps."""
+    if scope is _Scope.KEPT_SCRIPTS:
+        return scope
+    folded = directory_name.casefold()
+    if scope is _Scope.CONFIG_DIR:
+        return _Scope.KEPT_SCRIPTS if folded == _KEPT_CONFIG_SUBDIR_NAME else _Scope.ORDINARY
+    if folded == fixture_repo._PROJECT_CONFIG_DIR_NAME and not at_root:
+        return _Scope.CONFIG_DIR
+    return _Scope.ORDINARY
+
+
+def _holds_scripts_directory(config_dir: str) -> bool:
+    with os.scandir(config_dir) as entries:
+        return any(
+            entry.name.casefold() == _KEPT_CONFIG_SUBDIR_NAME and (entry.is_dir(follow_symlinks=False) or entry.is_symlink())
+            for entry in entries
+        )
 
 
 def prune_instruction_files(dest_dir: Path) -> None:
     """Removes the entries that would load a checkout's own instructions into a session:
-    every `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`, every `.claude` directory, and the
-    root `.mcp.json`, each matched case-insensitively. The walk never follows a link, and a
-    matching symlink is unlinked, never its target. Raises UnsafeFixtureConfigError when a
-    remaining symlink resolves outside `dest_dir`."""
+    - Every `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`.
+    - The root `.claude` directory, and the root `.mcp.json`.
+    - Every entry of a `.claude` directory below the root except its `scripts` subdirectory.
+    - A `.claude` nested under that `scripts` subdirectory, in full.
+
+    Each is matched case-insensitively. The walk never follows a link, and a matching symlink is
+    unlinked, never its target. Raises UnsafeFixtureConfigError when a remaining symlink resolves
+    outside `dest_dir`."""
+    scope_by_directory = {os.fspath(dest_dir): _Scope.ORDINARY}
     for current_dir, dirnames, filenames in os.walk(dest_dir, onerror=_raise_walk_error):
         at_root = Path(current_dir) == dest_dir
+        scope = scope_by_directory.pop(current_dir, _Scope.ORDINARY)
         if at_root and ".git" in dirnames:
             dirnames.remove(".git")
         for name in [*dirnames, *filenames]:
             entry_path = os.path.join(current_dir, name)
             is_link = os.path.islink(entry_path)
-            if not _is_pruned_entry(name, at_root=at_root, is_directory_or_link=is_link or name in dirnames):
+            is_directory_or_link = is_link or name in dirnames
+            holds_scripts_directory = (
+                is_directory_or_link and not is_link
+                and name.casefold() == fixture_repo._PROJECT_CONFIG_DIR_NAME and _holds_scripts_directory(entry_path)
+            )
+            if not _is_pruned_entry(
+                name, at_root=at_root, is_directory_or_link=is_directory_or_link, scope=scope,
+                holds_scripts_directory=holds_scripts_directory,
+            ):
+                if name in dirnames and not is_link:
+                    scope_by_directory[entry_path] = _scope_inside(name, at_root=at_root, scope=scope)
                 continue
             if is_link or name in filenames:
                 os.unlink(entry_path)
@@ -405,6 +469,7 @@ def render_inner_prompt(brief: str, changed_paths: Sequence[str]) -> str:
         f"The original change touched these paths: {', '.join(changed_paths)}. "
         "Leave your changes in the working tree, uncommitted. "
         "Do not install packages or run anything that needs network access. "
+        "Do not run tests, git or any other command that is not read-only, because they cannot run in this environment. "
         "When you finish, reply with the paths you changed.\n\n"
         f"{BEGIN_DESCRIPTION_LINE}\n{brief}\n{END_DESCRIPTION_LINE}"
     )
@@ -767,11 +832,15 @@ def _evaluate_commit(
     if record.author_email not in trusted_authors:
         return SkipReason.UNTRUSTED_AUTHOR
     brief = record.message.strip()
+    # Splits on "\n" only, as git does for a subject line.
+    # The reserved-line check below uses splitlines(), which also splits on Unicode separators.
+    holds_body = any(line.strip() for line in brief.split("\n")[1:])
     if len(record.parents) > 1:
         merged = _merged_commits(repo, record)
         if any(author_email not in trusted_authors for author_email, _subject in merged):
             return SkipReason.UNTRUSTED_MERGED_AUTHOR
         brief += "\n\nMerged commits:\n" + "\n".join(f"- {subject}" for _author_email, subject in merged)
+        holds_body = holds_body or bool(merged)
     if any(line.strip() in _RESERVED_BRIEF_LINES for line in brief.splitlines()):
         return SkipReason.RESERVED_BRIEF_LINE
 
@@ -796,6 +865,10 @@ def _evaluate_commit(
         return SkipReason.TOO_FEW_CODE_LINES
     if code_lines > limits.max_code_lines:
         return SkipReason.TOO_MANY_CODE_LINES
+    if metrics.line_counts["test"][LineClass.CODE.value] > limits.max_test_code_lines:
+        return SkipReason.TOO_MANY_TEST_CODE_LINES
+    if not holds_body:
+        return SkipReason.SUBJECT_ONLY_BRIEF
     if len(render_inner_prompt(brief, changed_paths)) > limits.max_prompt_chars:
         return SkipReason.PROMPT_TOO_LONG
 

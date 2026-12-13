@@ -10,11 +10,13 @@ from transcript_analysis import (
 
 from .conftest import (
     _NON_CONVERSATION_CONTENT_RECORD_TYPES,
+    _SYNTHETIC_MODEL,
     _api_request_blob_rec,
     _asst,
     _bash_use,
     _compact_boundary_rec,
     _opus,
+    _priced,
     _read_result,
     _read_use,
     _tool_result,
@@ -178,6 +180,27 @@ class TestReadScope:
         assert str(root_b) not in out
         assert _extract_account_read_calls(out, "account-1") == 1
         assert _extract_account_read_calls(out, "account-2") == 1
+
+    def test_per_account_rows_are_numbered_by_sorted_root_path_not_scan_order(self, tmp_path, capsys):
+        """The active root scans first but sorts last here, so a scan-order numbering would label it account-1."""
+        scanned_first_sorts_last = _write_cost_root(tmp_path, "acct-zeta", "-home-user-repo-z", "sess-z", [
+            _opus([_read_use("r1", file_path="/z1.py"), _read_use("r2", file_path="/z2.py")]),
+            _read_result("r1", "x" * 40),
+            _read_result("r2", "x" * 40),
+        ])
+        scanned_second_sorts_first = _write_cost_root(tmp_path, "acct-alpha", "-home-user-repo-a", "sess-a", [
+            _opus([_read_use("r3", file_path="/a1.py")]),
+            _read_result("r3", "y" * 40),
+        ])
+
+        read_scope._read_scope_report(
+            _read_scope_args(), roots=[scanned_first_sorts_last, scanned_second_sorts_first],
+        )
+
+        out = capsys.readouterr().out
+        assert _extract_account_read_calls(out, "account-1") == 1
+        assert _extract_account_read_calls(out, "account-2") == 2
+        assert out.index("account-1") < out.index("account-2")
 
     def test_per_account_zero_calls_prints_no_read_calls_line(self, tmp_path, capsys):
         root_a = _write_cost_root(tmp_path, "acct-alice-clientwork", "-home-user-repo-a", "sess-a", [
@@ -754,6 +777,27 @@ class TestScanReadScopeSession:
         ]
         stats = read_scope._scan_read_scope_session(group, [group], None)
         assert stats["growth_tokens"] == 50
+
+    def test_synthetic_zero_usage_turn_skipped_not_treated_as_zero_context(self):
+        """An all-zero turn mid-chain recorded as context=0 would make the next
+        real turn read as 150 tokens of growth instead of the true 50."""
+        group = [
+            _growth_asst(ts="2026-05-19T10:00:00.000Z", context=100),
+            _priced(_SYNTHETIC_MODEL, ts="2026-05-19T10:01:00.000Z"),
+            _growth_asst(ts="2026-05-19T10:02:00.000Z", context=150),
+        ]
+        stats = read_scope._scan_read_scope_session(group, [group], None)
+        assert stats["growth_tokens"] == 50
+
+    def test_synthetic_turn_with_non_zero_usage_adds_no_growth(self):
+        """Chained, the synthetic turn's 500-token context would read as 400 tokens of growth."""
+        group = [
+            _growth_asst(ts="2026-05-19T10:00:00.000Z", context=100),
+            _priced(_SYNTHETIC_MODEL, input=500, ts="2026-05-19T10:01:00.000Z"),
+            _growth_asst(ts="2026-05-19T10:02:00.000Z", context=100),
+        ]
+        stats = read_scope._scan_read_scope_session(group, [group], None)
+        assert stats["growth_tokens"] == 0
 
     def test_shrinking_context_yields_no_negative_contribution(self):
         group = [

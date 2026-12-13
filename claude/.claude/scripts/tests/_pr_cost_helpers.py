@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost_export, pr_cost_ledger, pricing, review_rounds, scope
 
 # Frozen ledger header lines, oldest first, hand-written: the single test-side source for every older header.
@@ -173,6 +174,7 @@ _ROUNDS_SCAN_START_STEM = "transcripts for review rounds..."
 _ROUNDS_PASS_FAILURE_STEM = "the review-round pass failed"
 _ROUNDS_PER_PR_STEM = ": review rounds "
 _FORCE_REFUSAL_STEM = "refusing --force -- the new row would lose captured review rounds"
+_UNFORCED_REFUSAL_STEM = "refusing to re-record"
 _UPGRADE_NOTICE_STEM = "pr-cost: upgraded "
 _UPGRADE_NOTICE_FRAGMENT = (
     "to the current header -- older claude-config checkouts refuse this file until they are updated,"
@@ -203,6 +205,10 @@ def _force_refusal_line(pr_number: int, machine: str, reason: str) -> str:
     return f"pr-cost:   PR #{pr_number} for machine={machine}: {_FORCE_REFUSAL_STEM} ({reason}); see docs/pr-cost.md"
 
 
+def _unforced_refusal_line(pr_number: int, machine: str, reason: str) -> str:
+    return f"pr-cost:   PR #{pr_number} for machine={machine}: {_UNFORCED_REFUSAL_STEM} ({reason}); see docs/pr-cost.md"
+
+
 _SEEDED_MACHINE_IDENTITY = "c0ffee01"  # _enable_pr_cost's default identity, so a seeded row shares the run's key
 
 
@@ -226,12 +232,21 @@ def _merged_pr(number: int, branch: str) -> dict:
     }
 
 
+def _opt_in_pr_cost(config_dir: Path) -> None:
+    append_config_rows(config_dir, "pr_cost_recording = true\n")
+
+
+def _revoke_pr_cost_opt_in(config_dir: Path) -> None:
+    """The appended row outranks an earlier opt-in, because the last row for a key wins."""
+    append_config_rows(config_dir, "pr_cost_recording = false\n")
+
+
 def _enable_pr_cost(config_dir: Path, identity: str = _SEEDED_MACHINE_IDENTITY) -> None:
     """Opt an account into pr-cost --record and seed its machine identity.
     pr-cost has no shared opt-in fixture the way cost-ledger's
     cost_ledger_enabled does, because every test here resolves its own
     config dir(s)."""
-    (config_dir / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(config_dir)
     (config_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text(identity)
 
 
@@ -731,7 +746,8 @@ def _write_ledger_row_on_lock_acquire(monkeypatch, ledger_path: Path, row: dict,
         nonlocal acquire_count
         acquire_count += 1
         if acquire_count == acquire_ordinal:
-            pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [row])
+            prior_rows, _header_is_current = pr_cost_ledger._read_prior_pr_cost_ledger(ledger_path)
+            pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [*prior_rows, row])
         real_acquire(lock_f)
 
     monkeypatch.setattr(pr_cost_ledger, "_acquire_pr_cost_ledger_lock", acquiring_after_a_concurrent_record)

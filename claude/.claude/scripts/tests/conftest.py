@@ -29,10 +29,11 @@ import sys
 import tempfile
 import textwrap
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
@@ -44,7 +45,7 @@ from helpers import (
     install_unwarmed_stub_guard,
 )
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
-from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, redaction, scope
+from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, publication_scope, redaction, scope
 from transcript_analysis.corpus import SUBAGENT_SUBDIR
 
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
@@ -716,9 +717,9 @@ def _push_new_base_commit(repo: Path, tmp_path: Path) -> str:
     ).stdout.strip()
 
 
-def _git_commit_is_present(repo: Path, commit_sha: str) -> bool:
+def _git_commit_is_present(repo: Path, commit_sha: str, env: dict[str, str] | None = None) -> bool:
     return subprocess.run(
-        ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo, capture_output=True, timeout=60,
+        ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo, env=env, capture_output=True, timeout=60,
     ).returncode == 0
 
 
@@ -879,6 +880,18 @@ def _asst(
     return rec
 
 
+# Spelled out, not imported from pricing: the code under test parses this model ID out of transcripts.
+_SYNTHETIC_MODEL = "<synthetic>"
+
+
+def _usage_drift_records(request_id: str) -> list[dict]:
+    first = _asst("claude-sonnet-5", content=[{"type": "thinking", "thinking": "..."}], request_id=request_id)
+    first["message"]["usage"] = {"input_tokens": 100, "output_tokens": 3}
+    second = _asst("claude-sonnet-5", content=[{"type": "text", "text": "done"}], request_id=request_id)
+    second["message"]["usage"] = {"input_tokens": 999, "output_tokens": 50}
+    return [first, second]
+
+
 def _user_msg(content, *, branch: str = "main", ts: str | None = None) -> dict:
     rec: dict = {"type": "user", "gitBranch": branch, "message": {"content": content}}
     if ts:
@@ -941,11 +954,35 @@ def _api_request_blob_rec(
     return rec
 
 
-def _read_result(tool_id: str, content, *, is_error: bool = False) -> dict:
+_NO_TOOL_USE_RESULT = object()
+
+
+def _read_result(tool_id: str, content, *, is_error: bool = False, tool_use_result=_NO_TOOL_USE_RESULT) -> dict:
     """A user-record tool_result for a Read call, shared by the read-scope and read-cost tests. `content` is
     either a plain string (a real Read's text output) or a content-block list (e.g. an image result); the
-    string-versus-list split is how an image result is told apart from text."""
-    return _user_msg([{"type": "tool_result", "tool_use_id": tool_id, "content": content, "is_error": is_error}])
+    string-versus-list split is how an image result is told apart from text. `tool_use_result`, when given
+    (None included), is the record's top-level `toolUseResult`; it is absent otherwise."""
+    record = _user_msg([{"type": "tool_result", "tool_use_id": tool_id, "content": content, "is_error": is_error}])
+    if tool_use_result is not _NO_TOOL_USE_RESULT:
+        record["toolUseResult"] = tool_use_result
+    return record
+
+
+def _read_truncation_notice(tool_id: str) -> dict:
+    """The attachment record the harness writes beside a Read result it truncated at the token cap.
+
+    The call id sits inside the `attachment` object, not on the record's top level.
+    That shape matches the harness's records as observed in transcripts. The banner value here is synthetic.
+    If a reviewer-reads report's "no read_truncation_notice" count nears its whole token-cap partial count,
+    the harness shape has drifted from this one."""
+    return {
+        "type": "attachment",
+        "attachment": {
+            "type": "read_truncation_notice",
+            "banner": "synthetic truncation banner",
+            "toolUseID": tool_id,
+        },
+    }
 
 
 def _agent_use(tool_id: str, subagent_type: str, *, tool_name: str = "Agent", prompt: str = "y") -> dict:
@@ -969,6 +1006,10 @@ def _ledger_row(
     schema_version: int = 2,
     event_time: object = "2026-08-01T10:00:00Z",
     session_id: str | None = None,
+    id: str | None = None,
+    ref: str | None = None,
+    decided_by: str | None = None,
+    reviewers: list[str] | None = None,
 ) -> dict:
     """One review-narrative-ledger row, review-ledger.sh's own row shape.
     round=None omits the `round` key entirely rather than setting it null,
@@ -976,6 +1017,7 @@ def _ledger_row(
     writes a null round. session_id=None omits the `session_id` key, the
     shape of a row written before rows carried one (schema v2). Pass
     schema_version=3 alongside a session_id for a row that carries one.
+    id, ref, decided_by and reviewers omit their key when None, as session_id does.
     review-ledger.sh's _LEDGER_SCHEMA_VERSION is the writer's own version, and
     the readers read no version field."""
     row = {
@@ -992,6 +1034,9 @@ def _ledger_row(
         row["round"] = round
     if session_id is not None:
         row["session_id"] = session_id
+    for key, value in (("id", id), ("ref", ref), ("decided_by", decided_by), ("reviewers", reviewers)):
+        if value is not None:
+            row[key] = value
     return row
 
 
@@ -1011,7 +1056,7 @@ def _write_ledger_file(
     """Write one session-keyed review-narrative-ledger file for a synthetic
     session, mirroring review-ledger.sh's own
     $LEDGER_DIR/$REPO_HASH.$SESSION_ID.jsonl naming under
-    <config_dir_root>/review-narrative-ledger/. author_outcome.py attributes
+    <config_dir_root>/review-narrative-ledger/. review_ledger.py attributes
     a row without a `session_id` to the session in this filename, so a
     legacy-shaped row needs no session_id here. The repo-hash prefix is
     irrelevant to that attribution, so a fixed placeholder is fine.
@@ -1026,6 +1071,24 @@ def _write_branch_ledger_file(
     $LEDGER_DIR/$REPO_HASH.$BRANCH_HASH.jsonl. Its rows must carry their own
     `session_id`: nothing in the filename says which session wrote them."""
     return _write_named_ledger_file(config_dir_root, repo_hash, branch_hash, rows)
+
+
+def _write_this_repo_ledger_file(config_dir_root: Path, worktree_path: str | Path, slot: str, rows: list[dict]) -> Path:
+    """Write one ledger file named for `worktree_path`, as review-ledger.sh names a file for the path it ran in."""
+    return _write_named_ledger_file(config_dir_root, publication_scope._ledger_repo_hash(str(worktree_path)), slot, rows)
+
+
+# One edge matrix for a `--since 2026-08-10 --until 2026-08-12` window, shared by the ledger and transcript window tests.
+# Each triple is (timestamp, ledger expectation, transcript expectation). The ledger expectation is "in", "out" or
+# "event_time" (left out under that field): the ledger accepts only the writer's `Z` form, so an offset is left out there,
+# while transcripts convert it through corpus._parse_ts. The transcript expectation is "in" or "out".
+_WINDOW_EDGE_TIMESTAMPS = (
+    ("2026-08-10T00:00:00Z", "in", "in"),
+    ("2026-08-12T23:59:59Z", "in", "in"),
+    ("2026-08-13T00:00:00Z", "out", "out"),
+    ("2026-08-13T00:30:00+02:00", "event_time", "in"),
+    ("not-a-timestamp", "event_time", "out"),
+)
 
 
 def _opus(
@@ -1262,6 +1325,23 @@ def _extract_grand_total(out: str) -> float:
     return float(match.group(1).replace(",", ""))
 
 
+_EXCLUDED_SPEND_MARKER = "EXCLUDED SPEND"
+_PRICING_INTEGRITY_MARKER = "PRICING INTEGRITY"
+_UNPRICED_TOKENS_MARKER = "Unpriced tokens (unknown model IDs):"
+
+
+def _extract_unpriced_total(out: str) -> int:
+    """Read cmd_cost's 'Unpriced tokens (unknown model IDs): N' line as an int.
+
+    A single named extractor for this one non-tabular summary line, matching
+    _table_cols' role for tabular output — one parse point to update if the
+    line's wording changes, instead of an inline regex at each call site.
+    """
+    match = re.search(rf"{re.escape(_UNPRICED_TOKENS_MARKER)} ([\d,]+)", out)
+    assert match is not None, "unpriced-tokens summary line not found in output"
+    return int(match.group(1).replace(",", ""))
+
+
 def _cost_args(
     *,
     projects: str = "*",
@@ -1366,6 +1446,27 @@ def _context_distribution_args(
         "since": since,
         "no_redact": no_redact,
         "extra_config_dirs": extra_config_dirs,
+    })()
+
+
+def _correction_candidates_args(
+    *,
+    projects: str | None = "*",
+    this_repo: bool = False,
+    since: str | None = None,
+    until: str | None = None,
+    truncate_chars: int = 2000,
+    out: str | None = None,
+    preview: bool = False,
+) -> object:
+    return type("A", (), {
+        "projects": projects,
+        "this_repo": this_repo,
+        "since": since,
+        "until": until,
+        "truncate_chars": truncate_chars,
+        "out": out,
+        "preview": preview,
     })()
 
 
@@ -1531,13 +1632,18 @@ def _attr_ts(minute: int) -> str:
     return f"2026-05-12T12:{minute:02d}:00.000Z"
 
 
-def _read_use(tool_id: str, file_path: str, *, offset: int | None = None, limit: int | None = None) -> dict:
-    """Build a Read tool_use block with the given file_path."""
+def _read_use(
+    tool_id: str, file_path: str, *, offset: int | None = None, limit: int | None = None,
+    allow_large: bool | None = None,
+) -> dict:
+    """Build a Read tool_use block with the given file_path. `allow_large` is absent from the input unless given."""
     tool_input: dict = {"file_path": file_path}
     if offset is not None:
         tool_input["offset"] = offset
     if limit is not None:
         tool_input["limit"] = limit
+    if allow_large is not None:
+        tool_input["allow_large"] = allow_large
     return {"type": "tool_use", "id": tool_id, "name": "Read", "input": tool_input}
 
 
@@ -1552,6 +1658,20 @@ def _exit_plan_mode(tool_id: str = "epm1") -> dict:
 
 def _thinking_block() -> dict:
     return {"type": "thinking", "thinking": "some thought"}
+
+
+# The project directory `fake_projects` creates, and the slug `_this_repo_args` seeds as this repo's worktree.
+_PROJECT_SLUG = "-home-user-testrepo"
+
+
+def _this_repo_args(*, this_repo: bool = True, projects: str = "*") -> object:
+    """Pre-seeds args._this_repo_slugs -- the cache _resolve_project_scope reads first -- so scope resolution
+    does not ask git for this repo's worktrees."""
+    return type("A", (), {
+        "this_repo": this_repo,
+        "projects": projects,
+        "_this_repo_slugs": [_PROJECT_SLUG],
+    })()
 
 
 @pytest.fixture()
@@ -1570,7 +1690,7 @@ def fake_projects(tmp_path, monkeypatch):
     value, each the sole read path for its own still-independent call sites.
     """
     projects = tmp_path / "projects"
-    proj = projects / "-home-user-testrepo"
+    proj = projects / _PROJECT_SLUG
     proj.mkdir(parents=True)
     monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
     monkeypatch.setattr(scope, "config_dir", lambda: tmp_path)
@@ -1578,6 +1698,14 @@ def fake_projects(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger_common, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(pr_cost_ledger, "config_dir", lambda: tmp_path)
     return proj
+
+
+@pytest.fixture()
+def scrubbed_git_environment(monkeypatch):
+    """Removes every variable production strips before `git -C <checkout>`, so a test that runs real git in a
+    scratch repository cannot be redirected to the repository the test run itself sits in."""
+    for variable in redaction._REPOSITORY_LOCATING_GIT_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
 
 
 @pytest.fixture()
@@ -1589,6 +1717,17 @@ def stub_repo_tracked_agent_types(monkeypatch):
         tracked = redaction._BUILT_IN_AGENT_TYPES | frozenset(extra_names)
         monkeypatch.setattr(redaction, "_repo_tracked_agent_type_names", lambda: tracked)
     return _stub
+
+
+@pytest.fixture
+def default_int_str_digit_limit():
+    """Pins the interpreter's default 4300-digit limit so a contributor's PYTHONINTMAXSTRDIGITS cannot change the outcome."""
+    previous_limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)
+    try:
+        yield
+    finally:
+        sys.set_int_max_str_digits(previous_limit)
 
 
 @pytest.fixture()
@@ -1620,9 +1759,13 @@ def cost_ledger_file(tmp_path, monkeypatch):
     return ledger_path
 
 
+def _opt_in_cost_ledger(config_dir: Path) -> None:
+    append_config_rows(config_dir, "cost_ledger_recording = true\n")
+
+
 @pytest.fixture()
 def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
-    """Isolated config dir carrying the cost-ledger opt-in sentinel and a
+    """Isolated config dir carrying a `cost_ledger_recording = true` row and a
     seeded machine identity. Shared by test_transcript_cost_ledger.py's and
     test_transcript_cost_ledger_record_gates.py's own cost-ledger tests and
     test_transcript_ledger_common.py's TestMachineIdentity.
@@ -1644,7 +1787,7 @@ def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
     """
     cfg_dir = tmp_path / "isolated-claude-config"
     cfg_dir.mkdir()
-    (cfg_dir / ".cost-ledger-enabled").touch()
+    _opt_in_cost_ledger(cfg_dir)
     (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text("7e57c0de")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
     monkeypatch.setattr(cost_ledger, "config_dir", lambda: cfg_dir)
@@ -1733,6 +1876,37 @@ def _init_repo(path: Path, initial_branch: str = "main") -> None:
     init_git_repo(path, branch=initial_branch)
 
 
+# A skill name only a scratch repository tracks, which no allowlist read from this checkout may ever print.
+OTHER_REPOSITORY_CANARY_SKILL = "canary-skill-of-the-other-repository"
+
+
+def init_repository_tracking(
+    repository_root: Path, *, tracked: Sequence[str], untracked: Sequence[str] = (),
+) -> Path:
+    """A git repository whose index holds the `tracked` relative paths and whose tree also holds the `untracked` ones."""
+    _init_repo(repository_root)
+    for relative_path in (*tracked, *untracked):
+        tracked_file = repository_root / relative_path
+        tracked_file.parent.mkdir(parents=True, exist_ok=True)
+        tracked_file.write_text("---\nname: x\n---\n")
+    if tracked:
+        subprocess.run(["git", "add", "--", *tracked], cwd=repository_root, check=True)
+    return repository_root
+
+
+def init_repository_tracking_canary_skill(repository_root: Path) -> Path:
+    """A git repository that tracks `OTHER_REPOSITORY_CANARY_SKILL` as a project skill."""
+    return init_repository_tracking(
+        repository_root, tracked=[f".claude/skills/{OTHER_REPOSITORY_CANARY_SKILL}/SKILL.md"],
+    )
+
+
+def first_skill_directory_on_disk() -> str:
+    """The first skill directory name under `claude-skills/skills/`, read from disk and not from the git index the
+    allowlist reads, so the expected name comes from a source the code under test does not read."""
+    return min(path.parent.name for path in SKILLS_DIR.glob("*/SKILL.md"))
+
+
 def _commit(repo: Path, message: str = "commit") -> None:
     (repo / "file.txt").write_text(message + "\n")
     subprocess.run(["git", "add", "file.txt"], cwd=repo, check=True)
@@ -1760,8 +1934,8 @@ _STACKED_BRANCH = "feat/own"
 
 def _commit_new_file(repo: Path, file_name: str) -> None:
     (repo / file_name).write_text(f"{file_name} content\n")
-    subprocess.run(["git", "add", file_name], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", f"add {file_name}"], cwd=repo, check=True)
+    subprocess.run(["git", "add", file_name], cwd=repo, env=_clean_env(), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", f"add {file_name}"], cwd=repo, env=_clean_env(), check=True)
 
 
 def _make_stacked_repo(tmp_path: Path, stack_base: str = "stack", *, key_value: str | None = None) -> tuple[Path, Path]:
@@ -1880,7 +2054,7 @@ def _lock_worktree(repo: Path, wt_path: Path, reason: str | None) -> None:
     command = ["git", "worktree", "lock", str(wt_path)]
     if reason is not None:
         command += ["--reason", reason]
-    subprocess.run(command, cwd=repo, check=True, capture_output=True)
+    subprocess.run(command, cwd=repo, env=_clean_env(), check=True, capture_output=True)
 
 
 def _break_worktree_git_link(wt_path: Path) -> None:

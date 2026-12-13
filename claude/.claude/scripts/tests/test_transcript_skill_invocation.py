@@ -8,6 +8,13 @@ import subprocess
 import pytest
 from transcript_analysis import cli, scope, skill_invocation
 
+from ._account_scope_helpers import (
+    ACTIVE_ROOT_SENTINEL,
+    DECLARED_ROOT_SENTINEL,
+    SHARED_PROJECT_SLUG,
+    seed_one_session_per_root,
+    write_skill_name_session,
+)
 from ._skill_helpers import _skill_inv_args
 from .conftest import (
     _asst,
@@ -15,6 +22,7 @@ from .conftest import (
     _bash_use,
     _skill_use,
     _table_cols,
+    _two_declared_roots,
     _user_msg,
     _worktree_porcelain,
     _write_jsonl,
@@ -509,9 +517,9 @@ class TestSkillInvocationRepoScope:
         _write_jsonl(theirs / "s.jsonl", [
             _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("x2", "plan-review")]),
         ])
-        # cwd "/repo/main" maps via the real _path_to_project_slug to "-repo-main"
-        # (only '/' and '.' become '-'); git lists that one worktree. Let the real
-        # function run — a hand-copied lambda would freeze it against future drift.
+        # cwd "/repo/main" maps via the real _path_to_project_slug to "-repo-main";
+        # git lists that one worktree. Let the real function run — a hand-copied lambda
+        # would freeze it against future drift.
         monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
 
         def fake_run(cmd, *a, **k):
@@ -561,27 +569,22 @@ class TestSkillInvocationRepoScope:
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects="*", branches=None, include_subagents=False))
         assert "code-review" in capsys.readouterr().out
 
-    def test_scope_matches_by_literal_name_not_glob(self, tmp_path, monkeypatch, capsys):
-        """A derived slug is matched as a literal directory name, not a glob. A
-        slug containing a glob metacharacter (`*`/`?`/`[` in any path component)
-        must not widen the read to a sibling project dir the wildcard would
-        otherwise match — string equality does not; Path.glob would."""
+    def test_scope_reads_only_the_directory_the_rule_names(self, tmp_path, monkeypatch, capsys):
+        """The checkout `/r*/main` is read from the directory the rule names, `-r--main`; a
+        directory named with `*` kept, `-r*-main`, is not read."""
         projects = tmp_path / "projects"
-        mine = projects / "-r*-main"       # in-scope slug carries a '*'
-        theirs = projects / "-rX-main"     # a wildcard on 'mine' would match this
+        mine = projects / "-r--main"        # the name the rule gives "/r*/main"
+        kept_star = projects / "-r*-main"   # the name a rule that keeps '*' would give
         mine.mkdir(parents=True)
-        theirs.mkdir(parents=True)
+        kept_star.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [
             _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y1", "code-review")]),
         ])
-        _write_jsonl(theirs / "s.jsonl", [
-            _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y2", "plan-review")]),
+        _write_jsonl(kept_star / "s.jsonl", [
+            _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y3", "kept-star-skill")]),
         ])
-        # The real _path_to_project_slug maps "/r*/main" -> "-r*-main"
-        # ('/' and '.' -> '-'; the '*' is preserved), so no monkeypatch is needed —
-        # letting it run is what makes this a real test of the '*' surviving into a
-        # slug and still being matched literally.
+        # The real _path_to_project_slug runs, so no monkeypatch stands in for the rule under test.
         monkeypatch.setattr(os, "getcwd", lambda: "/r*/main")
 
         def fake_run(cmd, *a, **k):
@@ -593,8 +596,8 @@ class TestSkillInvocationRepoScope:
 
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects=None, branches=None, include_subagents=False))
         out = capsys.readouterr().out
-        assert "code-review" in out, "the exact-name dir must be read"
-        assert "plan-review" not in out, "a glob metacharacter must not widen the match to a sibling dir"
+        assert "code-review" in out, "the dir the rule names must be read"
+        assert "kept-star-skill" not in out, "a dir named with '*' kept must not be read"
 
     def test_multiple_worktrees_all_in_scope(self, tmp_path, monkeypatch, capsys):
         """git worktree list returns main + a linked worktree, and cwd is the
@@ -660,3 +663,90 @@ class TestSkillInvocationArgparseWiring:
         """None, not "*", is what makes skill-invocation default to this repo's worktrees."""
         parsed = cli.build_parser().parse_args(["skill-invocation"])
         assert parsed.projects is None
+
+    def test_projects_and_all_accounts_parse_together_on_skill_invocation(self):
+        """--all-accounts sits outside the --projects/--this-repo mutex group, so it parses beside --projects."""
+        parsed = cli.build_parser().parse_args(["skill-invocation", "--projects", "*", "--all-accounts"])
+        assert parsed.projects == "*"
+        assert parsed.all_accounts is True
+
+
+class TestSkillInvocationAccountScope:
+    """An explicit --projects glob reads the active account alone, and --all-accounts reads the glob in every
+    declared account."""
+
+    def test_all_accounts_with_a_star_glob_prints_both_roots_skills(self, tmp_path, monkeypatch, capsys):
+        seed_one_session_per_root(_two_declared_roots(tmp_path, monkeypatch), write_skill_name_session)
+        args = argparse.Namespace(projects="*", branches=None, include_subagents=False, all_accounts=True)
+
+        skill_invocation.cmd_skill_invocation(args)
+
+        out = capsys.readouterr().out
+        assert ACTIVE_ROOT_SENTINEL in out
+        assert DECLARED_ROOT_SENTINEL in out
+
+    def test_a_nested_projects_glob_counts_the_active_roots_nested_session(self, tmp_path, monkeypatch, capsys):
+        """A nested pattern is valid at one root, where Path.glob reads it; above one root it exits 2."""
+        roots = _two_declared_roots(tmp_path, monkeypatch)
+        seed_one_session_per_root([root / "sub" for root in roots], write_skill_name_session)
+        args = argparse.Namespace(
+            projects=f"sub/{SHARED_PROJECT_SLUG}", branches=None, include_subagents=False,
+        )
+
+        skill_invocation.cmd_skill_invocation(args)
+
+        out = capsys.readouterr().out
+        assert ACTIVE_ROOT_SENTINEL in out
+        assert DECLARED_ROOT_SENTINEL not in out
+
+    def test_a_parent_traversing_glob_does_not_reach_the_declared_root(self, tmp_path, monkeypatch, capsys):
+        """The glob's parent, resolved from the active root, is the declared root's projects/ directory."""
+        roots = _two_declared_roots(tmp_path, monkeypatch)
+        seed_one_session_per_root(roots, write_skill_name_session)
+        parent_traversing_glob = f"{os.path.relpath(roots[1], roots[0])}/*"
+        # Positive control: Path.glob itself reaches the declared session file through this pattern, so an empty
+        # result below can only come from the '..' guard.
+        reached = [path.resolve() for path in roots[0].glob(f"{parent_traversing_glob}/*.jsonl")]
+        assert reached == [(roots[1] / SHARED_PROJECT_SLUG / "sess.jsonl").resolve()]
+        parent_traversing_args = argparse.Namespace(
+            projects=parent_traversing_glob, branches=None, include_subagents=False,
+        )
+
+        skill_invocation.cmd_skill_invocation(parent_traversing_args)
+
+        out = capsys.readouterr().out
+        assert "No skill invocations found." in out
+        assert DECLARED_ROOT_SENTINEL not in out
+
+    def test_an_absolute_projects_value_exits_2_before_any_scan(self, tmp_path, monkeypatch, capsys):
+        """Path.glob raises NotImplementedError on an absolute pattern, so one root would die with a traceback."""
+        roots = _two_declared_roots(tmp_path, monkeypatch)
+        seed_one_session_per_root(roots, write_skill_name_session)
+        args = argparse.Namespace(projects=f"{roots[0]}/*", branches=None, include_subagents=False)
+
+        with pytest.raises(SystemExit) as exc_info:
+            skill_invocation.cmd_skill_invocation(args)
+
+        assert exc_info.value.code == 2
+        captured = capsys.readouterr()
+        assert "skill-invocation: --projects:" in captured.err
+        assert "not an absolute path" in captured.err
+        assert captured.out == ""
+
+    def test_an_absolute_projects_value_prints_the_same_refusal_under_all_accounts(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        roots = _two_declared_roots(tmp_path, monkeypatch)
+        seed_one_session_per_root(roots, write_skill_name_session)
+        refusal_stderr_by_mode = {}
+        for mode, widening in (("default", {}), ("all-accounts", {"all_accounts": True})):
+            args = argparse.Namespace(
+                projects=f"{roots[0]}/*", branches=None, include_subagents=False, **widening,
+            )
+            with pytest.raises(SystemExit) as exc_info:
+                skill_invocation.cmd_skill_invocation(args)
+            assert exc_info.value.code == 2
+            refusal_stderr_by_mode[mode] = capsys.readouterr().err
+
+        assert "not an absolute path" in refusal_stderr_by_mode["default"]  # positive control: a refusal printed
+        assert refusal_stderr_by_mode["all-accounts"] == refusal_stderr_by_mode["default"]

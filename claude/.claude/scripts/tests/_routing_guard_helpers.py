@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import _config
 import pytest
+from config_rows import append_config_rows
 from transcript_analysis import denials
 
 from ._review_round_helpers import _SONNET
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
 _ROUTING_DENY_LABEL_TEXT = "review-orchestrator routing"
 _ROUTING_GUARD_HEADING = "## routing-guard"
+_CAPTURE_OUTSIDE_CHECKOUT_REFUSAL = "must run from a worktree of the checkout holding this script"
 
 
 def _routing_deny_record(
@@ -232,8 +234,8 @@ def _config_enabled_stub(reader_result: object) -> Callable[..., object]:
 
 
 def _write_noisy_config_state_file(config_dir: Path) -> None:
-    """A config state file the config reader reports on stderr."""
-    (config_dir / "claude-config.toml").write_text(f"{_NOISY_CONFIG_MALFORMED_LINE}\n{_NOISY_CONFIG_UNKNOWN_KEY} = true\n")
+    """Append lines the config reader reports on stderr, keeping any row already in the file."""
+    append_config_rows(config_dir, f"{_NOISY_CONFIG_MALFORMED_LINE}\n{_NOISY_CONFIG_UNKNOWN_KEY} = true\n")
 
 
 # --- provenance statement -------------------------------------------------------

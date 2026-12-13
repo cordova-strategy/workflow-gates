@@ -35,7 +35,7 @@ from helpers import (
     git_isolation_env,
     init_reconciler_repo,
     install_log_entries,
-    installed_locale_where,
+    locale_that_folds_ascii_capital_i_to_a_non_ascii_letter,
     locale_that_widens_ascii_ranges,
     make_reconciler_claude_shim,
     plugin_registry_file,
@@ -43,6 +43,7 @@ from helpers import (
     run_reconciler,
     scaled_shim_sleep,
     v2_registry_entry,
+    which_tool,
     write_plugin_registry,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
@@ -87,7 +88,7 @@ def _preflight_path(
     if include_timeout:
         tools.append("timeout")
     for tool in tools:
-        tool_path = shutil.which(tool)
+        tool_path = which_tool(tool)
         assert tool_path, f"{tool} not found on this machine's PATH"
         (bin_dir / tool).symlink_to(tool_path)
     if include_claude:
@@ -102,15 +103,6 @@ def _run_with_exact_path(repo: Path, *, config_dir: Path, bin_dir: Path, home: P
         [_BASH, str(RECONCILE_SH), str(repo)],
         capture_output=True, text=True, timeout=30,
         env={"PATH": str(bin_dir), "HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir)},
-    )
-
-
-def _locale_that_folds_ascii_capital_i_to_a_non_ascii_letter() -> str:
-    """An installed UTF-8 locale (Turkish or Azeri) under which bash's `${var,,}` turns `I` into dotless `\u0131`,
-    the exposure the denylist's `LC_ALL=C` pin removes."""
-    return installed_locale_where(
-        'folded="${1,,}"; [ "$folded" != "i" ]', "I",
-        absent_message="no installed locale lower-cases ASCII I to a non-ASCII letter",
     )
 
 
@@ -314,6 +306,24 @@ class TestPreconditionRefusals:
         bin_dir = _preflight_path(tmp_path, include_claude=True, include_timeout=True)
         for tool in ("git", "sha256sum", "awk", "touch"):
             (bin_dir / tool).symlink_to(shutil.which(tool))
+
+        result = _run_with_exact_path(repo, config_dir=config_dir, bin_dir=bin_dir, home=tmp_path / "home")
+
+        assert result.returncode == 0, repr(result)
+        # The exact PATH has no `python3`, so the run ends at the lock step, past every preflight guard.
+        assert [line["decision"] for line in reconciler_audit_lines(config_dir)] == ["lock_unavailable"]
+
+    def test_gtimeout_as_the_only_capping_binary_does_not_log_a_preflight_line(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        init_reconciler_repo(repo, enabled_plugins={"foo@bar": True})
+        config_dir = tmp_path / "cfg"
+        bin_dir = _preflight_path(
+            tmp_path, include_claude=True, include_timeout=False, extra_tools=["git", "sha256sum", "awk", "touch"]
+        )
+        capping_binary = which_tool("timeout")
+        assert capping_binary, "neither timeout nor gtimeout found on this machine's PATH"
+        (bin_dir / "gtimeout").symlink_to(capping_binary)
+        assert shutil.which("timeout", path=str(bin_dir)) is None, "the exact PATH must carry no timeout"
 
         result = _run_with_exact_path(repo, config_dir=config_dir, bin_dir=bin_dir, home=tmp_path / "home")
 
@@ -760,7 +770,7 @@ class TestMarketplacePrecondition:
             repo,
             config_dir=config_dir,
             bin_dir=bin_dir,
-            extra_env={"LC_ALL": _locale_that_folds_ascii_capital_i_to_a_non_ascii_letter()},
+            extra_env={"LC_ALL": locale_that_folds_ascii_capital_i_to_a_non_ascii_letter()},
         )
 
         assert result.returncode == 0, repr(result)

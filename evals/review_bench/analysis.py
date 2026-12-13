@@ -212,13 +212,17 @@ def pooled_precision(
 GATE_CODE = "code"
 GATE_MARKDOWN = "markdown"
 GATES = (GATE_CODE, GATE_MARKDOWN)
+STRATUM_ADDED = "added"
 STRATUM_SECONDARY = "secondary"
+STRATA = (STRATUM_ADDED, STRATUM_SECONDARY)
 
-# The one statement of gate membership: every (source, file_is_markdown) cell
-# of defects.KNOWN_SOURCES lands in exactly one gate or in the secondary
-# stratum, which is reported and never gates. A cell this table lacks is
-# unclassified, and gate_of refuses it. Both `analyze` modes read it, and it
-# is in the harness closure, so a post-freeze edit changes the manifest.
+# The one statement of gate membership for defects that are not added: every
+# (source, file_is_markdown) cell of defects.KNOWN_SOURCES lands in exactly one
+# gate or in the secondary stratum, which is reported and never gates. gate_of
+# applies the added step first, so an added defect never reaches this table. A
+# cell this table lacks is unclassified, and gate_of refuses it. Both `analyze`
+# modes read it, and it is in the harness closure, so a post-freeze edit
+# changes the manifest.
 GATING_RULE: dict[tuple[str, bool], str] = {
     ("szz", False): GATE_CODE,
     ("review-round", False): GATE_CODE,
@@ -255,7 +259,8 @@ def validate_gating_rule() -> None:
 
 def gating_rule_record() -> dict:
     """The gating rule as the JSON-ready record `freeze` writes to
-    conditions.json. GATING_RULE here is the authority, so the record is
+    conditions.json. GATING_RULE (the gate and secondary cells) and the added
+    step of `gate_of` together are the authority, so the record is
     informational."""
     validate_gating_rule()
     cells_by_assignment: dict[str, list[list]] = defaultdict(list)
@@ -264,6 +269,7 @@ def gating_rule_record() -> dict:
     return {
         "cells_by_gate": {gate: cells_by_assignment[gate] for gate in GATES},
         "secondary_cells": cells_by_assignment[STRATUM_SECONDARY],
+        "added_rule": "a defect whose file_is_added is true belongs to the added stratum, whatever its cell",
         "cluster_key": list(FIXTURE_KEY_FIELDS),
         "later_arm_rule": (
             "certified only when recall and pooled precision both pass non-inferiority at delta in the code gate "
@@ -274,7 +280,9 @@ def gating_rule_record() -> dict:
 
 
 def gate_of(defect: defects.ConfirmedDefect) -> str:
-    """The gate, or STRATUM_SECONDARY, a defect belongs to."""
+    """The gate, or the stratum (STRATUM_ADDED, STRATUM_SECONDARY), a defect belongs to."""
+    if defect.file_is_added:
+        return STRATUM_ADDED
     try:
         return GATING_RULE[(defect.source, defect.file_is_markdown)]
     except KeyError:
@@ -288,9 +296,9 @@ def gate_defect_ids(
     confirmed: Sequence[defects.ConfirmedDefect], defect_ids: Sequence[str],
 ) -> dict[str, list[str]]:
     """defect_ids split by gate, keeping their order. Every key of GATES and
-    STRATUM_SECONDARY is present, empty when no defect lands there."""
+    STRATA is present, empty when no defect lands there."""
     defects_by_id = {defect.id: defect for defect in confirmed}
-    split: dict[str, list[str]] = {gate: [] for gate in (*GATES, STRATUM_SECONDARY)}
+    split: dict[str, list[str]] = {gate: [] for gate in (*GATES, *STRATA)}
     for defect_id in defect_ids:
         split[gate_of(defects_by_id[defect_id])].append(defect_id)
     return split
@@ -581,26 +589,42 @@ def precision_fixture_terms(
 
     - A defect absent from the counts is skipped, as pooled_precision skips it.
     - An absent defect still needs a cluster_by_defect entry, else KeyError.
-    - A fixture with no present defect is dropped from the fixture set.
-    - A fixture with present defects but no adjudicated finding stays in the
-      fixture set, so it counts in the degrees of freedom and the mean totals.
-    - When every finding sits in one fixture all residuals are 0 and the
-      interval has zero width.
+    - A fixture is dropped from the fixture set only when it has no present
+      defect or no adjudicated finding in either arm_x or arm_baseline, so it
+      counts in neither the degrees of freedom nor the mean totals. A fixture
+      with a finding in just one of the two arms is kept, and the other arm's
+      totals contribute 0 for it.
+    - Returns None when fewer than two fixtures carry a finding, even when
+      precision_difference is defined.
+    - Returns None when an arm has no adjudicated finding at all.
+    - len(residuals) is the number of kept fixtures, not the number of
+      fixtures in the inputs.
     """
-    present_fixtures = [
+
+    def carries_a_finding(fixture_defect_ids: Sequence[str]) -> bool:
+        return any(
+            precision_counts_by_defect[defect_id].total_by_arm.get(arm, 0)
+            for defect_id in fixture_defect_ids
+            for arm in (arm_x, arm_baseline)
+        )
+
+    fixtures_with_findings = [
         present_ids
         for fixture in _fixture_groups(defect_ids, cluster_by_defect)
         if (present_ids := [defect_id for defect_id in fixture if defect_id in precision_counts_by_defect])
+        if carries_a_finding(present_ids)
     ]
-    if len(present_fixtures) < 2:
+    if len(fixtures_with_findings) < 2:
         return None
 
     def per_fixture_sums(arm: str) -> tuple[list[int], list[int]]:
         valid = [
-            sum(precision_counts_by_defect[d].valid_by_arm.get(arm, 0) for d in fixture) for fixture in present_fixtures
+            sum(precision_counts_by_defect[d].valid_by_arm.get(arm, 0) for d in fixture)
+            for fixture in fixtures_with_findings
         ]
         total = [
-            sum(precision_counts_by_defect[d].total_by_arm.get(arm, 0) for d in fixture) for fixture in present_fixtures
+            sum(precision_counts_by_defect[d].total_by_arm.get(arm, 0) for d in fixture)
+            for fixture in fixtures_with_findings
         ]
         return valid, total
 
@@ -610,8 +634,8 @@ def precision_fixture_terms(
         return None
     precision_x = sum(valid_x) / sum(total_x)
     precision_baseline = sum(valid_baseline) / sum(total_baseline)
-    mean_total_x = sum(total_x) / len(present_fixtures)
-    mean_total_baseline = sum(total_baseline) / len(present_fixtures)
+    mean_total_x = sum(total_x) / len(fixtures_with_findings)
+    mean_total_baseline = sum(total_baseline) / len(fixtures_with_findings)
     estimate = precision_x - precision_baseline
     residuals = tuple(
         (fixture_valid_x - precision_x * fixture_total_x) / mean_total_x

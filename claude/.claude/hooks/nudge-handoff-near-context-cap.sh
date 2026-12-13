@@ -17,9 +17,10 @@
 # re-arm on the advisory path too, so a hard block can't truncate the
 # skill's own multi-turn write.
 #
-# Kill-switch: touching ~/.claude/.handoff-nudge-disabled suppresses all
-# nudges globally, including the hard block above (useful when running
-# automated pipelines).
+# Kill switch: the handoff_nudge config key set to false suppresses all
+# nudges, including the hard block above (useful when running automated
+# pipelines).
+# docs/handoff-nudge.md "How to disable" has the config-set.sh command.
 #
 # Fail-open everywhere except the escalation block above: any unexpected
 # error (missing jq, missing _lib.sh, malformed input) exits 0 with no
@@ -661,10 +662,9 @@ fi
 # This glob idiom mirrors scripts/marker.sh's own enumeration
 # (marker.sh:435-437) instead of maintaining a second, separate list of
 # skill names.
-# The whole block is wrapped in _lib_capped_for like every other external
-# call on this hook's fire path, since up to five marker directories, each
-# probed via _lib_active_bypass_marker_live's own subshell/cat/kill -0,
-# could otherwise chain 10-15 uncapped subprocess spawns in the worst case.
+# The whole block is wrapped in _lib_capped_for, since
+# _lib_active_bypass_marker_live can spawn several subprocesses per marker
+# directory and nothing else caps the loop's total.
 # Every label but "handoff" reads through the unrefreshing base predicate, a
 # status-only read for this hook's SKILLS_FIELD display. "handoff" alone
 # refreshes on read; see docs/hooks.md's "Gate deadlock recovery" section for

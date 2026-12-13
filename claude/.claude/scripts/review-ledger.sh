@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Append-only review-narrative ledger: /code-review appends one line per
-# finding-disposition event as it runs, so a mid-review compaction or
-# session resume doesn't lose which findings were raised, how they were
+# finding disposition or blocking stop as it runs, so a mid-review compaction
+# or session resume doesn't lose which findings were raised, how they were
 # dispositioned, and why.
 # Usage: review-ledger.sh <append|show|render|clear-stale> [args]
 # shellcheck source=../hooks/_lib.sh
@@ -42,30 +42,41 @@ _LEDGER_ROUND_MAX_DIGITS=4
 # That lock fails open after _LIB_APPEND_LOCK_RETRIES failed acquisitions.
 _LEDGER_LINE_MAX_BYTES=4095
 # Ledger row schema version. The reader rule in docs/scripts.md reads it to
-# take a round's state only from rows with schema_version 6 or more, and its pass kind only from rows with 7 or more.
-_LEDGER_SCHEMA_VERSION=7
+# take a round's state only from rows with schema_version 6 or more, and its pass kind only from rows with 8 or more.
+_LEDGER_SCHEMA_VERSION=8
 
 usage() {
   cat >&2 <<'EOF'
 Usage: ~/.claude/scripts/review-ledger.sh <subcommand> [args]
 
 Subcommands:
-  append code-review --disposition ADDRESS|DEFER|SETTLED|CLEAN|CONSULT --round <N> \
+  append code-review --disposition ADDRESS|DEFER|SETTLED|CLEAN|CONSULT|STOP --round <N> \
       --pass-kind staged|cumulative|review-pr|other \
       [--finding <text> --rationale <text>] [--source <path>[:<start>[-<end>]]] \
       [--decided-by engineer|plan-architect|carry] [--engineer-quote <text>] \
       [--enforcement-invariant] [--carry-forward] [--defer-criterion <name>] \
+      [--stop <rule id>] [--architect-matched yes|no|neither] \
       [--ref <id>] [--cited-line <path>:<line>[-<line>]] \
       [--authoring-agent code-writer|inline|mixed|unknown] \
       [--authoring-effort low|medium|high|xhigh] \
       [--reviewer <lane>]... [--relog]
-             Append one finding-disposition event to this branch's ledger
-             (this session's ledger on a detached HEAD or the default branch).
+             Append one finding-disposition or blocking-stop event to this
+             branch's ledger (this session's ledger on a detached HEAD or the
+             default branch).
              --finding/--rationale are required for ADDRESS|DEFER|SETTLED;
              --finding/--rationale/--source/--reviewer/--relog must be omitted
              for CLEAN. CONSULT records the round-cap consult's verdict in
              --rationale, one of: re-plan, noise, one-defect. --finding,
              --source, --reviewer and --relog must be omitted.
+             STOP records a blocking stop no finding row records: --stop and
+             --rationale (the option chosen) are required, and --finding,
+             --source, --reviewer and --relog must be omitted.
+             --stop <rule id> names the rule that raised a stop. It is
+             accepted on STOP and on an ADDRESS, DEFER or engineer SETTLED row
+             that records an engineer's answer, never on CLEAN, CONSULT, a
+             carry or a plan-architect decision. An id outside the closed
+             list is rejected, and the message lists the ids.
+             --architect-matched yes|no|neither needs --stop.
              --round is the 1-based review round number for this
              /code-review run on this branch.
              --pass-kind is required and names the kind of pass the round ran; code-review/SKILL.md's Step 0.1 says which value a round passes.
@@ -93,7 +104,7 @@ Subcommands:
              SETTLED row that is not a carry). ADDRESS closes it. A DEFER or
              SETTLED supersedes it. An engineer decision is superseded only by
              ADDRESS or an engineer SETTLED, which keeps the label of an
-             invariant decision. CLEAN and CONSULT take no --ref.
+             invariant decision. CLEAN, CONSULT and STOP take no --ref.
              A carry is --decided-by carry (on DEFER or SETTLED) with --ref, a
              range-form --source, --cited-line and --rationale, and never a
              quote, label or --carry-forward. It is accepted only for a live
@@ -115,7 +126,7 @@ Subcommands:
              _LIB_REVIEWER_PERSONA_AGENTS in hooks/_lib.sh, or orchestrator (a
              finding no reviewer agent or Skill-tool review raised), skill-tool
              (a Skill-tool review's finding) or unrostered-agent (a spawned
-             reviewer agent outside the roster). CLEAN and CONSULT take no lanes;
+             reviewer agent outside the roster). CLEAN, CONSULT and STOP take no lanes;
              ADDRESS, DEFER and SETTLED take at least one lane (--reviewer) or --relog,
              never both. Use --relog only when this row records no raise of its
              own and only re-logs its --ref decision, whose raise an earlier row
@@ -161,7 +172,7 @@ Subcommands:
              --trend (accepted once, and only with --out) prints a second
              stdout line after `changed: <path>`: `trend: <series>`. The series
              is comma-separated `round <N>: <count>` entries in round order,
-             one for each round that has a row other than a CONSULT row, for example
+             one for each round that has a row other than a CONSULT or STOP row, for example
              `round 1: clean, round 2: 9, round 7: 11`. <count> is the number
              of ADDRESS, DEFER and SETTLED rows logged in that round, carries
              and rows a later --ref retired included. A round with none reads
@@ -292,7 +303,7 @@ _is_uint() {
 _reject_missing_round() {
   local bad_value="${1:-}"
   if [ -n "$bad_value" ]; then
-    printf "review-ledger.sh: --round <N> is required and missing (or invalid: got '%s').\n" "$bad_value" >&2
+    _review_ledger_reject "--round <N> is required and missing (or invalid: got '$bad_value')."
   else
     printf 'review-ledger.sh: --round <N> is required and missing.\n' >&2
   fi
@@ -454,7 +465,7 @@ case "$SUBCOMMAND" in
   append)
     GATE="${1:-}"
     if [ "$GATE" != "code-review" ]; then
-      printf "review-ledger.sh: 'append %s' is not valid. 'append' supports: code-review\n" "$GATE" >&2
+      _review_ledger_reject "'append $GATE' is not valid. 'append' supports: code-review"
       usage
       exit 2
     fi
@@ -479,12 +490,14 @@ case "$SUBCOMMAND" in
     DEFER_CRITERION=""
     REF=""
     CITED_LINE=""
+    STOP=""
+    ARCHITECT_MATCHED=""
     # Flags given with an empty value. The variables above read the same for an
     # empty value and an omitted flag, so presence is tracked here.
     EMPTY_VALUE_FLAGS=""
     while [ $# -gt 0 ]; do
       case "$1" in
-        --finding|--disposition|--rationale|--source|--round|--pass-kind|--authoring-agent|--authoring-effort|--decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line|--reviewer)
+        --finding|--disposition|--rationale|--source|--round|--pass-kind|--authoring-agent|--authoring-effort|--decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line|--reviewer|--stop|--architect-matched)
           if [ $# -lt 2 ]; then
             printf "review-ledger.sh: %s requires a value\n" "$1" >&2
             exit 2
@@ -492,7 +505,7 @@ case "$SUBCOMMAND" in
           ;;
       esac
       case "$1" in
-        --decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line|--reviewer)
+        --decided-by|--engineer-quote|--defer-criterion|--ref|--cited-line|--reviewer|--stop|--architect-matched)
           [ -n "$2" ] || EMPTY_VALUE_FLAGS="${EMPTY_VALUE_FLAGS:+$EMPTY_VALUE_FLAGS }$1"
           ;;
       esac
@@ -514,11 +527,13 @@ case "$SUBCOMMAND" in
         --defer-criterion) DEFER_CRITERION="$2"; shift 2 ;;
         --ref) REF="$2"; shift 2 ;;
         --cited-line) CITED_LINE="$2"; shift 2 ;;
+        --stop) STOP="$2"; shift 2 ;;
+        --architect-matched) ARCHITECT_MATCHED="$2"; shift 2 ;;
         # Unrecognized flags hard-reject (exit 2). Co-committing SKILL.md and this
         # script keeps a checkout consistent, but not a running session that loaded
         # the skill before a pull.
         *)
-          printf "review-ledger.sh: unknown argument '%s'\n" "$1" >&2
+          _review_ledger_reject "unknown argument '$1'"
           usage
           exit 2
           ;;
@@ -552,16 +567,11 @@ case "$SUBCOMMAND" in
         [ -n "$FINDING" ] || { printf 'review-ledger.sh: --finding is required for --disposition ADDRESS|DEFER|SETTLED\n' >&2; exit 2; }
         [ -n "$RATIONALE" ] || { printf 'review-ledger.sh: --rationale is required for --disposition ADDRESS|DEFER|SETTLED\n' >&2; exit 2; }
         ;;
-      CLEAN)
-        [ -z "$FINDING" ] || { printf 'review-ledger.sh: --finding must be omitted for --disposition CLEAN\n' >&2; exit 2; }
-        [ -z "$RATIONALE" ] || { printf 'review-ledger.sh: --rationale must be omitted for --disposition CLEAN\n' >&2; exit 2; }
-        [ "$SOURCE" = "n/a" ] || { printf 'review-ledger.sh: --source must be omitted for --disposition CLEAN\n' >&2; exit 2; }
-        ;;
-      CONSULT)
-        _review_ledger_validate_consult "$FINDING" "$RATIONALE" "$SOURCE" || exit 2
+      CLEAN|CONSULT|STOP)
+        _review_ledger_validate_non_finding "$DISPOSITION" "$FINDING" "$RATIONALE" "$SOURCE" || exit 2
         ;;
       *)
-        printf "review-ledger.sh: --disposition must be ADDRESS, DEFER, SETTLED, CLEAN, or CONSULT, got '%s'\n" "$DISPOSITION" >&2
+        _review_ledger_reject "--disposition must be ADDRESS, DEFER, SETTLED, CLEAN, CONSULT, or STOP, got '$DISPOSITION'"
         exit 2
         ;;
     esac
@@ -570,11 +580,11 @@ case "$SUBCOMMAND" in
     # required.
     case "$AUTHORING_AGENT" in
       ""|code-writer|inline|mixed|unknown) ;;
-      *) printf "review-ledger.sh: --authoring-agent must be one of code-writer, inline, mixed, unknown, got '%s'\n" "$AUTHORING_AGENT" >&2; exit 2 ;;
+      *) _review_ledger_reject "--authoring-agent must be one of code-writer, inline, mixed, unknown, got '$AUTHORING_AGENT'"; exit 2 ;;
     esac
     case "$AUTHORING_EFFORT" in
       ""|low|medium|high|xhigh) ;;
-      *) printf "review-ledger.sh: --authoring-effort must be one of low, medium, high, xhigh, got '%s'\n" "$AUTHORING_EFFORT" >&2; exit 2 ;;
+      *) _review_ledger_reject "--authoring-effort must be one of low, medium, high, xhigh, got '$AUTHORING_EFFORT'"; exit 2 ;;
     esac
 
     # Reject over-cap fields rather than truncate — silent truncation would
@@ -600,6 +610,7 @@ case "$SUBCOMMAND" in
       "$CARRY_FORWARD" "$DEFER_CRITERION" "$REF" "$CITED_LINE" "$SOURCE" "$EMPTY_VALUE_FLAGS" || exit 2
     _review_ledger_validate_lanes "$DISPOSITION" "$DECIDED_BY" "$REF" "$RELOG" "${REVIEWERS[@]}" || exit 2
     _review_ledger_validate_pass_kind "$PASS_KIND" || exit 2
+    _review_ledger_validate_stop "$DISPOSITION" "$DECIDED_BY" "$STOP" "$ARCHITECT_MATCHED" || exit 2
 
     SESSION_ID=$(_resolve_session_id) || exit 2
     REPO_ROOT=$(_resolve_repo_root) || exit 2
@@ -617,7 +628,7 @@ case "$SUBCOMMAND" in
     if [ "$DISPOSITION" = DEFER ] || [ "$DISPOSITION" = SETTLED ]; then
       SOURCE_PARTS=$(_review_ledger_location_parts "$SOURCE")
       if [ -z "$SOURCE_PARTS" ] && { [ "$DECIDED_BY" = carry ] || [ -n "$CARRY_FORWARD" ]; }; then
-        printf 'review-ledger.sh: a carry, and a --carry-forward decision, need a range-form --source (<path>:<start>[-<end>]), got %s\n' "$SOURCE" >&2
+        _review_ledger_reject "a carry, and a --carry-forward decision, need a range-form --source (<path>:<start>[-<end>]), got $SOURCE"
         exit 2
       fi
     fi
@@ -692,7 +703,8 @@ case "$SUBCOMMAND" in
       --arg session_id "$SESSION_ID" --arg decided_by "$DECIDED_BY" --arg engineer_quote "$ENGINEER_QUOTE" \
       --argjson enforcement_invariant "$INVARIANT_JSON" --argjson carry_forward "$CARRY_FORWARD_JSON" \
       --arg defer_criterion "$DEFER_CRITERION" --arg ref "$REF" --arg cited_line "$CITED_LINE" \
-      --arg site_hash "$SITE_HASH" --arg reviewed_head "$REVIEWED_HEAD" --arg reviewed_tree "$REVIEWED_TREE" \
+      --arg site_hash "$SITE_HASH" --arg stop "$STOP" --arg architect_matched "$ARCHITECT_MATCHED" \
+      --arg reviewed_head "$REVIEWED_HEAD" --arg reviewed_tree "$REVIEWED_TREE" \
       --arg reviewers_text "$REVIEWERS_TEXT" \
       --argjson copied_reviewers "$COPIED_REVIEWERS_JSON" \
       --argjson round "$ROUND" --arg pass_kind "$PASS_KIND" --argjson schema_version "$_LEDGER_SCHEMA_VERSION" --arg event_time "$EVENT_TIME" \
@@ -704,7 +716,7 @@ case "$SUBCOMMAND" in
         session_id: $session_id, decided_by: $decided_by,
         engineer_quote: $engineer_quote, enforcement_invariant: $enforcement_invariant,
         carry_forward: $carry_forward, defer_criterion: $defer_criterion, ref: $ref,
-        cited_line: $cited_line, site_hash: $site_hash,
+        cited_line: $cited_line, site_hash: $site_hash, stop: $stop, architect_matched: $architect_matched,
         reviewed_head: $reviewed_head, reviewed_tree: $reviewed_tree, event_time: $event_time}')
     if [ -z "$LINE" ]; then
       printf 'review-ledger.sh: could not build the ledger line (jq missing, failed, or timed out). Abort without writing.\n' >&2
@@ -747,7 +759,9 @@ case "$SUBCOMMAND" in
     # A retry after HEAD or the index moved is therefore still a no-op, and the landed row keeps the first attempt's state.
     # The dedup key includes session_id, so two sessions on one branch file each
     # keep their own copy.
-    # A row written before schema 5 has no reviewers key, and one before schema 7 no pass_kind key, so neither dedups against a newer row.
+    # A row before schema 7 lacks stop and architect_matched, and one before schema 5 also lacks reviewers.
+    # A row before schema 8 lacks pass_kind.
+    # A retry against any such row lands a second row, or is rejected as retired when it names a --ref.
 
     # Call tally: the calls that can run without a timeout, which are the points where an append can hang.
     # Hashing is an in-memory pipe that cannot hang, so the sha256sum and awk
@@ -773,7 +787,7 @@ case "$SUBCOMMAND" in
     # The primitive returns nonzero only when the row was neither written nor
     # deduplicated, so the row is lost unless the caller retries.
     _lib_append_json_line_locked "$LEDGER_FILE" "$LOCK_FILE" "$LINE" \
-      '{round, pass_kind, finding, disposition, rationale, source, authoring_agent, authoring_effort, reviewers, session_id, decided_by, engineer_quote, enforcement_invariant, carry_forward, defer_criterion, ref, cited_line, site_hash}'
+      '{round, pass_kind, finding, disposition, rationale, source, authoring_agent, authoring_effort, reviewers, session_id, decided_by, engineer_quote, enforcement_invariant, carry_forward, defer_criterion, ref, cited_line, site_hash, stop, architect_matched}'
     APPEND_STATUS=$?
     if [ "$APPEND_STATUS" -ne 0 ]; then
       printf 'review-ledger.sh: could not write the ledger row to %s. The row was not recorded.\n' "$LEDGER_FILE" >&2
@@ -946,7 +960,7 @@ case "$SUBCOMMAND" in
         --pr-json) RENDER_PR_JSON="$2"; shift 2 ;;
         --out) RENDER_OUT="$2"; shift 2 ;;
         *)
-          printf "review-ledger.sh: unknown argument '%s'\n" "$1" >&2
+          _review_ledger_reject "unknown argument '$1'"
           usage
           exit 2
           ;;
@@ -980,7 +994,7 @@ case "$SUBCOMMAND" in
     _sweep_stale_ledger_files "$LEDGER_DIR" "$WINDOW_DAYS" "$DRY_RUN" 1
     ;;
   *)
-    printf "review-ledger.sh: unknown subcommand '%s'\n" "$SUBCOMMAND" >&2
+    _review_ledger_reject "unknown subcommand '$SUBCOMMAND'"
     usage
     exit 2
     ;;

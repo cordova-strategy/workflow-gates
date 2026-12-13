@@ -37,6 +37,10 @@ co-ownership disclaims independence without disqualifying escalation — is
 grounded in `docs/design-decisions.md` §3's `### Sources` block. See that
 block for the citations rather than restating them here.
 
+## Threat declaration
+
+What the declaration block's four fields rest on, and what they do not, is recorded in `docs/design-decisions/review-threat-declaration-independent-fields.md`, including its `## Sources` block. See that file for the citations rather than restating them here.
+
 ## Finding-enumeration requirement
 
 Output format's positive enumeration requirement ("Every finding a spawned
@@ -50,6 +54,11 @@ mechanism than that gap requires. Reconciliation (ROUTING.md) already
 covers *how* two attributed findings merge into one entry, so this
 requirement only guarantees the merged or standalone entry is present at
 all.
+
+The same-decision rule sits in `plan-review/SKILL.md` § "Output format"
+rather than in the Reconciliation block that `code-review/SKILL.md`
+shares. Code-review logs one ledger row per finding against one site, so
+an entry folded across sites would collapse those rows.
 
 ## Smoke test — 2026-05-05
 

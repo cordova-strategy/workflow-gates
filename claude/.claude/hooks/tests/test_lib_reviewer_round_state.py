@@ -16,11 +16,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     HOOKS_DIR,
     bare_remote_with_default_branch,
     build_conflicted_rebase,
-    enable_round2_pilot,
     init_git_repo_with_commit,
     push_conflicting_edit_to_origin,
     set_origin_head,
@@ -59,56 +59,17 @@ def _state_value(repo: Path, extra_env: dict | None = None) -> subprocess.Comple
     )
 
 
-def _isolated_hooks_dir_missing_config_keys_psv(tmp_path: Path) -> Path:
-    """Symlinks _lib.sh and its _config.sh sibling into an isolated hooks
-    dir with no config-keys.psv of its own -- config-keys.psv is resolved
-    relative to _config.sh's own directory (_CONFIG_SCHEMA_FILE in
-    _config.sh), not CLAUDE_CONFIG_DIR, so reproducing a missing schema
-    means isolating the hooks dir itself rather than the config dir.
-    Mirrors test_config_lib.py's TestExitCodeContract.test_unreadable_schema_returns_exit_3
-    isolation technique, extended to _lib.sh since
-    _lib_reviewer_round_state_cap lives there, not in _config.sh."""
-    isolated_hooks_dir = tmp_path / "isolated-hooks"
-    isolated_hooks_dir.mkdir()
-    (isolated_hooks_dir / "_lib.sh").symlink_to(LIB_SH)
-    (isolated_hooks_dir / "_config.sh").symlink_to(LIB_SH.parent / "_config.sh")
-    return isolated_hooks_dir
-
-
-def _state_cap(config_dir: str | None) -> subprocess.CompletedProcess:
-    """Shell out to the real _lib_reviewer_round_state_cap with
-    CLAUDE_CONFIG_DIR set to config_dir (or unset when None) -- isolates
-    from any ambient CLAUDE_CONFIG_DIR the real environment carries, per
-    helpers._build_subprocess_env's documented caveat."""
-    env = dict(os.environ)
-    if config_dir is None:
-        env.pop("CLAUDE_CONFIG_DIR", None)
-    else:
-        env["CLAUDE_CONFIG_DIR"] = config_dir
-    return subprocess.run(
-        ["bash", "-c", f'. "{LIB_SH}"; _lib_reviewer_round_state_cap'],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-
-
 def _architect_consult_threshold(
-    config_dir_arg: str, state_key_arg: str, env_config_dir: str | None, hooks_dir: Path = HOOKS_DIR
+    config_dir_arg: str, state_key_arg: str, env_config_dir: str
 ) -> subprocess.CompletedProcess:
     """Shell out to the real _lib_architect_consult_threshold with the given
-    positional arguments. env_config_dir is the CLAUDE_CONFIG_DIR the nested
-    _lib_reviewer_round_state_cap resolves the pilot key from (unset when
-    None), kept separate from the argument so a case can pass an empty or
-    unresolvable argument while the pilot key stays readable."""
-    env = dict(os.environ)
-    if env_config_dir is None:
-        env.pop("CLAUDE_CONFIG_DIR", None)
-    else:
-        env["CLAUDE_CONFIG_DIR"] = env_config_dir
+    positional arguments. env_config_dir is the subprocess's CLAUDE_CONFIG_DIR.
+    It stays separate from the argument so a case can show the function reads
+    only its argument, and so a config read added to the function would find
+    the rows under the config dir."""
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": env_config_dir}
     return subprocess.run(
-        ["bash", "-c", f'. "{hooks_dir / "_lib.sh"}"; _lib_architect_consult_threshold "$1" "$2"',
+        ["bash", "-c", f'. "{LIB_SH}"; _lib_architect_consult_threshold "$1" "$2"',
          "_", config_dir_arg, state_key_arg],
         capture_output=True,
         text=True,
@@ -205,20 +166,20 @@ class TestLibArchitectConsultThreshold:
         assert result.returncode == 0
         assert result.stdout.strip() == "3"
 
-    def test_latch_under_pilot_prints_the_rearm_interval(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("has_latch", "expected_threshold"),
+        [pytest.param(False, "2", id="no-latch"), pytest.param(True, "3", id="latch")],
+    )
+    def test_a_true_retired_key_row_leaves_the_threshold_unchanged(self, tmp_path, has_latch, expected_threshold):
+        """The key keeps its schema row, so an account can still hold a true
+        row, and the threshold must not read it."""
         config_dir = self._config_dir(tmp_path)
-        enable_round2_pilot(config_dir)
-        self._write_latch(config_dir)
+        append_config_rows(config_dir, "round_consult_round2_pilot = true\n")
+        if has_latch:
+            self._write_latch(config_dir)
         result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
         assert result.returncode == 0
-        assert result.stdout.strip() == "3"
-
-    def test_no_latch_under_pilot_prints_the_pilot_cap(self, tmp_path):
-        config_dir = self._config_dir(tmp_path)
-        enable_round2_pilot(config_dir)
-        result = _architect_consult_threshold(str(config_dir), self.STATE_KEY, str(config_dir))
-        assert result.returncode == 0
-        assert result.stdout.strip() == "1"
+        assert result.stdout.strip() == expected_threshold
 
     def test_directory_at_the_latch_path_reads_as_no_latch(self, tmp_path):
         config_dir = self._config_dir(tmp_path)
@@ -236,31 +197,12 @@ class TestLibArchitectConsultThreshold:
         assert result.returncode == 0
         assert result.stdout.strip() == "2"
 
-    def test_relative_unresolvable_config_dir_leaves_the_nested_cap_on_its_default(self):
-        """A relative CLAUDE_CONFIG_DIR cannot resolve, so the pilot lookup
-        inside the cap helper falls through to the default of 2."""
-        result = _architect_consult_threshold("relative/config/dir", self.STATE_KEY, "relative/config/dir")
-        assert result.returncode == 0
-        assert result.stdout.strip() == "2"
-
     def test_empty_state_key_argument_prints_the_no_latch_value(self, tmp_path):
         """An empty key, as on detached HEAD, prints the no-latch value even
         when another key's latch exists in the config dir."""
         config_dir = self._config_dir(tmp_path)
         self._write_latch(config_dir)
         result = _architect_consult_threshold(str(config_dir), "", str(config_dir))
-        assert result.returncode == 0
-        assert result.stdout.strip() == "2"
-
-    def test_config_keys_psv_missing_prints_the_default_cap(self, tmp_path):
-        """A missing schema is not read around through the legacy pilot
-        sentinel, so the pilot sentinel present still prints the default."""
-        config_dir = self._config_dir(tmp_path)
-        enable_round2_pilot(config_dir)
-        isolated_hooks_dir = _isolated_hooks_dir_missing_config_keys_psv(tmp_path)
-        result = _architect_consult_threshold(
-            str(config_dir), self.STATE_KEY, str(config_dir), hooks_dir=isolated_hooks_dir
-        )
         assert result.returncode == 0
         assert result.stdout.strip() == "2"
 
@@ -424,81 +366,6 @@ class TestLibReviewerRoundStateKeyValueIndependence:
         value_after = _state_value(repo)
         assert key_before.stdout == key_after.stdout
         assert value_before.stdout != value_after.stdout
-
-
-class TestLibReviewerRoundStateCap:
-    """Contract for _lib_reviewer_round_state_cap. Must always print a valid
-    integer to stdout and never fail silently."""
-
-    def test_default_cap_without_pilot_sentinel(self, tmp_path):
-        config_dir = tmp_path / "config-dir"
-        config_dir.mkdir()
-        result = _state_cap(str(config_dir))
-        assert result.returncode == 0
-        assert result.stdout.strip() == "2"
-
-    def test_cap_is_one_with_pilot_sentinel_present(self, tmp_path):
-        """Legacy fallback arm: no claude-config.toml row, so _config_value
-        falls back to the raw legacy-file presence probe."""
-        config_dir = tmp_path / "config-dir"
-        config_dir.mkdir()
-        (config_dir / ".round-consult-round2-pilot").touch()
-        result = _state_cap(str(config_dir))
-        assert result.returncode == 0
-        assert result.stdout.strip() == "1"
-
-    def test_cap_is_one_with_toml_key_true_and_no_legacy_file(self, tmp_path):
-        """TOML arm: round_consult_round2_pilot = true resolves the cap
-        without any legacy sentinel file present."""
-        config_dir = tmp_path / "config-dir"
-        config_dir.mkdir()
-        (config_dir / "claude-config.toml").write_text(
-            "round_consult_round2_pilot = true\n"
-        )
-        result = _state_cap(str(config_dir))
-        assert result.returncode == 0
-        assert result.stdout.strip() == "1"
-
-    def test_default_cap_when_toml_key_false_overrides_legacy_file(self, tmp_path):
-        """TOML-wins-over-legacy precedence: an explicit false in
-        claude-config.toml overrides a stale legacy sentinel file."""
-        config_dir = tmp_path / "config-dir"
-        config_dir.mkdir()
-        (config_dir / ".round-consult-round2-pilot").touch()
-        (config_dir / "claude-config.toml").write_text(
-            "round_consult_round2_pilot = false\n"
-        )
-        result = _state_cap(str(config_dir))
-        assert result.returncode == 0
-        assert result.stdout.strip() == "2"
-
-    def test_default_cap_when_config_keys_psv_missing(self, tmp_path):
-        """Pins the always-valid-integer contract when config-keys.psv
-        itself is missing (interrupted stow-relink/git-pull), not merely an
-        unreadable CLAUDE_CONFIG_DIR -- _config_enabled's exit 3 propagates
-        through the `if` as false, so the cap resolves the safe default."""
-        config_dir = tmp_path / "config-dir"
-        config_dir.mkdir()
-        isolated_hooks_dir = _isolated_hooks_dir_missing_config_keys_psv(tmp_path)
-        env = dict(os.environ)
-        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
-        result = subprocess.run(
-            ["bash", "-c", f'. "{isolated_hooks_dir / "_lib.sh"}"; _lib_reviewer_round_state_cap'],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-        assert result.returncode == 0
-        assert result.stdout.strip() == "2"
-
-    def test_default_cap_on_unresolvable_config_dir(self):
-        """A relative CLAUDE_CONFIG_DIR fails _lib_config_dir's own
-        resolution -- the cap must still print the default rather than
-        leaving stdout empty."""
-        result = _state_cap("relative/config/dir")
-        assert result.returncode == 0
-        assert result.stdout.strip() == "2"
 
 
 def _merge_tree_base(repo: Path) -> str:

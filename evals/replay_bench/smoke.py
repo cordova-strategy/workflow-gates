@@ -18,14 +18,21 @@ from replay_bench import arms as arms_mod
 from replay_bench import checks, smoke_pass
 from replay_bench import tasks as tasks_mod
 from replay_bench.account import Account
-from replay_bench.attempt import Launch, RunSettings
+from replay_bench.attempt import NO_RETRY_REASONS, Launch, RunSettings
 from replay_bench.campaign import ATTEMPTS_DIR_NAME, CAMPAIGNS_DIR_NAME, SPEND_NAME, STORE_DIR_NAME
+from replay_bench.provenance import NO_READING
 from replay_bench.runner import BlockOutcome, RunOutcome, run_block
 from replay_bench.spend import SpendAppendError, SpendFile
 
 SMOKE_ARM_NAMES = (arms_mod.TOOLKIT.name, arms_mod.BARE.name)
 CONDITION_READ_GRANT_DENIED = "read-grant-denied"
 CONDITION_READ_GRANT_UNEXERCISED = "read-grant-unexercised"
+READ_GRANT_UNEXERCISED_NO_EDIT_HINT = (
+    f"; the toolkit run made no {', '.join(checks.WRITE_TOOL_NAMES[:-1])} or {checks.WRITE_TOOL_NAMES[-1]} call that "
+    "ran, so the reviewer-file Reads the self-review requires after an edit may not have been triggered"
+)
+# The printed nominal ceiling still counts two attempts per run, as an upper bound.
+SMOKE_NO_RETRY_REASONS = NO_RETRY_REASONS | {review_runner.MISSING_REASON_TIMEOUT}
 
 
 @dataclass(frozen=True)
@@ -42,12 +49,22 @@ def _shown(values) -> str:
     return "[" + ", ".join(repr(value) for value in values) + "]"
 
 
+def _denied_call_label(call: dict) -> str:
+    return call["tool"] if call["command"] is None else f"{call['tool']}: {call['command']}"
+
+
+def _file_call_label(call: dict) -> str:
+    return f"{call['tool']} {call['path']} ({call['status']})"
+
+
 def format_run_report(arm_name: str, outcome: RunOutcome) -> list[str]:
     record = outcome.record
     status = "ok" if record.is_ok else f"missing ({record.missing_reason})"
     lines = [f"[{arm_name}] status: {status}"]
     if record.missing_detail:
         lines.append(f"  detail: {record.missing_detail}")
+    if record.empty_final_text:
+        lines.append("  empty final text: the run ended with no text")
     loads = {load_class: sorted(paths) for load_class, paths in record.subagent_loads.items()}
     lines.append(f"  subagent instruction loads: {loads!r}")
     lines.append(f"  first-turn prompt size: {record.first_turn_prompt_size}")
@@ -57,13 +74,27 @@ def format_run_report(arm_name: str, outcome: RunOutcome) -> list[str]:
     lines.append(f"  other absolute paths outside the fixture: {_shown(record.other_outside_fixture_tokens)}")
     lines.append(f"  out-of-session paths: {_shown(record.out_of_session_paths)}")
     lines.append(f"  permission denials: {record.permission_denials}")
+    lines.append(f"  denied tool calls: {_shown(_denied_call_label(call) for call in record.denied_tool_calls)}")
     denied_allow_list = [read["path"] for read in record.allow_list_reads if read["denied"]]
     lines.append(f"  denied Reads of allow-list paths: {_shown(denied_allow_list)}")
     lines.append(f"  denied Reads of other toolkit files: {_shown(record.denied_other_toolkit_reads)}")
     if arm_name == arms_mod.TOOLKIT.name:
         ran = sum(1 for read in record.allow_list_reads if not read["denied"])
         lines.append(f"  Reads of allow-list paths that ran: {ran}")
+    transcript = outcome.final.transcript
+    if transcript is None:
+        lines.append("  file tool calls: not shown, the transcript is not available")
+    else:
+        incompleteness = checks.transcript_incompleteness_signals(transcript)
+        caveat = f" (list may be incomplete: {'; '.join(incompleteness)})" if incompleteness else ""
+        lines.append(
+            f"  file tool calls{caveat}: {_shown(_file_call_label(call) for call in checks.file_tool_calls(transcript))}"
+        )
     metrics = record.metrics or {}
+    if record.metrics is None:
+        lines.append("  changed paths: not captured")
+    else:
+        lines.append(f"  changed paths: {_shown(record.metrics['changed_paths'])}")
     lines.append(
         f"  non_file_entries: {metrics.get('non_file_entries', 0)}, ignored_paths: {record.ignored_paths_count}, "
         f"undecodable_files: {metrics.get('undecodable_files', 0)}"
@@ -71,7 +102,8 @@ def format_run_report(arm_name: str, outcome: RunOutcome) -> list[str]:
     if metrics:
         lines.append(
             f"  metrics: non-test code lines {metrics['line_counts']['non_test']['code']}, "
-            f"comment-plus-docstring words {metrics['comment_words']['non_test']}"
+            f"test code lines {metrics['line_counts']['test']['code']}, "
+            f"non-test comment-plus-docstring words {metrics['comment_words']['non_test']}"
         )
     lines.append(
         f"  cost: ${record.total_cost_usd:.2f}, fixture build: {record.fixture_build_s}, wall clock: {record.wall_clock_s:.1f} s"
@@ -116,7 +148,15 @@ def evaluate_conditions(block: BlockOutcome, account: Account) -> tuple[list[tup
         if any(read["denied"] for read in reads):
             failed.append((CONDITION_READ_GRANT_DENIED, "a toolkit Read of an allow-list path was denied"))
         if not any(not read["denied"] for read in reads):
-            failed.append((CONDITION_READ_GRANT_UNEXERCISED, "no toolkit Read of an allow-list path ran"))
+            detail = "no toolkit Read of an allow-list path ran"
+            toolkit_transcript = toolkit_final.transcript
+            if (
+                toolkit_transcript is not None
+                and not checks.transcript_incompleteness_signals(toolkit_transcript)
+                and not checks.made_write_call_that_ran(toolkit_transcript)
+            ):
+                detail += READ_GRANT_UNEXERCISED_NO_EDIT_HINT
+            failed.append((CONDITION_READ_GRANT_UNEXERCISED, detail))
     if toolkit_final.completed and bare_final.completed and toolkit_final.log is not None:
         body_term, margin, claude_md_chars, rule_chars = calibration_terms(account, toolkit_final)
         verdict = checks.block_calibration_verdict(
@@ -155,11 +195,12 @@ def run_smoke(
     try:
         smoke_pass.smoke_pass_path(config.local_dir, account.key).unlink(missing_ok=True)
         spend = SpendFile(campaign_dir / SPEND_NAME, budget_cap_usd=config.budget_cap_usd)
+        # Smoke persists no run records, so it carries no runner reading.
         settings = RunSettings(
             campaign_id=campaign_id, attempts_root=campaign_dir / ATTEMPTS_DIR_NAME, local_dir=config.local_dir,
             model_id=config.model_id, budget_cap_usd=config.budget_cap_usd, timeout_s=config.timeout_s,
             fixture_git_timeout_s=config.fixture_git_timeout_s, run_store=run_store, spend=spend,
-            runner_environ=runner_environ, launch=launch,
+            runner_environ=runner_environ, launch=launch, runner=NO_READING, no_retry_reasons=SMOKE_NO_RETRY_REASONS,
         )
         try:
             block = run_block(settings, task, account, SMOKE_ARM_NAMES, 1, config.seed, EnvironmentReference())
@@ -174,6 +215,9 @@ def run_smoke(
                 print("\n".join(format_run_report(arm_name, outcome)))
         failed, printed = evaluate_conditions(block, account)
         print("\n".join(printed))
+        for arm_name in SMOKE_ARM_NAMES:
+            if any(outcome.record.ended_without_text_or_change for outcome in block.outcomes_for(arm_name)):
+                print(f"no deliverable: the {arm_name} run ended with no text and no captured change")
         for name, text in failed:
             print(f"failed: {name}: {text}")
         if failed:

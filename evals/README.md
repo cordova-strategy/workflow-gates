@@ -273,9 +273,10 @@ once per sample because priming is shared. The priming prompt **forbids delegati
 context, not the parent's, defeating the warm-up purpose.
 
 **Session cleanup.** Session files are stored externally at `<config-dir>/projects/<hash>/` (`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`)
-where `<hash>` is the dispatch project's absolute path with `/` replaced by `-`. The
+where `<hash>` is the dispatch project's directory name, defined in `docs/transcript-analysis.md` § "Terms". The
 harness cleans this directory in its `finally` block for both warm and cold runs (cold
 runs also accumulate session files that `shutil.rmtree` on the tempdir does not reach).
+On macOS, `run_skill_evals.py`'s cleanup may leave its store, because its temp path runs through the `/var` symlink.
 
 **What behavioral-dispatch actually measures.** Native delegation propensity
 under a warmed context window, not skill-body efficacy — the model never
@@ -712,6 +713,55 @@ Tests: `evals/test_measure_main_session_rule_adherence.py` and
 `evals/test_main_session_rule_adherence_fixtures.py`, scripted launcher and
 recorded or synthetic streams, no live sessions.
 
+## Skill re-injection eval
+
+`measure_skill_reinjection.py` is a separate, hand-run instrument — not a skill
+eval. One headless `claude -p` session invokes two generated skills, then
+`/compact`. The script prints the length of each skill copy Claude Code
+re-attached after that compaction, and whether it cut that copy. It prints
+measurements, never a pass or fail. Its design is in
+[`.claude/plans/skill-char-cap.md`](../.claude/plans/skill-char-cap.md).
+This file's "Why local only — never CI" section applies: the run is one paid
+session.
+
+```bash
+scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
+  --budget-cap-usd <usd> --timeout-s <seconds> --json /tmp/skill-reinjection.json
+```
+
+Set both caps above the observed values under "Runtime cost" below. Both are
+required and have no default. Spend can pass the `--max-budget-usd` cap that
+`--budget-cap-usd` sets.
+
+The exit code is 0 whenever the script finishes without raising, even after a
+timeout or a failed session. Read `timed_out`, `exit_status` and each result's
+`subtype` in the report.
+
+`--timeout-s` bounds the `claude -p` session, not the script. `--help` prints
+how much longer the script can run, plus the analysis, so set any outer time
+limit above that. The outer limit must send SIGTERM: the script routes it into
+`KeyboardInterrupt`, which kills the child. SIGKILL cannot be routed, so it
+strands the child and the temporary project directory.
+
+The script never deletes the session's transcript store. It prints the store's
+path, and you delete that directory by hand once you have read the run. Check
+that it holds no other session before you delete it. The `--json` report holds
+that path and the run's stderr, so point it outside the repository.
+
+The run passes no `--model`, so the child uses the default model the CLI
+resolves, and the report's `model` field names it.
+
+Runtime cost: one run on 2026-12-05 (Claude Code 2.1.337, `claude-sonnet-5-5`)
+took 10.3 s and reported a final `total_cost_usd` of 0.1415. That figure
+belongs to `claude-sonnet-5-5` and does not carry over to another model.
+`total_cost_usd` is the nominal dollar unit described under "Costs are nominal
+dollars" in the "Main session rule adherence gate" section above, so under
+subscription auth it is a unit of account, not a charge. Whether the figure
+covers the `/compact` turn is unverified.
+
+Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
+synthetic transcripts, no live sessions.
+
 ## Review bench
 
 The review bench (`evals/review_bench/`) measures whether a reviewer read-rule change
@@ -759,6 +809,9 @@ scripts/venv-run.sh python3 evals/run_review_bench.py freeze --k 10 --campaign-s
 # Compute a campaign's verdicts:
 scripts/venv-run.sh python3 evals/run_review_bench.py analyze \
   --reviewer-records-path <reviewer.jsonl> --judge-records-path <judge.jsonl> --k 10
+
+# Simulate the false-adopt and power rates of the sign-flip test and fixture t-interval on synthetic data (no model, no spend):
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric recall --k 10 --fixtures 20 --replicates 200
 ```
 
 `mine-pr-comments` needs an authenticated `gh` for github.com. The ambient
@@ -837,8 +890,9 @@ content into a committed file or another private-project-adjacent surface.
 
 `confirm` is the engineer's approval step. It reads every `.local/`
 candidate that is not yet in `defects.json`, ordered by source (`review-round`,
-then `pr-comment`, then `szz`) and then by the miner's own order, so an early
-`q` never starves the source whose transcripts age out. For each one it checks
+then `pr-comment`, then `szz`), then by the at-base flag below (`no` last), and
+then by the miner's own order, so an early `q` never starves the source whose
+transcripts age out. For each one it checks
 the schema, that its path exists at its introducing commit, and, when the
 candidate has a description, the description-provenance check against every
 `.local/` excerpt. It then prompts `[y/n/q]` for each candidate that passes, except one that `--source`, `--ids-file`, or the declined
@@ -857,6 +911,23 @@ IDs described below leave out. The prompt shows:
   `lines_exist_at_introducing_head`, `reviewer_could_have_caught_it`, and
   `file_is_markdown`. A field the miner hard-coded rather than computed is
   labeled "unchecked default".
+
+The prompt prints `at base: yes`, `at base: no`, or `at base: unknown` on its
+own line after `path:`. `yes` means the path exists in the base commit's tree,
+and `no` means it does not, so a new file reads `no`. A renamed path also reads
+`no`, so a rename with edits reads `no` although its diff has hunks. `unknown`
+means a git timeout. Within each source, `confirm` prompts for the `no`
+candidates last and ranks `unknown` with `yes`. The flag is a preference, not a
+filter: every candidate still prints and takes a `y` or `n`.
+
+`confirm` computes `file_is_added` for each candidate and stores it on the
+confirmed record. The engineer does not rule on it. It is true when the
+candidate's path has status `A` in `git diff --find-renames` from the base to
+the head commit, so a new file, a copy, and a rename too dissimilar to pair are
+added, and a rename with or without edits is not. A candidate whose base commit
+does not resolve is rejected before the first prompt. On the `--answers-file`
+route, an `n` row for such a candidate is skipped as rejected and not recorded
+as declined.
 
 A candidate that shares its head, fix, and path with a candidate from another
 source is annotated with that candidate's ID, source, and status (confirmed,
@@ -881,8 +952,8 @@ every candidate still runs the checks, so the provenance check still sees every
 excerpt.
 
 `--ids-file FILE` restricts the prompts to the candidate IDs a UTF-8 text file
-lists, and prompts for them in the file's order instead of the source order. It
-combines with `--source` as an intersection.
+lists. The file selects candidates and `confirm` orders them, so the file's own
+order carries nothing. It combines with `--source` as an intersection.
 
 The file holds one ID per line. Blank lines and lines starting with `#` are
 skipped. A `#` after an ID is part of the line, so `c-1  # note` names an
@@ -968,11 +1039,18 @@ before any prompt.
 
 After the last prompt, `confirm` pins each accepted candidate's fix
 commit under `refs/review-bench/`, then appends the candidates to
-`defects.json`, each with `file_is_markdown` and the candidate's own path (the
-head path for a `pr-comment`). An interrupt in that pin-and-write phase can
-leave earlier pins in place and writes no defect. `confirm` aborts
-when `defects.json` differs from what it loaded. It prints model-derived text
-with control characters as backslash escapes.
+`defects.json`, each with `file_is_markdown`, the computed `file_is_added`, and
+the candidate's own path (the head path for a `pr-comment`). Every command
+loads the defects file through `load_confirmed_defects`, which refuses a file
+whose records lack `file_is_added`, `confirm --defects-path` included. To
+migrate such a file, add a boolean `file_is_added` to each record, computed by
+`fixture_repo.path_is_added(repo_dir, base_commit, head_commit, path)`. Write
+the list back as `json.dumps(records, indent=2, sort_keys=True)` plus a
+trailing newline, the format `save_confirmed_defects` writes.
+An interrupt in that pin-and-write phase can leave earlier pins in place and
+writes no defect. `confirm` aborts when `defects.json` differs from what it
+loaded. It prints model-derived text with control characters as backslash
+escapes.
 
 Without `--answers-file`, `confirm` needs a terminal on stdin. Without one it runs every check that
 needs no typed input, prints the rejections, writes and pins nothing, prints
@@ -1023,7 +1101,8 @@ model IDs, K, delta, alpha, N_min, the planning variance, the bootstrap's
 resample count and seed, the campaign seed, the kappa floor, the retry and
 missing-run rule, the later-arm certification rule, the gating rule as a
 record (which `(source, file_is_markdown)` cells land in the code gate, the
-markdown gate, and the secondary stratum, and the fixture cluster key
+markdown gate, and the secondary stratum, the rule that an added defect belongs
+to the added stratum whatever its cell, and the fixture cluster key
 `(base_commit, head_commit)`), each gate's distinct-fixture and defect counts,
 the environment (CLI version and ambient config commit at freeze), main's
 commit SHA (for reference only), the confirmed defect IDs, and sha256 hashes of the
@@ -1131,16 +1210,34 @@ arms; a later arm's own snapshot is a hand-applied diff of
 
 ### Reading the report
 
-`analyze` computes every figure per gate. The code gate holds non-markdown
-`szz` and `review-round` defects, and the markdown gate holds markdown
-`review-round` and `pr-comment` defects. The two remaining cells, a
-non-markdown `pr-comment` and a markdown `szz`, form the secondary stratum,
-which is reported and never gates. `analysis.GATING_RULE` and
-`analysis.certify_later_arm` are the authority for membership and for how the
-gates combine into a certification. The intervals are a paired cluster
-bootstrap that resamples fixtures, the `(base_commit, head_commit)` pair, so
-two defects on one fixture do not narrow an interval. A gate is short when its
-kept defects span fewer than N_min distinct fixtures.
+`analyze` computes every figure per gate. `analysis.gate_of` first sends every
+defect whose `file_is_added` is true to the added stratum, whatever its source
+and kind. The code gate then holds non-added, non-markdown `szz` and
+`review-round` defects, and the markdown gate holds non-added markdown
+`review-round` and `pr-comment` defects. The two remaining cells, a non-added
+non-markdown `pr-comment` and a non-added markdown `szz`, form the secondary
+stratum. The added and secondary strata are reported and never gate.
+`analysis.GATING_RULE` and `analysis.certify_later_arm` are the authority for
+the gate cells and for how the gates combine into a certification. An added
+defect counts toward no gate's defect or fixture count, so a fixture holding
+both a gate defect and an added defect counts in both, and the per-gate and
+added fixture counts do not add up to the total. The top-level counts
+(`confirmed_defects`, `kept_defect_ids`, the baseline-mode
+`dropped_defects_recall`, and the stderr totals) span the gates and both
+strata. Only the `gates.<name>` sections are gate-scoped.
+
+The intervals are a paired cluster bootstrap that resamples fixtures, the
+`(base_commit, head_commit)` pair, so two defects on one fixture do not narrow
+an interval. A gate is short when its kept defects span fewer than N_min
+distinct fixtures.
+
+The added stratum is descriptive evidence on how the read rule behaves in
+created files. It is never cited toward or against certifying a later arm, and
+at its size its interval cannot support "no difference". It is not a random
+sample of added candidates. It holds the engineer-confirmed added fixtures that
+reached it by one of three routes: a seeded draw of added candidates, records
+already in `defects.json` that are added, and engineer-confirmed audit-sample
+members of a model screen.
 
 The `--out` report holds:
 
@@ -1153,8 +1250,10 @@ The `--out` report holds:
   `baseline_sensitivity.verdict` (read from the baseline report),
   `recall_noninferiority`, `precision_noninferiority`, and the gate's
   `outcome`.
-- `per_source` and `secondary_stratum`: the same figures per `source` and for
-  the secondary stratum, with no verdict key.
+- `per_source`, `added_stratum` and `secondary_stratum`: the same figures per
+  `source` and for each stratum, with no verdict key. `per_source` includes
+  added defects. The `observed_sigma_d` map has an `added` entry beside the
+  gates.
 - `n_min`, and in a later arm's mode `certification` (`certified`,
   `not-certified`, or `inconclusive`).
 - In baseline mode, `freeze_identity` (the harness closure hash, every frozen
@@ -1429,7 +1528,7 @@ restricted to 0700 at startup, and the command exits 2 if it cannot be.
 ### Runtime cost
 
 - **Reviewer runs:** `2 x N x K`, where N counts every confirmed defect, the
-  secondary stratum's included. A baseline that can certify a later arm needs
+  secondary and added strata's included. A baseline that can certify a later arm needs
   each gate at N_min fixtures, so at K = 10 that is at least 252 fixtures and
   5,040 runs. One gate at N_min is 2,520 runs, the floor of a baseline that
   cannot certify. The expected cost is that count times
@@ -1509,13 +1608,111 @@ Reading `summarize`'s primary outcome:
 A paired difference is meaningful when the `toolkit` arm's figure is at least
 20% above or below the `bare` arm's.
 
+`summarize` also reports a secondary outcome, Python docstring lines per 100
+added non-test code lines. It covers only the tasks the primary difference
+pairs, so a task with no valid run in one arm enters neither arm's rate. It
+prints each arm's rate pooled over the paired tasks, the merged commits'
+(reference) rate over the same tasks, and for each paired task the `toolkit` and
+`bare` rates. A one-arm campaign (`--arm` with a single arm) has no paired
+task, so every rate in the secondary outcome prints `n/a`. A task's rate is its
+valid runs' mean docstring lines over their mean code lines. The pooled rate
+weights each task by its code lines. The rates carry no interval.
+
+`summarize` then reports two further secondary outcomes that separate how
+often an agent writes a docstring from how long each one is. Both cover Python
+class and function docstrings in non-test files, over the primary difference's
+paired tasks. Each prints the `toolkit` figure, the `bare` figure, the merged
+commits' (reference) figure and the `toolkit - bare` difference with a 95%
+bootstrap interval and the count of resamples dropped because an arm's
+denominator summed to zero. Both pool as the primary outcome does: a ratio of
+sums over each task's mean per valid run. Neither carries a threshold.
+
+- Words per new docstring is the words in new docstrings over the count of new
+  docstrings. A new docstring is a class or function docstring that has a
+  non-empty line range and whose lines are all added.
+  - A module docstring is not one.
+  - A one-line docstring on its `def` line is not one, since its line is also
+    code.
+  - A docstring that gains lines inside an existing one is not one.
+  - A docstring written whole onto an existing definition is one.
+
+  The share below counts a definition as undocumented when its one-line
+  docstring shares its `def` or `class` line, since that docstring is not
+  counted as new.
+- The share of new definitions with a new docstring is the count of new
+  definitions whose docstring is new over the count of new definitions. A new
+  definition is a class or function, methods and nested ones included, whose
+  `def` or `class` line and the first line of whose first body statement are
+  both added. A signature edit alone is no new definition. A docstring added
+  to an existing definition without a signature edit enters the first figure
+  and not this one, so the share stays between 0 and 1.
+
+The counts see added line numbers only, so a rewritten line reads as a new
+one. The cases that follow from this are:
+
+- An edit to both a definition's `def` or `class` line and the first line of
+  its body counts that definition as new.
+- An edit to a signature together with a line inserted at the top of its body
+  counts that definition as new.
+- An edit to a definition whose body sits on its `def` line counts that
+  definition as new.
+- An edit to a one-line docstring on its own line counts that docstring as new.
+- Git's line alignment can also misattribute added lines, so a new
+  definition's first body line can read as unchanged and the definition goes
+  uncounted. This is a limit of the line-set approach, and the counts are noisy
+  at that edge.
+
+A multi-line docstring is new under the rule in the words-per-new-docstring
+bullet above. The tests in `evals/test_replay_bench_comment_metrics.py` pin the
+rewritten-line cases.
+
+A Python file the parser rejects adds nothing to either figure, while the
+primary outcome's code lines still include it. A figure prints:
+
+- `n/a` when no paired task exists.
+- `n/a` when its denominator sums to zero.
+- `n/a`, for the reference, when the reference is unavailable or lacks the
+  paired tasks.
+- `not measured`, with the count of paired tasks lacking the counts, when any
+  valid run of a paired task, or a reference entry, predates the counts.
+
+A campaign or task set recorded before the counts keeps its records and reads
+`not measured`. Mining a task set again records the counts for the reference.
+
+Start, resume and summarize a campaign from checkouts that all have the
+`python_definition_counts` key or all lack it. A checkout that lacks the key
+still loads a task set mined with it, drops the counts and computes a different
+`task_set_hash`.
+
+Reading these two figures, and only these, since the 20% rule above stays the
+primary outcome's alone:
+
+- A nonzero dropped count means the interval covers only the resamples in
+  which neither arm's denominator summed to zero. A large share dropped makes
+  the readings below unreliable, because the surviving resamples over-represent
+  the tasks that carry the denominator.
+- A gap whose 95% interval covers zero is a null.
+- Any other gap is read with its sign: `toolkit` below `bare` means the
+  toolkit lowers the figure.
+- An effect on only some tasks can read as a null, because the interval also
+  carries the variation between tasks.
+
+The per-task lines and their task IDs stay in local output. So do the `run`
+progress lines and the halt messages, which print the same IDs beside per-task
+spend and ok and missing counts. An ID is two parts joined by a hyphen: the
+first 8 hex digits of the SHA-256 of the source repository's path, then the
+first 12 hex digits of the task's commit, unhashed. The commit half is not
+hashed, so it names a commit in any public repository. A per-task figure
+therefore identifies a repository and a commit.
+
 This file's "Why local only — never CI" section applies: every run is a paid
 `claude -p` session. The bench needs the Python floor stated in the
 repository root's `README.md` § "Requirements", git 2.32 or newer,
 Claude Code 2.1.271 or newer and `direnv` on `PATH`. Run it through
 `scripts/venv-run.sh python3`. Results are not a publication instrument,
 because the runner refuses no wider corpus. The design lives in
-`.claude/plans/docstring-verbosity-experiment.md`.
+`.claude/plans/docstring-verbosity-experiment.md`, and the design of the two
+per-docstring figures in `.claude/plans/replay-bench-per-docstring-metrics.md`.
 
 ### Usage
 
@@ -1578,10 +1775,37 @@ once the set changes.
 - `--trusted-author` is required and repeatable. It reads raw author
   identities, so a `.mailmap` cannot widen it.
 - `--rev`, `--max-count`, `--max-tasks`, `--max-files`, `--min-code-lines`,
-  `--max-code-lines` and `--max-prompt-chars` bound the selection. An integer
-  limit below 1 is refused.
+  `--max-code-lines`, `--max-test-code-lines` and `--max-prompt-chars` bound
+  the selection. An integer limit below 1 is refused. `--max-code-lines` and
+  `--min-code-lines` count added non-test code lines, and
+  `--max-test-code-lines` (default 300) counts added test code lines.
+- `tasks` skips, under the reason `subject-only-brief`, a commit whose brief
+  has no non-blank line after its subject. A merge commit counts as having a
+  body when it merged at least one commit, since its brief then lists the
+  merged subjects. A body made only of trailers such as `Co-Authored-By:` still
+  counts as a body. The check runs after the line-count checks, so a commit
+  skipped for its line counts keeps that reason.
 - `--max-base-mb` bounds the base tree's blobs, in units of 10^6 bytes, and
   `--max-base-entries` bounds its entry count. They default to 100 and 12,500.
+- Re-mine a task set after any change to one of these:
+  - The fixture rule below, which fixes each task's changed paths and
+    reference metrics at mining time.
+  - How `tasks` selects commits, since the selection checks run only at
+    mining time.
+  - The inner prompt, since `--max-prompt-chars` measures the prompt as it
+    rendered at mining time.
+
+  Neither the task-set hash nor the manifest records any of these, so a resume
+  does not refuse a set mined under another rule.
+- A task's fixture drops the entries that would load a checkout's own
+  instructions, each matched case-insensitively:
+  - Everywhere, every `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`. At the
+    root, also the `.claude` directory and the `.mcp.json` file.
+  - A `.claude` directory below the root keeps its `scripts` subdirectory and
+    loses every other entry, so a commit that changes only files under
+    `claude/.claude/scripts/` stays a task.
+  - A `.claude` nested under a kept `scripts` subdirectory goes in full.
+  - A changed path the fixture drops does not count as a task's changed path.
 - `tasks` prints the kept and skipped counts by reason, the largest kept tasks
   by base-tree size and by entry count, and every raw author and committer
   identity among the commits examined, so you can see whom the trust list
@@ -1694,17 +1918,55 @@ states the same constraint.
 
 `smoke` runs one block of one run per arm (`toolkit` and `bare`) on the task
 you name, and takes no `--k`. It prints its nominal cost ceiling before the
-first launch. For each run it prints the status, instruction loads by class,
+first launch. The ceiling counts two attempts per run, the most a smoke run can
+make. For each run it prints the status, an `empty final text` line
+when the run ended with no text, instruction loads by class,
 the first-turn prompt size, the Bash commands, out-of-fixture paths, the
-permission-denial count, the allow-list Reads, the change's metrics, the cost,
-the fixture-build seconds and the wall clock. A smoke run removes the
-account's earlier smoke-pass record before it launches, and a pass writes a
-new one.
+permission-denial count, the allow-list Reads, the file tool calls, the changed
+paths, the change's metrics, the cost, the fixture-build seconds and the wall
+clock. Some of these lines need explaining:
+
+- `file tool calls` lists each Read, Edit, MultiEdit, Write and NotebookEdit
+  call in transcript order as `<tool> <path> (<status>)`. A call whose path is
+  missing or not a string shows `None` as its path.
+  - The status is `ran` for a call answered with no recorded permission
+    denial, `denied`, or `unanswered` for a call with no result. `ran` does not
+    mean the call took effect.
+  - When the transcript is torn, has skipped lines or cannot be read, the line
+    says the list may be incomplete and names which of those fired.
+  - When the transcript is not available, the line says so instead of listing
+    calls.
+- `changed paths` lists the paths the captured change holds.
+  - The capture honors gitignore, so the line leaves out a new file at an
+    ignored path.
+  - `[]` does not show that the run changed nothing, even when the next line's
+    `ignored_paths` count is 0, because that count skips the root `.claude/`.
+  - A run that ended missing prints `not captured`.
+- `metrics` gives the non-test code lines, the test code lines and the non-test
+  comment-plus-docstring words.
+
+The whole printout stays in local output, because it can hold Bash commands,
+absolute paths and the source repository's file names.
+
+A smoke run removes the account's earlier smoke-pass record before it launches,
+and a pass writes a new one.
 
 The `smoke` task must modify a file the base tree holds that one of the
 account's rules matches, because the `toolkit` run's rule load is the positive
 control. An account whose history keeps no such task needs a larger
 `--max-count` or another source repo.
+
+Choose a small change that its brief specifies. These criteria are a rule of
+thumb, not a measured bound:
+
+- The brief has a body that specifies the behavior, not only a subject line.
+- The brief has no `Plan:` bullet that points at a `.claude/plans/` file,
+  since the fixture prunes `.claude/` and the agent cannot read the plan.
+- The change touches at most 3 paths, adds about 30 or fewer non-test code
+  lines and about 200 or fewer test code lines.
+- The change does not depend on a pruned path such as `CLAUDE.md` or `.claude/`.
+  See the fixture rule in the Tasks section: a pruned path is absent from the
+  fixture and does not count as a changed path.
 
 Each failed condition prints as `failed: <name>: <text>`, and the last line
 names the first one. A run that ended missing prints
@@ -1715,8 +1977,8 @@ section below. These names can appear:
   lacks a load the check expects. Those are the dispatcher's `session_start`
   load of the account's `CLAUDE.md` and, for the block calibration, a rule
   load in the `toolkit` subagent. A `toolkit` run that reads no rule-matching
-  file fails it too, so check the printed loads and the transcript before
-  blaming the hook.
+  file fails it too, so check the printed loads and the `file tool calls` line
+  before blaming the hook.
 - `arm-leak`: a `bare` run loaded or reached a file it should not have. That
   is a subagent instruction load outside the fixture, a dispatcher load other
   than the account's `CLAUDE.md`, or a Read or Bash command that reaches the
@@ -1727,12 +1989,16 @@ section below. These names can appear:
   fails it too.
 - `read-grant-denied`: a `toolkit` Read of a path on the allow list was denied.
 - `read-grant-unexercised`: no `toolkit` Read of an allow-list path ran, so the
-  grant shows nothing. A denied Read of a toolkit file off the list prints by
-  name and fails nothing.
+  grant shows nothing. The detail adds that the reviewer-file Reads
+  `code-writer`'s self-review requires after an edit may never have been
+  triggered. It does so when the `toolkit` run's `file tool calls` line shows
+  a list with no incompleteness caveat, and that list holds no Edit,
+  MultiEdit, Write or NotebookEdit call that ran.
 
-A `bare` Read of a listed path fails `arm-leak`, never `read-grant-denied`.
-`smoke` also prints an exclude note: whether the `bare` run read a file that
-triggered a rule load in the `toolkit` run. The note never gates a pass.
+A `bare` Read of a listed path fails `arm-leak`, never `read-grant-denied`. A
+denied `toolkit` Read of a toolkit file off the list prints by name and fails
+nothing. `smoke` also prints an exclude note: whether the `bare` run read a file
+that triggered a rule load in the `toolkit` run. The note never gates a pass.
 
 The residual: a `bare` run that reads no rule-matching file passes without
 testing the exclude. The block calibration's body term is a character-count
@@ -1763,10 +2029,63 @@ The `campaign <id>` line, the uncharged-attempts line, a resume's spend line,
 the ceiling line and each progress line are flushed as they print, so a
 detached run's redirected output shows them as they happen.
 
+The `campaign <id>` line ends with the runner commit: the `HEAD` of the checkout
+the bench's code runs from, which need not be the config checkout that
+`read_environment_record` probes. It adds
+`with uncommitted changes under evals/` when `git status` lists a change or an
+untracked file there that the repository's own ignore rules do not ignore,
+namely its tracked `.gitignore` files and `.git/info/exclude`. No
+global ignore file applies, including the default `~/.config/git/ignore`, so a
+file that only a global ignore file ignores counts as untracked. The process
+reads the commit and the flag once, at the start of `run`'s campaign, before it
+reads each account's environment and before its first block. `summarize`
+prints the same clause on its `campaign '<id>'` line. The runner commit is
+recorded and never compared:
+
+- The manifest holds it as `runner_commit` and `runner_dirty` from the first
+  start, and each run record holds the reading of the process that ran its
+  block, the same reading for every block of that process.
+- The reading describes the checkout when the process took it, after the
+  process had loaded the bench's code, read the task set and checked each repo.
+  A branch switch, pull or `evals/` edit made while the process runs changes
+  the checkout and leaves the reading as it was.
+- A new campaign prints this checkout's reading. A resume prints the manifest's
+  and adds this checkout's reading when it differs. A manifest lacking either
+  runner field pins no reading, so its resume prints this checkout's reading
+  alone, because the later blocks run under it.
+- `summarize` names every distinct reading across the manifest and the run
+  records, with the number of records at each, when they disagree. Records
+  with no reading are listed as `no runner reading` once any other reading
+  exists, so a campaign that mixes the two never prints one lone commit. A
+  manifest lacking either runner field prints `runner commit not recorded`
+  when no run record holds a reading either.
+- An edit to `evals/` between a start and a resume halts nothing.
+- The inner-prompt text is part of what a resume must not change. A run renders
+  it at launch from `evals/`, and no manifest field pins it. A resume prints
+  this checkout's reading only when its commit or dirty flag differs from the
+  manifest's, so a prompt edit made in a checkout that was dirty at both start
+  and resume prints nothing.
+- A manifest that lacks `runner_commit` or `runner_dirty` still resumes.
+- A reading that git could not produce is null in the manifest and record, and
+  prints as unreadable.
+- A stored commit that is not a full hex object name, or a stored flag that is
+  not a boolean, reads as unreadable in the manifest. A run record holding
+  either is refused as unreadable.
+- The flag has these limits:
+  - The bench imports a config-dir helper from `claude/.claude/scripts/`, so an
+    uncommitted edit there does not set it.
+  - An entry marked `skip-worktree` or `assume-unchanged` does not set it.
+  - It holds no digest of the uncommitted diff.
+
+An older checkout refuses a run record written by this one, because it refuses a
+record with an unknown key, and this one adds `runner_commit`, `runner_dirty`
+and `empty_final_text`.
+
 After each block `run` prints one progress line: the task, each arm's `ok` and
-`missing` counts, the arms with no valid run and their reasons, the tasks
-dropped per arm since this invocation started, the block's spend, and the
-cumulative and per-account spend against their stops. A halt prints
+`missing` counts, the arms with no valid run and their reasons, the runs with
+no text and no captured change per arm, the tasks dropped per arm since this
+invocation started, the block's spend, and the cumulative and per-account spend
+against their stops. A halt prints
 `halted: <reason>` and exits 1. Before each block `run` halts if the block's
 ceiling would carry the cumulative total or the block's account past its stop.
 
@@ -1814,7 +2133,12 @@ fixtures and session stores stay until someone removes them by hand.
 ### Retry and missing reasons
 
 A failed attempt retries once on a fresh fixture, then the run is recorded
-missing with its reason.
+missing with its reason. A campaign retries a `timeout` once. `smoke` does not.
+The reasons listed below as never retrying also never retry in `smoke`.
+
+A retried run's record and `smoke` printout take their evidence from its final
+attempt alone, so an earlier attempt may have done something they do not show.
+The run's cost and wall clock sum over all its attempts.
 
 - `fixture-error` (building the fixture or generating its exclude or Read
   allow list raised) and `analysis-error` (the diff, the classifier or a
@@ -1843,6 +2167,28 @@ missing with its reason.
     `arm-leak` and `fixture-instruction-load`.
   - `result-error`, `budget` and `api-error-final-record` count as reaching the
     end.
+- A run whose transcript's last text block is blank or absent is not a failure
+  here, unlike a review bench run's `empty-findings`, because a replay run's
+  deliverable is the change it leaves in the tree:
+  - Its change is captured and measured as for any other valid run, it never
+    retries, and the record's `empty_final_text` flag is set.
+  - `summarize` counts these runs per arm in its diagnostics line, over the
+    arm's valid runs as the `no non-test code line` count is. A run that fails a
+    later check keeps the flag in its record and stays out of that count.
+  - A run that changed nothing and ended with no text is `ok` with no code line.
+    It never counts toward a failed block, so it never trips the failed-blocks
+    halt. `smoke` still passes it. It is named, with no effect on the
+    outcome, in these places:
+    - The `run` progress line, as the arm's count of runs with no text and no
+      captured change, meaning an empty final text and no changed path.
+    - The `smoke` printout, as a `no deliverable` line before the verdict.
+    - In `summarize`, the diagnostics count of runs with no non-test code line.
+    - In `summarize`, the paired outcome's exclusion for no non-test code line
+      in an arm.
+  - Every other check still applies, including `api-error-final-record`, whose
+    final record is an error message and not an empty turn.
+  - A run that narrated in an earlier turn and then ended on a tool-only or
+    thinking-only turn has a last text block, so its flag stays clear.
 
 ### Accepted residuals
 
@@ -1875,6 +2221,20 @@ missing with its reason.
   the command changed into, a path built from a variable other than `$HOME` or
   `$PWD`, a glob, a case variant of a path on a case-insensitive volume, and a
   Bash write outside the fixture, which is never an `out-of-fixture-write`.
+- **Nested `.claude/scripts` tasks.** A task that changes
+  `claude/.claude/scripts/**` has a live copy that the account's config dir
+  links to as `<config dir>/scripts/**`. Both arms launch on that config dir,
+  so every residual in this item applies to both. A Read, a Glob or a Bash
+  command that names that alias path reaches the same leak checks as the live
+  path. Two shapes are invisible to the checks:
+  - A Bash command that reaches the file only through a relative path after
+    changing directory, such as `cd ~ && cd .claude && cat scripts/<changed file>`.
+  - A read whose path starts from the `CLAUDE_CONFIG_DIR` variable and continues
+    into `scripts`, because the Bash scan expands only `~`, `$HOME` and `$PWD`.
+
+  It is unverified whether the Bash tool inherits `CLAUDE_CONFIG_DIR`, which the
+  launch sets in the session's environment for an account that has it. The bench
+  adds no permission rule that denies the alias.
 - **Uncommitted toolkit edits.** The environment drift check compares the CLI
   version and the config checkout's `HEAD` commit. It cannot see an uncommitted
   edit to a toolkit file the `toolkit` arm reads live.

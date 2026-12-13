@@ -21,10 +21,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from helpers import REPO_ROOT, init_git_repo_with_commit
+from helpers import REPO_ROOT, init_git_repo_with_commit, project_slug
 
+from ._pr_cost_helpers import _opt_in_pr_cost
 from ._review_round_helpers import _marker_write_use
-from ._routing_guard_helpers import _capture_file_text, _note_line
+from ._routing_guard_helpers import _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL, _capture_file_text, _note_line
 from .conftest import _asst, _bash_use, _priced, _skill_block, _table_cols, _tool_result, _user_msg, _write_jsonl
 
 SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
@@ -255,12 +256,12 @@ def test_transcript_analysis_pr_cost_help_exits_zero():
 def _seed_pr_cost_export_account(config_dir: Path) -> None:
     """Build one pr-cost-export account: a `projects/` subdirectory
     (declared_transcript_roots' own is_valid check requires it, even though
-    pr-cost-export never scans it), the .pr-cost-enabled opt-in sentinel, and
+    pr-cost-export never scans it), a `pr_cost_recording = true` row, and
     a single-row pr-cost ledger. The header and row are literal here rather
     than derived from the module under test -- this test invokes it as an
     opaque subprocess, so it can't import _PR_COST_LEDGER_COLUMNS."""
     (config_dir / "projects").mkdir(parents=True)
-    (config_dir / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(config_dir)
     header = (
         "host\trepo\tpr_number\tmachine\thead_branch\tmerged_at\trate_stamp\tcaptured_at"
         "\tjoin_confidence\tsupersedes\tstatus\tcache_read_usd\tcache_write_5m_usd\tcache_write_1h_usd"
@@ -472,6 +473,14 @@ def test_transcript_analysis_judgment_pair_help_exits_zero():
     assert "--truncate-chars" in result.stdout
 
 
+def test_transcript_analysis_correction_candidates_help_exits_zero():
+    """Proves, in a fresh interpreter, that build_parser calls the correction-candidates registrar."""
+    result = _run("transcript-analysis.py", "correction-candidates", "--help")
+    assert result.returncode == 0, result.stderr
+    assert "--out" in result.stdout
+    assert "--preview" in result.stdout
+
+
 def test_transcript_analysis_skill_invocation_subprocess_finds_seeded_skill_invocation(tmp_path):
     """Proves, in a fresh interpreter, that real argparse dispatches skill-invocation to cmd_skill_invocation
     through set_defaults(func=...) and that the command reads the seeded corpus."""
@@ -507,6 +516,57 @@ def test_transcript_analysis_judgment_pair_subprocess_finds_seeded_review_skill(
 
     assert result.returncode == 0, result.stderr
     assert "Skill: code-review" in result.stdout
+
+
+def test_transcript_analysis_correction_candidates_subprocess_writes_the_seeded_prompt_and_question(tmp_path):
+    """Proves, in a fresh interpreter, that real argparse dispatches correction-candidates to
+    cmd_correction_candidates through set_defaults(func=...), and that the command runs its real git check and
+    writes the scope record, the seeded typed prompt and the seeded AskUserQuestion exchange."""
+    config_dir = tmp_path / "account"
+    project_dir = config_dir / "projects" / "-home-user-bootstraprepo"
+    project_dir.mkdir(parents=True)
+    ask_input = {
+        "questions": [{
+            "question": "Which one?", "header": "Pick", "multiSelect": False,
+            "options": [{"label": "Alpha", "description": "the first"}, {"label": "Beta", "description": "the second"}],
+        }],
+    }
+    _write_jsonl(project_dir / "s.jsonl", [
+        {
+            "type": "user", "uuid": "bootstrap-u1", "timestamp": "2026-05-19T10:00:00.000Z",
+            "origin": {"kind": "human"}, "message": {"role": "user", "content": "please fix the thing"},
+        },
+        {
+            "type": "assistant", "timestamp": "2026-05-19T10:01:00.000Z",
+            "message": {
+                "role": "assistant", "model": "claude-sonnet-4-6",
+                "content": [{"type": "tool_use", "id": "toolu_bootstrap", "name": "AskUserQuestion", "input": ask_input}],
+            },
+        },
+        {
+            "type": "user", "timestamp": "2026-05-19T10:02:00.000Z",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_bootstrap", "content": "User has answered."}],
+            },
+            "toolUseResult": {"questions": [], "answers": {"Which one?": "Alpha"}},
+        },
+    ])
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    out_path = out_dir / "candidates.jsonl"
+
+    result = _run(
+        "transcript-analysis.py", "--config-dir", str(config_dir), "correction-candidates", "--projects", "*",
+        "--out", str(out_path),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{out_path}\n"
+    lines = [json.loads(line) for line in out_path.read_text().splitlines()]
+    assert [line["kind"] for line in lines] == ["scope", "prompt", "question"]
+    assert lines[1]["text"] == "please fix the thing"
+    assert lines[2]["questions"][0]["answer"] == "Alpha"
 
 
 def _seed_session_signal_account(tmp_path: Path) -> tuple[Path, Path]:
@@ -1263,12 +1323,12 @@ def test_transcript_analysis_handoff_signal_response_subprocess_dispatches_on_se
 _ROUTING_GUARD_BRANCH = "bootstrap-branch"
 
 
-def _routing_guard_fixture(tmp_path: Path, project_slug: str) -> tuple[Path, Path]:
+def _routing_guard_fixture(tmp_path: Path, project_dir_name: str) -> tuple[Path, Path]:
     """(account config dir, owner-only note)."""
     account = tmp_path / "account"
-    project_dir = account / "projects" / project_slug
+    project_dir = account / "projects" / project_dir_name
     project_dir.mkdir(parents=True)
-    (account / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(account)
     records = [
         _priced("claude-sonnet-5", input=100_000, branch=_ROUTING_GUARD_BRANCH, ts="2026-08-01T10:00:00.000Z",
                 content=[_skill_block("sk-1", "code-review")]),
@@ -1318,9 +1378,8 @@ def test_transcript_analysis_routing_guard_capture_subprocess_publishes_one_file
     """No `_CHECKOUT_ROOT` patch reaches this process, so the run passes the checkout check only when the
     `parents[4]` depth reaches the checkout root.
     """
-    # Same mapping as scope._path_to_project_slug, copied so a change to that function fails this test instead of being followed.
-    project_slug = re.sub(r"[/.]", "-", _listed_worktree_path(REPO_ROOT))
-    account, note = _routing_guard_fixture(tmp_path, project_slug)
+    checkout_project_name = project_slug(_listed_worktree_path(REPO_ROOT))
+    account, note = _routing_guard_fixture(tmp_path, checkout_project_name)
 
     result = _run(
         str(SCRIPTS_DIR / "transcript-analysis.py"), "--config-dir", str(account), "routing-guard", "--capture",
@@ -1343,7 +1402,7 @@ def test_transcript_analysis_routing_guard_capture_subprocess_publishes_one_file
 
 def test_transcript_analysis_routing_guard_capture_subprocess_from_another_repo_exits_1_and_creates_nothing(tmp_path):
     other_repo = init_git_repo_with_commit(tmp_path / "other-repo")
-    account, note = _routing_guard_fixture(tmp_path, re.sub(r"[/.]", "-", _listed_worktree_path(other_repo)))
+    account, note = _routing_guard_fixture(tmp_path, project_slug(_listed_worktree_path(other_repo)))
 
     result = _run(
         str(SCRIPTS_DIR / "transcript-analysis.py"), "--config-dir", str(account), "routing-guard", "--capture",
@@ -1351,7 +1410,7 @@ def test_transcript_analysis_routing_guard_capture_subprocess_from_another_repo_
     )
 
     assert result.returncode == 1
-    assert "must run from a worktree of the checkout holding this script" in result.stderr
+    assert _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL in result.stderr
     assert not (account / "routing-guard-captures").exists()
 
 
@@ -1366,7 +1425,7 @@ def _routing_guard_compute_fixture(tmp_path: Path, branches_per_arm: int) -> tup
     account = tmp_path / "compute-account"
     captures_dir = account / "routing-guard-captures"
     captures_dir.mkdir(parents=True)
-    (account / ".pr-cost-enabled").touch()
+    _opt_in_pr_cost(account)
     note_lines = []
     for arm, base_million_tokens in (("on", 40), ("off", 5)):
         for index in range(branches_per_arm):

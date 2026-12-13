@@ -145,14 +145,14 @@ def _read_scope_growth_for_group(group: list[dict], since_ts: float | None) -> t
     record, since a compaction boundary applies to the file, not to one
     session. The first turn of every resulting per-session sequence has no
     predecessor and so contributes nothing. A turn with absent or malformed
-    usage is skipped without breaking its session's chain for the turn after
-    it. A shrinking context contributes nothing (never negative). Every
-    chain is built over every record regardless of --since; --since filters
-    only the completed deltas, by the later (owning) turn's own timestamp --
-    fail-closed: a delta whose owning turn's timestamp doesn't parse is
-    excluded rather than included, and counted in the returned exclusion
-    total so the report's own growth figure stays auditable against
-    --since's promise.
+    usage, or from a `<synthetic>` record, is skipped without breaking its
+    session's chain for the turn after it. A shrinking context contributes
+    nothing (never negative). Every chain is built over every record
+    regardless of --since; --since filters only the completed deltas, by the
+    later (owning) turn's own timestamp -- fail-closed: a delta whose owning
+    turn's timestamp doesn't parse is excluded rather than included, and
+    counted in the returned exclusion total so the report's own growth figure
+    stays auditable against --since's promise.
 
     Returns (growth_tokens, deltas_excluded_for_unparseable_timestamp).
     """
@@ -176,7 +176,7 @@ def _read_scope_growth_for_group(group: list[dict], since_ts: float | None) -> t
             continue
 
         usage = (rec.get("message") or {}).get("usage")
-        if not usage:
+        if not usage or (rec.get("message") or {}).get("model") == pricing._SYNTHETIC_MODEL_ID:
             continue
 
         session_key = rec.get("sessionId") or ""
@@ -410,20 +410,9 @@ def _read_scope_report(args: argparse.Namespace, roots: Sequence[Path] | None = 
     still enforces the same multi-root refusal and DO NOT PUBLISH banner, for
     CLI parity.
     """
-    redact: bool = not bool(getattr(args, "no_redact", False))
     scan_roots: Sequence[Path] = roots if roots is not None else (scope.PROJECTS_DIR,)
     multi_root = len(scan_roots) > 1
-
-    # Defense-in-depth: _resolve_cost_roots is the CLI-level enforcement
-    # point for this refusal, but every direct caller of this function
-    # (including this module's own tests) bypasses that boundary.
-    if not redact and multi_root:
-        print(
-            "read-scope: --no-redact is refused when more than one root is in scope"
-            " (--config-dir was given); drop --no-redact or scope to a single profile",
-            file=sys.stderr,
-        )
-        sys.exit(2)
+    redact: bool = scope.resolve_redaction(args, scan_roots, "read-scope")
 
     if not redact:
         print(scope._DO_NOT_PUBLISH_BANNER)
@@ -436,6 +425,8 @@ def _read_scope_report(args: argparse.Namespace, roots: Sequence[Path] | None = 
     scope.print_resolved_scope("read-scope", scope_label, scan_roots)
 
     resolved_scan_roots = [root.resolve() for root in scan_roots] if multi_root else []
+    # per_account is indexed by sorted-resolved-path ordinal, which _print_read_scope_report labels account-<ordinal>.
+    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots) if multi_root else {}
 
     stats = _new_read_scope_stats()
     per_account: list[dict] = [_new_read_scope_stats() for _ in scan_roots] if multi_root else []
@@ -451,7 +442,7 @@ def _read_scope_report(args: argparse.Namespace, roots: Sequence[Path] | None = 
         _merge_read_scope_stats(stats, session_stats)
         if multi_root:
             idx = scope._root_index_for_path(jsonl, resolved_scan_roots)
-            _merge_read_scope_stats(per_account[idx], session_stats)
+            _merge_read_scope_stats(per_account[redact_ordinals[resolved_scan_roots[idx]] - 1], session_stats)
 
     _print_read_scope_report(stats, per_account if multi_root else None, since_label)
 
@@ -617,7 +608,7 @@ def _add_read_scope_subparser(subparsers: argparse._SubParsersAction) -> None:
             "This report's output is aggregate-only (no project names, session IDs, or file"
             " paths), so --no-redact has no effect on its content, but it still prints the"
             " DO NOT PUBLISH banner and enforces the same multi-root refusal as cost, for CLI"
-            " parity. Refused when --config-dir puts more than one root in scope."
+            " parity. Refused whenever more than one root is in scope."
         ),
     )
     p_read_scope.set_defaults(func=cmd_read_scope)

@@ -1,6 +1,6 @@
 # config-keys.psv schema provenance
 
-For every one of the 21 keys in `config-keys.psv`, this table traces the
+For every one of the 20 keys in `config-keys.psv`, this table traces the
 actual current call site(s), derives the `resolution`,
 `legacy-probe-on-resolution-failure`, and `legacy-import-locations` column
 values from that code, and records the current fail-direction on a
@@ -148,7 +148,7 @@ Column legend:
   only the boundary text. An unresolvable config dir therefore skips the
   boundary text and still emits the statement for an eligible root.
 
-## Remaining seventeen keys
+## Remaining sixteen keys
 
 ### `permission_prompt_tracking`
 
@@ -368,21 +368,24 @@ Column legend:
 
 ### `round_consult_round2_pilot`
 
-- Call site: `_lib.sh`'s `_lib_reviewer_round_state_cap`. A single
-  `_config_enabled round_consult_round2_pilot` call with no raw probe.
-- Resolution: **config-dir**. No `$HOME` union arm — `_lib_config_dir`
-  alone.
-- Legacy-probe-on-resolution-failure: **false**. No raw-path fallback probe
-  exists; `_config_enabled`'s exit 2 (unresolvable config dir) falls to the
-  default-cap arm, same as every other nonzero exit code. That arm prints
-  `printf '%s\n' "$_LIB_REVIEWER_ROUND_STATE_CAP"` (the default cap of 2).
+- Call site: `record-session-config-keys.sh` reads the key, as it does every
+  schema key, and logs its state. `transcript_analysis/routing_guard.py`
+  reads that logged state. Once the routing guard stops reading the key, the
+  schema row can go with every site that names the key, and a
+  `claude-config.toml` that still holds it then warns on every read.
+- Resolution: **config-dir**. No `$HOME` union arm.
+- Legacy-probe-on-resolution-failure: **false**.
 - Legacy-import-locations: **config-dir**. Never machine-promptable. Not
-  part of pre-migration `SENTINEL_INVENTORY` — this key postdates the
-  sentinel-file migration. A user hand-toggles it via `touch`.
-- Fail direction on resolution failure: falls through to the default cap
-  (`$_LIB_REVIEWER_ROUND_STATE_CAP`, currently 2) rather than the pilot's
-  lowered cap of 1. This is the safe direction — an unresolvable config dir
-  allows more review rounds before the gate fires, never fewer.
+  part of pre-migration `SENTINEL_INVENTORY`, because this key postdates the
+  sentinel-file migration. Its legacy file `.round-consult-round2-pilot`
+  still sets the logged value while the key has no `claude-config.toml` row.
+  The next `./install.sh` imports that file as a `true` row through
+  `migrate-legacy-config.sh`, and the row persists until `false` is written.
+- Fail direction on resolution failure: no behavior changes. When the config
+  dir cannot resolve, `record-session-config-keys.sh` writes no row and
+  prints its no-row notice. When one key's read fails, the row carries
+  `unreadable`. Either way the routing guard treats the key's state as
+  unknown and refuses the branch.
 
 ### `test_selection_tracking`
 
@@ -405,17 +408,19 @@ Column legend:
 
 ### `architect_fix_plan_pilot`
 
-- Call site: `code-review/SKILL.md`'s `code-review-fix-plan-pilot` region,
-  which reads the key through `config-get.sh`.
+- Call site: none. The session config-keys
+  recorder logs its state, and `transcript_analysis/routing_guard.py` reads
+  that logged state.
 - Resolution: **config-dir** (per account).
 - Legacy-probe-on-resolution-failure: **false**.
 - Legacy-import-locations: **config-dir**. This key has no legacy
   predecessor at all, so there is no legacy file for
   `migrate-legacy-config.sh` to import from either location.
-- Fail direction on resolution failure: only an observed exit 0 from
-  `config-get.sh` enables the pilot. Any other outcome, including a call
-  that yields no exit code, leaves it off, which leaves the default
-  disposition procedure unchanged.
+- Fail direction on resolution failure: no behavior changes. When the config
+  dir cannot resolve, `record-session-config-keys.sh` writes no row and
+  prints its no-row notice. When one key's read fails, the row carries
+  `unreadable`. Either way the routing guard treats the key's state as
+  unknown and refuses the branch.
 
 ### `review_orchestrator_routing`
 
@@ -429,20 +434,6 @@ Column legend:
 - Fail direction: only exit 0 from `_config_enabled` routes. Any other
   exit, including an unresolvable config dir, an unreadable schema or a
   missing row, allows the call, which leaves the round inline.
-
-### `architect_disposition_challenge_pilot`
-
-- Call site: `code-review/SKILL.md`'s `code-review-disposition-challenge`
-  region, which reads the key through `config-get.sh`.
-- Resolution: **config-dir** (per account).
-- Legacy-probe-on-resolution-failure: **false**.
-- Legacy-import-locations: **config-dir**. This key has no legacy
-  predecessor at all, so there is no legacy file for
-  `migrate-legacy-config.sh` to import from either location.
-- Fail direction on resolution failure: only an observed exit 0 from
-  `config-get.sh` enables the challenge. Any other outcome, including a call
-  that yields no exit code, leaves it off, which leaves the default
-  disposition procedure unchanged.
 
 ### `plugin_bootstrap`
 

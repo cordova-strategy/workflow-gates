@@ -1,4 +1,4 @@
-"""Unit tests for _lib.sh's _lib_gh, _lib_origin_owner_repo and _lib_case_insensitive_ne."""
+"""Unit tests for _lib.sh helpers."""
 from __future__ import annotations
 
 import json

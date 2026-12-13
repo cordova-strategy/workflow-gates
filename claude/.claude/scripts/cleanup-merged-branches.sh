@@ -56,11 +56,17 @@
 # prompts below hold it open for as long as the operator takes to answer,
 # so a worktree first entered during that wait is not seen as in-use. So
 # still prefer to run this only once other Claude Code sessions are idle.
+# With the `agent_branch_records` key on, each worktree is checked again after
+# each successful archive and before its removal, so the in-use verdict is no
+# older than its copy. A worktree in use or that cannot be verified idle is skipped.
+# Transcript writes made during the run may not be copied; see docs/agent-branch-records.md.
 #
 # Branch-records archive: with the `agent_branch_records` key on, the real run
-# copies a worktree's agent-reviews/ into a snapshot before every `git worktree
-# remove` and keeps the worktree and its branches when that copy fails. See
-# docs/agent-branch-records.md.
+# copies a worktree's session transcripts and its agent-reviews/ into the
+# archive before every `git worktree remove` and keeps the worktree and its
+# branches when either copy fails. A first run can outlast a Bash tool call, so
+# start it in the background or from a terminal. An interrupted run is safe to
+# rerun. See docs/agent-branch-records.md.
 #
 # Usage:
 #   cleanup-merged-branches.sh
@@ -1124,6 +1130,27 @@ for BRANCH in "${TO_DELETE[@]}"; do
       fi
       if [ -n "$BRANCH_RECORDS_SNAPSHOT" ]; then
         echo "    archive:        ${BRANCH_RECORDS_SNAPSHOT}"
+      fi
+      if [ -n "$BRANCH_RECORDS_TRANSCRIPTS" ]; then
+        echo "    transcripts:    ${BRANCH_RECORDS_TRANSCRIPTS} ${BRANCH_RECORDS_TRANSCRIPTS_SUFFIX}"
+      fi
+      if [ -n "$BRANCH_RECORDS_SNAPSHOT" ] || [ -n "$BRANCH_RECORDS_TRANSCRIPTS" ]; then
+        # The copy can run long, so the process-cwd snapshot taken before the loop may predate a session that opened in the worktree since.
+        collect_process_cwds
+        POST_ARCHIVE_IN_USE=0
+        worktree_in_use "$WORKTREE_PATH" || POST_ARCHIVE_IN_USE=$?
+        if [ "$POST_ARCHIVE_IN_USE" -eq 0 ]; then
+          echo "    worktree:       skipped (in use by a live process)"
+          SKIPPED_IN_USE+=("$BRANCH")
+          SKIPPED_IN_USE_REASON_VALUES+=("worktree in use by a live process")
+          continue
+        elif [ "$POST_ARCHIVE_IN_USE" -ne 1 ]; then
+          # Any status other than idle keeps the worktree, so an unforeseen one cannot lead to a removal.
+          echo "    worktree:       skipped (cannot verify it is idle)"
+          SKIPPED_IN_USE+=("$BRANCH")
+          SKIPPED_IN_USE_REASON_VALUES+=("worktree idle state unverifiable")
+          continue
+        fi
       fi
       WORKTREE_UNLOCKED=0
       if [ "$WORKTREE_LOCKED" -eq 1 ]; then

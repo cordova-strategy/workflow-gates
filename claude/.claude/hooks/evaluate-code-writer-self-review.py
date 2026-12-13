@@ -7,7 +7,8 @@ invocation:
 
     R1  the path floor: reviewers that the changed paths, and the comment
         lines the writer's own edits added, require
-    R2  when any path changed, at least one ledger name has a Read
+    R2  when any changed path is not a plan file, at least one ledger name
+        has a Read
     R3  every reviewer the ledger names has a Read
     R4  every R1 reviewer has a ledger line and a Read
     R5  a `git diff` or a Read of a changed path follows the last edit
@@ -109,8 +110,23 @@ def _is_test_code(path_segments, basename, extension):
     return extension != ".md" and any(segment in _TEST_DIRECTORY_SEGMENTS for segment in path_segments[:-1])
 
 
+def _is_plan_file(relative_path):
+    """Mirrors the plan pathspecs of `_lib_active_plan_files` in _lib.sh, the plan-review gate's plan set.
+
+    The gate takes its root from the session cwd's toplevel, not from this module's `.git` walk-up, so the two
+    sets agree only where those roots match.
+    """
+    directory, _separator, name = relative_path.rpartition("/")
+    return directory == ".claude/plans" and name.endswith((".md", ".txt"))
+
+
 def path_floor_reviewers(path):
-    """`path` is repository-relative or absolute; every directory segment counts."""
+    """`path` is repository-relative or absolute; every directory segment counts.
+
+    The plan-file exemption applies only to a repository-relative path, the only form `assess` passes.
+    """
+    if _is_plan_file(path):
+        return {}
     segments = [segment for segment in path.split("/") if segment]
     if not segments:
         return {}
@@ -465,9 +481,11 @@ def assess(calls, report, build_records, field_separator):
             if reviewer_name:
                 reviewers_read.add(reviewer_name)
 
+    relative_paths = [
+        os.path.relpath(changed_path, repository_root_by_path[changed_path]) for changed_path in changed_paths
+    ]
     floor = {}
-    for changed_path in changed_paths:
-        relative_path = os.path.relpath(changed_path, repository_root_by_path[changed_path])
+    for relative_path in relative_paths:
         for reviewer_name, reason in path_floor_reviewers(relative_path).items():
             floor.setdefault(reviewer_name, reason)
     for index, call in edit_calls:
@@ -479,7 +497,8 @@ def assess(calls, report, build_records, field_separator):
 
     ledger_names = set(ledger.names)
     failed = []
-    r2_failed = bool(changed_paths) and not (ledger_names & reviewers_read)
+    needs_reviewer_read = any(not _is_plan_file(relative_path) for relative_path in relative_paths)
+    r2_failed = needs_reviewer_read and not (ledger_names & reviewers_read)
     if r2_failed:
         failed.append("R2")
     names_missing_read = ledger_names - reviewers_read

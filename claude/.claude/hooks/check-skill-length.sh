@@ -54,6 +54,13 @@
 # allowed.
 # A staged path that git quote-escapes, such as one with non-ASCII
 # characters, is silently allowed.
+# When a merge, rebase, cherry-pick or revert base is computed, a
+# content-conflicted path's baseline is the merge-tree blob that holds both
+# sides plus conflict-marker lines, so an over-limit resolution that keeps
+# both sides can pass.
+# When base resolution fails (for example a timeout, a kill, or a missing
+# binary), the gate falls back to HEAD, which can be looser than the base
+# resolution would have computed.
 # _lib_staged_length_gate in _lib.sh owns the failure handling.
 #
 # The growth-comparison and deny-message logic is shared with
@@ -139,6 +146,9 @@ limit_for() {
     # Hosts the review-orchestrator dispatch protocol, whose one home is this skill.
     claude-skills/skills/subagent-delegation/SKILL.md)
       echo 218 ;;
+    # Hosts the handoff template: check-handoff.py reads its preamble fixture and the compaction hooks' tests read its headings and §3.5 list.
+    claude-skills/skills/handoff/SKILL.md)
+      echo 220 ;;
     *)
       echo 200 ;;
   esac

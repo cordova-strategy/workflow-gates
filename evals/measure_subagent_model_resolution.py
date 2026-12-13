@@ -49,6 +49,7 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 import run_skill_evals
 
@@ -722,6 +723,7 @@ def _read_stderr_tail(stderr_file) -> str:
 
 def _run_claude_to_completion(
     cmd: list[str], cwd: Path, timeout_s: int, *, outcome: LaunchOutcome | None = None,
+    stdin: int | IO[bytes] = subprocess.DEVNULL,
 ) -> tuple[list[bytes], bool]:
     """Run cmd to completion (or timeout_s), returning (raw stdout lines,
     timed_out).
@@ -740,26 +742,30 @@ def _run_claude_to_completion(
     With outcome=None the child's stderr is discarded. With an outcome, stderr
     goes to an owner-only temp file, so no pipe can fill and block the child,
     and the outcome receives the exit status and the file's tail after exit.
+
+    stdin must be subprocess.DEVNULL or a readable file positioned at its
+    start. Nothing here writes to or closes a pipe, so a child reading a PIPE
+    stdin waits out timeout_s.
     """
     if _launches_aborted.is_set():
         raise LaunchAbortedError("launch aborted before spawning")
     env = environment_without_git_local_vars()
     env.pop("CLAUDECODE", None)
+    buf = b""
+    all_lines: list[bytes] = []
+    timed_out = False
+    reached_eof = False
     # tempfile.TemporaryFile creates its file with mode 0600.
     with tempfile.TemporaryFile() if outcome is not None else contextlib.nullcontext() as stderr_file:
         proc = subprocess.Popen(
             cmd, cwd=str(cwd), env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stdin=stdin, stdout=subprocess.PIPE,
             stderr=stderr_file if stderr_file is not None else subprocess.DEVNULL,
             start_new_session=True,
         )
-        stdout_fd = proc.stdout.fileno()
-        buf = b""
-        all_lines: list[bytes] = []
-        deadline = time.monotonic() + timeout_s
-        timed_out = False
-        reached_eof = False
         try:
+            stdout_fd = proc.stdout.fileno()
+            deadline = time.monotonic() + timeout_s
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -1029,15 +1035,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
-    # A `claude -p` child leads its own session, so a terminal hangup never
-    # reaches it. Raising KeyboardInterrupt for SIGHUP and SIGTERM sends them
-    # down Ctrl-C's path: abort_launches() and the child's process-group kill.
-    # `nohup` starts the process with SIGHUP ignored, and that must stand, or a
-    # detached run would abort at logout.
+def route_termination_signals_to_keyboard_interrupt() -> None:
+    """A `claude -p` child leads its own session, so a terminal hangup never
+    reaches it. Raising KeyboardInterrupt for SIGHUP and SIGTERM sends them
+    down Ctrl-C's path, where _run_claude_to_completion kills the child's
+    process group. `nohup` starts the process with SIGHUP ignored, and that
+    must stand, or a detached run would abort at logout."""
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
         signal.signal(signal.SIGHUP, signal.default_int_handler)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+
+
+def main() -> int:
+    route_termination_signals_to_keyboard_interrupt()
     args = build_arg_parser().parse_args()
 
     if args.list:

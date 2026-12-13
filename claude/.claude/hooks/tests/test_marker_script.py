@@ -1,6 +1,7 @@
 """Tests for claude/.claude/scripts/marker.sh."""
 from __future__ import annotations
 
+import collections
 import hashlib
 import json
 import os
@@ -14,8 +15,12 @@ import pytest
 from helpers import (
     CANARY_CONTENT,
     HOOKS_DIR,
+    PID_ALIVE_PROBE_ALIVE,
+    PID_ALIVE_PROBE_DEAD,
+    PID_ALIVE_PROBE_FLAG,
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
+    _sourced_value,
     absolute_git_dir,
     agent_input,
     assert_cap_engaged,
@@ -23,6 +28,7 @@ from helpers import (
     bash_input,
     build_conflicted_merge_via_origin_with_upstream_skill_edit,
     build_conflicted_revert_with_clean_gated_removal,
+    build_path_without,
     edit_input,
     git_toplevel,
     head_sha,
@@ -36,6 +42,8 @@ from helpers import (
     run_hook,
     scaled_shim_sleep,
     skill_review_marker_path,
+    skip_unless_pid_one_signal_raises_eperm,
+    skip_without_timeout_binary,
     staged_diff_hash,
     staged_diff_hash_at_base,
     write_marker,
@@ -47,7 +55,13 @@ from helpers import (
     write_skill_review_marker,
 )
 
-from .conftest import _seed_session
+from ._lib_sh_helpers import (
+    ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
+    _active_bypass_marker_content,
+    _write_active_bypass_marker_file,
+    write_dead_pid_active_bypass_marker,
+)
+from .conftest import _dead_pid, _seed_session
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -830,8 +844,8 @@ class TestMarkerScriptHappyPath:
         assert result.returncode == 0, result.stderr
         active_file = isolated_home / ".claude" / ".plan-review-active.d" / sid
         assert active_file.exists()
-        content = active_file.read_text().strip()
-        assert content == str(os.getpid()), (
+        content = active_file.read_text()
+        assert content == _active_bypass_marker_content(os.getpid()), (
             f"activate must write the PID _seed_session registered, got: {content!r}"
         )
 
@@ -844,9 +858,9 @@ class TestMarkerScriptHappyPath:
         assert result.returncode == 0, result.stderr
         active_file = isolated_home / ".claude" / ".ready-for-review-active.d" / sid
         assert active_file.exists()
-        content = active_file.read_text().strip()
-        assert content.isdigit(), (
-            f"activate ready-for-review must write a numeric PID, got: {content!r}"
+        content = active_file.read_text()
+        assert content == _active_bypass_marker_content(os.getpid()), (
+            f"activate ready-for-review must write the PID _seed_session registered, got: {content!r}"
         )
 
     def test_deactivate_removes_active_marker(self, isolated_home, git_repo):
@@ -910,9 +924,7 @@ class TestMarkerScriptClearStale:
 
     def test_clear_stale_removes_dead_pid_entry(self, isolated_home, git_repo):
         """clear-stale evicts entries whose stored PID is dead."""
-        d = self._make_active_dir(isolated_home, "plan-review")
-        orphan = d / "orphan-session"
-        orphan.write_text("99999999")
+        orphan = write_dead_pid_active_bypass_marker(isolated_home, ".plan-review-active.d", "orphan-session")
         result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert not orphan.exists(), "clear-stale must remove dead-PID marker"
@@ -930,14 +942,14 @@ class TestMarkerScriptClearStale:
     def test_clear_stale_evicts_idle_expired_alive_pid_entry(self, isolated_home, git_repo):
         """clear-stale must apply the same idle-window check as the gate
         hooks' own liveness predicate: an alive PID whose mtime has aged past
-        60 minutes is stale everywhere else too. Reporting it as "keep" here
+        the idle window is stale everywhere else too. Reporting it as "keep" here
         would leave a marker in place that every other surface already
         treats as evicted, misleading an operator running this tool's own
         recovery procedure."""
         d = self._make_active_dir(isolated_home, "plan-review")
         idle = d / "idle-session"
         idle.write_text(str(os.getpid()))
-        stale_time = time.time() - 3700  # just past the 60-minute idle window
+        stale_time = time.time() - (ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 100)  # just past the idle window
         os.utime(idle, (stale_time, stale_time))
         result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -946,9 +958,7 @@ class TestMarkerScriptClearStale:
 
     def test_clear_stale_dry_run_does_not_remove(self, isolated_home, git_repo):
         """--dry-run reports would-evict entries without removing them."""
-        d = self._make_active_dir(isolated_home, "memory-skill")
-        orphan = d / "dry-run-session"
-        orphan.write_text("99999999")
+        orphan = write_dead_pid_active_bypass_marker(isolated_home, ".memory-skill-active.d", "dry-run-session")
         result = _run(["clear-stale", "--dry-run"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert orphan.exists(), "--dry-run must not remove markers"
@@ -1982,10 +1992,10 @@ class TestMarkerScriptFailedMarkerWriteExitStatus:
         """A removal that fails leaves a live bypass marker behind, and the
         arm's independent cleanups in other directories still run."""
         _seed_session(isolated_home, self.SID)
-        active_dir = isolated_home / ".claude" / f".{skill}-active.d"
-        active_dir.mkdir(parents=True)
-        marker = active_dir / self.SID
-        marker.write_text(f"{os.getpid()}\n")
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude", f".{skill}-active.d", self.SID, _active_bypass_marker_content(os.getpid())
+        )
+        active_dir = marker.parent
         sibling_artifact = None
         if skill == "ready-for-review":
             sibling_artifact = _cumulative_review_subject_path(isolated_home, git_repo, self.SID)
@@ -2052,10 +2062,9 @@ class TestMarkerScriptFailedMarkerWriteExitStatus:
         removal neither changes the exit status nor stops the bypass marker's
         own removal."""
         _seed_session(isolated_home, self.SID)
-        active_dir = isolated_home / ".claude" / ".plan-review-active.d"
-        active_dir.mkdir(parents=True)
-        marker = active_dir / self.SID
-        marker.write_text(f"{os.getpid()}\n")
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude", ".plan-review-active.d", self.SID, _active_bypass_marker_content(os.getpid())
+        )
         routing_read_dir = isolated_home / ".claude" / ".plan-review-routing-read.d"
         routing_read_dir.mkdir(parents=True)
         routing_read = routing_read_dir / self.SID
@@ -2098,10 +2107,9 @@ class TestMarkerScriptFailedMarkerWriteExitStatus:
         routing-read leg above: a failed removal neither changes the exit status
         nor stops the bypass marker's own removal."""
         _seed_session(isolated_home, self.SID)
-        active_dir = isolated_home / ".claude" / f".{skill}-active.d"
-        active_dir.mkdir(parents=True)
-        marker = active_dir / self.SID
-        marker.write_text(f"{os.getpid()}\n")
+        marker = _write_active_bypass_marker_file(
+            isolated_home / ".claude", f".{skill}-active.d", self.SID, _active_bypass_marker_content(os.getpid())
+        )
         artifact = artifact_path_for(isolated_home, git_repo, self.SID)
         artifact.parent.mkdir(parents=True)
         artifact.write_text("recorded\n")
@@ -2314,7 +2322,7 @@ def _build_conflicted_merge_via_origin_with_resolved_skill_conflict_in_linked_wo
     _build_conflicted_merge_via_origin_with_resolved_skill_conflict above:
     the local commit, the fetch/merge, and the resolution all happen inside
     a linked worktree rather than the main clone -- this repo enforces
-    worktree discipline (CLAUDE.md's worktree-enforcement section), so the
+    worktree discipline (README.md's Worktree enforcement section), so the
     marker round trip needs coverage inside one, not only the main clone
     GH-1076 was originally reported against.
 
@@ -3354,11 +3362,12 @@ class TestMarkerScriptPlanModeSibling:
         sid = self.SID
         sibling = self._declare_sibling(isolated_home, tmp_path / "planmode.md", sid)
 
-        if adjacent_pid is not None:
+        if adjacent_pid == "live":
             active_dir = isolated_home / ".claude" / ".plan-review-active.d"
             active_dir.mkdir(parents=True, exist_ok=True)
-            stored_pid = str(os.getpid()) if adjacent_pid == "live" else "99999999"
-            (active_dir / sid).write_text(stored_pid)
+            (active_dir / sid).write_text(str(os.getpid()))
+        elif adjacent_pid == "dead":
+            write_dead_pid_active_bypass_marker(isolated_home, ".plan-review-active.d", sid)
 
         result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -5331,8 +5340,7 @@ class TestMarkerScriptVerification:
         is a third call on the same `check` fast-path, ordered before both of
         those, and needs the identical stub-and-assert-degradation proof."""
         _commit_the_fixtures_staged_change(git_repo)
-        if not shutil.which("timeout"):
-            pytest.skip("timeout(1) not available — BSD/macOS without coreutils")
+        skip_without_timeout_binary()
         real_git = shutil.which("git")
         stub_dir = tmp_path / "stub-bin"
         stub_dir.mkdir()
@@ -5538,8 +5546,7 @@ class TestMarkerScriptVerification:
         `check` indefinitely, and a killed call must fall through to
         no-match, never a false match."""
         _commit_the_fixtures_staged_change(git_repo)
-        if not shutil.which("timeout"):
-            pytest.skip("timeout(1) not available — BSD/macOS without coreutils")
+        skip_without_timeout_binary()
         real_git = shutil.which("git")
         stub_dir = tmp_path / "stub-bin"
         stub_dir.mkdir()
@@ -5574,8 +5581,7 @@ class TestMarkerScriptVerification:
         capped` call it precedes. A stalled `git status` must not hang
         `check` indefinitely, and a killed call must fall through to
         no-match, never a false match."""
-        if not shutil.which("timeout"):
-            pytest.skip("timeout(1) not available — BSD/macOS without coreutils")
+        skip_without_timeout_binary()
         real_git = shutil.which("git")
         stub_dir = tmp_path / "stub-bin"
         stub_dir.mkdir()
@@ -5630,8 +5636,7 @@ class TestMarkerScriptVerification:
         technique. The gh stub keeps status's cumulative-review line off a
         real `gh pr view` call, same as this file's other status timing
         tests."""
-        if not shutil.which("timeout"):
-            pytest.skip("timeout(1) not available — BSD/macOS without coreutils")
+        skip_without_timeout_binary()
         real_git = shutil.which("git")
         stub_dir = tmp_path / "stub-bin"
         stub_dir.mkdir()
@@ -5694,13 +5699,16 @@ class TestMarkerScriptStatusActiveBypass:
         self, isolated_home, git_repo, label, dir_name
     ):
         _seed_session(isolated_home, self.SID)
-        active_dir = isolated_home / ".claude" / dir_name
-        active_dir.mkdir(parents=True)
-        marker = active_dir / self.SID
-        marker.write_text("99999999")
+        marker = write_dead_pid_active_bypass_marker(isolated_home, dir_name, self.SID)
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert f"{label}: stale" in result.stdout
+        stale_line = next(line for line in result.stdout.splitlines() if f"{label}: stale" in line)
+        assert "a timed-out read of the marker" in stale_line, (
+            "stale must name the stalled-read cause, or an operator reads a filesystem stall as a reason to re-activate"
+        )
+        assert "eviction attempted" in stale_line
+        assert "a failed liveness probe of its recorded PID" in stale_line
         assert not marker.exists(), (
             "a stale active-bypass marker must be evicted, not just labeled"
         )
@@ -5717,7 +5725,7 @@ class TestMarkerScriptStatusActiveBypass:
         active_dir.mkdir(parents=True)
         marker = active_dir / self.SID
         marker.write_text(str(os.getpid()))
-        idle_time = time.time() - 3700  # just past the 60-minute idle window
+        idle_time = time.time() - (ACTIVE_BYPASS_MARKER_IDLE_MINUTES * 60 + 100)  # just past the idle window
         os.utime(marker, (idle_time, idle_time))
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -5725,6 +5733,9 @@ class TestMarkerScriptStatusActiveBypass:
         # (unlike clear-stale's), so the discriminating assertion here is that
         # an *alive*-PID marker still evicts -- the label alone can't prove it.
         assert f"{label}: stale" in result.stdout
+        stale_line = next(line for line in result.stdout.splitlines() if f"{label}: stale" in line)
+        assert "eviction attempted" in stale_line
+        assert "a failed liveness probe of its recorded PID" in stale_line
         assert not marker.exists(), (
             "an idle-expired active-bypass marker must be evicted, not just labeled"
         )
@@ -5735,6 +5746,263 @@ class TestMarkerScriptStatusActiveBypass:
         result = _run(["status"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         assert f"{label}: absent" in result.stdout
+        # plan-review and ready-for-review also print a completion-marker line under the same label above this section.
+        active_bypass_section = result.stdout.partition("Active-bypass markers (this session):")[2]
+        absent_line = next((line for line in active_bypass_section.splitlines() if f"{label}: absent" in line), "")
+        assert "evicted by an earlier check" in absent_line, (
+            "absent must not read as never-activated, since an earlier check may have evicted the marker"
+        )
+
+
+def _fake_pid_alive_sweeper(record_path, behavior_code: str) -> str:
+    return (
+        "import json, sys, time\n"
+        f"with open({str(record_path)!r}, 'a') as record:\n"
+        "    record.write(json.dumps({'argv': sys.argv[1:], 'isolated': sys.flags.isolated}) + '\\n')\n"
+        f"{behavior_code}\n"
+    )
+
+
+_StatusRun = collections.namedtuple("_StatusRun", ["result", "marker", "record_path", "mtime_ns_before_status"])
+
+
+class TestMarkerScriptStatusActiveBypassProbe:
+    SID = "test-session-status-probe"
+    LABEL = "plan-review"
+    DIR_NAME = ".plan-review-active.d"
+    LIVE_LINE = f"  {LABEL}: live (bypass marker present for this session)"
+
+    def _status_line(self, tmp_path, isolated_home, sweeper_source, stored_pid_text, *, age_seconds=0, path=None):
+        """An all-digit `stored_pid_text` is written verbatim plus the trailing newline `marker.sh activate` writes."""
+        config_dir = isolated_home / ".claude"
+        marker_content = (
+            _active_bypass_marker_content(stored_pid_text) if stored_pid_text.isdigit() else stored_pid_text
+        )
+        marker = _write_active_bypass_marker_file(
+            config_dir, self.DIR_NAME, self.SID, marker_content, age_seconds=age_seconds
+        )
+        mtime_ns_before_status = marker.stat().st_mtime_ns
+        record_path = tmp_path / "sweeper-record.jsonl"
+        marker_sh = _marker_sh_in_synthetic_install(
+            tmp_path, {} if sweeper_source is None else {"marker-clear-stale.py": sweeper_source}
+        )
+        result = subprocess.run(
+            [
+                "bash", "-c",
+                '. "$1"; CONFIG_DIR="$2"; _status_report_active_bypass "$3" "$4" "$5"; echo "rc=$?"',
+                "bash", marker_sh, str(config_dir), self.LABEL, self.DIR_NAME, self.SID,
+            ],
+            env={**os.environ, "HOME": str(isolated_home), "CLAUDE_CONFIG_DIR": str(config_dir),
+                 **({"PATH": path} if path else {})},
+            capture_output=True,
+            text=True,
+        )
+        return _StatusRun(result, marker, record_path, mtime_ns_before_status)
+
+    @staticmethod
+    def _second_environment(tmp_path, name):
+        environment_dir = tmp_path / name
+        environment_dir.mkdir()
+        environment_home = environment_dir / "home"
+        environment_home.mkdir()
+        return environment_dir, environment_home
+
+    def _records(self, record_path):
+        if not record_path.exists():
+            return []
+        return [json.loads(line) for line in record_path.read_text().splitlines()]
+
+    def _fake(self, tmp_path, behavior_code):
+        return _fake_pid_alive_sweeper(tmp_path / "sweeper-record.jsonl", behavior_code)
+
+    def test_probe_alive_keeps_a_dead_pid_marker_and_prints_live_without_touching_it(self, tmp_path, isolated_home):
+        dead_pid = str(_dead_pid())
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"), dead_pid, age_seconds=600
+        )
+        assert status_run.result.stdout == f"{self.LIVE_LINE}\nrc=0\n"
+        assert status_run.result.stderr == ""
+        assert status_run.marker.read_text() == _active_bypass_marker_content(int(dead_pid))
+        assert status_run.marker.stat().st_mtime_ns == status_run.mtime_ns_before_status
+        assert self._records(status_run.record_path) == [{"argv": [PID_ALIVE_PROBE_FLAG, dead_pid], "isolated": 1}]
+
+    def test_probe_alive_keeps_a_dead_pid_marker_aged_inside_the_sixty_minute_window(self, tmp_path, isolated_home):
+        status_run = self._status_line(
+            tmp_path,
+            isolated_home,
+            self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"),
+            str(_dead_pid()),
+            age_seconds=55 * 60,
+        )
+        assert f"  {self.LABEL}: live" in status_run.result.stdout
+        assert status_run.marker.exists()
+        assert len(self._records(status_run.record_path)) == 1
+
+    def test_probe_kept_marker_prints_the_same_line_as_a_live_pid_marker(self, tmp_path, isolated_home):
+        """`handoff` pastes the line verbatim, so a kept marker must not print differently."""
+        dead_pid = str(_dead_pid())
+        kept = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"), dead_pid
+        )
+        live_dir, live_home = self._second_environment(tmp_path, "live-control")
+        live = self._status_line(live_dir, live_home, None, str(os.getpid()))
+        assert kept.result.stdout == live.result.stdout
+        assert len(self._records(kept.record_path)) == 1
+
+    @pytest.mark.parametrize(
+        "behavior_code",
+        [
+            pytest.param(f"print({PID_ALIVE_PROBE_DEAD!r})", id="dead"),
+            pytest.param(f"print('{PID_ALIVE_PROBE_ALIVE} but with extra text')", id="alive-plus-extra-text"),
+            pytest.param("pass", id="no-output"),
+            pytest.param(f"print({PID_ALIVE_PROBE_ALIVE!r}); sys.exit(1)", id="alive-then-nonzero-exit"),
+            pytest.param(f"sys.stderr.write('noise\\n'); print({PID_ALIVE_PROBE_DEAD!r})", id="stderr-and-dead"),
+        ],
+    )
+    def test_any_probe_result_but_exact_alive_leaves_the_dead_pid_marker_evicted(
+        self, tmp_path, isolated_home, behavior_code
+    ):
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), str(_dead_pid())
+        )
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+        assert status_run.result.stdout.endswith("rc=0\n")
+        assert not status_run.marker.exists()
+        assert len(self._records(status_run.record_path)) == 1
+        assert "noise" not in status_run.result.stdout and "noise" not in status_run.result.stderr
+        assert "kill:" not in status_run.result.stderr
+
+    def test_idle_expired_dead_pid_marker_never_starts_the_probe(self, tmp_path, isolated_home):
+        dead_pid = str(_dead_pid())
+        sentinel = tmp_path / "probe-ran"
+        behavior_code = f"open({str(sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        stale_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), dead_pid, age_seconds=3700
+        )
+        assert f"  {self.LABEL}: stale" in stale_run.result.stdout
+        assert not stale_run.marker.exists()
+        assert not sentinel.exists()
+
+        control_dir, control_home = self._second_environment(tmp_path, "fresh-control")
+        control_sentinel = control_dir / "probe-ran"
+        control_code = f"open({str(control_sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        self._status_line(
+            control_dir, control_home, _fake_pid_alive_sweeper(control_dir / "sweeper-record.jsonl", control_code), dead_pid
+        )
+        assert control_sentinel.exists()
+
+    @pytest.mark.parametrize(
+        "age_seconds,expected_state",
+        [pytest.param(0, "live", id="fresh"), pytest.param(3700, "stale", id="idle-expired")],
+    )
+    def test_live_pid_marker_never_starts_the_probe(self, tmp_path, isolated_home, age_seconds, expected_state):
+        sentinel = tmp_path / "probe-ran"
+        behavior_code = f"open({str(sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), str(os.getpid()), age_seconds=age_seconds
+        )
+        assert not sentinel.exists()
+        assert self._records(status_run.record_path) == []
+        assert f"  {self.LABEL}: {expected_state}" in status_run.result.stdout
+
+    @pytest.mark.parametrize(
+        "stored_pid_text",
+        ["not-a-pid", "", "12ab", "0", "zero-padded-dead-pid"],
+        ids=["word", "empty", "mixed", "zero", "zero-padded-dead-pid"],
+    )
+    def test_malformed_pid_marker_skips_the_probe_and_is_evicted(self, tmp_path, isolated_home, stored_pid_text):
+        """`0` and a zero-padded PID fail the positive-decimal grammar of
+        `_lib_active_bypass_marker_stored_pid_in_window`."""
+        if stored_pid_text == "zero-padded-dead-pid":
+            stored_pid_text = f"0{_dead_pid()}"
+        sentinel = tmp_path / "probe-ran"
+        behavior_code = f"open({str(sentinel)!r}, 'w').close(); print({PID_ALIVE_PROBE_ALIVE!r})"
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), stored_pid_text
+        )
+        assert not sentinel.exists()
+        assert not status_run.marker.exists()
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+
+    def test_missing_python3_falls_back_to_the_predicate_and_evicts_a_dead_pid_marker(self, tmp_path, isolated_home):
+        farm_dir = tmp_path / "path-farm"
+        farm_dir.mkdir()
+        no_python_path = build_path_without("python3", farm_dir)
+        status_run = self._status_line(
+            tmp_path,
+            isolated_home,
+            self._fake(tmp_path, f"print({PID_ALIVE_PROBE_ALIVE!r})"),
+            str(_dead_pid()),
+            path=no_python_path,
+        )
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+        assert not status_run.marker.exists()
+
+        control_dir, control_home = self._second_environment(tmp_path, "live-control")
+        control_run = self._status_line(control_dir, control_home, None, str(os.getpid()), path=no_python_path)
+        assert f"  {self.LABEL}: live" in control_run.result.stdout
+
+    @pytest.mark.timing
+    def test_hung_probe_is_capped_and_falls_back_to_eviction(self, tmp_path, isolated_home):
+        skip_without_timeout_binary()
+        stub_dir = tmp_path / "stub-bin"
+        stub_dir.mkdir()
+        write_scaled_timeout_shim(stub_dir)
+        sleeper = self._fake(tmp_path, f"time.sleep({scaled_shim_sleep(10)})")
+        with assert_cap_engaged(stub_dir, production_cap=5, command="python3"):
+            status_run = self._status_line(
+                tmp_path, isolated_home, sleeper, str(_dead_pid()), path=f"{stub_dir}:{os.environ['PATH']}"
+            )
+        assert f"  {self.LABEL}: stale" in status_run.result.stdout
+        assert not status_run.marker.exists()
+
+    def test_full_status_keeps_a_pid_one_marker_that_the_gate_wrapper_then_evicts(
+        self, tmp_path, isolated_home, git_repo
+    ):
+        """The stub `python3` answers `alive`, so `_lib_active_bypass_marker_live_and_touch`
+        would keep the marker if it ran a `PATH` `python3` probe. The test runs with no
+        `CLAUDE_CONFIG_ADAPTER_*` variables set."""
+        skip_unless_pid_one_signal_raises_eperm()
+        _seed_session(isolated_home, self.SID)
+        config_dir = isolated_home / ".claude"
+        marker_dir = config_dir / self.DIR_NAME
+        marker_dir.mkdir(parents=True)
+        marker = marker_dir / self.SID
+        marker.write_text("1\n")
+        result = _run(["status"], cwd=git_repo, home=isolated_home)
+        assert result.returncode == 0, result.stderr
+        assert self.LIVE_LINE in result.stdout.splitlines()
+        assert marker.exists()
+
+        stub_dir = tmp_path / "stub-bin"
+        stub_dir.mkdir()
+        write_prewarmed_stub(stub_dir / "python3", f"#!/bin/sh\nprintf '%s\\n' '{PID_ALIVE_PROBE_ALIVE}'\n")
+        gate_check = subprocess.run(
+            ["bash", "-c", '. "$1"; _lib_active_bypass_marker_live_and_touch "$2" "$3"', "bash",
+             str(HOOKS_DIR / "_lib.sh"), self.DIR_NAME, self.SID],
+            env={**os.environ, "HOME": str(isolated_home), "CLAUDE_CONFIG_DIR": str(config_dir),
+                 "PATH": f"{stub_dir}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+        )
+        assert gate_check.returncode == int(_sourced_value("_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS")), gate_check.stderr
+        assert not marker.exists()
+
+    def test_real_sweeper_reading_eperm_keeps_the_dead_pid_marker(self, tmp_path, isolated_home):
+        real_sweeper_path = SCRIPTS_DIR / "marker-clear-stale.py"
+        behavior_code = (
+            "import os, runpy\n"
+            "def eperm(pid, sig):\n"
+            "    raise PermissionError('synthetic EPERM')\n"
+            "os.kill = eperm\n"
+            f"runpy.run_path({str(real_sweeper_path)!r}, run_name='__main__')\n"
+        )
+        status_run = self._status_line(
+            tmp_path, isolated_home, self._fake(tmp_path, behavior_code), str(_dead_pid())
+        )
+        assert f"  {self.LABEL}: live" in status_run.result.stdout
+        assert status_run.marker.exists()
+        assert len(self._records(status_run.record_path)) == 1
 
 
 class TestMarkerScriptStatusUsageBannerCompleteness:

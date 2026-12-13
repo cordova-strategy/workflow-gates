@@ -59,6 +59,12 @@ The rule itself is documented in `docs/transcript-analysis.md` under "Subagent a
 attribute that function defines. `_add_extra_config_dirs_arg` registers the repeatable subcommand-level
 `--config-dir`, whose `extra_config_dirs` values `_resolve_cost_roots` reads.
 
+`scope.py` also owns the shared `--no-redact` refusal. `_refuse_no_redact_above_one_root` exits 2 when the flag
+meets more than one root. `resolve_redaction` calls it and returns whether the subcommand redacts. Nine of the ten
+subcommands that register `--no-redact` read their decision through `resolve_redaction`. `cost` reads `redact` directly
+and calls only `_refuse_no_redact_above_one_root`. Both root resolvers (`resolve_scan_roots`, `_resolve_cost_roots`)
+call `_refuse_no_redact_above_one_root` on the roots they return.
+
 `scope.py` also owns `_iso_date`, the argparse `type=` validator for every YYYY-MM-DD flag, which
 `_parse_absolute_window_args` relies on.
 
@@ -87,13 +93,20 @@ Also owns the `--this-repo` subagent_type disclosure allowlist:
 
 - `_BUILT_IN_AGENT_TYPES` — the Claude Code built-in `subagent_type` values present in every
   install.
-- `_REPO_AGENT_DEFINITIONS_DIR` — this repo's own tracked `agents/` directory.
+- `_REPO_AGENT_DEFINITIONS_DIR` — this repo's own tracked `agents/` directory, `None` when the module is outside the checkout layout.
 - `_repo_tracked_agent_type_names` — the stems of every `agents/*.md` file that directory
   git-tracks, unioned with `_BUILT_IN_AGENT_TYPES`.
 
-`subagent_mix.py`'s `cmd_subagent_mix` and `cmd_cost_counts` call
+`subagent_mix.py`'s `cmd_subagent_mix` and `cmd_cost_counts`, `read_cost.py`'s `_read_cost_report` and
+`reviewer_reads.py`'s `_reviewer_reads_report` call
 `redaction._repo_tracked_agent_type_names` (attribute access) to gate which raw `subagent_type`
-values a `--this-repo` report may disclose versus fold into a withheld row.
+values a `--this-repo` report may disclose versus fold into a withheld row. `reviewer_yield.py`'s
+`cmd_reviewer_yield` calls `redaction._untracked_agent_type_labels` (attribute access) under `--redact`,
+which keeps each tracked name and numbers every other name `agent-type-<N>`.
+
+It also owns `_repo_tracked_skill_names`, the skill-name allowlist `skill_reinjection.py` prints against, taken from this
+module's own checkout, never the working directory. Both allowlists' `git` calls run without the variables in
+`_REPOSITORY_LOCATING_GIT_VARIABLES`, such as `GIT_DIR`.
 
 ### `pricing.py`
 
@@ -149,6 +162,8 @@ A caller that wants `unpriced_models` withheld must now pass `include_unpriced_m
 The `unpriced_model_count` field reports the count either way. This default diverges from `cost.py`'s
 own tiering for the identical model-ID exposure risk, a deliberate tradeoff rather than an oversight.
 See `cost.py`'s `_print_excluded_spend_banner` docstring for that tiering's own rationale.
+
+**Breaking change: `usage_drift_detected` no longer compares some all-zero `<synthetic>` records**, as its field description states, so `format_drift_detected` narrows with it.
 
 **Error contract.** `price_sessions_by_utc_day` raises `ValueError` when `start` is after `end` or a
 path cannot be passed to the operating system (it contains a NUL byte or does not encode in the
@@ -206,9 +221,14 @@ unbounded.
 Small display-formatting and text-normalization helpers with no state of their own: model-family
 labels (`_fam`), markdown/table rendering, `_content_text`, `_fmt_usd`, `_pct_of`,
 `_strip_task_notifications`, `_is_main_thread_user_text`, `_is_task_notification`,
-`_is_fresh_user_prompt`. Self-contained. `_is_fresh_user_prompt` has its one definition here, built
+`_is_fresh_user_prompt`. It also holds the user-record origin atoms: `HUMAN_ORIGIN_KIND` with
+`_has_human_origin`, `NO_ORIGIN_PROMPT_MARKERS` with `_has_headless_markers`, `_is_interrupt_marker`,
+`_is_interpretable`, the check that a record's message and text blocks are readable, and
+`_first_command_args` with its two tag constants. Self-contained.
+`_is_fresh_user_prompt` has its one definition here, built
 on the other two predicates; `judgment_pair.py`, `review_rounds.py`'s round-window detection, and
-`period_cost.py`'s review windows read it, as does `compaction-context.py` (see "Sibling scripts").
+`period_cost.py`'s review windows read it, as do `correction_candidates.py` and `compaction-context.py` (see
+"Sibling scripts").
 `rearm_backtest.py`'s boundary detection reads
 `_is_main_thread_user_text`, which also accepts a task notification.
 
@@ -231,7 +251,7 @@ is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py`'
 The reviewer-yield command family: `cmd_reviewer_yield` and every helper used only by it —
 joining each main-thread reviewer-agent dispatch to its own subagent transcript, classifying its
 verdict (findings-found/zero-finding/unclassified), and scoring cited-path edit overlap
-(`compute_reviewer_yield_data`). Imports `corpus`, `pricing`, `render`, and `scope` all by module
+(`compute_reviewer_yield_data`). Imports `corpus`, `pricing`, `redaction`, `render`, and `scope` all by module
 (attribute access), matching `cost.py`'s convention. `compute_reviewer_yield_data` is the one
 public name here, read by `cost_ledger.py`'s own `_cost_ledger_report` as
 `reviewer_yield.compute_reviewer_yield_data`. `_is_reviewer_subagent_type` is read by `review_trace.py`, via
@@ -246,7 +266,7 @@ per-branch review-round-window detection across three invocation shapes (the `Sk
 subagent dollar attribution via `corpus._index_subagent_dispatches`' toolUseId join (`compute_review_round_costs`). Also exports `compute_review_round_counts`, a
 count-only sibling reusing the same detection helpers to produce per-skill round counts with no
 pricing, no dispatch index, and no recursion — `subagent_mix.py`'s `cmd_cost_counts` calls it as
-`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `corpus`, `pricing`, `redaction`, `render`,
+`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `corpus`, `denials`, `pricing`, `redaction`, `render`,
 `scope`, and `session_pricing` all by module (attribute access), matching `cost.py`'s convention — deliberately no
 `cost.py` import: a round's own branch is its opening record's own `gitBranch`, carried forward
 when absent and passed through `scope._attribute_carried_branch`, and every record inside that round's
@@ -267,7 +287,7 @@ miner's round filter and `routing_guard.py`'s per-round `spawn_open` flag are it
 `_round_skill_name` for its `REVIEW_TRACE_SKILLS` membership test and `--skill` filter comparison, and
 `_SLASH_COMMAND_RE` to extract a `/slash`-invoked skill name before `_round_skill_name` normalizes it.
 `_SLASH_COMMAND_RE` is also `skill_invocation.py`'s `/slash` pattern, and this is its one definition.
-`period_cost.py` and `compaction-context.py` (see "Sibling scripts") read it as well.
+`period_cost.py`, `correction_candidates.py` and `compaction-context.py` (see "Sibling scripts") read it as well.
 `detect_round_windows` is public (no leading
 underscore) for a separate reason: `author_outcome.py` is a second consumer, reading only each
 window's own `open_idx`/`skill`. `review_trace.py` and `routing_guard.py` are further ones.
@@ -288,10 +308,7 @@ The author-outcome command family: `cmd_author_outcome` and every helper used on
 for each `--agent`-typed dispatch (default `code-writer`), joins it to the `code-review` round
 that judged its diff (`compute_author_outcomes`), by completion-index ordering against
 `review_rounds.detect_round_windows`' own `open_idx`, and classifies the outcome by reading that
-session's own review-narrative-ledger rows directly. `_LedgerIndex` holds one config-dir root's
-parsed ledger files, refreshed on every session lookup, and attributes each row to a session by
-its `session_id` field or, for a row without one, by its filename. `_read_ledger_row_entries_for_session`
-returns one session's rows sorted by `event_time`. See `docs/transcript-analysis.md`'s
+session's own review-narrative-ledger rows through `review_ledger`. See `docs/transcript-analysis.md`'s
 author-outcome section ("Ledger lookup") for the attribution rules and the residual gaps they
 still leave. `_round_blocks` groups a session's rows into blocks, and the k-th round-open takes
 the k-th block by rank, not by `round` value. The transcript is still the sole source for
@@ -307,11 +324,26 @@ See `_lib.sh`'s own `_lib_acquire_append_lock`/`_lib_append_json_line_locked`
 docstrings for the append-lock mechanism `review-ledger.sh`'s
 write depends on.
 
-Imports `corpus`, `pricing`, `render`, `review_rounds`, and `scope` all by module
+Imports `corpus`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
 (attribute access), matching `review_rounds.py`'s own convention.
 `_add_author_outcome_subparser` is the one name `build_parser()` reaches bare. See
 `docs/transcript-analysis.md`'s author-outcome section for the full failure definition, output
 shape, and documented scope gaps.
+
+### `review_ledger.py`
+
+Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports `scope`
+by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
+config-dir root's parsed ledger files, refreshed on
+every session lookup, and attributes each row to a session by its `session_id` field or, for a row without one, by its
+filename. `_read_ledger_row_entries_for_session` returns one session's rows sorted by `event_time`.
+`_read_ledger_rows_from_file` prints the file's path on an open failure, with an `author-outcome:` prefix.
+It also reads the archived copies of a ledger stem as one history.
+`LEDGER_STEM_PATTERN` and the copy-name rule say which names are a stem and its copies, and `group_ledger_files` returns one
+`LedgerFile` per stem. `read_ledger_file` reads a `LedgerFile` through the caller's own one-file reader, so each caller
+keeps its failure policy. It also skips a copy whose rows another opened member begins with. `LedgerArchive` holds one run's
+per-root archive lookups and copy counts.
+`author_outcome.py` and `ledger_dispositions.py` import it by module.
 
 ### `denials.py`
 
@@ -320,10 +352,9 @@ Hook-denial detection and classification, with no dependency on any `cmd_*` func
 current-format `is_error` `tool_result`), the label/cause/command-shape classifiers
 (`_denial_hook_label`, `_denial_cause_kind`, `_denial_command_shape`), and `toolDenialKind`
 non-gate-friction classification (`_is_nongate_friction_kind`, `_friction_kind_label`). A leaf:
-imports `corpus` and `render` by module (attribute access), matching `cost.py`'s convention —
-`corpus._parse_ts` for the module-level `_TOOL_DENIAL_KIND_REGIME_START_TS` constant,
-`render._content_text` for `hook_denial_key`'s current-shape decode. `turn_shape.py` reads
-`_drop_denial_command_flag_values` as `denials._drop_denial_command_flag_values`. `friction_count.py` reads `hook_denial_key` as `denials.hook_denial_key`.
+imports `corpus`, `pricing`, and `render` by module (attribute access), matching `cost.py`'s
+convention. `turn_shape.py` reads
+`_drop_denial_command_flag_values` as `denials._drop_denial_command_flag_values`. `friction_count.py` reads `hook_denial_key` as `denials.hook_denial_key`. `review_rounds.py` reads `hook_denied_tool_use_ids` as `denials.hook_denied_tool_use_ids`. `routing_guard.py` reads `hook_denials_in_record` as `denials.hook_denials_in_record`.
 
 ### `review_trace.py`
 
@@ -359,10 +390,88 @@ name `build_parser()` reaches bare. `context_composition.py` reads `_READ_SCOPE_
 ### `read_cost.py`
 
 The read-cost command: `cmd_read_cost`, its `_add_read_cost_subparser` registration, and every helper
-used only by it. Imports `corpus`, `pricing`, `redaction`, `render`, `scope`, `session_pricing`, and `subagent_mix`
-all by module (attribute access). `cli.py` reads `_add_read_cost_subparser` bare. Cross-module private
-reads include `session_pricing._usage_is_invalid`, `redaction._repo_tracked_agent_type_names`, and
-`subagent_mix._WITHHELD_AGENT_TYPE_LABEL`.
+used only by it. Imports `corpus`, `pricing`, `publication_scope`, `redaction`, `render`, `scope`, `session_pricing`,
+and `subagent_mix` all by module (attribute access). `cli.py` reads `_add_read_cost_subparser` bare. Cross-module
+private reads include `session_pricing._usage_is_invalid`, `redaction._repo_tracked_agent_type_names`,
+`subagent_mix._WITHHELD_AGENT_TYPE_LABEL`, and the single-account root, scope refusal and scope header from
+`publication_scope`, called with the `read-cost` label.
+
+`_scan_window` also reads each Read's structured `toolUseResult.file` fields into `_ReadEvent`, with a
+`structured_status` naming the first failed check when they are absent. It records failed Read calls as
+`_FailedRead` entries, each classified by `limit_refusal` without keeping the error text, and collects the
+`toolUseID` of each `read_truncation_notice` attachment. None of this changes the printed report. The unit caption
+and the skipped-input line are separate functions, so another command can print them over its own counters.
+`_read_call` is the one Read predicate (tool name, path rule, id rule and whole-file test) that `_scan_window` and
+`reviewer_reads.py`'s round-window count share.
+
+### `skill_reinjection.py`
+
+The skill-reinjection command: `cmd_skill_reinjection`, its `_add_skill_reinjection_subparser` registration, and every
+helper used only by it. Every skill name this repo does not track folds into one withheld row before anything prints,
+and the print function takes only that fold's output. Imports `corpus`, `publication_scope`,
+`redaction` and `scope` all by module (attribute access). `cli.py` reads `_add_skill_reinjection_subparser` bare.
+Cross-module private reads include `corpus._parse_iso_datetime`, `redaction._repo_tracked_skill_names`,
+`scope._resolve_project_scope` and `scope`'s scan-gap tags, plus the single-account root, scope refusal and scope header
+from `publication_scope`, called with the `skill-reinjection` label.
+
+### `publication_scope.py`
+
+The scope a command's figures may be published under: one account, the working directory's repository only.
+`_single_account_roots`, `_refuse_wider_scope` and `_scope_header` take the command label, which prefixes the
+refusals and titles the header. `_this_repo_ledger_files` selects the review-ledger files named for one of the
+checkout's worktree paths, hashing each path as printed and as resolved with `_ledger_repo_hash`, which repeats the
+formula of `_marker_lib_repo_hash` in `hooks/_lib.sh`. It lists the directory through
+`scope._list_dir_recording_gaps` into the caller's counter and opens no file. Imports `scope` by module (attribute
+access). Cross-module reads are `scope.config_dir`, `scope.TRANSCRIPT_CONFIG_DIRS_LABEL` and the private
+`scope._list_dir_recording_gaps`.
+
+### `ledger_dispositions.py`
+
+The review ledger's terminal dispositions over this checkout's ledger files. It owns `count_ledger_dispositions`, which
+takes the config root, the worktree paths, the window and the scanned session ids, and returns a
+`LedgerDispositionCounts` of aggregates only.
+
+- It reads each file `publication_scope._this_repo_ledger_files` selects through `review_ledger._read_ledger_rows_from_file`, with stderr held in a buffer.
+- A file is unreadable when a point-in-time `os.lstat` by name finds a symlink, a named pipe or any other non-regular entry, which is refused unopened. A hard link and a swap between the check and the open are not detected, and the ledger writer's own check has the same limits.
+- `publication_scope._this_repo_ledger_files` drops a directory, or a symlink to a directory, without counting it.
+- A file is also unreadable when its read printed anything, because that reader prints the file's path.
+- A file whose read raises `ValueError` or `RecursionError` is unreadable too, and the exception reaches no output.
+- The row reduction and the supersession rule are in the module docstring. `docs/transcript-analysis.md`'s `reviewer-reads` section states them under "Review-ledger dispositions".
+- The module takes no transcript gap counter, so an unreadable ledger directory shows only as its `directory_state`.
+
+Imports, all by module (attribute access): `author_outcome`, `corpus`, `publication_scope` and `review_ledger`.
+
+Cross-module private reads:
+- `review_ledger._read_ledger_rows_from_file`, `_SESSION_ID_PATTERN`, `_DECODER_LIMIT_ERRORS` and `_REVIEW_LEDGER_DIRNAME`;
+- `author_outcome`'s disposition and `carry` constants;
+- `corpus._parse_ts`;
+- `publication_scope._this_repo_ledger_files` and `_GAP_LEDGER_DIR`.
+
+### `reviewer_reads.py`
+
+The reviewer-reads command: `cmd_reviewer_reads`, its `_add_reviewer_reads_subparser` registration, the per-window
+accumulation of each Read's outcome, and the report.
+
+- It scans the main thread and each reviewer subagent window through `read_cost._scan_window`, which pairs the calls.
+- It classifies each whole-file call from the structured fields that scan carries, in one precedence order.
+- It decides the follow-up and coverage figures per window over line intervals, in one pass over each path's reads.
+- Its round-window count finds Read calls through `read_cost._read_call`, the predicate `_scan_window` applies.
+- `_usable_record` reduces the record fields the shared consumers read. Its docstring lists them, and `docs/transcript-analysis.md`'s `reviewer-reads` section states them under "Malformed records". Fields outside that list are not checked.
+- It calls `scope._repo_worktree_paths` once and seeds `args._this_repo_slugs` from the result, so the transcript scope and the ledger scope use the same worktree paths and both iterators over the scope share one resolution.
+- A second, subagent-inclusive iterator over the same root feeds `reviewer_yield.compute_reviewer_yield_data`. An `AttributeError`, `TypeError`, `ValueError` or `RecursionError` from that pass ends it with a fixed notice, because `reviewer_yield` and `corpus` read some fields unguarded. The `RecursionError` catch is reachable through a `.meta.json` sidecar, and a transcript line nested past the decoder's stack aborts the run in the shared corpus parser before this pass.
+- It keeps its own untracked-agent-type fold, because `read_cost._fold_untracked_agent_types` merges read-cost's row type.
+
+`cli.py` reads `_add_reviewer_reads_subparser` bare.
+
+Imports, all by module (attribute access): `author_outcome`, `corpus`, `ledger_dispositions`, `pricing`, `publication_scope`, `read_cost`, `redaction`, `render`, `review_rounds`, `reviewer_yield`, `scope` and `subagent_mix`.
+
+Cross-module private reads:
+- `read_cost`'s scanner, event and weight helpers, `_read_call`, `_file_kind`, `_SeenIds`, `_skipped_input_line` and `_print_unit_caption`;
+- `reviewer_yield._is_reviewer_subagent_type`, `_REVIEWER_YIELD_INSUFFICIENT` and its verdict constants;
+- `redaction._repo_tracked_agent_type_names`;
+- `subagent_mix._WITHHELD_AGENT_TYPE_LABEL`;
+- `pricing._MODEL_BASE_INPUT_RATES`, `_cache_read_equivalent_weights` and `_warn_if_subagent_format_drift`;
+- the single-account root, scope refusal and scope header from `publication_scope`, called with the `reviewer-reads` label.
 
 ### `ledger_common.py`
 
@@ -547,9 +656,9 @@ they use — hook-observable boundary detection (`_hook_observable_boundaries`),
 (`_simulate_rearm_spacing`), `--spacings` parsing (`_parse_rearm_spacings_arg`), the
 nudge-to-handoff conversion classifier (`_nudge_conversion_from_log`), and the per-root log-size
 disclosure line (`_rearm_backtest_log_size_lines`). Imports `handoff_nudge`, `render`, and `scope` all
-by module (attribute access), matching `cost.py`'s convention. The multi-root `--no-redact` refusal
-stays inline in `_rearm_backtest_report`, ahead of any output, in addition to
-`scope._resolve_cost_roots`' own CLI-level refusal. `_add_rearm_backtest_subparser` is the one name
+by module (attribute access), matching `cost.py`'s convention. `_rearm_backtest_report` reads its
+`--no-redact` decision through `scope.resolve_redaction`, ahead of any output, which refuses more than
+one root. `_add_rearm_backtest_subparser` is the one name
 `build_parser()` reaches bare.
 
 ### `spend_over_threshold.py`
@@ -568,8 +677,8 @@ they use — boundary-turn location (`_plan_boundary_turn_index`), the three arm
 (`_arm_b_boundary_plus_one_dollars`, `_arm_b_later_turn_dollars`, `_arm_c_turn_dollars`), and the
 pairwise work-inflation breakeven (`_plan_boundary_work_inflation_breakeven`). Imports
 `handoff_nudge`, `pricing`, `render`, and `scope` all by module (attribute access), matching
-`cost.py`'s convention. The multi-root `--no-redact` refusal is inline in `_plan_boundary_report`,
-ahead of any output, in addition to `scope._resolve_cost_roots`' own CLI-level refusal.
+`cost.py`'s convention. `_plan_boundary_report` reads its `--no-redact` decision
+through `scope.resolve_redaction`, ahead of any output, which refuses more than one root.
 `_add_plan_boundary_subparser` is the one name `build_parser()` reaches bare.
 
 ### `handoff_signal_response.py`
@@ -580,8 +689,8 @@ per-record signal classifiers (`_handoff_signal_bash_check_call`, `_handoff_sign
 scan (`_handoff_signal_response_session_rows`), spend ranking, curation cards, the startup-burn
 benchmark, and the aggregate and markdown renderers. Imports `corpus`, `cost`, `handoff_nudge`,
 `pricing`, `redaction`, `render`, and `scope` all by module (attribute access), matching `cost.py`'s
-convention. The multi-root `--no-redact` refusal lives inline in `cmd_handoff_signal_response`, since
-`scope.resolve_scan_roots` refuses nothing. Its `.handoff-nudge.log` read goes through
+convention. `cmd_handoff_signal_response` reads its `--no-redact` decision through
+`scope.resolve_redaction`, which refuses more than one root. Its `.handoff-nudge.log` read goes through
 `scope.config_dir()` by attribute access, per the rule under `scope.py` above, so `fake_projects`'
 existing `scope.config_dir` patch isolates it. `_add_handoff_signal_response_subparser` is the one name
 `build_parser()` reaches bare.
@@ -595,14 +704,27 @@ registration. Imports `corpus`, `redaction`, `render`, `review_rounds`, and `sco
 for its `--skills` flag. `_add_judgment_pair_subparser` is the one name `build_parser()` reaches
 bare.
 
+### `correction_candidates.py`
+
+The correction-candidates command: `cmd_correction_candidates`, which writes each answered, declined or errored
+main-session `AskUserQuestion` exchange and each typed prompt in the window, each with the agent text
+around it, as JSON Lines to a new owner-only file, and the `_add_correction_candidates_subparser` registration. The extraction is a set of
+functions of in-memory records, so tests drive it without files: `_prompt_verdict`, `_slash_command_args`,
+`_session_candidates`, `_answer_is_free_text`, `_dedup_and_order`, `_failed_relations`,
+`_counts_and_checks`, `_scope_record` (which takes its generation time as an argument), and
+`_jsonl_text`. Imports `corpus`, `ledger_common`, `pricing`, `redaction`, `render`, `review_rounds`,
+`scope`, `skill_invocation`, and `user_input` all by module (attribute access), matching `cost.py`'s
+convention. The record schema and the typed-prompt rule live in `docs/transcript-analysis.md`.
+`_add_correction_candidates_subparser` is the one name `build_parser()` reaches bare.
+
 ### `skill_invocation.py`
 
 The skill-invocation command: `cmd_skill_invocation`, the per-skill tally of top-level, routed, and
 `/slash` invocations, `_normalize_skill_name`, the display-label helper that strips a directory
 qualifier from a skill name, and the `_add_skill_invocation_subparser` registration. Imports
 `corpus`, `render`, `review_rounds`, and `scope` all by module (attribute access), matching
-`cost.py`'s convention. `_normalize_skill_name` has its one definition here, and `review_trace.py`
-reads it. The `/slash` pattern is `review_rounds._SLASH_COMMAND_RE`.
+`cost.py`'s convention. `_normalize_skill_name` has its one definition here, and `review_trace.py` and
+`correction_candidates.py` read it. The `/slash` pattern is `review_rounds._SLASH_COMMAND_RE`.
 `_add_skill_invocation_subparser` is the one name `build_parser()` reaches bare.
 
 ### `skill_pair.py`
@@ -658,8 +780,9 @@ The user-input command: `cmd_user_input`, the per-session narrative of fresh use
 initial, follow-up, or explicit correction, the prompt-classification helpers
 (`_is_fresh_user_prompt_for_narrative`, `_is_unrecognized_user_list_record`, `_classify_prompt`,
 `_attribute_model_to_prompt`, `_truncate_prompt_text`), and the `_add_user_input_subparser`
-registration. Of those helpers, only `_is_fresh_user_prompt_for_narrative` has a production caller outside the
-module (see "Sibling scripts"). Imports `corpus`, `redaction`, `render`, `scope`, and `struggle` all by
+registration. Of those helpers, only `_is_fresh_user_prompt_for_narrative` and `_truncate_prompt_text` have a
+production caller outside the module: `correction_candidates.py` reads both, and `compaction-context.py` reads
+the first (see "Sibling scripts"). Imports `corpus`, `redaction`, `render`, `scope`, and `struggle` all by
 module (attribute access), matching `cost.py`'s convention; `_classify_prompt` reads
 `struggle.STRUGGLE_PHRASES`. It scans `scope.PROJECTS_DIR` only, ignoring declared roots. Its
 `--redact` map comes from `redaction._build_redact_map`'s default root. `_add_user_input_subparser`
@@ -791,11 +914,14 @@ these underscore-prefixed names:
 
 - `user_input._is_fresh_user_prompt_for_narrative` and `user_input._fence_for_text`.
 - `render._content_text` and `render._is_fresh_user_prompt`.
+- `render._has_human_origin`, `render._has_headless_markers`, `render._is_interrupt_marker`,
+  `render._is_interpretable`, and `render._first_command_args`.
 - `scope._branch_tag` and `scope._DETACHED_HEAD_BRANCH`.
 - `review_rounds._SLASH_COMMAND_RE`.
 
 A rename of any of them breaks that script when it runs, so grep `compaction-context.py` before
-changing one. Tightening `_is_fresh_user_prompt_for_narrative` also narrows the prompts that script quotes.
+changing one. Tightening `_is_fresh_user_prompt_for_narrative` or `render._is_fresh_user_prompt` also narrows the
+prompts that script quotes and the prompts `correction_candidates.py` emits.
 
 ## Tests
 
@@ -806,9 +932,15 @@ the existing tests live.
 `tests/test_transcript_corpus.py`, `tests/test_transcript_pricing.py`,
 `tests/test_transcript_redaction.py`, and `tests/test_transcript_render.py`. `scope.py`'s
 scan-traversal, scan-gap, and glob-selection classes are tested in
-`tests/test_transcript_scope_scan.py`, and the rest of `scope.py` in
-`tests/test_transcript_scope.py`. `TestProjectsFlagHasNoArgparseType` lives in `tests/test_transcript_cli.py`
-because it walks every subparser `build_parser()` registers. `TestSkillFilesQuoteRootCountDescLiteral` lives
+`tests/test_transcript_scope_scan.py`, its absolute `--projects` value class in
+`tests/test_transcript_scope_absolute_projects.py`, its active-account narrowing helpers in
+`tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
+`tests/test_transcript_scope_no_redact.py`, and the rest of `scope.py` in
+`tests/test_transcript_scope.py`. `reviewer_yield.py`'s `AgentType` label map, both the `--redact` relabelling and the raw path's control-character strip, is tested in
+`tests/test_transcript_reviewer_yield_redaction.py`, and the rest of its tests live in
+`tests/test_transcript_reviewer_yield.py`. `TestNoRedactFamilyRefusalThroughMain` and
+`TestProjectsFlagHasNoArgparseType` live in `tests/test_transcript_cli.py` because each walks every
+subparser `build_parser()` registers. `TestSkillFilesQuoteRootCountDescLiteral` lives
 in `tests/test_transcript_analysis_multi_root_scope.py`, which `select-tests.py` selects as a `SKILL.md`
 reader. `pricing.py`'s
 shared per-session step, staleness rule, and canary return values, and
@@ -853,7 +985,10 @@ docstrings for why `fake_projects` patches four `config_dir` bindings: `scope.co
 live in `tests/test_author_outcome.py`. Most exercise the package module directly through
 `from transcript_analysis import author_outcome as ao`. That alias is the exception to the
 unaliased rule, so the file is absent from `TEST_FILES`. A small `spec_from_file_location`-loaded
-shim copy is reserved for the argparse-wiring tests.
+shim copy is reserved for the argparse-wiring tests. `review_ledger.py`'s tests live in
+`tests/test_transcript_review_ledger.py`, `tests/test_transcript_review_ledger_copies.py` and
+`tests/test_transcript_review_ledger_decode_limits.py`.
+All three import `review_ledger` unaliased and are listed in `TEST_FILES`.
 
 `fake_projects`, `cost_ledger_file`, and `cost_ledger_enabled` patch the package modules directly, so a
 test file that uses them needs no `transcript-analysis.py` loader of its own.
@@ -992,6 +1127,21 @@ helpers more than one of those files, `tests/test_transcript_analysis_multi_root
 `from ._skill_helpers import ...` — see `.claude/rules/test-tree-packaging.md` for
 why. `TestIsFreshUserPrompt` lives in `tests/test_transcript_render.py` because it tests
 `render.py`, not the judgment-pair command.
+
+The correction-candidates command's tests split at the extraction seam:
+
+- `tests/test_transcript_correction_candidates_extraction.py` covers verdicts, exchanges, context text, truncation,
+  dedup, serialization, and the record key sets.
+- `tests/test_transcript_correction_candidates_questions.py` covers the question entries and lines.
+- `tests/test_transcript_correction_candidates_counts.py` covers the scope record's counters, the count relations,
+  and robustness under field mutation.
+- `tests/test_transcript_correction_candidates_canaries_and_aborts.py` covers what reaches the terminal and the
+  scope record, and the corpus-abort messages.
+- `tests/test_transcript_correction_candidates.py` covers the subparser wiring, refusals, preview, and the written
+  file through `main()`.
+
+`tests/_correction_candidates_helpers.py` holds the shared builders. It is a plain module, not a test file. The args
+builder lives in `tests/conftest.py`; see the helper module's docstring for why.
 
 The session-signal command group splits at command seams, one test file per module:
 `tests/test_transcript_buckets.py`, `tests/test_transcript_fail_seq.py`,
