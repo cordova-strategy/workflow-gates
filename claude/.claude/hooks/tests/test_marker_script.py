@@ -15,9 +15,13 @@ import pytest
 from helpers import (
     CANARY_CONTENT,
     HOOKS_DIR,
+    MARKER_REFUSAL_EXIT_STATUS,
     PID_ALIVE_PROBE_ALIVE,
     PID_ALIVE_PROBE_DEAD,
     PID_ALIVE_PROBE_FLAG,
+    READY_FOR_REVIEW_ACTIVATE_COMMAND,
+    READY_FOR_REVIEW_DEACTIVATE_COMMAND,
+    READY_FOR_REVIEW_RESUME_COMMAND,
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
     _sourced_value,
@@ -32,6 +36,8 @@ from helpers import (
     edit_input,
     git_toplevel,
     head_sha,
+    init_git_repo_with_commit,
+    live_process,
     plan_review_marker_path,
     plant_traversal_canary,
     push_conflicting_edit_to_origin,
@@ -57,14 +63,19 @@ from helpers import (
 
 from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
+    READY_FOR_REVIEW_ACTIVE_DIR_NAME,
     _active_bypass_marker_content,
     _write_active_bypass_marker_file,
+    rfr_active_marker,
+    rfr_run_record,
     write_dead_pid_active_bypass_marker,
+    write_fake_gh_pr_exists,
 )
 from .conftest import _dead_pid, _seed_session
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
+READY_FOR_REVIEW_HOOK = HOOKS_DIR / "require-ready-for-review.sh"
 # A literal rather than _lib.sh's _LIB_PLAN_REVIEW_COVERED_PATH_PREFIX, so a changed prefix fails here.
 PLAN_REVIEW_COVERED_PATH_PREFIX = "plan-review marker covers: "
 # A plugin hook cannot source the stowed claude/.claude/hooks/_lib.sh, so
@@ -81,6 +92,30 @@ _SKILL_REVIEW_HOOK = (
 # review-pr` to succeed needs the full shape, not the prefix alone.
 REVIEW_PR_ATTRIBUTION_TRAILER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 REVIEW_PR_DIFF_ONLY_DISCLOSURE = "Reviewed from the PR diff only — no checkout, no checks run."
+
+# The clause of `activate ready-for-review`'s refusal that defers to resume's own refusal message, on resume's refusal status.
+ACTIVATE_REFUSAL_RESUME_FALLBACK_CLAUSE = f"If it exits {MARKER_REFUSAL_EXIT_STATUS}, follow its message."
+# The clause of that refusal that bounds an agent's response to any other resume failure.
+ACTIVATE_REFUSAL_RESUME_STOP_CLAUSE = "If it exits with any other nonzero status, stop and report."
+# The continuation of that refusal, which keeps an agent from restarting at step 0 once resume succeeds.
+ACTIVATE_REFUSAL_CONTINUATION_CLAUSE = (
+    "If it exits 0, continue from the first unfinished step of the /ready-for-review run you are executing, "
+    "which is step 1 when you are at its step 0."
+)
+# The deactivate and activate commands with the script path omitted, so a negative assertion matches any root.
+READY_FOR_REVIEW_PATH_OMITTED_RESTART_COMMANDS = tuple(
+    command.rpartition("/")[2] for command in (READY_FOR_REVIEW_DEACTIVATE_COMMAND, READY_FOR_REVIEW_ACTIVATE_COMMAND)
+)
+# The two refusals `resume ready-for-review` prints on MARKER_REFUSAL_EXIT_STATUS, one per precondition.
+RESUME_NO_RUN_RECORD_MESSAGE = "no open /ready-for-review run on record"
+RESUME_NO_MATCHING_REVIEW_MESSAGE = "no clean cumulative review matches the current cumulative diff."
+
+
+def _seed_rfr_run_record(home, session_id: str, *, config_dir=None):
+    record = rfr_run_record(home, session_id, config_dir=config_dir)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("")
+    return record
 
 
 def _ready_for_review_marker_path(home, repo, session_id: str):
@@ -467,7 +502,7 @@ def context_diff_repo(git_repo):
     return repo
 
 
-# Every write/activate/deactivate/status subcommand marker.sh dispatches.
+# Every write/activate/deactivate/resume/status subcommand marker.sh dispatches.
 # Shared by TestMarkerScriptSessionMissing and TestMarkerScriptSessionIdValidation
 # so a subcommand added to the dispatch but only one of the two parametrize
 # lists can't silently narrow coverage on the other guard.
@@ -489,6 +524,7 @@ ALL_MARKER_SUBCOMMAND_ARGS = [
     ["deactivate", "respond-pr"],
     ["deactivate", "memory-skill"],
     ["deactivate", "handoff"],
+    ["resume", "ready-for-review"],
     ["status"],
 ]
 
@@ -856,7 +892,7 @@ class TestMarkerScriptHappyPath:
         _seed_session(isolated_home, sid)
         result = _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
-        active_file = isolated_home / ".claude" / ".ready-for-review-active.d" / sid
+        active_file = rfr_active_marker(isolated_home, sid)
         assert active_file.exists()
         content = active_file.read_text()
         assert content == _active_bypass_marker_content(os.getpid()), (
@@ -912,6 +948,25 @@ class TestMarkerScriptHappyPath:
     def test_help_exits_0(self, isolated_home, git_repo):
         result = _run(["--help"], cwd=git_repo, home=isolated_home)
         assert result.returncode == 0
+
+    def test_help_lists_resume_and_states_the_refusal_status_of_activate_and_resume(self, isolated_home, git_repo):
+        result = _run(["--help"], cwd=git_repo, home=isolated_home)
+        assert result.returncode == 0
+        help_text = result.stderr
+        assert "\n  resume " in help_text, help_text
+
+        def entry_text(subcommand: str) -> str:
+            # An entry is indented two spaces and its continuation lines thirteen. The valid-combinations block
+            # lists each subcommand again later, so only the first match is the entry.
+            entry = re.search(rf"^  {subcommand} .*?(?=^  \S|\Z)", help_text, re.MULTILINE | re.DOTALL)
+            assert entry, help_text
+            return entry.group()
+
+        activate_entry = entry_text("activate")
+        resume_entry = entry_text("resume")
+        refusal_status_claim = re.compile(rf"\bexits?\s+{MARKER_REFUSAL_EXIT_STATUS}\b", re.IGNORECASE)
+        assert refusal_status_claim.search(activate_entry), activate_entry
+        assert refusal_status_claim.search(resume_entry), resume_entry
 
 
 class TestMarkerScriptClearStale:
@@ -1854,6 +1909,461 @@ class TestMarkerScriptActiveBypassRoster:
         deactivated = _run(["deactivate", skill], cwd=git_repo, home=isolated_home)
         assert deactivated.returncode == 0, deactivated.stderr
         assert not marker.exists()
+        assert not rfr_run_record(isolated_home, self.SID).exists()
+
+    @pytest.mark.parametrize("skill", ACTIVE_BYPASS_SKILLS)
+    def test_only_activate_ready_for_review_writes_a_run_record(self, skill, isolated_home, git_repo):
+        _seed_session(isolated_home, self.SID)
+
+        activated = _run(["activate", skill], cwd=git_repo, home=isolated_home)
+
+        assert activated.returncode == 0, activated.stderr
+        written = sorted(path.name for path in (isolated_home / ".claude" / f".{skill}-active.d").iterdir())
+        expected = [self.SID]
+        if skill == "ready-for-review":
+            expected.append(rfr_run_record(isolated_home, self.SID).name)
+        assert written == expected
+
+
+class TestMarkerScriptReadyForReviewRunRecord:
+    """`activate ready-for-review` refuses while this session's run record
+    exists and its marker is not live, and `deactivate ready-for-review`
+    removes the record."""
+
+    SID = "test-session-rfr-run-record"
+    # A wholly different id, and an id that extends this session's, which a prefix match would treat as the same session.
+    OTHER_SESSION_IDS = [
+        pytest.param("test-session-rfr-other-run-record", id="a-different-id"),
+        pytest.param(f"{SID}-2", id="an-id-extending-this-sessions"),
+    ]
+
+    def _seed_record(self, home, session_id: str | None = None):
+        return _seed_rfr_run_record(home, self.SID if session_id is None else session_id)
+
+    @pytest.mark.parametrize("lapse", ["absent-marker", "marker-past-the-idle-window"])
+    def test_activate_refuses_an_open_run_whose_marker_lapsed(self, lapse, isolated_home, git_repo):
+        _seed_session(isolated_home, self.SID)
+        record = self._seed_record(isolated_home)
+        marker = rfr_active_marker(isolated_home, self.SID)
+        if lapse == "marker-past-the-idle-window":
+            _write_active_bypass_marker_file(
+                isolated_home / ".claude",
+                READY_FOR_REVIEW_ACTIVE_DIR_NAME,
+                self.SID,
+                _active_bypass_marker_content(os.getpid()),
+                age_seconds=(ACTIVE_BYPASS_MARKER_IDLE_MINUTES + 1) * 60,
+            )
+
+        result = _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == MARKER_REFUSAL_EXIT_STATUS, result.stderr
+        assert not marker.exists(), "a refusal writes no marker, and an aged-out marker is evicted"
+        assert record.exists()
+        assert READY_FOR_REVIEW_RESUME_COMMAND in result.stderr
+        assert ACTIVATE_REFUSAL_CONTINUATION_CLAUSE in result.stderr
+        assert ACTIVATE_REFUSAL_RESUME_FALLBACK_CLAUSE in result.stderr
+        assert ACTIVATE_REFUSAL_RESUME_STOP_CLAUSE in result.stderr
+        # The refusal routes the agent to the checked resume, so it must not name an unchecked restart.
+        for command in READY_FOR_REVIEW_PATH_OMITTED_RESTART_COMMANDS:
+            assert command not in result.stderr
+
+    def test_activate_succeeds_with_the_record_and_a_live_marker(self, isolated_home, git_repo):
+        _seed_session(isolated_home, self.SID)
+        record = self._seed_record(isolated_home)
+        # Another live pid, so a rewrite shows as the marker's content changing to this session's pid.
+        with live_process() as other_live_pid:
+            marker = _write_active_bypass_marker_file(
+                isolated_home / ".claude",
+                READY_FOR_REVIEW_ACTIVE_DIR_NAME,
+                self.SID,
+                _active_bypass_marker_content(other_live_pid),
+            )
+
+            result = _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        assert marker.read_text() == _active_bypass_marker_content(os.getpid())
+        assert record.exists()
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
+    def test_activate_writes_the_marker_before_exiting_one_when_the_run_record_is_unwritable(
+        self, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, self.SID)
+        record = self._seed_record(isolated_home)
+        # Another live pid, so the marker holding this session's pid shows that activate wrote it.
+        with live_process() as other_live_pid:
+            marker = _write_active_bypass_marker_file(
+                isolated_home / ".claude",
+                READY_FOR_REVIEW_ACTIVE_DIR_NAME,
+                self.SID,
+                _active_bypass_marker_content(other_live_pid),
+            )
+            record.chmod(0o400)
+            try:
+                result = _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+            finally:
+                record.chmod(0o644)
+
+        assert result.returncode == 1, result.stderr
+        assert str(record) in result.stderr, result.stderr
+        assert marker.read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_deactivate_from_the_refused_state_removes_the_record_so_activate_succeeds(
+        self, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, self.SID)
+        record = self._seed_record(isolated_home)
+        assert (
+            _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home).returncode
+            == MARKER_REFUSAL_EXIT_STATUS
+        ), "premise: the record and an absent marker refuse activate"
+
+        deactivated = _run(["deactivate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+        assert deactivated.returncode == 0, deactivated.stderr
+        assert not record.exists()
+
+        activated = _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+        assert activated.returncode == 0, activated.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_deactivate_from_a_non_git_directory_still_removes_the_record(self, isolated_home, non_repo_dir):
+        _seed_session(isolated_home, self.SID)
+        record = self._seed_record(isolated_home)
+
+        result = _run(["deactivate", "ready-for-review"], cwd=non_repo_dir, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        assert "could not resolve repo root" in result.stderr, "premise: the repo-root resolution failed"
+        assert not record.exists()
+
+    @pytest.mark.parametrize("adjacent_pid", ["live", "dead"])
+    def test_clear_stale_keeps_the_record(self, adjacent_pid, isolated_home, git_repo):
+        """The record holds no PID and must outlive a dead owning PID, so the
+        sweep exempts it by name."""
+        record = self._seed_record(isolated_home)
+        if adjacent_pid == "live":
+            marker = _write_active_bypass_marker_file(
+                isolated_home / ".claude", READY_FOR_REVIEW_ACTIVE_DIR_NAME, self.SID, str(os.getpid())
+            )
+        else:
+            marker = write_dead_pid_active_bypass_marker(isolated_home, READY_FOR_REVIEW_ACTIVE_DIR_NAME, self.SID)
+
+        result = _run(["clear-stale"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        assert marker.exists() == (adjacent_pid == "live"), "premise: the sweep ran over this directory"
+        assert record.exists(), "clear-stale must not evict a ready-for-review run record"
+
+    @pytest.mark.parametrize("other_session_id", OTHER_SESSION_IDS)
+    def test_activate_ignores_another_sessions_run_record_and_writes_its_own(
+        self, other_session_id, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, self.SID)
+        other_record = self._seed_record(isolated_home, other_session_id)
+
+        result = _run(["activate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+        assert rfr_run_record(isolated_home, self.SID).exists()
+        assert other_record.exists()
+
+    @pytest.mark.parametrize("other_session_id", OTHER_SESSION_IDS)
+    def test_resume_refuses_when_only_another_sessions_run_record_exists(
+        self, other_session_id, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, self.SID)
+        self._seed_record(isolated_home, other_session_id)
+
+        result = _run(["resume", "ready-for-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == MARKER_REFUSAL_EXIT_STATUS, result.stderr
+        assert RESUME_NO_RUN_RECORD_MESSAGE in result.stderr
+        assert not rfr_active_marker(isolated_home, self.SID).exists()
+
+    @pytest.mark.parametrize("other_session_id", OTHER_SESSION_IDS)
+    def test_deactivate_leaves_another_sessions_run_record_in_place(
+        self, other_session_id, isolated_home, git_repo
+    ):
+        _seed_session(isolated_home, self.SID)
+        own_record = self._seed_record(isolated_home)
+        other_record = self._seed_record(isolated_home, other_session_id)
+
+        result = _run(["deactivate", "ready-for-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 0, result.stderr
+        assert not own_record.exists(), "premise: deactivate removed this session's record"
+        assert other_record.exists()
+
+
+class TestMarkerScriptResume:
+    """`resume ready-for-review` re-activates the marker only while this
+    session's run record exists and the cumulative-review marker matches the
+    current cumulative diff. Each refusal case starts from the pass state with
+    exactly one precondition removed."""
+
+    SID = "test-session-resume"
+    NO_MATCH_RESTART_INSTRUCTION = (
+        f"run `{READY_FOR_REVIEW_DEACTIVATE_COMMAND}`, then `{READY_FOR_REVIEW_ACTIVATE_COMMAND}`, then every step from step 1."
+    )
+
+    def _open_run_with_lapsed_marker(self, home, cwd) -> None:
+        _seed_session(home, self.SID)
+        activated = _run(["activate", "ready-for-review"], cwd=cwd, home=home)
+        assert activated.returncode == 0, activated.stderr
+        rfr_active_marker(home, self.SID).unlink()
+
+    def _seed_pass_state(self, home, repo, env) -> None:
+        """An open run whose marker lapsed, with a clean cumulative review recorded for the current diff."""
+        self._open_run_with_lapsed_marker(home, repo)
+        assert _record_subject(repo, home, env).returncode == 0
+        written = _run(["write", "cumulative-review"], cwd=repo, home=home, extra_env=env)
+        assert written.returncode == 0, written.stderr
+
+    def _assert_refused(self, result, home) -> None:
+        assert result.returncode == MARKER_REFUSAL_EXIT_STATUS, result.stderr
+        assert not rfr_active_marker(home, self.SID).exists(), "a refusal writes no marker"
+
+    def test_resume_reactivates_the_marker_and_keeps_the_record_when_the_review_covers_the_diff(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+        assert rfr_run_record(isolated_home, self.SID).exists()
+        status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+        assert "cumulative-review: live" in status.stdout, "resume and status must agree on the same state"
+
+    def test_resume_refuses_without_a_run_record(self, isolated_home, cumulative_diff_repo, tmp_path):
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        rfr_run_record(isolated_home, self.SID).unlink()
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        self._assert_refused(result, isolated_home)
+        assert "Run /ready-for-review from step 0." in result.stderr
+
+    def test_resume_refuses_and_names_the_restart_when_the_diff_changed_after_the_review(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        (cumulative_diff_repo / "third.txt").write_text("third file\n")
+        subprocess.run(["git", "add", "third.txt"], cwd=cumulative_diff_repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "unreviewed commit"], cwd=cumulative_diff_repo, check=True)
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        self._assert_refused(result, isolated_home)
+        assert rfr_run_record(isolated_home, self.SID).exists()
+        assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
+        assert self.NO_MATCH_RESTART_INSTRUCTION in result.stderr
+        status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+        assert "cumulative-review: historical" in status.stdout, "resume and status must agree on the same state"
+        assert "cumulative-review: could not verify" not in status.stderr, (
+            "historical must come from a computed diff mismatch, not a failed diff computation"
+        )
+
+    def test_resume_refuses_when_the_matching_review_was_recorded_for_another_repo(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        """The match is scoped to this repo's hash, so another repo's marker with the same value releases nothing."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        this_repo_marker = _cumulative_review_marker_path(isolated_home, cumulative_diff_repo, self.SID)
+        other_repo_hash = hashlib.sha256(str(tmp_path / "another-repo").encode()).hexdigest()
+        this_repo_marker.rename(this_repo_marker.with_name(f"{other_repo_hash}.{self.SID}"))
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        self._assert_refused(result, isolated_home)
+        assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
+        assert self.NO_MATCH_RESTART_INSTRUCTION in result.stderr
+        status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+        assert "cumulative-review: absent" in status.stdout, "resume and status must agree on the same state"
+
+    def test_resume_refuses_and_names_the_diagnostic_when_the_diff_cannot_be_computed(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        """With `gh pr view` failing and origin's refs gone, pr-diff-against-base.sh
+        resolves no base and exits 1."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        subprocess.run(
+            ["git", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], cwd=cumulative_diff_repo, check=True
+        )
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/main"], cwd=cumulative_diff_repo, check=True)
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        self._assert_refused(result, isolated_home)
+        assert rfr_run_record(isolated_home, self.SID).exists()
+        assert f"Retry `{READY_FOR_REVIEW_RESUME_COMMAND}` once." in result.stderr
+        assert "run `~/.claude/scripts/pr-diff-against-base.sh > /dev/null`" in result.stderr
+        # The 15-second-cap cause is the one a restart can get past, so the message spells the restart out.
+        assert f"a restart may get past the cap: {self.NO_MATCH_RESTART_INSTRUCTION}" in result.stderr
+
+    def test_resume_rejects_any_skill_but_ready_for_review(self, isolated_home, git_repo):
+        _seed_session(isolated_home, self.SID)
+
+        result = _run(["resume", "plan-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2, result.stderr
+        assert "'resume' supports: ready-for-review" in result.stderr
+        assert not (isolated_home / ".claude" / ".plan-review-active.d").exists()
+
+    def test_resume_outside_any_repository_exits_two_not_the_refusal_status_and_writes_no_marker(
+        self, isolated_home, non_repo_dir
+    ):
+        """The push deny routes exit 3 to resume's own message and any other
+        nonzero status to stop-and-report, so a repo-root failure must not read as a refusal."""
+        self._open_run_with_lapsed_marker(isolated_home, non_repo_dir)
+
+        result = _run(["resume", "ready-for-review"], cwd=non_repo_dir, home=isolated_home)
+
+        assert result.returncode == 2, result.stderr
+        assert "not inside a git repository" in result.stderr
+        assert not rfr_active_marker(isolated_home, self.SID).exists()
+        assert rfr_run_record(isolated_home, self.SID).exists(), "postcondition: the repo-root failure leaves the run record"
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
+    def test_resume_exits_one_and_writes_no_marker_when_the_active_directory_is_unwritable(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        active_dir = rfr_run_record(isolated_home, self.SID).parent
+        active_dir.chmod(0o500)
+        try:
+            result = _run(
+                ["resume", "ready-for-review"],
+                cwd=cumulative_diff_repo,
+                home=isolated_home,
+                extra_env=env,
+            )
+        finally:
+            active_dir.chmod(0o755)
+
+        assert result.returncode == 1, result.stderr
+        assert str(active_dir) in result.stderr, result.stderr
+        assert not rfr_active_marker(isolated_home, self.SID).exists()
+
+    def test_resume_refuses_and_writes_no_marker_when_the_cumulative_diff_is_empty(
+        self, isolated_home, zero_diff_repo, tmp_path
+    ):
+        """An empty cumulative diff makes resume refuse with the compute-or-empty message and write no marker."""
+        env = _env_with_gh_shim(tmp_path, None)
+        premise = subprocess.run(
+            [str(PR_DIFF_SCRIPT)],
+            cwd=zero_diff_repo,
+            env={**os.environ, "HOME": str(isolated_home), **env},
+            capture_output=True,
+            text=True,
+        )
+        assert premise.returncode == 0, premise.stderr
+        assert "DIFF_EMPTY:" in premise.stderr, "premise: the fixture's diff is empty, not failed to compute"
+        self._open_run_with_lapsed_marker(isolated_home, zero_diff_repo)
+
+        result = _run(["resume", "ready-for-review"], cwd=zero_diff_repo, home=isolated_home, extra_env=env)
+
+        self._assert_refused(result, isolated_home)
+        assert rfr_run_record(isolated_home, self.SID).exists()
+        assert "the cumulative diff against the base is empty" in result.stderr
+
+    def test_resume_accepts_a_clean_review_recorded_under_another_session_in_the_same_repo(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        """Pins the accepted residual named in require-ready-for-review.sh's Known gaps: the match is scoped
+        to the repo hash, so a review another session recorded for the same diff satisfies this session's open run."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        own_session_marker = _cumulative_review_marker_path(isolated_home, cumulative_diff_repo, self.SID)
+        repo_hash, _, _ = own_session_marker.name.rpartition(".")
+        own_session_marker.rename(own_session_marker.with_name(f"{repo_hash}.another-session-in-the-same-repo"))
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_accepts_another_trees_own_matching_review_for_a_run_opened_in_a_different_tree(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        """Pins the accepted residual named in require-ready-for-review.sh's Known gaps: the run record is keyed
+        to the session id alone, so a session resumes from another tree on that tree's own matching review."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._open_run_with_lapsed_marker(isolated_home, git_repo)
+        other_tree = init_git_repo_with_commit(tmp_path / "other-tree", branch="main")
+        _arm_default_branch_ref_and_second_commit(other_tree)
+        assert _record_subject(other_tree, isolated_home, env).returncode == 0
+        written = _run(["write", "cumulative-review"], cwd=other_tree, home=isolated_home, extra_env=env)
+        assert written.returncode == 0, written.stderr
+
+        result = _run(["resume", "ready-for-review"], cwd=other_tree, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_accepts_a_review_recorded_many_days_earlier(self, isolated_home, cumulative_diff_repo, tmp_path):
+        """A review whose marker mtime is far older than the run still releases the push gate, pinning the
+        Known-gaps residual in require-ready-for-review.sh that the matched review "may predate the current run"."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        review_marker = _cumulative_review_marker_path(isolated_home, cumulative_diff_repo, self.SID)
+        # Older than a year, so any age check `resume` might add with a bound under a year fails this test.
+        long_ago = time.time() - 400 * 24 * 60 * 60
+        os.utime(review_marker, (long_ago, long_ago))
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_accepts_a_run_record_left_many_days_earlier(self, isolated_home, cumulative_diff_repo, tmp_path):
+        """Pins the Known-gaps residual in require-ready-for-review.sh that a session continued with
+        `claude --resume` "can resume against its record however long ago the run halted": resume checks
+        the run record's existence, not its age."""
+        env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, env)
+        # Older than a year, so any age check `resume` might add with a bound under a year fails this test.
+        long_ago = time.time() - 400 * 24 * 60 * 60
+        os.utime(rfr_run_record(isolated_home, self.SID), (long_ago, long_ago))
+
+        result = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        assert result.returncode == 0, result.stderr
+        assert rfr_active_marker(isolated_home, self.SID).read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_resume_releases_the_push_gate_that_denied_the_push_before_it(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        """The marker resume writes is the one require-ready-for-review.sh reads: the same gated push is
+        denied from the lapsed state and allowed after resume exits 0."""
+        subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=cumulative_diff_repo, check=True)
+        marker_env = _env_with_gh_shim(tmp_path, None)
+        self._seed_pass_state(isolated_home, cumulative_diff_repo, marker_env)
+        pr_exists_bin_dir = tmp_path / "gh_pr_exists"
+        write_fake_gh_pr_exists(pr_exists_bin_dir)
+        hook_env = {"PATH": f"{pr_exists_bin_dir}{os.pathsep}{os.environ['PATH']}"}
+        push = bash_input("git push origin feature", session_id=self.SID)
+
+        denied_before_resume = run_hook(
+            READY_FOR_REVIEW_HOOK, push, cwd=cumulative_diff_repo, home=isolated_home, extra_env=hook_env
+        )
+        resumed = _run(["resume", "ready-for-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=marker_env)
+        decision_after_resume = run_hook(
+            READY_FOR_REVIEW_HOOK, push, cwd=cumulative_diff_repo, home=isolated_home, extra_env=hook_env
+        )
+
+        assert denied_before_resume == "deny", "premise: the lapsed state denies the gated push"
+        assert resumed.returncode == 0, resumed.stderr
+        assert decision_after_resume == "allow"
 
 
 # Write arms whose failed-write case is its own test rather than the shared plain-redirect one.
@@ -2748,21 +3258,8 @@ class TestMarkerScriptHonorsConfigDir:
         self, isolated_home, git_repo, tmp_path
     ):
         config_dir = tmp_path / "custom-config-dir"
-        sessions_dir = config_dir / "sessions"
-        sessions_dir.mkdir(parents=True)
         sid = "test-session-config-dir"
-        # Two-line format capture-session-id.sh writes: session id, then this
-        # PID's TZ=UTC LC_ALL=C ps -o lstart= start time (see conftest.py's
-        # _seed_session, which can't be reused here -- it targets the
-        # standard $HOME/.claude/sessions path, not an arbitrary CONFIG_DIR).
-        start_time = subprocess.run(
-            ["ps", "-o", "lstart=", "-p", str(os.getpid())],
-            env={**os.environ, "TZ": "UTC", "LC_ALL": "C"},
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.rstrip("\n")
-        (sessions_dir / str(os.getpid())).write_text(f"{sid}\n{start_time}\n")
+        _seed_session(isolated_home, sid, config_dir=config_dir)
 
         result = _run(
             ["write", "code-review"],
@@ -2808,17 +3305,8 @@ class TestMarkerScriptHonorsConfigDir:
         home dir would report "historical" if status read it instead of the
         custom dir's live one -- proving CLAUDE_CONFIG_DIR was honored."""
         config_dir = tmp_path / "custom-config-dir"
-        sessions_dir = config_dir / "sessions"
-        sessions_dir.mkdir(parents=True)
         sid = "test-session-status-config-dir"
-        start_time = subprocess.run(
-            ["ps", "-o", "lstart=", "-p", str(os.getpid())],
-            env={**os.environ, "TZ": "UTC", "LC_ALL": "C"},
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.rstrip("\n")
-        (sessions_dir / str(os.getpid())).write_text(f"{sid}\n{start_time}\n")
+        _seed_session(isolated_home, sid, config_dir=config_dir)
 
         write_marker(
             isolated_home, git_repo, staged_diff_hash(git_repo), session_id=sid, config_dir=config_dir
@@ -2833,6 +3321,136 @@ class TestMarkerScriptHonorsConfigDir:
         )
         assert result.returncode == 0, result.stderr
         assert "code-review: live" in result.stdout
+
+    @pytest.mark.parametrize(
+        "scenario",
+        [
+            pytest.param("first-activate", id="first-activate-writes-the-marker-and-the-record"),
+            pytest.param("activate-over-a-live-marker", id="activate-over-a-record-and-a-live-marker-succeeds"),
+            pytest.param("resume", id="resume-writes-the-marker"),
+        ],
+    )
+    def test_ready_for_review_activate_and_resume_write_only_under_config_dir(
+        self, scenario, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        """The run record is keyed by the config directory too: a record or marker
+        read from $HOME/.claude would refuse, or release, the wrong account's gate."""
+        sid = "test-session-rfr-config-dir"
+        config_dir = tmp_path / "custom-config-dir"
+        _seed_session(isolated_home, sid, config_dir=config_dir)
+        env = {**_env_with_gh_shim(tmp_path, None), "CLAUDE_CONFIG_DIR": str(config_dir)}
+        marker = rfr_active_marker(isolated_home, sid, config_dir=config_dir)
+        record = rfr_run_record(isolated_home, sid, config_dir=config_dir)
+
+        def run_marker(*args: str):
+            return _run(list(args), cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
+
+        if scenario == "first-activate":
+            outcome = run_marker("activate", "ready-for-review")
+        else:
+            assert run_marker("activate", "ready-for-review").returncode == 0, "premise: an open run"
+            if scenario == "activate-over-a-live-marker":
+                outcome = run_marker("activate", "ready-for-review")
+            else:
+                assert scenario == "resume"
+                marker.unlink()
+                assert _record_subject(cumulative_diff_repo, isolated_home, env).returncode == 0
+                written = run_marker("write", "cumulative-review")
+                assert written.returncode == 0, written.stderr
+                outcome = run_marker("resume", "ready-for-review")
+
+        assert outcome.returncode == 0, outcome.stderr
+        assert marker.read_text() == _active_bypass_marker_content(os.getpid())
+        assert record.exists()
+        assert not rfr_active_marker(isolated_home, sid).parent.exists(), (
+            "marker.sh must not also write under $HOME/.claude when CLAUDE_CONFIG_DIR is set"
+        )
+
+    def test_ready_for_review_activate_refuses_on_config_dir_lapse_despite_live_home_marker(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        """A live marker under $HOME/.claude must not release the refusal a lapsed marker in the config directory owes."""
+        sid = "test-session-rfr-config-dir-lapse"
+        config_dir = tmp_path / "custom-config-dir"
+        _seed_session(isolated_home, sid, config_dir=config_dir)
+        lapsed_marker = _write_active_bypass_marker_file(
+            config_dir, READY_FOR_REVIEW_ACTIVE_DIR_NAME, sid, str(_dead_pid())
+        )
+        record = _seed_rfr_run_record(isolated_home, sid, config_dir=config_dir)
+        home_decoy = _write_active_bypass_marker_file(
+            isolated_home / ".claude",
+            READY_FOR_REVIEW_ACTIVE_DIR_NAME,
+            sid,
+            _active_bypass_marker_content(os.getpid()),
+        )
+
+        result = _run(
+            ["activate", "ready-for-review"],
+            cwd=git_repo,
+            home=isolated_home,
+            extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
+        )
+
+        assert result.returncode == MARKER_REFUSAL_EXIT_STATUS, result.stderr
+        assert not lapsed_marker.exists(), "the lapsed marker is evicted, never rewritten live"
+        assert record.exists()
+        assert home_decoy.read_text() == _active_bypass_marker_content(os.getpid())
+
+    def test_ready_for_review_resume_ignores_a_run_record_under_home_when_config_dir_is_set(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        """A run record under $HOME/.claude must not open the run the config directory has no record of."""
+        sid = "test-session-rfr-config-dir-resume"
+        config_dir = tmp_path / "custom-config-dir"
+        _seed_session(isolated_home, sid, config_dir=config_dir)
+        home_record = _seed_rfr_run_record(isolated_home, sid)
+
+        result = _run(
+            ["resume", "ready-for-review"],
+            cwd=git_repo,
+            home=isolated_home,
+            extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
+        )
+
+        assert result.returncode == MARKER_REFUSAL_EXIT_STATUS, result.stderr
+        assert RESUME_NO_RUN_RECORD_MESSAGE in result.stderr
+        config_dir_marker = rfr_active_marker(isolated_home, sid, config_dir=config_dir)
+        home_marker = rfr_active_marker(isolated_home, sid)
+        assert config_dir_marker != home_marker, "premise: the two marker paths are different locations"
+        assert not config_dir_marker.exists()
+        assert not home_marker.exists()
+        assert home_record.exists()
+
+    def test_ready_for_review_resume_ignores_a_cumulative_review_under_home_when_config_dir_is_set(
+        self, isolated_home, cumulative_diff_repo, tmp_path
+    ):
+        """A clean review under $HOME/.claude must not release the gate of a run whose config directory holds none."""
+        sid = "test-session-rfr-config-dir-resume-review"
+        gh_env = _env_with_gh_shim(tmp_path, None)
+        _seed_session(isolated_home, sid)
+        assert _record_subject(cumulative_diff_repo, isolated_home, gh_env).returncode == 0
+        written = _run(["write", "cumulative-review"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=gh_env)
+        assert written.returncode == 0, written.stderr
+        home_status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=gh_env)
+        assert "cumulative-review: live" in home_status.stdout, "premise: the $HOME review matches the current diff"
+        config_dir = tmp_path / "custom-config-dir"
+        _seed_session(isolated_home, sid, config_dir=config_dir)
+        _seed_rfr_run_record(isolated_home, sid, config_dir=config_dir)
+
+        result = _run(
+            ["resume", "ready-for-review"],
+            cwd=cumulative_diff_repo,
+            home=isolated_home,
+            extra_env={**gh_env, "CLAUDE_CONFIG_DIR": str(config_dir)},
+        )
+
+        assert result.returncode == MARKER_REFUSAL_EXIT_STATUS, result.stderr
+        assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
+        config_dir_marker = rfr_active_marker(isolated_home, sid, config_dir=config_dir)
+        home_marker = rfr_active_marker(isolated_home, sid)
+        assert config_dir_marker != home_marker, "premise: the two marker paths are different locations"
+        assert not config_dir_marker.exists()
+        assert not home_marker.exists()
 
 
 class TestSessionStartTimeResolution:
@@ -4665,7 +5283,7 @@ class TestMarkerScriptCumulativeReview:
         git repository, so _resolve_repo_root fails."""
         sid = self.SID
         _seed_session(isolated_home, sid)
-        active_marker = isolated_home / ".claude" / ".ready-for-review-active.d" / sid
+        active_marker = rfr_active_marker(isolated_home, sid)
         active_marker.parent.mkdir(parents=True, exist_ok=True)
         active_marker.write_text("12345\n")
 
@@ -4730,7 +5348,7 @@ class TestMarkerScriptCumulativeReview:
         now that the arm removes two, not one."""
         sid = self.SID
         _seed_session(isolated_home, sid)
-        active_marker = isolated_home / ".claude" / ".ready-for-review-active.d" / sid
+        active_marker = rfr_active_marker(isolated_home, sid)
         active_marker.parent.mkdir(parents=True, exist_ok=True)
         active_marker.write_text("12345\n")
 

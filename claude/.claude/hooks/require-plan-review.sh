@@ -53,7 +53,7 @@
 #   parallel sessions from overwriting each other's markers. The read below
 #   globs across it, because the stored hash — not the filename — is what
 #   proves the review covered this state. Reading the session key as an
-#   authorization predicate denies a resumed session (new session_id) a review
+#   authorization predicate denies a forked or fresh session (new session_id) a review
 #   it already completed.
 #
 # Defense-in-depth: the hook filters its own input by tool name; do not
