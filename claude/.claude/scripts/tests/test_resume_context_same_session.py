@@ -1750,8 +1750,8 @@ class TestSkillContract:
         named_bytes = re.findall(r"`(.)`", step_four_sentence.group(1))
         assert sorted(named_bytes) == sorted(listed_shell_bytes)
 
-    def test_the_skill_argument_charset_equals_the_scripts_allowlist(self) -> None:
-        """The skill tells the engineer which names the script skips, so its charset must equal the script's allowlist."""
+    def test_the_skipped_names_charset_the_skill_states_equals_the_scripts_allowlist(self) -> None:
+        """Step 4 tells the engineer which names the script skips, so the charset it states must equal the script's allowlist."""
         found = re.search(r"have names with a character outside `(\[[^`]+\])`", _SKILL_MD.read_text())
         assert found, "resume-context/SKILL.md no longer states the skipped names' charset in backticks"
         skill_charset = re.compile(found.group(1))
@@ -1776,7 +1776,7 @@ class TestSkillContract:
         assert script_accepts == skill_accepts
 
     @pytest.mark.parametrize(("argument", "refused"), [("a:b", True), ("a+b", False)], ids=["colon-refused", "plus-passed"])
-    def test_the_script_applies_that_allowlist_to_its_argument(
+    def test_the_script_applies_the_path_character_allowlist_to_its_argument(
         self, sandbox: _Sandbox, argument: str, refused: bool
     ) -> None:
         sandbox.write_pending("pending")
