@@ -110,7 +110,7 @@ class TestRelocateRelinkPackagesMatchManifest:
         manifest_rows = _manifest_rows()
         assert ("claude", ".") in manifest_rows, (
             f"{_STOW_PACKAGES_SH} must list the row 'claude' with target '.': "
-            f"all four `stow ... claude` calls in {_RELOCATE_SH} hardcode $HOME as their target"
+            f"the `stow ... claude` calls in {_RELOCATE_SH} hardcode $HOME as their target"
         )
         expected_rows = [f"{package}\t{target}" for package, target in manifest_rows if package != "claude"]
         assert lines[1:] == expected_rows, (

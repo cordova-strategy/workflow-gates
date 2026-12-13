@@ -114,11 +114,12 @@ An account dir that is a real directory outside both checkouts, the layout `inst
      - Its `settings.json` and `hooks` must resolve under the canonical `<destination>`. For one that fails:
        - a link that dangles takes the doc's route: list the dir, then `--repair` (`README.md:507` today);
        - a link that still resolves into another copy was skipped by the move (row51), and the engineer re-links it from `<destination>` with whatever linked it first.
-   - Run the marketplace check for each account dir. For each account it names, ask whether to run `register-marketplace`, and run it, in that dir's form, only for the accounts the engineer chooses. Before asking, say what it does: it registers this repo's marketplace again, registers the account's declared GitHub marketplaces and installs each enabled plugin at user scope (row52).
+   - Run the marketplace check: `claude plugin marketplace list --json` for each account dir other than `~/.claude`, in that dir's form. For each account whose list holds a `claude-config` entry, ask whether to run `register-marketplace`, and run it, in that dir's form, only for the accounts the engineer chooses. Before asking, say what it does: it registers this repo's marketplace again, registers the account's declared GitHub marketplaces and installs each enabled plugin at user scope (row52).
      - Each run is one Bash call whose `timeout` is the tool's 600000 ms maximum.
      - The skill reports a run that exits non-zero or is killed, and reruns it if the engineer chooses.
      - Show its output, which names each plugin it installed, and rerun the check.
-   - Close with three pointers:
+   - Close with four pointers, none a hand-over:
+     - re-running `env -u CLAUDE_CONFIG_DIR '<destination>/install.sh'` from a plain terminal with every Claude Code session quit, without which `~/.claude` stays without the plugins the move uninstalled;
      - the per-project directory copy in the doc's § "State keyed by path";
      - each `transcript-config-dirs` entry, which keeps its effects until the engineer removes it;
      - the doc's § "Keeping the old copy".
@@ -974,7 +975,7 @@ Projected diff: about 599 changed lines (row116). The per-file figures above are
      - That shell's `PATH` holds no session-start oracle, and the record shows `command -v claude` printing the real CLI's path before the first call. It is the one shell in this plan without the oracle, and every later real-CLI run uses it.
      - Before that shell's first write, its `claude plugin marketplace list --json` must differ from the real account's, read once from a shell without the throwaway `HOME`. Equal lists stop the probe before any write, because the CLI may then be reading the real account (row108).
      - The first `plugin list --json` must hold the fixture's plugin. If it does not, the probe stops as a fixture defect, and the record shows the install's output.
-     - A missing plugin means the move's marketplace sync drops plugins. Step 6 then offers `register-marketplace` to every account dir that had the marketplace, not only those the check names.
+     - A missing plugin means the move's marketplace sync drops plugins. Step 6 then offers `register-marketplace` to every account dir other than `~/.claude` whose marketplace list holds a `claude-config` entry, and restores `~/.claude` through its closing `install.sh` pointer.
    - The `code-writer` dispatch prompt carries the results, with placeholder paths only (G2).
 2. Run `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` under a timeout first and record whether it hangs (row16). If it does, run `scripts/venv-run.sh pytest` on these test directories, which its rule rows select for this diff's paths, plus the line-ceiling tests:
    - `claude/.claude/hooks/tests/`
