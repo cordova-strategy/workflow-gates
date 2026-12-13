@@ -400,6 +400,34 @@ class TestNoArgument:
         assert outcome.first("SOURCE") == str(fresh)
         assert stale.exists()
 
+    def test_a_second_no_argument_run_after_the_only_match_loaded_finds_nothing_pending(
+        self, sandbox: _Sandbox
+    ) -> None:
+        loaded_match = sandbox.write_pending("loaded-once", sandbox.worktree_a)
+        assert sandbox.run(cwd=sandbox.worktree_a).first("SOURCE") == str(loaded_match)
+
+        again = sandbox.run(cwd=sandbox.worktree_a)
+
+        assert not again.has("LOAD")
+        assert not again.has("SOURCE")
+        assert again.stop_code == "nothing-pending"
+
+    def test_a_second_no_argument_run_reports_the_remaining_stale_match_and_never_the_loaded_one(
+        self, sandbox: _Sandbox
+    ) -> None:
+        loaded_match = sandbox.write_pending("loaded-once", sandbox.worktree_a)
+        stale = sandbox.write_pending("stale-remaining", sandbox.worktree_a, age_days=_AGE_STALE_DAYS)
+        assert sandbox.run(cwd=sandbox.worktree_a).first("SOURCE") == str(loaded_match)
+        copies_after_load = sandbox.moved_copies()
+
+        again = sandbox.run(cwd=sandbox.worktree_a)
+
+        assert not again.has("LOAD")
+        assert again.candidate_names == [stale.name]
+        assert ">7d" in again.first("CANDIDATE")
+        assert sandbox.moved_copies() == copies_after_load
+        assert stale.exists()
+
     def test_no_match_prints_session_target_and_lists_the_others(self, sandbox: _Sandbox) -> None:
         elsewhere = sandbox.write_pending("elsewhere", sandbox.worktree_b)
 
