@@ -122,7 +122,7 @@ verdict = "split pending"
 seam = "Test-class families `TestPerFileShape` and `TestFaultInjection`"
 
 ["claude/.claude/hooks/tests/test_enforce_marker_script_shape.py"]
-ceiling = 4412
+ceiling = 4410
 verdict = "split pending"
 seam = "Test-class families following the hook's write-scan and shape-matcher halves: shape (`TestEnforceMarkerScriptShape`, `TestPrescriptionAllowlistAlignment`), gate-release authority (`TestGateReleaseAuthority`, `TestGateReleaseAuthorityFileWrites`) and ledger paths (`TestReviewLedgerAppendAuthority`, `TestReviewLedgerStatePaths`)"
 
@@ -184,7 +184,7 @@ verdict = "split pending"
 seam = "Test-class families `TestRegistration`, `TestRowContent`, `TestLogFile`, `TestWriteGuard`, `TestRetriedAppend` and `TestReaderDocTrimRecipe`"
 
 ["claude/.claude/hooks/tests/test_require_code_review.py"]
-ceiling = 1912
+ceiling = 1909
 verdict = "split pending"
 seam = "Test-class families `TestRequireCodeReview`, `TestRequireCodeReviewComplianceLog`, `TestRequireCodeReviewMergeAwareBase` and `TestRequireCodeReviewForgedAnchorEmptyBaseDiff`"
 
@@ -214,7 +214,7 @@ verdict = "split pending"
 seam = "Test-class families `TestRequireWorktreeForGitWrites`, `TestMachineLevelMarker`, `TestMachineMarkerUnderConfigDir` and `TestWorktreeCollisionGuard`"
 
 ["claude/.claude/hooks/tests/test_review_ledger_script.py"]
-ceiling = 5288
+ceiling = 5273
 verdict = "split pending"
 seam = "Test-class families following the ledger library's validation and render halves: append (`TestReviewLedgerAppendHappyPath`, `TestReviewLedgerRoundValidation`), render (`TestReviewLedgerRenderOutConfinement`), `TestReviewLedgerShow`, `TestReviewLedgerCarryAcrossSessions` and `TestReviewLedgerCreationMode`"
 
@@ -350,7 +350,7 @@ verdict = "split pending"
 seam = "Test-class families by invocation shape: no argument (`TestNoArgument`), explicit argument (`TestExplicitArgument`), verdicts and targets (`TestVerdictsAndTargets`), pending set and consume (`TestPendingSet`, `TestConsume`), round trip and contracts (`TestRoundTrip`, `TestSkillContract`, `TestHookMatcherSemantics`)"
 
 ["claude/.claude/scripts/tests/test_review_ledger_lib.py"]
-ceiling = 4255
+ceiling = 4257
 verdict = "split pending"
 seam = "Test-class families matching the library's functions: flag and lane validation (`TestValidateFlagsRejects`, `TestValidateLanesRejects`), site hash and location (`TestSiteHash`, `TestNormalizeLocation`), tree pinning (`TestReviewedTree`, `TestPinTree`), ref and carry checks (`TestCheckRef`, `TestCheckCarry`, `TestCarryLine`), render and output (`TestRenderBlock`, `TestCheckOut`, `TestTrend`)"
 

@@ -42,6 +42,7 @@ from helpers import (
 )
 
 from .conftest import _review_ledger_path, _seed_session
+from .test_review_ledger_script import _append_args
 
 CODE_REVIEW_HOOK = HOOKS_DIR / "require-code-review.sh"
 CODE_REVIEW_SKILL = SKILLS_DIR / "code-review" / "SKILL.md"
@@ -889,11 +890,7 @@ class TestRequireCodeReviewComplianceLog:
         env = {**os.environ, "HOME": str(isolated_home)}
         env.pop("CLAUDE_CONFIG_DIR", None)
         subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"), "append", "code-review",
-                "--finding", "f", "--disposition", "ADDRESS", "--rationale", "r", "--source", "file.txt:1",
-                "--round", "1", "--pass-kind", "staged", "--reviewer", "staff-sdet",
-            ],
+            ["bash", str(SCRIPTS_DIR / "review-ledger.sh"), *_append_args(finding="f", rationale="r", source="file.txt:1")],
             cwd=git_repo,
             env=env,
             check=True,

@@ -40,6 +40,7 @@ from transcript_analysis import author_outcome, ledger_dispositions
 
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
 sys.path.insert(0, str(CLAUDE_DIR))
+from hooks.tests._review_ledger_pass_kind_texts import CURRENT_SCHEMA_VERSION  # noqa: E402
 from hooks.tests.test_config_lib import _locale_that_widens_ascii_ranges  # noqa: E402
 from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _DEDUP_KEY_CHANGES,
@@ -804,8 +805,9 @@ class TestSiteHash:
 
 def _row(**fields) -> dict:
     row = {
-        "schema_version": 8, "round": 1, "pass_kind": "staged", "finding": "a finding", "disposition": "DEFER",
-        "rationale": "why", "source": "a.py:1-2", "authoring_agent": "", "authoring_effort": "", "reviewers": ["staff-sdet"],
+        "schema_version": CURRENT_SCHEMA_VERSION, "round": 1, "pass_kind": "staged", "finding": "a finding",
+        "disposition": "DEFER", "rationale": "why", "source": "a.py:1-2", "authoring_agent": "", "authoring_effort": "",
+        "reviewers": ["staff-sdet"],
         "session_id": _SESSION_ID_LIKE,
         "decided_by": "", "engineer_quote": "", "enforcement_invariant": False, "carry_forward": False,
         "defer_criterion": "", "ref": "", "cited_line": "", "site_hash": "", "stop": "", "architect_matched": "",
@@ -2230,7 +2232,7 @@ class TestCheckNotRetired:
         del retirer["pass_kind"]
         _write_ledger(ledger, [_defer(_DECISION_ID), retirer])
         retry = {
-            **retirer, "id": "dddddddddddd", "schema_version": 8, "pass_kind": "staged",
+            **retirer, "id": "dddddddddddd", "schema_version": CURRENT_SCHEMA_VERSION, "pass_kind": "staged",
             "reviewed_head": "6" * 40, "reviewed_tree": "7" * 40,
         }
 

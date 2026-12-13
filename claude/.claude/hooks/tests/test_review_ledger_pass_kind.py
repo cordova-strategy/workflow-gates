@@ -5,11 +5,17 @@ import re
 
 import pytest
 
-from ._review_ledger_pass_kind_texts import PASS_KIND_MISSING_MESSAGE, pass_kind_unknown_message
+from ._review_ledger_pass_kind_texts import (
+    CURRENT_SCHEMA_VERSION,
+    PASS_KIND_MISSING_MESSAGE,
+    pass_kind_unknown_message,
+    words_listed_after_pass_one_of,
+)
 from .conftest import _seed_session
 from .test_review_ledger_script import (
     SID,
     _append_args,
+    _clean_args,
     _code_review_skill_text,
     _decide_then_carry_as_another_session,
     _defer_args,
@@ -51,9 +57,8 @@ class TestReviewLedgerPassKind:
         self, isolated_home, git_repo
     ):
         _seed_session(isolated_home, SID)
-        args = ["append", "code-review", "--disposition", "CLEAN", "--round", "1"]
 
-        result = _run(args, cwd=git_repo, home=isolated_home)
+        result = _run(_clean_args(pass_kind=None), cwd=git_repo, home=isolated_home)
 
         assert result.returncode == 2
         assert PASS_KIND_MISSING_MESSAGE in result.stderr
@@ -70,15 +75,16 @@ class TestReviewLedgerPassKind:
         assert pass_kind_unknown_message("cumulative-pass") in result.stderr
         assert not _ledger_path(isolated_home, git_repo).exists()
 
-    def test_a_clean_row_with_cumulative_lands_with_that_pass_kind_at_schema_8(self, isolated_home, git_repo):
+    def test_a_clean_row_with_cumulative_lands_with_that_pass_kind_at_the_current_schema(
+        self, isolated_home, git_repo
+    ):
         _seed_session(isolated_home, SID)
-        args = ["append", "code-review", "--disposition", "CLEAN", "--round", "1", "--pass-kind", "cumulative"]
 
-        result = _run(args, cwd=git_repo, home=isolated_home)
+        result = _run(_clean_args(pass_kind="cumulative"), cwd=git_repo, home=isolated_home)
 
         assert result.returncode == 0, result.stderr
         (row,) = _ledger_rows(_ledger_path(isolated_home, git_repo))
-        assert (row["pass_kind"], row["schema_version"]) == ("cumulative", 8)
+        assert (row["pass_kind"], row["schema_version"]) == ("cumulative", CURRENT_SCHEMA_VERSION)
 
     def test_skill_md_names_exactly_four_pass_kinds(self):
         assert len(_PASS_KIND_WORDS) == 4
@@ -99,8 +105,7 @@ class TestReviewLedgerPassKind:
 
         result = _run(_append_args(pass_kind="not-a-pass-kind"), cwd=git_repo, home=isolated_home)
 
-        listing = result.stderr.split("Pass one of: ", 1)[1].splitlines()[0]
-        assert {word.strip() for word in listing.split(",")} == set(_PASS_KIND_WORDS)
+        assert words_listed_after_pass_one_of(result.stderr) == set(_PASS_KIND_WORDS)
 
     def test_the_usage_synopsis_lists_the_same_pass_kinds_the_script_accepts(self, isolated_home, git_repo):
         usage = " ".join(_run(["--help"], cwd=git_repo, home=isolated_home).stderr.split())
