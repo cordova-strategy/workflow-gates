@@ -374,6 +374,22 @@ def test_owner_authorized_figure_citation_resolves_to_real_heading() -> None:
     )
 
 
+def test_claude_md_pooled_ledger_ratio_citation_resolves_to_real_heading() -> None:
+    """CLAUDE.md cites `docs/private-project-redaction.md` § "Pooled
+    review-ledger ratios" as the limit on its wider-corpus exception —
+    resolves to a real heading there.
+
+    A heading rename would otherwise orphan the one exception to an
+    absolute publication bar with no reader-visible symptom.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / "CLAUDE.md",
+        "docs/private-project-redaction.md",
+        "Pooled review-ledger ratios",
+        repo_root=REPO_ROOT,
+    )
+
+
 def test_pr_cost_export_aggregate_citation_resolves_to_real_heading() -> None:
     """docs/pr-cost.md cites `docs/private-project-redaction.md` § "The
     owner can authorize one figure, case by case" somewhere — resolves to a

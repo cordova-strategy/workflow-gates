@@ -47,6 +47,9 @@ So is any of:
   per-account, per-project, or per-branch split on any line, conditional or
   not)
 
+Do not flag a pooled review-ledger ratio under the wider-corpus or no-command
+bullets when it is published within the limits of `docs/private-project-redaction.md` § "Pooled review-ledger ratios".
+
 Give a rounded or generalized figure more scrutiny, not less. The five
 always-on structural detectors already catch raw pastes, so what reaches
 this item is disproportionately content already generalized enough to

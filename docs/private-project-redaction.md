@@ -240,7 +240,7 @@ A public artifact may record that the read happened and what it
 decided: which lever was adopted or declined, and which way the
 reading pointed. It names no figure from it. The withholding sites in
 `docs/cost-levers-considered.md` and `docs/design-decisions/` are the
-worked shape.
+worked shape. The one exception is the ratio class in "Pooled review-ledger ratios" below.
 
 ### The owner can authorize one figure, case by case
 
@@ -342,6 +342,22 @@ This exemption covers what a figure is, not what it combines with —
 see "New figures against the grandfathered set" below for the
 composition check every new figure clears, own-history or not.
 
+### Pooled review-ledger ratios
+
+A ratio read from the review ledger's whole directory is outside the corpus-scope bar above and needs no per-figure authorization. The owner accepted what such a ratio can reveal about the size of the account's review work. Every other bar in this document still applies to it, including the dimension bar, the calendar-time axis bar and "Account cardinality". The acceptance covers only a share of findings, rounds or reviews read from ledger rows, a review being the rounds of one ledger file, and a labeler-agreement statistic. A split of a ratio by review length, class or labeler is the same ratio class. A split by any dimension that names a project, account or engagement is not. The acceptance does not cover any `transcript-analysis.py` output, `--share-only` output, `review-round-cost --pooled` output, or a ratio of dollars or tokens. A ratio of rounds that overlaps a grandfathered share is subject to the check in "New figures against the grandfathered set" and is not covered here.
+
+Publish a share as a whole percent. Publish agreement as a whole percent or a coefficient at two decimals. Name the corpus as the unfiltered ledger directory, and the run date, in the artifact's scope paragraph and under every table of such ratios. A published ratio stands as published; the next measurement goes to the owner privately.
+
+Before publishing, have the script that computes a ratio check that no one ledger file supplies more than half of the ratio's denominator, per stratum when the ratio is split. Withhold the ratio if one does. The artifact's Sources must record that this check ran and passed.
+
+Five things stay out of the artifact, whatever the ratio:
+
+- a count or a denominator from the pooled read;
+- a project, account, or engagement name, or a split by any of them;
+- finding text, a quoted rationale, or a file name from the read;
+- the account cardinality barred below;
+- a second run of a ratio the repository already published, or two runs side by side, in a later artifact. A before/after split stays barred under the calendar-time bullet in the list under "The owner can authorize one figure, case by case".
+
 ### Account cardinality
 
 How many accounts or declared config-dir roots exist is never
@@ -363,7 +379,8 @@ judgment call in this section.
 
 Figures published before this bar stay published (see "Remediation"
 below). A new figure — own-history, drawn from this repository on one
-account, or an owner-authorized wider-corpus figure — can still newly
+account, a pooled review-ledger ratio, or an owner-authorized
+wider-corpus figure — can still newly
 disclose something private if it lets a reader subtract it from one of
 those down to its non-this-repo remainder. Before publishing, check
 the new figure against Remediation's named list. If it could narrow

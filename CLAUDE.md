@@ -49,7 +49,7 @@ When in doubt, leave it out. The `deny-private-project-refs` hook is a partial b
 
 Generalize an example whose shape alone identifies a project, such as a verbatim RLS policy, a rare column-naming pattern, or an unusual error-code namespace. A fact you know only through private engagement material carries that engagement's fingerprint, whether you quote, compute, or recall it. The test is where the knowledge came from, not what shape it takes.
 
-Never publish a figure carrying a per-project, per-account, or per-engagement dimension, in any artifact, illustrative examples included; this bar is absolute. A measurement of this repo's own tooling is publishable only when computed over this repository's own corpus on a single account, a scope that is not the barred per-account dimension. Anything wider goes to the owner privately. `docs/private-project-redaction.md` § "Publishing a tooling measurement" gives the commands that enforce that scope and the owner's authorization path.
+Never publish a figure carrying a per-project, per-account, or per-engagement dimension, in any artifact, illustrative examples included; this bar is absolute. A measurement of this repo's own tooling is publishable only when computed over this repository's own corpus on a single account, a scope that is not the barred per-account dimension. Anything wider goes to the owner privately, except a ratio published under the limits in `docs/private-project-redaction.md` § "Pooled review-ledger ratios". `docs/private-project-redaction.md` § "Publishing a tooling measurement" gives the commands that enforce that scope and the owner's authorization path.
 
 Content derived only from this repo's own history, from public sources, or from synthetic fixtures is not in this class.
 
