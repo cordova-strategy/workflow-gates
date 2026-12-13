@@ -667,15 +667,24 @@ class TestPersonalSkillsRelinkFailure:
         result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
 
         assert result.returncode == expected_exit_status, result.stderr
-        assert new_repo.is_dir(), "the exit came from a stow, not from an earlier refusal"
         if package_dir == "claude/.claude":
+            # Stow 2.3.1 aborts the unstow, before the move, where 2.4.1 skips the file and refuses at the re-stow.
+            # Either is a legitimate refusal, so assert only what both versions share.
             assert ".claude/notes.md" in result.stderr, "the exit came from Stow's refusal of the conflicting file"
             assert _UNTRACKED_LISTING_WARNING_FRAGMENT not in result.stderr, "the untracked-entry listing succeeded"
+            # The checkout sits at exactly one path, the one the last progress line names.
+            moved = "re-stowing at" in result.stdout
+            assert new_repo.is_dir() == moved
+            assert old_repo.is_dir() != moved
+            assert "unstowing" in result.stdout
+            checkout = new_repo if moved else old_repo
+            assert (checkout / package_dir / "notes.md").read_text() == "package notes\n"
         else:
+            assert new_repo.is_dir(), "the exit came from a stow, not from an earlier refusal"
             _assert_relink_failure_reported(result.stderr)
+            assert (new_repo / package_dir / "notes.md").read_text() == "package notes\n"
         assert user_notes.is_file() and not user_notes.is_symlink()
         assert user_notes.read_text() == "my own notes\n"
-        assert (new_repo / package_dir / "notes.md").read_text() == "package notes\n"
 
     def test_live_skills_link_outside_the_checkout_is_left_in_place(self, tmp_path: Path) -> None:
         home = tmp_path / "home"

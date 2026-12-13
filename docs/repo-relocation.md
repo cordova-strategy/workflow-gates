@@ -75,7 +75,7 @@ These rules govern every relocate command, whether `/repo-relocation` hands it o
   - Fix the cause, then run the `--repair` command the output ends with. That run moves every dangling entry `--repair` finds, as described above, not only those the move broke. The primary form must not be re-run. For a listed dir, the other way out is to delete its line from `~/.claude/transcript-config-dirs`.
 - Exit 1 from the primary form depends on the last of the `unstowing <old>`, `moving <old> -> <new>` and `mv failed` lines it printed, since an error line or Stow's own output always follows one:
   - With none of them, a precondition failed and nothing changed.
-  - With `unstowing <old>` and no `moving <old> -> <new>`, the unstow itself failed, so some `claude` links may be absent. The exit status is Stow's own, which can be 2. Fix the error and re-run the primary form.
+  - With `unstowing <old>` and no `moving <old> -> <new>`, the unstow itself failed, so some `claude` links may be absent. Stow 2.3.1 aborts on a real file at a tracked name before it removes any link. The exit status is Stow's own, which can be 2. Fix the error and re-run the primary form.
   - With `mv failed`, nothing moved. Fix the cause and re-run the primary form. The restore stow after that line can itself fail. It then exits with Stow's own status, which need not be 1, and the `claude` links may be absent.
   - With `moving <old> -> <new>` and no `mv failed` line, the checkout moved. That covers a failed `mkdir` before `re-stowing at <new-path>` and any failure after it, with the exit status the failing command's own, as the status bullet below says. Fix the error, then run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the primary run passed it.
 - After an exit 1 from `--repair`, fix the error and re-run the same command. When the cause is a failed move of a dangling link into `~/.claude-config-relocate-backup` (`could not move ... into ...`), entries moved before the failure stay in that directory, and the output names each.
@@ -84,6 +84,7 @@ These rules govern every relocate command, whether `/repo-relocation` hands it o
   - After `--repair`'s `stowing at`, the retry is re-running the same command, since only the primary form prints `re-stowing at`.
   - The exit status is the failing command's own, so it can be 1 or 2, or any other the command returns, 3 included. It does not identify the cause, and the output lines are the contract.
   - Stow 2.4.1 was observed to return 1 for a conflict and 2 for a missing package directory.
+  - Stow 2.3.1 (Ubuntu 24.04) can also abort the unstow step on a real file at a package entry's path, where 2.4.1 skips it.
   - Neither code is defined by this script or documented by Stow, whose error is a bare die.
 - Both modes exit 1 before changing anything when `~/.claude-config-relocate-backup` exists and is a symlink or is not a directory, a symlink made on purpose to another volume included.
 - The script does not do the following, which stay manual:
@@ -99,7 +100,7 @@ A one-line manifest, `~/.claude-config-source`, records the checkout's current a
 ## Importing a peer clone's worktrees
 
 - The import runs before the move, so the move carries the new worktrees. The peer is renamed aside only when the destination is its path, and the `--repair` trigger in `/repo-relocation` decides whether `--repair` follows. The import entry in [`docs/scripts.md`](scripts.md) says what the script imports, carries and skips.
-- A dangling entry at a name the `claude` package ships blocks the primary form's re-stow. The run exits 1 at `re-stowing at` with Stow's `existing target is not owned by stow` conflicts and `All operations aborted.`, and never reaches the listed-dir step. `--repair` quarantines such an entry first. A real file at a name where the package tracks a file also makes Stow refuse, and `--repair` does not move it, so move it aside and then retry as the `re-stowing at` bullets in § "Re-linking and recovery" say.
+- A dangling entry at a name the `claude` package ships blocks the primary form's re-stow. The run exits 1 at `re-stowing at` with Stow's `existing target is not owned by stow` conflicts and `All operations aborted.`, and never reaches the listed-dir step. `--repair` quarantines such an entry first. A real file at a name where the package tracks a file also makes Stow refuse, and `--repair` does not move it. Move it aside, then retry as the bullets for the last progress line say: Stow 2.4.1 refuses at `re-stowing at`, and Stow 2.3.1 can refuse at `unstowing` before anything moves.
 - After the rename, never run `git` in a linked worktree the peer recorded, inside the aside copy or outside it. Its `.git` file names a record under the survivor's `.git/worktrees/`, so git there acts on the survivor's record of any worktree with the same name. Copy files out instead.
 - Before the rename, carry the work each report item holds, one route per item, each keyed by the report's own words:
   - `skipped <path>: uncommitted changes`: commit it in the peer and rerun. A stash leaves the work behind.

@@ -20,6 +20,7 @@ from ._relocate_helpers import (
     _relocation_args_for_mode,
     _run_script,
     _stow,
+    _stow_spy,
 )
 
 _SKIP_NOTICE_FRAGMENT = "the claude stow is told to ignore"
@@ -78,3 +79,41 @@ def test_untracked_entry_list_failure_warns_and_still_links_the_tracked_entries(
     assert result.returncode == 0, result.stderr
     assert _UNTRACKED_LISTING_WARNING_FRAGMENT in result.stderr
     assert (home / ".claude" / "hooks").resolve() == (checkout.resolve() / _CLAUDE_PACKAGE / "hooks")
+
+
+def test_unstow_ignores_only_untracked_entries_that_are_real_files(tmp_path: Path) -> None:
+    """Stow 2.3.1 aborts an unstow at a real file where the package has an entry, so that entry is ignored.
+    A link or a directory is not ignored, so the unstow still removes the package links at or under it."""
+    home, old_repo = _checkout_with_untracked_entries(tmp_path)
+    bin_dir, _, _ = _claude_shim(tmp_path)
+    package_file_link_target = old_repo / _CLAUDE_PACKAGE / "filelink"
+    package_file_link_target.write_text("untracked package file\n")
+    (home / ".claude" / "filelink").symlink_to(os.path.relpath(package_file_link_target, home / ".claude"))
+    new_repo, args = _relocation_args_for_mode(tmp_path, home, old_repo, "primary")
+    stow_spy_dir, stow_calls = _stow_spy(tmp_path)
+
+    result = _run_script(*args, home=home, bin_dir=bin_dir, leading_path_dirs=[stow_spy_dir])
+
+    assert result.returncode == 0, result.stderr
+    unstow_calls = [line for line in stow_calls.read_text().splitlines() if " -D " in f" {line} "]
+    assert len(unstow_calls) == 1
+    assert "--ignore=^\\.claude/a\\.b$" in unstow_calls[0], "a real file is ignored"
+    assert "--ignore=^\\.claude/projects$" not in unstow_calls[0], "a real directory is not ignored"
+    assert "--ignore=^\\.claude/plans$" not in unstow_calls[0], "a link to a directory is not ignored"
+    assert "--ignore=^\\.claude/filelink$" not in unstow_calls[0], "a link to a file is not ignored"
+    assert not os.path.lexists(home / ".claude" / "filelink")
+
+
+def test_failed_unstow_stops_before_the_move_and_keeps_the_links(tmp_path: Path) -> None:
+    home, old_repo = _checkout_with_untracked_entries(tmp_path)
+    bin_dir, _, _ = _claude_shim(tmp_path)
+    new_repo, args = _relocation_args_for_mode(tmp_path, home, old_repo, "primary")
+    stow_spy_dir, _ = _stow_spy(tmp_path, fail_unstow=True)
+
+    result = _run_script(*args, home=home, bin_dir=bin_dir, leading_path_dirs=[stow_spy_dir])
+
+    assert result.returncode == 2, result.stderr
+    assert "unstowing" in result.stdout
+    assert "moving" not in result.stdout
+    assert old_repo.is_dir() and not new_repo.exists()
+    assert (home / ".claude" / "hooks").resolve().is_relative_to(old_repo.resolve())

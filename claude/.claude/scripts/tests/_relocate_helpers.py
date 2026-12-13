@@ -406,3 +406,22 @@ def _run_sourced(
         call_statuses=[int(status) for status in parts[2::3]],
         tail=parts[-1],
     )
+
+
+def _stow_spy(tmp_path: Path, fail_unstow: bool = False) -> tuple[Path, Path]:
+    """Build a dir holding a `stow` shim that logs each call's arguments, then runs the real stow.
+    With `fail_unstow`, a call that unstows (`-D`) logs, then exits 2 without running stow.
+    Returns (shim_dir, calls_log), for `leading_path_dirs`."""
+    shim_dir = tmp_path / "stow-spy"
+    shim_dir.mkdir()
+    calls_log = tmp_path / "stow-calls.log"
+    unstow_guard = '[ "$1" = -D ] && exit 2\n' if fail_unstow else ""
+    shim = shim_dir / "stow"
+    shim.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$*\" >> \"{calls_log}\"\n"
+        f"{unstow_guard}"
+        f"exec \"{shutil.which('stow')}\" \"$@\"\n"
+    )
+    shim.chmod(0o755)
+    return shim_dir, calls_log

@@ -47,7 +47,8 @@
 #      A failing `claude` stow or write after the move exits with that
 #      command's own status, which can be any code, 1, 2 and 3 included.
 #      Stow 2.4.1 was observed to return 1 for a conflict and 2 for a missing
-#      package directory.
+#      package directory. Stow 2.3.1 (Ubuntu 24.04) also aborts the unstow
+#      step on a real file at a tracked entry's path, where 2.4.1 skips it.
 #      Neither code is defined by this script or documented by Stow.
 #      The status alone therefore does not identify the cause.
 #      A 3 from that stow or write comes with no closing --repair line.
@@ -524,12 +525,13 @@ _list_untracked_claude_paths() {
     git -C "$1" -c core.fsmonitor=false --git-dir "$1/.git" --work-tree "$1" ls-files -z --others --directory -- claude/.claude/ && printf 'ok\0'
 }
 
-# Run the `claude` stow from the checkout $1 in install.sh's form: no --adopt, and one --ignore for each
-# top-level package entry git does not track. A failure to build the list only drops those ignores, as in install.sh.
-stow_claude_package() {
+# Fill STOW_IGNORE_ARGS and STOW_IGNORED_NAMES for the checkout $1: one --ignore for each top-level
+# package entry git does not track. A failure to build the list only drops those ignores, as in install.sh.
+build_claude_stow_ignores() {
   local checkout="$1" listed_path name known_name escaped_name listing_complete=false
-  local -a ignore_args=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$')
-  local -a ignored_names=(plans handoffs briefs) listed_paths=()
+  local -a listed_paths=()
+  STOW_IGNORE_ARGS=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$')
+  STOW_IGNORED_NAMES=(plans handoffs briefs)
   mapfile -d '' -t listed_paths < <(_list_untracked_claude_paths "$(canonicalize_for_comparison "$checkout")")
   for listed_path in "${listed_paths[@]}"; do
     if [ "$listed_path" = ok ]; then listing_complete=true; continue; fi
@@ -538,7 +540,7 @@ stow_claude_package() {
     name="${name%/}"
     # A path inside a tracked directory names that directory's entry, which is tracked.
     if [ -z "$name" ] || [[ "$name" == */* ]]; then continue; fi
-    for known_name in "${ignored_names[@]}"; do
+    for known_name in "${STOW_IGNORED_NAMES[@]}"; do
       [ "$known_name" = "$name" ] && continue 2
     done
     if ! escaped_name=$(python3 -c 'import re, sys
@@ -546,17 +548,39 @@ print(re.escape(sys.argv[1]))' "$name" 2>/dev/null); then
       err "warning: could not regex-escape an untracked claude/.claude/ entry's name for a stow --ignore, so stow may link it or refuse"
       continue
     fi
-    ignored_names+=("$name")
-    ignore_args+=(--ignore="^\\.claude/${escaped_name}\$")
+    # STOW_IGNORED_NAMES and STOW_IGNORE_ARGS stay index-aligned: unstow_claude_package pairs them by index.
+    STOW_IGNORED_NAMES+=("$name")
+    STOW_IGNORE_ARGS+=(--ignore="^\\.claude/${escaped_name}\$")
   done
-  $listing_complete || err "warning: could not list the untracked claude/.claude/ entries, so stow may link them or refuse"
-  for name in "${ignored_names[@]}"; do
+  $listing_complete || err "warning: could not list the untracked claude/.claude/ entries, so stow may touch them or refuse"
+}
+
+# Run the `claude` stow from the checkout $1 in install.sh's form: no --adopt, with the ignores above.
+stow_claude_package() {
+  local checkout="$1" name
+  build_claude_stow_ignores "$checkout"
+  for name in "${STOW_IGNORED_NAMES[@]}"; do
     [ "$name" = .DS_Store ] && continue
     if [ -e "$checkout/claude/.claude/$name" ] || [ -L "$checkout/claude/.claude/$name" ]; then
       printf '[relocate-claude-config] the claude stow is told to ignore %q. Its content stays at that path.\n' "$checkout/claude/.claude/$name"
     fi
   done
-  ( cd -- "$checkout" && stow -v "${ignore_args[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude )
+  ( cd -- "$checkout" && stow -v "${STOW_IGNORE_ARGS[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude )
+}
+
+# Unstow the `claude` package of the checkout $1. Stow 2.3.1 aborts an unstow that meets a real file where
+# the package has an entry, so ignore each untracked entry whose ~/.claude path is one. A link or a directory
+# stays unignored so the unstow removes the package links at or under it instead of leaving them dangling.
+unstow_claude_package() {
+  local index
+  local -a unstow_ignore_args=()
+  build_claude_stow_ignores "$1"
+  for index in "${!STOW_IGNORED_NAMES[@]}"; do
+    [ -e "$HOME/.claude/${STOW_IGNORED_NAMES[index]}" ] && [ ! -L "$HOME/.claude/${STOW_IGNORED_NAMES[index]}" ] &&
+      [ ! -d "$HOME/.claude/${STOW_IGNORED_NAMES[index]}" ] &&
+      unstow_ignore_args+=("${STOW_IGNORE_ARGS[index]}")
+  done
+  ( cd -- "$1" && stow -D "${unstow_ignore_args[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude )
 }
 
 # Warn that line $1 of the roots file is skipped. It names the line only, because
@@ -1045,7 +1069,7 @@ relocate_repo() {
   fi
 
   echo "[relocate-claude-config] unstowing $current_repo"
-  ( cd -- "$current_repo" && stow -D -t "$HOME" claude )
+  unstow_claude_package "$current_repo"
 
   echo "[relocate-claude-config] moving $current_repo -> $new_path"
   if ! mv -- "$current_repo" "$new_path"; then
