@@ -85,9 +85,7 @@ _review_ledger_pass_one_of_hint() {
 
 # Appended to every --pass-kind rejection, so the message alone tells a caller how to correct its call.
 _review_ledger_pass_kind_hint() {
-  local names
-  names=$(IFS=,; printf '%s' "${_REVIEW_LEDGER_PASS_KINDS[*]}")
-  printf "The value names what the round reviewed: cumulative in /ready-for-review step 3's cumulative pass, review-pr in a /review-pr pass, staged in any other round whose diff under review is exactly git diff --cached (a default-branch commit included), and other for any other subject. Pass one of: %s" "${names//,/, }"
+  printf "The value names what the round reviewed: cumulative in /ready-for-review step 3's cumulative pass, review-pr in a /review-pr pass, staged in any other round whose diff under review is exactly git diff --cached (a default-branch commit included), and other for any other subject. %s" "$(_review_ledger_pass_one_of_hint "${_REVIEW_LEDGER_PASS_KINDS[@]}")"
 }
 
 # Appended to every lane rejection, so the message alone tells a caller how to
