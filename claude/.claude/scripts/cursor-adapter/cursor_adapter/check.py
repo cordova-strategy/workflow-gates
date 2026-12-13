@@ -259,8 +259,9 @@ def entry_host(shim, data):
 
 
 class ActiveSetReport:
-    """What one pass over the active sets found. `failures` holds one line per set the pass could not read or reclaim,
-    naming the set's full path, and `notes` counts the entries and sets it removed and the entries it holds or kept."""
+    """What one pass over the active sets found. `failures` holds one line per set the pass could not read or whose reclaim
+    failed with an error, naming the set's full path. `notes` counts the entries and sets it removed, the entries it holds
+    or kept, and the sets it kept for a temporary entry file."""
 
     def __init__(self, removing):
         self.removing = removing
@@ -271,6 +272,7 @@ class ActiveSetReport:
         self.removed_sets = 0
         self.no_host_entries = 0
         self.no_host_sets = set()
+        self.temporary_entry_sets = []
 
     @property
     def failure_lines(self):
@@ -299,6 +301,14 @@ class ActiveSetReport:
                 f"active set: {self.no_host_entries} entry(s) in {len(self.no_host_sets)} set(s) name no host, so `check` "
                 "keeps each. Removing a set's directory once Cursor has quit clears it"
             )
+        lines += capped_lines(
+            [
+                f"active set {parent}: kept, it holds a temporary entry file that `check` does not remove. "
+                "Removing the set's directory once Cursor has quit clears it"
+                for parent in self.temporary_entry_sets
+            ],
+            "active set(s) holding a temporary entry file",
+        )
         return lines
 
 
@@ -322,6 +332,10 @@ def walk_active_sets(state_dir, removing):
     for parent in sorted(name for name in parents if shim.is_valid_session_id(name)):
         walk_one_set(shim, os.path.join(root, parent), parent, removing, report)
     return report
+
+
+# POSIX lets `rmdir` report a non-empty directory as either errno.
+RMDIR_NOT_EMPTY_ERRNOS = (errno.ENOTEMPTY, errno.EEXIST)
 
 
 def walk_one_set(shim, directory, parent, removing, report):
@@ -373,10 +387,23 @@ def walk_one_set(shim, directory, parent, removing, report):
             remove_set_directory(directory)
             report.removed_sets += 1
         except OSError as error:
-            if error.errno not in (errno.ENOTEMPTY, errno.ENOENT, errno.EEXIST):
+            if error.errno in RMDIR_NOT_EMPTY_ERRNOS and count == 0 and holds_temporary_entry(shim, directory):
+                report.temporary_entry_sets.append(parent)
+            elif error.errno not in (*RMDIR_NOT_EMPTY_ERRNOS, errno.ENOENT):
                 problem = problem or shim.error_name(error)
     if problem is not None:
         report.failures.append(f"active set {directory}: {kept}{problem}")
+
+
+def holds_temporary_entry(shim, directory):
+    """Whether the set holds a publisher's temporary file, which the walk never counts and which stops `rmdir`.
+
+    A publisher caught between its `os.open` and `os.replace` also shows a temporary file, so the note can name a set that is
+    about to gain an entry."""
+    try:
+        return any(name.startswith(shim.ENTRY_TEMP_PREFIX) for name in list_names(directory))
+    except OSError:
+        return False
 
 
 def host_is_running(pid):
@@ -642,8 +669,9 @@ def run_check(arguments):
 def active_set_check_report(record):
     """(findings, printed lines): `check` removes the active-set entries whose recorded host has exited.
 
-    A set it cannot read or reclaim and an unusable state dir are findings, because each stays until the engineer removes
-    its cause. A kept entry is a note, the expected state of a running subagent. The log's attribution flags stay flags,
+    A set it cannot read, a set whose reclaim fails with an error, and an unusable state dir are findings, because each
+    stays until the engineer removes its cause. A kept entry is a note, the expected state of a running subagent. A set
+    kept only for a temporary entry file is a note too, like a kept entry. The log's attribution flags stay flags,
     because the log lines they count outlive their cause."""
     state_dir = state_directory(record)
     try:

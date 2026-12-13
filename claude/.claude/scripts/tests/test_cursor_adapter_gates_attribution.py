@@ -1,4 +1,4 @@
-"""Attribution: a subagent's call is checked as the entries in its direct parent's active set (requirement 8)."""
+"""Attribution: a subagent's call is checked as the entries in its direct parent's active set."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from ._cursor_gates_helpers import (
     ABSENT_TYPE,
     ACTIVE_SET_DIR,
     AGENT_TOOLS_TABLE,
+    BESIDE_PERMISSIVE_INPUTS,
     CODE_WRITER_TYPE,
     DELETE_CASES,
     ENTRY_FIELD_MAX_CHARS,
@@ -30,8 +31,10 @@ from ._cursor_gates_helpers import (
     GATE_BOOTSTRAP_FAULT_TEXT,
     GATE_DENYING_TYPES_TEXT,
     GATE_MALFORMED_FAULT_TEXT,
+    LONG_SUBAGENT_ID,
     NO_PARENT_FLAG_TEXT,
     PARENT_ID,
+    PASSING_TOOLS,
     PERMISSIVE_TYPE,
     PLAN_WRITER_QUOTED,
     PLAN_WRITER_TYPE,
@@ -42,12 +45,13 @@ from ._cursor_gates_helpers import (
     SET_NOT_A_DIRECTORY_REPORT_TEXT,
     STALE_ENTRY_HEADING_TEXT,
     STALE_ENTRY_SENTENCE_TEXT,
-    SUBAGENT_ID_C5,
-    UNATTRIBUTED_HEADING_TEXT,
-    UNATTRIBUTED_TEXT,
+    UNREADABLE_ENTRY_BYTES,
     UNREADABLE_ENTRY_REPORT_TEXT,
-    UNREADABLE_TEXT,
     WEB_TOOLS_TYPE,
+    _assert_stale_install,
+    _assert_unattributed,
+    _assert_unreadable,
+    _assert_unreadable_beside_permissive,
     active_set_count_line,
     attribution_args,
     classify_args,
@@ -56,7 +60,6 @@ from ._cursor_gates_helpers import (
     entry_file_name,
     gates_env,
     is_deny,
-    keyed_stand_in,
     last_line,
     marked,
     plant_entry,
@@ -70,7 +73,6 @@ from ._cursor_gates_helpers import (
     set_dir,
     set_names,
     start_payload,
-    started_runs,
     stop_payload,
     tool_call,
     twin_verdict,
@@ -78,41 +80,20 @@ from ._cursor_gates_helpers import (
     workspace_repo,
     write_call,
 )
-from ._cursor_shim_helpers import SHIM_MODULE, _scratch, _workspace
+from ._cursor_shim_helpers import SHIM_MODULE, _workspace
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
     file_tool_payload,
-    hook_args,
     load_adapter,
     read_log_lines,
-    run_shim,
     shell_pre_payload,
     write_hook_script,
 )
 
 GATED_TOOLS = ("Write", "Delete", "Shell", "Task")
-PASSING_TOOLS = ("Read", "Grep")
 # The tool map's passthrough tools: its WebFetch and WebSearch entries, and a name under its `MCP:` prefix class.
 PASSTHROUGH_TOOLS = ("MCP:fixture-tool", "WebFetch", "WebSearch")
-# Entry files the reader must take as unreadable: each value fails the entry rule, so the call denies.
-UNREADABLE_ENTRY_BYTES = {
-    "not-json": b"{not json",
-    "array": b"[]",
-    "no-type": json.dumps({ENTRY_ID_KEY: "x"}).encode(),
-    "empty-type": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: ""}).encode(),
-    "no-id": json.dumps({ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
-    "empty-id": json.dumps({ENTRY_ID_KEY: "", ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
-    "number-type": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: 5}).encode(),
-    "number-id": json.dumps({ENTRY_ID_KEY: 5, ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
-    # A planted file meets the grammar a publish does.
-    "type-with-bidi-override": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: "plan\N{RIGHT-TO-LEFT OVERRIDE}writer"}).encode(),
-    "id-with-bidi-override": json.dumps({ENTRY_ID_KEY: "x\N{RIGHT-TO-LEFT OVERRIDE}", ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
-    "type-over-the-cap": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: "a" * (ENTRY_FIELD_MAX_CHARS + 1)}).encode(),
-}
-# The entry-file inputs the beside-permissive rows run, one per reader branch: the bytes branch by its name and the open
-# failure branch as `open-<errno>`. `read_marked_set` decides the set once, and the alone rows pin each other input.
-BESIDE_PERMISSIVE_INPUTS = ["not-json", "open-EACCES"]
 # Spelled out from the `tools:` line of claude/.claude/agents/staff-sdet.md and of comment-discipline-reviewer.md.
 REVIEWER_PAIR_TABLE = {
     "staff-sdet": ["Read", "Grep", "Glob", "Bash", "Write"],
@@ -156,56 +137,6 @@ def _marked_verdict(env, tmp_path: Path, root: Path, tool: str, parent_id: str =
     return decision(run_classify(env, tmp_path, marked(tool_call(root, tool), parent_id)))
 
 
-def _keyed_hook_verdict(env, tmp_path: Path, root: Path, tool: str) -> dict:
-    """A marked call through an agent-keyed stand-in that passes every type, so only the shim's own verdict can deny."""
-    args = hook_args("PreToolUse", script=keyed_stand_in(tmp_path, ""))
-    return decision(run_shim(env, marked(tool_call(root, tool)), args, cwd=_scratch(tmp_path)))
-
-
-def _assert_unreadable_beside_permissive(tmp_path: Path, input_id: str, entry: str) -> None:
-    """One readable `general-purpose` entry beside one unreadable entry, on the `classify` entry or an agent-keyed twin
-    entry, each running a stand-in that touches a mark when it starts. The unreadable deny stays outside the union, so the
-    gated calls deny and no run starts, and Read and Grep pass."""
-    env = gates_env(tmp_path)
-    root = _workspace(tmp_path)
-    plant_entry(env, PERMISSIVE_TYPE, "readable")
-    unreadable = "unreadable"
-    seams = {}
-    if input_id in UNREADABLE_ENTRY_BYTES:
-        plant_entry(env, PERMISSIVE_TYPE, unreadable, raw=UNREADABLE_ENTRY_BYTES[input_id])
-    else:
-        plant_entry(env, PERMISSIVE_TYPE, unreadable)
-        seams = {"read": {"errno": input_id.removeprefix("open-"), "only": entry_file_name(unreadable)}}
-    stand_in = keyed_stand_in(tmp_path, "")
-    args = classify_args(stand_in) if entry == "classify" else hook_args("PreToolUse", script=stand_in)
-    for tool in ["Write", "Delete", "Shell", *PASSING_TOOLS]:
-        output = decision(run_with_seams(env, tmp_path, marked(tool_call(root, tool)), args, seams))
-        if tool in PASSING_TOOLS:
-            assert output == {}, (tool, output)
-        else:
-            _assert_unreadable(output)
-    assert started_runs(tmp_path) == []
-
-
-def _assert_unattributed(output: dict) -> None:
-    assert is_deny(output), output
-    assert UNATTRIBUTED_TEXT in output["agent_message"]
-    assert "outcome unattributed" in output["agent_message"]
-    assert f'Recovery entry "{UNATTRIBUTED_HEADING_TEXT}"' in output["agent_message"]
-
-
-def _assert_unreadable(output: dict) -> None:
-    assert is_deny(output), output
-    assert UNREADABLE_TEXT in output["agent_message"]
-    assert "outcome active-set-unreadable" in output["agent_message"]
-    assert f'Recovery entry "{STALE_ENTRY_HEADING_TEXT}"' in output["agent_message"]
-
-
-def _assert_stale_install(output: dict) -> None:
-    assert is_deny(output), output
-    assert "outcome stale-install" in output["agent_message"]
-
-
 def _adapter_report(env, removing: bool) -> list[str]:
     report = load_adapter().walk_active_sets(str(env.state_dir), removing=removing)
     return [*report.failures, *report.notes]
@@ -239,7 +170,7 @@ class TestAgentAttribution:
     @pytest.mark.parametrize("tool", PASSTHROUGH_TOOLS)
     def test_a_restricted_entry_is_denied_an_mcp_or_web_tool_its_list_omits(self, tmp_path: Path, tool: str) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, CODE_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         output = decision(run_classify(env, tmp_path, marked(_passthrough_call(_workspace(tmp_path), tool))))
         assert is_deny(output)
         assert f'the tool "{tool}" {GATE_DENYING_TYPES_TEXT} "{CODE_WRITER_TYPE}"' in output["agent_message"]
@@ -250,13 +181,13 @@ class TestAgentAttribution:
         self, tmp_path: Path, tool: str, agent_type: str
     ) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, agent_type, SUBAGENT_ID_C5)
+        plant_entry(env, agent_type, LONG_SUBAGENT_ID)
         assert decision(run_classify(env, tmp_path, marked(_passthrough_call(_workspace(tmp_path), tool)))) == {}
 
     def test_a_bidi_override_in_a_marked_mcp_tool_name_reaches_the_deny_text_escaped(self, tmp_path: Path) -> None:
         """The tool name is the MCP server's own string, so only the gate's echo keeps the override out of the deny."""
         env = gates_env(tmp_path)
-        plant_entry(env, CODE_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         tool = "MCP:fixture\N{RIGHT-TO-LEFT OVERRIDE}tool"
 
         output = decision(run_classify(env, tmp_path, marked(_passthrough_call(_workspace(tmp_path), tool))))
@@ -286,7 +217,7 @@ class TestAgentAttribution:
 
     def test_a_marked_call_under_a_restricted_entry_is_checked_as_that_entry(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, PLAN_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
         root = _workspace(tmp_path)
         shell = _marked_verdict(env, tmp_path, root, "Shell")
         assert is_deny(shell)
@@ -301,7 +232,7 @@ class TestAgentAttribution:
         """Catches a reader of these two workspace files only, not one of `~/.cursor/agents/` or of a git toplevel above a
         subdirectory `cwd`."""
         env = gates_env(tmp_path)
-        plant_entry(env, PLAN_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
         root = _workspace(tmp_path)
         payload = marked({**tool_call(root, "Shell"), "cwd": str(root)})
         assert str(root) in payload["workspace_roots"]
@@ -329,7 +260,7 @@ class TestAgentAttribution:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         payload = write_call(root)
-        plant_entry(env, PLAN_WRITER_TYPE, SUBAGENT_ID_C5, parent_id=payload["conversation_id"])
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID, parent_id=payload["conversation_id"])
         assert decision(run_classify(env, tmp_path, payload)) == {}
 
     def test_a_restricted_childs_permitted_tool_and_the_allow_side_pass(self, tmp_path: Path) -> None:
@@ -341,12 +272,12 @@ class TestAgentAttribution:
 
     def test_a_type_the_table_does_not_hold_meets_no_limit(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, ABSENT_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, ABSENT_TYPE, LONG_SUBAGENT_ID)
         assert _marked_verdict(env, tmp_path, _workspace(tmp_path), "Shell") == {}
 
     def test_an_agent_with_no_tools_line_gets_every_tool(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, "no-tools-line", SUBAGENT_ID_C5)
+        plant_entry(env, "no-tools-line", LONG_SUBAGENT_ID)
         assert _marked_verdict(env, tmp_path, _workspace(tmp_path), "Shell") == {}
 
     # --- a running sibling: the union, and the Agent class outside it ---
@@ -413,7 +344,7 @@ class TestAgentAttribution:
         """A fault deny names no type, so only the gate's Agent-class rule deny takes the running-sibling sentence. The set
         holds two distinct types, and the real gate's rule deny over it is the control that carries the sentence."""
         env = gates_env(tmp_path)
-        plant_entry(env, PLAN_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
         plant_entry(env, PERMISSIVE_TYPE, "general-purpose-sibling")
         task_call = marked(tool_call(_workspace(tmp_path), "Task"))
         control = decision(run_classify(env, tmp_path, task_call))
@@ -443,7 +374,7 @@ class TestAgentAttribution:
         explore_tools = load_adapter().agent_tools_table(str(CLAUDE_DIR / "agents"))["Explore"]
         assert not {"Write", "Edit", "MultiEdit"} & set(explore_tools), explore_tools
         env = gates_env(tmp_path, table={"Explore": explore_tools})
-        plant_entry(env, "Explore", SUBAGENT_ID_C5)
+        plant_entry(env, "Explore", LONG_SUBAGENT_ID)
         root = _workspace(tmp_path)
 
         write = _marked_verdict(env, tmp_path, root, "Write")
@@ -483,7 +414,7 @@ class TestAgentAttribution:
     ) -> None:
         """Write, Edit and MultiEdit are one class, and so are Agent and Task. Cursor's Task maps to Agent."""
         env = gates_env(tmp_path, table=TOOL_CLASS_TABLE)
-        plant_entry(env, agent_type, SUBAGENT_ID_C5)
+        plant_entry(env, agent_type, LONG_SUBAGENT_ID)
         output = _marked_verdict(env, tmp_path, _workspace(tmp_path), tool)
         assert is_deny(output) is not passes, output
 
@@ -491,7 +422,7 @@ class TestAgentAttribution:
 
     def test_a_record_without_the_table_denies_a_marked_call_as_a_stale_install(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path, table=None)
-        plant_entry(env, CODE_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         _assert_stale_install(_marked_verdict(env, tmp_path, _workspace(tmp_path), "Write"))
 
     def test_an_install_from_before_attribution_denies_an_empty_sets_write_as_stale_and_passes_its_read(
@@ -513,10 +444,10 @@ class TestAgentAttribution:
         control_dir = tmp_path / "control"
         control_dir.mkdir()
         control_env = gates_env(control_dir)
-        plant_entry(control_env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
+        plant_entry(control_env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
         assert _marked_verdict(control_env, control_dir, root, "Write") == {}
         env = gates_env(tmp_path, table=MALFORMED_TABLES[shape])
-        plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
 
         _assert_stale_install(_marked_verdict(env, tmp_path, root, "Write"))
 
@@ -529,13 +460,34 @@ class TestAgentAttribution:
     ) -> None:
         """The shape check accepts `{}`, and a type absent from the table meets no limit."""
         env = gates_env(tmp_path, table={})
-        plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
         assert _marked_verdict(env, tmp_path, _workspace(tmp_path), "Write") == {}
 
     def test_a_classify_entry_with_no_gate_script_denies_an_empty_sets_write_as_stale(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
         output = decision(run_classify(env, tmp_path, marked(write_call(_workspace(tmp_path))), script=None))
         _assert_stale_install(output)
+
+    @pytest.mark.parametrize("state", ["missing", "not-executable"])
+    def test_a_recorded_gate_that_is_missing_or_not_executable_at_the_call_denies_a_permissive_sets_write(
+        self, tmp_path: Path, state: str
+    ) -> None:
+        """The set holds one permissive entry, so only the gate's own run could deny it. An unrunnable gate must not read as
+        an allow."""
+        env = gates_env(tmp_path)
+        plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
+        payload = marked(write_call(_workspace(tmp_path)))
+        assert decision(run_classify(env, tmp_path, payload)) == {}
+        script = tmp_path / "gate-at-the-call.sh"
+        if state == "not-executable":
+            shutil.copy2(GATE, script)
+            script.chmod(0o644)
+
+        output = decision(run_classify(env, tmp_path, payload, script=script))
+
+        assert is_deny(output), output
+        assert f"outcome script-{state}" in output["agent_message"]
+        assert last_line(env)["out"] == f"script-{state}"
 
     def test_the_stale_install_verdict_comes_after_the_read_pass_and_before_the_unattributed_one(self) -> None:
         verdict = SHIM_MODULE.unattributed_verdict
@@ -550,8 +502,8 @@ class TestAgentAttribution:
     def test_a_start_publishes_its_subagent_id_unchanged_under_its_own_conversation_id(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
         assert decision(run_start(env, tmp_path, start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE))) == {}
-        entry = read_entry(env, SUBAGENT_ID_C5)
-        assert entry[ENTRY_ID_KEY] == SUBAGENT_ID_C5
+        entry = read_entry(env, LONG_SUBAGENT_ID)
+        assert entry[ENTRY_ID_KEY] == LONG_SUBAGENT_ID
         assert entry[ENTRY_TYPE_KEY] == PLAN_WRITER_TYPE
         assert not set_dir(env, ROOT_ID).exists()
         assert last_line(env)["entry"] == "added"
@@ -746,7 +698,7 @@ class TestAgentAttribution:
         """The entry behind the link permits every tool, so a reader that followed the link would pass the Write."""
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
-        plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
         assert _marked_verdict(env, tmp_path, root, "Write") == {}
         linked = env.state_dir / ACTIVE_SET_DIR if level == "active-set" else set_dir(env)
         target = tmp_path / "link-target"
@@ -764,9 +716,9 @@ class TestAgentAttribution:
         """The link's target holds a permissive entry, and a FIFO blocks a reader that opens it without O_NONBLOCK."""
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
-        name = entry_file_name(SUBAGENT_ID_C5)
+        name = entry_file_name(LONG_SUBAGENT_ID)
         if shape == "symlink":
-            target = plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5, name="link-target")
+            target = plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID, name="link-target")
             (set_dir(env) / name).symlink_to(target)
         else:
             set_dir(env).mkdir(parents=True, mode=0o700)
@@ -852,9 +804,9 @@ class TestAgentAttribution:
     def test_masking_a_restricted_subagents_missing_entry_beside_a_general_purpose_sibling(
         self, tmp_path: Path, cause: str
     ) -> None:
-        """Requirement 8's masking limit: beside a `general-purpose` sibling, a review-only subagent with no entry of its own
-        meets none of its type's twin bars, marker release included. The Task call covers the Agent class, which
-        `gate-agent-tools.sh` keeps outside its union."""
+        """The masking limit in `docs/cursor-adapter.md` Limitations, "Subagent attribution": beside a `general-purpose`
+        sibling, a review-only subagent with no entry of its own meets none of its type's twin bars, marker release
+        included. The Task call covers the Agent class, which `gate-agent-tools.sh` keeps outside its union."""
         env = gates_env(tmp_path)
         root = workspace_repo(tmp_path)
         plant_entry(env, PERMISSIVE_TYPE, "general-purpose-sibling")
@@ -869,10 +821,10 @@ class TestAgentAttribution:
             assert twin_verdict(env, tmp_path, root, call, marked_call=True) == {}, call.hook
         assert decision(run_classify(env, tmp_path, task)) == {}
 
-        plant_entry(env, REVIEW_ONLY_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, REVIEW_ONLY_TYPE, LONG_SUBAGENT_ID)
 
         for call in twin_calls:
-            reference, reason = reference_verdict(env, root, call, (REVIEW_ONLY_TYPE, SUBAGENT_ID_C5))
+            reference, reason = reference_verdict(env, root, call, (REVIEW_ONLY_TYPE, LONG_SUBAGENT_ID))
             assert reference == "deny", (call.hook, reason)
             output = twin_verdict(env, tmp_path, root, call, marked_call=True)
             assert is_deny(output), (call.hook, output)
@@ -963,7 +915,7 @@ class TestAgentAttribution:
         env = gates_env(tmp_path)
         parent = "p" * 85
         run_start(env, tmp_path, start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE, conversation_id=parent))
-        assert set_names(env, parent) == [entry_file_name(SUBAGENT_ID_C5)]
+        assert set_names(env, parent) == [entry_file_name(LONG_SUBAGENT_ID)]
 
     # --- the Delete quoting matrix through gate-agent-tools.sh ---
 
@@ -972,44 +924,9 @@ class TestAgentAttribution:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         payload = marked(file_tool_payload(root, "Delete", str(root / DELETE_CASES[case_id])))
-        plant_entry(env, PLAN_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
         denied = decision(run_classify(env, tmp_path, payload))
         assert is_deny(denied)
         assert PLAN_WRITER_QUOTED in denied["agent_message"]
-        plant_entry(env, CODE_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         assert decision(run_classify(env, tmp_path, payload)) == {}
-
-
-class TestAgentKeyedHookVerdicts:
-    """The shim's own verdicts in front of an agent-keyed hook, which starts only for a set it can check."""
-
-    def test_a_marked_write_over_an_empty_set_denies_unattributed_and_starts_no_run(self, tmp_path: Path) -> None:
-        env = gates_env(tmp_path)
-        _assert_unattributed(_keyed_hook_verdict(env, tmp_path, _workspace(tmp_path), "Write"))
-        assert started_runs(tmp_path) == []
-
-    def test_a_marked_write_over_an_unreadable_entry_denies_and_starts_no_run(self, tmp_path: Path) -> None:
-        env = gates_env(tmp_path)
-        plant_entry(env, PERMISSIVE_TYPE, "x", raw=UNREADABLE_ENTRY_BYTES["not-json"])
-        _assert_unreadable(_keyed_hook_verdict(env, tmp_path, _workspace(tmp_path), "Write"))
-        assert started_runs(tmp_path) == []
-
-    @pytest.mark.parametrize("input_id", BESIDE_PERMISSIVE_INPUTS)
-    def test_an_unreadable_entry_beside_a_permissive_entry_denies_on_a_twin_entry_and_starts_no_run(
-        self, tmp_path: Path, input_id: str
-    ) -> None:
-        _assert_unreadable_beside_permissive(tmp_path, input_id, "twin")
-
-    @pytest.mark.parametrize("planted", [True, False], ids=["entry", "empty-set"])
-    def test_a_record_without_the_table_denies_a_marked_write_as_a_stale_install(self, tmp_path: Path, planted: bool) -> None:
-        env = gates_env(tmp_path, table=None)
-        if planted:
-            plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
-        _assert_stale_install(_keyed_hook_verdict(env, tmp_path, _workspace(tmp_path), "Write"))
-        assert started_runs(tmp_path) == []
-
-    def test_a_marked_write_over_a_permissive_entry_starts_one_run(self, tmp_path: Path) -> None:
-        env = gates_env(tmp_path)
-        plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
-        assert _keyed_hook_verdict(env, tmp_path, _workspace(tmp_path), "Write") == {}
-        assert len(started_runs(tmp_path)) == 1

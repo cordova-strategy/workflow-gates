@@ -38,6 +38,8 @@ SHIM_MODULE = load_shim()
 RECOVERY_SENTENCE = SHIM_MODULE.RECOVERY_SENTENCE
 OUTPUT_CAP = SHIM_MODULE.HOOK_OUTPUT_CAP_BYTES
 PAYLOAD_CAP = SHIM_MODULE.PAYLOAD_CAP_BYTES
+# How long a test waits on a shim or hook process before it fails. A project choice, not a vendor number.
+PROCESS_TIMEOUT_SECONDS = 60
 
 
 def _scratch(tmp_path: Path) -> Path:
@@ -119,14 +121,22 @@ def _recorded_wrapper() -> str:
     return wrapper
 
 
+# The lines a `python3 -I -S -c` test program runs, after it sets `shim` to the shim's path, to load the shim as the module
+# `cursor_hook_shim`. The program then replaces module-level functions in `namespace`, so a replacement reaches every call.
+SHIM_LOADER_PRELUDE = (
+    'namespace = {"__name__": "cursor_hook_shim", "__file__": shim}\n'
+    'exec(compile(open(shim, "rb").read(), shim, "exec"), namespace)\n'
+)
+
 CANARY = "CANARY-fault-8c1d-never-in-output"
-FAULT_PROGRAM = """
+FAULT_PROGRAM = (
+    """
 import json, sys
 config = json.loads(sys.argv[1])
 shim = config["shim"]
-namespace = {"__name__": "cursor_hook_shim", "__file__": shim}
-exec(compile(open(shim, "rb").read(), shim, "exec"), namespace)
-
+"""
+    + SHIM_LOADER_PRELUDE
+    + """
 
 class CanaryError(Exception):
     pass
@@ -166,12 +176,15 @@ if config.get("short_write_then_raise"):
     sys.modules["os"].write = short_write
 sys.exit(namespace["run"](config["argv"]))
 """
+)
 
 
 def _run_fault_program(
-    tmp_path: Path, config: dict, payload: dict, args: list[str]
+    tmp_path: Path, config: dict, payload: dict, args: list[str], env: ShimEnv | None = None
 ) -> tuple[subprocess.CompletedProcess, ShimEnv]:
-    env = make_shim_env(tmp_path)
+    """Runs `FAULT_PROGRAM` under `env`, or under a fresh `make_shim_env(tmp_path)` when none is given."""
+    if env is None:
+        env = make_shim_env(tmp_path)
     result = subprocess.run(
         [
             sys.executable,
@@ -185,7 +198,7 @@ def _run_fault_program(
         cwd=_scratch(tmp_path),
         env=shim_process_env(env),
         check=False,
-        timeout=60,
+        timeout=PROCESS_TIMEOUT_SECONDS,
     )
     return result, env
 

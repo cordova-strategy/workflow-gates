@@ -1,23 +1,23 @@
-"""`check` removes the active-set entries whose recorded host has exited, and nothing else (requirement 30). `install`
-records the allowlist table from the agent files and refuses an entry whose script could not run."""
+"""`check` removes the active-set entries whose recorded host has exited, and nothing else."""
 
 from __future__ import annotations
 
 import errno
 import json
 import os
-import re
 import shutil
+import subprocess
 import sys
 import types
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, plan_writer_agents
-from validate_skill_structure import parse_frontmatter
+from helpers import CLAUDE_DIR
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_gates_helpers import (
+    ACCEPTED_PID_ROW_ENTRY_KEPT,
     ACTIVE_SET_DIR,
     AGENT_TOOLS_RECORD_KEY,
     ATTRIBUTE_START_LABEL,
@@ -27,87 +27,54 @@ from ._cursor_gates_helpers import (
     ENTRY_ABSENT,
     ENTRY_ADDED,
     ENTRY_BAD_KEYS,
-    ENTRY_HOST_KEY,
-    ENTRY_ID_KEY,
     ENTRY_MALFORMED,
     ENTRY_PUBLISH_FAILED,
     ENTRY_REMOVED,
     ENTRY_TEMP_PREFIX,
-    ENTRY_TYPE_KEY,
     ENTRY_UNLINK_FAILED,
+    FIRST_OVERFLOWING_PID,
     NO_PARENT_FLAG_TEXT,
     PARENT_ID,
-    PERMISSIVE_TYPE,
     PLAN_WRITER_TYPE,
     ROOT_ID,
     SET_NOT_A_DIRECTORY_REPORT_TEXT,
     STALE_ENTRY_HEADING_TEXT,
-    SUBAGENT_ID_C5,
     UNATTRIBUTED_HEADING_TEXT,
     UNREADABLE_ENTRY_REPORT_TEXT,
+    _check,
+    _only_notes,
+    _seed,
     active_set_count_line,
-    attribution_args,
     entry_file_name,
     gates_env,
-    last_line,
+    kill_probe_error,
     no_host_note_line,
     plant_entry,
-    read_entry,
     removed_note_line,
     set_dir,
     set_names,
-    start_payload,
+    temporary_entry_note_line,
+    temporary_entry_overflow_line,
     unattributed_count_line,
 )
-from ._cursor_install_helpers import NOT_EXECUTABLE_FIX_SENTENCE, TOOL_MAP_DRIFT_FINDING, World
-from ._cursor_shim_helpers import SHIM_MODULE, _scratch, _workspace
+from ._cursor_install_helpers import REFUSED_FRONTMATTER, TOOL_MAP_DRIFT_FINDING, World, agent_file
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import PID_GRAMMAR_EDGE_TABLE  # noqa: E402
 from hooks.tests._cursor_payloads import (  # noqa: E402
     adapter_under_empty_home,  # noqa: F401 (the `adapter` fixture)
-    read_log_lines,
-    shim_process_env,
 )
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
 world = install_helpers.world
 fast_world = install_helpers.fast_world
 
-ACCEPTED_PID_ROWS = tuple(row for row in PID_GRAMMAR_EDGE_TABLE if row.accepted)
 LIVE_PID = 4242
 DEAD_PID = 5151
-OTHER_DEAD_PID = 6161
 AGENT_TOOLS_DRIFT_FINDING = (
     "finding: The allowlist table the agent files give differs from the one the install recorded, or the install recorded none. "
     "Quit Cursor, re-run `install` and relaunch."
 )
-# Frontmatter the allowlist table reader refuses, each in one file named `<case>.md` beside a valid file named `a-valid.md`,
-# which the reader takes first.
-REFUSED_FRONTMATTER = {
-    "missing-name": "tools: Read\n",
-    "double-quoted-name": 'name: "quoted"\n',
-    "single-quoted-tools": "name: quoted-tools\ntools: 'Read, Grep'\n",
-    "flow-list-tools": "name: flow-list\ntools: [Read, Grep]\n",
-    "inline-comment": "name: commented\ntools: Read, Grep # note\n",
-    "repeated-key": "name: repeated\ntools: Read\ntools: Grep\n",
-    "continued-value": "name: continued\ntools: Read\n  Grep\n",
-    "empty-tools": "name: empty-tools\ntools:\n",
-    "disallowed-tools": "name: disallowed\ndisallowedTools: Write\n",
-    "disallowed-tools-beside-tools": "name: disallowed-beside\ntools: Read, Write\ndisallowedTools: Write\n",
-    # A line the closed key grammar refuses, whatever key YAML would decode it to.
-    "quoted-tools-key": 'name: quoted-key\n"tools": Read\n',
-    "tagged-tools-key": "name: tagged-key\n!!str tools: Read\n",
-    "name-outside-grammar": "name: has space\n",
-    "duplicate-name": "name: valid\n",
-}
-
-
-def _agent_file(directory: Path, file_name: str, frontmatter: str) -> Path:
-    directory.mkdir(exist_ok=True)
-    path = directory / file_name
-    path.write_text(f"---\n{frontmatter}---\nThe agent's body.\n")
-    return path
 
 
 def _plant_unreadable_sets(env, count: int) -> list[str]:
@@ -124,35 +91,27 @@ def _drop_plan_architect_from_the_recorded_table(world: World) -> None:
     (world.record_dir / "install.json").write_text(json.dumps(record))
 
 
-class SignalRecorder:
-    """An `os.kill` stand-in: it records each `(pid, signal)` call and raises the result seeded for that PID."""
+def _drop_the_recorded_table(world: World) -> None:
+    record = world.install_record()
+    del record[AGENT_TOOLS_RECORD_KEY]
+    (world.record_dir / "install.json").write_text(json.dumps(record))
 
-    def __init__(self, results: dict[int, BaseException | None]) -> None:
-        self.results = results
+
+def _add_bash_to_plan_architects_recorded_tools(world: World) -> None:
+    """`plan-architect`'s `tools:` line omits Bash (claude/.claude/agents/plan-architect.md)."""
+    record = world.install_record()
+    record[AGENT_TOOLS_RECORD_KEY]["plan-architect"].append("Bash")
+    (world.record_dir / "install.json").write_text(json.dumps(record))
+
+
+class KillRecorder:
+    """An `os.kill` stand-in: it records the `(pid, signal)` arguments the caller passes."""
+
+    def __init__(self) -> None:
         self.calls: list[tuple[int, int]] = []
 
-    def __call__(self, pid: int) -> None:
-        self.calls.append((pid, 0))
-        result = self.results.get(pid)
-        if result is not None:
-            raise result
-
-
-def _seed(adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, results: dict) -> SignalRecorder:
-    recorder = SignalRecorder(results)
-    monkeypatch.setattr(adapter, "signal_host", recorder)
-    return recorder
-
-
-def _check(adapter: types.ModuleType, env):
-    """The walk's report as `check` takes it: its `failures` and `notes` fields."""
-    return adapter.walk_active_sets(str(env.state_dir), removing=True)
-
-
-def _only_notes(report, *notes: str) -> None:
-    """The walk reports no failure, and its notes are exactly `notes`."""
-    assert report.failures == []
-    assert report.notes == list(notes)
+    def __call__(self, pid: int, signal: int) -> None:
+        self.calls.append((pid, signal))
 
 
 def _findings(output: str) -> list[str]:
@@ -167,10 +126,29 @@ def _raise(name: str):
     return failing
 
 
-def _fail_for(adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, seam: str, failing_path: str) -> None:
-    """Replaces the seam with one that raises EACCES for `failing_path` and runs the real step for any other path."""
+def _fail_for(
+    adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, seam: str, failing_path: str, errno_name: str = "EACCES"
+) -> None:
+    """Replaces the seam with one that raises `errno_name` for `failing_path` and runs the real step for any other path."""
     real = getattr(adapter, seam)
-    monkeypatch.setattr(adapter, seam, lambda path: _raise("EACCES")(path) if path == failing_path else real(path))
+    monkeypatch.setattr(adapter, seam, lambda path: _raise(errno_name)(path) if path == failing_path else real(path))
+
+
+def _fail_second_listing_of(adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, failing_path: str) -> list[str]:
+    """Replaces `list_names` with one that raises EACCES on the second listing of `failing_path` and lists the rest.
+    Returns the list the replacement appends each listing of `failing_path` to."""
+    real = adapter.list_names
+    listings_of_failing_path: list[str] = []
+
+    def list_names(path):
+        if path == failing_path:
+            listings_of_failing_path.append(path)
+            if len(listings_of_failing_path) == 2:
+                _raise("EACCES")(path)
+        return real(path)
+
+    monkeypatch.setattr(adapter, "list_names", list_names)
+    return listings_of_failing_path
 
 
 class TestCheckStateRemoval:
@@ -180,7 +158,34 @@ class TestCheckStateRemoval:
         recorder = _seed(adapter, monkeypatch, {})
         _only_notes(_check(adapter, env), f"active set {PARENT_ID}: 1 entry(s) kept, their host is running")
         assert entry.exists()
-        assert recorder.calls == [(LIVE_PID, 0)]
+        assert recorder.calls == [LIVE_PID]
+
+    def test_signal_host_sends_signal_zero_to_the_pid_it_is_given(self, adapter, monkeypatch) -> None:
+        """`check` takes the PID from an entry file, so a signal other than 0 would signal an arbitrary process."""
+        kill = KillRecorder()
+        monkeypatch.setattr(os, "kill", kill)
+
+        adapter.signal_host(LIVE_PID)
+
+        assert kill.calls == [(LIVE_PID, 0)]
+
+    def test_a_real_probe_removes_the_entry_of_a_reaped_host_and_keeps_the_entry_of_a_live_one(
+        self, tmp_path: Path, adapter
+    ) -> None:
+        reaped = subprocess.Popen([sys.executable, "-c", "pass"])
+        reaped.wait()
+        # A reused PID would make the reaped host look alive, so it fails here rather than in the assertions below.
+        with pytest.raises(ProcessLookupError):
+            os.kill(reaped.pid, 0)
+        env = gates_env(tmp_path)
+        dead = plant_entry(env, PLAN_WRITER_TYPE, "dead", host_pid=str(reaped.pid))
+        live = plant_entry(env, CODE_WRITER_TYPE, "live", host_pid=str(os.getpid()))
+
+        report = _check(adapter, env)
+
+        assert report.failures == []
+        assert not dead.exists()
+        assert live.exists()
 
     def test_a_set_whose_entries_name_a_dead_host_is_removed_entries_first(self, tmp_path: Path, adapter, monkeypatch) -> None:
         env = gates_env(tmp_path)
@@ -189,7 +194,7 @@ class TestCheckStateRemoval:
         recorder = _seed(adapter, monkeypatch, {DEAD_PID: ProcessLookupError()})
         _only_notes(_check(adapter, env), removed_note_line(2, 1))
         assert not set_dir(env).exists()
-        assert recorder.calls == [(DEAD_PID, 0), (DEAD_PID, 0)]
+        assert recorder.calls == [DEAD_PID, DEAD_PID]
 
     def test_only_the_dead_hosts_entry_goes_and_the_other_names_stay_byte_for_byte(
         self, tmp_path: Path, adapter, monkeypatch
@@ -232,6 +237,7 @@ class TestCheckStateRemoval:
             ("directory-entry", "EINVAL"),
             ("unlink-eacces", "EACCES"),
             ("rmdir-eacces", "EACCES"),
+            ("rmdir-eacces-beside-a-temporary-file", "EACCES"),
             ("set-listing", "its listing failed (EACCES)"),
             ("file-for-set", SET_NOT_A_DIRECTORY_REPORT_TEXT),
             ("unparseable", UNREADABLE_ENTRY_REPORT_TEXT),
@@ -253,6 +259,12 @@ class TestCheckStateRemoval:
             _fail_for(adapter, monkeypatch, "unlink_entry", str(dead))
         elif case == "rmdir-eacces":
             plant_entry(env, PLAN_WRITER_TYPE, "dead", host_pid=str(DEAD_PID))
+            _fail_for(adapter, monkeypatch, "remove_set_directory", str(kept))
+        elif case == "rmdir-eacces-beside-a-temporary-file":
+            # Only ENOTEMPTY and EEXIST read as a temporary-entry leftover, so another errno stays a failure beside a temporary
+            # file.
+            plant_entry(env, PLAN_WRITER_TYPE, "dead", host_pid=str(DEAD_PID))
+            plant_entry(env, PLAN_WRITER_TYPE, "partial", name=ENTRY_TEMP_PREFIX + "1" * 32, raw=b"partial")
             _fail_for(adapter, monkeypatch, "remove_set_directory", str(kept))
         elif case == "set-listing":
             _fail_for(adapter, monkeypatch, "list_names", str(kept))
@@ -279,6 +291,38 @@ class TestCheckStateRemoval:
         assert report.failures == [f"active set: {env.state_dir / ACTIVE_SET_DIR} cannot be listed (EACCES)"]
         assert report.notes == []
 
+    def test_a_temporary_entry_file_whose_second_listing_fails_is_not_noted_and_not_a_failure(
+        self, tmp_path: Path, adapter, monkeypatch
+    ) -> None:
+        env = gates_env(tmp_path)
+        plant_entry(env, PLAN_WRITER_TYPE, "dead", host_pid=str(DEAD_PID))
+        plant_entry(env, PLAN_WRITER_TYPE, "partial", name=ENTRY_TEMP_PREFIX + "1" * 32, raw=b"partial")
+        _seed(adapter, monkeypatch, {DEAD_PID: ProcessLookupError()})
+        listings = _fail_second_listing_of(adapter, monkeypatch, str(set_dir(env)))
+
+        _only_notes(_check(adapter, env), removed_note_line(1, 0))
+        assert len(listings) == 2
+
+    @pytest.mark.parametrize("removing", [False, True], ids=["status-prints-no-note", "check-prints-the-note"])
+    def test_only_check_notes_a_set_holding_only_a_temporary_entry_file(self, tmp_path: Path, adapter, removing: bool) -> None:
+        env = gates_env(tmp_path)
+        temporary = plant_entry(env, PLAN_WRITER_TYPE, "partial", name=ENTRY_TEMP_PREFIX + "1" * 32, raw=b"partial")
+
+        report = adapter.walk_active_sets(str(env.state_dir), removing=removing)
+
+        _only_notes(report, *([temporary_entry_note_line(PARENT_ID)] if removing else []))
+        assert set_dir(env).is_dir()
+        assert temporary.read_bytes() == b"partial"
+
+    def test_a_temporary_entry_file_is_noted_when_rmdir_reports_eexist(self, tmp_path: Path, adapter, monkeypatch) -> None:
+        env = gates_env(tmp_path)
+        plant_entry(env, PLAN_WRITER_TYPE, "partial", name=ENTRY_TEMP_PREFIX + "1" * 32, raw=b"partial")
+        _fail_for(adapter, monkeypatch, "remove_set_directory", str(set_dir(env)), errno_name="EEXIST")
+
+        report = adapter.walk_active_sets(str(env.state_dir), removing=True)
+
+        _only_notes(report, temporary_entry_note_line(PARENT_ID))
+
     @pytest.mark.parametrize("step", ["open", "unlink"])
     def test_an_already_removed_entry_prints_nothing(self, tmp_path: Path, adapter, monkeypatch, step: str) -> None:
         env = gates_env(tmp_path)
@@ -294,6 +338,30 @@ class TestCheckStateRemoval:
         _seed(adapter, monkeypatch, {DEAD_PID: ProcessLookupError()})
         monkeypatch.setattr(adapter, "remove_set_directory", _raise("ENOENT"))
         _only_notes(_check(adapter, env), removed_note_line(1, 0))
+
+    @pytest.mark.parametrize("leftover", ["temporary-entry-file", "stray-name", "stray-name-rmdir-eexist"])
+    def test_a_set_kept_only_by_a_temporary_entry_file_is_noted_once_and_no_other_leftover_is(
+        self, tmp_path: Path, adapter, monkeypatch, leftover: str
+    ) -> None:
+        env = gates_env(tmp_path)
+        plant_entry(env, PLAN_WRITER_TYPE, "dead", host_pid=str(DEAD_PID))
+        if leftover == "temporary-entry-file":
+            kept = plant_entry(env, PLAN_WRITER_TYPE, "partial", name=ENTRY_TEMP_PREFIX + "1" * 32, raw=b"partial")
+        else:
+            kept = set_dir(env) / "stray-name"
+            kept.write_bytes(b"stray")
+        if leftover == "stray-name-rmdir-eexist":
+            _fail_for(adapter, monkeypatch, "remove_set_directory", str(set_dir(env)), errno_name="EEXIST")
+        _seed(adapter, monkeypatch, {DEAD_PID: ProcessLookupError()})
+
+        report = _check(adapter, env)
+
+        assert report.failures == []
+        expected_notes = [removed_note_line(1, 0)]
+        if leftover == "temporary-entry-file":
+            expected_notes.append(temporary_entry_note_line(PARENT_ID))
+        assert report.notes == expected_notes
+        assert kept.exists()
 
     def test_status_removes_nothing_and_prints_no_removal_note(self, tmp_path: Path, adapter, monkeypatch) -> None:
         env = gates_env(tmp_path)
@@ -319,7 +387,7 @@ class TestCheckStateRemoval:
         recorder = _seed(adapter, monkeypatch, {LIVE_PID: PermissionError()})
         _only_notes(_check(adapter, env), f"active set {PARENT_ID}: 1 entry(s) kept, their host is running")
         assert entry.exists()
-        assert recorder.calls == [(LIVE_PID, 0)]
+        assert recorder.calls == [LIVE_PID]
 
     def test_a_reused_pid_keeps_the_entry_and_status_counts_it(self, tmp_path: Path, adapter, monkeypatch) -> None:
         env = gates_env(tmp_path)
@@ -361,6 +429,25 @@ class TestCheckStateRemoval:
         assert notes == [
             *[f"active set {parent}: 1 entry(s) kept, their host is running" for parent in sorted(parents)[:shown]],
             "2 more active set(s) not shown",
+        ]
+
+    def test_the_temporary_entry_notes_of_a_check_cap_at_the_notes_cap_and_count_the_rest(
+        self, tmp_path: Path, adapter, monkeypatch
+    ) -> None:
+        env = gates_env(tmp_path)
+        shown = 20  # The notes cap, spelled out so a change to `PRINT_SET_MAX_ENTRIES` fails this row.
+        parents = [f"conv-0000-4000-8000-{index}" for index in range(30, 30 + shown + 2)]
+        for parent in parents:
+            plant_entry(env, PLAN_WRITER_TYPE, "dead", parent_id=parent, host_pid=str(DEAD_PID))
+            plant_entry(env, PLAN_WRITER_TYPE, "partial", parent_id=parent, name=ENTRY_TEMP_PREFIX + "1" * 32, raw=b"partial")
+        _seed(adapter, monkeypatch, {DEAD_PID: ProcessLookupError()})
+
+        notes = _check(adapter, env).notes
+
+        assert notes == [
+            removed_note_line(shown + 2, 0),
+            *[temporary_entry_note_line(parent) for parent in sorted(parents)[:shown]],
+            temporary_entry_overflow_line(2),
         ]
 
     def test_the_failure_lines_cap_at_the_notes_cap_and_count_the_rest(self, tmp_path: Path, adapter) -> None:
@@ -423,17 +510,40 @@ class TestCheckStateRemoval:
     def test_the_host_read_applies_the_pid_grammar_edge_table(self, tmp_path: Path, adapter, monkeypatch, row) -> None:
         env = gates_env(tmp_path)
         entry = plant_entry(env, PLAN_WRITER_TYPE, "a", host_pid=row.value)
-        if row.accepted and int(row.value) > 2**31:
-            recorder = _seed(adapter, monkeypatch, {int(row.value): OverflowError()})
+        if row.accepted:
+            recorder = _seed(adapter, monkeypatch, {int(row.value): kill_probe_error(int(row.value))})
         else:
-            recorder = _seed(adapter, monkeypatch, {int(row.value): ProcessLookupError()} if row.accepted else {})
+            recorder = _seed(adapter, monkeypatch, {})
         _check(adapter, env)
         if row.accepted:
-            assert recorder.calls == [(int(row.value), 0)]
-            assert entry.exists() == (int(row.value) > 2**31)
+            assert recorder.calls == [int(row.value)]
+            assert entry.exists() == ACCEPTED_PID_ROW_ENTRY_KEPT[row.row_id]
         else:
             assert recorder.calls == []
             assert entry.exists()
+
+    # The PIDs are spelled out, not taken from `FIRST_OVERFLOWING_PID`, so a wrong helper constant fails a row.
+    @pytest.mark.parametrize(
+        ("host_pid", "entry_is_kept"),
+        [(2**31 - 1, False), (2**31, True)],
+        ids=["last-pid-that-fits-a-c-int", "first-pid-that-overflows-a-c-int"],
+    )
+    def test_the_host_read_keeps_an_entry_only_from_the_first_pid_that_overflows_a_c_int(
+        self, tmp_path: Path, adapter, monkeypatch, host_pid: int, entry_is_kept: bool
+    ) -> None:
+        env = gates_env(tmp_path)
+        entry = plant_entry(env, PLAN_WRITER_TYPE, "a", host_pid=str(host_pid))
+        recorder = _seed(adapter, monkeypatch, {host_pid: kill_probe_error(host_pid)})
+        _check(adapter, env)
+        assert recorder.calls == [host_pid]
+        assert entry.exists() == entry_is_kept
+
+    def test_a_real_kill_of_the_first_overflowing_pid_raises_the_overflow_error_the_probe_helper_stands_in_for(self) -> None:
+        # The conversion to a C int fails before any syscall, so no signal is sent. Never pass a PID that fits.
+        with pytest.raises(OverflowError) as raised:
+            os.kill(FIRST_OVERFLOWING_PID, 0)
+
+        assert type(kill_probe_error(FIRST_OVERFLOWING_PID)) is type(raised.value)
 
     @pytest.mark.parametrize("level", ["active-set", "set"])
     def test_a_linked_level_is_reported_and_nothing_under_it_is_removed(
@@ -588,6 +698,17 @@ class TestCheckStateRemoval:
         added = adapter.unattributed_deny_count_line([*quiet, {**start, "entry": ENTRY_ADDED}])
         assert (denied, added) == (unattributed_count_line(1, 0), unattributed_count_line(0, 1))
 
+    def test_an_added_start_that_logs_a_walk_fault_cause_raises_no_flag_and_counts_as_added(self, adapter) -> None:
+        """A host walk that faulted still published the entry, so the cause stays in the log and the reports read the line as an
+        added start."""
+        start = {"reg": ATTRIBUTE_START_LABEL, "ev": "subagentStart"}
+        lines = [{**start, "entry": ENTRY_ADDED, "cause": "EIO"}]
+
+        flags = adapter.attribution_log_lines(lines)
+
+        assert [flag for flag in flags if flag.startswith("flag:")] == []
+        assert adapter.unattributed_deny_count_line(lines) == unattributed_count_line(0, 1)
+
     # --- the `check` and `status` commands ---
 
     # Each channel row runs against the clean-world control: an installed world whose `check` prints no finding and exits 0.
@@ -739,13 +860,20 @@ class TestCheckStateRemoval:
         ], result.out
         assert result.status == 1
 
-    def test_check_reports_an_allowlist_table_that_differs_from_the_agent_files(self, fast_world: World) -> None:
+    @pytest.mark.parametrize(
+        "drift",
+        [_drop_plan_architect_from_the_recorded_table, _drop_the_recorded_table, _add_bash_to_plan_architects_recorded_tools],
+        ids=["agent-missing-from-the-record", "record-holds-no-table", "agent-tools-differ-from-the-agent-file"],
+    )
+    def test_check_reports_an_allowlist_table_that_differs_from_the_agent_files(
+        self, fast_world: World, drift: Callable[[World], None]
+    ) -> None:
         world = fast_world
         assert world.install().status == 0
         control = world.run("check")
         assert control.status == 0, control.out + control.err
         assert AGENT_TOOLS_DRIFT_FINDING not in control.out.splitlines()
-        _drop_plan_architect_from_the_recorded_table(world)
+        drift(world)
 
         result = world.run("check")
 
@@ -835,7 +963,7 @@ class TestCheckStateRemoval:
         assert world.install().status == 0
         deep_agents = world.tmp_path / ("a-deep-directory-" * 12) / "agents"
         deep_agents.mkdir(parents=True)
-        refused = _agent_file(deep_agents, "missing-name.md", REFUSED_FRONTMATTER["missing-name"])
+        refused = agent_file(deep_agents, "missing-name.md", REFUSED_FRONTMATTER["missing-name"])
         assert len(str(refused)) > world.adapter.PRINT_VALUE_MAX_CHARS
         real_table = world.adapter.agent_tools_table
         monkeypatch.setattr(world.adapter, "agent_tools_table", lambda agents_directory: real_table(str(deep_agents)))
@@ -850,206 +978,3 @@ class TestCheckStateRemoval:
         failures = [line for line in result.out.splitlines() if "The comparison failed (AdapterError" in line]
         assert len(failures) == 1, result.out
         assert failures[0].endswith(fix_sentence)
-
-
-class WalkStandIn:
-    """A `host_walk_pid` stand-in: it records each call and returns, or raises, its seeded result."""
-
-    def __init__(self, result: str | BaseException | None) -> None:
-        self.result = result
-        self.calls = 0
-
-    def __call__(self, record: dict, directory: str, deadline_at: float) -> str | None:
-        self.calls += 1
-        if isinstance(self.result, BaseException):
-            raise self.result
-        return self.result
-
-
-def _start_with_walk(monkeypatch: pytest.MonkeyPatch, env, tmp_path: Path, payload: dict, walk: WalkStandIn) -> int:
-    """Runs a subagentStart through the loaded shim in this process, with `host_walk_pid` replaced on it, the seam
-    test_cursor_adapter_shim_faults.py uses for `run_wrapped_hook`. Returns the shim's exit status."""
-    monkeypatch.setattr(SHIM_MODULE, "host_walk_pid", walk)
-    process_env = shim_process_env(env)
-    for name in [name for name in os.environ if name not in process_env]:
-        monkeypatch.delenv(name)
-    for name, value in process_env.items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.chdir(_scratch(tmp_path))
-    stdin_path = tmp_path / "start-stdin"
-    stdin_path.write_text(json.dumps(payload))
-    # The shim reads file descriptor 0 and writes file descriptor 1 directly, so the run gets its own pair.
-    saved = (os.dup(0), os.dup(1))
-    try:
-        with stdin_path.open("rb") as stdin, (tmp_path / "start-stdout").open("wb") as stdout:
-            os.dup2(stdin.fileno(), 0)
-            os.dup2(stdout.fileno(), 1)
-            return SHIM_MODULE.run(attribution_args("start"))
-    finally:
-        for descriptor, saved_descriptor in enumerate(saved):
-            os.dup2(saved_descriptor, descriptor)
-            os.close(saved_descriptor)
-
-
-class TestHostPidWriter:
-    def test_a_found_host_is_stored_as_a_json_string_and_logged(self, tmp_path: Path, monkeypatch) -> None:
-        env = gates_env(tmp_path)
-        walk = WalkStandIn("4242")
-        assert _start_with_walk(monkeypatch, env, tmp_path, start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE), walk) == 0
-        assert read_entry(env, SUBAGENT_ID_C5)[ENTRY_HOST_KEY] == "4242"
-        assert last_line(env)["hostwalk"] == "found"
-        assert walk.calls == 1
-
-    def test_no_host_found_publishes_the_two_keys_alone(self, tmp_path: Path, monkeypatch) -> None:
-        env = gates_env(tmp_path)
-        walk = WalkStandIn(None)
-        _start_with_walk(monkeypatch, env, tmp_path, start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE), walk)
-        assert read_entry(env, SUBAGENT_ID_C5) == {ENTRY_ID_KEY: SUBAGENT_ID_C5, ENTRY_TYPE_KEY: PLAN_WRITER_TYPE}
-        assert last_line(env)["hostwalk"] == "not-found"
-        assert walk.calls == 1
-
-    @pytest.mark.parametrize("row", ACCEPTED_PID_ROWS, ids=[row.row_id for row in ACCEPTED_PID_ROWS])
-    def test_each_accepted_host_reaches_checks_host_read_as_one_signal_zero_call(
-        self, tmp_path: Path, adapter, monkeypatch, row
-    ) -> None:
-        env = gates_env(tmp_path)
-        start = start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE)
-        _start_with_walk(monkeypatch, env, tmp_path, start, WalkStandIn(row.value))
-        pid = int(row.value)
-        # os.kill raises OverflowError for a PID past the C int, as the ten-digit row's is.
-        recorder = _seed(adapter, monkeypatch, {pid: OverflowError() if pid > 2**31 else ProcessLookupError()})
-        _check(adapter, env)
-        assert recorder.calls == [(pid, 0)]
-        assert (set_dir(env) / entry_file_name(SUBAGENT_ID_C5)).exists() == (pid > 2**31)
-
-    @pytest.mark.parametrize(
-        "malformed",
-        [{"subagent_type": ""}, {"subagent_id": ""}, {"conversation_id": "../x"}, {"subagent_id": "line\nbreak"}],
-        ids=["empty-type", "empty-id", "conversation-id-grammar", "control-character-id"],
-    )
-    def test_a_start_its_handler_finds_malformed_makes_no_walk(self, tmp_path: Path, monkeypatch, malformed: dict) -> None:
-        env = gates_env(tmp_path)
-        walk = WalkStandIn("4242")
-        _start_with_walk(monkeypatch, env, tmp_path, {**start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE), **malformed}, walk)
-        assert last_line(env)["entry"] == ENTRY_MALFORMED
-        assert walk.calls == 0
-
-    def test_a_walk_that_raises_is_a_shim_fault_and_publishes_nothing(self, tmp_path: Path, monkeypatch) -> None:
-        env = gates_env(tmp_path)
-        start = start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE)
-        assert _start_with_walk(monkeypatch, env, tmp_path, start, WalkStandIn(RuntimeError("walk stand-in"))) == 1
-        lines = read_log_lines(env)
-        assert [(line["out"], line["fault"]) for line in lines] == [("shim-fault", "RuntimeError")]
-        assert all("entry" not in line and "hostwalk" not in line for line in lines)
-        assert set_names(env) == []
-
-    def test_the_join_a_root_and_a_nested_start_then_check_removes_both_sets(self, tmp_path: Path, adapter, monkeypatch) -> None:
-        env = gates_env(tmp_path)
-        root = _workspace(tmp_path)
-        walk = WalkStandIn(str(OTHER_DEAD_PID))
-        _start_with_walk(monkeypatch, env, tmp_path, start_payload(root, PLAN_WRITER_TYPE), walk)
-        nested = start_payload(root, PERMISSIVE_TYPE, "nested", conversation_id=ROOT_ID, parent_agent_id=PARENT_ID)
-        _start_with_walk(monkeypatch, env, tmp_path, nested, walk)
-        assert set_names(env) and set_names(env, ROOT_ID)
-        recorder = _seed(adapter, monkeypatch, {OTHER_DEAD_PID: ProcessLookupError()})
-        _only_notes(_check(adapter, env), removed_note_line(2, 2))
-        assert not set_dir(env).exists()
-        assert not set_dir(env, ROOT_ID).exists()
-        assert recorder.calls == [(OTHER_DEAD_PID, 0), (OTHER_DEAD_PID, 0)]
-
-
-class TestAgentToolsTable:
-    """`install` reads the allowlist table from the agent files, and a value it would misread refuses the install."""
-
-    def test_a_comma_list_with_whitespace_reads_as_its_trimmed_names(self, tmp_path: Path, adapter) -> None:
-        agents = tmp_path / "agents"
-        _agent_file(agents, "spaced.md", "name: spaced\ntools:  Read ,Grep,  Bash  \n")
-        assert adapter.agent_tools_table(str(agents)) == {"spaced": ["Read", "Grep", "Bash"]}
-
-    def test_a_file_with_no_tools_line_maps_to_none_and_a_file_not_ending_in_md_is_not_read(
-        self, tmp_path: Path, adapter
-    ) -> None:
-        agents = tmp_path / "agents"
-        _agent_file(agents, "open.md", "name: open\ndescription: An agent with no tools line.\n")
-        (agents / "notes.txt").write_text('---\nname: "never read"\n---\n')
-        assert adapter.agent_tools_table(str(agents)) == {"open": None}
-
-    @pytest.mark.parametrize("case", list(REFUSED_FRONTMATTER))
-    def test_a_value_the_reader_would_misread_refuses_naming_its_file(self, tmp_path: Path, adapter, case: str) -> None:
-        agents = tmp_path / "agents"
-        _agent_file(agents, "a-valid.md", "name: valid\ntools: Read\n")
-        refused = _agent_file(agents, f"{case}.md", REFUSED_FRONTMATTER[case])
-        with pytest.raises(adapter.AdapterError) as raised:
-            adapter.agent_tools_table(str(agents))
-        assert str(refused) in str(raised.value)
-
-    def test_a_directory_with_no_agent_file_refuses_rather_than_recording_an_empty_table(self, tmp_path: Path, adapter) -> None:
-        agents = tmp_path / "agents"
-        agents.mkdir()
-        (agents / "notes.txt").write_text("not an agent file\n")
-        with pytest.raises(adapter.AdapterError, match="holds no agent `.md` file"):
-            adapter.agent_tools_table(str(agents))
-
-    def test_an_agent_file_that_cannot_be_read_refuses_naming_it(self, tmp_path: Path, adapter) -> None:
-        agents = tmp_path / "agents"
-        _agent_file(agents, "a-valid.md", "name: valid\ntools: Read\n")
-        unreadable = agents / "directory.md"
-        unreadable.mkdir()
-        with pytest.raises(adapter.AdapterError, match="cannot be read") as raised:
-            adapter.agent_tools_table(str(agents))
-        assert str(unreadable) in str(raised.value)
-
-    def test_install_records_plan_architects_tools_line_as_its_list(self, fast_world: World) -> None:
-        world = fast_world
-        assert world.install().status == 0
-        # Spelled out from the `tools:` line of claude/.claude/agents/plan-architect.md.
-        assert world.install_record()[AGENT_TOOLS_RECORD_KEY]["plan-architect"] == ["Read", "Grep", "Glob", "Edit"]
-
-    def test_the_table_equals_a_strict_yaml_read_of_every_agent_files_name_and_tools(self, adapter) -> None:
-        agents = CLAUDE_DIR / "agents"
-        expected = {}
-        for path in sorted(agents.glob("*.md")):
-            frontmatter = parse_frontmatter(path)
-            tools = frontmatter.get("tools")
-            expected[frontmatter["name"]] = None if tools is None else [tool.strip() for tool in tools.split(",") if tool.strip()]
-        assert expected
-        assert adapter.agent_tools_table(str(agents)) == expected
-
-    def test_every_agent_whose_list_holds_edit_and_not_write_is_a_plan_writer(self, adapter) -> None:
-        """A tripwire: the gate's one Write class lets such an agent create a file under Cursor, and only the plan-writer
-        twin backstops that. A new such agent outside the roster fails here until the engineer decides its backstop."""
-        table = adapter.agent_tools_table(str(CLAUDE_DIR / "agents"))
-        edit_without_write = {name for name, tools in table.items() if tools and "Edit" in tools and "Write" not in tools}
-        assert edit_without_write, "no agent lists Edit without Write, so the roster check below would pass vacuously"
-        assert edit_without_write <= set(plan_writer_agents())
-
-
-class TestPrerequisites:
-    def test_the_agent_tools_gate_refuses_the_install_while_it_is_missing_or_not_executable(self, adapter) -> None:
-        emitted = adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
-        for runtime_file in (adapter.stow_shim_path(), adapter.stow_adapter_path()):
-            Path(runtime_file).parent.mkdir(parents=True, exist_ok=True)
-            Path(runtime_file).write_text("")
-        gate = Path(adapter.stow_agent_tools_gate_path())
-
-        assert adapter.missing_prerequisites(emitted) == [(str(gate), "is missing")]
-        stow_fix_sentence = (
-            "Run `./install.sh` from the claude-config checkout, which stows it under the bare ~/.claude, or restore the file."
-        )
-        with pytest.raises(
-            adapter.AdapterError,
-            match=re.escape(f"{gate} is missing, so an entry the install would write could not run. {stow_fix_sentence}"),
-        ):
-            adapter.check_prerequisites(emitted)
-        gate.write_text("#!/bin/sh\n")
-        gate.chmod(0o644)
-        assert adapter.missing_prerequisites(emitted) == [(str(gate), "is not executable")]
-        with pytest.raises(
-            adapter.AdapterError,
-            match=re.escape(
-                f"{gate} is not executable, so an entry the install would write could not run. {NOT_EXECUTABLE_FIX_SENTENCE}"
-            ),
-        ):
-            adapter.check_prerequisites(emitted)
-        gate.chmod(0o755)
-        assert adapter.missing_prerequisites(emitted) == []

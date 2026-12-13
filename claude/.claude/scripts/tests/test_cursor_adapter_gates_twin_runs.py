@@ -1,4 +1,4 @@
-"""The agent-keyed twins: a marked call runs each agent-keyed hook once per distinct type in its parent's set (requirement 8)."""
+"""The agent-keyed twins: a marked call runs each agent-keyed hook once per distinct type in its parent's set."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from ._cursor_gates_helpers import (
     ABSENT_TYPE,
     CODE_WRITER_TYPE,
     GATE_EVERY_RULE_SENTENCE,
+    LONG_SUBAGENT_ID,
     PERMISSIVE_TYPE,
     PLAN_WRITER_TYPE,
     REFERENCE_CALLS,
@@ -21,7 +22,6 @@ from ._cursor_gates_helpers import (
     RUNNING_SIBLING_TEXT,
     SED_CLAUDE,
     STALE_ENTRY_SENTENCE_TEXT,
-    SUBAGENT_ID_C5,
     UNREADABLE_TEXT,
     Call,
     clear_active_sets,
@@ -104,12 +104,12 @@ class TestAgentKeyedTwinRuns:
         root = workspace_repo(tmp_path)
         for class_name, agent_type in [*CLASSES.items(), (UNMARKED, None)]:
             expected = "deny" if class_name in call.deny_for else "pass"
-            agent = None if agent_type is None else (agent_type, SUBAGENT_ID_C5)
+            agent = None if agent_type is None else (agent_type, LONG_SUBAGENT_ID)
             reference, reason = reference_verdict(env, root, call, agent)
             assert reference == expected, (class_name, reason)
             clear_active_sets(env)
             if agent_type is not None:
-                plant_entry(env, agent_type, SUBAGENT_ID_C5)
+                plant_entry(env, agent_type, LONG_SUBAGENT_ID)
             twin = twin_verdict(env, tmp_path, root, call, marked_call=agent_type is not None)
             assert ("deny" if is_deny(twin) else "pass") == expected, (class_name, twin)
             if expected == "deny":
@@ -239,7 +239,7 @@ class TestAgentKeyedTwinRuns:
         """A planted file meets the entry grammar a publish does, so the character never reaches a hook's input."""
         env = gates_env(tmp_path)
         root = workspace_repo(tmp_path)
-        plant_entry(env, subagent_type, SUBAGENT_ID_C5)
+        plant_entry(env, subagent_type, LONG_SUBAGENT_ID)
         output = twin_verdict(env, tmp_path, root, REFERENCE_CALLS["plan-writer-off-plan-create"], marked_call=True)
         assert is_deny(output), output
         assert UNREADABLE_TEXT in output["agent_message"]
@@ -257,12 +257,12 @@ class TestShimCommandBytes:
         (tmp_path / "stand-in").mkdir()
         stand_in = recording_probe_script(tmp_path / "stand-in" / "deny-reviewer-tree-mutation.sh", record)
         if marked_call:
-            plant_entry(env, PERMISSIVE_TYPE, SUBAGENT_ID_C5)
+            plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
         call = Call(stand_in.name, "Bash", lambda r: shell_pre_payload(r, BYTE_FOR_BYTE_COMMAND), "Bash", SED_CLAUDE, frozenset())
         assert twin_verdict(env, tmp_path, root, call, marked_call=marked_call, script=stand_in) == {}
         received = json.loads(record.read_text())
         assert received["tool_input"]["command"] == BYTE_FOR_BYTE_COMMAND
         if marked_call:
-            assert (received["agent_type"], received["agent_id"]) == (PERMISSIVE_TYPE, SUBAGENT_ID_C5)
+            assert (received["agent_type"], received["agent_id"]) == (PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
         else:
             assert "agent_type" not in received

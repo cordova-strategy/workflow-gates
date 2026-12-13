@@ -151,9 +151,13 @@ def table_fields(path, frontmatter):
 def agent_tools_table(agents_directory):
     """The allowlist table: each agent file's `name` to its `tools:` list, or to None for a file with no `tools:` line.
 
-    Raises AdapterError for a directory with no agent file, and naming a file that cannot be read, whose frontmatter has no
-    `---` fences or no `name`, whose name is outside AGENT_NAME_PATTERN or is one another file has, or that `table_fields`
-    refuses."""
+    Raises AdapterError for a directory with no agent file. It raises, naming the file, for each of these:
+    - The file cannot be read.
+    - Its frontmatter has no `---` fences.
+    - Its frontmatter has no `name`.
+    - Its name is outside AGENT_NAME_PATTERN.
+    - Its name is one another file has.
+    - `table_fields` refuses it."""
     table = {}
     try:
         file_names = sorted(name for name in os.listdir(agents_directory) if name.endswith(".md"))

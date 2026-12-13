@@ -24,6 +24,8 @@ from ._cursor_gates_helpers import (
     start_payload,
 )
 from ._cursor_shim_helpers import (
+    PROCESS_TIMEOUT_SECONDS,
+    SHIM_LOADER_PRELUDE,
     SHIM_MODULE,
     SHIM_MODULE_EVENTS,
     _pin_prefix,
@@ -63,9 +65,9 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 LOG_FIELD_NAMES = [name for name, _ in SHIM_MODULE.LOG_FIELDS]
 LOG_WRITER_PROGRAM = (
     "import sys\n"
-    "namespace = {'__name__': 'cursor_hook_shim', '__file__': sys.argv[1]}\n"
-    "exec(compile(open(sys.argv[1], 'rb').read(), sys.argv[1], 'exec'), namespace)\n"
-    "fields = {name: 'a' * maximum for name, maximum in namespace['LOG_FIELDS']}\n"
+    "shim = sys.argv[1]\n"
+    + SHIM_LOADER_PRELUDE
+    + "fields = {name: 'a' * maximum for name, maximum in namespace['LOG_FIELDS']}\n"
     "for _ in range(5):\n"
     "    namespace['write_log_line'](sys.argv[2], fields)\n"
 )
@@ -98,7 +100,7 @@ class TestShimLogConcurrency:
             subprocess.Popen([sys.executable, *SHIM_INTERPRETER_FLAGS, "-c", LOG_WRITER_PROGRAM, str(SHIM), str(state_dir)])
             for _ in range(40)
         ]
-        assert [process.wait(timeout=60) for process in processes] == [0] * 40
+        assert [process.wait(timeout=PROCESS_TIMEOUT_SECONDS) for process in processes] == [0] * 40
         lines = (state_dir / SHIM_MODULE.LOG_FILE_NAME).read_text().split("\n")
         assert lines.pop() == ""
         assert len(lines) == 200
@@ -174,15 +176,15 @@ class TestShimLogConcurrency:
         root, scratch = _workspace(tmp_path), _scratch(tmp_path)
         other_conversation = "conv-0000-4000-8000-aa"
         for extra in ({}, {}, {"conversation_id": other_conversation}):
-            self._pin_call(env, root, scratch, **extra).communicate(timeout=60)
+            self._pin_call(env, root, scratch, **extra).communicate(timeout=PROCESS_TIMEOUT_SECONDS)
         assert ["py" in line for line in read_log_lines(env)] == [True, False, True]
 
     def test_a_childs_call_finds_its_parents_mark(self, tmp_path: Path) -> None:
         env = make_shim_env(tmp_path)
         root, scratch = _workspace(tmp_path), _scratch(tmp_path)
-        self._pin_call(env, root, scratch).communicate(timeout=60)
+        self._pin_call(env, root, scratch).communicate(timeout=PROCESS_TIMEOUT_SECONDS)
         child = {"conversation_id": "conv-0000-4000-8000-bb", "parent_agent_id": CONVERSATION_ID}
-        self._pin_call(env, root, scratch, **child).communicate(timeout=60)
+        self._pin_call(env, root, scratch, **child).communicate(timeout=PROCESS_TIMEOUT_SECONDS)
         assert ["py" in line for line in read_log_lines(env)] == [True, False]
 
     def test_a_first_call_directory_that_is_a_link_gives_no_first_line_and_is_not_written_through(self, tmp_path: Path) -> None:
@@ -190,7 +192,7 @@ class TestShimLogConcurrency:
         elsewhere = tmp_path / "elsewhere"
         elsewhere.mkdir()
         (env.state_dir / "first-call").symlink_to(elsewhere)
-        self._pin_call(env, _workspace(tmp_path), _scratch(tmp_path)).communicate(timeout=60)
+        self._pin_call(env, _workspace(tmp_path), _scratch(tmp_path)).communicate(timeout=PROCESS_TIMEOUT_SECONDS)
         assert ["py" in line for line in read_log_lines(env)] == [False]
         assert list(elsewhere.iterdir()) == []
 

@@ -15,12 +15,14 @@ import os
 import re
 import subprocess
 import sys
+import types
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from helpers import CLAUDE_DIR, HOOKS_DIR
 
-from ._cursor_shim_helpers import _scratch
+from ._cursor_shim_helpers import CANARY, PROCESS_TIMEOUT_SECONDS, SHIM_LOADER_PRELUDE, _scratch, _workspace
 
 sys.path.insert(0, str(CLAUDE_DIR))
 # The entry format and the allowlist table live in the hooks test tree, which the gate-matrix tests also import, so the two
@@ -77,9 +79,9 @@ ENTRY_TEMP_PREFIX = ".entry-"
 ROOT_ID = "conv-0000-4000-8000-11"
 CHILD_ID = "conv-0000-4000-8000-13"
 NESTED_CHILD_ID = "conv-0000-4000-8000-14"
-# C5's recorded `subagent_id` shape: 85 characters, which fails the session-id grammar.
-SUBAGENT_ID_C5 = "toolu_" + "a1B2c3D4e5" * 7 + "f6G7h8I9j"
-assert len(SUBAGENT_ID_C5) == 85
+# A recorded Cursor `subagent_id` shape: 85 characters, which fails the session-id grammar.
+LONG_SUBAGENT_ID = "toolu_" + "a1B2c3D4e5" * 7 + "f6G7h8I9j"
+assert len(LONG_SUBAGENT_ID) == 85
 
 # A type the allowlist table does not hold, and the plan-writer type as a deny names it, JSON-quoted.
 ABSENT_TYPE = "cursor-builtin-explorer"
@@ -144,6 +146,19 @@ def removed_note_line(entries: int, sets: int) -> str:
     return f"active set: removed {entries} entry(s) whose host has exited and {sets} emptied set(s)"
 
 
+def temporary_entry_note_line(parent_id: str) -> str:
+    """The note `check` prints for a set it kept because a publisher's temporary file remains in it."""
+    return (
+        f"active set {parent_id}: kept, it holds a temporary entry file that `check` does not remove. "
+        "Removing the set's directory once Cursor has quit clears it"
+    )
+
+
+def temporary_entry_overflow_line(hidden_sets: int) -> str:
+    """The line `check` prints after the capped temporary-entry notes, counting the sets whose note it left out."""
+    return f"{hidden_sets} more active set(s) holding a temporary entry file not shown"
+
+
 def unattributed_count_line(denied: int, added: int) -> str:
     """The line `status` prints when a call was denied as unattributed or a subagentStart added an entry."""
     return (
@@ -181,6 +196,55 @@ def clear_active_sets(env: HoldsStateDir) -> None:
         path.unlink()
 
 
+class SignalRecorder:
+    """A `signal_host` stand-in: it records each PID it is asked about and raises the result seeded for that PID."""
+
+    def __init__(self, results: dict[int, BaseException | None]) -> None:
+        self.results = results
+        self.calls: list[int] = []
+
+    def __call__(self, pid: int) -> None:
+        self.calls.append(pid)
+        result = self.results.get(pid)
+        if result is not None:
+            raise result
+
+
+# A PID is a C int, whose maximum is 2**31 - 1, so `os.kill` raises OverflowError from this PID up.
+FIRST_OVERFLOWING_PID = 2**31
+
+
+def kill_probe_error(pid: int) -> BaseException:
+    """The error a real `os.kill(pid, 0)` raises for `pid`, with ProcessLookupError standing in for an exited process.
+
+    An OverflowError is not a dead host, so `host_is_running` keeps the entry it names.
+    """
+    return OverflowError() if pid >= FIRST_OVERFLOWING_PID else ProcessLookupError()
+
+
+# Whether `check` keeps the entry that names each accepted PID row's host, keyed by the row id in `PID_GRAMMAR_EDGE_TABLE`.
+# PID 2 fits a C int, so its probe finds an exited host and the entry goes. The ten-digit PID overflows a C int, which
+# `host_is_running` does not take for an exited host, so it keeps the entry.
+ACCEPTED_PID_ROW_ENTRY_KEPT = {"accepted-two": False, "accepted-ten-digits": True}
+
+
+def _seed(adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, results: dict) -> SignalRecorder:
+    recorder = SignalRecorder(results)
+    monkeypatch.setattr(adapter, "signal_host", recorder)
+    return recorder
+
+
+def _check(adapter: types.ModuleType, env):
+    """The walk's report as `check` takes it: its `failures` and `notes` fields."""
+    return adapter.walk_active_sets(str(env.state_dir), removing=True)
+
+
+def _only_notes(report, *notes: str) -> None:
+    """The walk reports no failure, and its notes are exactly `notes`."""
+    assert report.failures == []
+    assert report.notes == list(notes)
+
+
 def gates_env(
     tmp_path: Path, *, table: object = AGENT_TOOLS_TABLE, tool_paths: dict | None = None, config_under_home: bool = False
 ) -> ShimEnv:
@@ -206,12 +270,12 @@ def gates_env(
 def start_payload(
     root: Path,
     subagent_type: str,
-    subagent_id: str = SUBAGENT_ID_C5,
+    subagent_id: str = LONG_SUBAGENT_ID,
     *,
     conversation_id: str = PARENT_ID,
     parent_agent_id: object = ROOT_ID,
 ) -> dict:
-    """A subagentStart in C5's shape: the set keys on `conversation_id`, which differs from `parent_agent_id`."""
+    """A subagentStart in a recorded Cursor shape: the set keys on `conversation_id`, which differs from `parent_agent_id`."""
     payload = copy.deepcopy(build_spec("subagent_start", root).cursor)
     payload.update(
         conversation_id=conversation_id,
@@ -227,7 +291,9 @@ def start_payload(
     return payload
 
 
-def stop_payload(root: Path, subagent_type: str, subagent_id: object = SUBAGENT_ID_C5, *, parent_id: object = PARENT_ID) -> dict:
+def stop_payload(
+    root: Path, subagent_type: str, subagent_id: object = LONG_SUBAGENT_ID, *, parent_id: object = PARENT_ID
+) -> dict:
     payload = copy.deepcopy(build_spec("subagent_stop", root).cursor)
     payload.update(subagent_type=subagent_type, parent_agent_id=parent_id)
     if subagent_id is not None:
@@ -325,6 +391,22 @@ def decision(result: subprocess.CompletedProcess) -> dict:
     return shim_json(result)
 
 
+def assert_walk_fault_absorbed_silently(
+    result: subprocess.CompletedProcess, env: ShimEnv, tmp_path: Path, start: dict
+) -> None:
+    """A subagentStart whose host walk faulted prints what the same start prints with no fault, writes nothing to stderr,
+    and leaves the fault's message out of both streams and the log."""
+    no_fault_dir = tmp_path / "no-fault"
+    no_fault = run_start(gates_env(no_fault_dir), no_fault_dir, start)
+    assert no_fault.returncode == 0, no_fault.stderr.decode()
+    assert result.stderr == b""
+    assert result.stdout == no_fault.stdout
+    canary = CANARY.encode()
+    assert canary not in result.stdout
+    assert canary not in result.stderr
+    assert CANARY not in env.log_path.read_text()
+
+
 def is_deny(output: dict) -> bool:
     return output.get("permission") == "deny"
 
@@ -335,15 +417,81 @@ def last_line(env: ShimEnv) -> dict:
     return lines[-1]
 
 
+PASSING_TOOLS = ("Read", "Grep")
+# Entry files the reader must take as unreadable: each value fails the entry rule, so the call denies.
+UNREADABLE_ENTRY_BYTES = {
+    "not-json": b"{not json",
+    "array": b"[]",
+    "no-type": json.dumps({ENTRY_ID_KEY: "x"}).encode(),
+    "empty-type": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: ""}).encode(),
+    "no-id": json.dumps({ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
+    "empty-id": json.dumps({ENTRY_ID_KEY: "", ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
+    "number-type": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: 5}).encode(),
+    "number-id": json.dumps({ENTRY_ID_KEY: 5, ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
+    # A planted file meets the grammar a publish does.
+    "type-with-bidi-override": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: "plan\N{RIGHT-TO-LEFT OVERRIDE}writer"}).encode(),
+    "id-with-bidi-override": json.dumps({ENTRY_ID_KEY: "x\N{RIGHT-TO-LEFT OVERRIDE}", ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
+    "type-over-the-cap": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: "a" * (ENTRY_FIELD_MAX_CHARS + 1)}).encode(),
+}
+# The entry-file inputs the beside-permissive rows run, one per reader branch: the bytes branch by its name and the open
+# failure branch as `open-<errno>`. `read_marked_set` decides the set once, and the alone rows pin each other input.
+BESIDE_PERMISSIVE_INPUTS = ["not-json", "open-EACCES"]
+
+
+def _assert_unattributed(output: dict) -> None:
+    assert is_deny(output), output
+    assert UNATTRIBUTED_TEXT in output["agent_message"]
+    assert "outcome unattributed" in output["agent_message"]
+    assert f'Recovery entry "{UNATTRIBUTED_HEADING_TEXT}"' in output["agent_message"]
+
+
+def _assert_unreadable(output: dict) -> None:
+    assert is_deny(output), output
+    assert UNREADABLE_TEXT in output["agent_message"]
+    assert "outcome active-set-unreadable" in output["agent_message"]
+    assert f'Recovery entry "{STALE_ENTRY_HEADING_TEXT}"' in output["agent_message"]
+
+
+def _assert_stale_install(output: dict) -> None:
+    assert is_deny(output), output
+    assert "outcome stale-install" in output["agent_message"]
+
+
+def _assert_unreadable_beside_permissive(tmp_path: Path, input_id: str, entry: str) -> None:
+    """One readable `general-purpose` entry beside one unreadable entry, on the `classify` entry or an agent-keyed twin
+    entry, each running a stand-in that touches a mark when it starts. The unreadable deny stays outside the union, so the
+    gated calls deny and no run starts, and Read and Grep pass."""
+    env = gates_env(tmp_path)
+    root = _workspace(tmp_path)
+    plant_entry(env, PERMISSIVE_TYPE, "readable")
+    unreadable = "unreadable"
+    seams = {}
+    if input_id in UNREADABLE_ENTRY_BYTES:
+        plant_entry(env, PERMISSIVE_TYPE, unreadable, raw=UNREADABLE_ENTRY_BYTES[input_id])
+    else:
+        plant_entry(env, PERMISSIVE_TYPE, unreadable)
+        seams = {"read": {"errno": input_id.removeprefix("open-"), "only": entry_file_name(unreadable)}}
+    stand_in = keyed_stand_in(tmp_path, "")
+    args = classify_args(stand_in) if entry == "classify" else hook_args("PreToolUse", script=stand_in)
+    for tool in ["Write", "Delete", "Shell", *PASSING_TOOLS]:
+        output = decision(run_with_seams(env, tmp_path, marked(tool_call(root, tool)), args, seams))
+        if tool in PASSING_TOOLS:
+            assert output == {}, (tool, output)
+        else:
+            _assert_unreadable(output)
+    assert started_runs(tmp_path) == []
+
+
 # A program, run as `python3 -I -S -c`, that loads the shim, replaces the seams the config names and runs `run`. The
 # seams are module-level functions of the loaded shim, so a replacement reaches every call the shim makes.
-SEAM_PROGRAM = r"""
+SEAM_PROGRAM = (
+    r"""
 import errno, io, json, os, sys
 config = json.loads(sys.argv[1])
 shim = config["shim"]
-namespace = {"__name__": "cursor_hook_shim", "__file__": shim}
-exec(compile(open(shim, "rb").read(), shim, "exec"), namespace)
-
+"""
+    + SHIM_LOADER_PRELUDE
+    + r"""
 
 def os_error(name):
     code = getattr(errno, name)
@@ -351,6 +499,15 @@ def os_error(name):
 
 
 seams = config.get("seams", {})
+if "walk" in seams:
+    walk = seams["walk"]
+
+    def host_walk_pid(record, directory, deadline_at):
+        if "marker" in walk:
+            open(walk["marker"], "w").close()
+        return walk["pid"]
+
+    namespace["host_walk_pid"] = host_walk_pid
 if "list" in seams:
     def list_active_set(directory):
         raise os_error(seams["list"])
@@ -412,6 +569,7 @@ if "flush" in seams:
     namespace["os"].fdopen = fdopen
 sys.exit(namespace["run"](config["argv"]))
 """
+)
 
 
 def run_with_seams(
@@ -430,7 +588,7 @@ def run_with_seams(
         cwd=_scratch(tmp_path),
         env=shim_process_env(env),
         check=False,
-        timeout=60,
+        timeout=PROCESS_TIMEOUT_SECONDS,
     )
 
 
@@ -565,7 +723,7 @@ def reference_verdict(env, root: Path, call: Call, agent: tuple[str, str] | None
         cwd=root,
         env=_hook_env(env),
         check=False,
-        timeout=60,
+        timeout=PROCESS_TIMEOUT_SECONDS,
     )
     if result.returncode == 2:
         return "deny", result.stderr.decode()

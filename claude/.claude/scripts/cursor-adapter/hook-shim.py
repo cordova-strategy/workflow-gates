@@ -106,8 +106,10 @@ LOG_VALUE_PATTERN = r"[0-9A-Za-z._:+-]+"
 # One line is at most this many bytes with its newline. A project choice with no documented source.
 LOG_LINE_MAX_BYTES = 1024
 # Field order and maxima. `runmode` and `cursorver` are written by cursor-adapter.py, and `hostwalk` by it and by a
-# subagentStart's attribution line. `entries`, `runs` and `denier` sit on a marked call's line, and `entry` and `cause` on
-# an attribution line.
+# subagentStart's attribution line. `entries`, `runs` and `denier` sit on a marked call's line, `entry` on an attribution
+# line, and `cause` on either. An entry type passes `is_valid_entry_value`, which allows up to ENTRY_FIELD_MAX_CHARS
+# characters outside its refused Unicode categories. That grammar is wider than `denier`'s, so `denier=overflow` is an
+# expected value. `log_value` holds the overflow rule.
 LOG_FIELDS = (
     ("ts", 12),
     ("reg", 64),
@@ -283,7 +285,7 @@ class CallState:
         self.entries = ""
         self.runs = ""
         self.denier = ""
-        # An attribution line's entry token, its cause and the subagentStart walk's result.
+        # An attribution line's entry token and the subagentStart walk's result. The cause sits on either line kind.
         self.entry = ""
         self.cause = ""
         self.hostwalk = ""
@@ -1784,13 +1786,18 @@ def run_subagent_start(call, payload, record, deadline_at):
     # With no usable state dir no entry can be published and no line written, so no walk starts.
     if not call.state_dir:
         return {}
-    host_pid = host_walk_pid(record, call.state_dir, deadline_at)
+    # Unlike `run_pin`, which lets these faults deny its one Shell call, a fault here would leave the subagent with no
+    # entry, limited to Read and Grep for its life.
+    try:
+        host_pid = host_walk_pid(record, call.state_dir, deadline_at)
+    except (OSError, subprocess.SubprocessError) as error:
+        host_pid, call.cause = None, error_name(error)
     call.hostwalk = HOST_WALK_NOT_FOUND if host_pid is None else HOST_WALK_FOUND
     document = {ENTRY_ID_KEY: payload[ENTRY_ID_KEY], ENTRY_TYPE_KEY: payload[ENTRY_TYPE_KEY]}
     if host_pid is not None:
         document[ENTRY_HOST_KEY] = host_pid
     cause = publish_active_entry(call.state_dir, parent_id, document)
-    call.entry, call.cause = ("added", "") if cause == "" else ("publish-failed", cause)
+    call.entry, call.cause = ("added", call.cause) if cause == "" else ("publish-failed", cause)
     return {}
 
 
@@ -1988,7 +1995,8 @@ def host_walk_pid(record, directory, deadline_at):
     """The PID text the hook-side host walk prints, or None when the walk fails in any way a Refusal names.
 
     The walk is a hook-shaped child: the recorded wrapper, the recorded bash and the lib of this shim's own stow tree.
-    A Refusal, a nonzero status or output outside the PID grammar means no host. Any other exception is a shim fault."""
+    A Refusal, a nonzero status or output outside the PID grammar means no host. Any other exception reaches the caller:
+    `run_pin` leaves it a shim fault, and `run_subagent_start` reads an OSError or SubprocessError as no host."""
     wrapper = recorded_wrapper(record)
     bash = (record.get("tool_paths") or {}).get("bash")
     if wrapper is None or bash is None:

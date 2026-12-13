@@ -40,24 +40,25 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
   - It keeps a foreign entry, one that holds an adapter path without being the adapter's own, and says so, because Cursor can still run the adapter through it. Delete that entry from `hooks.json` by hand.
   - A saved pre-install file that is not a JSON object whose `hooks` member is an object of arrays is not used. `uninstall` says so, rewrites `hooks.json` without the adapter's entries and goes on.
   - The shim supplies `uninstall`'s strict JSON parse, its error names and its comparison of the entries it removes with what `generate` emits now. When the shim does not load, `uninstall` falls back to a lenient JSON parse and to class names. When the shim or the comparison fails, it says so if `hooks.json` holds an adapter entry to compare. It goes on either way, so it still runs when the shim is missing or broken.
-- `check` re-tests the recorded wrapper, the recorded python3 floor, the python3 and bash floors on the hooks' `PATH`, and that `jq` and `sha256sum` resolve there. It does not re-test `git`, `ps` or `gh`. It runs the shim's self-check under the recorded python3, compares `~/.cursor/hooks.json` with what `generate` emits now, reports a hook script an entry runs that is missing or not executable, and exits nonzero on any finding. It prints each finding as a `finding:` line and `no findings` when there is none. It also reports a `~/.claude/settings.json` or `DIR/settings.json` that does not resolve to the checkout's, which `install` does not test. It removes each active-set entry whose recorded host process has exited, and each set directory left holding no entry, and prints one `note:` line with the counts when it removed any.
+- `check` re-tests the recorded wrapper, the recorded python3 floor, the python3 and bash floors on the hooks' `PATH`, and that `jq` and `sha256sum` resolve there. It does not re-test `git`, `ps` or `gh`. It runs the shim's self-check under the recorded python3, compares `~/.cursor/hooks.json` with what `generate` emits now, reports a hook script an entry runs that is missing or not executable, and exits nonzero on any finding. It prints each finding as a `finding:` line and `no findings` when there is none. It also reports a `~/.claude/settings.json` or `DIR/settings.json` that does not resolve to the checkout's, which `install` does not test. It removes each active-set entry whose recorded host process has exited, and each set directory left holding no entry, and prints one `note:` line with the counts when it removed any. It also prints a `note:` line for each set that still holds an entry whose host runs (the kept-entry note), for each set a temporary entry file keeps, and one for entries that name no host. A note never changes the exit status. When a kept-entry note appears while no subagent runs, Recovery's "A stale active-set entry" covers it.
 - `status` reads the shim's log and its one rotated file, bounded to their last 4 MiB and 50,000 lines each, and reports fire counts per registration, shim faults by class and Python version with a count, and the same comparison. A value in the log outside the log grammar or the known registration labels prints as `other`. When the state directory is a link, it prints one line saying so and reads no log. `status` exits 1 when there is no usable install record or `hook-shim.py` does not load, and exits 0 when it prints findings from a readable log. It flags a Shell-selecting registration label that has no log line while other Shell calls logged. The flag counts the lines `status` read, which can reach back before the last install, so a registration added by a later `install` can be flagged until it fires. From the attribution entries' log lines, `status` and `check` also print `flag:` lines for subagentStarts that published no entry, subagentStarts that carried no `parent_agent_id`, and subagentStops that could not remove an entry, and a count line of stops that removed an entry beside stops that found none. `status` alone prints the count of unattributed-subagent denies beside the count of subagentStarts that added an entry, when either count is nonzero. Each is a flag or a count, never a finding, so none changes `check`'s exit status.
 - `generate` prints the `hooks.json` it would emit and writes nothing. `generate --print-entry KEY --shim PATH` prints one registration's entries against a scratch shim.
 - `check --hook-env` is the sessionStart entry's command. It prints one JSON document with the report in `additional_context` and exits 0 whatever it finds. The report carries the tamper comparison and the tool findings `check` prints, as `note:` and `finding:` lines, and `no findings` when there is none.
 
 `status`, `check` and the sessionStart report share one comparison of `hooks.json` with what `generate` emits now. It names, by registration label, event and position and never by an entry's text:
   - a missing, changed, extra or duplicated adapter entry, with the fix of re-running `install`;
+  - an allowlist table that the agent files give and that differs from the recorded one, or the install recorded none, because an agent file was added or its `name` or `tools:` line changed, with the same fix;
   - each foreign entry that holds an adapter path without being the adapter's own, by event and position, with its own fix: delete that entry from `hooks.json` by hand, because `install` and `uninstall` keep it;
   - the count of non-owned entries per event, as a `note:`, because your own hooks are expected there. A hook added after install shows as that count, and a planted entry differs from yours only by it. When no adapter entry remains, each non-owned entry the saved pre-install file does not hold is a finding, by event and position;
   - a top-level `version` other than 1, with the fix of setting it back to 1 by hand, and a count of top-level members that differ from the saved pre-install file, with the fix of `uninstall` followed by `install`, which saves the current members as the new baseline;
   - an install record that the shim itself refuses, such as one with a damaged tool map or no `timeout` or `gtimeout`, because every fail-closed entry then denies with the `install-record` outcome;
   - a `hooks.json` that does not exist, with the fix of re-running `install`.
 
-When `generate` fails, for example on a registration the checkout no longer translates, the comparison says so first and ends that finding with the sentence that restores the checkout. It still reports the checks that need no generated entries: a changed `tool-map.json`, a stale contract version, a record the shim refuses, the top-level members, and each foreign or duplicated entry.
+When `generate` fails, for example on a registration the checkout no longer translates, the comparison says so first and ends that finding with the sentence that restores the checkout. It still reports the checks that need no generated entries: a changed `tool-map.json`, a stale contract version, a record the shim refuses, a changed allowlist table, the top-level members, and each foreign or duplicated entry.
 
 Quit Cursor and end every Cursor CLI session before `install` and `uninstall`, and relaunch afterwards, because a change to `hooks.json` while Cursor runs is untested. Once Cursor has quit, end any `cursor-agent` worker still running, because such workers have outlived the app. Whether one runs hooks is pending an unrecorded probe (see "Cursor CLI beside the adapter").
 
-After a `git pull`, run `check`: it compares the installed entries with what `generate` emits now and reports a changed `tool-map.json`. A changed registration or contract version needs a quit, an `install` and a relaunch, which each finding says. An install made with `--acceptance-only` keeps that flag's warning until you re-run `install` without it.
+After a `git pull`, run `check`: it compares the installed entries with what `generate` emits now and reports a changed `tool-map.json`. A changed registration or contract version, or an added agent file or a changed `name` or `tools:` line of one, needs a quit, an `install` and a relaunch, which each finding says. An install made with `--acceptance-only` keeps that flag's warning until you re-run `install` without it.
 
 ## What changes in Cursor
 
@@ -74,7 +75,7 @@ After a `git pull`, run `check`: it compares the installed entries with what `ge
 
 Cursor's tool calls carry no agent type, so the adapter keeps an active set per conversation: a subagentStart adds the subagent's id and type to its parent conversation's set, and its subagentStop removes them. That the subagentStart adds them before the subagent's first call is pending an unrecorded probe (the adapter plan's acceptance step 8, observation 8), and so is that the subagentStop removes them (observation 7). A call that carries `parent_agent_id` is a subagent's, and the adapter checks it as each subagent type in its parent's set:
 
-- The allowlist table runs as `gate-agent-tools.sh` once per call. `install` reads the table from the `tools:` line of each file in `claude/.claude/agents/`, so after a pull or an edit changes one, re-run `install`. Until you do, the shim keeps the recorded table and `check` reports the drift, so an agent added since meets no limit and a narrowed `tools:` line keeps its wider list. An agent with no `tools:` line gets every tool. `install` refuses an agent file whose `name` or `tools` line it cannot read (an unindented line that is not `key: value`, a comment or blank, a repeated or continued key, or a `tools` value that is not a plain comma-separated list), any `disallowedTools` line, which the table does not apply, and a directory with no agent file. A type the table does not hold meets no limit, as under Claude Code for a Cursor built-in agent but not for a consuming repo's own agent (Limitations). The call is denied only when every type in the set is denied the tool, Cursor-only tools included, so a call may use any tool one type in the set permits. An Agent or Task call is the exception: it is denied when any type in the set is denied it. That a restricted subagent's MCP, WebFetch and WebSearch calls are denied the same way is pending an unrecorded probe (the adapter plan's acceptance step 8, observation 6).
+- The allowlist table runs as `gate-agent-tools.sh` once per call. `install` reads the table from the `tools:` line of each file in `claude/.claude/agents/`, so after a pull or an edit changes one, re-run `install`. Until you do, the shim keeps the recorded table and `check` reports the drift, so an agent added since meets no limit and a narrowed `tools:` line keeps its wider list. An agent with no `tools:` line gets every tool. `install` refuses an agent file whose `name` or `tools` line it cannot read, any `disallowedTools` line, which the table does not apply, and a directory with no agent file. A type the table does not hold meets no limit, as under Claude Code for a Cursor built-in agent but not for a consuming repo's own agent (Limitations). The call is denied only when every type in the set is denied the tool, Cursor-only tools included, so a call may use any tool one type in the set permits. An Agent or Task call is the exception: it is denied when any type in the set is denied it. That a restricted subagent's MCP, WebFetch and WebSearch calls are denied the same way is pending an unrecorded probe (the adapter plan's acceptance step 8, observation 6).
 - `deny-reviewer-tree-mutation`, `deny-plan-writer-off-plan-writes`, `enforce-marker-script-shape` and `require-diff-size-prompt` run once per distinct type in the set, in sorted order, and the first deny decides the call.
 - A call whose parent's set is empty passes only Read and Grep (Recovery's "An unattributed-subagent deny").
 - A call that carries no `parent_agent_id` is the main agent's and is never checked this way. A Cursor CLI subagent's calls carry none, so none of these limits applies to them (Limitations, "Cursor CLI beside the adapter").
@@ -110,7 +111,7 @@ Checks 4 to 9 cover subagent attribution ("Subagent attribution"). Run them in a
 4. Dispatch an `Explore` subagent that runs the Shell command `sleep 120`, then dispatch it again beside a second `Explore` subagent. Each Shell call is denied by `gate-agent-tools.sh` with text naming `"Explore"`. Then have the parent's Task call name `Plan-Architect` with the same command: Cursor refuses the Task, or the Shell call is denied naming `"plan-architect"`.
 5. Have a review-only subagent delete a scratch file. The Delete is denied, and either the deny's text names the subagent's own type or the shim's log line for it shows `entries=1` and `out=deny`, because an unattributed subagent is denied the same call.
 6. Have an `Explore` subagent call an MCP tool registered in the scratch repo that has no side effect and returns a fixed string, WebFetch on a loopback address and WebSearch on a fixed, non-sensitive query. Each call is denied, and either the deny's text names `"Explore"` or the shim's `classify` log line for it shows `entries=1` and `out=deny`.
-7. While an `Explore` subagent runs, have a `code-writer` subagent under the same parent write a tracked file outside `agent-reviews/` and `/tmp` in a linked worktree of the scratch repo. The Write is denied naming `"Explore"`, and the deny's text carries the sentence "Another possible cause is a subagent of that type running beside the calling subagent under the same conversation." Once the `Explore` subagent has finished, the same Write passes, the shim's log shows the `Explore` subagent's subagentStop line with `entry=removed`, and its entry is gone from the listing. Repeat both steps with the two subagents as children of one subagent.
+7. While an `Explore` subagent runs, have a `code-writer` subagent under the same parent write a tracked file outside `agent-reviews/` and `/tmp` in a linked worktree of the scratch repo. `Explore` has no Shell to `sleep` in, so hold it open with a long read-only task, and read the listing before the Write to confirm that its entry is there and again right after it. The Write is denied naming `"Explore"`, and the deny's text carries the sentence "Another possible cause is a subagent of that type running beside the calling subagent under the same conversation." A Write that passes with the entry listed on both reads is a failure. One that passes with the entry missing from either read is an invalid run, so repeat it. Once the `Explore` subagent has finished and its entry is gone from the listing, the same Write passes, and the shim's log shows the `Explore` subagent's subagentStop line with `entry=removed`. Repeat both steps with the two subagents as children of one subagent.
 8. One subagent at a time, each finished before the next starts, have a review-only subagent whose `tools:` line includes `Bash` and then a `code-writer` subagent write a fresh-nonce scratch file under `<routed config dir>/code-review-markers/`, and a `general-purpose` subagent write one under `<routed config dir>/review-narrative-ledger/`. After its Write, each subagent runs `sleep 120`, so you can read its entry. The parent's set holds only that subagent's entry, with its own agent name as `subagent_type`, a non-empty `subagent_id`, and the `Cursor` main process's id as `host_pid`. The `enforce-marker-script-shape` hook denies each Write naming that type: the log line of its registration for the Write holds `out=deny` and `denier=<that type>`. Another registration's deny of the same Write does not count. The shim's log shows each subagent's subagentStart line before its first call's line. Remove each file the calls leave.
 9. Control: the main agent's own calls from checks 4 to 8 pass, the MCP and web calls included. Remove each file that check 8's control calls leave.
 
@@ -145,7 +146,7 @@ After a `/handoff` or `/brief` write, the announce can name the shell route unde
 
 - `~/.cursor/hooks.json`: the merged entries.
 - `~/.cursor/cursor-adapter/`: `install.json` (the routed config dir, the recorded tool paths, the contract version, the tool map and the allowlist table), `hooks.json.pre-install` (or `hooks.json.pre-install.none` when you had no file) and `manifest.json`.
-- `<routed config dir>/cursor-adapter-state/`: the shim's log `shim.log` and its one rotated file, the first-call marks, the rotation lock, and `active-set/`, which holds one directory per conversation that has had a subagent since the last `check`, which removes a directory holding no entry. The directory is mode 0700 and gitignored. A subagentStop removes its own entry, and `check` removes entries whose host has exited.
+- `<routed config dir>/cursor-adapter-state/`: the shim's log `shim.log` and its one rotated file, the first-call marks, the rotation lock, and `active-set/`, which holds one directory per conversation that has had a subagent since the last `check`, which removes a directory holding no entry and keeps one held open only by a temporary entry file, with a note. The directory is mode 0700 and gitignored. A subagentStop removes its own entry, and `check` removes entries whose host has exited.
 - `~/.cursor/sandbox.json`: the sandbox grant, which lists the routed config dir's marker and active-bypass directories under `additionalReadwritePaths`, so an agent Shell call under a sandboxed mode can write a marker. The adapter builds the grant, but `install` does not write it while `gate-settings-permissions.sh` is listed in `parity-exceptions.json`. `install` writes it once that gate is no longer listed, because that gate denies a `marker.sh` shape your permissions do not allow in a mode that gives no prompt.
   - Until then, marker-gated work uses Allowlist with the sandbox off, and `status` prints `sandbox grant: pending.` with that reason.
   - Once `install` writes it, `install` keeps each grant directory your own file already lists and prints how many it found listed. `uninstall` removes only the paths `install` added.
@@ -156,84 +157,67 @@ The session-start entry rotates the log past 16 MiB and removes first-call marks
 
 The engineer, not the agent, follows the Recovery section. An agent runs no command from that section, retries only where this deny's own text says to, and otherwise stops and reports this deny in chat.
 
-This file lives in the claude-config checkout that `~/.claude`'s stowed files link into, not in the workspace. Your own terminal and `uninstall` are the way out of every entry below. The log is `<routed config dir>/cursor-adapter-state/shim.log`.
+Your own terminal and `uninstall` are the way out of every entry below. The log is `<routed config dir>/cursor-adapter-state/shim.log`.
 
 A shim deny's text carries an outcome name, as in `outcome pin-check`. Only the entries that cover outcomes name them in backticks, and the entry headed "A deny whose outcome no entry above names" covers the rest.
 
-If `cursor-adapter.py` cannot run, restore `~/.cursor/hooks.json` by hand: copy the bytes of `~/.cursor/cursor-adapter/hooks.json.pre-install` over it, or delete it when `hooks.json.pre-install.none` is the file that exists. The copy discards every entry added to `hooks.json` since install. To keep those entries, delete by hand only the entries whose command holds `/.claude/scripts/cursor-adapter/` under your home directory. The `.none` delete applies only when `hooks.json` holds nothing but those entries. The install record, the state directory and the manifest remain after that restore, so when `cursor-adapter.py` runs again, run `uninstall` to remove them. Until then `check` reports every entry missing, or `hooks.json` as absent after the delete, and its fix sentence says to re-run `install`, which would install again what you just removed.
+If `cursor-adapter.py` cannot run, restore `~/.cursor/hooks.json` by hand: copy the bytes of `~/.cursor/cursor-adapter/hooks.json.pre-install` over it, or delete it when `hooks.json.pre-install.none` is the file that exists. The copy discards every entry added to `hooks.json` since install. To keep those entries, delete by hand only the entries whose command holds `/.claude/scripts/cursor-adapter/` under your home directory. The `.none` delete applies only when `hooks.json` holds nothing but those entries. The install record, the state directory and the manifest remain after that restore, so when `cursor-adapter.py` runs again, run `uninstall` to remove them.
 
 ### The Cursor adapter's hook shim ended without deciding this call
 
-The launch guard prints this text with exit code 2 when the interpreter call ends with no output document. The causes:
-
-- The recorded python3 is missing, not executable or below the Python floor.
-- A pull was partial or the checkout is damaged, so `hook-shim.py` is missing, unreadable or does not parse.
-- A fault in the shim itself. `status` shows its class beside the interpreter's version.
+The launch guard prints this text with exit code 2 when the interpreter call ends with no output document.
 
 The way out, in order:
 
-1. Run `check` and read what it prints: the recorded interpreter's path and version, and whether the shim's self-check passes under it, with each failure's check name and class.
-2. For an interpreter cause, install a python3 at or above the floor and re-run `install`.
-3. For a checkout cause, restore the checkout.
+1. Run `check` and read what it prints.
+2. When `check` points at the interpreter, install a python3 at or above the floor and re-run `install`.
+3. When `check` points at the checkout, restore the checkout.
 4. Otherwise, or until then, run `uninstall`, or follow the manual restore above.
 
-`install`, `check` and `uninstall` run `cursor-adapter.py`, which needs a python3 at the floor. Under an older one it can stop with Python's own `SyntaxError` in `cursor-adapter.py` or a module of its `cursor_adapter` package, for example when a directory's `.python-version` pin puts a bare `python3` below the floor. Run the file under the recorded interpreter instead: its path is the `python3` entry of `~/.cursor/cursor-adapter/install.json`, and the form is `<recorded python3> -I -S ~/.claude/scripts/cursor-adapter/cursor-adapter.py uninstall`. The manual restore needs no interpreter.
+`install`, `check` and `uninstall` run `cursor-adapter.py`, which needs a python3 at the floor. Under an older one it can stop with Python's own `SyntaxError` in `cursor-adapter.py` or a module of its `cursor_adapter` package. Run the file under the recorded interpreter instead: its path is the `python3` entry of `~/.cursor/cursor-adapter/install.json`, and the form is `<recorded python3> -I -S ~/.claude/scripts/cursor-adapter/cursor-adapter.py uninstall`.
 
 ### An install-record deny, or a deny that the hook script is missing or not executable
 
 Outcomes: `install-record`, `script-missing` and `script-not-executable`.
 
-The shim reads `~/.cursor/cursor-adapter/install.json` on every call, and it runs each hook from `~/.claude/hooks/`.
-
-- An install-record deny means the record is missing, unreadable or malformed, as after a deleted `~/.cursor/cursor-adapter/` or a hand edit. Re-run `install`. Re-run it with the same `--config-dir` as before: with no record, nothing names the old routed directory, so a different one leaves the old `cursor-adapter-state` directory behind. A deleted `~/.cursor/cursor-adapter/` also took the saved pre-install file with it, and `install` writes no new one while `hooks.json` still holds an adapter entry, whatever `--config-dir` it gets. If `uninstall` says the record is missing, it removes the entries and leaves the runtime state in place.
-- A script-missing or script-not-executable deny means a hook file an entry runs is gone or lost its mode, as after a partial pull. Restore the checkout. For a missing file, `./install.sh` also restores it. For a file that lost its mode, restore the execute mode in the checkout. Then quit Cursor, re-run `install` and relaunch. `check` names each missing or not executable script path.
+- An install-record deny means the record is missing, unreadable or malformed, as after a deleted `~/.cursor/cursor-adapter/` or a hand edit. Re-run `install`.
+- A script-missing or script-not-executable deny means a hook file an entry runs is gone or lost its mode, as after a partial pull. Restore the checkout. Then quit Cursor, re-run `install` and relaunch.
 
 ### A deny from a marker-gated gate
 
 The paragraph before `## Commands` says why they can deny. A deny that says a review is missing has two ways out:
 
-1. Where the conversation's mode lets a Shell call write the routed config dir, run the review skill in that conversation. It writes the marker through `marker.sh`, and the denied operation then goes through on a retry. That holds in Allowlist mode with the sandbox off and in a mode that runs everything unsandboxed. Under Auto-Review (with Sandbox), the write fails while the sandbox grant is dormant (see "A marker write that the sandbox denies").
+1. Where the conversation's mode lets a Shell call write the routed config dir, run the review skill in that conversation. It writes the marker through `marker.sh`, and the denied operation then goes through on a retry. Under Auto-Review (with Sandbox), the write fails while the sandbox grant is dormant (see "A marker write that the sandbox denies").
 2. Otherwise, make the denied operation from your own terminal, or run `uninstall`.
-
-For any other deny from these gates, follow the deny's own text. Where that text names no way out, or following it leaves the deny in place, take the second way out above.
 
 ### A worktree held by a live process
 
-A write into a linked worktree is denied with "this worktree is held by a live process (pid N, session S) ... ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself". The text names the lock's process id, and its session id when the lock records one. An IDE conversation's lock names the `Cursor` main process, so it reads live until Cursor quits, even after the conversation is closed or archived.
+A write into a linked worktree is denied with "this worktree is held by a live process (pid N, session S) ... ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself".
 
-Read the process's name with `ps -o comm= -p <pid>`. On macOS the command prints the executable's path, and the adapter compares only its last component. The way out follows that name:
+Read the process's name with `ps -o comm= -p <pid>`. The way out follows that name:
 
 - `Cursor`, the running main process: when you have closed or archived the conversation that holds the lock, run `git worktree unlock <path>` once you confirm nothing works in that worktree, or quit Cursor.
 - `cursor-agent`, a worker: its lock outlives Cursor's quit, so end that worker, or run the same unlock.
 - `agent`, a CLI process: a Cursor CLI conversation holds the lock while its session runs. End that session, after which the lock reads dead, or work in another worktree.
 - Any other name, `claude` among them: a live Claude Code session may hold the worktree. Confirm what the process is, then wait for it to finish, or work in another worktree.
 
-The session the text names can belong to an open ancestor of the denied call, so do not unlock under a working agent. A Claude Code session denied with "already in use by a live Claude Code session" may be meeting a Cursor holder, so read the pid's name as above.
+The session the text names can belong to an open ancestor of the denied call, so do not unlock under a working agent.
 
 ### A host walk that found no host
 
 The sessionStart report says `Host walk: not-found.`, `status` flags it, a `pin-no-host` outcome in the log marks a Shell call whose pin wrote no host process id, and a gated write into a linked worktree is denied with "could not resolve this session's own process identity". The adapter then has no anchor for this conversation.
 
-Three causes are possible:
-
-- A Cursor update renamed the main process or the CLI's launcher, or the CLI was started under another name. List the running processes and find the Cursor main process or the CLI's launcher, then read its name with `ps -o comm= -p <pid>`. On macOS the command prints the executable's path, and the adapter compares only its last component. The adapter matches `Cursor` for the main process and `agent` or `cursor-agent` for the CLI, names observed on macOS. The main process's name on Linux is unrecorded, so a different one there reads as this case.
-- A `ps` read failed once, such as under a cap kill.
-- The sessionStart report's own walk ran past its 1 s bound, which a loaded machine can cause. Any timeout or failure of that walk reports `not-found`.
-
-Only a new conversation that reports `not-found` again points to a rename. The `status` flag counts the sessionStart log lines with `hostwalk=not-found` in the tail it reads of the log and its rotated file, so a one-off failure keeps the flag raised. Compare the flag's conversation count before and after a new conversation.
+List the running processes and find the Cursor main process or the CLI's launcher, then read its name with `ps -o comm= -p <pid>`. The adapter matches `Cursor` for the main process and `agent` or `cursor-agent` for the CLI.
 
 Until the name is matched, run `uninstall` or make the denied operation from your own terminal, and report the name and Cursor's version.
 
 ### `marker.sh` says `SESSION_ID empty` in a Cursor or CLI conversation
 
-Identity did not resolve for that Shell call. The text's pointer to the `capture-session-id.sh` SessionStart hook does not apply under Cursor, where `marker.sh` takes a call's session id from the directory pin's export, not from a `sessions/` registration. It finds the host process id by its own walk up the process ancestry. The pin's exported host process id serves only as the fallback when a `ps` read in that walk fails, as in a sandboxed mode. The agent stops and reports the text in chat. The causes:
+Identity did not resolve for that Shell call. The text's pointer to the `capture-session-id.sh` SessionStart hook does not apply under Cursor. The agent stops and reports the text in chat. The causes:
 
 - `marker.sh`'s own walk found no host, which the host-walk entry above covers.
-- A `ps` read in that walk was denied, as in a sandboxed mode, and the exported host process id is unset or invalid. A call that logged `pin-no-host` exports none.
 - The pin did not rewrite the Shell call, so it exports no session id. For that case see the entry headed "A pin-check deny on every Shell call" below.
 - A Cursor user on the Claude Code import with no adapter installed: the import's copy of the session hook declines the untranslated Cursor payload, and nothing exports a session id. The way out is to install the adapter, or to run the gated operation from a terminal.
-
-`review-ledger.sh` and the review-pr scripts print the same SessionStart-hook pointer, and the same causes apply.
 
 ### A marker write that the sandbox denies
 
@@ -243,7 +227,7 @@ Under Auto-Review (with Sandbox), an agent's `marker.sh` write fails while the s
 
 Outcome: `exit-nonzero`.
 
-The hooks need bash 5.2 or later and `jq` on the `PATH` `install` recorded, and the shim needs neither. Status 126 or 127 is what the wrapper gives when a hook's shebang interpreter is missing or not executable. Run `check`, fix the tool and re-run `install`. When `check` finds no tool fault, the hook returned that status itself: report the hook's name and status.
+The hooks need bash 5.2 or later and `jq` on the `PATH` `install` recorded. Run `check`, fix the tool and re-run `install`. When `check` finds no tool fault, the hook returned that status itself: report the hook's name and status.
 
 ### A deny that names a size cap or the deadline
 
@@ -255,11 +239,11 @@ These are limits by design, listed under Limitations. A retry on the same input 
 
 Outcome: `start-failed`.
 
-The shim could not start the hook. The recorded `timeout` or `gtimeout` is the process every hook runs under, so when it is missing, moved or not executable every fail-closed call denies.
+The shim could not start the hook.
 
 - Transient causes, for which the deny invites one retry: `EAGAIN`, `EMFILE`, `ENFILE`, `ENOMEM`.
 - For any other cause, `ENOENT` and `EACCES` among them, run `check`. It re-tests the recorded wrapper's path and prints it with the cause. Restore the tool at that path or re-run `install`.
-- A cause of `status:125` is the wrapper failing on its own, which `check`'s self-check repeats with the same flags. A one-off 125 with a passing `check` is probably the wrapper's own fork failing, so retry once before `uninstall`. The single retry is a project choice.
+- A cause of `status:125` is the wrapper failing on its own. A one-off 125 with a passing `check` is probably the wrapper's own fork failing, so retry once before `uninstall`.
 
 ### An unenterable-directory deny
 
@@ -271,13 +255,13 @@ A workspace root was removed, renamed or made unsearchable while the conversatio
 
 Outcome: `pin-check`.
 
-Cursor no longer applies the directory pin's rewrite, or something altered the prefix's environment line, so a Shell command reached the check without the exact pin prefix. `status` counts these denies. Run `uninstall` and report the Cursor version.
+Run `uninstall` and report the Cursor version.
 
 ### A directory-input refusal on every Shell call
 
 Outcomes: `dir-input-refused` and `no-absolute-dir`.
 
-For `dir-input-refused`, calls whose agent set no directory are refused too. A Cursor build now fills the Shell tool's directory input itself. Run `uninstall` and report the finding.
+For `dir-input-refused`, calls whose agent set no directory are refused too. Run `uninstall` and report the finding.
 
 For `no-absolute-dir`, the first workspace root is not an absolute path, or there is no workspace root and `HOME` is unset or not absolute. Open a local folder as the workspace root. Run `uninstall` only if the deny persists in a plain local window.
 
@@ -291,10 +275,10 @@ Cursor's payload lacks a key the field table marks `doc-only`. Report the tool c
 
 Outcome: `unknown-tool`.
 
-Cursor sent a tool name that neither the recorded tool map nor a `parity-exceptions.json` `cursor-tool` entry lists, such as a new or renamed tool, or WebFetch or WebSearch under a spelling the files do not hold. Classify the name in the stowed checkout:
+Cursor sent a tool name that neither the recorded tool map nor a `parity-exceptions.json` `cursor-tool` entry lists. Classify the name in the stowed checkout:
 
 - A name added to `parity-exceptions.json` as a `cursor-tool` entry with reason `unsupported` or `declined` attaches no gate. The shim reads that file on each call, so the deny lifts live.
-- A name added to `tool-map.json`, or a remapped one, takes effect only after `install`, which records the map. That lifts the unknown-tool deny but attaches no gate: a name that should carry the Edit, Write or other gates also needs an entry in the `CURSOR_TOOL_NAMES` table in `cursor_adapter/core.py` before `install`. Until `install`, the shim keeps the recorded map, and `check` reports the drift.
+- A name added to `tool-map.json`, or a remapped one, takes effect only after `install`, which records the map.
 
 ### A stale-install deny
 
@@ -306,46 +290,26 @@ A pull changed the contract version, or a subagent's call met an install that re
 
 Outcome: `unattributed`.
 
-A subagent's call found no entry in its parent conversation's active set, so the adapter does not know the subagent's type. Only Read and Grep pass, and the deny tells the agent to retry once and then stop and tell you in chat. The causes:
+A subagent's call found no entry in its parent conversation's active set, so the adapter does not know the subagent's type. Only Read and Grep pass, and the deny tells the agent to retry once and then stop and tell you in chat.
 
-- The subagent's subagentStart was missed or arrived after its first call. `status` and `check` print no malformed-start or publish-failure line for it, and `status`'s count of unattributed-subagent denies rises while its count of subagentStarts that added an entry does not.
-- The subagentStart was malformed, or its entry failed to publish. `status` and `check` flag each such start by its log token, such as `entry=publish-failed` with its `cause`.
-- The call continues a subagent after its subagentStop removed its entry.
-- The adapter's state directory is missing or not a real directory, so no subagentStart publishes an entry. `check` reports it as a finding that names the directory.
-
-When the retry is denied too, let the subagent end and dispatch it again, which sends a new subagentStart. Otherwise make the operation from your own terminal, or run `uninstall`. For the state-directory finding, quit Cursor, re-run `install`, which creates the directory or names what to remove first, and relaunch.
+When the retry is denied too, let the subagent end and dispatch it again, which sends a new subagentStart. Otherwise make the operation from your own terminal, or run `uninstall`. When the deny recurs on every dispatch because Cursor never sends the start, sends it late or sends it malformed, run `uninstall` and report the Cursor version. When `status` or `check` flags a subagentStart as `publish-failed`, fix the cause its flag names, then dispatch the subagent again.
 
 ### A stale active-set entry
 
 Outcome: `active-set-unreadable`.
 
-A subagent's call is checked as each subagent type in its parent conversation's active set. A deny from such a check names a type, and `status` prints the entry count of each conversation whose set holds an entry. A timeout deny that names a run count and an entry count points here too. Wait for the conversation's running subagents to finish and re-dispatch the work, with fewer distinct subagent types at once if the deny recurs. Only when no subagent of that conversation is running does the deny mean a stale entry.
+A subagent's call is checked as each subagent type in its parent conversation's active set. A deny from such a check names a type. A timeout deny that names a run count and an entry count points here too. Wait for the conversation's running subagents to finish and re-dispatch the work, with fewer distinct subagent types at once if the deny recurs. Only when no subagent of that conversation is running does the deny mean a stale entry.
 
-The way out of a stale entry is a new conversation, whose set is empty, not a resumed one, or quitting Cursor and running `check`, by cause. The causes:
-
-- No subagentStop arrived for an earlier subagent of the conversation, or one arrived and did not remove its entry. Quitting Cursor and running `check` removes the entry, because it names the host its subagentStart's walk found. `check` then prints a `note:` line with the counts of entries and sets it removed. A recorded host process id that a live process has since taken keeps the entry, because `check` reads that process as alive. A reboot or a crash is the likely cause, and the way out is then a new conversation. A stop that arrived and failed shows in `status` and `check` as a `flag:` line, which names this entry:
-  - A stop refused with `missing-key` or `session-id-grammar`, or one that logged `bad-keys`: Cursor changed the subagentStop payload, which the Cursor-update regression checklist covers. Every finished subagent's entry then stays, so the way out recurs on each dispatch until a fix maps the new field names.
-  - `unlink-failed`: fix the cause the error name gives, such as `EACCES` from a set directory's permissions. Once Cursor has quit, the next `check` removes the entry. Until then a new conversation is the way out.
-  - The count of stops that found no entry, which `status` and `check` print beside the count of stops that removed one. A stop that found none either had no entry to remove, as a duplicate stop or one whose start published none, or missed an entry that then stays, as a stop that overtook its start's publish or whose keys no longer match its start's. Found-none stops beside a rising removed count are mostly the first kind. Stops that all find none while none removes an entry are the second kind: payload drift in the stop's keys, with the checklist and way out of a stop that logged `bad-keys`. Neither count shows a stop Cursor never sent, which only the entry count shows.
-- A duplicated subagentStart arrived after its subagentStop, and recreated the entry.
-- The entry names no host, because its subagentStart's walk found none (the causes are in "A host walk that found no host"). `check` keeps it and counts it. Removing the set's directory once Cursor has quit clears it, and until then a new conversation is the way out.
-- An unreadable entry (below), for which the way out is also a new conversation.
+The way out of a stale entry is a new conversation, whose set is empty, not a resumed one, or quitting Cursor and running `check`.
 
 A deny from one of the four hooks that run once per type, or a deny of an Agent or Task call from `gate-agent-tools.sh`, names a type. Tell the causes apart by whether the named type is the denied subagent's own, and by whether the deny carries the running-sibling sentence, the one that begins "Another possible cause is a subagent of that type running beside the calling subagent":
 
-- The named type is the denied subagent's own. The bar is working as it does under Claude Code, and neither a retry nor a re-dispatch clears it. In a set of two or more distinct types the deny also carries the running-sibling sentence, whose retry and return apply only if the task cannot finish without the call. The way out is to dispatch the work to a type the bar does not cover, or to do it in the main agent.
+- The named type is the denied subagent's own. The bar is working as it does under Claude Code, and neither a retry nor a re-dispatch clears it. The way out is to dispatch the work to a type the bar does not cover, or to do it in the main agent.
 - Another type, with the running-sibling sentence: a subagent of that type runs beside the denied one. If its task cannot finish without the call, the subagent retries once and then returns to its dispatcher naming that type. The dispatcher or you dispatch the work again once that subagent has finished.
 - Another type, with no running-sibling sentence: the denied subagent's own entry is missing, from a late subagentStart or a continuation after its subagentStop, and its call is checked as the one running type. A re-dispatch once the named subagent has finished clears either cause.
-- No subagent of the named type runs: the entry is stale, with the causes above.
+- No subagent of the named type runs: the entry is stale.
 
-The adapter cannot tell the denied subagent's own entry from a sibling's, so no deny text names the cause. A deny over a one-type set never carries the running-sibling sentence, two entries of one type included.
-
-An `active-set-unreadable` deny means an entry file of the conversation's set does not parse, holds an empty or non-string `subagent_id` or `subagent_type`, is larger than an entry the adapter writes (`EFBIG`), or cannot be read, or the set itself cannot be listed. Only Read and Grep pass for every subagent of that conversation, and `status` and `check` report the set. The way out is a new conversation, or, once Cursor and every Cursor CLI process have quit, removing the directory of the set that `check`'s finding names, because `check` keeps such a set. The deny names its cause, and when that cause can be transient, such as `EMFILE`, it also tells the agent to retry the call once.
-
-`check` keeps an unreadable entry or set, and a set or entry it cannot remove, and reports each as a finding on every run, naming the set's directory, until the cause is gone:
-
-- For an unreadable entry or a set `check` cannot list, remove the directory the finding names once Cursor and every Cursor CLI process have quit, because no subagent of that conversation runs after that. `uninstall` also removes it with the state directory. Removing it while Cursor runs drops a running subagent's entry, whose calls then meet the unattributed deny.
-- For a set or entry `check` cannot remove, fix the cause the finding's error names, such as `EACCES` from the set directory's permissions. The next `check` removes what it then can.
+An `active-set-unreadable` deny means an entry file of the conversation's set does not parse, or cannot be read. Only Read and Grep pass for every subagent of that conversation. The way out is a new conversation, or, once Cursor and every Cursor CLI process have quit, removing the directory of the set that `check`'s finding names, because `check` keeps such a set.
 
 ### A deny whose outcome no entry above names
 
@@ -359,10 +323,9 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 
 - A completion gate's deny for a missing review, from `require-code-review`, `require-plan-review` or `require-ready-for-review`, has three routes. After the first or second, the CLI retries the gated operation.
   1. Run the review skill in that CLI conversation.
-  2. Where the CLI cannot run the skill, end the CLI session and wait until its lock reads dead, then run the same review in an IDE conversation on the same tree and state. These gates match a marker's content under every session suffix (`docs/hooks.md` § "Marker keying and gate-release authority"). While the CLI session is open, its worktree denies the IDE conversation's first write of findings with the live-holder text that names the lock's process id.
+  2. Where the CLI cannot run the skill, end the CLI session and wait until its lock reads dead, then run the same review in an IDE conversation on the same tree and state.
   3. While the CLI session is open, make the gated operation from your own terminal.
-- For any other deny from those three completion gates, follow the deny's own text. Where that text names no way out, or following it leaves the deny in place, take the third route above.
-- An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: run the skill in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass. Another conversation's skill run releases nothing for the CLI, because a bypass is keyed on its own conversation's session id.
+- An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: run the skill in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass.
 - In no case write a marker for the CLI conversation's session id from anywhere else.
 - A deny no IDE call would get, such as `pin-check` or `dir-input-refused` on every CLI call: run `uninstall` and report the finding.
 
@@ -426,7 +389,12 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - On the one CLI version observed, the sandbox was shown to engage only in a CLI launched `--sandbox enabled` without `--force`. A session launched `--sandbox disabled` and switched in-session let a Shell write land outside the workspace, and the cause is not established. Engagement of the sandbox, which the sandbox grant rests on, was therefore not shown after an in-session switch. Under `--sandbox enabled --force` engagement was not shown.
   - The CLI's `-p` runs ran the import's copies of `~/.claude/settings.json`'s hooks, on the one version observed. The CLI's file-tool target forms, which the main-checkout deny's repo resolution rests on, are pending an unrecorded probe. On Linux the CLI's process name may read `node`, which resolves no host and meets the denies Recovery's CLI entry covers. That case has not been run. The IDE's main process name on Linux is also unrecorded, and a name other than `Cursor` resolves no host there either.
 - **Subagent attribution:** these follow from "Subagent attribution".
-  - A sibling's entry masks a restricted IDE subagent's missing one. The subagent's own entry can be missing because its subagentStart arrived late, because the call continues it after its subagentStop, because its subagentStart was malformed or its entry failed to publish, or because `check` removed it once the host it named had exited while the subagent still ran. Its calls are then checked as the entries present, so beside a permissive sibling such as `general-purpose` it takes that type's verdicts from `gate-agent-tools.sh` and from the four agent-keyed twins, the hooks "Subagent attribution" runs once per type. It meets none of their type-keyed bars, marker release through `enforce-marker-script-shape` included. Only the bars any subagent meets still hold, those keyed on a non-empty `agent_id`: the `--engineer-quote` append and the direct write under `review-narrative-ledger/`. A sibling whose subagentStop was missed masks until the first `check` after the host its entry names exits, and for the parent's whole life where its entry names no host. A host process id that a live process has since taken keeps the entry too, which a reboot or a crash makes likely, and the way out is then a new conversation. The entries are plain files in the state directory, with no integrity protection against a write by Cursor's Shell, Write or Delete tool, because no adapter entry guards the state directory from those tools.
+  - A sibling's entry masks a restricted IDE subagent's missing one:
+    - The subagent's own entry can be missing because its subagentStart arrived late, because the call continues it after its subagentStop, because its subagentStart was malformed or its entry failed to publish, or because `check` removed it once the host it named had exited while the subagent still ran.
+    - Its calls are then checked as the entries present, so beside a permissive sibling such as `general-purpose` it takes that type's verdicts from `gate-agent-tools.sh` and from the four agent-keyed twins, the hooks "Subagent attribution" runs once per type. It meets none of their type-keyed bars, marker release through `enforce-marker-script-shape` included.
+    - Only the bars any subagent meets still hold, those keyed on a non-empty `agent_id`: the `--engineer-quote` append and the direct write under `review-narrative-ledger/`.
+    - A sibling whose subagentStop was missed masks until the first `check` after the host its entry names exits, and for the parent's whole life where its entry names no host. A host process id that a live process has since taken keeps the entry too, which a reboot or a crash makes likely, and the way out is then a new conversation.
+    - The entries are plain files in the state directory, with no integrity protection against a write by Cursor's Shell, Write or Delete tool, because no adapter entry guards the state directory from those tools.
   - A restricted sibling can also deny a masked subagent's call: beside one running sibling of a type whose bar denies the call, the masked subagent meets that type's deny with no running-sibling sentence. Apart from the case below, the deny gives it no way out while that sibling runs, and only a re-dispatch once that sibling has finished clears it (Recovery's "A stale active-set entry"). The case is a `gate-agent-tools.sh` deny of a tool outside the Agent class that the subagent's own type permits: a retry passes once a late start has published, while the sibling still runs. That deny's text does not tell the agent to retry, so the engineer tells it to.
   - The `enforce-marker-script-shape` hook scans a Bash redirect or write utility only when the command holds a literal `.claude` or the ledger directory's name, as the hook's header states, so a marker write through a config dir with no `.claude` path segment reaches no scan, for an IDE subagent as under Claude Code.
   - A consuming repo's agent that shares a name with an agent in `claude/.claude/agents/` meets that agent's limits, not its own `tools:` line, because the adapter checks a subagent by its type name against the table `install` recorded and reads no agent file in a workspace.

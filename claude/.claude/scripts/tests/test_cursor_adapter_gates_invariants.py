@@ -1,4 +1,4 @@
-"""The adapter's own gates meet the `hooks/` gate invariants and run fail-closed (requirement 9)."""
+"""The adapter's own gates meet the `hooks/` gate invariants and run fail-closed."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without
+from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without, skip_without_timeout_binary
 
 from ._cursor_gates_helpers import (
     ATTRIBUTE_START_LABEL,
@@ -24,6 +24,7 @@ from ._cursor_gates_helpers import (
     GATE_EVERY_RULE_SENTENCE,
     GATE_JQ_UNAVAILABLE_TEXT,
     GATE_MALFORMED_FAULT_TEXT,
+    PROCESS_TIMEOUT_SECONDS,
 )
 
 sys.path.insert(0, str(CLAUDE_DIR))
@@ -69,7 +70,7 @@ GATE_TRANSIENT_RETRY_TEXT = "retry this call once, and if it is denied again, st
 
 
 def _run_gate(gate: Path, stdin: bytes, env: dict | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run([str(gate)], input=stdin, capture_output=True, check=False, timeout=60, env=env)
+    return subprocess.run([str(gate)], input=stdin, capture_output=True, check=False, timeout=PROCESS_TIMEOUT_SECONDS, env=env)
 
 
 def _is_deny_envelope(result: subprocess.CompletedProcess) -> bool:
@@ -123,6 +124,7 @@ class TestAdapterGateInvariants:
     @pytest.mark.timing
     @pytest.mark.parametrize("gate", ADAPTER_GATES, ids=lambda gate: gate.name)
     def test_a_hung_jq_denies_within_its_cap(self, gate: Path, tmp_path: Path) -> None:
+        skip_without_timeout_binary()
         stubs = tmp_path / "stubs"
         stubs.mkdir()
         write_sh_script(stubs / "jq", "sleep 60\n")

@@ -380,7 +380,7 @@ HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
 })
 # SCRIPTS_TESTS_DIR test files that import SKILL_STRUCTURE_VALIDATOR_MODULE by name.
 SCRIPTS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
-    "claude/.claude/scripts/tests/test_cursor_adapter_install_check_state.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_agent_tools_table.py",
 })
 
 # SKILLS_TESTS_DIR test files that import run_skill_evals by name, which in
@@ -397,10 +397,13 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_config_parser_parity.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_active_set.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_attribution.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_attribution_hook_verdicts.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_twin_runs.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_generate.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_agent_tools_table.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_check_state.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_host_pid_writer.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_prerequisites.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_reports.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_roundtrip.py",

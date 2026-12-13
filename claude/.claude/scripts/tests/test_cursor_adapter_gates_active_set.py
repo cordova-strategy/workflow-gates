@@ -1,4 +1,4 @@
-"""The active set's publish and removal are idempotent under duplicated and racing events (requirement 35)."""
+"""The active set's publish and removal are idempotent under duplicated and racing events."""
 
 from __future__ import annotations
 
@@ -9,18 +9,21 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from helpers import CLAUDE_DIR
 
 from ._cursor_gates_helpers import (
     ACTIVE_SET_DIR,
     CODE_WRITER_TYPE,
+    ENTRY_ADDED,
     ENTRY_ID_KEY,
     ENTRY_PUBLISH_FAILED,
     ENTRY_TEMP_PREFIX,
     ENTRY_TYPE_KEY,
+    LONG_SUBAGENT_ID,
     PERMISSIVE_TYPE,
     PLAN_WRITER_TYPE,
-    SUBAGENT_ID_C5,
+    PROCESS_TIMEOUT_SECONDS,
     UNATTRIBUTED_TEXT,
     WEB_TOOLS_TYPE,
     attribution_args,
@@ -43,7 +46,7 @@ from ._cursor_gates_helpers import (
     stop_payload,
     write_call,
 )
-from ._cursor_shim_helpers import _scratch, _workspace
+from ._cursor_shim_helpers import SHIM_LOADER_PRELUDE, _scratch, _workspace
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import SHIM, SHIM_INTERPRETER_FLAGS, read_log_lines, shim_process_env  # noqa: E402
@@ -52,20 +55,21 @@ RACING_STARTS = 8
 # Each racing process waits this long between looks at the release file, and the test waits as long between looks at the
 # ready files. A project choice: short beside a shim run, so the released runs overlap.
 BARRIER_POLL_SECONDS = 0.001
-BARRIER_WAIT_SECONDS = 60
 # A program, run as `python3 -I -S -c`, that loads the shim, says it is ready, and runs the shim on its stdin only once the
 # release file exists. The shim's deadline starts inside `run`, after the release.
-BARRIER_PROGRAM = r"""
+BARRIER_PROGRAM = (
+    r"""
 import json, os, sys, time
 config = json.loads(sys.argv[1])
 shim = config["shim"]
-namespace = {"__name__": "cursor_hook_shim", "__file__": shim}
-exec(compile(open(shim, "rb").read(), shim, "exec"), namespace)
-open(config["ready"], "w").close()
+"""
+    + SHIM_LOADER_PRELUDE
+    + r"""open(config["ready"], "w").close()
 while not os.path.exists(config["release"]):
     time.sleep(config["poll"])
 sys.exit(namespace["run"](config["argv"]))
 """
+)
 
 
 def _start_together(env, tmp_path: Path, payloads: list[tuple[dict, list[str]]]) -> list[subprocess.CompletedProcess]:
@@ -92,12 +96,12 @@ def _start_together(env, tmp_path: Path, payloads: list[tuple[dict, list[str]]])
                         env=shim_process_env(env),
                     )
                 )
-        give_up_at = time.monotonic() + BARRIER_WAIT_SECONDS
+        give_up_at = time.monotonic() + PROCESS_TIMEOUT_SECONDS
         while not all(path.exists() for path in ready_files):
             assert time.monotonic() < give_up_at, "a racing shim process never reached the barrier"
             time.sleep(BARRIER_POLL_SECONDS)
         release.touch()
-        outputs = [process.communicate(timeout=BARRIER_WAIT_SECONDS) for process in processes]
+        outputs = [process.communicate(timeout=PROCESS_TIMEOUT_SECONDS) for process in processes]
     finally:
         # A barrier that never releases leaves its processes polling forever, so none outlives the test.
         for process in processes:
@@ -120,7 +124,8 @@ class TestActiveSetDoubleFire:
         payload = start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE)
         for _ in range(2):
             assert decision(run_start(env, tmp_path, payload)) == {}
-        assert set_names(env) == [entry_file_name(SUBAGENT_ID_C5)]
+            assert last_line(env)["entry"] == ENTRY_ADDED
+        assert set_names(env) == [entry_file_name(LONG_SUBAGENT_ID)]
 
     def test_a_duplicated_stop_removes_once_and_then_finds_none(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
@@ -155,12 +160,31 @@ class TestActiveSetDoubleFire:
             ],
         )
         assert all(result.returncode == 0 for result in results)
-        assert set_names(env) == [entry_file_name(SUBAGENT_ID_C5)]
+        assert set_names(env) == [entry_file_name(LONG_SUBAGENT_ID)]
+
+    @pytest.mark.parametrize("pair", ["two-starts", "start-and-its-own-stop"])
+    def test_racing_events_for_one_subagent_leave_at_most_one_entry_and_no_temporary_name(
+        self, tmp_path: Path, pair: str
+    ) -> None:
+        """A start-and-stop pair ends with or without the entry, depending on which event runs first."""
+        env = gates_env(tmp_path)
+        root = _workspace(tmp_path)
+        start = (start_payload(root, PLAN_WRITER_TYPE), attribution_args("start"))
+        second = start if pair == "two-starts" else (stop_payload(root, PLAN_WRITER_TYPE), attribution_args("stop"))
+
+        results = _start_together(env, tmp_path, [start, second])
+
+        assert all(result.returncode == 0 for result in results)
+        entry_names = [entry_file_name(LONG_SUBAGENT_ID)]
+        assert set_names(env) in ([entry_names] if pair == "two-starts" else [[], entry_names])
+        if pair == "two-starts":
+            # A publish that failed on the second start with the entry already present would leave one entry too.
+            assert [line["entry"] for line in read_log_lines(env)] == [ENTRY_ADDED, ENTRY_ADDED]
 
     def test_a_partial_temporary_file_is_never_read_as_an_entry(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
-        plant_entry(env, CODE_WRITER_TYPE, SUBAGENT_ID_C5)
+        plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         torn_write = f'{{"{ENTRY_ID_KEY}": "x", "subag'.encode()
         plant_entry(env, PLAN_WRITER_TYPE, "x", name=ENTRY_TEMP_PREFIX + "0" * 32, raw=torn_write)
         assert decision(run_classify(env, tmp_path, marked(write_call(root)))) == {}
@@ -183,11 +207,11 @@ class TestActiveSetDoubleFire:
         run_start(env, tmp_path, start_payload(root, PLAN_WRITER_TYPE))
         assert stat.S_IMODE((env.state_dir / ACTIVE_SET_DIR).stat().st_mode) == 0o700
         assert stat.S_IMODE(set_dir(env).stat().st_mode) == 0o700
-        assert stat.S_IMODE((set_dir(env) / entry_file_name(SUBAGENT_ID_C5)).stat().st_mode) == 0o600
+        assert stat.S_IMODE((set_dir(env) / entry_file_name(LONG_SUBAGENT_ID)).stat().st_mode) == 0o600
         run_stop(env, tmp_path, stop_payload(root, PLAN_WRITER_TYPE))
         run_start(env, tmp_path, start_payload(root, PLAN_WRITER_TYPE))
-        assert set_names(env) == [entry_file_name(SUBAGENT_ID_C5)]
-        assert read_entry(env, SUBAGENT_ID_C5)[ENTRY_TYPE_KEY] == PLAN_WRITER_TYPE
+        assert set_names(env) == [entry_file_name(LONG_SUBAGENT_ID)]
+        assert read_entry(env, LONG_SUBAGENT_ID)[ENTRY_TYPE_KEY] == PLAN_WRITER_TYPE
 
     def test_an_entry_removed_after_the_listing_is_absent_not_unreadable(self, tmp_path: Path) -> None:
         """The removed entry's type permits a Write and the kept entry's does not, so the deny shows the seam fired: a read
