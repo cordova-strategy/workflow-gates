@@ -21,7 +21,6 @@ from pathlib import Path
 import pytest
 from helpers import (
     CLAUDE_DIR,
-    SCRIPTS_DIR,
     _make_git_blocking_on_arg,
     _make_git_exiting_with_status,
     _make_git_recording_argv,
@@ -40,6 +39,13 @@ from transcript_analysis import author_outcome, ledger_dispositions
 
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
 sys.path.insert(0, str(CLAUDE_DIR))
+from hooks.tests._review_ledger_helpers import (  # noqa: E402
+    CURRENT_SCHEMA_VERSION,
+    ROUND_CAP_VERDICT_LISTING,
+    ROUND_CAP_VERDICTS,
+    _git_output,
+    _run,
+)
 from hooks.tests.test_config_lib import _locale_that_widens_ascii_ranges  # noqa: E402
 from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _DEDUP_KEY_CHANGES,
@@ -48,16 +54,12 @@ from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _NO_LANE_KINDS_HINT,
     _PIN_NOTE,
     _STATE_NOTE,
-    _git_output,
     _lines_containing,
-    _run,
     _utf8_locale,
 )
 
+from ._review_ledger_lib_helpers import _bash, _call, _write_ledger
 from .conftest import _clean_env
-
-_HOOKS_LIB = CLAUDE_DIR / "hooks" / "_lib.sh"
-_LIB = SCRIPTS_DIR / "_review-ledger-lib.sh"
 
 _DELIM_START = "<!-- code-review:deferred:start -->"
 _DELIM_END = "<!-- code-review:deferred:end -->"
@@ -68,26 +70,6 @@ _SUCCESSOR_ID = "bbbbbbbbbbbb"
 _CARRY_ID = "cccccccccccc"
 _BLOCK_TEXT = "def settled_block():\n    return 1\n"
 _SESSION_ID_LIKE = "sess" + "-" + "0" * 8  # a stand-in id, built at runtime, never rendered
-
-
-def _bash(
-    body: str, *, stdin: str | None = None, env: dict | None = None, cwd: Path | None = None,
-) -> subprocess.CompletedProcess:
-    """Run `body` after sourcing the two libs under `set -u`. The process exit
-    status is the last command's. Output is decoded without newline
-    translation, so a carriage return in a rendered PR body survives."""
-    script = f"set -u\n. {shlex.quote(str(_HOOKS_LIB))}\n. {shlex.quote(str(_LIB))}\n{body}\n"
-    completed = subprocess.run(
-        ["bash", "-c", script], capture_output=True, input=None if stdin is None else stdin.encode(),
-        env={**os.environ, **(env or {})}, cwd=cwd, check=False,
-    )
-    return subprocess.CompletedProcess(
-        completed.args, completed.returncode, completed.stdout.decode(), completed.stderr.decode(),
-    )
-
-
-def _call(function: str, *args: str, **kwargs) -> subprocess.CompletedProcess:
-    return _bash(f"{function} " + " ".join(shlex.quote(arg) for arg in args), **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -315,15 +297,12 @@ class TestValidateFlagsQuoteLength:
 # Round-cap verdict rows
 # ---------------------------------------------------------------------------
 
-_ROUND_CAP_VERDICTS = ("re-plan", "noise", "one-defect")
-
-
 def _validate_round_cap_verdict(finding: str, rationale: str, source: str = "n/a") -> subprocess.CompletedProcess:
     return _call("_review_ledger_validate_non_finding", "CONSULT", finding, rationale, source)
 
 
 class TestValidateRoundCapVerdict:
-    @pytest.mark.parametrize("verdict", _ROUND_CAP_VERDICTS)
+    @pytest.mark.parametrize("verdict", ROUND_CAP_VERDICTS)
     def test_each_round_cap_verdict_is_accepted(self, verdict):
         result = _validate_round_cap_verdict("", verdict)
 
@@ -344,7 +323,7 @@ class TestValidateRoundCapVerdict:
 
         assert result.returncode == 1
         assert "--rationale" in result.stderr
-        assert "Pass one of: re-plan, noise, one-defect" in result.stderr
+        assert ROUND_CAP_VERDICT_LISTING in result.stderr
 
     def test_a_present_finding_is_rejected_by_flag_name(self):
         result = _validate_round_cap_verdict("a finding", "noise")
@@ -514,6 +493,7 @@ class TestValidateStop:
                 id="--architect-matched",
             ),
             pytest.param(lambda hostile: _validate("ADDRESS", ref=hostile, source="a.py:1"), id="--ref"),
+            pytest.param(lambda hostile: _call("_review_ledger_validate_pass_kind", hostile), id="--pass-kind"),
         ],
     )
     def test_a_rejected_value_holding_an_escape_and_a_newline_is_echoed_with_neither(self, reject_hostile_value):
@@ -803,8 +783,9 @@ class TestSiteHash:
 
 def _row(**fields) -> dict:
     row = {
-        "schema_version": 7, "round": 1, "finding": "a finding", "disposition": "DEFER", "rationale": "why",
-        "source": "a.py:1-2", "authoring_agent": "", "authoring_effort": "", "reviewers": ["staff-sdet"],
+        "schema_version": CURRENT_SCHEMA_VERSION, "round": 1, "pass_kind": "staged", "finding": "a finding",
+        "disposition": "DEFER", "rationale": "why", "source": "a.py:1-2", "authoring_agent": "", "authoring_effort": "",
+        "reviewers": ["staff-sdet"],
         "session_id": _SESSION_ID_LIKE,
         "decided_by": "", "engineer_quote": "", "enforcement_invariant": False, "carry_forward": False,
         "defer_criterion": "", "ref": "", "cited_line": "", "site_hash": "", "stop": "", "architect_matched": "",
@@ -854,13 +835,6 @@ def _carry(id_: str, ref: str, disposition: str = "SETTLED", **fields) -> dict:
 
 def _address(id_: str, **fields) -> dict:
     return _row(**{"id": id_, "disposition": "ADDRESS", **fields})
-
-
-def _write_ledger(path: Path, rows: list[dict], *, raw_lines: list[str] | None = None) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [json.dumps(row) for row in rows] + (raw_lines or [])
-    path.write_text("".join(line + "\n" for line in lines))
-    return path
 
 
 @pytest.fixture
@@ -2191,8 +2165,9 @@ class TestCheckRefDefersRetiredDecisions:
 
 # A value for each dedup-key field that differs from the ADDRESS retirer the tests below build.
 _RETIRER_KEY_FIELD_CHANGES = {
-    "round": 2, "finding": "another finding", "disposition": "DEFER", "rationale": "a different reason",
-    "source": "b.py:1", "authoring_agent": "mixed", "authoring_effort": "high", "reviewers": ["ciso-reviewer"],
+    "round": 2, "pass_kind": "cumulative", "finding": "another finding", "disposition": "DEFER",
+    "rationale": "a different reason", "source": "b.py:1", "authoring_agent": "mixed", "authoring_effort": "high",
+    "reviewers": ["ciso-reviewer"],
     "session_id": "another-session",
     "decided_by": "plan-architect", "engineer_quote": "a quote", "enforcement_invariant": True,
     "carry_forward": True, "defer_criterion": _CRITERION, "ref": "f" * 12, "cited_line": "a.py:1",
@@ -2222,6 +2197,20 @@ class TestCheckNotRetired:
         retry = {**retirer, "id": "dddddddddddd", "reviewed_head": "6" * 40, "reviewed_tree": "7" * 40}
 
         assert _retry_check(ledger, retry).returncode == 0
+
+    def test_a_retry_is_rejected_against_a_retirer_written_at_schema_7(self, ledger):
+        retirer = _address(_SUCCESSOR_ID, ref=_DECISION_ID, schema_version=7)
+        del retirer["pass_kind"]
+        _write_ledger(ledger, [_defer(_DECISION_ID), retirer])
+        retry = {
+            **retirer, "id": "dddddddddddd", "schema_version": CURRENT_SCHEMA_VERSION, "pass_kind": "staged",
+            "reviewed_head": "6" * 40, "reviewed_tree": "7" * 40,
+        }
+
+        result = _retry_check(ledger, retry)
+
+        assert result.returncode == 1
+        assert "no longer live" in result.stderr
 
     @pytest.mark.parametrize(("field", "value"), sorted(_RETIRER_KEY_FIELD_CHANGES.items()))
     def test_a_row_differing_from_the_retirer_in_one_key_field_is_rejected_naming_the_retirer(

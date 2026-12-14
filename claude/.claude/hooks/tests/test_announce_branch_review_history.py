@@ -21,6 +21,7 @@ from helpers import (
 )
 from validate_skill_structure import parse_frontmatter
 
+from ._review_ledger_helpers import _append_args
 from .conftest import _review_ledger_path, _seed_session, requires_jq
 from .test_bash_floor import SUB_FLOOR_BASH, requires_sub_floor_bash
 
@@ -113,10 +114,8 @@ def _append_branch_row(home: Path, worktree: Path) -> None:
     env.pop("CLAUDE_CONFIG_DIR", None)
     result = subprocess.run(
         [
-            str(home / ".claude" / "scripts" / "review-ledger.sh"), "append", "code-review",
-            "--finding", SEEDED_FINDING, "--disposition", "ADDRESS",
-            "--rationale", "fixed in round 1", "--source", "file.txt:1", "--round", "1",
-            "--reviewer", "staff-sdet",
+            str(home / ".claude" / "scripts" / "review-ledger.sh"),
+            *_append_args(finding=SEEDED_FINDING, rationale="fixed in round 1", source="file.txt:1"),
         ],
         cwd=worktree,
         env=env,

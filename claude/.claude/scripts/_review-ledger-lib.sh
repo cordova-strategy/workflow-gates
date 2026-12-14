@@ -22,6 +22,9 @@ _REVIEW_LEDGER_DEFER_CRITERIA=(
 # The three round-cap consult verdicts, named after the verdict words in code-review/SKILL.md's round-cap section.
 _REVIEW_LEDGER_CONSULT_VERDICTS=(re-plan noise one-defect)
 
+# The kinds of review pass a row can record, named after the Step 0.1 sentence in code-review/SKILL.md.
+_REVIEW_LEDGER_PASS_KINDS=(staged cumulative review-pr other)
+
 # The ids --stop accepts: the DISPOSITION_RULE block names in code-review/SKILL.md plus the non-block ids its Review-narrative ledger section names.
 _REVIEW_LEDGER_STOP_RULES=(
   code-review-contradiction-route
@@ -80,6 +83,11 @@ _review_ledger_pass_one_of_hint() {
   printf 'Pass one of: %s' "${names//,/, }"
 }
 
+# Appended to every --pass-kind rejection, so the message alone tells a caller how to correct its call.
+_review_ledger_pass_kind_hint() {
+  printf "The value names what the round reviewed: cumulative in /ready-for-review step 3's cumulative pass, review-pr in a /review-pr pass, staged in any other round whose diff under review is exactly git diff --cached (a default-branch commit included), and other for any other subject. %s" "$(_review_ledger_pass_one_of_hint "${_REVIEW_LEDGER_PASS_KINDS[@]}")"
+}
+
 # Appended to every lane rejection, so the message alone tells a caller how to
 # correct its call.
 _review_ledger_lane_hint() {
@@ -100,7 +108,7 @@ _review_ledger_lane_hint() {
 }
 
 # _review_ledger_takes_no_finding DISPOSITION: true iff DISPOSITION is a kind whose row records no finding.
-# A new kind with no finding must also be added to the three readers that name the kinds they skip: the `--trend` jq filter in this library, `_round_blocks` in transcript_analysis/author_outcome.py and `_UNCOUNTED_DISPOSITIONS` in transcript_analysis/ledger_dispositions.py.
+# A new kind with no finding must also be added to the three readers that name the kinds they skip: the `round_member` jq def in this library, `_round_blocks` in transcript_analysis/author_outcome.py and `_UNCOUNTED_DISPOSITIONS` in transcript_analysis/ledger_dispositions.py. `--trend` and the pass-kind notice both read `round_member`.
 _review_ledger_takes_no_finding() {
   case "$1" in
     CLEAN|CONSULT|STOP) return 0 ;;
@@ -161,6 +169,22 @@ _review_ledger_validate_stop() {
   fi
   if [ "$decided_by" = plan-architect ]; then
     _review_ledger_reject "--stop is not accepted on a plan-architect decision: if an engineer answered, log --decided-by engineer with their --engineer-quote, and if none answered, no stop occurred, so drop --stop"
+    return 1
+  fi
+  return 0
+}
+
+# _review_ledger_validate_pass_kind VALUE
+# The closed-set rule of --pass-kind, with no I/O. An absent flag arrives as "".
+# Prints the reason to stderr and returns 1 when VALUE is not one of _REVIEW_LEDGER_PASS_KINDS.
+_review_ledger_validate_pass_kind() {
+  local value="$1"
+  if [ -z "$value" ]; then
+    _review_ledger_reject "--pass-kind is required and missing. $(_review_ledger_pass_kind_hint)"
+    return 1
+  fi
+  if ! _lib_list_contains "$value" "${_REVIEW_LEDGER_PASS_KINDS[@]}"; then
+    _review_ledger_reject "--pass-kind '$value' is not a pass kind. $(_review_ledger_pass_kind_hint)"
     return 1
   fi
   return 0
@@ -718,6 +742,7 @@ def flag: if . == true then "1" else "0" end;
 def is_carry: (.decided_by | s) == "carry";
 def is_decision: ((.disposition | s) == "DEFER" or (.disposition | s) == "SETTLED")
   and ((.id | s) != "") and (is_carry | not);
+def round_member: (.disposition | s) | . != "CONSULT" and . != "STOP";
 def retired_index($rows): $rows
   | map(select((is_carry | not) and ((.ref | s) != "")) | {key: (.ref | s), value: true})
   | from_entries;
@@ -955,6 +980,31 @@ _review_ledger_check_not_retired() {
   return 1
 }
 
+_REVIEW_LEDGER_PASS_KIND_FIRST_SCHEMA=8
+
+# _review_ledger_note_pass_kind_conflict LEDGER_FILE SESSION_ID ROUND PASS_KIND DISPOSITION
+# Run after an append landed. Prints a notice on stderr naming the stored kind when another row
+# of SESSION_ID's ROUND at schema 8 or more holds a pass_kind other than PASS_KIND, because a round
+# whose rows disagree reads as an unknown pass kind. CONSULT and STOP rows are not round members,
+# so a DISPOSITION of either prints nothing and no stored CONSULT or STOP row counts. Always returns 0:
+# the row is written and the notice is advisory, so a failed read only drops it.
+_review_ledger_note_pass_kind_conflict() {
+  local ledger_file="$1" session_id="$2" round="$3" pass_kind="$4" disposition="$5" stored_kind
+  # shellcheck disable=SC2016 # single-quoted on purpose: $session_id, $round, $pass_kind, $disposition and $first_schema are jq's own variables, and double-quoting would expand them in the shell before jq sees them.
+  stored_kind=$(_review_ledger_read_rows "$ledger_file" | _lib_jq -n -r --arg session_id "$session_id" \
+    --argjson round "$round" --arg pass_kind "$pass_kind" --arg disposition "$disposition" \
+    --argjson first_schema "$_REVIEW_LEDGER_PASS_KIND_FIRST_SCHEMA" \
+    "$_REVIEW_LEDGER_JQ_COMMON"'
+    select({disposition: $disposition} | round_member)
+    | first(inputs
+      | select(((.session_id | s) == $session_id) and .round == $round and round_member
+          and (.schema_version | type == "number" and . >= $first_schema) and ((.pass_kind | s) != $pass_kind))
+      | .pass_kind | clean)
+  ') || return 0
+  [ -n "$stored_kind" ] || return 0
+  printf "review-ledger.sh: round %s already holds a row with pass kind '%s', so the round now reads as an unknown pass kind. Give every row of a round the same --pass-kind.\n" "$round" "$stored_kind" >&2
+}
+
 # _review_ledger_check_carry REPO_ROOT DISPOSITION CRITERION SOURCE CITED_LINE INFO
 # Accepts a carry only when its criterion equals its DEFER decision's, its
 # cited line lies inside its own range, and the text at that range hashes to the
@@ -1148,7 +1198,7 @@ def round_entry:
   ([.[] | select(raised)] | length) as $count
   | "round \(.[0].round): \(if $count == 0 then "clean" else $count end)";
 
-[inputs | select(type == "object" and (.round | counted_round) and ((.disposition | s) as $disposition | $disposition != "CONSULT" and $disposition != "STOP")) | .round |= floor]
+[inputs | select(type == "object" and (.round | counted_round) and round_member) | .round |= floor]
 | if length == 0 then empty
   else group_by(.round) | map(round_entry) | join(", ")
   end

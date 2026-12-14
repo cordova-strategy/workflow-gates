@@ -22,8 +22,8 @@ from helpers import (
 )
 from scripts.tests._branch_records_helpers import account_component, expected_ledger_key
 
+from ._review_ledger_helpers import REVIEW_LEDGER_SCRIPT, SID, _append_args, _git, _run
 from .conftest import _seed_session
-from .test_review_ledger_script import REVIEW_LEDGER_SCRIPT, SID, _append_args, _git, _run
 
 # The lib's reason test and the doc's reason table pin these values, so a drift fails the whole-line comparisons below.
 _REASON_CONFIG = "the config directory or the archive setting could not be resolved"
