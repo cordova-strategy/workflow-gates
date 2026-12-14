@@ -12,11 +12,16 @@ own cross-module discipline.
 
 From the caller's records `iter_spawn_transcripts` reads no free-text field (prompt, description,
 args), itself or through review_rounds.spawn_round_skill. It never reads a sidecar record's content
-beyond parsing it. It parses a sidecar only when the caller asks for that item. The generator keeps
-the last yielded item's records until it has parsed the next item's sidecar, rebinds them for a next
-block with a non-str `id` or no index entry, finishes or closes. A caller that keeps at most one item
-therefore has at most two parsed sidecars live at once, the peak being the next item's parse. A loop
-variable stays bound to its last item after the loop ends.
+beyond parsing it. It parses a sidecar only when the caller asks for that item.
+
+A caller that keeps at most one item has at most two parsed sidecars live at once, the peak being the
+next item's parse. The generator keeps the last yielded item's records until one of these happens:
+- it has parsed the next item's sidecar
+- the next block has a non-str `id` or no index entry, which rebinds the records
+- the generator finishes
+- the generator closes
+
+A loop variable stays bound to its last item after the loop ends.
 """
 from __future__ import annotations
 

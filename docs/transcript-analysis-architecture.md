@@ -11,9 +11,9 @@ both, and calls `main()`. Everything else lives in the `transcript_analysis/` pa
 
 `cli.py` imports the command-group modules, and no package module imports `cli.py`, so no circular
 import is possible.
-A command-group module may import another by module (attribute access). Among the review modules,
-`review_rounds.py` imports no other command-group module, and `reviewer_yield.py` imports only `orchestrator_spawns.py` and
-`review_rounds.py`. `review_trace.py` imports `reviewer_yield.py` (for
+A command-group module may import another by module (attribute access). In the current import graph
+among the review modules, `review_rounds.py` imports no other command-group module, and `reviewer_yield.py`
+imports only `orchestrator_spawns.py` and `review_rounds.py`. `review_trace.py` imports `reviewer_yield.py` (for
 `_is_reviewer_subagent_type`) and `skill_invocation.py` (for `_normalize_skill_name`), and it imports
 `review_rounds.py` for the reads listed in the `review_trace.py` section below.
 `friction_count.py` imports `fail_seq.py` (for `TEST_RUNNER_RE` and `FAILED_RE`) and `struggle.py` (for

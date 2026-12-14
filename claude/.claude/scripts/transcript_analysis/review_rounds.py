@@ -212,7 +212,7 @@ def detect_round_windows(
     records: list[dict], *, denied_tool_use_ids: frozenset[str] | None = None,
 ) -> list[tuple[int, int, str]]:
     """Every (open_idx, window_end, skill) round window in one session's
-    (already deduped) records. A record flagged isSidechain never opens a round.
+    records, deduped or raw. A record flagged isSidechain never opens a round.
 
     A call whose id is in `denied_tool_use_ids` neither opens a round nor ends
     the window before it.

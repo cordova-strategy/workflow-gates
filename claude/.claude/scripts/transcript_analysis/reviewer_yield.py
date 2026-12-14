@@ -571,7 +571,8 @@ def _read_orchestrator_rounds(
     follow it. Only a spawn whose own record is inside the window counts
     toward the read and read-error counts.
     """
-    main_records = [rec for rec in records if not rec.get("isSidechain")]
+    main_records = [rec for rec in records if render._is_interpretable(rec)]
+    # Only the index of a record carrying a spawn block is consumed, so raw, non-deduped records are safe.
     round_open_indices = [
         open_idx for open_idx, _window_end, _skill in review_rounds.detect_round_windows(main_records)
         if not _is_at_or_after(main_records[open_idx], until_ts)
@@ -663,8 +664,7 @@ def compute_reviewer_yield_data(
         # bookkeeping can't inflate Active for a dispatch with no real fix
         # work behind it. See cmd_reviewer_yield's docstring for which
         # writes that covers.
-        # Cost: the pre-pass and the orchestrator read each re-parse files the
-        # merge already read.
+        # Cost: the pre-pass and the orchestrator read each re-parse files the merge already read.
         reviewer_scans = _scan_reviewer_transcripts(records, dispatch_index)
         reviewer_write_ids = _reviewer_write_tool_use_ids(reviewer_scans)
         edit_index = _index_session_edits(records, since_ts, reviewer_write_tool_use_ids=reviewer_write_ids)

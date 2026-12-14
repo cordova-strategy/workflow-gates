@@ -15,7 +15,7 @@ from ._review_round_corpus_helpers import (
     _spy_on_sidecar_parses,
     _write_orchestrator_transcript,
 )
-from .conftest import _agent_use, _asst, _user_msg, _write_jsonl
+from .conftest import _agent_use, _asst, _user_msg, _write_jsonl, _write_subagent_dispatch
 
 _SPAWN_TS = "2026-08-01T10:00:00.000Z"
 _RETURN_TS = "2026-08-01T10:01:00.000Z"
@@ -124,6 +124,49 @@ class TestIterSpawnTranscripts:
         items = list(orchestrator_spawns.iter_spawn_transcripts(jsonl, records, [0]))
 
         assert items == [orchestrator_spawns.SpawnTranscript(0, None, "code-review", None)]
+
+    @pytest.mark.parametrize("path_shape", ["relative_traversal", "absolute"])
+    def test_spawn_with_a_path_shaped_str_id_yields_none_records_even_when_a_file_exists_at_that_path(
+        self, fake_projects, tmp_path, path_shape,
+    ):
+        """An id is only an index key. Guards against building a sidecar path from a transcript-derived id, which
+        would read any `.jsonl` the process can open."""
+        session_dir = fake_projects / "sess-1"
+        if path_shape == "relative_traversal":
+            path_shaped_id = "../agent-o1"
+            decoy_paths = [session_dir / "agent-o1.jsonl", session_dir / "agent-o1"]
+        else:
+            decoy_stem = tmp_path / "decoy-outside-the-session"
+            path_shaped_id = str(decoy_stem)
+            decoy_paths = [decoy_stem, decoy_stem.with_suffix(".jsonl")]
+        subagents_dir = session_dir / "subagents"
+        subagents_dir.mkdir(parents=True, exist_ok=True)
+        for decoy_path in decoy_paths:
+            _write_jsonl(decoy_path, [_sidecar_record_with_text("decoy", request_id="req-1")])
+        # Positive control: the plain joins a regression would build reach a decoy, so the case cannot go vacuous.
+        assert (subagents_dir / path_shaped_id).exists()
+        assert (subagents_dir / f"{path_shaped_id}.jsonl").exists()
+        records = _single_spawn_records()
+        records[0]["message"]["content"][-1]["id"] = path_shaped_id
+        jsonl = _write_session(fake_projects, records)
+
+        items = list(orchestrator_spawns.iter_spawn_transcripts(jsonl, records, [0]))
+
+        assert items == [orchestrator_spawns.SpawnTranscript(0, path_shaped_id, "code-review", None)]
+
+    def test_spawn_whose_sidecar_file_stem_shares_nothing_with_its_id_yields_that_files_records(self, fake_projects):
+        """The sidecar path comes from the dispatch index entry, not from the spawn id. Guards a path built from the id."""
+        jsonl, records = _single_spawn_session(fake_projects)
+        _write_subagent_dispatch(
+            fake_projects, "sess-1", "agent-unrelated-stem", "o1",
+            [_sidecar_record_with_text("indexed file", request_id="req-1")],
+            agent_type=_ORCHESTRATOR_AGENT_TYPE,
+        )
+        expected_records = [_sidecar_record_with_text("indexed file", request_id="req-1")]
+
+        items = list(orchestrator_spawns.iter_spawn_transcripts(jsonl, records, [0]))
+
+        assert items == [orchestrator_spawns.SpawnTranscript(0, "o1", "code-review", expected_records)]
 
     def test_spawn_on_an_index_not_passed_yields_nothing(self, fake_projects):
         records = [

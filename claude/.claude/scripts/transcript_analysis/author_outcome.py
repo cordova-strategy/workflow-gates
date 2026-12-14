@@ -506,11 +506,12 @@ def _orchestrator_spawns(
     round-open record, in record order, each read from that spawn's own
     transcript. A spawn whose transcript cannot be read yields no entry.
 
-    Two independent conditions admit a block: it maps to code-review
-    (review_rounds.spawn_round_skill maps it inside
+    Two independent conditions admit a block: the block maps to code-review,
+    and its record's index is a round-open in code_review_rounds.
+    review_rounds.spawn_round_skill maps a block inside
     orchestrator_spawns.iter_spawn_transcripts, and this function keeps only
-    items whose round_skill is code-review), and its record's index is a
-    round-open in code_review_rounds.
+    items whose round_skill is code-review.
+
     The index gate is the only sidechain filter, because _round_open_skill
     never opens a round on a sidechain record. It also keeps a record that
     opened another skill's round (plan-review) out, so its transcript is never

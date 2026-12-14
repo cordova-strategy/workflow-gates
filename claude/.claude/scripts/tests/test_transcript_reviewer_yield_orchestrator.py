@@ -4,14 +4,20 @@ import pytest
 from transcript_analysis import corpus, reviewer_yield
 
 from ._review_round_corpus_helpers import (
+    _COVERAGE_LINE_PREFIX,
+    _FINDINGS_FOUND_BUCKET,
     _NESTED_DISPATCH_TS,
     _NESTED_RESULT_TS,
     _OTHER_ROUND_AGENT_TYPE,
     _RETURN_TS,
     _SESSION_ID,
+    _SHARE_LINE_PREFIX,
     _SPAWN_TS,
+    _TABLE2_HEADING,
+    _ZERO_FINDING_BUCKET,
     _ZERO_FINDING_VERDICT,
     _compute_reviewer_yield,
+    _expected_coverage_line,
     _expected_share_line,
     _map_another_agent_type_to_another_round_skill,
     _nested_reviewer,
@@ -21,6 +27,8 @@ from ._review_round_corpus_helpers import (
     _orchestrator_spawn_record,
     _shifted_ts,
     _spy_on_dispatch_index_builds,
+    _table1_cols,
+    _table2_cols,
     _write_inline_reviewer,
     _write_orchestrator_round_session,
     _write_orchestrator_transcript,
@@ -31,7 +39,6 @@ from .conftest import (
     _edit_use,
     _reviewer_yield_args,
     _skill_block,
-    _table_cols,
     _tool_result,
     _user_msg,
     _write_jsonl,
@@ -42,21 +49,10 @@ _EDIT_AFTER_RESULT_TS = "2026-08-01T10:03:00.000Z"
 _EDIT_BEFORE_RESULT_TS = "2026-08-01T10:01:30.000Z"
 _CITED_PATH = "/repo/src/app.py"
 _FINDINGS_VERDICT = f"Found 1 issue in {_CITED_PATH} needing a fix"
-_FINDINGS_FOUND_BUCKET = "findings-found"
 
 
 def _nested_findings_reviewer(tool_use_id: str = "n1", **overrides) -> _NestedReviewer:
     return _nested_reviewer(tool_use_id, _FINDINGS_VERDICT, **overrides)
-
-
-def _table1_cols(out: str, agent_type: str = "staff-sdet") -> dict[str, str]:
-    return _table_cols(out, header_contains="AgentType", row_contains=agent_type, row_startswith=True, occurrence=1)
-
-
-def _table2_cols(out: str, bucket: str = _FINDINGS_FOUND_BUCKET, agent_type: str = "staff-sdet") -> dict[str, str]:
-    return _table_cols(
-        out, header_contains="AgentType", row_contains=(agent_type, bucket), row_startswith=True, occurrence=2,
-    )
 
 
 class TestPopulation:
@@ -299,6 +295,32 @@ class TestOrchestratorRoundDiscovery:
 
         assert data["agg"]["staff-sdet"]["orchestrated"] == 1
 
+    def test_a_spawn_on_a_record_split_across_records_of_one_request_id_is_read_and_its_reviewer_scored(
+        self, fake_projects,
+    ):
+        """Round-open detection consumes only the index of the record carrying the spawn block. Fails if a request-id
+        dedup keeps only the first or last record of the request and so drops the spawn block, or if round-open
+        indices taken from one record list are applied to another."""
+        request_id = "req-split"
+        records = _write_orchestrator_round_session(
+            fake_projects, reviewers=[_nested_findings_reviewer()], extra_records=[_asst(
+                "claude-opus-4-7", ts="2026-08-01T09:59:00.000Z", request_id=request_id,
+                content=[{"type": "text", "text": "starting the round"}],
+            )],
+        )
+        spawn_record = records[1]
+        spawn_record["requestId"] = request_id
+        records.insert(2, _asst(
+            "claude-opus-4-7", ts="2026-08-01T10:00:05.000Z", request_id=request_id,
+            content=[{"type": "text", "text": "waiting on the round"}],
+        ))
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", records)
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert data["agg"]["staff-sdet"]["orchestrated"] == 1
+        assert data["orchestrator_transcripts_read"] == 1
+
     def test_a_session_holding_an_orchestrator_round_builds_its_dispatch_index_once(self, fake_projects, monkeypatch):
         """Guards against the spawn read building a second dispatch index for the session."""
         _write_orchestrator_round_session(fake_projects, reviewers=[_nested_findings_reviewer()])
@@ -350,8 +372,9 @@ class TestMainThreadOnlySessions:
         assert [table2[label] for label in ("Dispatches", "Cited", "Active", "Edited", "Rate")] == [
             "1", "1", "1", "1", "insufficient",
         ]
-        assert "review-orchestrator" not in out
-        assert "Rates pool" not in out
+        printed_lines = [line.strip() for line in out.splitlines()]
+        assert not any(line.startswith(_COVERAGE_LINE_PREFIX) for line in printed_lines)
+        assert not any(line.startswith(_SHARE_LINE_PREFIX) for line in printed_lines)
 
 
 class TestOrchestratedActiveShareLine:
@@ -360,8 +383,8 @@ class TestOrchestratedActiveShareLine:
         *, orchestrated_dispatches: int, orchestrated_active_by_type_and_bucket: dict[tuple[str, str], int],
     ) -> dict:
         active_by_type_and_bucket = {
-            ("staff-sdet", "findings-found"): 3, ("ciso-reviewer", "findings-found"): 4,
-            ("staff-sdet", "zero-finding"): 5, ("ciso-reviewer", "zero-finding"): 6,
+            ("staff-sdet", _FINDINGS_FOUND_BUCKET): 3, ("ciso-reviewer", _FINDINGS_FOUND_BUCKET): 4,
+            ("staff-sdet", _ZERO_FINDING_BUCKET): 5, ("ciso-reviewer", _ZERO_FINDING_BUCKET): 6,
         }
         return {
             "agg": {
@@ -376,8 +399,8 @@ class TestOrchestratedActiveShareLine:
 
     def test_each_bucket_sums_across_agent_types(self):
         data = self._two_types_in_each_bucket(orchestrated_dispatches=6, orchestrated_active_by_type_and_bucket={
-            ("staff-sdet", "findings-found"): 1, ("ciso-reviewer", "findings-found"): 2,
-            ("ciso-reviewer", "zero-finding"): 3,
+            ("staff-sdet", _FINDINGS_FOUND_BUCKET): 1, ("ciso-reviewer", _FINDINGS_FOUND_BUCKET): 2,
+            ("ciso-reviewer", _ZERO_FINDING_BUCKET): 3,
         })
 
         assert reviewer_yield._orchestrated_active_share_line(data) == _expected_share_line((3, 7), (3, 11))
@@ -392,6 +415,29 @@ class TestOrchestratedActiveShareLine:
         data = self._two_types_in_each_bucket(orchestrated_dispatches=0, orchestrated_active_by_type_and_bucket={})
 
         assert reviewer_yield._orchestrated_active_share_line(data) is None
+
+
+class TestPrintedPlacement:
+    def test_the_coverage_line_prints_under_table_one_and_the_share_footer_under_table_two(
+        self, fake_projects, capsys,
+    ):
+        _write_orchestrator_round_session(
+            fake_projects, reviewers=[_nested_findings_reviewer()],
+            extra_records=[_orchestrator_spawn_record("u1", ts="2026-08-01T09:30:00.000Z")],
+        )
+
+        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
+
+        lines = [line.strip() for line in capsys.readouterr().out.splitlines()]
+        table_two_heading = next(
+            index for index, line in enumerate(lines) if line.startswith(_TABLE2_HEADING)
+        )
+        reviewer_row_indices = [index for index, line in enumerate(lines) if line.startswith("staff-sdet")]
+        coverage_index = lines.index(_expected_coverage_line(1, 1, 0))
+        share_index = lines.index(_expected_share_line((0, 0), (0, 0)))
+        assert max(index for index in reviewer_row_indices if index < table_two_heading) < coverage_index
+        assert coverage_index < table_two_heading
+        assert max(reviewer_row_indices) < share_index
 
 
 class TestNestedEditThreshold:
@@ -418,11 +464,11 @@ class TestNestedEditThreshold:
     def test_an_edit_in_the_second_of_a_background_run_reviewers_own_last_record_counts_as_active(
         self, fake_projects, capsys,
     ):
-        """Characterizes the documented bias: a background-run reviewer's paired result is its launch
-        acknowledgement. The fixture places the reviewer's own records and findings write one second after that
-        result, and the code-writer's edit in that same second. The edit follows the paired result and does not
-        follow the reviewer's last record, so a threshold keyed to that record would leave the dispatch not
-        Active."""
+        """Characterizes the documented bias: a background-run reviewer's paired result can be its launch
+        acknowledgement, as observed on one harness version and not measured. The fixture places the reviewer's
+        own records and findings write one second after that result, and the code-writer's edit in that same
+        second. The edit follows the paired result and does not follow the reviewer's last record, so a
+        threshold keyed to that record would leave the dispatch not Active."""
         reviewers_last_record_ts = _shifted_ts(_NESTED_RESULT_TS, 1)
         _write_orchestrator_round_session(
             fake_projects,
@@ -533,6 +579,25 @@ class TestMalformedInput:
         _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
             _asst("claude-opus-4-7", ts=_SPAWN_TS, content=[_agent_use("o1", "review-orchestrator")]),
         ])
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert data["agg"]["staff-sdet"]["orchestrated"] == 1
+
+    @pytest.mark.parametrize(
+        "malformed_main_thread_record",
+        [_user_msg([{"type": "text", "text": 7}]), {"type": "user", "message": "not a message"}],
+        ids=["text_block_with_a_non_str_text", "untimestamped_non_dict_message"],
+    )
+    def test_a_malformed_main_thread_record_beside_an_orchestrator_round_leaves_its_nested_reviewer_scored(
+        self, malformed_main_thread_record, fake_projects,
+    ):
+        """Guards against round-open detection reading the text of a main-thread record it cannot read, which
+        raises and aborts the whole run. The non-dict `message` record carries no timestamp, because a timestamped
+        one aborts the run earlier, in the tool-result timestamp map."""
+        _write_orchestrator_round_session(
+            fake_projects, reviewers=[_nested_findings_reviewer()], extra_records=[malformed_main_thread_record],
+        )
 
         data = _compute_reviewer_yield(fake_projects)
 

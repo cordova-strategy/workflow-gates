@@ -9,9 +9,11 @@ from transcript_analysis import ledger_dispositions, pricing, read_cost, reviewe
 
 from ._read_cost_helpers import _TRACKED_AGENT_TYPE
 from ._review_round_corpus_helpers import (
+    _FINDINGS_FOUND_BUCKET,
     _LEAK_CORPUS_COVERAGE_COUNTS,
     _LEAK_CORPUS_META_READ_ERRORS,
     _LEAK_CORPUS_REVIEWER_DISPATCHES,
+    _ZERO_FINDING_BUCKET,
     _NestedReviewer,
     _orchestrator_reviewer_round,
     _orchestrator_spawn_record,
@@ -92,8 +94,10 @@ def _fixture_yield_pass() -> reviewer_reads._YieldPass:
         rows={
             _TRACKED_AGENT_TYPE: Counter({
                 "dispatches": 11, "findings_found": 6, "zero_finding": 4, "unclassified": 1, "total_findings": 15,
-                ("findings-found", "cited"): 8, ("findings-found", "active"): 12, ("findings-found", "edited"): 3,
-                ("zero-finding", "cited"): 3, ("zero-finding", "active"): 4, ("zero-finding", "edited"): 1,
+                (_FINDINGS_FOUND_BUCKET, "cited"): 8, (_FINDINGS_FOUND_BUCKET, "active"): 12,
+                (_FINDINGS_FOUND_BUCKET, "edited"): 3,
+                (_ZERO_FINDING_BUCKET, "cited"): 3, (_ZERO_FINDING_BUCKET, "active"): 4,
+                (_ZERO_FINDING_BUCKET, "edited"): 1,
             }),
             "ciso-reviewer": Counter({"dispatches": 2, "zero_finding": 2}),
             _WITHHELD: Counter({"dispatches": 1, "unclassified": 1}),
@@ -226,13 +230,13 @@ class TestPrintedFigures:
             " orchestrator_transcripts_read=7 orchestrator_transcript_read_errors=3"
             " orchestrator_reviewer_dispatches_unresolved=4",
             "TOTAL: dispatches=14 findings_found=6 zero_finding=6 unclassified=2 findings=15",
-            "  findings-found: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
-            "  zero-finding: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
+            f"  {_FINDINGS_FOUND_BUCKET}: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
+            f"  {_ZERO_FINDING_BUCKET}: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
             "ciso-reviewer: dispatches=2 findings_found=0 zero_finding=2 unclassified=0 findings=0",
-            "  zero-finding: cited=0 active=0 edited=0 edited_rate no data (0/0)",
+            f"  {_ZERO_FINDING_BUCKET}: cited=0 active=0 edited=0 edited_rate no data (0/0)",
             "staff-backend-engineer: dispatches=11 findings_found=6 zero_finding=4 unclassified=1 findings=15",
-            "  findings-found: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
-            "  zero-finding: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
+            f"  {_FINDINGS_FOUND_BUCKET}: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
+            f"  {_ZERO_FINDING_BUCKET}: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
             f"{_WITHHELD}: dispatches=1 findings_found=0 zero_finding=0 unclassified=1 findings=0",
             "",
             "## Review-ledger terminal disposition rows in the window"
@@ -474,15 +478,15 @@ class TestRateMarkers:
     def test_the_yield_edited_rate_at_zero_below_the_floor_and_at_it(self, active, expected_rate, capsys):
         yield_pass = reviewer_reads._YieldPass(
             rows={_TRACKED_AGENT_TYPE: Counter({
-                "dispatches": 1, "findings_found": 1, ("findings-found", "active"): active,
-                ("findings-found", "edited"): min(active, 1),
+                "dispatches": 1, "findings_found": 1, (_FINDINGS_FOUND_BUCKET, "active"): active,
+                (_FINDINGS_FOUND_BUCKET, "edited"): min(active, 1),
             })},
             skipped_input_total=0, meta_read_errors=0, transcript_read_errors=0,
         )
 
         reviewer_reads._print_yield(yield_pass, _UNTIL_EPOCH)
 
-        lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("  findings-found:")]
+        lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"  {_FINDINGS_FOUND_BUCKET}:")]
         assert lines[0].endswith(f"edited_rate {expected_rate}")
 
     @pytest.mark.parametrize(
@@ -556,7 +560,7 @@ class TestReviewerYieldSection:
                     },
                 },
                 "agg2": {
-                    ("staff-LEAKSENTINEL-untracked", "findings-found"): {
+                    ("staff-LEAKSENTINEL-untracked", _FINDINGS_FOUND_BUCKET): {
                         "cited": 1, "active": 1, "edited": 1,
                         "orchestrated_cited": 6, "orchestrated_active": 7, "orchestrated_edited": 8,
                     },
@@ -575,7 +579,7 @@ class TestReviewerYieldSection:
             f"{_WITHHELD}: dispatches=3 findings_found=1 zero_finding=1 unclassified=1 findings=4"
         )
         assert report.splitlines().count(
-            "  findings-found: cited=1 active=1 edited=1 edited_rate insufficient (1/1)"
+            f"  {_FINDINGS_FOUND_BUCKET}: cited=1 active=1 edited=1 edited_rate insufficient (1/1)"
         ) == 2, "one under the withheld row and one under TOTAL"
         assert _printed_line(report, "reviewer-yield pass:") == (
             "reviewer-yield pass: skipped_input_total=0 meta_read_errors=1 reviewer_transcript_read_errors=2"

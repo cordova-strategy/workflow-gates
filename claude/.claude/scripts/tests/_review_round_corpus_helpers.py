@@ -12,6 +12,7 @@ from .conftest import (
     _edit_use,
     _priced,
     _skill_block,
+    _table_cols,
     _tool_result,
     _user_msg,
     _write_jsonl,
@@ -398,20 +399,20 @@ def _write_orchestrator_round_session(
 
 def _write_inline_reviewer(
     fake_projects: Path, session_id: str, tool_use_id: str, verdict_text: str,
-    *, dispatch_ts: str = "2026-08-01T09:50:00.000Z", result_ts: str = "2026-08-01T09:50:30.000Z",
-    tool_name: str = "Agent",
+    *, agent_type: str = "staff-sdet", dispatch_ts: str = "2026-08-01T09:50:00.000Z",
+    result_ts: str = "2026-08-01T09:50:30.000Z", tool_name: str = "Agent",
 ) -> list[dict]:
-    """A main-thread staff-sdet dispatch with its paired result and depth-1 sidecar.
+    """A main-thread dispatch of `agent_type` with its paired result and depth-1 sidecar.
 
     Returns the two main-thread records, for the caller's session file.
     """
     _write_subagent_dispatch(
         fake_projects, session_id, f"agent-{tool_use_id}", tool_use_id,
         [_asst("claude-sonnet-5", sidechain=True, content=[{"type": "text", "text": verdict_text}])],
-        agent_type="staff-sdet",
+        agent_type=agent_type,
     )
     return [
-        _asst("claude-opus-4-7", ts=dispatch_ts, content=[_agent_use(tool_use_id, "staff-sdet", tool_name=tool_name)]),
+        _asst("claude-opus-4-7", ts=dispatch_ts, content=[_agent_use(tool_use_id, agent_type, tool_name=tool_name)]),
         _user_msg([_tool_result(tool_use_id, "ok")], ts=result_ts),
     ]
 
@@ -423,13 +424,36 @@ def _compute_reviewer_yield(fake_projects: Path, *, since_ts: float | None = Non
     )
 
 
+# The bucket labels table 2 prints in its Bucket column, its heading, and the openings of the coverage line and
+# the table-2 share footer.
+_FINDINGS_FOUND_BUCKET = "findings-found"
+_ZERO_FINDING_BUCKET = "zero-finding"
+_TABLE2_HEADING = "## Reviewer-agent cited-path edit overlap"
+_COVERAGE_LINE_PREFIX = "(review-orchestrator dispatches:"
+_SHARE_LINE_PREFIX = "(Rates pool"
+
+
+def _table1_cols(out: str, agent_type: str = "staff-sdet") -> dict[str, str]:
+    """The cells of `agent_type`'s row in reviewer-yield's first `AgentType` table."""
+    return _table_cols(out, header_contains="AgentType", row_contains=agent_type, row_startswith=True, occurrence=1)
+
+
+def _table2_cols(
+    out: str, bucket: str = _FINDINGS_FOUND_BUCKET, agent_type: str = "staff-sdet",
+) -> dict[str, str]:
+    """The cells of `agent_type`'s `bucket` row in reviewer-yield's second `AgentType` table."""
+    return _table_cols(
+        out, header_contains="AgentType", row_contains=[agent_type, bucket], row_startswith=True, occurrence=2,
+    )
+
+
 def _expected_coverage_line(read: int, unreadable: int, unresolved: int) -> str:
     """The line reviewer-yield prints under table 1 and cost-ledger prints on stderr, spelled out.
 
     Each count carries a thousands separator, as the printed line does.
     """
     return (
-        f"(review-orchestrator dispatches: {read:,} read, {unreadable:,} had no readable transcript;"
+        f"{_COVERAGE_LINE_PREFIX} {read:,} read, {unreadable:,} had no readable transcript;"
         f" {unresolved:,} reviewer dispatches on a read transcript had no sidecar and are not counted)"
     )
 
@@ -437,9 +461,9 @@ def _expected_coverage_line(read: int, unreadable: int, unresolved: int) -> str:
 def _expected_share_line(findings_found: tuple[int, int], zero_finding: tuple[int, int]) -> str:
     """The table-2 footer, spelled out. Each argument is one bucket's (orchestrated Active, Active)."""
     return (
-        "(Rates pool main-thread and review-orchestrator dispatches."
-        f" Active from review-orchestrator dispatches: findings-found {findings_found[0]} of {findings_found[1]},"
-        f" zero-finding {zero_finding[0]} of {zero_finding[1]}.)"
+        f"{_SHARE_LINE_PREFIX} main-thread and review-orchestrator dispatches."
+        f" Active from review-orchestrator dispatches: {_FINDINGS_FOUND_BUCKET} {findings_found[0]} of"
+        f" {findings_found[1]}, {_ZERO_FINDING_BUCKET} {zero_finding[0]} of {zero_finding[1]}.)"
     )
 
 
@@ -458,16 +482,23 @@ def _write_orchestrator_reviewer_leak_corpus(
     """One session whose orchestrator round holds three nested reviewers with a code-writer edit behind two of
     them, a nested reviewer with no sidecar, and then an orchestrator spawn whose sidecar parses to no records.
 
-    A leak sentinel sits in the session id, every id, cwd, reviewer type and sidecar description, in the directory
-    and the final component of every cited, blob-cited and findings-target path, in the free text of every
-    dispatch block (description, prompt, name) and paired result, in a Skill block's `args` and an assistant
-    text block on the orchestrator's transcript, in a Skill block's `args` on the main thread, and in the
-    main-thread spawn record's assistant text. A sentinel `cwd` sits on every orchestrator and main-thread
-    round record. A sentinel also sits in the subagent type of one nested code-writer dispatch and in the two
-    findings-file write blobs that cite nothing. A malformed line holds a sentinel in a read sidecar and in the
-    unreadable spawn's sidecar, and so does a `.meta.json` that is not valid JSON. A sentinel in a field the
-    code must never read has no printed count to move, so only the absence assertions cover it.
-    `reviewer_type` replaces the sentinel reviewer type, so a run without `--redact` can print it.
+    A leak sentinel sits in each of these places:
+    - the session id, every id, cwd, reviewer type and sidecar description
+    - the directory and the final component of every cited, blob-cited and findings-target path
+    - the free text of every dispatch block (description, prompt, name) and paired result
+    - a Skill block's `args` and an assistant text block on the orchestrator's transcript
+    - a Skill block's `args` on the main thread
+    - the main-thread spawn record's assistant text
+    - the `cwd` of every orchestrator and main-thread round record
+    - the subagent type of one nested code-writer dispatch
+    - the two findings-file write blobs that cite nothing
+    - a malformed line in a read sidecar
+    - a malformed line in the unreadable spawn's sidecar
+    - a `.meta.json` that is not valid JSON
+
+    A sentinel in a field the code must never read has no printed count to move, so only the absence
+    assertions cover it. `reviewer_type` replaces the sentinel reviewer type, so a run without `--redact` can
+    print it.
 
     Three channels move a printed count, so a regression that stops reading one fails a test:
     - The first reviewer's verdict cites a path relative to its sentinel cwd, so the cwd moves the Edited count.

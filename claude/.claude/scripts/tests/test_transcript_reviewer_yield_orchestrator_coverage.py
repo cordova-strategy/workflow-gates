@@ -7,27 +7,28 @@ import pytest
 from transcript_analysis import reviewer_yield
 
 from ._review_round_corpus_helpers import (
+    _COVERAGE_LINE_PREFIX,
     _NESTED_DISPATCH_TS,
     _RETURN_TS,
     _SESSION_ID,
     _SPAWN_TS,
+    _TIMESTAMP_FORMAT,
     _ZERO_FINDING_VERDICT,
     _compute_reviewer_yield,
     _expected_coverage_line,
     _nested_reviewer,
     _orchestrator_spawn_record,
     _spy_on_sidecar_parses,
+    _table1_cols,
     _write_inline_reviewer,
     _write_orchestrator_round_session,
 )
 from ._routing_guard_helpers import _routing_deny_record
-from .conftest import _agent_use, _asst, _reviewer_yield_args, _write_jsonl
-
-_NO_DISPATCHES_TEXT = "No reviewer-agent dispatches found."
+from .conftest import _agent_use, _asst, _reviewer_yield_args, _skill_block, _write_jsonl
 
 
 def _epoch(ts: str) -> float:
-    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S.000Z").replace(tzinfo=UTC).timestamp()
+    return datetime.strptime(ts, _TIMESTAMP_FORMAT).replace(tzinfo=UTC).timestamp()
 
 
 def _printed_lines(capsys) -> list[str]:
@@ -54,16 +55,15 @@ class TestCoverageLinePrintGate:
         assert line == _expected_coverage_line(read, unreadable, unresolved)
 
     def test_a_count_of_a_thousand_or_more_prints_with_a_thousands_separator(self):
-        """Pins the printed text and the helper that spells it for the other tests, so neither can lose the separator."""
-        expected = (
-            "(review-orchestrator dispatches: 1,200 read, 3,456 had no readable transcript;"
-            " 12,345 reviewer dispatches on a read transcript had no sidecar and are not counted)"
-        )
+        """The line matches the helper that spells it for the other tests, and each count shows its separator."""
+        expected = _expected_coverage_line(1_200, 3_456, 12_345)
 
         line = reviewer_yield._orchestrator_coverage_line(_coverage_counts(1_200, 3_456, 12_345))
 
         assert line == expected
-        assert _expected_coverage_line(1_200, 3_456, 12_345) == expected
+        assert "1,200" in line
+        assert "3,456" in line
+        assert "12,345" in line
 
     def test_no_line_when_all_three_counts_are_zero(self):
         assert reviewer_yield._orchestrator_coverage_line(_coverage_counts(0, 0, 0)) is None
@@ -90,9 +90,8 @@ class TestCoverageLinePrintGate:
 
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
 
-        printed = _printed_lines(capsys)
-        assert _NO_DISPATCHES_TEXT in printed
-        assert _expected_coverage_line(0, 1, 0) in printed
+        assert _compute_reviewer_yield(fake_projects)["agg"] == {}
+        assert _expected_coverage_line(0, 1, 0) in _printed_lines(capsys)
 
     def test_an_unreadable_spawn_prints_the_line_beside_an_inline_reviewer(self, fake_projects, capsys):
         inline_records = _write_inline_reviewer(fake_projects, _SESSION_ID, "i1", _ZERO_FINDING_VERDICT)
@@ -102,9 +101,9 @@ class TestCoverageLinePrintGate:
 
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
 
-        printed = _printed_lines(capsys)
-        assert _NO_DISPATCHES_TEXT not in printed
-        assert _expected_coverage_line(0, 1, 0) in printed
+        out = capsys.readouterr().out
+        assert _table1_cols(out)["Dispatches"] == "1"
+        assert _expected_coverage_line(0, 1, 0) in [line.strip() for line in out.splitlines()]
 
     def test_no_line_prints_when_every_count_is_zero(self, fake_projects, capsys):
         inline_records = _write_inline_reviewer(fake_projects, _SESSION_ID, "i1", _ZERO_FINDING_VERDICT)
@@ -112,7 +111,7 @@ class TestCoverageLinePrintGate:
 
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
 
-        assert not [line for line in _printed_lines(capsys) if line.startswith("(review-orchestrator dispatches")]
+        assert not [line for line in _printed_lines(capsys) if line.startswith(_COVERAGE_LINE_PREFIX)]
 
 
 class TestCoverageCounts:
@@ -187,18 +186,30 @@ class TestCoverageCounts:
         assert data["orchestrator_reviewer_dispatches_unresolved"] == 1
         assert data["agg"]["staff-sdet"]["dispatches"] == 1
 
-    def test_a_hook_denied_orchestrator_spawn_prints_no_coverage_line(self, fake_projects, capsys):
+    def test_a_hook_denied_orchestrator_spawn_adds_no_coverage_count(self, fake_projects):
         """Guards against reading the spawn of a call the routing hook denied, which never ran."""
         _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
             _orchestrator_spawn_record("d1", ts=_SPAWN_TS),
             _routing_deny_record("d1", ts="2026-08-01T10:00:05.000Z"),
         ])
 
-        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
+        data = _compute_reviewer_yield(fake_projects)
 
-        printed = _printed_lines(capsys)
-        assert _NO_DISPATCHES_TEXT in printed
-        assert not [line for line in printed if line.startswith("(review-orchestrator dispatches")]
+        assert {key: data[key] for key in _coverage_counts(0, 0, 0)} == _coverage_counts(0, 0, 0)
+
+    def test_a_denied_spawn_beside_a_non_denied_code_review_block_on_one_record_counts_as_an_unreadable_transcript(
+        self, fake_projects,
+    ):
+        """Pins the documented blur: the record opens a round through its Skill block, so its denied spawn block
+        is read like any other and, with no sidecar, lands in the no-readable-transcript count though it never ran."""
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
+            _orchestrator_spawn_record("d1", ts=_SPAWN_TS, extra_blocks=(_skill_block("s1", "code-review"),)),
+            _routing_deny_record("d1", ts="2026-08-01T10:00:05.000Z"),
+        ])
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert data["orchestrator_transcript_read_errors"] == 1
 
     def test_the_same_spawn_with_no_denial_counts_as_an_unreadable_transcript_and_prints_the_line(
         self, fake_projects, capsys,
@@ -221,21 +232,37 @@ class TestWindow:
 
         assert "staff-sdet" not in data["agg"]
 
-    @pytest.mark.parametrize(
-        ("until_ts", "expected_parses"),
-        [(_epoch(_SPAWN_TS), 1), (_epoch(_RETURN_TS), 2)],
-        ids=["round_open_exactly_at_until", "round_open_before_until"],
-    )
-    def test_a_round_open_at_or_after_until_ts_leaves_its_orchestrator_transcript_unparsed(
-        self, until_ts, expected_parses, fake_projects, monkeypatch,
+    def test_a_round_open_at_until_ts_leaves_its_orchestrator_transcript_unparsed_where_one_before_it_parses_it(
+        self, fake_projects, monkeypatch,
     ):
-        """The session merge parses the orchestrator's transcript once. A second parse is the orchestrator read."""
+        """Compares the two runs, so the merge's own parse of the transcript cancels out and the difference is
+        the orchestrator read."""
         _write_orchestrator_round_session(fake_projects, [_nested_reviewer()])
+        orchestrator_sidecar = fake_projects / _SESSION_ID / "subagents" / "agent-o1.jsonl"
         parsed = _spy_on_sidecar_parses(monkeypatch)
 
-        _compute_reviewer_yield(fake_projects, until_ts=until_ts)
+        _compute_reviewer_yield(fake_projects, until_ts=_epoch(_SPAWN_TS))
+        parses_with_round_open_at_until = parsed.count(orchestrator_sidecar)
+        parsed.clear()
+        _compute_reviewer_yield(fake_projects, until_ts=_epoch(_RETURN_TS))
+        parses_with_round_open_before_until = parsed.count(orchestrator_sidecar)
 
-        assert parsed.count(fake_projects / _SESSION_ID / "subagents" / "agent-o1.jsonl") == expected_parses
+        assert parses_with_round_open_before_until - parses_with_round_open_at_until == 1
+
+    def test_a_round_open_record_with_no_timestamp_still_has_its_transcript_read_and_its_in_window_reviewer_scored(
+        self, fake_projects,
+    ):
+        """Guards against treating an unparseable timestamp as at or after until_ts, which would skip the read and
+        lose every in-window reviewer on that transcript with no coverage count to show it. The record is
+        outside the window, so it counts toward neither the read count nor the read-error count."""
+        round_records = _write_orchestrator_round_session(fake_projects, [_nested_reviewer()])
+        del round_records[0]["timestamp"]
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", round_records)
+
+        data = _compute_reviewer_yield(fake_projects, until_ts=_epoch(_RETURN_TS))
+
+        assert data["agg"]["staff-sdet"]["orchestrated"] == 1
+        assert (data["orchestrator_transcripts_read"], data["orchestrator_transcript_read_errors"]) == (0, 0)
 
     def test_a_nested_dispatch_at_exactly_since_ts_is_included(self, fake_projects):
         _write_orchestrator_round_session(fake_projects, [_nested_reviewer()], spawn_ts=_NESTED_DISPATCH_TS)
