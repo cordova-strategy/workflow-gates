@@ -1,4 +1,5 @@
-"""Tests for transcript_analysis/orchestrator_spawns.py, characterizing behavior moved from author_outcome.py."""
+"""Tests for transcript_analysis/orchestrator_spawns.py: finding and reading the own transcript of each
+review-orchestrator spawn on a round-open record."""
 from pathlib import Path
 
 import pytest

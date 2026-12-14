@@ -333,7 +333,7 @@ class TestOrchestratorRoundDiscovery:
 
 class TestMainThreadOnlySessions:
     def test_a_main_thread_only_session_reports_zero_orchestrated_and_zero_coverage_counts(self, fake_projects, capsys):
-        """Proves key presence only: the new keys exist and are zero. The cell and line checks below pin the output."""
+        """Pins the zero orchestrated count and the zero coverage counts in the data, and the Orch cell as "0"."""
         records = _write_inline_reviewer(fake_projects, _SESSION_ID, "i1", _ZERO_FINDING_VERDICT)
         _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", records)
 
@@ -347,11 +347,11 @@ class TestMainThreadOnlySessions:
             data["orchestrator_reviewer_dispatches_unresolved"],
         ) == (0, 0, 0)
 
-    def test_a_main_thread_only_session_keeps_its_existing_cells_and_prints_no_coverage_line_or_footer(
+    def test_a_main_thread_only_session_keeps_its_table_cells_and_prints_no_coverage_line_or_footer(
         self, fake_projects, capsys,
     ):
-        """Pins every pre-existing cell and line of a main-thread-only run, so the orchestrated population leaves
-        them unchanged."""
+        """Pins table 1's Dispatches, Found, Zero, Unclass and Findings cells and table 2's Dispatches, Cited,
+        Active, Edited and Rate cells of a main-thread-only run, which prints no coverage line or footer."""
         inline_records = _write_inline_reviewer(
             fake_projects, _SESSION_ID, "i1", _FINDINGS_VERDICT,
             dispatch_ts="2026-08-01T09:50:00.000Z", result_ts="2026-08-01T09:50:30.000Z",

@@ -17,14 +17,25 @@ from ._review_round_corpus_helpers import (
     _compute_reviewer_yield,
     _expected_coverage_line,
     _nested_reviewer,
+    _orchestrator_return_record,
     _orchestrator_spawn_record,
     _spy_on_sidecar_parses,
     _table1_cols,
     _write_inline_reviewer,
     _write_orchestrator_round_session,
+    _write_orchestrator_transcript,
 )
 from ._routing_guard_helpers import _routing_deny_record
-from .conftest import _agent_use, _asst, _reviewer_yield_args, _skill_block, _write_jsonl
+from .conftest import (
+    _agent_use,
+    _asst,
+    _reviewer_yield_args,
+    _skill_block,
+    _tool_result,
+    _user_msg,
+    _write_jsonl,
+    _write_subagent_dispatch,
+)
 
 
 def _epoch(ts: str) -> float:
@@ -230,6 +241,67 @@ class TestCoverageCounts:
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
 
         assert _expected_coverage_line(0, 1, 0) in _printed_lines(capsys)
+
+
+class TestUnresolvedPopulation:
+    def test_a_main_thread_reviewer_dispatch_with_no_sidecar_is_not_counted_as_unresolved_beside_a_read_orchestrator_round(
+        self, fake_projects, capsys,
+    ):
+        """Guards against counting a main-thread dispatch whose sidecar is missing, whether unconditionally or
+        because the session also holds a read orchestrator round: only the reviewer nested on that round is
+        unresolved."""
+        main_thread_records = [
+            _asst("claude-opus-4-7", ts="2026-08-01T09:50:00.000Z", content=[_agent_use("m1", "staff-sdet")]),
+            _user_msg([_tool_result("m1", "ok")], ts="2026-08-01T09:50:30.000Z"),
+        ]
+        _write_orchestrator_round_session(
+            fake_projects, [_nested_reviewer("n1", has_sidecar=False)], extra_records=main_thread_records,
+        )
+
+        data = _compute_reviewer_yield(fake_projects)
+        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
+
+        assert data["orchestrator_reviewer_dispatches_unresolved"] == 1
+        assert _expected_coverage_line(1, 0, 1) in _printed_lines(capsys)
+
+    def test_a_reviewer_with_no_sidecar_nested_under_a_general_purpose_dispatch_is_not_counted_as_unresolved(
+        self, fake_projects,
+    ):
+        """Guards against counting a sidecar-less reviewer on any sidechain transcript: the session also holds a
+        read orchestrator round, so only the dispatch's parent type keeps this one out."""
+        general_purpose_records = [
+            _asst("claude-opus-4-7", ts="2026-08-01T09:50:00.000Z", content=[_agent_use("g1", "general-purpose")]),
+            _user_msg([_tool_result("g1", "ok")], ts="2026-08-01T09:55:00.000Z"),
+        ]
+        _write_subagent_dispatch(
+            fake_projects, _SESSION_ID, "agent-g1", "g1",
+            [_asst("claude-sonnet-5", sidechain=True, ts="2026-08-01T09:51:00.000Z", content=[
+                _agent_use("g-n1", "staff-sdet"),
+            ])],
+            agent_type="general-purpose",
+        )
+        _write_orchestrator_round_session(
+            fake_projects, [_nested_reviewer("n1")], extra_records=general_purpose_records,
+        )
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert data["orchestrator_transcripts_read"] == 1
+        assert data["orchestrator_reviewer_dispatches_unresolved"] == 0
+
+    def test_a_sidecar_less_nested_reviewer_dispatched_twice_in_one_transcript_counts_once(self, fake_projects):
+        """Guards against counting dispatch blocks instead of distinct tool-use ids within a session."""
+        repeated_dispatch = _asst(
+            "claude-sonnet-5", sidechain=True, ts=_NESTED_DISPATCH_TS, content=[_agent_use("n1", "staff-sdet")],
+        )
+        _write_orchestrator_transcript(fake_projects, _SESSION_ID, "o1", [repeated_dispatch, repeated_dispatch])
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
+            _orchestrator_spawn_record("o1", ts=_SPAWN_TS), _orchestrator_return_record("o1", ts=_RETURN_TS),
+        ])
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert data["orchestrator_reviewer_dispatches_unresolved"] == 1
 
 
 class TestWindow:
