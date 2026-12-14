@@ -46,7 +46,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     hook_args,
     make_shim_env,
     read_log_lines,
-    recorded_tool_paths,
+    recorded_tool_paths_without_wrapper,
     recording_probe_script,
     run_audited,
     run_shim,
@@ -98,8 +98,7 @@ def _recording_wrapper_paths(tmp_path: Path) -> dict:
     stand_in = tmp_path / "wrapper-bin" / name
     stand_in.parent.mkdir()
     write_hook_script(stand_in, f'printf \'%s\\n\' "$*" >> "{tmp_path / "wrapper-argv"}"\nexec "{real}" "$@"\n')
-    paths = {key: value for key, value in recorded_tool_paths().items() if key not in ("timeout", "gtimeout")}
-    return {**paths, name: str(stand_in)}
+    return {**recorded_tool_paths_without_wrapper(), name: str(stand_in)}
 
 
 def _per_type_run(tmp_path: Path, sleep_for: dict, denier: str, *, deadline: int) -> tuple[dict, float, list[str], ShimEnv]:

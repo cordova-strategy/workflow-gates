@@ -89,6 +89,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     file_tool_payload,
     load_adapter,
     read_log_lines,
+    recorded_tool_paths_without_wrapper,
     shell_pre_payload,
     write_hook_script,
 )
@@ -468,6 +469,21 @@ class TestAgentAttribution:
     def test_a_classify_entry_with_no_gate_script_denies_an_empty_sets_write_as_stale(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
         output = decision(run_classify(env, tmp_path, marked(write_call(_workspace(tmp_path))), script=None))
+        _assert_stale_install(output)
+
+    def test_an_install_record_without_a_timeout_wrapper_denies_an_empty_sets_marked_write_as_stale(
+        self, tmp_path: Path
+    ) -> None:
+        """Only a hook-mode call requires the wrapper when it reads the record, so a `classify` call reaches the stale-install
+        verdict. The control's record holds a wrapper, and its empty set denies as unattributed."""
+        root = _workspace(tmp_path)
+        control_dir = tmp_path / "control"
+        control_dir.mkdir()
+        control_output = _marked_verdict(gates_env(control_dir), control_dir, root, "Write")
+        _assert_unattributed(control_output)
+
+        output = _marked_verdict(gates_env(tmp_path, tool_paths=recorded_tool_paths_without_wrapper()), tmp_path, root, "Write")
+
         _assert_stale_install(output)
 
     @pytest.mark.parametrize("state", ["missing", "not-executable"])

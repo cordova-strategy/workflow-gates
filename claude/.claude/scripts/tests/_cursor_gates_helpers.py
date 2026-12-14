@@ -76,7 +76,7 @@ ENTRY_TEMP_PREFIX = ".entry-"
 ROOT_ID = "conv-0000-4000-8000-11"
 CHILD_ID = "conv-0000-4000-8000-13"
 NESTED_CHILD_ID = "conv-0000-4000-8000-14"
-# A recorded Cursor `subagent_id` shape: 85 characters, which fails the session-id grammar.
+# A recorded Cursor `subagent_id` shape of 85 characters.
 LONG_SUBAGENT_ID = "toolu_" + "a1B2c3D4e5" * 7 + "f6G7h8I9j"
 assert len(LONG_SUBAGENT_ID) == 85
 

@@ -31,6 +31,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     load_json,
     load_shim,
     recorded_tool_paths,
+    recorded_tool_paths_without_wrapper,
     shim_argv,
     write_sh_script,
 )
@@ -725,7 +726,7 @@ class TestLaunchGuard:
                     "routed_config_dir": str(config_dir),
                     "contract_version": SHIM_MODULE.CONTRACT_VERSION,
                     "tool_paths": {
-                        **{k: v for k, v in recorded_tool_paths().items() if k not in ("timeout", "gtimeout")},
+                        **recorded_tool_paths_without_wrapper(),
                         "python3": sys.executable,
                         "timeout": str(gone),
                     },
