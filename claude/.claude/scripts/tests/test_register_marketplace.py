@@ -40,9 +40,7 @@ def _make_claude_full_shim(
     always reports no installed user-scope plugins. `plugin install` is a
     no-op that also logs the installed plugin id when `plugin_install_log` is
     given, so tests can assert on the `enabledPlugins` install loop; callers
-    that only care about marketplace registration can omit it.
-    `fail_marketplace_add` makes `marketplace add` exit non-zero without
-    logging."""
+    that only care about marketplace registration can omit it."""
     marketplace_list_json = json.dumps(marketplace_entries)
     install_log_repr = repr(str(plugin_install_log)) if plugin_install_log else "None"
     shim = textwrap.dedent(f"""\

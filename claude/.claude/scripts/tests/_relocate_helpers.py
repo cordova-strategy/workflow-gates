@@ -168,8 +168,8 @@ def _make_claude_shim(
     fail_subcommands: frozenset[str] = frozenset(),
 ) -> None:
     """`fail_subcommands` may name only "add", which then exits non-zero
-    instead of logging. The `remove` arm only logs: no production path runs
-    `remove`, so a test asserts its log stays empty."""
+    instead of logging. No production path runs `remove`, so a test asserts
+    its log stays empty."""
     marketplace_list_json = json.dumps(marketplace_entries)
     fail_subcommands_repr = repr(set(fail_subcommands))
     shim = textwrap.dedent(f"""\
