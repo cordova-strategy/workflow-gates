@@ -766,8 +766,8 @@ case "$SUBCOMMAND" in
     # Call tally: the calls that can run without a timeout, which are the points where an append can hang.
     # Hashing is an in-memory pipe that cannot hang, so the sha256sum and awk
     # pairs that only hash are left out.
-    # Each append makes capped _lib_jq calls to build LINE, to parse it back and
-    # for the dedup check. An engineer SETTLED and a carry add one more to clean
+    # Each append makes capped _lib_jq calls to build LINE, to parse it back,
+    # for the dedup check and for the pass-kind notice. An engineer SETTLED and a carry add one more to clean
     # the text they print.
     # The retention sweep passes a fixed floor rather than resolving one
     # dynamically, so it adds no further call for the window.
@@ -793,6 +793,7 @@ case "$SUBCOMMAND" in
       printf 'review-ledger.sh: could not write the ledger row to %s. The row was not recorded.\n' "$LEDGER_FILE" >&2
       exit 2
     fi
+    _review_ledger_note_pass_kind_conflict "$LEDGER_FILE" "$SESSION_ID" "$ROUND" "$PASS_KIND" "$DISPOSITION"
 
     if [ "$DECIDED_BY" = carry ]; then
       _review_ledger_carry_line "$REF" "$FINDING" "$_REVIEW_LEDGER_REF_INFO"

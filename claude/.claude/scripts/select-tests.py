@@ -339,7 +339,7 @@ HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/_cursor_payloads.py",
     "claude/.claude/hooks/tests/_cursor_adapter_namespace.py",
     "claude/.claude/hooks/tests/_cursor_identity_fixtures.py",
-    "claude/.claude/hooks/tests/_review_ledger_pass_kind_texts.py",
+    "claude/.claude/hooks/tests/_review_ledger_helpers.py",
     "claude/.claude/hooks/tests/test_config_lib.py",
     "claude/.claude/hooks/tests/test_review_ledger_script.py",
 })

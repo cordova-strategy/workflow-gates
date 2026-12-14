@@ -208,9 +208,9 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
     - A pass kind belongs to a round, as "To compare two rounds" below forms rounds. A round's pass kind is the one value its rows at schema 8 or more hold. A round with no such row, or with two values among them, has an unknown pass kind, which is none of the four.
     - Every row of a round counts under its round's pass kind, a row below schema 8 included. A pair's tally of round N+1's rows therefore counts under round N+1's pass kind.
     - A row below schema 8 takes its round's pass kind on the round number alone, so the count is only as good as that session's round sequence.
-    - A CONSULT row is left out of its round, as "To compare two rounds" has it. It counts under its own `pass_kind`, or as unknown below schema 8 even when its round has a known pass kind.
-    - A STOP row is left out of its round too, because it records a stop's answer and no finding. It counts under its own `pass_kind`, or as unknown below schema 8 even when its round has a known pass kind. STOP rows began at schema 7, so a STOP row below schema 8 is a schema-7 row.
+    - A CONSULT or STOP row is left out of its round, as "To compare two rounds" has it. It counts under its own `pass_kind`, or as unknown below schema 8 even when its round has a known pass kind. STOP rows began at schema 7, so a STOP row below schema 8 is a schema-7 row.
     - The value is the appending session's declaration. Nothing checks it against the diff the round reviewed.
+    - An append whose round already holds a row at schema 8 or more with a different `pass_kind` still lands and exits 0, and prints a stderr notice naming the stored kind and saying the round now reads as an unknown pass kind.
     - `pass_kind` is in the dedup key, so an append that repeats a landed row with another value is not a retry:
       - A ref-less row or a carry lands as a second row. Its round then holds two values, and a per-row tally counts that finding twice.
       - Any other `--ref` row is rejected as no longer live, so a landed `--ref` row's pass kind is final.

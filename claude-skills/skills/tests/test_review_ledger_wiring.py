@@ -54,9 +54,8 @@ class TestReviewLedgerAuthoringEffortLiteral:
 
 
 class TestReviewLedgerPassKindLiteral:
-    """Each of code-review's five append templates carries `--pass-kind` once. The
-    Step 0.1 short-circuit template passes `staged`, and the other four pass the
-    `<kind>` Step 0.1 fixes."""
+    """The flag-parity tests compare per-subcommand flag sets, so one template carrying `--pass-kind` satisfies
+    them. A template that drops or doubles the flag needs this per-template pin."""
 
     @staticmethod
     def _append_template_spans(text: str) -> list[str]:

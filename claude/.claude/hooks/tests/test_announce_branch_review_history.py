@@ -21,9 +21,9 @@ from helpers import (
 )
 from validate_skill_structure import parse_frontmatter
 
+from ._review_ledger_helpers import _append_args
 from .conftest import _review_ledger_path, _seed_session, requires_jq
 from .test_bash_floor import SUB_FLOOR_BASH, requires_sub_floor_bash
-from .test_review_ledger_script import _append_args
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-branch-review-history.sh"
 REGISTERED_COMMAND = "~/.claude/hooks/announce-branch-review-history.sh"

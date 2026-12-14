@@ -5,14 +5,9 @@ import re
 
 import pytest
 
-from ._review_ledger_pass_kind_texts import (
+from ._review_ledger_helpers import (
     CURRENT_SCHEMA_VERSION,
     PASS_KIND_MISSING_MESSAGE,
-    pass_kind_unknown_message,
-    words_listed_after_pass_one_of,
-)
-from .conftest import _seed_session
-from .test_review_ledger_script import (
     SID,
     _append_args,
     _clean_args,
@@ -24,7 +19,11 @@ from .test_review_ledger_script import (
     _ledger_rows,
     _logged_id,
     _run,
+    pass_kind_conflict_notice,
+    pass_kind_unknown_message,
+    words_listed_after_pass_one_of,
 )
+from .conftest import _seed_session
 
 
 def _skill_pass_kind_words() -> list[str]:
@@ -137,3 +136,26 @@ class TestReviewLedgerPassKind:
         assert result.returncode == 0, result.stderr
         decision, successor_row = _ledger_rows(_ledger_path(isolated_home, git_repo))
         assert (decision["pass_kind"], successor_row["pass_kind"]) == ("staged", "cumulative")
+
+    def test_a_second_kind_in_one_round_lands_and_prints_a_notice_naming_the_first_kind(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+        first = _run(_append_args(finding="first finding", pass_kind="staged"), cwd=git_repo, home=isolated_home)
+
+        second = _run(
+            _append_args(finding="second finding", pass_kind="cumulative"), cwd=git_repo, home=isolated_home
+        )
+
+        assert (first.returncode, second.returncode) == (0, 0)
+        assert pass_kind_conflict_notice("1", "staged") not in first.stderr
+        assert pass_kind_conflict_notice("1", "staged") in second.stderr
+        rows = _ledger_rows(_ledger_path(isolated_home, git_repo))
+        assert [row["pass_kind"] for row in rows] == ["staged", "cumulative"]
+
+    def test_a_second_row_of_the_same_kind_in_one_round_prints_no_notice(self, isolated_home, git_repo):
+        _seed_session(isolated_home, SID)
+        assert _run(_append_args(finding="first finding"), cwd=git_repo, home=isolated_home).returncode == 0
+
+        second = _run(_append_args(finding="second finding"), cwd=git_repo, home=isolated_home)
+
+        assert second.returncode == 0, second.stderr
+        assert pass_kind_conflict_notice("1", "staged") not in second.stderr

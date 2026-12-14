@@ -21,7 +21,6 @@ from pathlib import Path
 import pytest
 from helpers import (
     CLAUDE_DIR,
-    SCRIPTS_DIR,
     _make_git_blocking_on_arg,
     _make_git_exiting_with_status,
     _make_git_recording_argv,
@@ -40,7 +39,13 @@ from transcript_analysis import author_outcome, ledger_dispositions
 
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
 sys.path.insert(0, str(CLAUDE_DIR))
-from hooks.tests._review_ledger_pass_kind_texts import CURRENT_SCHEMA_VERSION  # noqa: E402
+from hooks.tests._review_ledger_helpers import (  # noqa: E402
+    CURRENT_SCHEMA_VERSION,
+    ROUND_CAP_VERDICT_LISTING,
+    ROUND_CAP_VERDICTS,
+    _git_output,
+    _run,
+)
 from hooks.tests.test_config_lib import _locale_that_widens_ascii_ranges  # noqa: E402
 from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _DEDUP_KEY_CHANGES,
@@ -49,16 +54,12 @@ from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _NO_LANE_KINDS_HINT,
     _PIN_NOTE,
     _STATE_NOTE,
-    _git_output,
     _lines_containing,
-    _run,
     _utf8_locale,
 )
 
+from ._review_ledger_lib_helpers import _bash, _call
 from .conftest import _clean_env
-
-_HOOKS_LIB = CLAUDE_DIR / "hooks" / "_lib.sh"
-_LIB = SCRIPTS_DIR / "_review-ledger-lib.sh"
 
 _DELIM_START = "<!-- code-review:deferred:start -->"
 _DELIM_END = "<!-- code-review:deferred:end -->"
@@ -69,26 +70,6 @@ _SUCCESSOR_ID = "bbbbbbbbbbbb"
 _CARRY_ID = "cccccccccccc"
 _BLOCK_TEXT = "def settled_block():\n    return 1\n"
 _SESSION_ID_LIKE = "sess" + "-" + "0" * 8  # a stand-in id, built at runtime, never rendered
-
-
-def _bash(
-    body: str, *, stdin: str | None = None, env: dict | None = None, cwd: Path | None = None,
-) -> subprocess.CompletedProcess:
-    """Run `body` after sourcing the two libs under `set -u`. The process exit
-    status is the last command's. Output is decoded without newline
-    translation, so a carriage return in a rendered PR body survives."""
-    script = f"set -u\n. {shlex.quote(str(_HOOKS_LIB))}\n. {shlex.quote(str(_LIB))}\n{body}\n"
-    completed = subprocess.run(
-        ["bash", "-c", script], capture_output=True, input=None if stdin is None else stdin.encode(),
-        env={**os.environ, **(env or {})}, cwd=cwd, check=False,
-    )
-    return subprocess.CompletedProcess(
-        completed.args, completed.returncode, completed.stdout.decode(), completed.stderr.decode(),
-    )
-
-
-def _call(function: str, *args: str, **kwargs) -> subprocess.CompletedProcess:
-    return _bash(f"{function} " + " ".join(shlex.quote(arg) for arg in args), **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -316,15 +297,12 @@ class TestValidateFlagsQuoteLength:
 # Round-cap verdict rows
 # ---------------------------------------------------------------------------
 
-_ROUND_CAP_VERDICTS = ("re-plan", "noise", "one-defect")
-
-
 def _validate_round_cap_verdict(finding: str, rationale: str, source: str = "n/a") -> subprocess.CompletedProcess:
     return _call("_review_ledger_validate_non_finding", "CONSULT", finding, rationale, source)
 
 
 class TestValidateRoundCapVerdict:
-    @pytest.mark.parametrize("verdict", _ROUND_CAP_VERDICTS)
+    @pytest.mark.parametrize("verdict", ROUND_CAP_VERDICTS)
     def test_each_round_cap_verdict_is_accepted(self, verdict):
         result = _validate_round_cap_verdict("", verdict)
 
@@ -345,7 +323,7 @@ class TestValidateRoundCapVerdict:
 
         assert result.returncode == 1
         assert "--rationale" in result.stderr
-        assert "Pass one of: re-plan, noise, one-defect" in result.stderr
+        assert ROUND_CAP_VERDICT_LISTING in result.stderr
 
     def test_a_present_finding_is_rejected_by_flag_name(self):
         result = _validate_round_cap_verdict("a finding", "noise")

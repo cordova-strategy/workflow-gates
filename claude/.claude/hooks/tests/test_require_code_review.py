@@ -41,8 +41,8 @@ from helpers import (
     write_marker,
 )
 
+from ._review_ledger_helpers import _append_args
 from .conftest import _review_ledger_path, _seed_session
-from .test_review_ledger_script import _append_args
 
 CODE_REVIEW_HOOK = HOOKS_DIR / "require-code-review.sh"
 CODE_REVIEW_SKILL = SKILLS_DIR / "code-review" / "SKILL.md"

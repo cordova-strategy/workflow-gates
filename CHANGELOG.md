@@ -168,7 +168,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - **Migration:** pre-flight item 1 can establish a branch as solo-contributor from that log, so the engineer no longer needs to say so.
   - The skill's word "personal" becomes "solo-contributor" throughout. The change is live on `git pull`.
 - **`review-ledger.sh append` now requires `--pass-kind` and records it on each row.**
-  - Each new row stores `pass_kind` (`staged`, `cumulative`, `review-pr` or `other`), and `schema_version` is now 8. `docs/scripts.md`'s `review-ledger.sh` entry says how to read rows written before schema 8.
+  - Each new row stores `pass_kind` (`staged`, `cumulative`, `review-pr` or `other`), and `schema_version` is now 8. `docs/scripts.md`'s `review-ledger.sh` entry says how to read rows written before schema 8. An `append` whose round already holds a row of another kind still lands and prints a stderr notice naming the stored kind.
   - `/code-review` passes the value on every append, and `/ready-for-review`'s disposition record is no longer the home of a pass's kind.
   - **Migration:** an `append` without a valid `--pass-kind` now exits 2 and writes nothing, and the rejection says what each value means. Any caller outside the stowed `/code-review` skill must pass the flag.
   - A session that loaded `/code-review` before the pull may keep its old skill text, so each of its appends is rejected (exit 2, nothing written) until the call carries `--pass-kind`, and a value picked from the rejection hint is that session's own reading of the round. Restart any session that loaded `/code-review` before the pull: a restart avoids a rejected first call and a pass kind guessed from the rejection hint.

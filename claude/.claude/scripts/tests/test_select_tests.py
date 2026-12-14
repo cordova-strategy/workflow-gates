@@ -2837,8 +2837,8 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert "claude/.claude/scripts/tests/test_diff_size_ack.py" in result.target_paths
 
-    def test_shared_review_ledger_pass_kind_texts_change_selects_the_pass_kind_lib_test(self):
-        result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_review_ledger_pass_kind_texts.py"])
+    def test_shared_review_ledger_helpers_change_selects_the_pass_kind_lib_test(self):
+        result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_review_ledger_helpers.py"])
         assert result.is_full_suite is False
         assert "claude/.claude/scripts/tests/test_review_ledger_lib_pass_kind.py" in result.target_paths
 
@@ -2847,7 +2847,7 @@ class TestCursorAdapterSelection:
     """The Cursor adapter's files are read by tests in a tree the blanket domain rules do not reach.
 
     The importer audit also covers the hooks-tests helper modules that scripts tests import:
-    `_cursor_payloads`, `_cursor_identity_fixtures` and `_review_ledger_pass_kind_texts`.
+    `_cursor_payloads`, `_cursor_identity_fixtures` and `_review_ledger_helpers`.
     """
 
     @pytest.mark.parametrize(
@@ -2904,7 +2904,7 @@ class TestCursorAdapterSelection:
     _HOOKS_TESTS_FIXTURE_MODULES = (
         "_cursor_payloads",
         "_cursor_identity_fixtures",
-        "_review_ledger_pass_kind_texts",
+        "_review_ledger_helpers",
     )
 
     @staticmethod

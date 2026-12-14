@@ -28,8 +28,8 @@ from helpers import edit_input as _edit_input
 from helpers import multiedit_input as _multiedit_input
 from helpers import write_input as _write_input
 
+from ._review_ledger_helpers import _clean_args
 from .conftest import _review_ledger_path, _seed_session
-from .test_review_ledger_script import _clean_args
 
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
