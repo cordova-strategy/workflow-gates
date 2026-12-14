@@ -167,9 +167,9 @@ def _make_claude_shim(
     add_log: Path,
     fail_subcommands: frozenset[str] = frozenset(),
 ) -> None:
-    """`fail_subcommands` names which of {"remove", "add"} should exit
-    non-zero instead of logging -- for pinning sync_marketplace_registration's
-    explicit error-handling around those calls."""
+    """`fail_subcommands` may name only "add", which then exits non-zero
+    instead of logging. The `remove` arm only logs: no production path runs
+    `remove`, so a test asserts its log stays empty."""
     marketplace_list_json = json.dumps(marketplace_entries)
     fail_subcommands_repr = repr(set(fail_subcommands))
     shim = textwrap.dedent(f"""\
@@ -187,9 +187,6 @@ def _make_claude_shim(
             sys.exit(0)
 
         if is_subcommand("plugin", "marketplace", "remove"):
-            if "remove" in fail_subcommands:
-                print("simulated remove failure", file=sys.stderr)
-                sys.exit(1)
             with open({str(remove_log)!r}, "a") as f:
                 f.write(args[3] + chr(10))
             sys.exit(0)

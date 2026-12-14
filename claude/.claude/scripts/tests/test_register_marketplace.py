@@ -32,6 +32,7 @@ def _make_claude_full_shim(
     marketplace_remove_log: Path,
     marketplace_add_log: Path,
     plugin_install_log: Path | None = None,
+    fail_marketplace_add: bool = False,
 ) -> Path:
     """Handles marketplace list/remove/add plus `plugin list --json` and
     `plugin install` — the full set of `claude` subcommands
@@ -39,7 +40,9 @@ def _make_claude_full_shim(
     always reports no installed user-scope plugins. `plugin install` is a
     no-op that also logs the installed plugin id when `plugin_install_log` is
     given, so tests can assert on the `enabledPlugins` install loop; callers
-    that only care about marketplace registration can omit it."""
+    that only care about marketplace registration can omit it.
+    `fail_marketplace_add` makes `marketplace add` exit non-zero without
+    logging."""
     marketplace_list_json = json.dumps(marketplace_entries)
     install_log_repr = repr(str(plugin_install_log)) if plugin_install_log else "None"
     shim = textwrap.dedent(f"""\
@@ -48,6 +51,7 @@ def _make_claude_full_shim(
 
         args = sys.argv[1:]
         install_log = {install_log_repr}
+        fail_marketplace_add = {fail_marketplace_add!r}
 
         def is_subcommand(*parts):
             return args[:len(parts)] == list(parts)
@@ -62,6 +66,9 @@ def _make_claude_full_shim(
             sys.exit(0)
 
         if is_subcommand("plugin", "marketplace", "add"):
+            if fail_marketplace_add:
+                print("simulated add failure", file=sys.stderr)
+                sys.exit(1)
             with open({str(marketplace_add_log)!r}, "a") as f:
                 f.write(args[3] + chr(10))
             sys.exit(0)
@@ -301,6 +308,44 @@ class TestSettingsFileResolution:
         assert "private-plugin@private-marketplace" not in _read_log(install_log)
         assert _read_log(install_log) == ["some-plugin@claude-config"]
         assert "not registered for this profile" in result.stdout
+
+
+class TestMarketplaceAddFailure:
+    def test_failed_repoint_aborts_before_any_plugin_install(self, tmp_path: Path) -> None:
+        """A failing `marketplace add` over a claude-config entry recorded at
+        a stale path must abort the run under set -e, before the enabledPlugins
+        install loop runs."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps({"enabledPlugins": {"some-plugin@claude-config": True}})
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        add_log = tmp_path / "add.log"
+        remove_log = tmp_path / "remove.log"
+        install_log = tmp_path / "install.log"
+        stale_path = tmp_path / "old-repo-that-moved-away"
+        _make_claude_full_shim(
+            bin_dir,
+            [{"name": "claude-config", "source": "directory", "path": str(stale_path)}],
+            remove_log,
+            add_log,
+            install_log,
+            fail_marketplace_add=True,
+        )
+
+        result = _run_register_marketplace_script(
+            _REGISTER_MARKETPLACE_SH,
+            home=home,
+            extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        )
+
+        assert result.returncode != 0
+        assert "re-registering claude-config" in result.stdout
+        assert "simulated add failure" in result.stderr
+        assert _read_log(install_log) == []
+        assert _read_log(remove_log) == []
 
 
 class TestSelfLocation:
