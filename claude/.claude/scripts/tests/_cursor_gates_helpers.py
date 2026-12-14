@@ -13,8 +13,10 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import types
 from collections.abc import Callable
 from pathlib import Path
@@ -668,9 +670,22 @@ REFERENCE_CALLS = {
 }
 
 
-def workspace_repo(tmp_path: Path) -> Path:
-    """A git repo with a tracked file, a plan file and an ignored `agent-reviews/`, which the workspace root names."""
-    root = (tmp_path / "workspace").resolve()
+HOOK_SCRATCH_EXEMPT_PREFIX = "/tmp/"  # deny-reviewer-tree-mutation.sh allows a write path starting with this literal text
+OUTSIDE_SCRATCH_BASE = "/var/tmp"  # world-writable on macOS and Linux, and never under the exempt prefix
+
+
+def workspace_repo(request: pytest.FixtureRequest) -> Path:
+    """A git repo with a tracked file, a plan file and an ignored `agent-reviews/`, which the workspace root names.
+
+    It sits outside the hook's scratch exemption, which pytest's `tmp_path` falls under by default on Linux, so a deny of a
+    tracked path is a real verdict.
+    """
+    try:
+        base = Path(tempfile.mkdtemp(prefix="cursor-gates-", dir=OUTSIDE_SCRATCH_BASE))
+    except OSError:
+        pytest.fail(f"this test needs a writable {OUTSIDE_SCRATCH_BASE} directory")
+    request.addfinalizer(lambda: shutil.rmtree(base, ignore_errors=True))
+    root = (base / "workspace").resolve()
     (root / "src").mkdir(parents=True)
     (root / ".claude" / "plans").mkdir(parents=True)
     (root / TRACKED_FILE).write_text("a\n")
@@ -684,7 +699,12 @@ def workspace_repo(tmp_path: Path) -> Path:
 
 
 def reference_verdict(env, root: Path, call: Call, agent: tuple[str, str] | None) -> tuple[str, str]:
-    """The hook's own verdict and reason on the Claude-shaped payload, written out here and not taken from the shim."""
+    """The hook's own verdict and reason on the Claude-shaped payload, written out here and not taken from the shim.
+
+    A root under the hook's scratch exemption would pass a write the hook denies, so such a root fails the run.
+    """
+    if str(root).startswith(HOOK_SCRATCH_EXEMPT_PREFIX):
+        pytest.fail(f"fixture error: workspace {root} is under {HOOK_SCRATCH_EXEMPT_PREFIX}, which the hook exempts from denial")
     payload = {
         "hook_event_name": "PreToolUse",
         "session_id": PARENT_ID,

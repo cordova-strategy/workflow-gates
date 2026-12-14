@@ -848,13 +848,13 @@ class TestAgentAttribution:
 
     @pytest.mark.parametrize("cause", ["no-start", ENTRY_PUBLISH_FAILED])
     def test_masking_a_restricted_subagents_missing_entry_beside_a_general_purpose_sibling(
-        self, tmp_path: Path, cause: str
+        self, tmp_path: Path, request: pytest.FixtureRequest, cause: str
     ) -> None:
         """The masking limit in `docs/cursor-adapter.md` Limitations, "Subagent attribution": beside a `general-purpose`
         sibling, a review-only subagent with no entry of its own meets none of its type's agent-keyed hook bars, marker release
         included. The Task call covers the Agent class, which `gate-agent-tools.sh` keeps outside its union."""
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = workspace_repo(request)
         plant_entry(env, PERMISSIVE_TYPE, "general-purpose-sibling")
         if cause == ENTRY_PUBLISH_FAILED:
             start = start_payload(root, REVIEW_ONLY_TYPE)

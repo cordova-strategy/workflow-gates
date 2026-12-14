@@ -39,7 +39,7 @@ from ._cursor_gates_helpers import (
     workspace_repo,
 )
 from ._cursor_install_helpers import agent_file
-from ._cursor_shim_helpers import SHIM_MODULE
+from ._cursor_shim_helpers import SHIM_MODULE, _workspace
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -203,11 +203,18 @@ class TestAgentKeyedTwinRuns:
             ("PostToolUse", "deny-reviewer-tree-mutation.sh", "Grep"),
         ]
 
+    def test_a_reference_verdict_on_a_root_under_the_hooks_scratch_exemption_fails_the_run(self, tmp_path: Path) -> None:
+        """The hook exempts such a root's writes, so a deny read against it would be a pass and prove nothing."""
+        with pytest.raises(pytest.fail.Exception, match="exempts from denial"):
+            reference_verdict(gates_env(tmp_path), Path("/tmp/x"), REFERENCE_CALLS["reviewer-tracked-write"], None)
+
     @pytest.mark.parametrize("call_id", list(REFERENCE_CALLS))
-    def test_each_twin_run_takes_the_hooks_own_verdict_for_each_entry_class(self, tmp_path: Path, call_id: str) -> None:
+    def test_each_twin_run_takes_the_hooks_own_verdict_for_each_entry_class(
+        self, tmp_path: Path, request: pytest.FixtureRequest, call_id: str
+    ) -> None:
         call = REFERENCE_CALLS[call_id]
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = workspace_repo(request)
         for class_name, agent_type in [*CLASSES.items(), (UNMARKED, None)]:
             expected = "deny" if class_name in call.deny_for else "pass"
             agent = None if agent_type is None else (agent_type, LONG_SUBAGENT_ID)
@@ -224,12 +231,12 @@ class TestAgentKeyedTwinRuns:
 
     @pytest.mark.parametrize("hook", list(MIXED_SET_CALLS))
     def test_a_mixed_set_denies_with_the_denying_types_reason_whichever_entry_sorts_first(
-        self, tmp_path: Path, hook: str
+        self, tmp_path: Path, request: pytest.FixtureRequest, hook: str
     ) -> None:
         call_id, denying_class = MIXED_SET_CALLS[hook]
         call = REFERENCE_CALLS[call_id]
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = workspace_repo(request)
         denier = CLASSES[denying_class]
         assert reference_verdict(env, root, call, (denier, FIRST_ID))[0] == "deny"
         assert reference_verdict(env, root, call, (PERMISSIVE_TYPE, FIRST_ID))[0] == "pass"
@@ -244,10 +251,12 @@ class TestAgentKeyedTwinRuns:
             texts.append(output["agent_message"])
         assert texts[0] == texts[1]
 
-    def test_two_deniers_on_a_marker_write_carry_the_reason_of_the_first_type_in_sorted_order(self, tmp_path: Path) -> None:
+    def test_two_deniers_on_a_marker_write_carry_the_reason_of_the_first_type_in_sorted_order(
+        self, tmp_path: Path, request: pytest.FixtureRequest
+    ) -> None:
         call = REFERENCE_CALLS["marker-write"]
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = workspace_repo(request)
         first_type = min(REVIEW_ONLY_TYPE, CODE_WRITER_TYPE)
         texts = []
         for review_id, writer_id in ((FIRST_ID, SECOND_ID), (SECOND_ID, FIRST_ID)):
@@ -263,7 +272,7 @@ class TestAgentKeyedTwinRuns:
     def test_the_agent_tools_gate_names_both_denying_types_in_sorted_order(self, tmp_path: Path) -> None:
         """The reach control for the union's pass rows: the one row where the gate denies on a two-entry set."""
         env = gates_env(tmp_path, table={"zeta-reader": ["Read"], "alpha-reader": ["Read"]})
-        root = workspace_repo(tmp_path)
+        root = _workspace(tmp_path)
         texts = []
         for zeta_id, alpha_id in ((FIRST_ID, SECOND_ID), (SECOND_ID, FIRST_ID)):
             clear_active_sets(env)
@@ -280,7 +289,7 @@ class TestAgentKeyedTwinRuns:
     def test_the_agent_tools_gate_passes_a_plan_architect_shell_call_beside_general_purpose(self, tmp_path: Path) -> None:
         """The gate takes the union of the set's lists, and `general-purpose` has no agent file, so it permits Shell."""
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = _workspace(tmp_path)
         shell = marked(shell_pre_payload(root, "echo hello"))
         plant_entry(env, PLAN_WRITER_TYPE, FIRST_ID)
         alone = decision(run_classify(env, tmp_path, shell))
@@ -293,13 +302,13 @@ class TestAgentKeyedTwinRuns:
             assert decision(run_classify(env, tmp_path, shell)) == {}, (plan_writer_id, permissive_id)
 
     def test_a_writer_beside_a_review_only_sibling_takes_the_running_sibling_sentence_and_a_one_type_set_does_not(
-        self, tmp_path: Path
+        self, tmp_path: Path, request: pytest.FixtureRequest
     ) -> None:
         """The one-type controls run in this test, so the absence assertions cannot pass on a sentence constant that no
         longer matches the shim's."""
         call = REFERENCE_CALLS["reviewer-tracked-write"]
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = workspace_repo(request)
         assert reference_verdict(env, root, call, (REVIEW_ONLY_TYPE, FIRST_ID))[0] == "deny"
         plant_entry(env, CODE_WRITER_TYPE, FIRST_ID)
         assert twin_verdict(env, tmp_path, root, call, marked_call=True) == {}
@@ -326,11 +335,13 @@ class TestAgentKeyedTwinRuns:
             assert RUNNING_SIBLING_TEXT not in one_type["agent_message"]
 
     @pytest.mark.parametrize("hook", list(MIXED_SET_CALLS))
-    def test_two_entries_of_one_type_with_different_ids_give_equal_verdicts(self, tmp_path: Path, hook: str) -> None:
+    def test_two_entries_of_one_type_with_different_ids_give_equal_verdicts(
+        self, tmp_path: Path, request: pytest.FixtureRequest, hook: str
+    ) -> None:
         call_id, denying_class = MIXED_SET_CALLS[hook]
         call = REFERENCE_CALLS[call_id]
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = workspace_repo(request)
         denier = CLASSES[denying_class]
         first = reference_verdict(env, root, call, (denier, FIRST_ID))
         second = reference_verdict(env, root, call, (denier, SECOND_ID))
@@ -344,7 +355,7 @@ class TestAgentKeyedTwinRuns:
     ) -> None:
         """A planted file meets the entry grammar a publish does, so the character never reaches a hook's input."""
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = _workspace(tmp_path)
         plant_entry(env, subagent_type, LONG_SUBAGENT_ID)
         output = twin_verdict(env, tmp_path, root, REFERENCE_CALLS["plan-writer-off-plan-create"], marked_call=True)
         assert is_deny(output), output
@@ -358,7 +369,7 @@ class TestShimCommandBytes:
     @pytest.mark.parametrize("marked_call", [True, False], ids=["marked", "unmarked"])
     def test_an_agent_keyed_hook_receives_the_agents_command_byte_for_byte(self, tmp_path: Path, marked_call: bool) -> None:
         env = gates_env(tmp_path)
-        root = workspace_repo(tmp_path)
+        root = _workspace(tmp_path)
         record = tmp_path / "received.json"
         (tmp_path / "stand-in").mkdir()
         stand_in = recording_probe_script(tmp_path / "stand-in" / "deny-reviewer-tree-mutation.sh", record)
