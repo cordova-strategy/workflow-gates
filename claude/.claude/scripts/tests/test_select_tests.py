@@ -1749,6 +1749,7 @@ class TestSelectPytestTargets:
         assert set(result.target_paths) == {
             _mod.SKILLS_TESTS_DIR, _mod.TICKET_REFERENCE_DISCIPLINE_TEST_PATH,
             *_mod.HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR,
+            *_mod.SCRIPTS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR,
         }
 
     def test_skill_management_scripts_shell_script_change_falls_open(self):
@@ -2229,11 +2230,16 @@ class TestSelectPytestTargets:
         assert result.reason == "empty-diff"
         assert result.target_paths == _mod.FULL_SUITE_TARGETS
 
+    def test_the_cursor_adapter_doc_selects_the_scripts_test_that_reads_its_tier_record(self):
+        result = _mod.select_pytest_targets(["docs/cursor-adapter.md"])
+        assert result.is_full_suite is False
+        assert _selection_covers(result.target_paths, "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py")
+
     def test_agents_dir_change_selects_the_declared_agents_dir_readers(self):
         result = _mod.select_pytest_targets(["claude/.claude/agents/code-writer.md"])
         assert result.is_full_suite is False
         assert set(result.target_paths) == {
-            _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR, _mod.REVIEW_BENCH_TEST_GLOB,
+            _mod.HOOKS_TESTS_DIR, _mod.SKILLS_TESTS_DIR, _mod.SCRIPTS_TESTS_DIR, _mod.REVIEW_BENCH_TEST_GLOB,
             _mod.TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH,
         } | {
             getattr(_mod, target_attribute)
@@ -2881,6 +2887,13 @@ class TestCursorAdapterSelection:
         assert "claude/.claude/scripts/tests/test_cursor_adapter_shim_outcomes.py" in result.target_paths
         assert _mod.HOOKS_TESTS_DIR in result.target_paths
 
+    def test_the_active_set_module_selects_the_declared_scripts_tests_that_import_it(self):
+        """No scripts test imports it directly, since a scripts helper does, and the importer scan reads only test files."""
+        result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_cursor_active_set.py"])
+        assert result.is_full_suite is False
+        assert set(_mod.SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES) <= set(result.target_paths)
+        assert _mod.HOOKS_TESTS_DIR in result.target_paths
+
     def test_the_identity_fixtures_module_selects_every_scripts_test(self):
         result = _mod.select_pytest_targets(["claude/.claude/hooks/tests/_cursor_identity_fixtures.py"])
         assert result.is_full_suite is False
@@ -3428,6 +3441,7 @@ _FILE_TARGETS: frozenset[str] = frozenset({
     *_mod.HOOKS_TESTS_IMPORTING_CONFIG,
     *_mod.SKILLS_TESTS_IMPORTING_CONFIG,
     *_mod.HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR,
+    *_mod.SCRIPTS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR,
     *_mod.SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER,
     *_mod.SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES,
     _mod.NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
