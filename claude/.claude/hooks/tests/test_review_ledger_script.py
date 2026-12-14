@@ -248,7 +248,7 @@ class TestReviewLedgerSessionIdValidation:
 class TestReviewLedgerAppendHappyPath:
     def test_append_creates_ledger_with_expected_fields(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)
-        result = _run(_append_args(source="foo.py:12"), cwd=git_repo, home=isolated_home)
+        result = _run(_append_args(source="foo.py:12", pass_kind="staged"), cwd=git_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
         ledger = _ledger_path(isolated_home, git_repo)
         assert ledger.exists()
@@ -3948,7 +3948,7 @@ class TestReviewLedgerShow:
                 "event_time": "2024-01-01T00:00:00Z",
             }) + "\n"
         )
-        _run(_append_args(finding="current row", round="2"), cwd=git_repo, home=isolated_home)
+        _run(_append_args(finding="current row", round="2", pass_kind="cumulative"), cwd=git_repo, home=isolated_home)
 
         result = _run(["show"], cwd=git_repo, home=isolated_home)
 
@@ -3959,7 +3959,7 @@ class TestReviewLedgerShow:
         assert "session_id" not in rows[0]
         assert "pass_kind" not in rows[0]
         assert rows[1]["session_id"] == SID
-        assert rows[1]["pass_kind"] == "staged"
+        assert rows[1]["pass_kind"] == "cumulative"
         assert _show_header(result)["rows"] == "2"
 
     def test_show_merges_the_branch_and_session_files_in_event_time_order(self, isolated_home, git_repo):

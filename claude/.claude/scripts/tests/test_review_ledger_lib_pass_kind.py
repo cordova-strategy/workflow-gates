@@ -72,9 +72,11 @@ def _note_conflict(
 
 class TestNotePassKindConflict:
     def test_a_stored_row_of_another_kind_in_the_same_round_prints_a_notice_naming_the_stored_kind(self, tmp_path):
-        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="staged")])
+        ledger = _write_ledger(
+            tmp_path / "ledger.jsonl", [_stored_row(session_id="session-a", round=1, pass_kind="staged")]
+        )
 
-        result = _note_conflict(ledger, pass_kind="cumulative")
+        result = _note_conflict(ledger, session_id="session-a", round="1", pass_kind="cumulative")
 
         assert result.returncode == 0, result.stderr
         assert pass_kind_conflict_notice("1", "staged") in result.stderr
@@ -128,9 +130,11 @@ class TestNotePassKindConflict:
         assert (result.returncode, result.stderr) == (0, "")
 
     def test_a_stored_kind_holding_a_control_character_is_printed_without_it(self, tmp_path):
-        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="bad\x1b[31mkind")])
+        ledger = _write_ledger(
+            tmp_path / "ledger.jsonl", [_stored_row(session_id="session-a", round=1, pass_kind="bad\x1b[31mkind")]
+        )
 
-        result = _note_conflict(ledger)
+        result = _note_conflict(ledger, session_id="session-a", round="1", pass_kind="cumulative")
 
         assert "\x1b" not in result.stderr
         assert pass_kind_conflict_notice("1", "bad [31mkind") in result.stderr
