@@ -43,15 +43,14 @@
 #      claude-config not found, an unusable backup dir), or --repair could not
 #      move a dangling link into the backup dir (`could not move ... into ...`).
 #      That move fails mid-run, so entries moved before it stay in the backup
-#      dir and the output names each.
-#      A failing `claude` stow or write after the move exits with that
-#      command's own status, which can be any code, 1, 2 and 3 included.
-#      Stow 2.4.1 was observed to return 1 for a conflict and 2 for a missing
-#      package directory. Stow 2.3.1 (Ubuntu 24.04) also aborts the unstow
-#      step on a real file at a tracked entry's path, where 2.4.1 skips it.
-#      Neither code is defined by this script or documented by Stow.
-#      The status alone therefore does not identify the cause.
-#      A 3 from that stow or write comes with no closing --repair line.
+#      dir and the output names each. Before the move, Stow 2.3.1 (Ubuntu 24.04)
+#      aborts the unstow on a real file where the package has an entry, where
+#      2.4.1 skips it. A failing `claude` stow or write after the move exits
+#      with that command's own status, which can be any code, 1, 2 and 3
+#      included. Stow 2.4.1 was observed to return 1 for a conflict and 2 for a
+#      missing package directory. Neither code is defined by this script or
+#      documented by Stow. The status alone therefore does not identify the
+#      cause. A 3 from that stow or write comes with no closing --repair line.
 #      The last `unstowing`, `moving`, `mv failed`, `re-stowing at` or
 #      `stowing at` line the output printed identifies it, and
 #      docs/repo-relocation.md maps each to the state it leaves.
@@ -1072,6 +1071,7 @@ relocate_repo() {
   unstow_claude_package "$current_repo"
 
   echo "[relocate-claude-config] moving $current_repo -> $new_path"
+  # A failed cross-filesystem mv can leave a partial copy at the destination, or a partly removed source after a full copy; the re-run refuses an existing destination.
   if ! mv -- "$current_repo" "$new_path"; then
     err "mv failed while relocating '$current_repo' -> '$new_path' — re-linking the claude package's tracked entries from '$current_repo' so ~/.claude and ~/.local/bin keep working. Diagnose the failure (disk space, permissions, a cross-device rename) and re-run once resolved."
     mkdir -p "$HOME/.claude" "$HOME/.local/bin"

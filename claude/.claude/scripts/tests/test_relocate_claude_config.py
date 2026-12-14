@@ -669,6 +669,8 @@ class TestPersonalSkillsRelinkFailure:
         assert result.returncode == expected_exit_status, result.stderr
         if package_dir == "claude/.claude":
             # Stow 2.3.1 aborts the unstow, before the move, where 2.4.1 skips the file and refuses at the re-stow.
+            # On 2.3.1 this arm covers only that pre-move abort; the no-adopt guarantee for the re-stow is pinned by
+            # TestRelocateClaudeStowArgumentsMatchInstallSh in claude/.claude/hooks/tests/test_stow_packages.py.
             # Either is a legitimate refusal, so assert only what both versions share.
             assert ".claude/notes.md" in result.stderr, "the exit came from Stow's refusal of the conflicting file"
             assert _UNTRACKED_LISTING_WARNING_FRAGMENT not in result.stderr, "the untracked-entry listing succeeded"

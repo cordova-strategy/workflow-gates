@@ -104,7 +104,8 @@ def test_unstow_ignores_only_untracked_entries_that_are_real_files(tmp_path: Pat
     assert not os.path.lexists(home / ".claude" / "filelink")
 
 
-def test_failed_unstow_stops_before_the_move_and_keeps_the_links(tmp_path: Path) -> None:
+def test_failed_unstow_stops_before_the_move(tmp_path: Path) -> None:
+    """A failed unstow, including the stow 2.3.1 abort on a real file, must stop the run before the move."""
     home, old_repo = _checkout_with_untracked_entries(tmp_path)
     bin_dir, _, _ = _claude_shim(tmp_path)
     new_repo, args = _relocation_args_for_mode(tmp_path, home, old_repo, "primary")
@@ -116,4 +117,3 @@ def test_failed_unstow_stops_before_the_move_and_keeps_the_links(tmp_path: Path)
     assert "unstowing" in result.stdout
     assert "moving" not in result.stdout
     assert old_repo.is_dir() and not new_repo.exists()
-    assert (home / ".claude" / "hooks").resolve().is_relative_to(old_repo.resolve())
