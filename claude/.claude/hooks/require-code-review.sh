@@ -27,7 +27,7 @@
 #   markers when they stage different diffs. The read globs across it,
 #   because the stored hash — not the filename — is what proves the review
 #   covered this diff. Reading the session key as an authorization predicate
-#   would deny a resumed session (new session_id) a review it already
+#   would deny a forked or fresh session (new session_id) a review it already
 #   completed against the identical staged state.
 # - The marker auto-invalidates as soon as the staging area changes, so
 #   re-staging after review correctly forces a re-review.

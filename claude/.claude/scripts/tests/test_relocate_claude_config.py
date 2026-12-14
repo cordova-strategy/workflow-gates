@@ -24,9 +24,12 @@ from helpers import link_bash_into
 from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
     _SCRIPT,
+    _UNTRACKED_LISTING_WARNING_FRAGMENT,
     _backup_entry_names,
     _claude_shim,
+    _fixture_git,
     _last_nonempty_line,
+    _make_git_checkout,
     _make_repo,
     _read_log,
     _relocation_args_for_mode,
@@ -302,10 +305,10 @@ class TestClaudeCliMissing:
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home)
 
-        # A PATH containing every external tool this run reaches (readlink,
+        # A PATH containing the external tools this run needs to finish (readlink,
         # dirname, basename, mv, mkdir, stow, install, cat, head, tr) and bash for
-        # its shebang, but no claude -- so `command -v claude` fails. Mirrors
-        # test_cleanup_merged_branches.py's TestGhMissing technique.
+        # its shebang, but no claude, git, python3 or env -- so `command -v claude` fails.
+        # Mirrors test_cleanup_merged_branches.py's TestGhMissing technique.
         min_bin = tmp_path / "min_bin"
         min_bin.mkdir()
         for tool in ("readlink", "dirname", "basename", "mv", "mkdir", "stow", "install", "cat", "head", "tr"):
@@ -638,20 +641,50 @@ class TestPersonalSkillsRelinkFailure:
         assert "no dangling stow-managed entries found to quarantine" in retry.stdout
         assert not (home / ".claude-config-relocate-backup").exists()
 
-    def test_conflicting_real_file_is_kept_not_adopted(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("package_dir", "expected_exit_status"),
+        [("claude-skills", 3), ("claude/.claude", 1)],
+        ids=["claude-skills", "claude"],
+    )
+    def test_conflicting_real_file_is_kept_not_adopted(
+        self, tmp_path: Path, package_dir: str, expected_exit_status: int
+    ) -> None:
         """A plain stow refuses a real file at a package path, where --adopt
-        would move it into the package and link it in its place."""
+        would move it into the package and link it in its place. A refused
+        claude-skills re-link exits 3, and a refused claude stow exits with
+        Stow's conflict status, 1."""
         home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
-        (old_repo / "claude-skills" / "notes.md").write_text("package notes\n")
+        old_repo = _make_git_checkout(tmp_path, "old-repo")
         _stow(old_repo, home)
+        (old_repo / package_dir / "notes.md").write_text("package notes\n")
+        _fixture_git(tmp_path, old_repo, "add", "-A")
+        _fixture_git(tmp_path, old_repo, "commit", "-q", "-m", "package notes")
         user_notes = home / ".claude" / "notes.md"
         user_notes.write_text("my own notes\n")
         bin_dir, _, _ = _claude_shim(tmp_path)
+        new_repo = home / "new-repo"
 
-        result = _run_script(str(home / "new-repo"), home=home, bin_dir=bin_dir)
+        result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
 
-        assert result.returncode == 3, result.stderr
+        assert result.returncode == expected_exit_status, result.stderr
+        if package_dir == "claude/.claude":
+            # Stow 2.3.1 aborts the unstow, before the move, where 2.4.1 skips the file and refuses at the re-stow.
+            # On 2.3.1 this arm covers only that pre-move abort; the no-adopt guarantee for the re-stow is pinned by
+            # TestRelocateClaudeStowArgumentsMatchInstallSh in claude/.claude/hooks/tests/test_stow_packages.py.
+            # Either is a legitimate refusal, so assert only what both versions share.
+            assert ".claude/notes.md" in result.stderr, "the exit came from Stow's refusal of the conflicting file"
+            assert _UNTRACKED_LISTING_WARNING_FRAGMENT not in result.stderr, "the untracked-entry listing succeeded"
+            # The checkout sits at exactly one path, the one the last progress line names.
+            moved = "re-stowing at" in result.stdout
+            assert new_repo.is_dir() == moved
+            assert old_repo.is_dir() != moved
+            assert "unstowing" in result.stdout
+            checkout = new_repo if moved else old_repo
+            assert (checkout / package_dir / "notes.md").read_text() == "package notes\n"
+        else:
+            assert new_repo.is_dir(), "the exit came from a stow, not from an earlier refusal"
+            _assert_relink_failure_reported(result.stderr)
+            assert (new_repo / package_dir / "notes.md").read_text() == "package notes\n"
         assert user_notes.is_file() and not user_notes.is_symlink()
         assert user_notes.read_text() == "my own notes\n"
 

@@ -170,7 +170,13 @@ def sweep(config_dir: str, dry_run: bool) -> tuple[int, int, list[str], int]:
             # PID, so the numeric-PID test below would always misread it as
             # a dead marker. Permanently exempt, unlike the review-pr
             # suffixes below.
-            if entry_name.endswith(".planmode-path"):
+            # .run-started is ready-for-review's empty run record. It must
+            # outlive its session's PID, so a session continued with `claude
+            # --resume` can still run `marker.sh resume ready-for-review`.
+            # Only `marker.sh deactivate ready-for-review` removes it, so the
+            # record of a session that never runs it (`/clear`,
+            # `--fork-session`, a kill) stays, with no age limit.
+            if entry_name.endswith((".planmode-path", ".run-started")):
                 continue
 
             in_review_pr_dir = dir_name == ".review-pr-active.d"

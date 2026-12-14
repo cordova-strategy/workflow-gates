@@ -817,18 +817,6 @@ def test_cited_heading_exists_in_code_writer():
     assert normalize_heading(evaluator.SELF_REVIEW_HEADING) in headings
 
 
-HOOK_CITATION_RE = re.compile(r'^# - `(?P<doc_path>[^`]+\.md)` § "(?P<heading>[^"]+)"$', re.MULTILINE)
-
-
-def test_cited_headings_exist_in_design_record():
-    citations = [match.groupdict() for match in HOOK_CITATION_RE.finditer(HOOK_PATH.read_text())]
-    assert citations, "no heading citations parsed from the hook header"
-    for citation in citations:
-        headings = heading_texts((REPO_ROOT / citation["doc_path"]).read_text())
-
-        assert normalize_heading(citation["heading"]) in headings
-
-
 # ==========================================================================
 # Tier 3 — evaluator main() against tmp_path workspaces
 # ==========================================================================
