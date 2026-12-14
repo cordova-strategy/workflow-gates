@@ -248,7 +248,6 @@ def remove_set_directory(path):
 
 
 def entry_host(shim, data):
-    """("unreadable", None) for an entry the shim's reader rejects, else ("ok", the host PID or None when it names none)."""
     if shim.parse_active_entry(data) is None:
         return "unreadable", None
     host = shim.parse_strict_json(data).get(shim.ENTRY_HOST_KEY)

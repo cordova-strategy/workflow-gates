@@ -675,7 +675,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
       - The hook gets `CLAUDE_CONFIG_DIR` set to the routed dir, `CLAUDE_CONFIG_ADAPTER_SESSION_ID` set to the call's session id, `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_PID` removed, and a `PATH` of the recorded tool directories followed by `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`.
       - The hook never receives `CLAUDE_CONFIG_ADAPTER_HOST_PID`, because it walks to its own host.
       - The shim opens no file the agent names.
-      - Under Cursor, a whole-file overwrite of an existing plan file reaches the plan-writer gate as `Edit` and passes it. Claude Code names it a Write and denies it. See the Limitations bullet on subagent bars.
+      - Under Cursor, a whole-file overwrite of an existing plan file reaches the plan-writer gate as `Edit` and passes it. Claude Code names it a Write and denies it.
       - A hook output stream past 1 MiB takes the output-cap refusal at once. The hook keeps running until it ends or its time left runs out.
     - Output: exit 0 with one JSON document on stdout. A hook's allow maps to `{}`, so Cursor's own approval flow decides. A fail-closed entry denies on a crash, a timeout, a missing or non-executable script, a non-zero exit other than 2, unusable output and the shim's own refusals, and an informational entry (`--fail-open`) prints `{}` for those.
     - Faults: a fault of any kind ends the run with exit 1 and empty stderr. The generated launch guard around the interpreter call turns that into the entry's deny document or `{}`.

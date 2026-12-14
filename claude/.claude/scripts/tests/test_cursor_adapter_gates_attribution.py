@@ -428,7 +428,7 @@ class TestAgentAttribution:
         plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         _assert_stale_install(_marked_verdict(env, tmp_path, _workspace(tmp_path), "Write"))
 
-    def test_an_install_from_before_attribution_denies_an_empty_sets_write_as_stale_and_passes_its_read(
+    def test_a_record_without_the_table_denies_an_empty_sets_write_as_stale_and_passes_its_read(
         self, tmp_path: Path
     ) -> None:
         """Such an install publishes no entry, so every set is empty, and the unattributed text would misname the cause."""

@@ -1638,8 +1638,7 @@ def list_active_set(directory):
 
 
 def read_active_entry(path):
-    """The entry file's bytes. Opens without following a link or blocking on a FIFO, and raises OSError for any file that
-    is not regular or holds more than ENTRY_MAX_BYTES."""
+    """A planted link, FIFO or oversized entry raises OSError rather than redirecting, hanging or flooding the reader."""
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
@@ -1718,7 +1717,6 @@ def read_active_set(state_dir, parent_id):
 
 
 def field_shape(payload, field):
-    """`<field>:<shape>` for a value that is absent or null, not a string, or empty, and None for a non-empty string."""
     value = payload.get(field)
     if value is None:
         return f"{field}:absent"
@@ -1833,8 +1831,7 @@ def run_attribution(call, facts, payload, record, deadline_at):
 
 
 def attribution_install_is_current(arguments, record):
-    """Whether the install publishes and checks entries: an install from before attribution records no allowlist table,
-    and its `classify` entry names no gate script."""
+    """Whether the install publishes and checks entries."""
     return (
         bool(arguments.script)
         and agent_tools_table_is_usable(record.get(AGENT_TOOLS_RECORD_KEY))
@@ -1853,7 +1850,8 @@ def unreadable_entry_refusal(cause):
 def unattributed_verdict(facts, unreadable_cause, install_is_current):
     """The verdict for a marked call whose set is empty or holds an unreadable entry. Raises Refusal unless it passes.
 
-    A stale install comes first, because an install from before attribution leaves every set empty."""
+    A stale install comes first, because an install that recorded no allowlist table registered no subagentStart entry, so
+    every set is empty."""
     if facts.cursor_tool in UNATTRIBUTED_PASS_TOOLS:
         return
     if not install_is_current:
@@ -1931,7 +1929,6 @@ def marked_timeout(refusal, runs, types, entries):
 
 
 def is_decisive(mapped):
-    """Whether a run's mapped result ends a marked call's run sequence: a deny, an ask or a fault."""
     return mapped["out"].get("permission") in ("deny", "ask") or mapped["outcome"] in RUN_FAULT_OUTCOMES
 
 
