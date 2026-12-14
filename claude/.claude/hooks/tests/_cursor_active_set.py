@@ -18,9 +18,9 @@ ACTIVE_SET_DIR = "active-set"
 ENTRY_ID_KEY = "subagent_id"
 ENTRY_TYPE_KEY = "subagent_type"
 ENTRY_HOST_KEY = "host_pid"
-# The most characters a start's type or id may hold, and the most bytes an entry file may hold: two such fields, each of
-# characters that the shim writes as 12-byte surrogate-pair escapes, plus the keys and a host PID (256 * 2 * 12 + 128).
+# The most characters a start's type or id may hold.
 ENTRY_FIELD_MAX_CHARS = 256
+# The most bytes an entry file may hold: two fields of 256 characters at 12 bytes each, plus 128 bytes for the keys and host PID.
 ENTRY_MAX_BYTES = 6272
 # The install record's key for the allowlist table.
 AGENT_TOOLS_RECORD_KEY = "agent_tools"

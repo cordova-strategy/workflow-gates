@@ -239,7 +239,7 @@ verdict = "split pending"
 seam = "Branch classification (`classify_branch`, `merged_row_by_tip_ancestry`, `print_skip_reason_lines`, `checked_out_skip_line`) apart from root discovery (`discover_repo_roots`, `read_configured_roots`) and the per-repo body (`run_repo_cleanup`)"
 
 ["claude/.claude/scripts/cursor-adapter/hook-shim.py"]
-ceiling = 2389
+ceiling = 2386
 verdict = "structural exception"
 reason = "Generated commands run it as `python3 -I -S hook-shim.py`, so no neighbouring module reaches it (`docs/scripts.md`, the bullet that begins `hook-shim.py` runs one unchanged hook; the `hook-shim.py` module docstring)."
 

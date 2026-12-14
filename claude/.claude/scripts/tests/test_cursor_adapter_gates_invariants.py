@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without, skip_without_timeout_binary
+from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, _hook_class, build_path_without, skip_without_timeout_binary
 
 from ._cursor_gates_helpers import (
     ADAPTER_DIR,
@@ -214,7 +214,7 @@ class TestAdapterGateInvariants:
 
     @pytest.mark.parametrize("gate", ADAPTER_GATES, ids=lambda gate: gate.name)
     def test_the_gate_is_a_gate_class_hook(self, gate: Path) -> None:
-        assert "\n# hook-class: gate\n" in gate.read_text()
+        assert _hook_class(gate) == "gate"
 
     def test_every_generated_adapter_gate_entry_is_fail_closed(self) -> None:
         adapter = load_adapter()
