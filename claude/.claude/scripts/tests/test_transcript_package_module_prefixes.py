@@ -165,6 +165,8 @@ TEST_FILES = (
     "test_transcript_scope_active_account.py",
     "test_transcript_scope_no_redact.py",
     "test_transcript_reviewer_yield_redaction.py",
+    "test_transcript_reviewer_yield_orchestrator.py",
+    "test_transcript_reviewer_yield_orchestrator_coverage.py",
     "test_transcript_skill_reinjection.py",
     "test_transcript_orchestrator_spawns.py",
     "test_transcript_corpus.py",

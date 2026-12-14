@@ -228,7 +228,7 @@ def detect_round_windows(
     block and a spawn block is one round. A /slash tag lives on a user record.
 
     Public (no leading underscore): author_outcome.py, review_trace.py,
-    routing_guard.py, and the review-bench miner
+    reviewer_yield.py, routing_guard.py, and the review-bench miner
     (evals/review_bench/mine_review_rounds.py) are further consumers.
     routing_guard.py and the miner also call round_opened_by_spawn.
     author_outcome.py reads only each window's own open_idx/skill (its own

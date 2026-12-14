@@ -1,9 +1,21 @@
 """Tests for `reviewer-yield --redact`: untracked agent types print as agent-type-<N> in both tables."""
+import logging
 import sys
+import warnings
 
 import pytest
 from transcript_analysis import cli, redaction, reviewer_yield
 
+from ._review_round_corpus_helpers import (
+    _LEAK_CORPUS_COVERAGE_COUNTS,
+    _LEAK_CORPUS_META_READ_ERRORS,
+    _LEAK_CORPUS_REVIEWER_DISPATCHES,
+    _expected_coverage_line,
+    _expected_share_line,
+    _leak_sentinel,
+    _texts_carrying_leak_sentinel,
+    _write_orchestrator_reviewer_leak_corpus,
+)
 from .conftest import (
     _agent_use,
     _asst,
@@ -96,6 +108,88 @@ class TestReviewerYieldRedact:
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args(redact=False))
 
         _assert_raw_output(capsys.readouterr().out)
+
+
+def _assert_leak_corpus_moved_every_printed_count(out: str, reviewer_label: str) -> None:
+    """Each channel of the leak corpus moved a printed count, so the run reached the tables with the corpus read."""
+    first_table = _table_cols(
+        out, header_contains="AgentType", row_contains=reviewer_label, row_startswith=True, occurrence=FIRST_TABLE,
+    )
+    # The reviewer type and the three nested reviewers' ids.
+    assert (first_table["Dispatches"], first_table["Orch"]) == (
+        str(_LEAK_CORPUS_REVIEWER_DISPATCHES), str(_LEAK_CORPUS_REVIEWER_DISPATCHES),
+    )
+    second_table = _table_cols(
+        out, header_contains="AgentType", row_contains=[reviewer_label, FINDINGS_FOUND_BUCKET],
+        row_startswith=True, occurrence=SECOND_TABLE,
+    )
+    # The relative citation and the sentinel cwd, the write blob's citation and each code-writer's edit. Cited
+    # stays below Dispatches because the third reviewer cites only its own findings target.
+    assert (second_table["Cited"], second_table["Active"], second_table["Edited"]) == ("2", "2", "2")
+    printed_lines = [line.strip() for line in out.splitlines()]
+    # The orchestrator, unreadable-spawn and unresolved-reviewer ids.
+    assert _expected_coverage_line(*_LEAK_CORPUS_COVERAGE_COUNTS) in printed_lines
+    assert _expected_share_line((2, 2), (0, 0)) in printed_lines
+    # The malformed `.meta.json` the corpus plants, counted and excluded.
+    assert f"({_LEAK_CORPUS_META_READ_ERRORS} meta.json files failed to parse, excluded)" in printed_lines
+
+
+class TestLeakSentinelDetector:
+    def test_a_stream_a_log_record_and_a_warning_each_carrying_a_sentinel_are_all_reported(self, caplog, recwarn):
+        leaking_stream = f"printed {_leak_sentinel('stream')}"
+        leaking_log_message = f"logged {_leak_sentinel('log')}"
+        leaking_warning_message = f"warned {_leak_sentinel('warning')}"
+        logging.getLogger(__name__).warning(leaking_log_message)
+        warnings.warn(leaking_warning_message, UserWarning, stacklevel=1)
+
+        carrying = _texts_carrying_leak_sentinel(leaking_stream, caplog, recwarn)
+
+        assert carrying == [leaking_stream, leaking_log_message, leaking_warning_message]
+
+    def test_a_clean_stream_log_record_and_warning_are_not_reported(self, caplog, recwarn):
+        logging.getLogger(__name__).warning("logged nothing sensitive")
+        warnings.warn("warned of nothing sensitive", UserWarning, stacklevel=1)
+
+        carrying = _texts_carrying_leak_sentinel("printed nothing sensitive", caplog, recwarn)
+
+        assert carrying == []
+
+    @pytest.mark.parametrize("truncated_length", [8, 12])
+    def test_a_session_id_sentinel_cut_to_the_length_a_command_prints_is_reported(
+        self, truncated_length, caplog, recwarn,
+    ):
+        truncated_session_id = _leak_sentinel("session-id")[:truncated_length]
+
+        carrying = _texts_carrying_leak_sentinel(f"session {truncated_session_id}", caplog, recwarn)
+
+        assert carrying == [f"session {truncated_session_id}"]
+
+
+class TestReviewerYieldOrchestratedLeak:
+    def test_no_sentinel_reaches_any_stream_and_every_channel_moved_a_printed_count(
+        self, fake_projects, stub_repo_tracked_agent_types, capfd, caplog, recwarn,
+    ):
+        stub_repo_tracked_agent_types()
+        _write_orchestrator_reviewer_leak_corpus(fake_projects)
+        caplog.set_level(logging.DEBUG)
+
+        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args(redact=True))
+
+        captured = capfd.readouterr()
+        assert _texts_carrying_leak_sentinel(captured.out + captured.err, caplog, recwarn) == []
+        _assert_leak_corpus_moved_every_printed_count(captured.out, "agent-type-1")
+
+    def test_without_redact_no_sentinel_reaches_any_stream_and_the_tracked_type_prints_raw(
+        self, fake_projects, capfd, caplog, recwarn,
+    ):
+        _write_orchestrator_reviewer_leak_corpus(fake_projects, reviewer_type=TRACKED_AGENT_TYPE)
+        caplog.set_level(logging.DEBUG)
+
+        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
+
+        captured = capfd.readouterr()
+        assert _texts_carrying_leak_sentinel(captured.out + captured.err, caplog, recwarn) == []
+        _assert_leak_corpus_moved_every_printed_count(captured.out, TRACKED_AGENT_TYPE)
 
 
 class TestReviewerYieldRedactThroughMain:

@@ -5,7 +5,7 @@ the session's flat subagents/ directory that corpus._index_subagent_dispatches j
 dispatch by `toolUseId`. iter_spawn_transcripts yields one item per spawn block, carrying that
 sidecar's parsed records. Each caller keeps its own projection of those records.
 
-Caller: author_outcome.py.
+Callers: author_outcome.py and reviewer_yield.py.
 
 Imports corpus and review_rounds by module (attribute access), matching review_rounds.py's
 own cross-module discipline.
@@ -62,7 +62,7 @@ def iter_spawn_transcripts(
     `round_open_indices` must come from a round-open detector over the same `records`.
     `dispatch_index` is used as passed, and is meant to come from corpus._index_subagent_dispatches
     for the same `jsonl`. The generator does not check which session a passed index belongs to, so
-    an index from another session attributes that session's sidecars. The one caller passes none.
+    an index from another session attributes that session's sidecars.
     Otherwise it is built from corpus._index_subagent_dispatches(jsonl) at most once, and only when
     a spawn block exists.
     """
