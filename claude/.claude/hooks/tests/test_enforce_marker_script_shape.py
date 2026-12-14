@@ -28,6 +28,7 @@ from helpers import edit_input as _edit_input
 from helpers import multiedit_input as _multiedit_input
 from helpers import write_input as _write_input
 
+from ._review_ledger_helpers import _clean_args
 from .conftest import _review_ledger_path, _seed_session
 
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
@@ -2926,10 +2927,7 @@ class TestReviewLedgerStatePaths:
         env = {**os.environ, "HOME": str(isolated_home)}
         env.pop("CLAUDE_CONFIG_DIR", None)
         subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"),
-                "append", "code-review", "--disposition", "CLEAN", "--round", "1",
-            ],
+            ["bash", str(SCRIPTS_DIR / "review-ledger.sh"), *_clean_args()],
             cwd=git_repo, env=env, check=True, capture_output=True,
         )
         written = _review_ledger_path(isolated_home, git_repo, "sess-ledger-test")

@@ -340,6 +340,7 @@ HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/_cursor_active_set.py",
     "claude/.claude/hooks/tests/_cursor_adapter_namespace.py",
     "claude/.claude/hooks/tests/_cursor_identity_fixtures.py",
+    "claude/.claude/hooks/tests/_review_ledger_helpers.py",
     "claude/.claude/hooks/tests/test_config_lib.py",
     "claude/.claude/hooks/tests/test_review_ledger_script.py",
 })
@@ -427,6 +428,7 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_cursor_adapter_translate.py",
     "claude/.claude/scripts/tests/test_diff_size_ack.py",
     "claude/.claude/scripts/tests/test_review_ledger_lib.py",
+    "claude/.claude/scripts/tests/test_review_ledger_lib_pass_kind.py",
     "claude/.claude/scripts/tests/test_review_pr_lib.py",
     "claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py",
     "claude/.claude/scripts/tests/test_transcript_publication_scope.py",

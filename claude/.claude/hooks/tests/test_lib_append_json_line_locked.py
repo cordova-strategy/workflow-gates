@@ -23,15 +23,12 @@ from pathlib import Path
 import pytest
 from helpers import HOOKS_DIR
 
+from ._review_ledger_helpers import REVIEW_LEDGER_SCRIPT, _iter_lib_append_json_line_locked_call_sites
 from .conftest import _dead_pid
 from .test_lib_append_line_locked import (
     _EARLY_RETURN_CEILING_SECONDS,
     _LOCK_HOLD_SECONDS,
     _RETRY_BUDGET_SECONDS,
-)
-from .test_review_ledger_script import (
-    REVIEW_LEDGER_SCRIPT,
-    _iter_lib_append_json_line_locked_call_sites,
 )
 
 LIB_SH = HOOKS_DIR / "_lib.sh"
