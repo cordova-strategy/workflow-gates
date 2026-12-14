@@ -504,7 +504,7 @@ _PINNED_RIPPLE_CARRY_FORWARD_CLAUSE = (
     "missing or partial fix is a new finding for any reviewer that "
     "sees it, whichever agent raised the row. It re-flags a site an "
     "earlier fix or verdict rewrote only under a different rule than "
-    "the one behind the rewrite, or for a fact the rewrite dropped, "
+    "the one behind the rewrite, "
     "and when its fix would move a site back toward its earlier "
     "wording it names the finding it contradicts."
 )
