@@ -2594,6 +2594,11 @@ _LIB_SHELL_PARSE_MAX_BYTES=65536
 _LIB_SHELL_PARSE_NO_PYTHON3_STATUS=127
 _LIB_SHELL_PARSE_NO_SHFMT_STATUS=6
 _LIB_SHELL_PARSE_SHFMT_FAULT_STATUS=8
+# The status _lib_shell_parse_probe returns when the probe's words differ from the expected ones.
+_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS=9
+# The status _lib_shfmt_dependency_cause returns when shfmt reports a version below the floor in _config.sh.
+# It is a version verdict, not a parse status, so a caller must not map it through the parse clause table.
+_LIB_SHFMT_BELOW_FLOOR_STATUS=10
 
 # _lib_shell_parse CMD PROJECTION [CAP_SECONDS]
 # Parses CMD with shfmt and prints the PROJECTION of its syntax tree that shell-syntax-tree.py makes.
@@ -2703,9 +2708,356 @@ _lib_shell_parse_failure_clause() {
     "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS") printf 'shfmt is not on PATH' ;;
     "$_LIB_SHELL_PARSE_OVERSIZE_STATUS") printf 'the command is over the %s-byte parse cap' "$_LIB_SHELL_PARSE_MAX_BYTES" ;;
     "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS") printf 'the parse step failed: shfmt exited with an error, or the parse rejected a command known to be valid bash' ;;
+    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against' ;;
     "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS") printf 'python3 or awk is not on PATH or not runnable' ;;
     *) printf "a tool in the parse or extraction step failed (exit %s): python3, its cap wrapper, awk, or the temp file that awk's here-string can need" "$status" ;;
   esac
+}
+
+# The command _lib_shell_parse_probe parses, and never runs.
+# It holds each node type that can hold a command, each binary operator and an array and a for-list literal.
+# A cd stands in for the command in each position, each with its own argument, so a dropped position shows in the words.
+# Its heredoc is at the top level with the delimiter EOF, and it holds no carriage return and no extglob.
+# Its two function definitions start after a space so the function-liveness scan does not read them as _lib.sh functions.
+# SC2016 suggests double quotes, which would expand the text, and the value is this literal command text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_PROBE_COMMAND='git commit -F msg.txt
+gh pr create --body-file "$F"
+cd a1 && cd a2 || cd a3
+cd b1 | cd b2
+cd c1 |& cd c2
+cd d1 &
+! cd e1
+( cd f1 )
+{ cd g1; }
+time cd h1
+coproc cd i1
+coproc J { cd j1; }
+ k() { cd k1; }
+ l() ( cd l1 )
+if cd m1; then cd m2; elif cd m3; then cd m4; else cd m5; fi
+while cd n1; do cd n2; done
+until cd o1; do cd o2; done
+for p in list_item; do cd p1; done
+select q in 1; do cd q1; done
+for r in $(cd r1); do cd r2; done
+for ((s=0; s<$(cd s1); s++)); do cd s2; done
+case $(cd t1) in $(cd t2)) cd t3;; esac
+[[ $(cd u1) == x ]]
+[[ -n $(cd u2) ]]
+[[ ( -n $(cd u3) ) ]]
+(( $(cd v1) + 1 ))
+(( -$(cd v2) ))
+(( ($(cd v3)) ))
+let w=$(cd w1)
+echo $(( $(cd w2) ))
+echo $[ $(cd w3) ]
+echo "$(cd x1)"
+echo `cd x2`
+cat <(cd y1)
+tee >(cd y2)
+z=$(cd z1)
+Z=$(cd z2) cd z3
+arr=(array_element $(cd z4))
+declare -a dd=$(cd z5)
+true > $(cd z6)
+cat <<EOF
+$(cd h2)
+`cd h3`
+EOF
+echo ${x:-$(cd p2)}
+echo ${x/$(cd p3)/y}
+echo ${x:$(cd p4):1}
+echo ${a[$(cd p5)]}
+builtin cd bb
+pushd pp'
+
+# What _lib_shell_parse prints for _LIB_SHELL_PARSE_PROBE_COMMAND under the words projection, less its trailing newlines.
+# The expansion placeholder is spelled out here, so a changed placeholder fails the probe.
+# SC2016 suggests double quotes, which would expand the text, and the value is this literal text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS='git
+commit
+-F
+msg.txt
+
+gh
+pr
+create
+--body-file
+$(expansion)
+
+cd
+a1
+
+cd
+a2
+
+cd
+a3
+
+cd
+b1
+
+cd
+b2
+
+cd
+c1
+
+cd
+c2
+
+cd
+d1
+
+cd
+e1
+
+cd
+f1
+
+cd
+g1
+
+cd
+h1
+
+cd
+i1
+
+cd
+j1
+
+cd
+k1
+
+cd
+l1
+
+cd
+m1
+
+cd
+m2
+
+cd
+m3
+
+cd
+m4
+
+cd
+m5
+
+cd
+n1
+
+cd
+n2
+
+cd
+o1
+
+cd
+o2
+
+list_item
+
+cd
+p1
+
+1
+
+cd
+q1
+
+$(expansion)
+
+cd
+r1
+
+cd
+r2
+
+cd
+s1
+
+cd
+s2
+
+cd
+t1
+
+cd
+t2
+
+cd
+t3
+
+cd
+u1
+
+cd
+u2
+
+cd
+u3
+
+cd
+v1
+
+cd
+v2
+
+cd
+v3
+
+cd
+w1
+
+echo
+$(expansion)
+
+cd
+w2
+
+echo
+$(expansion)
+
+cd
+w3
+
+echo
+$(expansion)
+
+cd
+x1
+
+echo
+$(expansion)
+
+cd
+x2
+
+cat
+$(expansion)
+
+cd
+y1
+
+tee
+$(expansion)
+
+cd
+y2
+
+cd
+z1
+
+cd
+z3
+
+cd
+z2
+
+array_element
+$(expansion)
+
+cd
+z4
+
+cd
+z5
+
+true
+
+cd
+z6
+
+cat
+
+cd
+h2
+
+cd
+h3
+
+echo
+$(expansion)
+
+cd
+p2
+
+echo
+$(expansion)
+
+cd
+p3
+
+echo
+$(expansion)
+
+cd
+p4
+
+echo
+$(expansion)
+
+cd
+p5
+
+builtin
+cd
+bb
+
+pushd
+pp'
+
+# _lib_shell_parse_probe PARSE_CAP
+# Parses _LIB_SHELL_PARSE_PROBE_COMMAND under the words projection and PARSE_CAP, and compares the words with the expected ones.
+# Returns 0 on a match and _LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS on a mismatch.
+# Otherwise returns _lib_shell_parse's status, with 3 turned into 8, because the probe is valid bash with no carriage return.
+# Prints nothing.
+_lib_shell_parse_probe() {
+  local parse_cap="${1:?_lib_shell_parse_probe requires a parse cap argument}" probe_words probe_status
+  probe_words=$(_lib_shell_parse "$_LIB_SHELL_PARSE_PROBE_COMMAND" words "$parse_cap")
+  probe_status=$?
+  case "$probe_status" in
+    0) ;;
+    3) return "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS" ;;
+    *) return "$probe_status" ;;
+  esac
+  [ "$probe_words" = "$_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS" ] || return "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS"
+}
+
+# _lib_shfmt_dependency_cause PARSE_CAP VERSION_CAP
+# Prints nothing and returns 0 when shfmt passes. Otherwise prints one cause line and returns the status that decided it.
+# Both caps are required, so each caller states its own.
+# The probe runs first, and a cap-kill status ends the check, so a hung shfmt costs one capped call.
+# A version below the floor then outranks any other probe failure, and a build that prints no version is judged by the probe alone.
+# Status 10 is a version-policy verdict independent of the probe, so it can be returned while every gate still parses correctly.
+# The line holds fixed text, a status number, and a digit-validated version and floor, so no tool output reaches it.
+# It does not look for a cap tool, which is each caller's concern.
+_lib_shfmt_dependency_cause() {
+  local parse_cap="${1:?_lib_shfmt_dependency_cause requires a parse cap argument}"
+  local version_cap="${2:?_lib_shfmt_dependency_cause requires a version cap argument}"
+  local probe_status=0 floor_status=0 found_version
+  _lib_shell_parse_probe "$parse_cap" || probe_status=$?
+  if _lib_status_consistent_with_cap_kill "$probe_status"; then
+    printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
+    return "$probe_status"
+  fi
+  found_version=$(_shfmt_floor_status _lib_capped_for "$version_cap") || floor_status=$?
+  if [ "$floor_status" -eq 1 ]; then
+    printf 'shfmt %s is older than the shfmt %s.%s.%s these hooks require\n' \
+      "$found_version" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"
+    return "$_LIB_SHFMT_BELOW_FLOOR_STATUS"
+  fi
+  if [ "$probe_status" -ne 0 ]; then
+    printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
+    return "$probe_status"
+  fi
 }
 
 # _lib_shell_parse_deny_tail STATUS WORKAROUND

@@ -36,9 +36,18 @@ OVERSIZE_CLAUSE = "the command is over the 65536-byte parse cap"
 PARSE_STEP_FAILED_CLAUSE = (
     "the parse step failed: shfmt exited with an error, or the parse rejected a command known to be valid bash"
 )
+PROBE_MISMATCH_CLAUSE = (
+    "the parse of a fixed valid command printed other words than expected,"
+    " so shfmt or the projection module differs from the build the hooks were written against"
+)
 MODULE_OR_AWK_FAULT_CLAUSE = "the projection module or awk faulted (exit 2)"
 NO_PYTHON3_OR_AWK_CLAUSE = "python3 or awk is not on PATH or not runnable"
 NOT_LINKED_CLAUSE = "the projection module shell-syntax-tree.py is not linked into the hooks directory"
+
+# The shfmt floor, and a version below it. Spelled out here, not read from _config.sh, so a floor change fails the tests.
+# A floor change moves SHFMT_FLOOR_VERSION, _config.sh's three _SHFMT_FLOOR_* assignments and tests.yml's pin together.
+SHFMT_FLOOR_VERSION = "3.14.0"
+SHFMT_BELOW_FLOOR_VERSION = "3.13.9"
 
 
 def cap_kill_clause(status: int) -> str:

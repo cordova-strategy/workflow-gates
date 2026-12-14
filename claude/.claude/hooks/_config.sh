@@ -112,6 +112,61 @@ _python3_floor_status() {
   return "$meets_floor_status"
 }
 
+# install.sh and _lib_shfmt_dependency_cause compare shfmt with this floor, and test_shfmt_floor.py ties it to CI's pin.
+# Assigned unconditionally and not readonly, for the same reasons as the python3 floor.
+_SHFMT_FLOOR_MAJOR=3
+_SHFMT_FLOOR_MINOR=14
+_SHFMT_FLOOR_PATCH=0
+
+# _shfmt_version_meets_floor MAJOR MINOR PATCH
+# Returns 0 when MAJOR.MINOR.PATCH is at or above the floor, 1 when below it, and 2 when any field is not 1 to 9 digits.
+# Compares field by field in base 10, as _python_version_meets_floor does.
+_shfmt_version_meets_floor() {
+  local field
+  for field in "${1-}" "${2-}" "${3-}"; do
+    case "$field" in '' | *[!0-9]*) return 2 ;; esac
+    if [ "${#field}" -gt 9 ]; then
+      return 2
+    fi
+  done
+  local found_major=$((10#$1)) found_minor=$((10#$2)) found_patch=$((10#$3))
+  if [ "$found_major" -ne "$_SHFMT_FLOOR_MAJOR" ]; then
+    [ "$found_major" -gt "$_SHFMT_FLOOR_MAJOR" ]
+    return
+  fi
+  if [ "$found_minor" -ne "$_SHFMT_FLOOR_MINOR" ]; then
+    [ "$found_minor" -gt "$_SHFMT_FLOOR_MINOR" ]
+    return
+  fi
+  [ "$found_patch" -ge "$_SHFMT_FLOOR_PATCH" ]
+}
+
+# _shfmt_floor_status [RUNNER...]
+# Asks the PATH's shfmt for its version, under RUNNER if given, and returns _shfmt_version_meets_floor's status for it.
+# Reads the first X.Y.Z in the output, with or without a leading v, and a pseudo-version's or prerelease's suffix is ignored.
+# A prerelease of the floor, such as 3.14.0-rc.1, therefore reads as meeting it.
+# Prints the validated X.Y.Z on status 0 and 1, and nothing on status 2.
+# A missing shfmt, a nonzero exit, or output with no X.Y.Z of 1 to 9 digits per field returns 2.
+_shfmt_floor_status() {
+  local IFS=$' \t\n'
+  local version_output="" found_major="" found_minor="" found_patch="" meets_floor_status
+  local version_pattern='(^|[^0-9])([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})([^0-9]|$)'
+  version_output=$("$@" shfmt --version 2>/dev/null) || version_output=""
+  if [[ $version_output =~ $version_pattern ]]; then
+    found_major="${BASH_REMATCH[2]}"
+    found_minor="${BASH_REMATCH[3]}"
+    found_patch="${BASH_REMATCH[4]}"
+  else
+    return 2
+  fi
+  meets_floor_status=0
+  _shfmt_version_meets_floor "$found_major" "$found_minor" "$found_patch" || meets_floor_status=$?
+  if [ "$meets_floor_status" -ne 2 ]; then
+    printf '%s.%s.%s\n' "$found_major" "$found_minor" "$found_patch"
+  fi
+  return "$meets_floor_status"
+}
+
 _CONFIG_SCHEMA_FILE="$(dirname "${BASH_SOURCE[0]}")/config-keys.psv"
 _CONFIG_STATE_FILENAME="claude-config.toml"
 

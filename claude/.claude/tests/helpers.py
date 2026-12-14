@@ -2720,6 +2720,7 @@ def run_skill_command(command: str, cwd: Path, isolated_home: Path) -> None:
 
 
 CI_TEST_SLICE_JOB_ID = "test-slice"
+CI_INSTALL_STEP_NAME = "Install stow and direnv"
 
 
 def ci_tests_workflow() -> dict:

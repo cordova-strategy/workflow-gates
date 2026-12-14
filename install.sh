@@ -135,6 +135,69 @@ if [ -n "$git_floor_problem" ]; then
 fi
 # INSTALL_TEST_FIXTURE: git-floor-check — end
 
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below, sources a `_config.sh` ahead of them, and runs them under a
+# stubbed `shfmt` on PATH. Keep both markers on their own line, wrapping the
+# whole block.
+# INSTALL_TEST_FIXTURE: shfmt-floor-check — start
+# README.md § "Requirements" gives the reason for this floor.
+# Not in the presence check above, whose "system package manager" advice would send apt users below the floor.
+shfmt_floor="$_SHFMT_FLOOR_MAJOR.$_SHFMT_FLOOR_MINOR.$_SHFMT_FLOOR_PATCH"
+shfmt_floor_status=0
+# shellcheck disable=SC2119 # passing `command` as the RUNNER would silence this, but a dummy runner argument obscures that the probe runs bare here.
+shfmt_found_version=$(_shfmt_floor_status) || shfmt_floor_status=$?
+shfmt_resolved_path=$(command -v shfmt) || shfmt_resolved_path=""
+# A nonzero exit from `shfmt --version` means the resolved binary cannot run, unlike one that runs and prints no readable version.
+shfmt_cannot_run=0
+if (( shfmt_floor_status == 2 )) && [ -n "$shfmt_resolved_path" ] && ! shfmt --version >/dev/null 2>&1; then
+  shfmt_cannot_run=1
+fi
+# The causes a shfmt newer than the floor can raise, worded as the shared parse check words its statuses 5, 8 and 9.
+# The probe behind status 9 runs in no gate, so the causes that deny a command at command time are statuses 5 and 8 alone.
+shfmt_parse_causes="shfmt printing a syntax tree the projection module does not recognize, the parse step failing, or the parse of a fixed valid command printing other words than expected"
+shfmt_deny_causes="shfmt printing a syntax tree the projection module does not recognize or the parse step failing"
+if [ -n "$shfmt_resolved_path" ]; then
+  shfmt_path_placement="ahead of the shfmt on the \`shfmt resolved on PATH:\` line, on the PATH Claude Code starts with"
+else
+  shfmt_path_placement="on the PATH Claude Code starts with"
+fi
+shfmt_install_routes=(
+  "- Homebrew: \`brew install shfmt\` installs Homebrew's current shfmt, so if a hook later reports $shfmt_parse_causes, use the v$shfmt_floor release binary instead."
+  "- The mvdan/sh release binary at v$shfmt_floor: download the asset for this machine's OS and architecture, compare its SHA-256 with the digest \`gh release verify v$shfmt_floor -R mvdan/sh\` lists for that asset, save it as \`shfmt\`, make it executable, and put its directory $shfmt_path_placement."
+  "- \`go install mvdan.cc/sh/v3/cmd/shfmt@v$shfmt_floor\`, never \`@latest\`, writes to the directory \`go env GOBIN\` prints, or to \`\$(go env GOPATH)/bin\` when that prints nothing: put that directory $shfmt_path_placement."
+)
+if (( shfmt_floor_status == 2 )) && [ -n "$shfmt_resolved_path" ] && (( shfmt_cannot_run == 0 )); then
+  # A build that prints no version, such as a MacPorts one, may still work, so the install goes on.
+  {
+    printf '%s\n' \
+      "[install] notice: \`shfmt --version\` printed no version this check can read, so it cannot confirm the shfmt $shfmt_floor this repo requires." \
+      "shfmt resolved on PATH: $shfmt_resolved_path" \
+      "The hooks deny \`git commit\` and the gated \`gh\` commands on $shfmt_deny_causes." \
+      "Run \`shfmt --version\` yourself. If it errors or shows a version below $shfmt_floor, install shfmt $shfmt_floor or newer by one of these routes, then re-run ./install.sh. Otherwise restart Claude Code so its hooks resolve the same shfmt." \
+      "${shfmt_install_routes[@]}"
+  } >&2
+elif (( shfmt_floor_status != 0 )); then
+  {
+    if (( shfmt_floor_status == 1 )); then
+      printf '%s\n' "\`shfmt --version\` reported shfmt $shfmt_found_version, which is older than the shfmt $shfmt_floor this repo requires."
+    elif (( shfmt_cannot_run == 1 )); then
+      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $shfmt_floor or newer to parse the \`git commit\` and gated \`gh\` commands they judge."
+    else
+      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $shfmt_floor or newer to parse the \`git commit\` and gated \`gh\` commands they judge."
+    fi
+    printf 'shfmt resolved on PATH: %s\n' "${shfmt_resolved_path:-none found}"
+    printf '%s\n' \
+      "Install shfmt $shfmt_floor or newer by one of these routes. A distro package can be older than the floor, so check the version after installing." \
+      "${shfmt_install_routes[@]}" \
+      "Confirm with \`shfmt --version\`, re-run ./install.sh, and restart Claude Code so its hooks resolve the same shfmt." \
+      "See claude-config's README.md § \"Requirements\"."
+  } >&2
+  exit 1
+else
+  echo "shfmt floor check passed for shfmt $shfmt_found_version ($shfmt_resolved_path); restart Claude Code so its hooks resolve the same shfmt."
+fi
+# INSTALL_TEST_FIXTURE: shfmt-floor-check — end
+
 mkdir -p "$HOME/.local/bin"
 # Both target directories are created before stow runs so stow links their
 # contents entry by entry. Without this, stow tree-folds a target that does
@@ -1049,7 +1112,7 @@ if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1
   # shellcheck disable=SC2016 # single-quoted for literal display text — the
   # backtick-quoted tokens are markdown-style formatting, not command
   # substitution; there is no shell expansion intended in either message.
-  printf '[install] warning: GNU coreutils `timeout` not in PATH; guard hooks will run jq and git checks (e.g. the agent-reviews/ ignore-state check) without timeout protection.\n' >&2
+  printf '[install] warning: GNU coreutils `timeout` not in PATH; guard hooks will run jq and git checks (e.g. the agent-reviews/ ignore-state check) without timeout protection, and the command parse in the hooks runs uncapped, so a hung shfmt or python3 stalls each gated command until the harness hook timeout.\n' >&2
   # shellcheck disable=SC2016 # single-quoted for literal display text — the
   # backtick-quoted tokens are markdown-style formatting, not command
   # substitution; there is no shell expansion intended in this message.

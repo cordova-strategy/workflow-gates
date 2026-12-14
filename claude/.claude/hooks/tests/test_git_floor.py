@@ -33,8 +33,10 @@ from helpers import (
     pin_step_sudo_stub,
     run_pin_step_script,
     write_prewarmed_stub,
+    write_stub_shfmt,
 )
 
+from ._shell_parse_expectations import path_without_shfmt
 from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requirements_bullet
 
 # test_python_floor.py and test_check_python_floor.py import this name from here.
@@ -261,13 +263,42 @@ def python_floor_fields() -> tuple[str, str]:
     return fields[0], fields[1]
 
 
+@functools.cache
+def shfmt_floor_version() -> str:
+    """The shfmt floor as `_config.sh` holds it, as X.Y.Z, read by sourcing it."""
+    result = subprocess.run(
+        [
+            BASH_PATH,
+            "-c",
+            '. "$1" && printf "%s.%s.%s" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"',
+            "_",
+            str(REPO_ROOT / _CONFIG_SH_REPO_PATH),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=_BASH_RUN_TIMEOUT_SECONDS,
+    )
+    assert result.returncode == 0 and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", result.stdout), (
+        f"_config.sh did not yield the shfmt floor's three numeric fields: {completed_process_output(result)}"
+    )
+    return result.stdout
+
+
 def run_install_sh_in_tmp_repo(
-    tmp_path: Path, *, python3_stub: str, git_version_script: str
+    tmp_path: Path,
+    *,
+    python3_stub: str,
+    git_version_script: str,
+    shfmt_version_line: str | None = None,
+    with_shfmt: bool = True,
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run a tmp copy of install.sh with stub tools first on PATH; return the result and the empty HOME it ran under.
 
     `python3_stub` is the whole text of the `python3` executable.
-    `git_version_script` is the body of the stub `git`'s `--version` branch."""
+    `git_version_script` is the body of the stub `git`'s `--version` branch.
+    `shfmt_version_line` is what the stub `shfmt` prints for `--version`, and defaults to the shfmt floor.
+    `with_shfmt` False leaves no `shfmt` on PATH, whose directories after the stubs mirror the real PATH without shfmt."""
     tmp_repo = tmp_path / "repo"
     (tmp_repo / _CONFIG_SH_REPO_PATH.parent).mkdir(parents=True)
     (tmp_repo / "install.sh").write_text(_INSTALL_SH.read_text())
@@ -279,11 +310,15 @@ def run_install_sh_in_tmp_repo(
     write_prewarmed_stub(stub_dir / "python3", python3_stub)
     write_prewarmed_stub(stub_dir / "claude", "#!/bin/sh\necho '2.1.295 (Claude Code)'\n")
     _write_git_stub(stub_dir, version_script=git_version_script)
+    if with_shfmt:
+        write_stub_shfmt(
+            stub_dir / "shfmt", version_line=shfmt_floor_version() if shfmt_version_line is None else shfmt_version_line
+        )
     home = tmp_path / "home"
     home.mkdir()
     env = {k: v for k, v in exact_output_env().items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
-    env["PATH"] = f"{stub_dir}:/usr/bin:/bin"
+    env["PATH"] = f"{stub_dir}:/usr/bin:/bin" if with_shfmt else f"{stub_dir}:{path_without_shfmt(tmp_path / 'farm')}"
 
     result = subprocess.run(
         [BASH_PATH, str(tmp_repo / "install.sh")],
