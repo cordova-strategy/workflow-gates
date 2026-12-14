@@ -1,4 +1,4 @@
-"""The agent-keyed twins: a marked call runs each agent-keyed hook once per distinct type in its parent's set."""
+"""The agent-keyed hooks: a marked call runs each agent-keyed hook once per distinct type in its parent's set."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from ._cursor_gates_helpers import (
     RUNNING_SIBLING_TEXT,
     SED_CLAUDE,
     STALE_ENTRY_SENTENCE_TEXT,
+    TOOL_MAP_JSON,
     UNREADABLE_TEXT,
     Call,
     clear_active_sets,
@@ -37,10 +38,13 @@ from ._cursor_gates_helpers import (
     twin_verdict,
     workspace_repo,
 )
+from ._cursor_install_helpers import agent_file
 from ._cursor_shim_helpers import SHIM_MODULE
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
+    load_adapter,
+    load_json,
     recording_probe_script,
     shell_pre_payload,
 )
@@ -85,6 +89,51 @@ MIXED_SET_CALLS = {
 }
 
 
+def _agents_not_listing(agents_directory: Path, tools: list[str]) -> list[str]:
+    """The agents of the install allowlist table whose `tools:` list lacks one of `tools`. An agent with no `tools:` line
+    is unrestricted, so it is not one."""
+    table = load_adapter().agent_tools_table(str(agents_directory))
+    return sorted(name for name, listed in table.items() if listed is not None and not set(tools) <= set(listed))
+
+
+def _match_target_names(translated: list[dict]) -> list[str]:
+    """The names the shim tests a tool-event matcher against, per translated tool."""
+    return [
+        name
+        for tool in translated
+        for name in SHIM_MODULE.match_targets("PreToolUse", tool, {}, SHIM_MODULE._overwrite_names(tool))
+    ]
+
+
+def _translated_tools(cursor_tools: list[str]) -> list[dict]:
+    """The shim's own resolution of each Cursor tool name through the recorded tool map: its Claude name and aliases."""
+    record = {"tool_map": load_json(TOOL_MAP_JSON)}
+    translated = [SHIM_MODULE.resolve_tool(cursor_tool, record, None) for cursor_tool in cursor_tools]
+    assert [tool["kind"] for tool in translated] == ["mapped"] * len(cursor_tools)
+    return translated
+
+
+def _agent_keyed_registrations(settings_path: Path) -> list:
+    """The registrations of agent-keyed hooks under every event, read as the adapter reads settings.json."""
+    registrations = load_adapter().read_registrations(str(settings_path))
+    return [registration for registration in registrations if registration.script in SHIM_MODULE.AGENT_KEYED_HOOK_SCRIPTS]
+
+
+def _matcher_selects_any(matcher: str | None, names: list[str]) -> bool:
+    """Whether the shim's matcher decision selects one of the Claude `names`."""
+    pattern = SHIM_MODULE.compile_matcher(matcher)
+    return any(SHIM_MODULE.matcher_selects(pattern, name) for name in names)
+
+
+def _selecting_registrations(settings_path: Path, names: list[str]) -> list[tuple[str, str, str | None]]:
+    """The (event, script, matcher) of each agent-keyed registration whose matcher selects one of `names`."""
+    return [
+        (registration.event, registration.script, registration.matcher)
+        for registration in _agent_keyed_registrations(settings_path)
+        if _matcher_selects_any(registration.matcher, names)
+    ]
+
+
 class TestAgentKeyedTwinRuns:
     def test_the_agent_keyed_constant_matches_the_hooks_that_read_the_agent_fields(self) -> None:
         """A text-match tripwire: it misses a hook that reads the field under another name."""
@@ -96,6 +145,63 @@ class TestAgentKeyedTwinRuns:
         assert readers == sorted(AGENT_FIELD_READERS)
         keyed = {name for name, is_keyed in AGENT_FIELD_READERS.items() if is_keyed}
         assert keyed == set(SHIM_MODULE.AGENT_KEYED_HOOK_SCRIPTS)
+
+    def test_every_agent_file_lists_each_tool_an_unattributed_call_passes(self, tmp_path: Path) -> None:
+        """The shim passes these tools for a call whose subagent type is unknown, which skips no verdict only while each
+        agent's `tools:` line already grants them."""
+        passed_tools = [tool["claude"] for tool in _translated_tools(sorted(SHIM_MODULE.UNATTRIBUTED_PASS_TOOLS))]
+        agents = CLAUDE_DIR / "agents"
+        assert list(agents.glob("*.md"))
+        assert _agents_not_listing(agents, passed_tools) == []
+
+        fake_agents = tmp_path / "agents"
+        agent_file(fake_agents, "lists-both.md", "name: lists-both\ntools: Grep, Read, Write\n")
+        agent_file(fake_agents, "lacks-grep.md", "name: lacks-grep\ntools: Read, Write\n")
+        agent_file(fake_agents, "no-tools-line.md", "name: no-tools-line\n")
+        assert _agents_not_listing(fake_agents, passed_tools) == ["lacks-grep"]
+
+    def test_no_agent_keyed_hook_registration_selects_a_tool_an_unattributed_call_passes(self, tmp_path: Path) -> None:
+        """The shim passes these tools for a call whose subagent type is unknown, so an agent-keyed hook that a matcher
+        selected for them would be skipped for such a call."""
+        translated = _translated_tools(sorted(SHIM_MODULE.UNATTRIBUTED_PASS_TOOLS))
+        passed_names = _match_target_names(translated)
+        real_settings = CLAUDE_DIR / "settings.json"
+        assert {registration.script for registration in _agent_keyed_registrations(real_settings)} == set(
+            SHIM_MODULE.AGENT_KEYED_HOOK_SCRIPTS
+        )
+        assert _selecting_registrations(real_settings, passed_names) == []
+
+        def group(script: str, matcher: str | None, launcher: str = "") -> dict:
+            hooks = [{"command": f"{launcher}~/.claude/hooks/{script}"}]
+            return {"hooks": hooks} if matcher is None else {"matcher": matcher, "hooks": hooks}
+
+        fake_settings = tmp_path / "settings.json"
+        fake_settings.write_text(
+            json.dumps(
+                {
+                    "hooks": {
+                        "PreToolUse": [
+                            group("deny-reviewer-tree-mutation.sh", "Edit|Read"),
+                            group("deny-plan-writer-off-plan-writes.sh", None),
+                            group("enforce-marker-script-shape.sh", "Bash"),
+                            group("log-reviewer-round.sh", "Grep"),
+                            group("enforce-marker-script-shape.sh", "*"),
+                            group("enforce-marker-script-shape.sh", ".*"),
+                            group("require-diff-size-prompt.sh", "Read|Write", launcher="bash "),
+                        ],
+                        "PostToolUse": [group("deny-reviewer-tree-mutation.sh", "Grep")],
+                    }
+                }
+            )
+        )
+        assert _selecting_registrations(fake_settings, passed_names) == [
+            ("PreToolUse", "deny-reviewer-tree-mutation.sh", "Edit|Read"),
+            ("PreToolUse", "deny-plan-writer-off-plan-writes.sh", None),
+            ("PreToolUse", "enforce-marker-script-shape.sh", "*"),
+            ("PreToolUse", "enforce-marker-script-shape.sh", ".*"),
+            ("PreToolUse", "require-diff-size-prompt.sh", "Read|Write"),
+            ("PostToolUse", "deny-reviewer-tree-mutation.sh", "Grep"),
+        ]
 
     @pytest.mark.parametrize("call_id", list(REFERENCE_CALLS))
     def test_each_twin_run_takes_the_hooks_own_verdict_for_each_entry_class(self, tmp_path: Path, call_id: str) -> None:

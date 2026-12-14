@@ -144,7 +144,8 @@ class TestAgentToolsTable:
 
     def test_every_agent_whose_list_holds_edit_and_not_write_is_a_plan_writer(self, adapter) -> None:
         """A tripwire: the gate's one Write class lets such an agent create a file under Cursor, and only the plan-writer
-        twin backstops that. A new such agent outside the roster fails here until the engineer decides its backstop."""
+        agent-keyed hook backstops that. A new such agent outside the roster fails here until the engineer decides its
+        backstop."""
         table = adapter.agent_tools_table(str(CLAUDE_DIR / "agents"))
         edit_without_write = {name for name, tools in table.items() if tools and "Edit" in tools and "Write" not in tools}
         assert edit_without_write, "no agent lists Edit without Write, so the roster check below would pass vacuously"

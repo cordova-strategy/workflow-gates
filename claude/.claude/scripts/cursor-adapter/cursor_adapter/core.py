@@ -29,8 +29,7 @@ HOST_WALK_BOUND_SECONDS = 1
 LOG_ROTATE_BYTES = 16 * 1024 * 1024
 # A project choice: the age past which the sessionStart check removes a conversation's first-call mark.
 FIRST_CALL_MARK_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
-# A project choice: the most entries the install and uninstall print set lists, and the most lines `status` prints for one kind
-# of log-derived finding.
+# A project choice: the most items one printed list or one kind of finding shows before a line counting the rest.
 PRINT_SET_MAX_ENTRIES = 20
 # A project choice: `status` reads the last this many bytes and lines of each log file, so a planted file cannot make it
 # buffer or print without bound.

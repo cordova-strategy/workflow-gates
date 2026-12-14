@@ -20,11 +20,13 @@ from ._cursor_gates_helpers import (
     BESIDE_PERMISSIVE_INPUTS,
     CODE_WRITER_TYPE,
     DELETE_CASES,
+    ENTRY_ADDED,
     ENTRY_FIELD_MAX_CHARS,
     ENTRY_ID_KEY,
     ENTRY_MALFORMED,
     ENTRY_MAX_BYTES,
     ENTRY_PUBLISH_FAILED,
+    ENTRY_REMOVED,
     ENTRY_TYPE_KEY,
     GATE,
     GATE_ANY_RULE_SENTENCE,
@@ -506,7 +508,7 @@ class TestAgentAttribution:
         assert entry[ENTRY_ID_KEY] == LONG_SUBAGENT_ID
         assert entry[ENTRY_TYPE_KEY] == PLAN_WRITER_TYPE
         assert not set_dir(env, ROOT_ID).exists()
-        assert last_line(env)["entry"] == "added"
+        assert last_line(env)["entry"] == ENTRY_ADDED
 
     def test_a_start_with_no_parent_agent_id_is_logged_and_reported(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
@@ -544,7 +546,6 @@ class TestAgentAttribution:
         assert any(f"({ENTRY_MALFORMED} {field}:empty)" in flag for flag in _attribution_flags(env))
         _assert_unattributed(_marked_verdict(env, tmp_path, root, "Write"))
 
-    @pytest.mark.parametrize("field", ["subagent_type", "subagent_id"])
     @pytest.mark.parametrize(
         "value",
         [
@@ -571,16 +572,18 @@ class TestAgentAttribution:
             "astral-tag",
         ],
     )
-    def test_a_start_whose_field_is_over_the_length_cap_or_holds_a_refused_character_is_malformed_by_grammar(
-        self, tmp_path: Path, field: str, value: str
-    ) -> None:
+    def test_a_value_over_the_length_cap_or_holding_a_refused_character_is_not_a_valid_entry_value(self, value: str) -> None:
+        assert not SHIM_MODULE.is_valid_entry_value(value)
+
+    @pytest.mark.parametrize("field", ["subagent_type", "subagent_id"])
+    def test_a_start_whose_field_holds_a_refused_character_is_malformed_by_grammar(self, tmp_path: Path, field: str) -> None:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         run_start(env, tmp_path, start_payload(root, PLAN_WRITER_TYPE))
-        assert last_line(env)["entry"] == "added"
+        assert last_line(env)["entry"] == ENTRY_ADDED
         clear_active_sets(env)
 
-        run_start(env, tmp_path, {**start_payload(root, PLAN_WRITER_TYPE), field: value})
+        run_start(env, tmp_path, {**start_payload(root, PLAN_WRITER_TYPE), field: "has\nnewline"})
 
         line = last_line(env)
         assert (line["entry"], line["cause"]) == (ENTRY_MALFORMED, f"{field}:grammar")
@@ -595,6 +598,33 @@ class TestAgentAttribution:
         """Space (0x20) and U+00A0 sit either side of the refused control ranges and are not Cf, Zl or Zp."""
         assert SHIM_MODULE.is_valid_entry_value(value)
 
+    @pytest.mark.parametrize("field", [ENTRY_TYPE_KEY, ENTRY_ID_KEY])
+    @pytest.mark.parametrize("predicate_swapped", [False, True], ids=["real-predicate", "swapped-predicate"])
+    def test_the_start_handler_and_the_entry_reader_both_defer_to_the_one_entry_value_predicate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, predicate_swapped: bool
+    ) -> None:
+        """The swapped predicate rejects one plain value, so a site calling its own weaker copy would still accept it."""
+        env = gates_env(tmp_path)
+        value = "plain-value-the-swapped-predicate-rejects"
+        if predicate_swapped:
+            monkeypatch.setattr(SHIM_MODULE, "is_valid_entry_value", lambda candidate: candidate != value)
+        monkeypatch.setattr(SHIM_MODULE, "host_walk_pid", lambda *_: None)
+        call = _call_state(env)
+        start = {**start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE), field: value}
+        entry = {ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: PERMISSIVE_TYPE, field: value}
+
+        SHIM_MODULE.run_subagent_start(call, start, {}, 0.0)
+        read = SHIM_MODULE.parse_active_entry(json.dumps(entry).encode())
+
+        if predicate_swapped:
+            assert (call.entry, call.cause) == (ENTRY_MALFORMED, f"{field}:grammar")
+            assert set_names(env) == []
+            assert read is None
+        else:
+            assert call.entry == ENTRY_ADDED
+            assert len(set_names(env)) == 1
+            assert read is not None
+
     def test_a_start_whose_fields_are_at_the_length_cap_publishes_an_entry_within_the_size_cap(self, tmp_path: Path) -> None:
         """The widest entry a start can publish: the most characters, each the widest JSON escape the shim writes."""
         env = gates_env(tmp_path)
@@ -602,7 +632,7 @@ class TestAgentAttribution:
 
         run_start(env, tmp_path, start_payload(_workspace(tmp_path), widest, widest))
 
-        assert last_line(env)["entry"] == "added"
+        assert last_line(env)["entry"] == ENTRY_ADDED
         written = (set_dir(env) / entry_file_name(widest)).stat().st_size
         assert written <= ENTRY_MAX_BYTES
         assert SHIM_MODULE.read_active_set(str(env.state_dir), PARENT_ID) == ([(widest, widest)], "")
@@ -805,7 +835,7 @@ class TestAgentAttribution:
         self, tmp_path: Path, cause: str
     ) -> None:
         """The masking limit in `docs/cursor-adapter.md` Limitations, "Subagent attribution": beside a `general-purpose`
-        sibling, a review-only subagent with no entry of its own meets none of its type's twin bars, marker release
+        sibling, a review-only subagent with no entry of its own meets none of its type's agent-keyed hook bars, marker release
         included. The Task call covers the Agent class, which `gate-agent-tools.sh` keeps outside its union."""
         env = gates_env(tmp_path)
         root = workspace_repo(tmp_path)
@@ -845,18 +875,19 @@ class TestAgentAttribution:
         assert read_entry(env, value) == document
         call = _call_state(env)
         SHIM_MODULE.run_subagent_stop(call, SimpleNamespace(session_id=PARENT_ID), {"parent_agent_id": PARENT_ID, **document})
-        assert (call.entry, set_names(env)) == ("removed", [])
+        assert (call.entry, set_names(env)) == (ENTRY_REMOVED, [])
 
     def test_a_traversal_shaped_subagent_value_runs_end_to_end_as_data(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         value = TRAVERSAL_SESSION_ID
-        run_start(env, tmp_path, start_payload(root, value, value))
+        no_host = {"walk": {"pid": None}}
+        run_with_seams(env, tmp_path, start_payload(root, value, value), attribution_args("start"), no_host)
         assert set_names(env) == [entry_file_name(value)]
         assert read_entry(env, value) == {ENTRY_ID_KEY: value, ENTRY_TYPE_KEY: value}
         run_stop(env, tmp_path, stop_payload(root, value, value))
         assert set_names(env) == []
-        assert last_line(env)["entry"] == "removed"
+        assert last_line(env)["entry"] == ENTRY_REMOVED
 
     @pytest.mark.parametrize("value", PATH_SHAPED_VALUES, ids=PATH_SHAPED_IDS)
     def test_a_path_shaped_parent_id_fails_the_grammar_at_each_handler(self, tmp_path: Path, value: str) -> None:

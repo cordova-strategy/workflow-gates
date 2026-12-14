@@ -210,7 +210,8 @@ AGENT_KEYED_HOOK_SCRIPTS = (
     "enforce-marker-script-shape.sh",
     "require-diff-size-prompt.sh",
 )
-# The Cursor tools an unattributed subagent call may use.
+# The Cursor tools an unattributed subagent call may use. Every shipped agent's `tools:` line lists both, and no
+# agent-keyed hook's matcher selects them, so passing them skips no verdict.
 UNATTRIBUTED_PASS_TOOLS = frozenset({"Read", "Grep"})
 # Faults that end a marked call's run sequence as a deny does.
 RUN_FAULT_OUTCOMES = frozenset({"exit-nonzero", "non-json", "unknown-field"})
@@ -225,9 +226,9 @@ UNATTRIBUTED_DETAIL = (
     "This call comes from a subagent, and its conversation holds no active-subagent entry, so the subagent's type is "
     f'unknown and only Read and Grep pass. {RETRY_ONCE_SENTENCE} The engineer reads the Recovery entry "{UNATTRIBUTED_HEADING}".'
 )
-# Follows a twin's deny and the agent tools gate's Agent-class deny when the set holds two or more distinct types, after the
-# stale-entry sentence that names the types. The retry is conditional and capped because the shim cannot tell the caller's
-# own entry from a sibling's.
+# Follows an agent-keyed hook's deny and the agent tools gate's Agent-class deny when the set holds two or more distinct
+# types, after the stale-entry sentence that names the types. The retry is conditional and capped because the shim cannot
+# tell the caller's own entry from a sibling's.
 RUNNING_SIBLING_SENTENCE = (
     "Another possible cause is a subagent of that type running beside the calling subagent under the same conversation. "
     "If your task cannot finish without this call, retry it once, and if it is denied again, stop and return to your "
@@ -1043,7 +1044,7 @@ def session_id_of(payload):
 
 
 def carries_parent(payload):
-    """Whether the payload carries `parent_agent_id`, by session_id_of's rule, so its call is a subagent's."""
+    """Whether the payload carries `parent_agent_id`, by session_id_of's rule. A call that does is a subagent's, a marked call."""
     parent = payload.get("parent_agent_id")
     return not (parent is None or (isinstance(parent, str) and parent == ""))
 

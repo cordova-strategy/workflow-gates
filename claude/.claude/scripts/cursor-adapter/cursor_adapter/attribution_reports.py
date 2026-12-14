@@ -6,8 +6,8 @@ from .hooks_json import ATTRIBUTE_START_LABEL, ATTRIBUTE_STOP_LABEL, CLASSIFY_LA
 
 def attribution_lines_of(lines, label):
     """The log lines of one attribution registration, selected by its label alone because each label is registered on one
-    event and a refusal before the event is known logs no `ev`. A twin hook on the same event logs the same refusals under
-    its own label, so those lines are not counted."""
+    event and a refusal before the event is known logs no `ev`. Another registration on the same event logs the same refusals
+    under its own label, so those lines are not counted."""
     return [fields for fields in lines if fields.get("reg") == label]
 
 
@@ -71,8 +71,8 @@ def attribution_log_lines(lines):
 
 def unattributed_deny_count_line(lines):
     """`status`'s count of the calls the `classify` entry denied as unattributed, beside the subagentStarts that added an
-    entry, or None when both are zero. It counts no pass, unreadable-entry or stale-install line, and no twin entry's line
-    for the same call."""
+    entry, or None when both are zero. It counts no pass, unreadable-entry or stale-install line, and no line of another
+    registration on the same event for the same call."""
     denied = sum(1 for fields in lines if fields.get("reg") == CLASSIFY_LABEL and fields.get("out") == "unattributed")
     starts = attribution_lines_of(lines, ATTRIBUTE_START_LABEL)
     added = sum(1 for fields in starts if fields.get("entry") == "added")

@@ -11,6 +11,7 @@ from helpers import CLAUDE_DIR
 from ._cursor_gates_helpers import (
     ACCEPTED_PID_ROW_ENTRY_KEPT,
     ACTIVE_SET_DIR,
+    ENTRY_ADDED,
     ENTRY_HOST_KEY,
     ENTRY_ID_KEY,
     ENTRY_MALFORMED,
@@ -139,7 +140,7 @@ class TestHostPidWriter:
         assert result.returncode == 0
         assert read_entry(env, LONG_SUBAGENT_ID) == {ENTRY_ID_KEY: LONG_SUBAGENT_ID, ENTRY_TYPE_KEY: PLAN_WRITER_TYPE}
         line = last_line(env)
-        assert (line["entry"], line["hostwalk"], line["cause"]) == ("added", "not-found", logged_cause)
+        assert (line["entry"], line["hostwalk"], line["cause"]) == (ENTRY_ADDED, "not-found", logged_cause)
         assert_walk_fault_absorbed_silently(result, env, tmp_path, start)
 
     def test_a_walk_fault_and_a_publish_failure_log_the_publish_failure_as_the_cause(self, tmp_path: Path) -> None:

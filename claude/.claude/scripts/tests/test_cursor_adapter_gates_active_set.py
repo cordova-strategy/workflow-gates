@@ -15,11 +15,15 @@ from helpers import CLAUDE_DIR
 from ._cursor_gates_helpers import (
     ACTIVE_SET_DIR,
     CODE_WRITER_TYPE,
+    ENTRY_ABSENT,
     ENTRY_ADDED,
+    ENTRY_BAD_KEYS,
     ENTRY_ID_KEY,
     ENTRY_PUBLISH_FAILED,
+    ENTRY_REMOVED,
     ENTRY_TEMP_PREFIX,
     ENTRY_TYPE_KEY,
+    ENTRY_UNLINK_FAILED,
     LONG_SUBAGENT_ID,
     PERMISSIVE_TYPE,
     PLAN_WRITER_TYPE,
@@ -49,7 +53,7 @@ from ._cursor_gates_helpers import (
 from ._cursor_shim_helpers import SHIM_LOADER_PRELUDE, _scratch, _workspace
 
 sys.path.insert(0, str(CLAUDE_DIR))
-from hooks.tests._cursor_payloads import SHIM, SHIM_INTERPRETER_FLAGS, read_log_lines, shim_process_env  # noqa: E402
+from hooks.tests._cursor_payloads import SHIM, SHIM_INTERPRETER_FLAGS, read_log_lines, shim_process_env  # noqa: E402 (the import needs the sys.path entry above)
 
 RACING_STARTS = 8
 # Each racing process waits this long between looks at the release file, and the test waits as long between looks at the
@@ -132,9 +136,9 @@ class TestActiveSetDoubleFire:
         root = _workspace(tmp_path)
         run_start(env, tmp_path, start_payload(root, PLAN_WRITER_TYPE))
         run_stop(env, tmp_path, stop_payload(root, PLAN_WRITER_TYPE))
-        assert last_line(env)["entry"] == "removed"
+        assert last_line(env)["entry"] == ENTRY_REMOVED
         run_stop(env, tmp_path, stop_payload(root, PLAN_WRITER_TYPE))
-        assert last_line(env)["entry"] == "absent"
+        assert last_line(env)["entry"] == ENTRY_ABSENT
         assert set_names(env) == []
 
     def test_distinct_starts_racing_under_one_parent_each_publish_one_entry(self, tmp_path: Path) -> None:
@@ -145,7 +149,7 @@ class TestActiveSetDoubleFire:
         results = _start_together(env, tmp_path, starts)
         assert all(result.returncode == 0 for result in results)
         assert set_names(env) == sorted(entry_file_name(value) for value in ids)
-        assert [line["entry"] for line in read_log_lines(env)] == ["added"] * RACING_STARTS
+        assert [line["entry"] for line in read_log_lines(env)] == [ENTRY_ADDED] * RACING_STARTS
 
     def test_a_start_racing_a_siblings_stop_leaves_exactly_the_new_entry(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
@@ -241,16 +245,16 @@ class TestActiveSetDoubleFire:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         assert decision(run_stop(env, tmp_path, stop_payload(root, PLAN_WRITER_TYPE))) == {}
-        assert last_line(env)["entry"] == "absent"
+        assert last_line(env)["entry"] == ENTRY_ABSENT
         run_start(env, tmp_path, start_payload(root, PLAN_WRITER_TYPE))
         assert decision(run_stop(env, tmp_path, stop_payload(root, PLAN_WRITER_TYPE, None))) == {}
         line = last_line(env)
-        assert (line["entry"], line["cause"]) == ("bad-keys", "subagent_id:absent")
+        assert (line["entry"], line["cause"]) == (ENTRY_BAD_KEYS, "subagent_id:absent")
         stop = stop_payload(root, PLAN_WRITER_TYPE)
         assert decision(run_with_seams(env, tmp_path, stop, attribution_args("stop"), {"unlink": "EISDIR"})) == {}
         line = last_line(env)
-        assert (line["entry"], line["cause"]) == ("unlink-failed", "EISDIR")
+        assert (line["entry"], line["cause"]) == (ENTRY_UNLINK_FAILED, "EISDIR")
         assert decision(run_stop(env, tmp_path, stop_payload(root, PLAN_WRITER_TYPE))) == {}
-        assert last_line(env)["entry"] == "removed"
+        assert last_line(env)["entry"] == ENTRY_REMOVED
         assert set_dir(env).is_dir()
         assert _no_temporary_names(env)

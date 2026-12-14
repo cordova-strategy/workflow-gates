@@ -20,9 +20,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR
+from helpers import CLAUDE_DIR, HOOKS_DIR, init_git_repo
 
-from ._cursor_shim_helpers import CANARY, PROCESS_TIMEOUT_SECONDS, SHIM_LOADER_PRELUDE, _scratch, _workspace
+from ._cursor_shim_helpers import CANARY, PROCESS_TIMEOUT_SECONDS, SHIM_LOADER_PRELUDE, _scratch, _workspace, run_shim_program
 
 sys.path.insert(0, str(CLAUDE_DIR))
 # The entry format and the allowlist table live in the hooks test tree, which the gate-matrix tests also import, so the two
@@ -50,9 +50,6 @@ from hooks.tests._cursor_active_set import (  # noqa: E402, F401 (the sys.path e
     set_dir,
 )
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
-    CLAUDE_PROCESS_ENV_NAMES,
-    SHIM,
-    SHIM_INTERPRETER_FLAGS,
     ShimEnv,
     build_spec,
     file_tool_payload,
@@ -89,11 +86,11 @@ PLAN_WRITER_QUOTED = f'"{PLAN_WRITER_TYPE}"'
 
 UNATTRIBUTED_TEXT = "its conversation holds no active-subagent entry"
 UNREADABLE_TEXT = "an active-set entry of its conversation is unreadable"
-# The stale-entry sentence that follows a twin's deny and that the agent tools gate's Agent-class deny carries itself: its
-# cause clause, which the running-sibling sentence below stands beside.
+# The stale-entry sentence that follows an agent-keyed hook's deny and that the agent tools gate's Agent-class deny carries
+# itself: its cause clause, which the running-sibling sentence below stands beside.
 STALE_ENTRY_SENTENCE_TEXT = "the entry is stale, and the engineer starts a new conversation"
-# The sentence the shim appends to a twin's deny and to the agent tools gate's Agent-class deny when the parent's set holds
-# two or more distinct agent types.
+# The sentence the shim appends to an agent-keyed hook's deny and to the agent tools gate's Agent-class deny when the
+# parent's set holds two or more distinct agent types.
 RUNNING_SIBLING_TEXT = (
     "Another possible cause is a subagent of that type running beside the calling subagent under the same conversation. "
     "If your task cannot finish without this call, retry it once, and if it is denied again, stop and return to your "
@@ -458,7 +455,7 @@ def _assert_stale_install(output: dict) -> None:
 
 
 def _assert_unreadable_beside_permissive(tmp_path: Path, input_id: str, entry: str) -> None:
-    """One readable `general-purpose` entry beside one unreadable entry, on the `classify` entry or an agent-keyed twin
+    """One readable `general-purpose` entry beside one unreadable entry, on the `classify` entry or an agent-keyed hook's
     entry, each running a stand-in that touches a mark when it starts. The unreadable deny stays outside the union, so the
     gated calls deny and no run starts, and Read and Grep pass."""
     env = gates_env(tmp_path)
@@ -575,21 +572,8 @@ sys.exit(namespace["run"](config["argv"]))
 def run_with_seams(
     env: ShimEnv, tmp_path: Path, payload: dict, args: list[str], seams: dict
 ) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [
-            sys.executable,
-            *SHIM_INTERPRETER_FLAGS,
-            "-c",
-            SEAM_PROGRAM,
-            json.dumps({"shim": str(SHIM), "argv": args, "seams": seams, "temp_prefix": ENTRY_TEMP_PREFIX}),
-        ],
-        input=json.dumps(payload).encode(),
-        capture_output=True,
-        cwd=_scratch(tmp_path),
-        env=shim_process_env(env),
-        check=False,
-        timeout=PROCESS_TIMEOUT_SECONDS,
-    )
+    config = {"argv": args, "seams": seams, "temp_prefix": ENTRY_TEMP_PREFIX}
+    return run_shim_program(tmp_path, env, SEAM_PROGRAM, config, payload)
 
 
 TRACKED_FILE = "src/tracked.txt"
@@ -693,16 +677,10 @@ def workspace_repo(tmp_path: Path) -> Path:
     (root / PLAN_FILE).write_text("# plan\n")
     (root / ".gitignore").write_text("agent-reviews/\n")
     environment = without_git_environment(os.environ)
-    commit = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"]
-    for command in (["init", "-q"], ["add", "-A"], commit):
+    init_git_repo(root, env=environment)
+    for command in (["add", "-A"], ["commit", "-qm", "x"]):
         subprocess.run(["git", "-C", str(root), *command], check=True, capture_output=True, env=environment)
     return root
-
-
-def _hook_env(env, extra: dict | None = None) -> dict:
-    process_env = without_git_environment({k: v for k, v in os.environ.items() if k not in CLAUDE_PROCESS_ENV_NAMES})
-    process_env.update({"HOME": str(env.home), "CLAUDE_CONFIG_DIR": str(env.config_dir), **(extra or {})})
-    return process_env
 
 
 def reference_verdict(env, root: Path, call: Call, agent: tuple[str, str] | None) -> tuple[str, str]:
@@ -721,7 +699,7 @@ def reference_verdict(env, root: Path, call: Call, agent: tuple[str, str] | None
         input=json.dumps(payload).encode(),
         capture_output=True,
         cwd=root,
-        env=_hook_env(env),
+        env=shim_process_env(env, {"CLAUDE_CONFIG_DIR": str(env.config_dir)}),
         check=False,
         timeout=PROCESS_TIMEOUT_SECONDS,
     )

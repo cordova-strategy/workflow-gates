@@ -36,7 +36,6 @@ from .core import (
     LOG_STATUS_MAX_LINES,
     LOG_STATUS_READ_BYTES,
     OTHER_LABEL,
-    PRINT_SET_MAX_ENTRIES,
     PYTHON_FLOOR,
     RESTORE_CHECKOUT_SENTENCE,
     ROTATE_LOCK_NAME,
@@ -972,10 +971,12 @@ def run_status(arguments):
             kind = (fields.get("fault", OTHER_LABEL), fields.get("py", "unknown"))
             fault_counts[kind] = fault_counts.get(kind, 0) + 1
     ranked_faults = sorted(fault_counts.items(), key=lambda item: (-item[1], item[0]))
-    for (fault, python_version), count in ranked_faults[:PRINT_SET_MAX_ENTRIES]:
-        print(f"shim fault: class {fault} on python {python_version}: {count} call(s)")
-    if len(ranked_faults) > PRINT_SET_MAX_ENTRIES:
-        print(f"{len(ranked_faults) - PRINT_SET_MAX_ENTRIES} more shim fault kind(s) not shown")
+    fault_lines = [
+        f"shim fault: class {fault} on python {python_version}: {count} call(s)"
+        for (fault, python_version), count in ranked_faults
+    ]
+    for line in capped_lines(fault_lines, "shim fault kind(s)"):
+        print(line)
     log_path = os.path.join(state_dir, LOG_FILE_NAME)
     with contextlib.suppress(OSError):
         if os.lstat(log_path).st_size > LOG_ROTATE_BYTES:

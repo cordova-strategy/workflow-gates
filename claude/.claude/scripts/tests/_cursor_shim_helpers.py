@@ -179,20 +179,11 @@ sys.exit(namespace["run"](config["argv"]))
 )
 
 
-def _run_fault_program(
-    tmp_path: Path, config: dict, payload: dict, args: list[str], env: ShimEnv | None = None
-) -> tuple[subprocess.CompletedProcess, ShimEnv]:
-    """Runs `FAULT_PROGRAM` under `env`, or under a fresh `make_shim_env(tmp_path)` when none is given."""
-    if env is None:
-        env = make_shim_env(tmp_path)
-    result = subprocess.run(
-        [
-            sys.executable,
-            *SHIM_INTERPRETER_FLAGS,
-            "-c",
-            FAULT_PROGRAM,
-            json.dumps({"shim": str(SHIM), "argv": args, "canary": CANARY, **config}),
-        ],
+def run_shim_program(tmp_path: Path, env: ShimEnv, program: str, config: dict, payload: dict) -> subprocess.CompletedProcess:
+    """Runs `program` as `python3 -I -S -c` under the shim's process environment, with `config` and the shim's path as its
+    JSON argument and `payload` on its stdin."""
+    return subprocess.run(
+        [sys.executable, *SHIM_INTERPRETER_FLAGS, "-c", program, json.dumps({"shim": str(SHIM), **config})],
         input=json.dumps(payload).encode(),
         capture_output=True,
         cwd=_scratch(tmp_path),
@@ -200,7 +191,16 @@ def _run_fault_program(
         check=False,
         timeout=PROCESS_TIMEOUT_SECONDS,
     )
-    return result, env
+
+
+def _run_fault_program(
+    tmp_path: Path, config: dict, payload: dict, args: list[str], env: ShimEnv | None = None
+) -> tuple[subprocess.CompletedProcess, ShimEnv]:
+    """Runs `FAULT_PROGRAM` under `env`, or under a fresh `make_shim_env(tmp_path)` when none is given."""
+    if env is None:
+        env = make_shim_env(tmp_path)
+    program_config = {"argv": args, "canary": CANARY, **config}
+    return run_shim_program(tmp_path, env, FAULT_PROGRAM, program_config, payload), env
 
 
 def _candidate_shells() -> dict[str, str]:

@@ -15,6 +15,7 @@ import pytest
 from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without, skip_without_timeout_binary
 
 from ._cursor_gates_helpers import (
+    ADAPTER_DIR,
     ATTRIBUTE_START_LABEL,
     ATTRIBUTE_STOP_LABEL,
     GATE,
@@ -28,7 +29,7 @@ from ._cursor_gates_helpers import (
 )
 
 sys.path.insert(0, str(CLAUDE_DIR))
-from hooks.tests._cursor_payloads import load_adapter, write_sh_script  # noqa: E402
+from hooks.tests._cursor_payloads import load_adapter, write_sh_script  # noqa: E402 (the import needs the sys.path entry above)
 
 ADAPTER_GATES = (GATE,)
 DOC = REPO_ROOT / "docs" / "cursor-adapter.md"
@@ -92,6 +93,11 @@ def _gate_payload(tool_name: str, table: dict) -> bytes:
 
 
 class TestAdapterGateInvariants:
+    def test_every_shell_script_of_the_adapter_is_a_gate_the_invariants_cover(self) -> None:
+        """Every shell script in the adapter directory is a gate, so a new one fails here until `ADAPTER_GATES` lists it and
+        the invariants below run on it."""
+        assert {path.name for path in ADAPTER_DIR.glob("*.sh")} == {gate.name for gate in ADAPTER_GATES}
+
     @pytest.mark.parametrize("gate", ADAPTER_GATES, ids=lambda gate: gate.name)
     @pytest.mark.parametrize("case", list(MALFORMED_INPUTS))
     def test_malformed_input_denies(self, gate: Path, case: str) -> None:

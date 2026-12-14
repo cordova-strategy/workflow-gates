@@ -17,6 +17,7 @@ from helpers import CLAUDE_DIR
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_gates_helpers import (
+    ENTRY_ADDED,
     ENTRY_MALFORMED,
     PARENT_ID,
     attribution_args,
@@ -80,7 +81,7 @@ class TestLogFieldTable:
         shim = load_shim()
         added, malformed = read_log_lines(env)[-2:]
         assert added["hostwalk"] in ("found", "not-found")
-        assert added["entry"] == "added"
+        assert added["entry"] == ENTRY_ADDED
         assert (malformed["entry"], malformed["cause"]) == (ENTRY_MALFORMED, "conversation_id:grammar")
         maximums = dict(shim.LOG_FIELDS)
         for fields in (added, malformed):

@@ -60,8 +60,8 @@ from ._cursor_gates_helpers import (
 from ._cursor_install_helpers import REFUSED_FRONTMATTER, TOOL_MAP_DRIFT_FINDING, World, agent_file
 
 sys.path.insert(0, str(CLAUDE_DIR))
-from hooks.tests._cursor_identity_fixtures import PID_GRAMMAR_EDGE_TABLE  # noqa: E402
-from hooks.tests._cursor_payloads import (  # noqa: E402
+from hooks.tests._cursor_identity_fixtures import PID_GRAMMAR_EDGE_TABLE  # noqa: E402 (the import needs the sys.path entry above)
+from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
     adapter_under_empty_home,  # noqa: F401 (the `adapter` fixture)
 )
 
@@ -568,7 +568,7 @@ class TestCheckStateRemoval:
         assert linked.is_symlink()
 
     def test_the_malformed_start_count_takes_only_the_attribute_start_lines(self, adapter) -> None:
-        """A twin hook on subagentStart logs the same refusal for the same start, so counting it would count one start twice."""
+        """Another hook on subagentStart logs the same refusal for the same start, so counting it would count one start twice."""
         lines = [
             {"reg": ATTRIBUTE_START_LABEL, "ev": "subagentStart", "out": "missing-key"},
             {"reg": "announce-branch-review-history", "ev": "subagentStart", "out": "missing-key"},
@@ -670,7 +670,7 @@ class TestCheckStateRemoval:
         classify = {"reg": CLASSIFY_LABEL, "ev": "preToolUse"}
         lines = [
             {**classify, "out": "unattributed"},
-            # A twin entry logs its own line for the same call, which would count the call twice.
+            # An agent-keyed hook's entry logs its own line for the same call, which would count the call twice.
             {"reg": "deny-reviewer-tree-mutation", "ev": "preToolUse", "out": "unattributed"},
             {**classify, "out": "unattributed-pass"},
             {**classify, "out": "active-set-unreadable"},
