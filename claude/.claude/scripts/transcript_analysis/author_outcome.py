@@ -522,7 +522,7 @@ def _orchestrator_spawns(
     transcript, and builds the session's dispatch index at most once. A spawn
     whose transcript yields no records is counted under
     _DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE, whatever --since says. So is a
-    spawn block whose `id` is absent or not a str, which cannot be joined to
+    spawn block whose `id` is absent, not a str, or empty, which cannot be joined to
     a sidecar.
     """
     round_open_indices = [open_idx for open_idx, _span_end in code_review_rounds]

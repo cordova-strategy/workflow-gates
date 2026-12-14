@@ -603,6 +603,35 @@ class TestMalformedInput:
 
         assert data["agg"]["staff-sdet"]["orchestrated"] == 1
 
+    def test_a_spawn_record_with_a_non_str_text_block_is_dropped_whole_and_its_nested_reviewer_is_not_scored(
+        self, fake_projects,
+    ):
+        """Characterizes the documented limitation: render._is_interpretable drops the whole main-thread record, so
+        its spawn block opens no round and the readable sidecar beside it is never attributed. The well-formed
+        round beside it, of another reviewer type, is still scored: the drop is record-scoped, neither run-scoped
+        (which would score 0) nor repaired at block level (which would score both)."""
+        malformed_spawn_record, malformed_return_record = _write_orchestrator_round_session(
+            fake_projects, reviewers=[_nested_findings_reviewer()],
+        )
+        malformed_spawn_record["message"]["content"].append({"type": "text", "text": 7})
+        well_formed_round_records = _orchestrator_reviewer_round(
+            fake_projects, _SESSION_ID, "o2", spawn_ts=_SPAWN_TS, return_ts=_RETURN_TS,
+            reviewers=[_nested_findings_reviewer("n2", agent_type="staff-backend-engineer")],
+        )
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
+            malformed_spawn_record, malformed_return_record, *well_formed_round_records,
+        ])
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert "staff-sdet" not in data["agg"]
+        assert data["agg"]["staff-backend-engineer"]["orchestrated"] == 1
+        assert (
+            data["orchestrator_transcripts_read"],
+            data["orchestrator_transcript_read_errors"],
+            data["orchestrator_reviewer_dispatches_unresolved"],
+        ) == (1, 0, 0)
+
     def test_an_unhashable_id_on_a_code_writer_block_in_a_general_purpose_sidecar_leaves_the_counts_unchanged(
         self, fake_projects,
     ):

@@ -257,9 +257,12 @@ read from the orchestrator's own transcript through `orchestrator_spawns.py`. Th
 of every agent type in `review_rounds._ROUND_OPEN_AGENT_SKILLS`, which holds `review-orchestrator` alone today, and a
 reviewer nested under any other subagent type is out. Imports `corpus`, `orchestrator_spawns`, `pricing`, `redaction`,
 `render`, `review_rounds`, and `scope` all by module (attribute access), matching `cost.py`'s convention. `compute_reviewer_yield_data` is the one
-public name here, read by `cost_ledger.py`'s own `_cost_ledger_report` as
-`reviewer_yield.compute_reviewer_yield_data`. `_is_reviewer_subagent_type` is read by `review_trace.py`, via
-`reviewer_yield._is_reviewer_subagent_type` (attribute access). `cli.py` does not import it.
+public name here, read by `cost_ledger.py`'s own `_cost_ledger_report` and by `reviewer_reads.py`, which also indexes
+its three orchestrator coverage keys (`orchestrator_transcripts_read`, `orchestrator_transcript_read_errors`,
+`orchestrator_reviewer_dispatches_unresolved`). `cost_ledger.py` also reads the verdict, active-floor and insufficient-data constants and the two
+line builders (`_orchestrated_active_share_line`, `_orchestrator_coverage_line`); `reviewer_reads.py` also reads the
+verdict and insufficient-data constants and `_is_reviewer_subagent_type`. `review_trace.py` reads `_is_reviewer_subagent_type`. All go through
+`reviewer_yield.<name>` (attribute access). `subagent_mix.py` reads nothing from it.
 `_add_reviewer_yield_subparser` is the one name `build_parser()` reaches bare.
 
 ### `review_rounds.py`
@@ -612,7 +615,9 @@ inline in `_cost_ledger_report`, before the write, per the governing decompositi
 a ledger's guard checks stay in the same function as its write; the git-tracked check itself calls
 the already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `cost`, `ledger_common`,
 `pricing`, `render`, `review_trace`, `reviewer_yield`, and `scope` all by module (attribute access),
-matching `cost.py`'s convention. Binds `config_dir` by name from `_config_dir`, the same pattern
+matching `cost.py`'s convention. From `reviewer_yield` it reads `compute_reviewer_yield_data`, the verdict, active-floor and
+insufficient-data constants, and the two line builders `_orchestrated_active_share_line` and `_orchestrator_coverage_line`.
+Binds `config_dir` by name from `_config_dir`, the same pattern
 `pr_cost_ledger.py` uses. `_add_cost_ledger_subparser` is the one name `build_parser()` reaches bare.
 
 ### `workstream_cost.py`

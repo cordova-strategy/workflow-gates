@@ -100,23 +100,24 @@ class TestIterSpawnTranscripts:
         assert items == [orchestrator_spawns.SpawnTranscript(0, "o1", "code-review", None)]
 
     @pytest.mark.parametrize(
-        "non_str_id",
+        "unusable_id",
         [
             pytest.param(_ABSENT, id="absent"),
+            pytest.param("", id="empty-str"),
             pytest.param(7, id="int"),
             pytest.param(["o1"], id="list"),
             pytest.param({"id": "o1"}, id="dict"),
         ],
     )
-    def test_spawn_with_a_non_str_id_yields_none_id_and_none_records_even_when_a_sidecar_matches_its_text(
-        self, fake_projects, non_str_id,
+    def test_spawn_with_an_unusable_id_yields_none_id_and_none_records_even_when_a_sidecar_matches_its_text(
+        self, fake_projects, unusable_id,
     ):
         records = _single_spawn_records()
         spawn_block = records[0]["message"]["content"][-1]
-        if non_str_id is _ABSENT:
+        if unusable_id is _ABSENT:
             del spawn_block["id"]
         else:
-            spawn_block["id"] = non_str_id
+            spawn_block["id"] = unusable_id
         jsonl = _write_session(fake_projects, records)
         _write_orchestrator_transcript(fake_projects, "sess-1", "7", [_asst("claude-sonnet-5", ts=_SIDECAR_TS)])
         _write_orchestrator_transcript(fake_projects, "sess-1", "o1", [_asst("claude-sonnet-5", ts=_SIDECAR_TS)])

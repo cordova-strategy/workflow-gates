@@ -163,6 +163,17 @@ class TestCoverageCounts:
 
         assert data["orchestrator_transcript_read_errors"] == 2
 
+    def test_two_spawn_blocks_with_empty_str_ids_count_two(self, fake_projects):
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
+            _asst("claude-opus-4-7", ts=_SPAWN_TS, content=[
+                _agent_use("", "review-orchestrator"), _agent_use("", "review-orchestrator"),
+            ]),
+        ])
+
+        data = _compute_reviewer_yield(fake_projects)
+
+        assert data["orchestrator_transcript_read_errors"] == 2
+
     def test_a_readable_round_and_an_unreadable_one_in_one_session_score_the_readable_rounds_reviewers(
         self, fake_projects, capsys,
     ):
@@ -290,6 +301,46 @@ class TestWindow:
 
         assert data["agg"]["staff-sdet"]["orchestrated"] == 1
         assert data["orchestrator_transcripts_read"] == 0
+
+    def test_a_round_whose_spawn_precedes_since_ts_counts_an_in_window_nested_reviewer_with_no_sidecar_as_unresolved(
+        self, fake_projects,
+    ):
+        """Guards against gating the unresolved count on the spawn being in-window, or on the orchestrator
+        transcript having been read, which would give 0 here. The nested dispatch is 30 seconds after
+        `_NESTED_DISPATCH_TS`, the window start."""
+        _write_orchestrator_round_session(fake_projects, [
+            _nested_reviewer("n1", dispatch_ts="2026-08-01T10:01:30.000Z", has_sidecar=False),
+        ])
+
+        data = _compute_reviewer_yield(fake_projects, since_ts=_epoch(_NESTED_DISPATCH_TS))
+
+        assert data["orchestrator_reviewer_dispatches_unresolved"] == 1
+        assert data["orchestrator_transcripts_read"] == 0
+
+    def test_a_nested_reviewer_with_no_sidecar_before_since_ts_is_not_counted_as_unresolved(self, fake_projects):
+        """Guards against counting an out-of-window nested reviewer as unresolved: its in-window twin alone makes
+        the count 1."""
+        _write_orchestrator_round_session(fake_projects, [
+            _nested_reviewer(
+                "n1", dispatch_ts="2026-08-01T10:00:30.000Z", result_ts="2026-08-01T10:00:50.000Z", has_sidecar=False,
+            ),
+            _nested_reviewer("n2", dispatch_ts="2026-08-01T10:01:30.000Z", has_sidecar=False),
+        ])
+
+        data = _compute_reviewer_yield(fake_projects, since_ts=_epoch(_NESTED_DISPATCH_TS))
+
+        assert data["orchestrator_reviewer_dispatches_unresolved"] == 1
+
+    def test_a_nested_reviewer_with_no_sidecar_at_exactly_until_ts_is_not_counted_as_unresolved(self, fake_projects):
+        """Guards against unresolved counting bypassing the exclusive until bound, as a refactor moving it out of
+        the window-guarded loop would."""
+        _write_orchestrator_round_session(fake_projects, [
+            _nested_reviewer(dispatch_ts="2026-08-01T10:05:00.000Z", result_ts="2026-08-01T10:05:30.000Z", has_sidecar=False),
+        ])
+
+        data = _compute_reviewer_yield(fake_projects, until_ts=_epoch("2026-08-01T10:05:00.000Z"))
+
+        assert data["orchestrator_reviewer_dispatches_unresolved"] == 0
 
     def test_a_nested_dispatch_before_since_ts_is_not_counted(self, fake_projects):
         """Guards against a nested dispatch bypassing the since_ts bound."""

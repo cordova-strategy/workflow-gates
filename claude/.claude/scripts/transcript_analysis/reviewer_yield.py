@@ -1,9 +1,7 @@
-"""The reviewer-yield command family: cmd_reviewer_yield and every helper
-used only by it, plus the two symbols review-trace and subagent-mix still
-reach back into.
+"""The reviewer-yield command family: cmd_reviewer_yield and its helpers.
 
-Imports corpus, orchestrator_spawns, pricing, render, review_rounds, and
-scope by module (attribute access, not by name) -- see scope.py's own
+Imports corpus, orchestrator_spawns, pricing, redaction, render, review_rounds,
+and scope by module (attribute access, not by name) -- see scope.py's own
 top-of-file comment for why.
 """
 from __future__ import annotations
@@ -550,7 +548,7 @@ class _OrchestratorRead(NamedTuple):
     spawn_tool_use_ids: every spawn id on a readable orchestrator transcript,
       the ids a nested dispatch must be among to be scored.
     transcripts_read / read_errors: distinct in-window spawns whose transcript
-      was / was not readable. A spawn with no str id counts once per block.
+      was / was not readable. A spawn with no non-empty str id counts once per block.
     """
 
     spawn_tool_use_ids: set[str]
