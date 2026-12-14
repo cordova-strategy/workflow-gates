@@ -34,9 +34,10 @@ def _make_claude_full_shim(
     plugin_install_log: Path | None = None,
     fail_marketplace_add: bool = False,
 ) -> Path:
-    """Handles marketplace list/remove/add plus `plugin list --json` and
+    """Handles marketplace list/add plus `plugin list --json` and
     `plugin install` — the full set of `claude` subcommands
-    register-marketplace.sh's whole script invokes. `plugin list --json`
+    register-marketplace.sh's whole script invokes. No production path runs
+    `marketplace remove`, so a test asserts its log stays empty. `plugin list --json`
     always reports no installed user-scope plugins. `plugin install` is a
     no-op that also logs the installed plugin id when `plugin_install_log` is
     given, so tests can assert on the `enabledPlugins` install loop; callers
