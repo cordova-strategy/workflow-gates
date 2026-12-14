@@ -99,7 +99,6 @@ _ADDRESS_SOURCE = "foo.py:12"
 
 
 def _append_prefix(round: str | None, pass_kind: str | None) -> list[str]:
-    """The start of every append's command line: the subcommand, then --round and --pass-kind when given."""
     prefix = ["append", "code-review"]
     for flag, value in (("--round", round), ("--pass-kind", pass_kind)):
         if value is not None:

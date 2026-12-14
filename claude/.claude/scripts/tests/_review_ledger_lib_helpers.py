@@ -1,6 +1,7 @@
-"""Runners that source `_review-ledger-lib.sh` and call one of its functions, for the tests of that library."""
+"""Runners that call `_review-ledger-lib.sh` functions, and a ledger-file writer, for the tests of that library."""
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
@@ -30,3 +31,10 @@ def _bash(
 
 def _call(function: str, *args: str, **kwargs) -> subprocess.CompletedProcess:
     return _bash(f"{function} " + " ".join(shlex.quote(arg) for arg in args), **kwargs)
+
+
+def _write_ledger(path: Path, rows: list[dict], *, raw_lines: list[str] | None = None) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [json.dumps(row) for row in rows] + (raw_lines or [])
+    path.write_text("".join(line + "\n" for line in lines))
+    return path

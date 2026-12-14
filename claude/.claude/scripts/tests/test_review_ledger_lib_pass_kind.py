@@ -1,7 +1,6 @@
 """Tests for the pass-kind functions in claude/.claude/scripts/_review-ledger-lib.sh."""
 from __future__ import annotations
 
-import json
 import sys
 
 import pytest
@@ -18,7 +17,7 @@ from hooks.tests._review_ledger_helpers import (  # noqa: E402
     pass_kind_unknown_message,
 )
 
-from ._review_ledger_lib_helpers import _call  # noqa: E402
+from ._review_ledger_lib_helpers import _call, _write_ledger  # noqa: E402
 
 
 class TestValidatePassKind:
@@ -53,12 +52,6 @@ class TestValidatePassKind:
         assert result.stderr.endswith(PASS_KIND_LISTING)
 
 
-def _ledger_with_rows(tmp_path, *rows: dict):
-    ledger = tmp_path / "ledger.jsonl"
-    ledger.write_text("".join(f"{json.dumps(row)}\n" for row in rows))
-    return ledger
-
-
 def _stored_row(
     session_id: str = "session-a", round: int = 1, pass_kind: str = "staged", disposition: str = "ADDRESS"
 ) -> dict:
@@ -79,7 +72,7 @@ def _note_conflict(
 
 class TestNotePassKindConflict:
     def test_a_stored_row_of_another_kind_in_the_same_round_prints_a_notice_naming_the_stored_kind(self, tmp_path):
-        ledger = _ledger_with_rows(tmp_path, _stored_row(pass_kind="staged"))
+        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="staged")])
 
         result = _note_conflict(ledger, pass_kind="cumulative")
 
@@ -87,7 +80,7 @@ class TestNotePassKindConflict:
         assert pass_kind_conflict_notice("1", "staged") in result.stderr
 
     def test_a_stored_row_of_the_same_kind_prints_nothing(self, tmp_path):
-        ledger = _ledger_with_rows(tmp_path, _stored_row(pass_kind="cumulative"))
+        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="cumulative")])
 
         result = _note_conflict(ledger, pass_kind="cumulative")
 
@@ -103,7 +96,7 @@ class TestNotePassKindConflict:
         ],
     )
     def test_a_row_outside_the_round_or_below_schema_8_prints_nothing(self, tmp_path, other_row):
-        ledger = _ledger_with_rows(tmp_path, other_row)
+        ledger = _write_ledger(tmp_path / "ledger.jsonl", [other_row])
 
         result = _note_conflict(ledger, pass_kind="cumulative")
 
@@ -113,7 +106,7 @@ class TestNotePassKindConflict:
     def test_a_stored_consult_or_stop_row_of_another_kind_is_not_a_round_member_and_prints_nothing(
         self, tmp_path, disposition
     ):
-        ledger = _ledger_with_rows(tmp_path, _stored_row(pass_kind="staged", disposition=disposition))
+        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="staged", disposition=disposition)])
 
         result = _note_conflict(ledger, pass_kind="cumulative")
 
@@ -123,7 +116,7 @@ class TestNotePassKindConflict:
     def test_appending_a_consult_or_stop_row_prints_nothing_against_a_stored_finding_row_of_another_kind(
         self, tmp_path, disposition
     ):
-        ledger = _ledger_with_rows(tmp_path, _stored_row(pass_kind="staged"))
+        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="staged")])
 
         result = _note_conflict(ledger, pass_kind="cumulative", disposition=disposition)
 
@@ -135,7 +128,7 @@ class TestNotePassKindConflict:
         assert (result.returncode, result.stderr) == (0, "")
 
     def test_a_stored_kind_holding_a_control_character_is_printed_without_it(self, tmp_path):
-        ledger = _ledger_with_rows(tmp_path, _stored_row(pass_kind="bad\x1b[31mkind"))
+        ledger = _write_ledger(tmp_path / "ledger.jsonl", [_stored_row(pass_kind="bad\x1b[31mkind")])
 
         result = _note_conflict(ledger)
 

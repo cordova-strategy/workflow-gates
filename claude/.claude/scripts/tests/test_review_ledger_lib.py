@@ -58,7 +58,7 @@ from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _utf8_locale,
 )
 
-from ._review_ledger_lib_helpers import _bash, _call
+from ._review_ledger_lib_helpers import _bash, _call, _write_ledger
 from .conftest import _clean_env
 
 _DELIM_START = "<!-- code-review:deferred:start -->"
@@ -835,13 +835,6 @@ def _carry(id_: str, ref: str, disposition: str = "SETTLED", **fields) -> dict:
 
 def _address(id_: str, **fields) -> dict:
     return _row(**{"id": id_, "disposition": "ADDRESS", **fields})
-
-
-def _write_ledger(path: Path, rows: list[dict], *, raw_lines: list[str] | None = None) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [json.dumps(row) for row in rows] + (raw_lines or [])
-    path.write_text("".join(line + "\n" for line in lines))
-    return path
 
 
 @pytest.fixture

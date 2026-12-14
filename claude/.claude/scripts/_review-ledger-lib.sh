@@ -108,7 +108,7 @@ _review_ledger_lane_hint() {
 }
 
 # _review_ledger_takes_no_finding DISPOSITION: true iff DISPOSITION is a kind whose row records no finding.
-# A new kind with no finding must also be added to the three readers that name the kinds they skip: the `round_member` jq def in this library, which `--trend` and the pass-kind notice share, `_round_blocks` in transcript_analysis/author_outcome.py and `_UNCOUNTED_DISPOSITIONS` in transcript_analysis/ledger_dispositions.py.
+# A new kind with no finding must also be added to the three readers that name the kinds they skip: the `round_member` jq def in this library, `_round_blocks` in transcript_analysis/author_outcome.py and `_UNCOUNTED_DISPOSITIONS` in transcript_analysis/ledger_dispositions.py. `--trend` and the pass-kind notice both read `round_member`.
 _review_ledger_takes_no_finding() {
   case "$1" in
     CLEAN|CONSULT|STOP) return 0 ;;
