@@ -118,7 +118,7 @@
 #     can load a different file, a brief included, if it is the only pending file under 7 days old that targets the worktree.
 #   - A run of the no-argument command that only lists candidates prints no consumed-copy lookup hint, although
 #     find-consumed-continuity-file.sh with no argument lists a consumed copy whose index row and file both remain.
-#   - The no-argument command selects by the directory Claude Code runs the skill's injected command in, not the payload .cwd (residual in docs/scripts.md).
+#   - The no-argument command selects by the directory the harness runs the skill's injected command in, not the payload .cwd (residual in docs/scripts.md).
 #   - The post-/clear directory the slash condition above predicts is observed Claude Code behavior, not documented.
 #   - The binding comes from the last top-level worktree-state record in the payload's transcript_path, a format Claude Code does not document.
 #   - The hook assumes that file holds this session's own records, written before the hook runs (unverified).

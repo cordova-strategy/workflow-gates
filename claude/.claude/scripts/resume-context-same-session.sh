@@ -70,9 +70,9 @@ find_hint() {
 stop_nothing_pending() {
   if [ "$SKIPPED_UNPRINTABLE" -gt 0 ]; then
     printf 'SKIPPED_UNPRINTABLE: %s\n' "$SKIPPED_UNPRINTABLE"
-    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; a consumed one can usually be found with $(find_hint "[<slug>]")"
+    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; look up a consumed one with $(find_hint "[<slug>]")"
   fi
-  stop nothing-pending "no pending handoff or brief exists; a consumed one can usually be found with $(find_hint "[<slug>]")"
+  stop nothing-pending "no pending handoff or brief exists; look up a consumed one with $(find_hint "[<slug>]")"
 }
 
 # collect_pending: fills PENDING, PENDING_COUNT and SKIPPED_UNPRINTABLE.

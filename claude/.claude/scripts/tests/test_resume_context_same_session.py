@@ -473,7 +473,7 @@ class TestNoArgument:
 
         assert not outcome.has("LOAD")
         assert outcome.stop_code == "nothing-pending"
-        assert re.search(r"usually .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
+        assert re.search(r"look up .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
 
     def test_all_pending_names_unprintable_gives_nothing_pending_beside_skipped_count(
         self, sandbox: _Sandbox
@@ -486,7 +486,7 @@ class TestNoArgument:
         assert outcome.stop_code == "nothing-pending"
         assert outcome.first("SKIPPED_UNPRINTABLE") == "1"
         assert "has a name inside the printable allowlist" in outcome.first("STOP_REASON")
-        assert re.search(r"usually .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
+        assert re.search(r"look up .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
 
     @pytest.mark.parametrize(
         ("session_directory", "expected_parses"),

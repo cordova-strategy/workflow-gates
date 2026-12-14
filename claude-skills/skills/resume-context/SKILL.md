@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 `/resume-context` loads a pending `/handoff` or `/brief` file into this session's conversation. The shell command `resume-context` is a different thing: it starts a new `claude` process, and it is the route for a file that names another directory or whose worktree this session cannot confirm.
 
-Claude Code ran `resume-context-same-session.sh` with the argument given to `/resume-context`, before this text reached you. Its output:
+The harness ran `resume-context-same-session.sh` with the argument given to `/resume-context`, before this text reached you. Its output:
 
 !`~/.claude/scripts/resume-context-same-session.sh '$ARGUMENTS'`
 
@@ -26,13 +26,13 @@ In chat replies, put each command this skill has you relay or suggest alone in i
 
 2. On `LOAD:`, compare before you `Read`.
 
-   - First compare `SESSION_TARGET:` with the worktree this session is anchored in: the working directory the environment context shows, or the `EnterWorktree` target. The script keys on the directory Claude Code ran it in, which need not be the anchored worktree. When `SESSION_TARGET:` is `none`, they match only if the anchored directory is not inside a linked worktree of any repository. If they differ, say so and stop before any `Read`, without acting on the file. Give the recovery text below.
+   - First compare `SESSION_TARGET:` with the worktree this session is anchored in: the working directory the environment context shows, or the `EnterWorktree` target. The script keys on the directory the harness ran it in, which need not be the anchored worktree. When `SESSION_TARGET:` is `none`, they match only if the anchored directory is not inside a linked worktree of any repository. If they differ, say so and stop before any `Read`, without acting on the file. Give the recovery text below.
 
    - Otherwise `Read` the `LOAD:` path in full. Tell the engineer which `SOURCE:` file was consumed and its `AGE:`.
 
    - Then check the target. When the script printed `FILE_TARGET: none` and the file's §4 header (§3 in a brief) names a directory other than this session's, say so and stop without acting on the file. Give the recovery text below.
 
-   - Recovery text: the file is already consumed, so tell the engineer to `cd` to the directory named here and run `claude --append-system-prompt-file <LOAD path>`. Also tell them that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` usually finds the copy later. The directory is the `FILE_TARGET:` path when it is a path (on `LOAD:` it equals `SESSION_TARGET:`). When `FILE_TARGET:` is `none`, the script printed no directory for the file: say the directory is unknown and must come from the session that wrote the file; name none.
+   - Recovery text: the file is already consumed, so tell the engineer to `cd` to the directory named here and run `claude --append-system-prompt-file <LOAD path>`. Also tell them that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` looks up the copy later. The directory is the `FILE_TARGET:` path when it is a path (on `LOAD:` it equals `SESSION_TARGET:`). When `FILE_TARGET:` is `none`, the script printed no directory for the file: say the directory is unknown and must come from the session that wrote the file; name none.
 
    - Otherwise, continue from the file. Its artifact preamble governs.
 
@@ -64,6 +64,6 @@ In chat replies, put each command this skill has you relay or suggest alone in i
 
    - Tell them to load the one they want by running the shell `resume-context` command with that file's full path in a new terminal, adding `--cwd <that worktree>` when the file's resume command names a worktree.
 
-   - Tell them that a file no longer listed may already have been moved, and that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` usually finds the moved copy.
+   - Tell them that a file no longer listed may already have been moved, and that `~/.claude/scripts/find-consumed-continuity-file.sh <slug>` looks up the moved copy.
 
    - Do not look the path up yourself.
