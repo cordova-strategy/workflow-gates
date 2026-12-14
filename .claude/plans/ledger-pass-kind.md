@@ -347,8 +347,8 @@ Implementation:
        - A `--ref` append that landed before schema 8, retried after it, is rejected as no longer live, because the landed row has no `pass_kind`.
      - `show` prints `pass_kind`, and `render` does not.
 
-   It also rewrites the first sentence of the `--ref` retry sub-item under the **Row links.** bullet (`:307`) as these two, and the sub-item's last sentence stays:
-   - A retry of a `--ref` append whose first attempt landed under schema 8 is a no-op. An earlier first attempt is rejected as no longer live, as the **Pass kind** bullet above says, and `docs/design-decisions/review-ledger-stop-records.md` § "Accepted residuals" records the same outcome across the schema-7 upgrade.
+   It also rewrites the first sentence of the `--ref` retry sub-item under the **Row links.** bullet (`:307`) as these three, and the sub-item's last sentence stays:
+   - A retry of a `--ref` append whose first attempt landed under schema 8 is a no-op. The **Pass kind** bullet above gives the outcome for an earlier first attempt. `docs/design-decisions/review-ledger-stop-records.md` § "Accepted residuals" records the same outcome across the schema-7 upgrade.
 6. `CHANGELOG.md`. Adds this entry under `## [Unreleased]` / `### Changed`, after the `git-feature-branch-sync` entry:
    - **`review-ledger.sh append` now requires `--pass-kind` and records it on each row.**
      - Each new row stores `pass_kind` (`staged`, `cumulative`, `review-pr` or `other`), and `schema_version` is now 8. `docs/scripts.md`'s `review-ledger.sh` entry says how to read rows written before schema 8. An `append` whose round already holds a row of another kind still lands and prints a stderr notice naming the stored kind.

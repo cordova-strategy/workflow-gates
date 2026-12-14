@@ -139,10 +139,18 @@ class TestReviewLedgerPassKind:
 
     def test_a_second_kind_in_one_round_lands_and_prints_a_notice_naming_the_first_kind(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)
-        first = _run(_append_args(finding="first finding", pass_kind="staged"), cwd=git_repo, home=isolated_home)
+        first = _run(
+            _append_args(
+                finding="first finding", round="1", disposition="ADDRESS", pass_kind="staged"
+            ),
+            cwd=git_repo,
+            home=isolated_home,
+        )
 
         second = _run(
-            _append_args(finding="second finding", pass_kind="cumulative"), cwd=git_repo, home=isolated_home
+            _append_args(finding="second finding", round="1", disposition="ADDRESS", pass_kind="cumulative"),
+            cwd=git_repo,
+            home=isolated_home,
         )
 
         assert (first.returncode, second.returncode) == (0, 0)
@@ -153,9 +161,22 @@ class TestReviewLedgerPassKind:
 
     def test_a_second_row_of_the_same_kind_in_one_round_prints_no_notice(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)
-        assert _run(_append_args(finding="first finding"), cwd=git_repo, home=isolated_home).returncode == 0
+        first = _run(
+            _append_args(
+                finding="first finding", round="1", disposition="ADDRESS", pass_kind="staged"
+            ),
+            cwd=git_repo,
+            home=isolated_home,
+        )
+        assert first.returncode == 0, first.stderr
 
-        second = _run(_append_args(finding="second finding"), cwd=git_repo, home=isolated_home)
+        second = _run(
+            _append_args(
+                finding="second finding", round="1", disposition="ADDRESS", pass_kind="staged"
+            ),
+            cwd=git_repo,
+            home=isolated_home,
+        )
 
         assert second.returncode == 0, second.stderr
         assert pass_kind_conflict_notice("1", "staged") not in second.stderr
