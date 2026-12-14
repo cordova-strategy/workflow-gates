@@ -980,7 +980,6 @@ _review_ledger_check_not_retired() {
   return 1
 }
 
-# The first schema version whose rows store pass_kind.
 _REVIEW_LEDGER_PASS_KIND_FIRST_SCHEMA=8
 
 # _review_ledger_note_pass_kind_conflict LEDGER_FILE SESSION_ID ROUND PASS_KIND DISPOSITION

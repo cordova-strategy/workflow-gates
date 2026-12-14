@@ -239,7 +239,7 @@ def _iter_lib_append_json_line_locked_call_sites(root: Path = CLAUDE_DIR):
     """Yields (path, dedup_filter_arg) for every _lib_append_json_line_locked
     call site under ROOT (CLAUDE_DIR by default, overridable for a
     synthetic-fixture test), so the DEDUP_KEY_JQ_FILTER static-literal
-    invariant this test class pins is checked across claude/.claude/ rather
+    invariant TestReviewLedgerDedupFilterIsStaticLiteral pins is checked across claude/.claude/ rather
     than only against review-ledger.sh's own text."""
     # Matched anywhere on a line rather than only at its start, so a call
     # inside `if _lib_append_json_line_locked ...; then`, `x=$(_lib_append_json_line_locked
