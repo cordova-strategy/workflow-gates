@@ -41,9 +41,9 @@ Enum values, flag sets and step lists are closed, common and often correct, and 
 
 ## Revisit trigger
 
-Reopen this if the ledger gains a field that names the claim a finding corrects, so the same-claim outcome is measurable without a labeler. Reopen it too if a later measurement shows a clear gap over other false claims, scored by one rule across both arms. That measurement goes to the owner privately, per `docs/private-project-redaction.md` § "Pooled review-ledger ratios".
+Reopen this if the ledger gains a field that names the claim a finding corrects, so the same-claim outcome is measurable without a labeler. Reopen it too if a later measurement shows a clear gap over other false claims, scored by one rule across both arms.
 
 ## Sources
 
 - [`docs/case-studies/review-loop-late-findings.md`](../case-studies/review-loop-late-findings.md), the single-branch observation this decision tests.
-- `docs/private-project-redaction.md` § "Pooled review-ledger ratios", the reason this record gives no count, denominator, split or per-account figure.
+- `docs/private-project-redaction.md` § "Pooled review-ledger ratios", the reason this record gives no count, denominator or split by project, account or engagement.
