@@ -21,7 +21,7 @@ import time
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import yaml
 
@@ -85,6 +85,30 @@ def heredoc_substitution(heredoc_body: str) -> str:
     return f"\"$(cat <<'EOF'\n{heredoc_body}\nEOF\n)\""
 
 
+def project_slug(worktree: str | Path) -> str:
+    """The directory name Claude Code gives a session started in `worktree`.
+
+    Spelled apart from `transcript_analysis.scope._path_to_project_slug` on purpose: a test that derived its
+    expected name from that function would follow a change to the rule instead of failing on it.
+    """
+    return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
+
+
+# Spelled-out path and name pairs that the bash writer's tests, the Python reader's tests and `project_slug`'s own
+# test all assert, so a rule changed on one side fails a test even when that side's literals follow it.
+# `claude --version` printed `2.1.333 (Claude Code)` for the probe that wrote names this way (Linux, bash 5.2.21, UTF-8 locale).
+# Other punctuation, such as `( ) ' &`, was not probed.
+SLUG_PAIR_ASCII_PATH = "/Ab.c d_e@f+g~h/_w7"
+SLUG_PAIR_ASCII_NAME = "-Ab-c-d-e-f-g-h--w7"
+# The name a UTF-8 locale gives: one `-` for `é`.
+SLUG_PAIR_NON_ASCII_PATH = "/café/w"
+SLUG_PAIR_NON_ASCII_NAME = "-caf--w"
+SLUG_PAIRS = (
+    (SLUG_PAIR_ASCII_PATH, SLUG_PAIR_ASCII_NAME),
+    (SLUG_PAIR_NON_ASCII_PATH, SLUG_PAIR_NON_ASCII_NAME),
+)
+
+
 @functools.cache
 def xargs_is_gnu() -> bool:
     """True when the `xargs` on PATH is GNU findutils. BSD xargs rejects `--version`, so its
@@ -98,17 +122,39 @@ def xargs_is_gnu() -> bool:
     return "GNU" in result.stdout + result.stderr
 
 
+# Bounds a hung shell read; no vendor value applies, and a real read finishes in well under a second.
+_SHELL_READ_HANG_GUARD_SECONDS = 60
+
+# Sources the file named by the script's first argument, then drops that argument. A source that fails
+# (a bash below the floor, for one) ends the script with the source's own status and stderr.
+_SOURCE_FIRST_ARGUMENT = '. "$1" || exit "$?"; shift; '
+
+
+def _read_shell_output(shell_body: str, what: str, *arguments: str) -> subprocess.CompletedProcess:
+    """Run `bash -c shell_body bash *arguments` and assert a zero exit.
+
+    This is the reader behind `_sourced_value`, `_nonempty_shell_lines` and `production_shfmt_argv`.
+    Other helpers in this file run `bash -c` directly.
+    A failure names `what`, the exit status and the shell's stderr, so a refused source's floor message reaches the report.
+    """
+    result = subprocess.run(
+        ["bash", "-c", shell_body, "bash", *arguments],
+        capture_output=True,
+        check=False,
+        timeout=_SHELL_READ_HANG_GUARD_SECONDS,
+    )
+    stderr_text = result.stderr.decode(errors="replace")
+    assert result.returncode == 0, f"reading {what} exited {result.returncode}: {stderr_text}"
+    return result
+
+
 def _sourced_value(var_name: str) -> str:
     """Return `var_name`'s value after sourcing _lib.sh in a bash subprocess
     -- reads the shell's own definition rather than a hand-copied Python
     literal that could drift from it."""
-    result = subprocess.run(
-        ["bash", "-c", f'. {_LIB_SH}; printf "%s" "${var_name}"'],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout
+    return _read_shell_output(
+        _SOURCE_FIRST_ARGUMENT + 'printf "%s" "${!1}"', f"{var_name} from _lib.sh", str(_LIB_SH), var_name
+    ).stdout.decode()
 
 
 # SKILL.md fences may be indented when the fixture sits inside a
@@ -216,9 +262,8 @@ def _nonempty_shell_lines(shell_body: str, what: str) -> list[str]:
     The emptiness assertion stops a renamed or emptied shell value from reading as an empty list,
     which would leave every test iterating it passing with zero iterations or skipped.
     """
-    result = subprocess.run(["bash", "-c", shell_body], capture_output=True, text=True, check=False)
-    assert result.returncode == 0, f"reading {what} exited {result.returncode}: {result.stderr}"
-    lines = [line for line in result.stdout.splitlines() if line]
+    result = _read_shell_output(shell_body, what)
+    lines = [line for line in result.stdout.decode().splitlines() if line]
     assert lines, f"reading {what} printed nothing: a renamed or emptied shell value"
     return lines
 
@@ -1048,13 +1093,49 @@ def run_autonomous_shipping_root_for_cwd(
 
 
 def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature") -> Path:
-    """Adds `destination` as a linked worktree of `repo` on a new `branch`."""
+    """Adds `destination` as a linked worktree of `repo` on a new `branch`.
+
+    The branch is cut from `repo`'s current HEAD commit, so the worktree carries only files committed there.
+    """
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", branch, str(destination)],
         cwd=repo,
         check=True,
     )
     return destination
+
+
+# `/ready-for-review` step 8's PR-title cap, which `pr-create-preflight.py create` enforces.
+PR_TITLE_MAX_CHARACTERS = 70
+# Step 8's PR-title character set, which `pr-create-preflight.py create` enforces.
+PR_TITLE_CHARACTER_LIST = "A-Z a-z 0-9 . _ : - and space"
+# The reason code of the title stop that step 8 rewrites the summary on.
+PR_TITLE_STOP_REASON_CODE = "not-plain-word"
+# What step 8 writes for each `'` inside its single-quoted summary word.
+SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE = "'\\''"
+
+# Repo-relative paths of the committed marker files, whose own comments name what reads them.
+REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
+IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
+
+
+def write_arming_marker(repo: Path, marker_relative_path: str) -> Path:
+    """Write an empty file at `marker_relative_path` under the directory `repo` and return its path.
+
+    Does not stage the file or check whether it is tracked.
+    `repo` need not be a toplevel or exist.
+    Raises ValueError when the resolved destination is at or under the checkout running the tests (`REPO_ROOT`).
+    That guard does not cover sibling worktrees of that checkout.
+    """
+    marker = repo / marker_relative_path
+    resolved_marker = marker.resolve()
+    if resolved_marker.is_relative_to(REPO_ROOT):
+        raise ValueError(f"refusing to write a marker into the live checkout {REPO_ROOT}")
+    if not resolved_marker.is_relative_to(repo.resolve()):
+        raise ValueError(f"marker path must stay inside the repo, got {marker_relative_path!r}")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
+    return marker
 
 
 def posttooluse_input(file_path: str) -> dict:
@@ -1317,6 +1398,22 @@ def pretooluse_matcher_groups_for(hook: Path) -> list[str]:
     return [matcher for matcher, _entry in pretooluse_wired_entries(hook)]
 
 
+# The command marker.sh, require-ready-for-review.sh's push deny, enforce-marker-script-shape.sh's shape list and
+# ready-for-review/SKILL.md emit to re-activate a lapsed /ready-for-review run's marker.
+READY_FOR_REVIEW_RESUME_COMMAND = "~/.claude/scripts/marker.sh resume ready-for-review"
+READY_FOR_REVIEW_ACTIVATE_COMMAND = "~/.claude/scripts/marker.sh activate ready-for-review"
+READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate ready-for-review"
+# The status marker.sh exits with on an `activate` or `resume` refusal, which require-ready-for-review.sh's push
+# deny and ready-for-review/SKILL.md step 0 name.
+MARKER_REFUSAL_EXIT_STATUS = 3
+# The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
+READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+
+
+def ready_for_review_run_record_name(session_id: str) -> str:
+    return f"{session_id}{READY_FOR_REVIEW_RUN_RECORD_SUFFIX}"
+
+
 # activate-handoff-bypass.sh wraps its marker.sh call in a 2s `_lib_capped_for`
 # cap that can be exceeded under parallel-test-worker contention -- see that
 # hook's own header comment. Retrying is safe because `marker.sh activate` is
@@ -1571,6 +1668,107 @@ def write_continuity_named_file(config_dir: Path, relative_path: str, *, symlink
     return path
 
 
+_ORDINARY_TRANSCRIPT_RECORD = {
+    "type": "user",
+    "message": {"role": "user", "content": "ordinary transcript line"},
+    "sessionId": "transcript-session",
+}
+
+# The tests' only spelling of a `worktree-state` record's type member, from which _lib_sh_helpers.py derives the grep needle.
+WORKTREE_STATE_TYPE_MEMBER = {"type": "worktree-state"}
+
+
+def worktree_binding(
+    worktree_path: Path | str | None,
+    *,
+    binding_session_id: str = "binding-session",
+    decoy_path_members: dict[str, str] | None = None,
+) -> dict:
+    """The `worktreeSession` object of a Claude Code `worktree-state` transcript record. `None` leaves `worktreePath` out.
+    `decoy_path_members` adds other directory-valued members, ahead of `worktreePath`, that a reader must not mistake for it."""
+    binding: dict = dict(decoy_path_members or {})
+    if worktree_path is not None:
+        binding["worktreePath"] = str(worktree_path)
+    binding["sessionId"] = binding_session_id
+    return binding
+
+
+def worktree_state_record(
+    binding: object, *, transcript_session_id: str = "transcript-session", binding_key: bool = True
+) -> dict:
+    """A top-level `worktree-state` record. `binding` may be any JSON value; `binding_key=False` leaves the key out.
+    The session-id defaults differ from worktree_binding's, so a bound record has the inherited shape a `/clear`
+    after `EnterWorktree` leaves."""
+    record: dict = dict(WORKTREE_STATE_TYPE_MEMBER)
+    if binding_key:
+        record["worktreeSession"] = binding
+    record["sessionId"] = transcript_session_id
+    return record
+
+
+def transcript_line(record: object) -> str:
+    """One transcript record as the compact JSON line Claude Code writes."""
+    return json.dumps(record, separators=(",", ":"))
+
+
+def write_session_transcript(
+    path: Path, lines: tuple[str, ...] | list[str] = (), *, trailing_ordinary: int = 0, torn_tail: str = ""
+) -> Path:
+    """Writes an ordinary record, then each of `lines` and `trailing_ordinary` more ordinary records, each followed
+    by a newline, then `torn_tail` with none."""
+    ordinary = transcript_line(_ORDINARY_TRANSCRIPT_RECORD)
+    body = [ordinary, *lines, *([ordinary] * trailing_ordinary)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{line}\n" for line in body) + torn_tail, encoding="utf-8")
+    return path
+
+
+# post_clear_hook_inputs' default start directory: the payload's own `cwd`.
+START_DIR_FROM_PAYLOAD = object()
+
+
+def post_clear_hook_inputs(
+    payload: dict,
+    env: dict,
+    transcript: Path,
+    *,
+    bindings: tuple[Path | str | None, ...] = (),
+    start_dir: object = START_DIR_FROM_PAYLOAD,
+    transcript_state: str = "written",
+) -> tuple[dict, dict]:
+    """Copies of a PostToolUse `payload` and its hook `env` carrying the inputs announce-resume-command.sh reads to
+    predict where `/clear` starts the next session.
+
+    `transcript_state`:
+    - "written": writes `transcript` with one `worktree-state` record per entry of `bindings` (`None` is a null
+      binding, a path a binding to it) and names it in `transcript_path`;
+    - "missing": names `transcript`, which must not exist, and writes nothing;
+    - "unnamed": leaves `transcript_path` out of the payload.
+
+    The env's CLAUDE_PROJECT_DIR is `start_dir`, the empty string included, or is removed when `start_dir` is
+    `None`. `start_dir` defaults to the payload's `cwd`, or to `None` when the payload has none."""
+    payload = dict(payload)
+    env = dict(env)
+    if transcript_state == "written":
+        records = [worktree_state_record(None if path is None else worktree_binding(path)) for path in bindings]
+        write_session_transcript(transcript, [transcript_line(record) for record in records])
+        payload["transcript_path"] = str(transcript)
+    elif transcript_state == "missing":
+        assert not transcript.exists(), f"post_clear_hook_inputs: a missing transcript already exists: {transcript}"
+        payload["transcript_path"] = str(transcript)
+    elif transcript_state == "unnamed":
+        payload.pop("transcript_path", None)
+    else:
+        raise ValueError(f"unknown transcript_state: {transcript_state!r}")
+    if start_dir is START_DIR_FROM_PAYLOAD:
+        start_dir = payload.get("cwd")
+    if start_dir is None:
+        env.pop("CLAUDE_PROJECT_DIR", None)
+    else:
+        env["CLAUDE_PROJECT_DIR"] = str(start_dir)
+    return payload, env
+
+
 def code_span_command(message: str) -> str:
     """The command of a two-line hook `systemMessage`: a one-line lead, a newline, then the
     command alone in single backticks. Each clause fails with its own message, because
@@ -1597,12 +1795,13 @@ def code_span_command(message: str) -> str:
 
 
 SLASH_COMMAND_PREFIX = "/resume-context "
+SLASH_COMMAND_BARE = "/resume-context"
 SHELL_COMMAND_PREFIX = "resume-context "
 
 
 def announced_route(command: str) -> str:
     """`load` for an announced slash command and `shell` for an announced shell command."""
-    if command.startswith(SLASH_COMMAND_PREFIX):
+    if command == SLASH_COMMAND_BARE or command.startswith(SLASH_COMMAND_PREFIX):
         return "load"
     assert command.startswith(SHELL_COMMAND_PREFIX), f"announced command is neither route: {command!r}"
     return "shell"
@@ -2588,15 +2787,6 @@ def write_architect_consult_latch(config_dir: Path, repo: Path) -> Path:
     return latch
 
 
-def enable_round2_pilot(config_dir: Path) -> Path:
-    """Create the round-2 pilot sentinel, which lowers the no-latch round-state
-    cap from 2 to 1."""
-    sentinel = config_dir / ".round-consult-round2-pilot"
-    sentinel.parent.mkdir(parents=True, exist_ok=True)
-    sentinel.touch()
-    return sentinel
-
-
 def write_reviewer_round_state(config_dir: Path, repo: Path, values: list[str]) -> Path:
     """Seed the round-state file directly with `values` (each already a
     "<head-sha> <staged-diff-sha256>" line), bypassing log-reviewer-round.sh
@@ -2716,13 +2906,119 @@ def run_skill_command(command: str, cwd: Path, isolated_home: Path) -> None:
 CI_TEST_SLICE_JOB_ID = "test-slice"
 
 
+def ci_tests_workflow() -> dict:
+    return yaml.safe_load(_CI_TESTS_WORKFLOW_PATH.read_text())
+
+
 def ci_tests_workflow_jobs() -> dict:
-    return yaml.safe_load(_CI_TESTS_WORKFLOW_PATH.read_text())["jobs"]
+    return ci_tests_workflow()["jobs"]
 
 
 def ci_test_slice_job() -> dict:
     """The parsed `test-slice` job of tests.yml, the job whose matrix legs run the pytest passes."""
     return ci_tests_workflow_jobs()[CI_TEST_SLICE_JOB_ID]
+
+
+def ci_test_slice_step(step_id: str) -> dict:
+    """The step of tests.yml's `test-slice` job with `id: step_id`, located by id."""
+    matching_steps = [step for step in ci_test_slice_job()["steps"] if step.get("id") == step_id]
+    assert len(matching_steps) == 1, (
+        f"Expected exactly one step with id: {step_id} in tests.yml -- did the step move or get renamed?"
+    )
+    return matching_steps[0]
+
+
+# The base of every stub a pin-step run-body test runs: it appends one line per call to the file STUB_LOG names.
+# The line holds `sudo ` when STUB_VIA_SUDO is set, then the command name, then each argument wrapped in `<` `>`,
+# so a space inside one argument stays visible and the log does not depend on the shebang bash's quoting rules.
+PIN_STEP_LOGGING_STUB = """#!/bin/bash
+{ printf '%s%s' "${STUB_VIA_SUDO:+sudo }" "${0##*/}"; printf ' <%s>' "$@"; printf '\\n'; } >> "$STUB_LOG"
+"""
+
+
+def pin_step_sudo_stub(*accepted_commands: str, install_root: Path | None = None) -> str:
+    """A `sudo` stub script that runs the sibling stub of an accepted command with STUB_VIA_SUDO set.
+
+    It exits 2 on any other command or flag form (such as `-n` or `env`), so a `sudo` call the test did not expect fails.
+    The stub runs `install` only when its last argument, the destination, lies under `install_root`.
+    Any other destination is logged like a call and exits 2 with nothing written, so a step that ignores the test's seam
+    cannot write outside the test's temp directory.
+    Accepting `install` without an absolute `install_root` raises ValueError.
+    """
+    install_is_accepted = "install" in accepted_commands
+    if install_is_accepted and (install_root is None or not install_root.is_absolute()):
+        raise ValueError(f"pin_step_sudo_stub accepting `install` needs an absolute install_root, got {install_root!r}")
+    other_commands = [command for command in accepted_commands if command != "install"]
+    install_case = ""
+    if install_is_accepted:
+        quoted_root = shlex.quote(str(install_root))
+        install_case = f"""  install)
+    destination="${{@: -1}}"
+    case "$destination" in
+      */..|*/../*) destination_allowed=no ;;
+      {quoted_root}/*) destination_allowed=yes ;;
+      *) destination_allowed=no ;;
+    esac
+    if [ "$destination_allowed" != yes ]; then
+      {{ printf 'sudo install'; printf ' <%s>' "${{@:2}}"; printf '\\n'; }} >> "$STUB_LOG"
+      echo "sudo stub: refusing to install to $destination, outside "{quoted_root} >&2
+      exit 2
+    fi
+    STUB_VIA_SUDO=1 exec "${{0%/*}}/install" "${{@:2}}" ;;
+"""
+    other_case = (
+        f'  {"|".join(other_commands)}) STUB_VIA_SUDO=1 exec "${{0%/*}}/$1" "${{@:2}}" ;;\n' if other_commands else ""
+    )
+    return f"""#!/bin/bash
+case "$1" in
+{install_case}{other_case}  *) echo "sudo stub: unstubbed command $1" >&2; exit 2 ;;
+esac
+"""
+
+
+def pin_step_calls_to(call_log: list[str], command: str) -> list[str]:
+    """The lines of a pin-step stub log for `command`, whether or not `sudo` ran it."""
+    return [line for line in call_log if line.startswith((f"{command} ", f"sudo {command} "))]
+
+
+# The bash that runs a script a test launches by name.
+BASH_PATH = shutil.which("bash") or "/bin/bash"
+
+
+def completed_process_output(result: subprocess.CompletedProcess) -> str:
+    """A run's stdout and stderr, for an assertion message."""
+    return f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+
+
+def run_pin_step_script(
+    tmp_path: Path,
+    step_run: str,
+    *,
+    stub_dir: Path,
+    stub_texts: dict[str, str],
+    env: dict[str, str],
+    timeout_seconds: float,
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Run a pin step's `run:` body under bash and return the result and the lines the stubs logged.
+
+    Each of `stub_texts` is written into the existing `stub_dir` as a prewarmed stub named for its key.
+    `env` is the whole environment except HOME, which is `tmp_path`, and STUB_LOG, the log the stubs append to.
+    """
+    for command, text in stub_texts.items():
+        write_prewarmed_stub(stub_dir / command, text)
+    call_log = tmp_path / "stub-calls.log"
+    call_log.touch()
+    script_path = tmp_path / "pin-step.sh"
+    script_path.write_text(step_run)
+    result = subprocess.run(
+        [BASH_PATH, str(script_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"HOME": str(tmp_path), "STUB_LOG": str(call_log), **env},
+        timeout=timeout_seconds,
+    )
+    return result, call_log.read_text().splitlines()
 
 
 def extract_ci_detect_step_run_block() -> str:
@@ -2851,8 +3147,15 @@ def _make_git_exiting_with_status(bin_dir: Path, arg_pattern: str, exit_status: 
     return shim
 
 
+def which_tool(name: str) -> str | None:
+    """The `timeout`-then-`gtimeout` order mirrors `_lib_capped_for`'s probe."""
+    if name == "timeout":
+        return shutil.which("timeout") or shutil.which("gtimeout")
+    return shutil.which(name)
+
+
 def _timeout_binary_present() -> bool:
-    return shutil.which("timeout") is not None or shutil.which("gtimeout") is not None
+    return which_tool("timeout") is not None
 
 
 def _make_git_blocking_on_arg(
@@ -3165,6 +3468,132 @@ def write_prewarmed_stub(path: Path, script: str) -> Path:
     return path
 
 
+def require_shfmt() -> None:
+    """Guard for a test that needs a real shfmt binary, not a stub: skip locally when shfmt isn't
+    installed, but hard-fail in this repo's own CI, where a skip would turn a missing install step green.
+
+    Checks GITHUB_ACTIONS rather than the generic CI var, as `require_direnv` does in the scripts tests.
+    """
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if shutil.which("shfmt"):
+        return
+    if os.environ.get("GITHUB_ACTIONS"):
+        pytest.fail("shfmt missing in CI — .github/workflows/tests.yml must install it")
+    pytest.skip("shfmt not installed; install the build that .github/workflows/tests.yml pins")
+
+
+def decode_shfmt_argv(printed_words: bytes) -> list[str]:
+    """The argv in `printed_words`, the NUL-terminated words `production_shfmt_argv` has bash print.
+
+    An unset array makes `printf "%s\\0" "${arr[@]}"` print one empty word, so an empty word fails here as well as no word.
+    """
+    argv = printed_words.decode().split("\0")[:-1]
+    assert argv and all(argv), "reading _LIB_SHFMT_ARGV gave no word or an empty word: a renamed, unset or emptied shell value"
+    return argv
+
+
+def production_shfmt_argv() -> list[str]:
+    """`_LIB_SHFMT_ARGV` from _lib.sh -- the argv the shell-syntax-tree tests run shfmt with by default.
+
+    A test that checks another dialect or builds a control argv does not use it.
+
+    Fails with _lib.sh's own stderr and exit status when it refuses to source, as it does under a bash below the floor.
+    """
+    result = _read_shell_output(
+        _SOURCE_FIRST_ARGUMENT + 'printf "%s\\0" "${_LIB_SHFMT_ARGV[@]}"', "_LIB_SHFMT_ARGV from _lib.sh", str(_LIB_SH)
+    )
+    return decode_shfmt_argv(result.stdout)
+
+
+class StubShfmtCall(NamedTuple):
+    argv: list[str]
+    stdin: bytes
+    cwd: str
+
+
+class StubShfmt:
+    """A stub `shfmt` on disk, plus the log of the calls it received."""
+
+    def __init__(self, path: Path, log_dir: Path):
+        self.path = path
+        self.log_dir = log_dir
+
+    def calls(self) -> list[StubShfmtCall]:
+        """Every call so far, in order. A `--version` call has empty stdin."""
+        recorded = []
+        call_index = 0
+        while (self.log_dir / f"call-{call_index}.argv").exists():
+            stem = self.log_dir / f"call-{call_index}"
+            argv = stem.with_suffix(".argv").read_bytes().decode().split("\0")[:-1]
+            stdin_path = stem.with_suffix(".stdin")
+            recorded.append(
+                StubShfmtCall(
+                    argv=argv,
+                    stdin=stdin_path.read_bytes() if stdin_path.exists() else b"",
+                    cwd=stem.with_suffix(".cwd").read_text(),
+                )
+            )
+            call_index += 1
+        return recorded
+
+
+def write_stub_shfmt(
+    path: Path,
+    *,
+    tree: str = "",
+    version_line: str = "",
+    exit_status: int = 0,
+    stderr_line: str | None = None,
+    hang_parse_seconds: float | None = None,
+    hang_version_seconds: float | None = None,
+    ignore_sigterm: bool = False,
+) -> StubShfmt:
+    """Write a stub `shfmt` at `path` with `write_prewarmed_stub` and return it with its call log.
+
+    A `--version` call prints `version_line`, and any other call prints `tree`. Both exit with `exit_status`.
+    Either call first writes `stderr_line` to stderr, when given.
+    A hang ends the call: the stub then execs `sleep`, so a cap's SIGTERM reaches the sleeping process itself.
+    `ignore_sigterm` ignores SIGTERM from the first line, so the sleep outlasts a cap's SIGTERM.
+    A logged call then shows the signal is already ignored.
+    Each call logs its argv, stdin and working directory under a directory beside `path`.
+    A call with no argument logs an empty argv, distinct from one empty argument.
+    The stub uses only bash builtins and `sleep`, so a curated PATH needs only the latter.
+    """
+    log_dir = path.parent / f"{path.name}-calls"
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    def hang_lines(hang_seconds: float | None) -> str:
+        return "" if hang_seconds is None else f"exec sleep {hang_seconds}\n"
+
+    sigterm_trap_line = "trap '' TERM\n" if ignore_sigterm else ""
+    stderr_lines = f"printf '%s\\n' {shlex.quote(stderr_line)} >&2\n" if stderr_line is not None else ""
+    script = (
+        "#!/bin/bash\n"
+        f"{sigterm_trap_line}"
+        f"log_dir={shlex.quote(str(log_dir))}\n"
+        "call_index=0\n"
+        'while [ -e "$log_dir/call-$call_index.argv" ]; do call_index=$((call_index + 1)); done\n'
+        ": > \"$log_dir/call-$call_index.argv\"\n"
+        'if [ "$#" -gt 0 ]; then printf \'%s\\0\' "$@" >> "$log_dir/call-$call_index.argv"; fi\n'
+        "printf '%s' \"$(pwd -P)\" > \"$log_dir/call-$call_index.cwd\"\n"
+        'if [ "${1-}" = "--version" ]; then\n'
+        f"{stderr_lines}"
+        f"{hang_lines(hang_version_seconds)}"
+        f"printf '%s\\n' {shlex.quote(version_line)}\n"
+        f"exit {exit_status}\n"
+        "fi\n"
+        "IFS= read -r -d '' stdin_text || true\n"
+        "printf '%s' \"$stdin_text\" > \"$log_dir/call-$call_index.stdin\"\n"
+        f"{stderr_lines}"
+        f"{hang_lines(hang_parse_seconds)}"
+        f"printf '%s' {shlex.quote(tree)}\n"
+        f"exit {exit_status}\n"
+    )
+    write_prewarmed_stub(path, script)
+    return StubShfmt(path, log_dir)
+
+
 class UnwarmedStubError(AssertionError):
     """A launch under the scaled timeout shim could exec an sh-family stub that write_prewarmed_stub did not write."""
 
@@ -3267,12 +3696,12 @@ CP_OPERANDS_NOTE = (
 def real_binary_shim_env(shim_dir: Path, tool_bodies: dict[str, str]) -> dict[str, str]:
     """`{"PATH": ...}` with `shim_dir` first, holding one prewarmed shim per tool in `tool_bodies`.
 
-    Each body runs with `$REAL` bound to the binary PATH resolves for that tool before `shim_dir`.
+    Each body runs with `$REAL` bound to `which_tool(tool)`, resolved before `shim_dir` joins PATH.
     """
     shim_dir.mkdir(exist_ok=True)
     for tool, body in tool_bodies.items():
-        real_binary = shutil.which(tool)
-        assert real_binary is not None, f"cannot shim {tool!r}: no such binary on PATH={os.environ['PATH']}"
+        real_binary = which_tool(tool)
+        assert real_binary is not None, f"cannot shim {tool!r}: which_tool found no binary on PATH={os.environ['PATH']}"
         write_prewarmed_stub(shim_dir / tool, f"#!/bin/bash\nREAL={shlex.quote(real_binary)}\n{body}\n")
     return {"PATH": f"{shim_dir}{os.pathsep}{os.environ['PATH']}"}
 
@@ -3284,8 +3713,33 @@ def skip_without_timeout_binary() -> None:
     """
     import pytest  # imported here because the module header keeps pytest out of the runtime imports
 
-    if shutil.which("timeout") is None and shutil.which("gtimeout") is None:
+    if not _timeout_binary_present():
         pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
+
+
+# The argv flag that selects `marker-clear-stale.py`'s liveness mode, which `marker.sh status` passes.
+PID_ALIVE_PROBE_FLAG = "--pid-alive"
+# What `marker-clear-stale.py --pid-alive PID` prints on stdout, and what `marker.sh status` reads back.
+PID_ALIVE_PROBE_ALIVE = "alive"
+PID_ALIVE_PROBE_DEAD = "dead"
+
+
+def _pid_one_signal_raises_eperm() -> bool:
+    """True where `os.kill(1, 0)` raises PermissionError, so PID 1 is a live process the caller cannot signal."""
+    try:
+        os.kill(1, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def skip_unless_pid_one_signal_raises_eperm() -> None:
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if not _pid_one_signal_raises_eperm():
+        pytest.skip("needs a host where signalling PID 1 raises EPERM")
 
 
 def record_subprocess_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple, dict]]:
@@ -3330,7 +3784,7 @@ def write_scaled_timeout_shim(bin_dir: Path) -> bool:
 
     Write each sh-family stub a capped call can reach with `write_prewarmed_stub`.
     """
-    real_timeout = shutil.which("timeout") or shutil.which("gtimeout")
+    real_timeout = which_tool("timeout")
     if real_timeout is None:
         return False
     marker_dir = bin_dir / _SCALED_TIMEOUT_MARKER_DIRNAME
@@ -3579,7 +4033,6 @@ def live_process():
 # ---------------------------------------------------------------------------
 
 RECONCILE_SH = SCRIPTS_DIR / "reconcile-project-plugins.sh"
-_BASH = shutil.which("bash") or "/bin/bash"
 
 
 def plugin_registry_file(config_dir: Path) -> Path:
@@ -3970,7 +4423,7 @@ def run_reconciler(
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
-        [_BASH, str(RECONCILE_SH), str(repo_root)],
+        [BASH_PATH, str(RECONCILE_SH), str(repo_root)],
         capture_output=True,
         text=True,
         cwd=str(cwd) if cwd else None,

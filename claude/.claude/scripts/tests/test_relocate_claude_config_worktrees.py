@@ -14,15 +14,18 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import init_git_repo, isolated_git_env
+from helpers import init_git_repo
 
 from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
     _BASH,
     _SUBPROCESS_TIMEOUT_SECONDS,
     _claude_shim,
+    _fixture_env,
+    _fixture_git,
     _intercepting_function,
     _last_nonempty_line,
+    _make_git_checkout,
     _make_repo,
     _relocation_args_for_mode,
     _run_printed_retry_line,
@@ -31,7 +34,7 @@ from ._relocate_helpers import (
     _SourcedRun,
     _stow,
 )
-from .conftest import _break_worktree_git_link, _clean_env
+from .conftest import _break_worktree_git_link
 
 _WORKTREES = Path(".claude") / "worktrees"
 _BROKEN_GIT_LINK = "gitdir: /nonexistent/gitdir\n"
@@ -40,26 +43,6 @@ _TRACKED_FILE = Path("claude") / ".claude" / "hooks" / "_lib.sh"
 # The manual steps tell the user to confirm a record is stale before removing it, and offer no command for it.
 _REMOVAL_CONFIRMATION = "remove its record yourself only after you confirm its directory is gone"
 _WORKTREE_RECORD_REMOVAL_COMMANDS = ("worktree prune", "worktree remove")
-
-
-def _fixture_env(tmp_path: Path) -> dict[str, str]:
-    empty_xdg_config_home = tmp_path / "fixture-xdg-config-home"
-    empty_xdg_config_home.mkdir(exist_ok=True)
-    return isolated_git_env(_clean_env(), empty_xdg_config_home)
-
-
-def _fixture_git(tmp_path: Path, cwd: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=cwd, env=_fixture_env(tmp_path), capture_output=True, text=True, check=True
-    ).stdout
-
-
-def _make_git_checkout(tmp_path: Path, name: str = "old-repo", *, parent: Path | None = None) -> Path:
-    repo = _make_repo(parent or tmp_path, name)
-    init_git_repo(repo, branch="main", env=_fixture_env(tmp_path))
-    _fixture_git(tmp_path, repo, "add", "-A")
-    _fixture_git(tmp_path, repo, "commit", "-q", "-m", "seed")
-    return repo
 
 
 def _add_worktree(tmp_path: Path, checkout: Path, worktree: Path) -> Path:

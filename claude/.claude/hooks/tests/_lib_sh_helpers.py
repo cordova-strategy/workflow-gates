@@ -6,24 +6,129 @@ import os
 import shutil
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
+    WORKTREE_STATE_TYPE_MEMBER,
     _make_git_recording_argv,
     _run_git,
     bare_remote_with_default_branch,
     isolated_git_config_env,
+    ready_for_review_run_record_name,
     reviewer_round_state_key,
     set_origin_head,
+    transcript_line,
+    write_prewarmed_stub,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
 _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
 # The skill-management plugin ships its own copy of _lib_capped_for, since plugin hooks cannot source the stowed _lib.sh.
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
+# transcript_analysis/denials.py files a deny whose reason holds this fragment under the `helper-proc` cause.
+FAILING_CLOSED_CAUSE_MARKER = "failing closed"
+# The failed status follows this text in _lib_gate_repo_root_status_or_deny's deny reason.
+REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working directory failed with status "
+# The clause of that deny reason that bounds an agent's retries.
+REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
+
+
+READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
+
+
+def rfr_active_marker(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return (home / ".claude" if config_dir is None else config_dir) / READY_FOR_REVIEW_ACTIVE_DIR_NAME / session_id
+
+
+def rfr_run_record(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return rfr_active_marker(home, session_id, config_dir=config_dir).parent / ready_for_review_run_record_name(session_id)
+
+
+def seed_live_active_marker(home: Path, session_id: str) -> Path:
+    """Write an active marker holding this test process's own (live) PID."""
+    marker = rfr_active_marker(home, session_id)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(str(os.getpid()))
+    return marker
+
+
+def write_fake_gh_pr_exists(bin_dir: Path) -> Path:
+    """Create `bin_dir` holding a `gh` that reports an open PR (`pr view ...` prints 42) and exits 1 for any other call."""
+    bin_dir.mkdir()
+    return write_prewarmed_stub(
+        bin_dir / "gh",
+        '#!/bin/bash\n'
+        'case "$*" in *"pr view"*) echo 42 ;; *) exit 1 ;; esac\n',
+    )
+
+
+# The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
+TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX = "_lib_transcript_worktree_binding: "
+TRANSCRIPT_UNREADABLE_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}transcript unreadable"
+# The unescaped type member of a compact worktree-state record line, the text _lib_transcript_worktree_binding greps for.
+WORKTREE_STATE_TYPE_MEMBER_TEXT = transcript_line(WORKTREE_STATE_TYPE_MEMBER)[1:-1]
+
+
+# Fixed text of the eviction note and evicted hint a gate adds to its deny reason.
+# Every noted deny carries the lead. The other three come only from
+# _lib_active_bypass_marker_evicted_hint, which the memory-skill deny and
+# respond-pr's write and comment-access denies carry.
+ACTIVE_BYPASS_MARKER_EVICTED_NOTE_LEAD = "active-bypass marker was treated as expired on this check"
+ACTIVE_BYPASS_MARKER_REACTIVATE_CONDITION = (
+    "If the skill that activated it is still mid-run and this call is one of that skill's own steps, re-run "
+)
+ACTIVE_BYPASS_MARKER_ABANDONED_RUN_CLAUSE = (
+    "If that run halted on a failure or was abandoned, or this call is not one of its steps,"
+    " do not re-activate the marker: follow this deny's own instructions"
+)
+ACTIVE_BYPASS_MARKER_SUBAGENT_CLAUSE = (
+    "must report this denial to its caller instead of re-activating the marker or running the skill itself,"
+    " and that rule overrides this deny's own instructions"
+)
+# The active-bypass idle window, which deny text renders as `<N> minutes`.
+ACTIVE_BYPASS_MARKER_IDLE_MINUTES = 60
+# The two commands require-ready-for-review.sh's live-marker note gives at its create and ready denies.
+READY_FOR_REVIEW_LIVE_MARKER_NOTE_WRITE_COMMAND = "marker.sh write ready-for-review"
+READY_FOR_REVIEW_LIVE_MARKER_NOTE_DEACTIVATE_COMMAND = "marker.sh deactivate ready-for-review"
+
+
+def active_bypass_marker_activate_command(skill_label: str) -> str:
+    """The eviction hint's re-activation command for `skill_label`, path omitted so a negative assertion matches any root."""
+    return f"marker.sh activate {skill_label}"
+
+
+def _active_bypass_marker_content(pid: int | str) -> str:
+    """The bytes `marker.sh activate` writes into an active-bypass marker for `pid`."""
+    return f"{pid}\n"
+
+
+def _write_active_bypass_marker_file(
+    config_dir: Path, marker_dir_name: str, session_id: str, content: str, *, age_seconds: int | None = None
+) -> Path:
+    """Write `<config_dir>/<marker_dir_name>/<session_id>` holding `content` and return its path.
+
+    The `age_seconds` stamp is floored, so the marker is never younger than `age_seconds`.
+    A whole-second stamp survives a copy by a `touch -r` of any timestamp precision.
+    """
+    marker_dir = config_dir / marker_dir_name
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker = marker_dir / session_id
+    marker.write_text(content)
+    if age_seconds is not None:
+        stamp = int(time.time()) - age_seconds
+        os.utime(marker, (stamp, stamp))
+    return marker
+
+
+def write_dead_pid_active_bypass_marker(home: Path, marker_dir_name: str, session_id: str) -> Path:
+    """Seed `<home>/.claude/<marker_dir_name>/<session_id>` with a dead PID, which the liveness check evicts."""
+    # Above Linux's and macOS's PID ceilings, so no live process can hold it.
+    # A literal rather than conftest's _dead_pid, so scripts tests that import this module do not also load the hooks conftest.
+    return _write_active_bypass_marker_file(home / ".claude", marker_dir_name, session_id, "99999999")
 
 
 def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
@@ -36,25 +141,6 @@ def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
         check=False,
         env=env,
     )
-
-
-def copy_hooks_tree(destination: Path) -> Path:
-    """Copy of the hooks dir without its test tree, so a test can edit `_lib.sh` without touching the repo.
-
-    The copy has no sibling `scripts/` dir, so a hook that launches `../scripts/...` needs one added.
-    """
-    hooks_copy = destination / "hooks"
-    shutil.copytree(HOOKS_DIR, hooks_copy, ignore=shutil.ignore_patterns("tests", "__pycache__"))
-    return hooks_copy
-
-
-def remove_lib_function(hooks_copy: Path, function_name: str) -> None:
-    """Rename the definition in the copy's `_lib.sh`, so a sourcing hook sees status 127 for `function_name`."""
-    lib_copy = hooks_copy / "_lib.sh"
-    lib_source = lib_copy.read_text()
-    function_definition = f"{function_name}() {{"
-    assert function_definition in lib_source, f"{function_definition!r} not found in _lib.sh"
-    lib_copy.write_text(lib_source.replace(function_definition, f"{function_name}_absent() {{"))
 
 
 def _gh_shim_dir(

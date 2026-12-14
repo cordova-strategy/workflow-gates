@@ -55,6 +55,11 @@ covers *how* two attributed findings merge into one entry, so this
 requirement only guarantees the merged or standalone entry is present at
 all.
 
+The same-decision rule sits in `plan-review/SKILL.md` § "Output format"
+rather than in the Reconciliation block that `code-review/SKILL.md`
+shares. Code-review logs one ledger row per finding against one site, so
+an entry folded across sites would collapse those rows.
+
 ## Smoke test — 2026-05-05
 
 Post-extraction smoke test to verify ROUTING.md is reachable and substantively consulted, not just linked-and-ignored.

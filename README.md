@@ -26,7 +26,6 @@ Maintained by [Cordova Strategy](https://cordovastrategy.com).
   - [PR cost disclosure](#pr-cost-disclosure)
   - [Prose tightening pass](#prose-tightening-pass)
   - [Permission-prompt tracking](#permission-prompt-tracking)
-  - [Repo relocation](#repo-relocation)
   - [Private-project redaction](#private-project-redaction)
   - [Auto mode](#auto-mode)
   - [Output preferences](#output-preferences)
@@ -63,6 +62,7 @@ A CLAUDE.md instruction says "you should run code-review before committing." A P
 - [`docs/case-studies.md`](docs/case-studies.md) — index of longer-form case studies: individual design decisions examined in depth with primary-source citations.
 - [`docs/cursor-adapter.md`](docs/cursor-adapter.md) — the Cursor adapter: what `install`, `uninstall`, `check` and `status` do, what changes in Cursor, and the Recovery steps every shim deny points to.
 - [`docs/walkthrough.md`](docs/walkthrough.md) — one full contribution cycle: plan → plan-review → code → code-review → commit → ready-for-review → push → respond-pr, showing each hook firing in sequence.
+- [`docs/repo-relocation.md`](docs/repo-relocation.md) — "Repo relocation": moving this checkout and re-linking the accounts you name. Start a move with `/repo-relocation`.
 - **Two `CLAUDE.md` files, plus path-scoped rules.** The repo-root [`CLAUDE.md`](CLAUDE.md) is contributor workflow for this repo (what GitHub renders by default). The stowed [`claude/.claude/CLAUDE.md`](claude/.claude/CLAUDE.md) is the global engineering instructions applied to every Claude Code session on the machine after `./install.sh`. Contributor-workflow instructions that only apply to specific file types live in [`.claude/rules/`](.claude/rules/) instead, Claude Code's native path-scoped rules directory — loaded automatically only when a matching file is opened, rather than every session. The stowed [`claude/.claude/rules/`](claude/.claude/rules/) is the same mechanism applied to the global surface — it installs to `~/.claude/rules/` and applies in every repo the user opens, not just this one.
 
 ### Notable patterns
@@ -129,7 +129,7 @@ If you installed the Cursor adapter, run `python3 ~/.claude/scripts/cursor-adapt
 
 Verify: `command -v cleanup-merged-branches` should print the wrapper path.
 
-**Existing users:** `git pull` does not apply the owner-only permissions on `~/.claude` and `~/.claude.json`; only `./install.sh` does. "Updating after git pull" above says when new wrappers need it too. Re-run it once to apply the permissions. After re-stowing, run `git status` in the repo: if any file under `claude/.local/bin/` shows as modified, stow's `--adopt` flag adopted a same-named local file. Revert with `git checkout claude/.local/bin/<name>` and rename the conflicting local script.
+**Existing users:** `git pull` does not apply the owner-only permissions on `~/.claude` and `~/.claude.json`; only `./install.sh` does. "Updating after git pull" above says when new wrappers need it too. Re-run it once to apply the permissions.
 
 Before pulling a change that raises the bash or Claude Code floor, update both from a terminal, restart any running Claude Code session, and pull from a separate terminal. `docs/hooks.md` § "Gate deadlock recovery" gives the full procedure, including what to do if gates deny after a pull.
 
@@ -274,13 +274,13 @@ For guidance on extending, splitting, or spawning personas, see [design-decision
 
 **`comment-discipline-reviewer`** — a reviewer spawned by `/code-review`'s Ripple-effect-triage Change-type table (also outside the specialist-roster count above), for diffs that add or modify a comment or durable in-repo doc prose beyond a hygiene tweak. It checks the diff against the CLAUDE.md prose rules its agent file names from a context the authoring session never touched, enumerating every violating site rather than the one a human happened to point at. `/plan-review` also spawns it on every round to review the plan's own prose before approval. Tools `Read`, `Grep`, `Glob`, `Write` — no `Bash`, same closed-form rationale as `skill-fidelity-reviewer`: the task is reading a diff or a plan file against a fixed rule set, not shelling out. Like the specialist reviewers, it writes findings to `agent-reviews/<agent-name>-<epoch>-<slug>.md` under `findings_path:` and returns only a pointer line.
 
-**`code-writer`** — a non-reviewer Sonnet agent that implements delegated code changes and self-reviews its own diff before returning, verifying it against the relevant `staff-*` reviewer angles so review-finding-class defects are caught in its own context rather than as a parent round-trip. Dispatched by the parent in place of `general-purpose` for code-writing; see `claude/.claude/CLAUDE.md` "Model Routing" and `docs/design-decisions.md` §11.
+**`code-writer`** — a non-reviewer Sonnet agent that implements delegated code changes and self-reviews its own diff before returning, verifying it against the relevant `staff-*` reviewer angles so review-finding-class defects are caught in its own context rather than as a parent round-trip. Dispatched by the parent in place of `general-purpose` for code-writing; see `claude/.claude/CLAUDE.md` "Model & Effort Routing" and `docs/design-decisions.md` §11.
 
 ### Configuration files
 
 - **`CLAUDE.md`** — baseline engineering instructions (judgment heuristics, working style, safety rules).
 - **`.claude/rules/`** — path-scoped instructions, loaded automatically only when a matching file is opened; used here for skill/agent self-review discipline, per-file-type review-pipeline dispatch, test-tree packaging, this repo's bash unit-test-seam mechanics, the shell floor, and Cursor adapter parity.
-- **`claude/.claude/rules/`** — the stowed, user-scope sibling (installs to `~/.claude/rules/`); holds CI/infra, SQL/DDL, Python environment, settings.json conventions, and CLAUDE.md/AGENTS.md loading conventions that apply across every repo the user opens, not just this one.
+- **`claude/.claude/rules/`** — the stowed, user-scope sibling (installs to `~/.claude/rules/`); holds CI/infra, SQL/DDL, Python environment, Go, settings.json conventions, and CLAUDE.md/AGENTS.md loading conventions that apply across every repo the user opens, not just this one.
 - **`settings.json`** — global settings wiring up the hooks, statusline, and a `permissions.deny` hard floor for `sudo`, secret-file reads, and tool-availability entries (see [Auto mode](#auto-mode)). Configured with **sonnet** as the default model. The escalation path for Opus judgment is `plan-architect`, dispatched automatically by `/plan-it` Step 5 or on the user's explicit ask for an ad hoc consult (Model & Effort Routing section of `CLAUDE.md`). Session-only overrides (model, effortLevel) are intentionally not tracked — use the `ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL` env vars, or `/effort max` mid-session.
 
 ### Scripts
@@ -293,11 +293,17 @@ Configuration options spanning machine-local, project-local, and user-local sett
 
 ### Worktree enforcement
 
-`require-worktree-for-git-writes.sh` denies non-read-only git operations (`commit`, `push`, `rebase`, `reset`, `merge`, `checkout`, etc.) unless the session runs inside a linked git worktree. Read-only commands (`status`, `log`, `diff`, `fetch`, `show`, `blame`, etc.) are always allowed. The hook is opt-in per repo (via a committed `.claude/worktree-required` sentinel) or per machine (via the `worktree_required` config key, checked as a union with the legacy `~/.claude/worktree-required` location so a value armed before `CLAUDE_CONFIG_DIR` adoption still activates — see [`docs/config-file.md`](docs/config-file.md)).
+`require-worktree-for-git-writes.sh` denies a non-read-only git operation (`commit`, `push`, `rebase`, `reset`, `merge`, `checkout`, etc.) whose working directory it reads as the main working tree. Read-only git commands (`status`, `log`, `diff`, `fetch`, `show`, `blame`, etc.) are allowed. `require-worktree-for-file-writes.sh` denies an `Edit`, `Write` or `MultiEdit` to a file in the main working tree of a repo where enforcement is on. It exempts a path under `~/.claude/` or `$CLAUDE_CONFIG_DIR`, because the harness and skills write their own files there.
+
+Enforcement is opt-in per repo, with a committed `.claude/worktree-required` sentinel, or per machine, with the `worktree_required` config key. The key is checked together with the legacy `~/.claude/worktree-required` location, so a value set there before `CLAUDE_CONFIG_DIR` adoption still turns enforcement on. [`docs/config-file.md`](docs/config-file.md) describes both.
 
 The race it prevents: concurrent Claude Code sessions sharing a working tree can step on each other — one session's `git reset --hard`, `git stash`, or `git checkout` silently wipes another session's uncommitted edits. See [Claude Code issue #34327](https://github.com/anthropics/claude-code/issues/34327) for examples of this failure mode in the wild.
 
-Worktrees only isolate each session's state if each session gets its own — two sessions that independently anchor into the *same* linked worktree are back to that same race. Both hooks close that gap too: a write into a worktree a live session already holds (tracked via an atomic `O_EXCL` create against the worktree's own `<git-dir>/locked` file, not `git worktree lock` — see `_lib_worktree_collision_guard` in `_lib.sh`) is denied for a second session, naming the holder's pid. A worktree whose holder has since exited has its lock automatically reclaimed and re-acquired for the current caller within the same hook invocation — no manual `git worktree unlock` step, no retry. This lets a background subagent dispatch clear it itself with no human in the loop. Reclaim is a once-only right per lock identity; see `docs/design-decisions.md` §36 for the eviction-claim mechanism and its failure-mode fallback.
+Worktrees isolate sessions only if each session gets its own, so both hooks also lock a linked worktree to the first session that writes into it, using git's own worktree lock. After that session's process exits, the next session to write there takes the lock over automatically, as [`docs/design-decisions/auto-clear-dead-pid-worktree-lock.md`](docs/design-decisions/auto-clear-dead-pid-worktree-lock.md) explains. If that takeover fails, the deny says whether to run `git worktree unlock` or to ask the engineer.
+
+The hooks never take over or clear the lock Claude Code writes on an `isolation: worktree` subagent's worktree. Once the process that lock names exits, a write there is denied and the agent is told to ask the engineer. A write into a worktree whose lock the hooks cannot read is also denied. The engineer clears either lock with `git worktree unlock <path>` once no agent is still working in that worktree.
+
+A git write redirected by a shape the git hook does not read, such as `pushd`, `--git-dir`, a `GIT_DIR=` prefix or a `cd` after `then` or `do`, is judged in the wrong directory, so from a linked worktree it can reach the main working tree or another session's worktree without a deny. The git hook judges nothing when the session's working directory is not in a working tree where enforcement is on. Each hook's header lists its other known gaps under Known gaps, including git writes the git hook never judges.
 
 #### Activating enforcement on a repo
 
@@ -432,81 +438,6 @@ See [`docs/error-mode-nudge.md`](docs/error-mode-nudge.md) for the fire predicat
 
 See [`docs/cost-ledger.md`](docs/cost-ledger.md) for the ledger's default location, schema, and recording mechanics, and [`docs/config-file.md`](docs/config-file.md) for the file's hand-edit contract.
 
-### Repo relocation
-
-Moving or renaming this checkout (`mv ~/current-location/claude-config ~/somewhere-else`) breaks every stow symlink under `~/.claude/` and `~/.local/bin/` at once — the symlinks stow created encode the checkout's location, and since `~/.claude/hooks/`, `~/.claude/skills/`, and the `~/.local/bin/*` wrappers are themselves part of what breaks, nothing is left running inside the checkout that could detect or explain the failure. Two guardrails address this:
-
-1. **`deny-repo-relocation.sh`** (always on, no opt-in) stops Claude Code itself from performing an unsupported `mv`/`rsync --remove-source-files` of this checkout's root (or an ancestor of it) and points at `relocate-claude-config` instead. It's a best-effort guard against the common literal-path case, not a hard security boundary: a source argument reached only through a shell variable, command substitution, or a preceding `cd` fails open (allow) rather than deny. In that case the command never invokes `relocate-claude-config`, so its destination-side validation never runs either — the repo, and every hook symlink under `~/.claude/hooks/`, can land anywhere, unchecked, not merely broken stow symlinks. See [`docs/hooks.md`](docs/hooks.md) for the full documented known gaps.
-2. **`relocate-claude-config`** is the single supported command for both deliberate relocation and after-the-fact repair:
-
-   ```bash
-   relocate-claude-config <new-path>          # repo hasn't moved yet: unstows, mv's, re-stows
-   relocate-claude-config --repair <new-path> # repo already moved outside a Claude Code session
-   ```
-
-   The primary form unstows the current checkout, moves it, and re-stows at the new location — do not run it while other Claude Code sessions are active, since every hook under `~/.claude/hooks/` is briefly absent between the unstow and re-stow steps, and a concurrent session's tool call in that window gets a hard deny. `--repair` is for when the checkout was already moved outside any Claude Code session (a manual `mv`, a Finder drag, a sync-tool restore, or a crash mid-relocation). It quarantines every dangling symlink directly under `~/.claude` or `~/.local/bin`, plus a dangling tree-folded `~/.claude`. It never deletes a file or directory. Names that start with a dot are skipped. It then re-stows at the location you give it. Both modes canonicalize the destination and refuse one outside `$HOME` unless you pass `--allow-outside-home`.
-
-   - Run `./install.sh` after pulling and before relocating, because the installed copy is the one that runs.
-   - Both modes also re-link the `claude-skills` package at `~/.claude/skills`, with a stow that passes no `--adopt`. A link at one of its top-level paths that no longer resolves moves to `~/.claude-config-relocate-backup/<name>.<suffix>` first, a name unique to each move, and the output names each move. A real directory at `~/.claude/skills` is left alone and reported, as `install.sh` does.
-   - Both modes also re-point links in each config dir listed in `~/.claude/transcript-config-dirs`, other than `~/.claude` and any dir inside the checkout. With no such file in `~/.claude` when this step runs, it does nothing.
-     - A link at one of this repo's package paths in that dir, nested ones included, now points to that path in the new checkout when it no longer resolves and its text ends in `/claude/.claude/<path>` or `/claude-skills/<path>` for its own `<path>`. The new text is relative, as Stow writes it.
-     - This holds whichever checkout the old text named, one on a volume not mounted during the run included. The backup copy keeps the old link text.
-     - A copy of each old link goes to `~/.claude-config-relocate-backup/<name>.L<line>.<suffix>` first. A failed replacement leaves the old link in place. One that fails because it changed during the run, or at its rename, also leaves its backup copy, and each retry before the fix can add another.
-     - Nothing else in the dir changes, so an entry tracked since that account was last installed stays unlinked until its own installer runs.
-     - Output names a listed dir only by its line number. One line per dir gives how many links it re-pointed, could not re-point, and left alone, and how many directories it could not search. Each link left alone is named on its own line. This command did not touch it, so re-link or remove it yourself.
-     - This step runs after the relocation's own steps. Interrupting a run that blocks on a listed dir, such as one on an unreachable mount, leaves those steps done. An error printed earlier for a package that failed is not repeated in a closing line.
-     - The run prints `checking line <N> of ~/.claude/transcript-config-dirs` before it first probes a listed dir, and `walking the dir on line <N> …` before it walks one. The last such line an interrupted run printed names the line to take out of the list or make reachable.
-     - After an interrupted run, run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the first run passed it. When it succeeds it prints `Done.` and the manual steps.
-       - An interrupted run prints no closing text: no `Done.` line, reminders, manual steps or retry line.
-       - After an interrupted primary-form run, reopen open shells and Claude Code sessions, because the retry does not print the primary form's reminder that they still hold the old path.
-     - An interrupted run can leave a `.<name>.relocate-claude-config.<pid>` link beside the link it was replacing. It is safe to delete. It can also leave an empty file in `~/.claude-config-relocate-backup`, which is safe to delete too.
-     - `--repair <new-path>` re-points every listed account's matching links into `<new-path>`, so that destination is trusted for every listed account, not only `~/.claude`.
-     - Listing a dir in the file gives this command write access to its links. Taking it out of the list keeps the command away from it, and also drops it from the transcript tools' scan (`docs/transcript-analysis.md` § "Corpus scope: the declared-roots file"). This command accepts any existing absolute directory in the file, including one the transcript tools skip.
-   - Both modes also run `git worktree repair` for the checkout's linked worktrees, as their last step.
-     - It runs only when the checkout's `.git` is a directory, and it names each real directory holding a `.git` file at `<new-path>/.claude/worktrees/<name>` or `<new-path>/.claude/worktrees/<ticket>/<name>`, the two shapes this repo's branch-naming convention produces. Each of those worktrees and the checkout link to each other again, a locked or dirty one included. One nested deeper is reported as not repaired.
-     - The same repair reaches every other existing linked worktree the checkout records, such as an unmoved one outside it. A `--repair` destination's worktree records choose which existing directories `git worktree repair` may write a `.git` file in, and the run names each one it does not pass to git, before the repair. To link one back to another checkout, run `git -C <other checkout> worktree repair <path>`. When such a directory held no `.git`, git creates one that makes it a worktree of this checkout.
-     - A checkout whose `.git` is a symbolic link or a file is reported, and no worktree is repaired.
-     - After the repair, the output names each linked worktree the checkout records at a path that does not exist, such as one outside the checkout that moved, one on an unmounted volume, or one deleted by hand. The run still exits 0, and nothing is pruned or deleted.
-     - If the run stalls after the `repairing linked worktrees of <path>` line, interrupt it. git reads every recorded worktree's path, so one on an unreachable mount can block it. Then recover:
-       - Make that mount reachable.
-       - Or, once you know that directory no longer exists, such as on a volume that was wiped or retired, remove that worktree's record yourself. A directory on an unreachable mount is not gone, so never conclude that by reading its path.
-       - Then follow the interrupted-run steps above.
-   - Exit 3 means the checkout has already moved, or `--repair` already linked the `claude` package, and re-linking a package, re-pointing a listed config dir, or repairing the checkout's linked worktrees, named on stderr, failed.
-     - The common causes are:
-       - Something in the way at `~/.claude/skills`, such as a real file or directory, or a live symlink that is not this checkout's `claude-skills` link. Move it aside.
-       - A checkout with no `claude-skills/` directory. Update the checkout to a commit that has it, then run `./install.sh` from it. The failed run already replaced the installed script with the checkout's own, so a retry before then links nothing.
-       - `--repair` run while `~/.claude` is a live symlink into the checkout. Replace the symlink as the output describes.
-       - A listed config dir, shown as `transcript-config-dirs:line-<N>`. The error lines above name the step that failed, which points to one of these:
-         - a dir this command cannot search;
-         - an unwritable listed dir, or an unwritable dir under it, when one of its links needs re-pointing there (a dir with nothing to re-point is not written);
-         - an unwritable backup dir, when some listed dir holds a link that needs re-pointing;
-         - a link it cannot re-point for another reason.
-       - The linked worktrees, shown as `linked-worktrees`: an error git reports for a linked worktree or a failed listing, such as an ownership mismatch git reports or a `.git` directory git does not open as a repository. Confirm the checkout's owner is trusted before overriding git's ownership check, and scope any override to that checkout.
-     - The output names the cause and, for the symlinked `~/.claude`, the fix.
-     - Fix the cause, then run the `--repair` command the output ends with. That run moves every dangling entry `--repair` finds, as described above, not only those the move broke. The primary form must not be re-run. For a listed dir, the other way out is to delete its line from `~/.claude/transcript-config-dirs`.
-   - Exit 1 from the primary form depends on the last of the `unstowing <old>`, `moving <old> -> <new>` and `mv failed` lines it printed, since an error line or Stow's own output always follows one:
-     - With none of them, a precondition failed and nothing changed.
-     - With `unstowing <old>` and no `moving <old> -> <new>`, the unstow itself failed, so some `claude` links may be absent. The exit status is Stow's own, which can be 2. Fix the error and re-run the primary form.
-     - With `mv failed`, nothing moved. Fix the cause and re-run the primary form. The restore stow after that line can itself fail. It then exits with Stow's own status, which need not be 1, and the `claude` links may be absent. Re-running the primary form still recovers.
-     - With `moving <old> -> <new>` and no `mv failed` line, the checkout moved. That covers a failed `mkdir` before `re-stowing at <new-path>` and any failure after it, with the exit status the failing command's own, as the status bullet below says. Fix the error, then run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the primary run passed it.
-   - After an exit 1 from `--repair`, fix the error and re-run the same command. When the cause is a failed move of a dangling link into `~/.claude-config-relocate-backup` (`could not move ... into ...`), entries moved before the failure stay in that directory, and the output names each.
-   - After a failed `claude` stow, or a failed manifest or installed-copy write, whatever the exit status, read the last `re-stowing at` or `stowing at` line the run printed.
-     - After `re-stowing at`, the checkout moved and the arguments were not bad, so the retry is the `--repair` command above.
-     - After `--repair`'s `stowing at`, the retry is re-running the same command, since only the primary form prints `re-stowing at`.
-     - The exit status is the failing command's own, so it can be 1 or 2, or any other the command returns, 3 included. It does not identify the cause, and the output lines are the contract.
-     - Stow 2.4.1 was observed to return 1 for a conflict and 2 for a missing package directory.
-     - Neither code is defined by this script or documented by Stow, whose error is a bare die.
-   - Both modes exit 1 before changing anything when `~/.claude-config-relocate-backup` exists and is a symlink or is not a directory, a symlink made on purpose to another volume included.
-   - The script does not do the following, which stay manual:
-     - Config dirs not listed in `~/.claude/transcript-config-dirs`, or listed there and reported as not re-linked, keep their links into the old location. Until one is re-linked, a session under that account loads none of this repo's settings, hooks or skills. To have this command re-link one, list its absolute path in that file, or correct the line a warning names, or make its dir reachable, then run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the first run passed it. Listing a dir there also adds it to the transcript tools' scan when it holds `projects/`. A link reported as left alone is not touched, so re-link or remove it yourself.
-     - Any other account that registered this repo's marketplace, listed or not, still records it at the old location. `CLAUDE_CONFIG_DIR=<dir> register-marketplace` re-points its marketplace registration. `register-marketplace` takes effect only once that account's `settings.json` resolves, and exits 0 with "nothing to register" otherwise.
-     - A linked worktree reported as not repaired, or every one when the run said it repaired none, is not linked to the checkout. Run `git -C <new-path> worktree repair <path>` with its current path once it is reachable. Remove a listed path's record yourself only after you confirm its directory is gone, because it may be a worktree that moved, or one on a volume that is not mounted, and still exists.
-     - Anything outside this repo that names the old path, such as a scheduled job or a shell startup file, still names it.
-
-   A one-line manifest, `~/.claude-config-source`, records the checkout's current absolute path — `install.sh` writes it, and `relocate-claude-config` reads and rewrites it — so the command can find the checkout even when the `~/.claude` symlinks it depends on for everything else are the very thing it's asked to fix. `relocate-claude-config` is installed as a **real file copy** (`install -m 755`), not a stow symlink, since a stow-managed wrapper would inherit the exact failure it exists to repair.
-
-**Optional, manual, macOS-only hardening:** `chflags uchg <repo-root>` (clear with `chflags nouchg <repo-root>`) makes macOS refuse to rename or delete the checkout's top-level directory entry, even for the owner, without an explicit `nouchg` first. It is not wired into `install.sh` and never will be by default: Linux's equivalent (`chattr +i`) needs root, so the mechanism would silently cover macOS only; and even on macOS, the flag also blocks creating, removing, or renaming any entry *directly inside* the flagged directory — a `git pull` or `git checkout` that adds or removes a top-level file in this repo would fail outright. If you want the extra defense-in-depth and accept that tradeoff, set it yourself; it is not something any script here toggles automatically.
-
 ### Private-project redaction
 
 This repo is public — any project codename, organization name, or tracker-ID that lands in a commit or PR description ships to the world. `claude-config` defends against that in three tiers:
@@ -515,7 +446,7 @@ This repo is public — any project codename, organization name, or tracker-ID t
 2. **Private-projects blocklist** (opt-in) — the same hook reads a user-local `<config-dir>/private-projects.md` and blocks any commit or PR whose content matches a listed project name (case-insensitive, whole-word). `install-dev.sh` requires this file to exist before setting up a contributor's `.venv`, so the opt-in isn't silently skippable at first setup.
 3. **Reviewer discipline** — what the hook can't catch: structural fingerprints (a verbatim RLS policy, a rare column-naming pattern) and private-corpus provenance (a fact known only through exposure to private engagement material, whether quoted, computed, or recalled) are a review responsibility, not a mechanical one.
 
-The repo-root [`CLAUDE.md`](./CLAUDE.md) "Redact private-project-identifying content" rule defines *what* to keep out; the hook is the mechanical enforcement of tiers 1–2. The hook runs in claude-config and its forks (origin URL contains `claude-config` or `workflow-gates`), and in any other repo that commits `.claude/private-projects-optin`; see [`docs/private-project-redaction.md`](docs/private-project-redaction.md#opting-in-another-repository). For blocklist setup, file format, match semantics, the deny-message contract, and the fork-contributor path, see [`docs/private-project-redaction.md`](docs/private-project-redaction.md).
+The repo-root [`CLAUDE.md`](./CLAUDE.md) "Redact private-project-identifying content" rule defines *what* to keep out; the hook is the mechanical enforcement of tiers 1–2. The hook runs its content scans only in a repo that has opted in with the `.claude/private-projects-optin` marker; see [`docs/private-project-redaction.md`](docs/private-project-redaction.md#opting-in-another-repository). For blocklist setup, file format, match semantics, the deny-message contract, and the fork-contributor path, see [`docs/private-project-redaction.md`](docs/private-project-redaction.md).
 
 ### Auto mode
 

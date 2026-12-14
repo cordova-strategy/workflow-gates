@@ -49,6 +49,7 @@ import yaml
 # path, where the production config-keys.psv parser lives.
 from _config import schema as config_schema
 from _skill_md_helpers import (
+    _DISPOSITION_RULE_ANCHOR_RE,
     _IMPOSSIBLE_DATE_SKILL,
     _MALFORMED_YAML_SKILL,
     _PLUGINS_DIR,
@@ -694,8 +695,6 @@ class TestTotalListingBudgetUnderSonnet:
         assert not violations, "\n".join(violations)
 
 
-_DISPOSITION_RULE_ANCHOR_RE = re.compile(r"<!-- DISPOSITION_RULE:(\S+) (start|end) -->")
-
 # The DISPOSITION_RULE anchor regions in the corpus. Asserted as an
 # exact set, not just "each found anchor is non-trivial" — a corpus scan
 # alone passes vacuously if an entire anchor pair is deleted.
@@ -917,9 +916,6 @@ def test_every_config_get_key_named_in_a_skill_is_in_the_config_schema() -> None
         ):
             call_sites.append((skill_md_path, key_match.group(1)))
     # pr-description and transcript-analysis each carry one call site.
-    # The disposition-challenge pilot region adds one more; the floor excludes it so
-    # removing that region leaves this test green. Removing or redirecting it fails
-    # test_disposition_rule_anchors_present and its pin test.
     minimum_call_sites = 2
     assert len(call_sites) >= minimum_call_sites, (
         f"found {len(call_sites)} config-get.sh call sites across shipped skills; "

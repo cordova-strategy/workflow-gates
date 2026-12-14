@@ -11,6 +11,7 @@ from transcript_analysis import author_outcome as ao
 from transcript_analysis import corpus, review_ledger
 
 from ._review_round_helpers import _MARKER_WRITE_COMMAND, _marker_write_use
+from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _asst,
@@ -693,20 +694,22 @@ class TestRoundBlocks:
         rows = [_ledger_row(round=True, disposition="ADDRESS"), _ledger_row(round=False, disposition="DEFER")]
         assert ao._round_blocks(_entries(rows)) == []
 
-    def test_round_cap_verdict_rows_belong_to_no_block(self):
-        """A CONSULT row records a round-cap consult's verdict, not a review outcome."""
+    @pytest.mark.parametrize("disposition", ["CONSULT", "STOP"])
+    def test_round_cap_verdict_and_stop_rows_belong_to_no_block(self, disposition):
+        """A CONSULT row records a round-cap consult's verdict and a STOP row a stop's answer, not a review outcome."""
         rows = [
-            _ledger_row(round=1, disposition="CONSULT", finding="", source="n/a"),
+            _ledger_row(round=1, disposition=disposition, finding="", source="n/a"),
             _ledger_row(round=1, disposition="ADDRESS"),
-            _ledger_row(round=2, disposition="CONSULT", finding="", source="n/a"),
+            _ledger_row(round=2, disposition=disposition, finding="", source="n/a"),
         ]
         blocks = ao._round_blocks(_entries(rows))
         assert [[row["disposition"] for row in block] for block in blocks] == [["ADDRESS"]]
 
-    def test_a_round_cap_verdict_row_between_two_rows_of_one_round_does_not_split_the_block(self):
+    @pytest.mark.parametrize("disposition", ["CONSULT", "STOP"])
+    def test_a_round_cap_verdict_or_stop_row_between_two_rows_of_one_round_does_not_split_the_block(self, disposition):
         rows = [
             _ledger_row(round=1, disposition="ADDRESS"),
-            _ledger_row(round=1, disposition="CONSULT", finding="", source="n/a"),
+            _ledger_row(round=1, disposition=disposition, finding="", source="n/a"),
             _ledger_row(round=1, disposition="ADDRESS"),
         ]
         blocks = ao._round_blocks(_entries(rows))
@@ -1509,6 +1512,24 @@ class TestRoundNumberMismatchIntegration:
         ])
         result = ao.compute_author_outcomes(_session_iter(fake_projects))
         assert result["data_quality"][ao._DQ_ROUND_NUMBER_MISMATCH] == 1
+
+    def test_a_gate_denied_skill_call_before_a_launched_spawn_leaves_the_counter_at_zero(self, fake_projects):
+        """The denied call is no round, so the one round-keyed ledger block matches the one launched spawn."""
+        session_id = "sess-1"
+        _seed_ledger(fake_projects, session_id, [_ledger_row(round=1, disposition="DEFER")])
+        _write_jsonl(fake_projects / f"{session_id}.jsonl", [
+            _asst(
+                "claude-sonnet-5", branch="feat", ts="2026-08-01T10:00:00.000Z",
+                content=[_skill_block("s-denied", "code-review")],
+            ),
+            _routing_deny_record("s-denied", shape="legacy", branch="feat"),
+            _orchestrator_spawn("o1", "2026-08-01T10:01:00.000Z"),
+            _dispatch_complete("o1", "2026-08-01T10:02:00.000Z"),
+        ])
+
+        result = ao.compute_author_outcomes(_session_iter(fake_projects))
+
+        assert result["data_quality"][ao._DQ_ROUND_NUMBER_MISMATCH] == 0
 
     def test_ledger_matching_every_round_open_does_not_increment_the_counter(self, fake_projects):
         session_id = "sess-1"
@@ -2963,6 +2984,24 @@ class TestOrchestratorSpawnMarkerFacts:
 
         assert spawn.has_clean_marker_write is True
         assert spawn.has_confirmed_marker_write is expected_confirmed
+
+
+class TestCodeReviewRoundsDeniedCalls:
+    @staticmethod
+    def _denied_skill_then_launched_spawn() -> list[dict]:
+        return [
+            _asst("claude-sonnet-5", branch="feat", content=[_skill_block("s-denied", "code-review")]),
+            _routing_deny_record("s-denied", shape="legacy", branch="feat"),
+            _asst("claude-sonnet-5", branch="feat", content=[_agent_use("o1", _ORCHESTRATOR_AGENT_TYPE)]),
+        ]
+
+    def test_a_denied_skill_call_opens_no_round_by_default(self):
+        assert ao._code_review_rounds(self._denied_skill_then_launched_spawn()) == [(2, 3)]
+
+    def test_an_empty_denied_set_keeps_the_denied_skill_call_as_a_round(self):
+        records = self._denied_skill_then_launched_spawn()
+
+        assert ao._code_review_rounds(records, denied_tool_use_ids=frozenset()) == [(0, 2), (2, 3)]
 
 
 class TestOrchestratorUnreadableTranscriptCounter:

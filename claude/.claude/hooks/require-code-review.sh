@@ -27,15 +27,26 @@
 #   markers when they stage different diffs. The read globs across it,
 #   because the stored hash — not the filename — is what proves the review
 #   covered this diff. Reading the session key as an authorization predicate
-#   would deny a resumed session (new session_id) a review it already
+#   would deny a forked or fresh session (new session_id) a review it already
 #   completed against the identical staged state.
 # - The marker auto-invalidates as soon as the staging area changes, so
 #   re-staging after review correctly forces a re-review.
+#
+# A repo-root lookup that git answers with 128 allows, and any other failed
+# lookup denies (see `_lib_gate_repo_root_status_or_deny` in `_lib.sh`).
 #
 # Known gaps this gate does not close:
 #  - The rebase carve-out's split-across-two-Bash-calls exposure; see
 #    `docs/design-decisions/rebase-continue-marker-gate-carveout.md`
 #    § "What the carve-out leaves exposed".
+#  - The gate hashes the staged diff of the session cwd's work tree, not of the
+#    command's target.
+#    So a commit aimed at another repository or worktree, such as
+#    `git -C <worktree> commit`, is judged on the cwd tree's staged diff or not
+#    at all.
+#  - The gate allows when the session cwd was removed or cannot be entered,
+#    because git answers the repo-root lookup with 128 there.
+#    `require-ready-for-review.sh` denies that state.
 
 set -uo pipefail
 
@@ -97,6 +108,8 @@ fi
 [ -z "$CWD" ] && CWD="$PWD"
 
 REPO_ROOT=$(_lib_capped git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)
+REPO_ROOT_STATUS=$?
+_lib_gate_repo_root_status_or_deny "$REPO_ROOT_STATUS"
 if [ -z "$REPO_ROOT" ]; then
   # Not in a git repo — let git surface the error itself
   exit 0

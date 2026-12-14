@@ -6,14 +6,18 @@ import uuid
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, init_git_repo_with_commit
-from hooks.tests.conftest import _seed_session
+from helpers import HOOKS_DIR
 from transcript_analysis import author_outcome, review_ledger
 
-from ._ledger_reader_helpers import fake_transcript_path
+from ._branch_records_helpers import LEDGER_DIRNAME
+from ._ledger_reader_helpers import (
+    append_finding,
+    fake_transcript_path,
+    init_repo_with_seeded_session,
+    run_review_ledger_append,
+)
 from .conftest import _ledger_row, _write_branch_ledger_file, _write_ledger_file
 
-_REVIEW_LEDGER_SH = SCRIPTS_DIR / "review-ledger.sh"
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
 
@@ -53,7 +57,7 @@ def _rewrite_at_same_size_with_newer_mtime(ledger_path: Path, before: os.stat_re
 
 class TestListLedgerFiles:
     def test_lists_jsonl_files_sorted_by_filename_and_skips_lock_files(self, tmp_path):
-        ledger_dir = tmp_path / "review-narrative-ledger"
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         ledger_dir.mkdir()
         second = ledger_dir / ("1" * 64 + ".sess-1.jsonl")
         first = ledger_dir / ("0" * 64 + ".sess-1.jsonl")
@@ -64,7 +68,7 @@ class TestListLedgerFiles:
         assert review_ledger._list_ledger_files(ledger_dir) == [first, second]
 
     def test_missing_directory_lists_nothing(self, tmp_path):
-        assert review_ledger._list_ledger_files(tmp_path / "review-narrative-ledger") == []
+        assert review_ledger._list_ledger_files(tmp_path / LEDGER_DIRNAME) == []
 
 
 class TestLedgerRowAttribution:
@@ -139,7 +143,7 @@ class TestReadLedgerRowEntriesForSession:
 
     def test_malformed_line_is_skipped_not_fatal(self, tmp_path):
         config_dir_root = tmp_path
-        ledger_dir = config_dir_root / "review-narrative-ledger"
+        ledger_dir = config_dir_root / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         ledger_path = ledger_dir / ("a" * 64 + ".sess-1.jsonl")
         ledger_path.write_text(
@@ -165,7 +169,7 @@ class TestReadLedgerRowEntriesForSession:
         Distinct from the JSONDecodeError branch
         test_malformed_line_is_skipped_not_fatal exercises above."""
         config_dir_root = tmp_path
-        ledger_dir = config_dir_root / "review-narrative-ledger"
+        ledger_dir = config_dir_root / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         ledger_path = ledger_dir / ("a" * 64 + ".sess-1.jsonl")
         ledger_path.write_text('[1,2,3]\n{"round":1,"disposition":"ADDRESS"}\n')
@@ -204,7 +208,7 @@ class TestReadLedgerRowEntriesForSession:
         never having existed, which is exactly what makes it a possibly-
         swept signal rather than a present-but-empty one."""
         config_dir_root = tmp_path
-        ledger_dir = config_dir_root / "review-narrative-ledger"
+        ledger_dir = config_dir_root / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         (ledger_dir / ("a" * 64 + ".sess-1.jsonl")).mkdir()
         jsonl = config_dir_root / "projects" / "-home-user-testrepo" / "sess-1.jsonl"
@@ -221,7 +225,7 @@ class TestReadLedgerRowEntriesForSession:
         return a path that was never created, which raises the identical
         OSError branch a real mid-read deletion would."""
         config_dir_root = tmp_path
-        ledger_dir = config_dir_root / "review-narrative-ledger"
+        ledger_dir = config_dir_root / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         vanished_path = ledger_dir / ("a" * 64 + ".sess-1.jsonl")
         jsonl = config_dir_root / "projects" / "-home-user-testrepo" / "sess-1.jsonl"
@@ -247,7 +251,7 @@ class TestReadLedgerRowEntriesForSession:
         live session into the possibly-swept bucket even though a real
         file's rows were read fine."""
         config_dir_root = tmp_path
-        ledger_dir = config_dir_root / "review-narrative-ledger"
+        ledger_dir = config_dir_root / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         surviving_path = ledger_dir / ("a" * 64 + ".sess-1.jsonl")
         surviving_path.write_text('{"round":1,"disposition":"ADDRESS"}\n')
@@ -272,7 +276,7 @@ class TestReadLedgerRowEntriesForSession:
     def test_a_file_with_no_session_slot_yields_no_rows_for_the_session_named_like_its_stem(self, tmp_path):
         """`notes.jsonl` has no session-id slot, so rows without a `session_id` belong to no session,
         including the one whose id equals the file's stem."""
-        ledger_dir = tmp_path / "review-narrative-ledger"
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         (ledger_dir / "notes.jsonl").write_text('{"round":1,"disposition":"ADDRESS"}\n')
         jsonl = tmp_path / "projects" / "-home-user-testrepo" / "notes.jsonl"
@@ -287,7 +291,7 @@ class TestReadLedgerRowEntriesForSession:
         self, tmp_path, capsys,
     ):
         config_dir_root = tmp_path
-        ledger_dir = config_dir_root / "review-narrative-ledger"
+        ledger_dir = config_dir_root / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         ledger_path = ledger_dir / ("a" * 64 + ".sess-1.jsonl")
         ledger_path.mkdir()
@@ -379,16 +383,8 @@ class TestReviewLedgerSubprocessIntegration:
 
     SESSION_ID = "subprocess-integration-session"
 
-    # Each test pins branch="main": a session-keyed ledger file only lands on the
+    # The seeded repo pins branch="main": a session-keyed ledger file only lands on the
     # default branch, so the branch must not depend on the host's init.defaultBranch.
-
-    def _run_append(self, args: list[str], *, cwd: Path, home: Path) -> subprocess.CompletedProcess:
-        env = {**os.environ, "HOME": str(home)}
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        return subprocess.run(
-            ["bash", str(_REVIEW_LEDGER_SH), "append", "code-review", *args],
-            cwd=cwd, env=env, capture_output=True, text=True,
-        )
 
     def _fake_transcript_path(self, home: Path) -> Path:
         # _read_ledger_row_entries_for_session only reads jsonl.stem (the
@@ -403,10 +399,9 @@ class TestReviewLedgerSubprocessIntegration:
     def test_real_address_append_classifies_as_failure(self, tmp_path):
         home = tmp_path / "home"
         home.mkdir()
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
-        _seed_session(home, self.SESSION_ID)
+        repo = init_repo_with_seeded_session(tmp_path, home, self.SESSION_ID)
 
-        result = self._run_append(
+        result = run_review_ledger_append(
             [
                 "--finding", "Missing error handling in foo()",
                 "--disposition", "ADDRESS",
@@ -437,15 +432,10 @@ class TestReviewLedgerSubprocessIntegration:
         what attributes it."""
         home = tmp_path / "home"
         home.mkdir()
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
-        subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=repo, check=True)
-        _seed_session(home, self.SESSION_ID)
 
-        result = self._run_append(
-            ["--finding", "Missing error handling in foo()", "--disposition", "ADDRESS",
-             "--rationale", "fixed inline", "--source", "foo.py:12", "--round", "1", "--reviewer", "staff-sdet"],
-            cwd=repo, home=home,
-        )
+        repo = init_repo_with_seeded_session(tmp_path, home, self.SESSION_ID, on_feature_branch=True)
+
+        result = append_finding(repo, home, "Missing error handling in foo()", 1)
         assert result.returncode == 0, result.stderr
 
         entries, any_file_found = review_ledger._read_ledger_row_entries_for_session(self._fake_transcript_path(home))
@@ -456,10 +446,11 @@ class TestReviewLedgerSubprocessIntegration:
     def test_real_round_cap_verdict_append_belongs_to_no_block(self, tmp_path):
         home = tmp_path / "home"
         home.mkdir()
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
-        _seed_session(home, self.SESSION_ID)
+        repo = init_repo_with_seeded_session(tmp_path, home, self.SESSION_ID)
 
-        result = self._run_append(["--disposition", "CONSULT", "--rationale", "noise", "--round", "1"], cwd=repo, home=home)
+        result = run_review_ledger_append(
+            ["--disposition", "CONSULT", "--rationale", "noise", "--round", "1"], cwd=repo, home=home,
+        )
         assert result.returncode == 0, result.stderr
 
         entries, any_file_found = review_ledger._read_ledger_row_entries_for_session(self._fake_transcript_path(home))
@@ -470,10 +461,9 @@ class TestReviewLedgerSubprocessIntegration:
     def test_real_clean_append_classifies_as_pass(self, tmp_path):
         home = tmp_path / "home"
         home.mkdir()
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main")
-        _seed_session(home, self.SESSION_ID)
+        repo = init_repo_with_seeded_session(tmp_path, home, self.SESSION_ID)
 
-        result = self._run_append(["--disposition", "CLEAN", "--round", "1"], cwd=repo, home=home)
+        result = run_review_ledger_append(["--disposition", "CLEAN", "--round", "1"], cwd=repo, home=home)
         assert result.returncode == 0, result.stderr
 
         jsonl = self._fake_transcript_path(home)
@@ -495,9 +485,10 @@ class TestReviewLedgerSubprocessIntegration:
         home = tmp_path / "home"
         home.mkdir()
         # The seed must be file.txt: the --source/--cited-line args cite file.txt:1, whose text is the content below.
-        repo = init_git_repo_with_commit(tmp_path / "repo", branch="main", file_name="file.txt", content="first\n")
-        _seed_session(home, self.SESSION_ID)
-        settled = self._run_append(
+        repo = init_repo_with_seeded_session(
+            tmp_path, home, self.SESSION_ID, file_name="file.txt", content="first\n",
+        )
+        settled = run_review_ledger_append(
             ["--finding", "Missing error handling in foo()", "--disposition", "SETTLED",
              "--rationale", "kept as written", "--decided-by", "engineer", "--engineer-quote", "keep it",
              "--carry-forward", "--source", "file.txt:1", "--round", "1", "--reviewer", "staff-sdet"],
@@ -507,7 +498,7 @@ class TestReviewLedgerSubprocessIntegration:
         transcript = self._fake_transcript_path(home)
         decision_id = review_ledger._read_ledger_row_entries_for_session(transcript)[0][0][1]["id"]
 
-        carry = self._run_append(
+        carry = run_review_ledger_append(
             ["--finding", "foo() still lacks error handling", "--disposition", "SETTLED",
              "--rationale", "same failure mode", "--decided-by", "carry", "--ref", decision_id,
              "--cited-line", "file.txt:1", "--source", "file.txt:1", "--round", "2", "--reviewer", "staff-sdet"],
@@ -531,7 +522,7 @@ class TestLedgerIndex:
     """_LedgerIndex.refresh: cache invalidation and file selection."""
 
     def _index_over(self, config_dir_root: Path):
-        return review_ledger._LedgerIndex(config_dir_root / "review-narrative-ledger")
+        return review_ledger._LedgerIndex(config_dir_root / LEDGER_DIRNAME)
 
     def test_a_file_whose_last_open_failed_is_retried_on_the_next_refresh(self, tmp_path, monkeypatch):
         _write_ledger_file(tmp_path, "sess-1", [_ledger_row(round=1, disposition="DEFER")])
@@ -587,7 +578,7 @@ class TestLedgerIndex:
     def test_an_index_shared_across_lookups_sees_a_new_file_and_appended_rows_and_parses_an_unchanged_file_once(
         self, tmp_path, monkeypatch,
     ):
-        ledger_dir = tmp_path / "review-narrative-ledger"
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True)
         first_path = _write_ledger_file(tmp_path, "sess-1", [_ledger_row(round=1, disposition="ADDRESS")])
         jsonl = fake_transcript_path(tmp_path, "sess-1")

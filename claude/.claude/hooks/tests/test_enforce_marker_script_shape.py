@@ -14,16 +14,21 @@ from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
     LARGE_MULTILINE_TAIL,
+    READY_FOR_REVIEW_ACTIVATE_COMMAND,
+    READY_FOR_REVIEW_DEACTIVATE_COMMAND,
+    READY_FOR_REVIEW_RESUME_COMMAND,
     SCRIPTS_DIR,
     build_path_without,
     run_hook,
     run_hook_reason,
+    which_tool,
 )
 from helpers import bash_input as _bash_input
 from helpers import edit_input as _edit_input
 from helpers import multiedit_input as _multiedit_input
 from helpers import write_input as _write_input
 
+from ._review_ledger_helpers import _clean_args
 from .conftest import _review_ledger_path, _seed_session
 
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
@@ -46,6 +51,26 @@ def _past_realpath_budget_padding() -> str:
     """`tee` targets that each spend one unit of the budget, one more than it
     holds, so a target listed after them gets no realpath-normalized form."""
     return " ".join(f"~/.claude/pad{i}" for i in range(_marker_write_realpath_budget() + 1))
+
+
+def _no_realpath_stub_path(tmp_path) -> str:
+    """A PATH holding what the hook needs except `realpath` and `grealpath`."""
+    stub_bin = tmp_path / "no-realpath-bin"
+    stub_bin.mkdir()
+    # Only the hook's Bash arm needs `tr`, which `_lib_strip_shell_quotes` runs.
+    for binary in ("bash", "jq", "grep", "sed", "dirname", "basename", "cat", "test", "timeout", "tr"):
+        resolved = which_tool(binary)
+        if resolved:
+            (stub_bin / binary).symlink_to(resolved)
+    assert shutil.which("realpath", path=str(stub_bin)) is None
+    assert shutil.which("grealpath", path=str(stub_bin)) is None
+    # Without these, `_lib_realpath_m`'s fallback loop can fail on a missing command other than `realpath`.
+    required_binaries = ["test", "basename", "dirname"]
+    if which_tool("timeout") is not None:
+        required_binaries.append("timeout")
+    for binary in required_binaries:
+        assert shutil.which(binary, path=str(stub_bin)) is not None, f"{binary!r} is missing from the stub PATH"
+    return str(stub_bin)
 
 
 # The harness sets `agent_id` only inside a subagent call, and sets
@@ -90,15 +115,16 @@ TILDE_MARKER_SHAPES = [
     "~/.claude/scripts/marker.sh write review-pr",
     "~/.claude/scripts/marker.sh write verification",
     "~/.claude/scripts/marker.sh activate plan-review",
-    "~/.claude/scripts/marker.sh activate ready-for-review",
+    READY_FOR_REVIEW_ACTIVATE_COMMAND,
     "~/.claude/scripts/marker.sh activate respond-pr",
     "~/.claude/scripts/marker.sh activate memory-skill",
     "~/.claude/scripts/marker.sh activate handoff",
     "~/.claude/scripts/marker.sh deactivate plan-review",
-    "~/.claude/scripts/marker.sh deactivate ready-for-review",
+    READY_FOR_REVIEW_DEACTIVATE_COMMAND,
     "~/.claude/scripts/marker.sh deactivate respond-pr",
     "~/.claude/scripts/marker.sh deactivate memory-skill",
     "~/.claude/scripts/marker.sh deactivate handoff",
+    READY_FOR_REVIEW_RESUME_COMMAND,
     "~/.claude/scripts/marker.sh clear-stale",
     "~/.claude/scripts/marker.sh clear-stale --dry-run",
     "~/.claude/scripts/marker.sh resolve-session-id",
@@ -285,6 +311,8 @@ class TestEnforceMarkerScriptShape:
             "~/.claude/scripts/marker.sh write plan-review&&~/.claude/scripts/marker.sh deactivate plan-review",
             # clear-stale participating in a chain
             "~/.claude/scripts/marker.sh write code-review && ~/.claude/scripts/marker.sh clear-stale",
+            # resume participating in a chain
+            f"~/.claude/scripts/marker.sh write cumulative-review && {READY_FOR_REVIEW_RESUME_COMMAND}",
         ],
     )
     def test_valid_marker_chains_allowed(self, command):
@@ -293,6 +321,12 @@ class TestEnforceMarkerScriptShape:
     # ------------------------------------------------------------------ #
     # Marker→marker chains — denied boundary cases                       #
     # ------------------------------------------------------------------ #
+
+    def test_resume_of_a_skill_other_than_ready_for_review_denied(self):
+        reason = run_hook_reason(
+            ENFORCE_MARKER_SCRIPT_SHAPE_HOOK, bash_input("~/.claude/scripts/marker.sh resume plan-review")
+        )
+        assert reason is not None and "marker.sh invocation denied" in reason
 
     def test_chain_deactivate_write_only_skill_denied(self):
         """code-review is write-only; deactivate code-review is not a valid shape."""
@@ -431,6 +465,10 @@ class TestEnforceMarkerScriptShape:
 
     def test_write_verification_extra_arg_denied(self):
         cmd = "~/.claude/scripts/marker.sh write verification extra"
+        assert run_hook(ENFORCE_MARKER_SCRIPT_SHAPE_HOOK, bash_input(cmd)) == "deny"
+
+    def test_resume_extra_arg_denied(self):
+        cmd = f"{READY_FOR_REVIEW_RESUME_COMMAND} extra"
         assert run_hook(ENFORCE_MARKER_SCRIPT_SHAPE_HOOK, bash_input(cmd)) == "deny"
 
     def test_status_extra_arg_denied(self):
@@ -846,6 +884,16 @@ class TestGateReleaseAuthority:
             == "deny"
         )
 
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
+    def test_resume_denied_for_no_release_agents(self, agent_type):
+        """`resume` re-activates the same active-bypass marker `activate` writes."""
+        reason = run_hook_reason(
+            ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+            bash_input(READY_FOR_REVIEW_RESUME_COMMAND, agent_type=agent_type),
+        )
+        assert reason is not None
+        assert f"the '{agent_type}' agent cannot release a review gate" in reason
+
     @pytest.mark.parametrize(
         "command",
         [
@@ -966,6 +1014,16 @@ class TestGateReleaseAuthority:
             run_hook(
                 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
                 bash_input(f"{MARKER} write plan-review", agent_type=agent_type),
+            )
+            == "allow"
+        )
+
+    @pytest.mark.parametrize("agent_type", GATE_RELEASE_ALLOWED_AGENTS)
+    def test_gate_release_agents_may_still_resume(self, agent_type):
+        assert (
+            run_hook(
+                ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+                bash_input(READY_FOR_REVIEW_RESUME_COMMAND, agent_type=agent_type),
             )
             == "allow"
         )
@@ -1214,7 +1272,7 @@ class TestGateReleaseAuthority:
         )
         assert reason is not None
         assert "could not determine whether" in reason
-        assert "invokes marker.sh write/activate" in reason
+        assert "invokes marker.sh write/activate/resume" in reason
 
 
 class TestGateReleaseAuthorityBashRedirectAndUtility:
@@ -1373,16 +1431,7 @@ class TestGateReleaseAuthorityBashRedirectAndUtility:
         """Mirrors TestGateReleaseAuthorityFileWrites' same-named test: the
         nested loop's no-realpath fallback has to hold
         for N extracted Bash targets, not just the Write arm's one."""
-        stub_bin = tmp_path / "no-realpath-bin"
-        stub_bin.mkdir()
-        # Adds `tr` to the Write-arm counterpart's binary list: the Bash arm's
-        # redirect-target extraction quote-strips via _lib_strip_shell_quotes,
-        # which the Write arm's file_path-only path never needs.
-        for binary in ("bash", "jq", "grep", "sed", "dirname", "cat", "timeout", "tr"):
-            resolved = shutil.which(binary)
-            if resolved:
-                (stub_bin / binary).symlink_to(resolved)
-        assert shutil.which("realpath", path=str(stub_bin)) is None
+        stub_path = _no_realpath_stub_path(tmp_path)
 
         sneaky = str(marker_home / "unrelated" / ".." / ".claude" / "code-review-markers" / "m")
         assert (
@@ -1390,7 +1439,7 @@ class TestGateReleaseAuthorityBashRedirectAndUtility:
                 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
                 bash_input(f"printf x > {sneaky}", agent_type="code-writer"),
                 home=marker_home,
-                extra_env={"PATH": str(stub_bin)},
+                extra_env={"PATH": stub_path},
             )
             == "deny"
         )
@@ -1888,14 +1937,7 @@ class TestGateReleaseAuthorityFileWrites:
         silently ALLOW this write on those machines — turning a missing
         optional binary into a gate bypass.
         """
-        stub_bin = tmp_path / "no-realpath-bin"
-        stub_bin.mkdir()
-        # A PATH containing everything the hook needs EXCEPT realpath.
-        for binary in ("bash", "jq", "grep", "sed", "dirname", "cat", "timeout"):
-            resolved = shutil.which(binary)
-            if resolved:
-                (stub_bin / binary).symlink_to(resolved)
-        assert shutil.which("realpath", path=str(stub_bin)) is None
+        stub_path = _no_realpath_stub_path(tmp_path)
 
         sneaky = str(marker_home / "unrelated" / ".." / ".claude" / "code-review-markers" / "m")
         assert (
@@ -1903,7 +1945,7 @@ class TestGateReleaseAuthorityFileWrites:
                 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
                 write_input(sneaky, agent_type="code-writer"),
                 home=marker_home,
-                extra_env={"PATH": str(stub_bin)},
+                extra_env={"PATH": stub_path},
             )
             == "deny"
         )
@@ -2398,6 +2440,18 @@ class TestGateReleaseRawDetectorOnQuotedAndLargeCommands:
             == "deny"
         )
 
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
+    def test_roster_agent_denied_for_marker_sh_just_before_resume_context(self, agent_type):
+        """The op match has no trailing word boundary, so `marker.sh` just before
+        `resume-context.sh` reads as the `resume` op (an accepted false-deny)."""
+        assert (
+            run_hook(
+                ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+                bash_input("diff marker.sh resume-context.sh", agent_type=agent_type),
+            )
+            == "deny"
+        )
+
     @pytest.mark.parametrize("agent_type", GATE_RELEASE_ALLOWED_AGENTS)
     def test_gate_release_agent_allowed_for_the_same_large_command(self, agent_type):
         assert (
@@ -2873,10 +2927,7 @@ class TestReviewLedgerStatePaths:
         env = {**os.environ, "HOME": str(isolated_home)}
         env.pop("CLAUDE_CONFIG_DIR", None)
         subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"),
-                "append", "code-review", "--disposition", "CLEAN", "--round", "1",
-            ],
+            ["bash", str(SCRIPTS_DIR / "review-ledger.sh"), *_clean_args()],
             cwd=git_repo, env=env, check=True, capture_output=True,
         )
         written = _review_ledger_path(isolated_home, git_repo, "sess-ledger-test")
@@ -3444,19 +3495,7 @@ class TestReviewLedgerStatePaths:
 
     @pytest.fixture
     def no_realpath_path(self, tmp_path):
-        """A PATH holding what the hook needs except `realpath` and `grealpath`,
-        so no normalized candidate form exists. The premise is asserted in
-        process here and by running the resolver once, in
-        test_the_stub_path_leaves_no_normalized_form."""
-        stub_bin = tmp_path / "no-realpath-bin"
-        stub_bin.mkdir()
-        for binary in ("bash", "jq", "grep", "sed", "dirname", "cat", "timeout", "tr"):
-            resolved = shutil.which(binary)
-            if resolved:
-                (stub_bin / binary).symlink_to(resolved)
-        assert shutil.which("realpath", path=str(stub_bin)) is None
-        assert shutil.which("grealpath", path=str(stub_bin)) is None
-        return str(stub_bin)
+        return _no_realpath_stub_path(tmp_path)
 
     def test_the_stub_path_leaves_no_normalized_form(self, tmp_path, no_realpath_path):
         """Every without-a-normalized-form case below rests on the stub PATH
@@ -4330,6 +4369,7 @@ class TestMarkerRegistryShapeCountConsistency:
         "status",
         "check code-review",
         "check verification",
+        READY_FOR_REVIEW_RESUME_COMMAND.removeprefix("~/.claude/scripts/marker.sh "),
     ]
 
     @staticmethod

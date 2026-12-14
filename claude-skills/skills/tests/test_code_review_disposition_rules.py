@@ -47,7 +47,8 @@ class TestCodeReviewCleanDefinitionCountsSettledAndDefer:
 
 
 # The whole contradiction-route region: the consult route, the site definition,
-# the settled-site and two-rewrites human stop, the three verdicts, the
+# the settled-site consult with its direct human stops, the no-reversal rule
+# and the site-count ceiling, the three verdicts, the
 # enforcement-invariant carve-out on *keep current text*, the
 # no-explicit-verdict blocking stop, and how a keep is logged and carried. It
 # is pinned whole so removing or weakening any sentence fails a test. The whole
@@ -75,37 +76,59 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "a finding is not a different site merely because its cited "
     "location sits just outside the literal edited or cited range. A "
     "finding against a site an earlier verdict already settled, or "
-    "that two earlier rounds' fixes already rewrote, goes straight to "
-    "the human as a blocking stop-and-ask, with no consult, unless it "
-    "carries as below. Count those rewrites from the ledger, never from "
+    "whose site count below is two or more, also takes this consult "
+    "unless it carries as below. For such a finding, the consult prompt "
+    "also carries the earlier decision's words, date and round, the "
+    "history file below by path, the ids of the site's earlier rows, and "
+    "the site count. Three kinds "
+    "of such finding go straight to the human instead, as a blocking "
+    "stop-and-ask with no consult: an invariant-class finding, a "
+    "same-failure-mode repeat at a live engineer SETTLED that does not "
+    "carry, and a finding at a site whose count is three or more or "
+    "unknown. On the contradiction route, a finding counts as one of "
+    "them when unsure. "
+    "Count from the ledger, never from "
     "recall: write the branch's rows with "
     "`~/.claude/scripts/review-ledger.sh show --out "
     "agent-reviews/review-history-<suffix>.md`, Grep that file for the "
-    "finding's path, and count the earlier rounds holding an ADDRESS row "
+    "finding's path, and the site count is the number of earlier rounds "
+    "holding an ADDRESS row, or a SETTLED row `plan-architect` decided, "
     "on that path whose `finding` and `rationale` concern this block. The "
     "path is the key, because a row's range gives its own round's lines "
     "and later fixes shift them, so the range is a hint, never a test. A "
-    "row the recorded text cannot place in or out of this block makes the "
-    "match uncertain, so that error is over-firing, which stops "
-    "for the engineer. The count sees only where findings pointed, so a "
+    "row the recorded text cannot place in or out of this block counts "
+    "its round toward the site count, so that error over-fires: toward "
+    "the consult at two, and toward the human at three. "
+    "The count sees only where findings pointed, so a "
     "fix that landed at another path is not counted, an accepted miss. "
     "`unchanged` writes no file. "
     "It counts zero only when no earlier round of this session logged a "
-    "row, and is uncertain otherwise. A non-zero exit makes the match "
-    "uncertain. That stop names its trigger — a script "
-    "rejection (relay its reason), a different failure mode, an "
-    "uncertain match, or an invariant-class finding — and quotes the "
-    "earlier decision's words, date and round. The consult's judgment "
+    "row. Otherwise, and after a non-zero exit, the count is unknown. "
+    "That stop names its trigger — an invariant-class finding, the "
+    "engineer's own decision (relay any script rejection), the site "
+    "count, or an unknown count (relay any script error) — and quotes "
+    "the earlier decision's words, date and round. The consult's judgment "
     "standard is that the current text wins unless the finding names a "
     "defect, under a stated rule, that the current text actually has. "
+    "At a settled or twice-rewritten site, a fix that would make a change "
+    "an earlier keep there declined, or break the rule an earlier fix "
+    "there applied, is never applied: such a finding is *keep current "
+    "text* when the standard above keeps the text, and *cannot choose* "
+    "otherwise. "
     "One consult carries every such finding in the round and returns "
     "exactly one of the three verdicts per finding: - *Keep current "
     "text* resolves it with nothing dispatched, logged as "
     "`--disposition SETTLED --decided-by plan-architect` with the "
-    "verdict in `--rationale` and a range-form `--source` naming the "
-    "whole block, and is never available to a finding the "
-    "enforcement-invariant rule below covers. - *Apply this round's fix* "
-    "is an ordinary ADDRESS row on the `code-writer` route. - *Cannot "
+    "verdict in `--rationale`, a range-form `--source` naming the whole "
+    "block, and `--ref <id>` to any live earlier `plan-architect` "
+    "decision on the same failure mode. It is never available to a "
+    "finding the "
+    "enforcement-invariant rule below covers, and such a finding ends "
+    "in that rule's blocking stop-and-ask. - *Apply this round's fix* "
+    "is an ordinary ADDRESS row on the `code-writer` route, except at a "
+    "site holding a live engineer SETTLED, where it is a blocking "
+    "stop-and-ask that relays the consult's argument beside the "
+    "engineer's quote. - *Cannot "
     "choose* is a blocking stop-and-ask to the human. A finding with "
     "no explicit per-finding verdict from the consult (failed "
     "dispatch, empty, hedged, or partial coverage) is likewise a "
@@ -137,8 +160,8 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "decided text at its current lines (rules: `--help`). A DEFER "
     "carry also restates `--defer-criterion` after re-running the "
     "closed list. A "
-    "repeat that does not carry takes the stop at a SETTLED site and a "
-    "fresh disposition against the closed list at a DEFER site. An "
+    "repeat that does not carry is routed as above at a SETTLED site, and "
+    "takes a fresh disposition against the closed list at a DEFER site. An "
     "ADDRESS or fresh DEFER of a repeat carries `--ref <id>` so the old "
     "row retires; another finding at the site leaves it live. The "
     "round report relays each `carry of decision` line, and a reopen "
@@ -152,8 +175,13 @@ class TestCodeReviewContradictionRouteRegionPin:
     any of these rules fails a test instead of drifting silently:
 
     - the enforcement-invariant carve-out on *keep current text*;
-    - the settled-site / two-rewrites human stop;
+    - the settled-site consult;
+    - its direct human stops, with the unsure-counts-as-one default;
+    - the no-reversal rule;
+    - the site-count ceiling;
     - the no-explicit-verdict blocking stop-and-ask;
+    - an apply verdict at a site holding a live engineer SETTLED, which is a blocking stop-and-ask;
+    - a consult keep carrying `--ref` to any live earlier `plan-architect` decision;
     - the consent notice before an engineer keep is logged;
     - `--carry-forward` only for an answer with no scope or time limit;
     - the carry rules: the invariant check before a carry, and a `--source`
