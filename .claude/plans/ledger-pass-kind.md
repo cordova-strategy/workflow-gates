@@ -36,53 +36,69 @@ The issue leaves two choices to this plan, and the plan recommends one for each:
 
 ## Approach
 
-`review-ledger.sh append` gains a required `--pass-kind` flag with four values: `staged`, `cumulative`, `review-pr` and `other`. Each new row stores the value as `pass_kind` under `schema_version` 7. The script refuses an append without a valid value, and the rejection says what each value means. `/code-review` fixes the value once per round in Step 0.1, from the subject it already identifies, and its four append templates pass it. No other skill or agent gains an instruction. `/ready-for-review` loses one sentence fragment that turns false.
+`review-ledger.sh append` gains a required `--pass-kind` flag with four values: `staged`, `cumulative`, `review-pr` and `other`. Each new row stores the value as `pass_kind` under `schema_version` 8. The script refuses an append without a valid value, and the rejection says what each value means. `/code-review` fixes the value once per round in Step 0.1, from the subject it already identifies, and its five append templates pass it. No other skill or agent gains an instruction. `/ready-for-review` loses one sentence fragment that turns false.
 
 **The two open choices.**
 
 1. **Value set: `staged`, `cumulative`, `review-pr` and `other`, with `/review-pr` as its own value (M2).** The challenge pilot already needs `/review-pr` rounds by name (row 13). Folded into `cumulative`, a `/review-pr` pass could read as an exit pass in a replay keyed on this field (row 33). `other` exists because the flag is required, and `/code-review` also runs on subjects that are none of the three (row 11).
-2. **`append` refuses a row with no pass kind (M1).** This follows the model of `--round`, the lane flags and the ADDRESS `--source` (row 15). It also avoids the silent empty values that the one optional pair left behind (row 16). The cost is an exit 2 for a session that loaded `/code-review` before a pull, and for any outside caller. The rejection says what each value means, so a caller holding no Step 0.1 sentence can correct its call from the message alone (M11). Refusal also means no row at schema 7 or above is undeclared, so the reader rule has one fewer state.
+2. **`append` refuses a row with no pass kind (M1).** This follows the model of `--round`, the lane flags and the ADDRESS `--source` (row 15). It also avoids the silent empty values that the one optional pair left behind (row 16). The cost is an exit 2 for a session that loaded `/code-review` before a pull, and for any outside caller. The rejection says what each value means, so a caller holding no Step 0.1 sentence can correct its call from the message alone (M11). Refusal also means no row at schema 8 or above is undeclared, so the reader rule has one fewer state.
 
 The rest of the design, one fact per item:
 
 - `pass_kind` sits right after `round` in the built row, which keeps the `"disposition":"CONSULT","rationale":"noise"` run the noise count greps for (M5).
-- `pass_kind` joins the dedup include list at `review-ledger.sh:671` and stays out of the retry check's exclude list at `_review-ledger-lib.sh:884` (M4).
+- `pass_kind` joins the dedup include list at `review-ledger.sh:790` and stays out of the retry check's exclude list at `_review-ledger-lib.sh:974` (M4).
 - `_REVIEW_LEDGER_PASS_KINDS=(staged cumulative review-pr other)`, `_review_ledger_pass_kind_hint` and `_review_ledger_validate_pass_kind VALUE` join the lib beside the CONSULT verdict helpers (M6). The hint's comment reads "Appended to every --pass-kind rejection, so the message alone tells a caller how to correct its call.", as its siblings' comments do.
-- The script calls the validator right after `_review_ledger_validate_lanes` (`review-ledger.sh:496`), the last check that needs no I/O. Every existing rejection test therefore still meets its own message first, and a refused append writes nothing.
+- The script calls the validator between `_review_ledger_validate_lanes` and `_review_ledger_validate_stop` (`review-ledger.sh:611-613`). A rejection from a check that runs before it still meets its own message first. A call that also lacks `--pass-kind` meets the missing-value message before a `--stop` or `--architect-matched` rejection. A refused append writes nothing.
+- The pass-kind notice (M4):
+  - Once the append has written its row, or found it already written, the script calls `_review_ledger_note_pass_kind_conflict LEDGER_FILE SESSION_ID ROUND PASS_KIND DISPOSITION`.
+  - `_REVIEW_LEDGER_PASS_KIND_FIRST_SCHEMA=8` joins the lib with it.
+  - It fires when another row of the same `session_id` and `round` at schema 8 or more holds a different `pass_kind`.
+  - It prints one stderr line naming the stored kind.
+  - The row still lands, and the exit stays 0.
+  - A failed read of the ledger skips the notice, so the notice is best-effort.
+  - The line, verbatim: `review-ledger.sh: round <N> already holds a row with pass kind '<kind>', so the round now reads as an unknown pass kind. Give every row of a round the same --pass-kind.`
+- Round membership:
+  - CONSULT and STOP rows are not round members, so a CONSULT or STOP append prints no notice and a stored CONSULT or STOP row triggers none.
+  - One jq `round_member` def in `_REVIEW_LEDGER_JQ_COMMON` decides membership.
+  - `--trend`'s filter reads the same def, and the comment above `_review_ledger_takes_no_finding` names it among the readers a new no-finding kind must also join.
 - The validator prints one stderr line per rejection (M11):
   - An empty or absent value: `review-ledger.sh: --pass-kind is required and missing. ` followed by the hint.
   - Any other value outside the four: `review-ledger.sh: --pass-kind '<value>' is not a pass kind. ` followed by the hint.
   - The hint, verbatim: `The value names what the round reviewed: cumulative in /ready-for-review step 3's cumulative pass, review-pr in a /review-pr pass, staged in any other round whose diff under review is exactly git diff --cached (a default-branch commit included), and other for any other subject. Pass one of: staged, cumulative, review-pr, other`
-  - The hint builds its closing listing from the array, as `_review_ledger_consult_hint` (`_review-ledger-lib.sh:60-64`) does, and the listing ends the line.
-- `--pass-kind` joins the value-flag arity list (`review-ledger.sh:383`) and the parse loop. It is not added to `EMPTY_VALUE_FLAGS`, because an empty value is already rejected as missing.
-- `_LEDGER_SCHEMA_VERSION` becomes 7.
+  - The hint builds its closing listing from the array with the shared `_review_ledger_pass_one_of_hint` (`_review-ledger-lib.sh:78-84`), and the listing ends the line.
+- `--pass-kind` joins the value-flag arity list (`review-ledger.sh:500`) and the parse loop. It is not added to `EMPTY_VALUE_FLAGS`, because an empty value is already rejected as missing.
+- `_LEDGER_SCHEMA_VERSION` becomes 8.
 - The usage text changes in three places:
   - The synopsis names `--pass-kind staged|cumulative|review-pr|other` unbracketed beside `--round <N>`.
   - One sentence follows the `--round` sentence: `--pass-kind is required and names the kind of pass the round ran; code-review/SKILL.md's Step 0.1 says which value a round passes.`
-  - The dedup field list at `:118-121` gains `pass_kind` after `round`.
-- `code-review/SKILL.md:25`, the Step 0.1 paragraph that already fixes the round number, gains one sentence at its end, verbatim: "Also fix this round's pass kind, and pass `--pass-kind <kind>` to every append after this step, where `<kind>` is `cumulative` in `/ready-for-review` step 3's cumulative pass, `review-pr` in a `/review-pr` pass, `staged` in any other round whose diff under review is exactly `git diff --cached`, a default-branch commit included, and `other` for any other subject." The text after "where `<kind>` is" holds no period before the sentence's end, because the parity test reads it up to the first period (row 22).
-- The four append template spans gain the flag:
-  - `:27` (Step 0.1 CLEAN) gets `--pass-kind staged` after `--authoring-effort high`. Its "(this round's number)" becomes "(this round's number, and `staged` whatever invoked this skill, because the check matched the staged diff)" (M13).
-  - `:458` (main CLEAN) gets `--pass-kind <kind>` after `--authoring-effort high`.
-  - `:449` (per-finding) gets `--pass-kind <kind>` after `--authoring-effort high`, which keeps the `--round <N> --source` pin (row 23). Its sentence "`--round <N>` is the round number Step 0.1 tracks." becomes "`--round <N>` and `--pass-kind <kind>` take the round number and pass kind Step 0.1 tracks."
+  - The dedup field list at `:137-140` gains `pass_kind` after `round`.
+- `code-review/SKILL.md:25`, the Step 0.1 paragraph that already fixes the round number, gains two sentences at its end, verbatim: "Also fix this round's pass kind and pass `--pass-kind <kind>` to every append after this step. Where `<kind>` is `cumulative` in `/ready-for-review` step 3's cumulative pass, `review-pr` in a `/review-pr` pass, `staged` in any other round whose diff under review is exactly `git diff --cached`, a default-branch commit included, and `other` for any other subject." The parity test finds the second sentence by its case-sensitive opener "Where `<kind>` is" and reads it up to the first period. The text after the opener therefore holds no period before the sentence's end (row 22).
+- The five append template spans gain the flag:
+  - `:27` (Step 0.1 CLEAN) gets `--pass-kind staged` after `--authoring-effort high`, and its "(this round's number)" becomes "(`<N>` is this round's number)". A sentence follows "not an un-reviewed one.", verbatim: "The kind is `staged` in every invocation, because the check matched the staged diff." (M13).
+  - `:462` (main CLEAN) gets `--pass-kind <kind>` after `--authoring-effort high`.
+  - `:441` (per-finding) gets `--pass-kind <kind>` after `--authoring-effort high`, which keeps the `--round <N> --source` pin (row 23). Its sentence "`--round <N>` is the round number Step 0.1 tracks." becomes "`--round <N>` and `--pass-kind <kind>` take the round number and pass kind Step 0.1 tracks."
+  - `:451` (STOP) gets `--pass-kind <kind>` after `--round <N>`.
   - `:333` (CONSULT) gets `--pass-kind <kind>` after `--round <N>`. Its "where `<N>` is the round number Step 0.1 tracks" becomes "where `<N>` and `<kind>` are the round number and pass kind Step 0.1 tracks".
-- `code-review/SKILL.md:460`'s retry list "an invalid `--authoring-agent`/`--authoring-effort`/`--round` value" gains `/--pass-kind`.
+- `code-review/SKILL.md:464`'s retry list "an invalid `--authoring-agent`/`--authoring-effort`/`--round` value" gains `/--pass-kind`.
 - `ready-for-review/SKILL.md:93`'s "The branch ledger holds each disposition canonically; this record is canonical for the pass kind and Outcome the ledger has no column for." becomes "The branch ledger holds each disposition and its pass kind canonically; this record is canonical for the Outcome the ledger has no column for." (M8).
-- `docs/scripts.md` gains a **Pass kind.** bullet after the **Lanes.** bullet (ending `:191`). It states the reader rule and the retry outcome per row type, and Critical files gives its text (M4, M7, M14).
+- `docs/scripts.md` gains a **Pass kind.** bullet after the **Lanes.** bullet (ending `:204`). It states the reader rule and the retry outcome per row type, and Critical files gives its text (M4, M7, M14).
+- The `--ref` retry sub-item under `docs/scripts.md`'s **Row links.** bullet (`:307`) names the schema a no-op retry landed under. Its first sentence moves to schema 8 and points an earlier first attempt at the new bullet, and Critical files gives its text.
 - `CHANGELOG.md` gains an `[Unreleased]` / `### Changed` entry, which Critical files gives (M7, M12).
-- Two comments in `review-ledger.sh` change:
-  - `:38-39` gains "and its pass kind only from rows with 7 or more".
-  - `:644-645` becomes "A row written before schema 5 has no reviewers key, and one before schema 7 no pass_kind key, so neither dedups against a newer row."
+- Three comments in `review-ledger.sh` change:
+  - `:44-45` gains "and its pass kind only from rows with 8 or more".
+  - `:762-764` gains "A row before schema 8 lacks pass_kind." after its sentence on rows before schema 7 and schema 5, and its retry outcome then covers all three.
+  - The call-tally comment (`:769-770`) adds the pass-kind notice to the capped `_lib_jq` calls each append makes.
 - Rollback is a revert (M12). It needs no data step. The CHANGELOG entry tells the engineer who pulls the change which sessions to restart, and tells the engineer deciding a revert which sessions to restart after it.
 - Nothing else changes. These stay as they are:
   - `review-pr/SKILL.md`.
   - `review-orchestrator.md`.
   - `subagent-delegation/SKILL.md`.
   - `require-review-orchestrator-routing.sh` and every `unrouted` args shape.
-  - `show`, `render` and `--trend`.
+  - `show` and `render`.
+  - `--trend`'s output. Its filter reads round membership from the shared `round_member` def, which leaves out CONSULT and STOP rows.
   - `author_outcome.py`.
   - `_review_ledger_check_not_retired`. It already compares every field outside the per-attempt set, so it covers `pass_kind` unedited.
-  - `docs/scripts.md:280`. It says the retry check compares every field outside the per-attempt set, which stays true.
+  - The last sentence of `docs/scripts.md`'s `--ref` retry sub-item (`:307`). It says the retry check compares every field outside the per-attempt set, which stays true.
 
 **Assumption ledger.**
 
@@ -111,7 +127,7 @@ The rest of the design, one fact per item:
 14. `[unverified]` Whether a `/review-pr` pass appends ledger rows today. The design does not depend on it, because any row such a pass writes says `review-pr`.
 15. `[verified: review-ledger.sh:423-439; CHANGELOG.md:152-157, :158-165]` Three earlier declared inputs are refused when absent: `--round`, a lane on ADDRESS, DEFER and SETTLED, and `--source` on ADDRESS. Each CHANGELOG entry tells callers outside `/code-review` to pass the flag.
 16. `[verified: review-ledger.sh:463-473; test_author_outcome.py:1902]` The one optional declared pair, `--authoring-agent` and `--authoring-effort`, stores `""` when omitted, and the author-outcome reader carries a case for that empty value.
-17. `[verified: review-ledger.sh:412-419; code-review/SKILL.md:460]` Unrecognized flags exit 2, so a pre-pull session can meet a changed flag set. The `:460` text such a session holds corrects and retries a listed set of rejections, never skipping them, and a missing `--pass-kind` is not in that set. That text reports a rejection with no correction to the engineer with the script's reason.
+17. `[verified: review-ledger.sh:412-419; code-review/SKILL.md:460]` Unrecognized flags exit 2, so a pre-pull session can meet a changed flag set. The `:460` text such a session holds corrects and retries a listed set of rejections, never skipping them. A missing `--pass-kind` is not in that set. That text reports a rejection with no correction to the engineer with the script's reason. — superseded by row46: The `code-review/SKILL.md:460` cite is obsolete, because the retry list is at `:464`.
 18. `[verified: review-ledger.sh:639-645, :671; _review-ledger-lib.sh:874-886]` The dedup key is an include list of every declared field, `authoring_agent`, `authoring_effort` and `reviewers` among them. It leaves out the stamped or captured fields: `schema_version`, `event_time`, `id`, `reviewed_head` and `reviewed_tree`. The retry check compares every field outside its exclude list, which matches that key.
 19. `[verified: code-review/SKILL.md:327; test_review_ledger_script.py:2072-2084]` The noise count greps `show --out` rows for `"disposition":"CONSULT","rationale":"noise"`, and an existing test pins that run in a shown row.
 20. `[verified: review-ledger.sh:583-602]` One `jq -nc` object literal builds the row, so a field's position in that literal is its position in the stored line.
@@ -120,7 +136,7 @@ The rest of the design, one fact per item:
 23. `[verified: test_review_ledger_wiring.py:45, :62, :220, :225; test_code_review_challenge_and_round_cap.py:378-382]` Several text pins hold:
     - `--authoring-effort high` appears exactly three times, and `--reviewer '<lane>'` once.
     - The substrings `--round <N> --source '<file:line>' [--decided-by` and `--defer-criterion '<name>' --ref '<id>' --relog --cited-line '<file:line>']` are pinned.
-    - The CONSULT command is pinned through `--round <N>` and its closing backtick.
+    - The CONSULT command is pinned through `--round <N>` and its closing backtick. — superseded by row46: The `test_code_review_challenge_and_round_cap.py:378-382` cite is obsolete, because the CONSULT pin is at `:402`.
 24. `[verified: grep of review-ledger.sh across test files; test_lib_cursor_identity.py:73, :960; test_author_outcome.py:1202-1208, :1226-1325]` Seven test files run the real `append` and expect a row:
     - `test_review_ledger_script.py`.
     - `test_announce_branch_review_history.py:116`.
@@ -128,7 +144,7 @@ The rest of the design, one fact per item:
     - `test_enforce_marker_script_shape.py:2878`.
     - `test_author_outcome.py:1202-1208`, one helper behind six calls.
     - `test_branch_records_archive.py:141`.
-    - `test_lib_cursor_identity.py:960`, through the `_append_args` it imports from `test_review_ledger_script.py` (`:73`). It needs no edit while `_append_args` defaults `pass_kind` to `"staged"`.
+    - `test_lib_cursor_identity.py:960`, through the `_append_args` it imports from `test_review_ledger_script.py` (`:73`). It needs no edit while `_append_args` defaults `pass_kind` to `"staged"`. — superseded by row45: The `test_author_outcome.py:1202-1208` entry is obsolete, because that file no longer runs the real `append`. The `test_lib_cursor_identity.py` entry is obsolete, because that file imports `_append_args` from `_review_ledger_helpers.py` and the diff edits it. M1's "six of row 24's seven files" rests on both entries, and row 45 names the six.
 25. `[verified: ready-for-review/SKILL.md:93]` The disposition-record paragraph says the record "is canonical for the pass kind and Outcome the ledger has no column for". Once the ledger stores the field, that is false.
 26. `[verified: defect-class-exit-rule.md:3, :143-145; cost-levers-considered.md:758 per the exploration summary]` The Revisit trigger and the 2026-11-17 follow-up paragraph are dated records.
 27. `[verified: grep of "pass kind" and "pass-kind" under docs/]` Four lines in design-decision records say the ledger lacks a pass kind:
@@ -141,12 +157,15 @@ The rest of the design, one fact per item:
 29. `[verified: select-tests.py:732-745]` For this file set the domain rules select `claude/.claude/hooks/tests`, `claude/.claude/scripts/tests` and `claude-skills/skills/tests`. `CHANGELOG.md` selects nothing.
 30. `[verified: check-skill-length.sh:130-145; hooks/_lib.sh:3233-3240]` The skill-length gate counts physical lines (`awk 'END{print NR}'` over the staged file), with a cap of 550 for `code-review/SKILL.md` and 200 for `ready-for-review/SKILL.md`.
 31. `[engineer-verified: "Keep the entry (Recommended)"]` The engineer selected this label when asked whether the `CHANGELOG.md` entry, which the Ask does not name, stays in this plan.
-32. `[unverified]` Whether a session holding the pre-pull `:460` text treats a `--pass-kind` rejection that states each value's meaning as one it can correct, or reports it to the engineer (row 17).
+32. `[unverified]` Whether a session holding the pre-pull `:460` text treats a `--pass-kind` rejection that states each value's meaning as one it can correct, or reports it to the engineer (row 17). — superseded by row46: The `:460` cite is obsolete, because the retry list is at `:464`.
 33. `[unverified]` A later replay keyed on the ledger's `pass_kind`, which the Revisit trigger (`defect-class-exit-rule.md:145`) waits on without specifying, would read a `/review-pr` pass labelled `cumulative` as a cumulative pass and could take it for an exit pass.
 34. `[verified: review-ledger.sh:412-419, :671, :784; _review-ledger-lib.sh:884-886; scripts/tests/conftest.py:979-980]` What a revert leaves:
     - The reverted script rejects `--pass-kind` as an unknown argument, with exit 2 and the usage text.
-    - Rows at schema 7 stay readable. The readers read no version field and read rows by key, `show` prints each whole row through `tojson`, and the dedup projection ignores a key it does not list.
-    - The reverted retry check still sees `pass_kind` on a schema-7 retirer, so a retry against one is rejected as no longer live.
+    - Rows at schema 8 stay readable:
+      - The readers read no version field and read rows by key.
+      - `show` prints each whole row through `tojson`.
+      - The dedup projection ignores a key it does not list.
+    - The reverted retry check still sees `pass_kind` on a schema-8 retirer, so a retry against one is rejected as no longer live.
 35. `[verified: test_review_ledger_script.py:3126-3141, :3219-3232]` The two earlier schema bumps split on retry. A retry against a retirer from before schema 5, which has no `reviewers` key, is rejected as no longer live. A retry against a retirer from before schema 6, which has no reviewed state, adds no row.
 36. `[verified: ready-for-review/SKILL.md:15, :17, :43, :91; marker.sh:1110-1122; review-pr/SKILL.md:86]` In `/ready-for-review`'s documented flow, Step 0.1's short-circuit cannot fire in the cumulative invocation:
     - Step 1 requires a clean working tree, and each fix lands as a commit before the loop returns to step 2.
@@ -159,12 +178,22 @@ The rest of the design, one fact per item:
 40. `[verified: _review-ledger-lib.sh:66-83; review-ledger.sh:269-292]` Two rejections already state the meaning of what they ask for: the lane hint glosses each non-agent lane, and the missing-`--round` message explains the round number.
 41. `[verified: code-review/SKILL.md:25; author_outcome.py:105, :818-821 per the round-2 review]` Step 0.1 defines the round number as a count of `/code-review` invocations and passes one value to every append of a round, so one `session_id` and `round` group holds one invocation's rows. That holds only while the session tracks its counter. `author_outcome.py` already treats a session whose ledger round sequence does not match its round-opens as untrusted.
 42. `[verified: marker.sh:1099-1100; hooks/_lib.sh:1828-1829]` While a merge, rebase, cherry-pick or revert is in progress, the marker check hashes `git diff --cached "$BASE"`, the staged diff relative to that base, not plain `git diff --cached`.
+43. `[engineer-verified: "Keep the notice in scope, finish plan review (Recommended)"]` `anchors: root`. The pass-kind conflict notice stays in this plan's scope. The engineer selected this label when plan review asked whether the added notice and its `round_member` jq def stay in scope.
+44. `[engineer-verified: "Proceed anyway"]` `anchors: root`. This plan goes ahead at its `Projected diff:` without a split. The engineer selected this label when asked "This plan projects about 1330 changed lines (an estimate; threshold 400). Split into smaller PRs now, or proceed?"
+45. `[verified: _review_ledger_append_argv.py:7-9; _ledger_reader_helpers.py:10, :36-45; test_branch_records_archive.py:53, :134; test_lib_cursor_identity.py:65; grep of review-ledger.sh, run_review_ledger_append and append_finding in test_author_outcome.py and scripts/tests; the session's git diff --numstat origin/main...HEAD]` The real-`append` callers row 24 lists have moved:
+    - `test_author_outcome.py` runs no real `append`.
+    - The scripts tests that do run it reach it through `review_ledger_append_argv`, which passes `--pass-kind staged`. `test_branch_records_archive.py` calls it directly. `test_transcript_review_ledger.py`, `test_transcript_review_ledger_copies.py` and `test_transcript_ledger_dispositions.py` call it through `_ledger_reader_helpers.py`'s runners, and the diff does not touch those three.
+    - `test_lib_cursor_identity.py` imports `_append_args` from `_review_ledger_helpers.py` (`:65`), and the diff changes one of its lines (1 added, 1 deleted).
+    - Of row 24's seven files the diff edits six, all but `test_author_outcome.py`. M1's count of six still holds, but `test_lib_cursor_identity.py` is among the six and `test_author_outcome.py` is not.
+46. `[verified: code-review/SKILL.md:464; test_code_review_challenge_and_round_cap.py:402]` Two cites in earlier rows name lines that have since moved:
+    - The retry list that rows 17 and 32 cite as `code-review/SKILL.md:460` is at `:464`.
+    - The CONSULT pin that row 23 cites as `test_code_review_challenge_and_round_cap.py:378-382` is at `:402`.
 
 **Mechanisms:**
 
 **M1. A required `--pass-kind` with a closed value set, refused when absent.** `anchors: root, row2, row3, row15, row16, row17`. This is the recommendation for open choice 2, and G2 is the cost it accepts. Five other primitives fail:
 
-- An optional flag that stores `""` as undeclared, the `--authoring-agent` model (row 16). A pre-pull session or an outside caller would then write undeclared rows silently and with no end date, and every reader would carry a fifth state at schema 7 and above. Refusal turns the same staleness into one exit 2 whose message carries the fix (M11).
+- An optional flag that stores `""` as undeclared, the `--authoring-agent` model (row 16). A pre-pull session or an outside caller would then write undeclared rows silently and with no end date, and every reader would carry a fifth state at schema 8 and above. Refusal turns the same staleness into one exit 2 whose message carries the fix (M11).
 - Deriving the kind from git state, such as the index tree against HEAD's tree. A cumulative pass, a `/review-pr` pass and an ad-hoc review of a clean tree all show the index equal to HEAD (rows 10, 11), and schema-6 rows already let a reader compute that much.
 - Deriving it from marker state. `/ready-for-review`'s active marker spans step 3's staged fix-commit rounds as well as its cumulative pass (`ready-for-review/SKILL.md:30-35`, `:91`), so it cannot tell them apart.
 - A token in the args, or an environment variable set by the invoking skill. A new args word changes the contract row 5 keeps, and `code-review/SKILL.md:303` reads the path as whatever follows `unrouted`. An environment variable does not survive across Bash tool calls.
@@ -190,7 +219,7 @@ Four other value sets fail:
 - The pilot's `narrowed` and `unnarrowed`. A default-branch commit is a staged round that runs unnarrowed (`code-review/SKILL.md:48`, `:244`), so the pair does not separate staged rounds from cumulative passes.
 - `/review-pr` folded into `other`. The pilot tally needs those rounds by name (row 13).
 
-**M3. Step 0.1 fixes the kind, inside the paragraph that already fixes the per-round value, and each template carries `--pass-kind <kind>`.** `anchors: row3, row7, row8, row9, row10`. Neither SKILL.md gains a physical line. Four alternatives were set aside:
+**M3. Step 0.1 fixes the kind, inside the paragraph that already fixes the per-round value, and each template carries `--pass-kind <kind>`.** `anchors: row3, row7, row8, row9, row10`. Neither SKILL.md gains a physical line. The delivered diff changes seven existing lines of `code-review/SKILL.md`, one more than the six row 7's question stated, because the STOP template at `:451` also takes the flag. Four alternatives were set aside:
 
 - A new paragraph. It adds a line that needs an offsetting deletion, and the existing paragraph is already the home of the rule that every append in a round passes the same value.
 - Value meanings in `--help` only. Each round would have to run `--help`, or fail one append, before it knew the value.
@@ -201,9 +230,11 @@ Four other value sets fail:
 
 An append that repeats a landed row with another `pass_kind` is therefore not a retry. Its outcome by row type, which the docs bullet states:
 
-- A ref-less row or a carry lands as a second row. Its round then holds two values and reads as unknown (M14), and a per-row tally counts that finding twice.
+- A ref-less row or a carry lands as a second row and exits 0. It prints the pass-kind notice, except on a CONSULT or STOP row. Its round then holds two values and reads as unknown (M14). A per-row tally counts that finding twice.
 - Any other `--ref` row is rejected as no longer live, so a landed `--ref` row's pass kind is final.
-- A `--ref` append that landed before the pull, retried after it, is rejected as no longer live, because the landed row has no `pass_kind`. `docs/scripts.md:280`'s no-op covers only a retry with the same fields, which this is not. A retry against a pre-schema-5 retirer already meets the same rejection for `reviewers` (row 35).
+- A `--ref` append that landed before the pull, retried after it, is rejected as no longer live, because the landed row has no `pass_kind`. `docs/scripts.md:307`'s no-op covers only a retry with the same fields, which this is not. A retry against a pre-schema-5 retirer already meets the same rejection for `reviewers` (row 35).
+
+The notice does not need a repeat. Any append other than a CONSULT or STOP row prints it when its round already holds a round-member row at schema 8 or more with another `pass_kind`, because the round then reads as unknown (M14). The row still lands and the exit stays 0. A failed read of the ledger skips the notice, so it is best-effort. The round still reads as unknown to every reader, because each reader works out a round's kind from its rows (M14). Refusing that append was set aside, because the round's first row would then fix the kind for every later append of the round, a wrong kind included.
 
 Two alternatives were set aside:
 
@@ -216,27 +247,33 @@ Two alternatives were set aside:
 
 **M7. The reader rule goes in `docs/scripts.md`, and the CHANGELOG gets an entry.** `anchors: row4, row15, row28, root`. The bullet cites `code-review/SKILL.md` § "Step 0.1 — Short-circuit already-reviewed diff" for what each value marks rather than restating the mapping. M14 sets the rule's grain, and M4 the retry outcomes it states. The CHANGELOG entry follows row 28's precedent. It carries the migration notice G2 makes necessary and the restart the lane entry asked for (row 15), and M12 adds the revert text.
 
+The shipped docs bullet (`docs/scripts.md:213`) and CHANGELOG line (`CHANGELOG.md:171`) say the notice prints, without the best-effort and CONSULT/STOP qualifiers, and Critical files quotes both as they ship. Both stay as written, for three reasons:
+
+- An earlier sub-item of the same docs bullet (`docs/scripts.md:211`) already leaves CONSULT and STOP rows out of their round.
+- A skipped notice loses no data, because every reader works out a round's kind from its rows (M14).
+- The CHANGELOG line summarizes the docs bullet rather than restating its rules.
+
 **M8. `ready-for-review/SKILL.md:93` drops its pass-kind claim within its own line.** `anchors: row25, row30`. The record stays canonical for Outcome only, and the ledger becomes the one home of the pass kind.
 
 **M9. Dated and decision records stay as written.** `anchors: row6, row26, row27`. Scope discipline Axis 3 makes the dated records read-only. `.claude/rules/design-decisions.md` edits a decision record only when a later decision overturns it, and this change overturns none (row 27). The Revisit trigger stays half met until fix shape lands, which row 6 puts out of scope.
 
 **M10. One `code-writer` dispatch covers every file.** `anchors: row22, row23, row24`. The parity tests read the Step 0.1 sentence, the rejection text and the usage text together. A split would restate the flag name, the value set, the field position and the sentence shape in every prompt.
 
-**M11. The rejection states each value's meaning.** `anchors: G2, row17, row32, row40`. The callers that meet the rejection are a session whose loaded skill predates the flag (G2) and an outside caller. Neither holds the Step 0.1 sentence. A message that only pointed at Step 0.1 would point a stale session at text it lacks, and the `:460` text that session holds names no correction for a missing flag (row 17). The hint therefore carries the mapping, as the lane hint glosses its lanes and the missing-`--round` message explains the round number (row 40).
+**M11. The rejection states each value's meaning.** `anchors: G2, row17, row32, row40`. The callers that meet the rejection are a session whose loaded skill predates the flag (G2) and an outside caller. Neither holds the Step 0.1 sentence. A message that only pointed at Step 0.1 would point a stale session at text it lacks, and the `:464` text that session holds names no correction for a missing flag (row 17). The hint therefore carries the mapping, as the lane hint glosses its lanes and the missing-`--round` message explains the round number (row 40).
 
 The mapping then has two homes, Step 0.1 and the hint. `CLAUDE.md` § "Engineering Judgment" names instructional prose that must stand alone as an exception to single source of truth, and a rejection read by a caller without the skill is that case. The parity tests pin the value set across Step 0.1, the hint and the usage text (M15). Two alternatives were set aside:
 
 - A pointer to Step 0.1 alone. A stale session holds the old Step 0.1, so it would guess from four bare words or stop.
-- An instruction to re-read the skill from disk. An outside caller has no skill to read, and the step depends on the session finding its stowed skill file, which the old `:460` never asks it to do.
+- An instruction to re-read the skill from disk. An outside caller has no skill to read, and the step depends on the session finding its stowed skill file, which the old `:464` never asks it to do.
 
 A value a stale session declares from the hint is its reading of its own round, the reading Step 0.1 asks of a fresh session. Nothing in the row tells the two apart. Whether a stale session corrects from the hint or reports the rejection is row 32's open fact. Either way the validator runs before any I/O, so no row lands without a valid value. The CHANGELOG entry asks for a restart, so the first append after the pull is not rejected at all.
 
-**M12. Rollback is a revert, and the CHANGELOG says what it leaves.** `anchors: G2, row34`. A revert needs no data step, because the reverted script reads rows at schema 7 (row 34). It leaves two things:
+**M12. Rollback is a revert, and the CHANGELOG says what it leaves.** `anchors: G2, row34`. A revert needs no data step, because the reverted script reads rows at schema 8 (row 34). It leaves two things:
 
 - G2's window, flipped. A session that loaded the new `/code-review` passes `--pass-kind` to a script that rejects it as an unknown argument, on every append, until the session restarts.
-- A `--ref` retry against a schema-7 retirer, rejected as no longer live. This is the reverse of M4's pull-window case, and it is as narrow.
+- A `--ref` retry against a schema-8 retirer, rejected as no longer live. This is the reverse of M4's pull-window case, and it is as narrow.
 
-The CHANGELOG entry states the data safety and the restart, and this plan keeps the `--ref` residual. A revert deletes that entry with the rest of the change. The entry therefore reaches the engineer deciding the revert, not a stow consumer who pulls it, as the schema-6 entry's revert note does (`CHANGELOG.md:93`). A config switch that turns the requirement off was set aside: it adds a key and a second code path for a window that a restart closes.
+The CHANGELOG entry states the data safety, the restart and the `--ref` residual. A revert deletes that entry with the rest of the change. The entry therefore reaches the engineer deciding the revert, not a stow consumer who pulls it, as the schema-6 entry's revert note does (`CHANGELOG.md:342`). A config switch that turns the requirement off was set aside: it adds a key and a second code path for a window that a restart closes.
 
 **M13. Step 0.1's short-circuit CLEAN append passes `staged` literally.** `anchors: row11, row36, row42`. The short-circuit matches only the staged diff's marker, read relative to a base while a merge, rebase, cherry-pick or revert is in progress (row 42). `staged` is therefore true of its row in every invocation (M2). A literal needs no judgment, so the row cannot read `cumulative` in an invocation where no cumulative review ran, which would corrupt the clean-cumulative-re-pass count. In `/ready-for-review`'s documented flow the short-circuit never fires in the cumulative invocation, and `/review-pr` bars it (row 36). Two alternatives were set aside:
 
@@ -245,13 +282,17 @@ The CHANGELOG entry states the data safety and the restart, and this plan keeps 
 
 **M14. The reader rule has one grain, the round.** `anchors: row4, row39, row41, root`. A round's rows come from one `/code-review` invocation (row 41), so they share one subject, and the pass kind belongs to the round. Each row only records it.
 
-- A round's pass kind is the one value its rows at schema 7 or more hold. With no such row, or with two values among them, it is unknown, and unknown is none of the four.
-- Every row of a round counts under that value, a row below schema 7 included. A pair's tally, which is per row of round N+1 (row 39), therefore counts under round N+1's kind.
-- A row below schema 7 takes its round's kind on the round number alone (row 41). The docs bullet says so, so a count can leave out a session whose round sequence it does not trust.
-- A CONSULT row is left out of its round, as `docs/scripts.md:251` has it, and counts under its own value. Below schema 7 it counts as unknown even when its round has a known kind, because a CONSULT row can be appended with no `/code-review` round in flight.
-- A row whose `schema_version` is absent or not a number counts as below 7, because fixtures and early rows carry none (row 39).
+- A round's pass kind is the one value its rows at schema 8 or more hold. With no such row, or with two values among them, it is unknown, and unknown is none of the four.
+- Every row of a round counts under that value, a row below schema 8 included. A pair's tally, which is per row of round N+1 (row 39), therefore counts under round N+1's kind.
+- A row below schema 8 takes its round's kind on the round number alone (row 41). The docs bullet says so, so a count can leave out a session whose round sequence it does not trust.
+- A CONSULT or STOP row is left out of its round, as `docs/scripts.md:278` has it:
+  - It counts under its own value.
+  - Below schema 8 it counts as unknown even when its round has a known kind, because it is not a member of that round.
+  - A CONSULT row can also be appended with no `/code-review` round in flight.
+  - STOP rows began at schema 7, so a STOP row below schema 8 is a schema-7 row.
+- A row whose `schema_version` is absent or not a number counts as below 8, because fixtures and early rows carry none (row 39).
 
-A per-row grain was set aside. A round that straddles the pull would then count its schema-6 rows as unknown and its schema-7 rows as their kind, so a per-row count and a per-round count of one file would disagree. Which round labels a pair in a report is report design, which row 6 puts out of scope.
+A per-row grain was set aside. A round that straddles the pull would then count its schema-7 rows as unknown and its schema-8 rows as their kind, so a per-row count and a per-round count of one file would disagree. Which round labels a pair in a report is report design, which row 6 puts out of scope.
 
 **M15. Tests pin each template, each message and each stored value.** `anchors: row22, row23, row24, row37, row38`.
 
@@ -264,94 +305,154 @@ A per-row grain was set aside. A round that straddles the pull would then count 
 
 Implementation:
 
-1. `claude/.claude/scripts/_review-ledger-lib.sh`. Adds `_REVIEW_LEDGER_PASS_KINDS`, `_review_ledger_pass_kind_hint` and `_review_ledger_validate_pass_kind VALUE`, as the Approach gives them. They sit beside `_REVIEW_LEDGER_CONSULT_VERDICTS` (`:23`), `_review_ledger_consult_hint` (`:59-64`) and `_review_ledger_validate_consult` (`:101-113`). Reuse `_review_ledger_reject` (`:46-49`) for both rejections and `_lib_list_contains` (`hooks/_lib.sh:5074`) for membership, as lane validation does (`:254`). The validator performs no I/O, prints its reason to stderr and returns 1. The retry check (`:870-891`) is unchanged (M4).
-2. `claude/.claude/scripts/review-ledger.sh`, in file order:
-   - `:38-40`: the schema comment and constant, per the Approach's schema and comment bullets.
-   - `:47-63`: the usage synopsis and the `--pass-kind` sentence, per the Approach's usage bullet.
-   - `:118-121`: the usage text's dedup field list, per the same bullet.
-   - `:364-380`: a `PASS_KIND=""` initialization beside `ROUND=""`.
-   - `:383`: `--pass-kind` in the value-flag arity list.
-   - `:395-411`: a `--pass-kind) PASS_KIND="$2"; shift 2 ;;` parse arm.
-   - After `:496`: `_review_ledger_validate_pass_kind "$PASS_KIND" || exit 2`.
-   - `:583-602`: `--arg pass_kind "$PASS_KIND"`, and `pass_kind: $pass_kind` right after `round: $round` in the object literal (M5).
-   - `:644-645`: the dedup comment, per the Approach's comment bullet.
-   - `:671`: `pass_kind` right after `round` in the include list (M4).
-3. `claude-skills/skills/code-review/SKILL.md`. Changes lines `:25`, `:27`, `:333`, `:449`, `:458` and `:460` as the Approach gives them, with net zero lines.
+1. `claude/.claude/scripts/_review-ledger-lib.sh`, cited at its lines on the branch:
+   - It adds, as the Approach gives them:
+     - `_REVIEW_LEDGER_PASS_KINDS`, `_review_ledger_pass_kind_hint` and `_review_ledger_validate_pass_kind VALUE`.
+     - `_REVIEW_LEDGER_PASS_KIND_FIRST_SCHEMA` and `_review_ledger_note_pass_kind_conflict`.
+     - The `round_member` def in `_REVIEW_LEDGER_JQ_COMMON`, which `_REVIEW_LEDGER_JQ_TREND`'s filter also reads for its CONSULT and STOP exclusion.
+   - The pass-kind helpers sit beside `_REVIEW_LEDGER_CONSULT_VERDICTS` (`:23`), `_review_ledger_pass_one_of_hint` (`:78-84`) and `_review_ledger_validate_non_finding` (`:122`).
+   - The hint ends with `_review_ledger_pass_one_of_hint`'s listing.
+   - Both rejections reuse `_review_ledger_reject` (`:63-69`). Membership reuses `_lib_list_contains` (`hooks/_lib.sh:5253`), as `_review_ledger_validate_lanes` (`:327`) does.
+   - The validator performs no I/O, prints its reason to stderr and returns 1.
+   - The comment above `_review_ledger_takes_no_finding` (`:110-111`) names the `round_member` def.
+   - The retry check, `_review_ledger_check_not_retired` (`:968-981`), is unchanged (M4).
+2. `claude/.claude/scripts/review-ledger.sh`, in file order, cited at its lines on the branch:
+   - `:44-46`: the schema comment and constant, per the Approach's schema and comment bullets.
+   - `:54` and `:82`: the usage synopsis and the `--pass-kind` sentence, per the Approach's usage bullet.
+   - `:137-140`: the usage text's dedup field list, per the same bullet.
+   - `:479`: a `PASS_KIND=""` initialization after `ROUND=""`.
+   - `:500`: `--pass-kind` in the value-flag arity list.
+   - `:518`: a `--pass-kind) PASS_KIND="$2"; shift 2 ;;` parse arm.
+   - `:612`, between `_review_ledger_validate_lanes` and `_review_ledger_validate_stop`: `_review_ledger_validate_pass_kind "$PASS_KIND" || exit 2`.
+   - `:710-711`: `--arg pass_kind "$PASS_KIND"`, and `pass_kind: $pass_kind` right after `round: $round` in the object literal (M5).
+   - `:762-764`: the dedup comment, per the Approach's comment bullets.
+   - `:769-770`: the call-tally comment, per the same bullets.
+   - `:790`: `pass_kind` right after `round` in the include list (M4).
+   - `:796`, right after the append's failure check: `_review_ledger_note_pass_kind_conflict "$LEDGER_FILE" "$SESSION_ID" "$ROUND" "$PASS_KIND" "$DISPOSITION"` (M4).
+3. `claude-skills/skills/code-review/SKILL.md`. Changes lines `:25`, `:27`, `:333`, `:441`, `:451`, `:462` and `:464` as the Approach gives them, with net zero lines.
 4. `claude-skills/skills/ready-for-review/SKILL.md`. Changes `:93` as the Approach gives it, with net zero lines.
-5. `docs/scripts.md`. Adds this bullet after `:191`, at the **Lanes.** bullet's indent:
-   - **Pass kind.** From schema 7 each row stores `pass_kind`, one of `staged`, `cumulative`, `review-pr` or `other`. `code-review/SKILL.md` § "Step 0.1 — Short-circuit already-reviewed diff" says which value a round passes.
-     - `append` refuses a row without one of the four, so every row at schema 7 or more holds one.
-     - A row is below schema 7 when its `schema_version` is absent, not a number, or less than 7. Such a row has no `pass_kind`.
-     - A pass kind belongs to a round, as "To compare two rounds" below forms rounds. A round's pass kind is the one value its rows at schema 7 or more hold. A round with no such row, or with two values among them, has an unknown pass kind, which is none of the four.
-     - Every row of a round counts under its round's pass kind, a row below schema 7 included. A pair's tally of round N+1's rows therefore counts under round N+1's pass kind.
-     - A row below schema 7 takes its round's pass kind on the round number alone, so the count is only as good as that session's round sequence.
-     - A CONSULT row is left out of its round, as "To compare two rounds" has it. It counts under its own `pass_kind`, or as unknown below schema 7 even when its round has a known pass kind.
+5. `docs/scripts.md`. Adds this bullet after `:204`, at the **Lanes.** bullet's indent:
+   - **Pass kind.** From schema 8 each row stores `pass_kind`, one of `staged`, `cumulative`, `review-pr` or `other`. `code-review/SKILL.md` § "Step 0.1 — Short-circuit already-reviewed diff" says which value a round passes.
+     - `append` refuses a row without one of the four, so every row at schema 8 or more holds one.
+     - A row is below schema 8 when its `schema_version` is absent, not a number, or less than 8. Such a row has no `pass_kind`.
+     - A pass kind belongs to a round, as "To compare two rounds" below forms rounds. A round's pass kind is the one value its rows at schema 8 or more hold. A round with no such row, or with two values among them, has an unknown pass kind, which is none of the four.
+     - Every row of a round counts under its round's pass kind, a row below schema 8 included. A pair's tally of round N+1's rows therefore counts under round N+1's pass kind.
+     - A row below schema 8 takes its round's pass kind on the round number alone, so the count is only as good as that session's round sequence.
+     - A CONSULT or STOP row is left out of its round, as "To compare two rounds" has it. It counts under its own `pass_kind`, or as unknown below schema 8 even when its round has a known pass kind. STOP rows began at schema 7, so a STOP row below schema 8 is a schema-7 row.
      - The value is the appending session's declaration. Nothing checks it against the diff the round reviewed.
+     - An append whose round already holds a row at schema 8 or more with a different `pass_kind` still lands and exits 0, and prints a stderr notice naming the stored kind and saying the round now reads as an unknown pass kind.
      - `pass_kind` is in the dedup key, so an append that repeats a landed row with another value is not a retry:
        - A ref-less row or a carry lands as a second row. Its round then holds two values, and a per-row tally counts that finding twice.
        - Any other `--ref` row is rejected as no longer live, so a landed `--ref` row's pass kind is final.
-       - A `--ref` append that landed before schema 7, retried after it, is rejected as no longer live, because the landed row has no `pass_kind`.
+       - A `--ref` append that landed before schema 8, retried after it, is rejected as no longer live, because the landed row has no `pass_kind`.
      - `show` prints `pass_kind`, and `render` does not.
-6. `CHANGELOG.md`. Adds this entry first under `## [Unreleased]` / `### Changed`:
+
+   It also rewrites the first sentence of the `--ref` retry sub-item under the **Row links.** bullet (`:307`) as these two, and the sub-item's last sentence stays:
+   - A retry of a `--ref` append whose first attempt landed under schema 8 is a no-op. An earlier first attempt is rejected as no longer live, as the **Pass kind** bullet above says, and `docs/design-decisions/review-ledger-stop-records.md` § "Accepted residuals" records the same outcome across the schema-7 upgrade.
+6. `CHANGELOG.md`. Adds this entry under `## [Unreleased]` / `### Changed`, after the `git-feature-branch-sync` entry:
    - **`review-ledger.sh append` now requires `--pass-kind` and records it on each row.**
-     - Each new row stores `pass_kind` (`staged`, `cumulative`, `review-pr` or `other`), and `schema_version` is now 7. `docs/scripts.md`'s `review-ledger.sh` entry says how to read rows written before schema 7.
+     - Each new row stores `pass_kind` (`staged`, `cumulative`, `review-pr` or `other`), and `schema_version` is now 8. `docs/scripts.md`'s `review-ledger.sh` entry says how to read rows written before schema 8. An `append` whose round already holds a row of another kind still lands and prints a stderr notice naming the stored kind.
      - `/code-review` passes the value on every append, and `/ready-for-review`'s disposition record is no longer the home of a pass's kind.
      - **Migration:** an `append` without a valid `--pass-kind` now exits 2 and writes nothing, and the rejection says what each value means. Any caller outside the stowed `/code-review` skill must pass the flag.
-     - Restart any session that loaded `/code-review` before the pull: a restart avoids a rejected first call.
+     - A session that loaded `/code-review` before the pull may keep its old skill text, so each of its appends is rejected (exit 2, nothing written) until the call carries `--pass-kind`, and a value picked from the rejection hint is that session's own reading of the round. Restart any session that loaded `/code-review` before the pull: a restart avoids a rejected first call and a pass kind guessed from the rejection hint.
      - The change is live on `git pull`.
-     - Reverting it needs no data change, because the reverted script's readers ignore the added field. After a revert, restart any session that loaded `/code-review` since the pull, because the reverted script rejects `--pass-kind` as an unknown argument.
+     - Reverting it needs no data change, because the reverted script's readers that read rows by named key ignore the added field. The exception is the retry check: a `--ref` append that landed at schema 8 and is retried after the revert is rejected as no longer live. After a revert, restart any session that loaded `/code-review` since the pull, because the reverted script rejects `--pass-kind` as an unknown argument.
 
 Tests:
 
 7. `claude/.claude/hooks/tests/test_review_ledger_script.py`. The edits are:
-   - `_append_args` gains `pass_kind: str | None = "staged"` among its optional valued flags. The `"staged"` default is load-bearing for `test_lib_cursor_identity.py` (row 24).
+   - It imports the shared helpers item 13 holds, `_append_args`, `_clean_args`, `_non_finding_args`, `_run` and `CURRENT_SCHEMA_VERSION` among them, rather than defining them.
    - `_round_cap_verdict_args` gains a `pass_kind: str = "staged"` parameter that it passes as `--pass-kind`.
-   - Each hand-built append that expects a row gains `--pass-kind staged`. A hand-built append that expects a rejection needs none, because it is rejected before the validator runs.
-   - The schema is 7 at `_row_envelope_bytes` (`:170`, with `"pass_kind": "staged"` after `"round"`), `:983`, `:1002`, `:1546` and `:3889`.
-   - The happy-path dict at `:351-370` moves to schema 7 and gains `"pass_kind": "staged"` after `"round"`.
+   - Each hand-built append that expects a row gains `--pass-kind staged`. A hand-built append that expects a rejection from a check that runs before the validator needs none.
+   - Every expected current schema reads item 13's `CURRENT_SCHEMA_VERSION`, and no test spells it as a literal. `_row_envelope_bytes` (`:154`) also gains `"pass_kind": "staged"` after `"round"`.
+   - `TestReviewLedgerAppendHappyPath`'s expected row moves to schema 8 and gains `"pass_kind": "staged"` after `"round"`.
    - `_DEDUP_KEY_CHANGES` gains `"pass_kind": "cumulative"`. Its cases then show a ref-less row with another value landing a second row, and a `--ref` retry with another value rejected as no longer live (M4).
-   - `TestReviewLedgerDedupKey` gains a case modeled on `:985-1002`. It appends a CLEAN row, rewrites it with `pass_kind` deleted and `schema_version` 6, appends it again, and asserts two rows whose schema versions are `[6, 7]`.
-   - The show test at `:3873-3892` also asserts that the schema-7 row shows `pass_kind` `staged` and the schema-2 row shows no `pass_kind`.
-   - The CONSULT case at `:1537-1546` passes `pass_kind="review-pr"` and asserts the stored `pass_kind` is `review-pr`.
-   - Two module-level helpers hold the expected rejection text once, `_pass_kind_missing_line()` and `_pass_kind_unknown_line(value)`. The subprocess cases below use them, and `test_review_ledger_lib.py` imports them beside `_DEDUP_KEY_CHANGES`.
-   - A new `TestReviewLedgerPassKind` covers one subprocess case per branch, each with a seeded session and every other flag valid:
-     - Absent: exit 2, no ledger file, and stderr holds the whole missing-value line the Approach gives.
-     - `cumulative-pass`: exit 2, no ledger file, and stderr holds the whole unknown-value line for that value.
-     - A CLEAN row with `--pass-kind cumulative` lands with `pass_kind` `cumulative` and `schema_version` 7.
-   - The same class holds parity cases modeled on `TestRoundCapVerdictSkillParity`:
-     - The words come from Step 0.1's "where `<kind>` is ..." sentence up to its first period, read as `_skill_round_cap_verdict_words` reads its own. They keep each backticked token that `re.fullmatch(r"[a-z][a-z-]*", token)` accepts, which drops `/ready-for-review`, `/review-pr` and `git diff --cached`.
-     - Exactly four words appear. This count also guards against a skill name leaking in through a looser match.
-     - Each word is accepted.
-     - The set equals the rejection's `Pass one of:` listing.
-     - The set equals the usage synopsis's alternatives, read from the first `--pass-kind` followed by `|`-joined words.
+   - `TestReviewLedgerDedupKey` gains a case (`:3415-3432`). It appends a CLEAN row, rewrites it with `pass_kind` deleted and `schema_version` 7, appends it again, and asserts two rows whose schema versions are `[7, 8]`.
+   - The `TestReviewLedgerShow` case that shows a schema-2 row beside a current one also asserts that the schema-8 row shows `pass_kind` `staged` and the schema-2 row shows no `pass_kind`.
+   - The `TestReviewLedgerRoundCapVerdictAppend` case at `:1382-1389` passes `pass_kind="review-pr"` and asserts the stored `pass_kind` is `review-pr`.
 8. `claude/.claude/scripts/tests/test_review_ledger_lib.py`. The edits are:
-   - A new `TestValidatePassKind`, modeled on `TestValidateRoundCapVerdict`. It accepts each of the four values. It rejects `""` with the missing-value line. It rejects `Staged`, ` staged`, `staged `, `review_pr` and `cumulative-pass` with the unknown-value line for each. Every rejection ends with the four-value listing. The expected lines come from the two helpers item 7 defines, imported at `:43-46`.
-   - `_row` (`:616-626`) moves to `schema_version` 7 and gains `"pass_kind": "staged"` after `"round"`, which `:1973-1974` needs (row 37).
-   - `_RETIRER_KEY_FIELD_CHANGES` (`:1962-1969`) gains `"pass_kind": "cumulative"`, which `:1976-1977` needs. Its parametrized case at `:1995` then pins at the lib layer that the retry check compares `pass_kind`.
-   - The retry at `:1991` moves to `schema_version` 7.
-   - `TestCheckNotRetired` gains a case beside `:1987-1993`. A retirer at `schema_version` 6 with `pass_kind` deleted, and a retry identical to it apart from a `pass_kind` and its per-attempt fields, is rejected as no longer live (M4).
-9. `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py`. The CONSULT pin at `:379-381` ends `--round <N> --pass-kind <kind>` and then the backtick.
-10. `claude/.claude/hooks/tests/test_announce_branch_review_history.py` (`:116-120`), `claude/.claude/hooks/tests/test_require_code_review.py` (`:893-895`), `claude/.claude/hooks/tests/test_enforce_marker_script_shape.py` (`:2878`) and `claude/.claude/scripts/tests/test_branch_records_archive.py` (`:141-142`). Each real `append` gains `--pass-kind staged`.
-11. `claude/.claude/scripts/tests/test_author_outcome.py`. `_run_append` (`:1202-1208`) puts `--pass-kind staged` after `append code-review` once, for its six calls.
+   - It imports `CURRENT_SCHEMA_VERSION` from item 13, and `_bash` and `_call` from item 15.
+   - `_row` (`:784-786`) moves to `schema_version` 8 through `CURRENT_SCHEMA_VERSION` and gains `"pass_kind": "staged"` after `"round"`, which `test_the_fixture_row_has_exactly_the_keys_the_script_writes` (`:2186`) needs (row 37).
+   - `_RETIRER_KEY_FIELD_CHANGES` (`:2174-2182`) gains `"pass_kind": "cumulative"`, which `test_the_differing_field_cases_name_every_dedup_key_field` (`:2189`) needs. Its parametrized case in `TestCheckNotRetired` then pins at the lib layer that the retry check compares `pass_kind`.
+   - The per-attempt retry case (`:2192-2198`) takes `schema_version` from `_DEDUP_KEY_EXEMPT_CHANGES`, as it takes its other per-attempt fields.
+   - `TestCheckNotRetired` gains `test_a_retry_is_rejected_against_a_retirer_written_at_schema_7` (`:2208`). A retirer at `schema_version` 7 with `pass_kind` deleted, and a retry identical to it apart from a `pass_kind` and its per-attempt fields, is rejected as no longer live (M4).
+9. `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py`. The CONSULT pin at `:402` ends `--round <N> --pass-kind <kind>` and then the backtick.
+10. `claude/.claude/hooks/tests/test_announce_branch_review_history.py` (`:116-120`), `claude/.claude/hooks/tests/test_require_code_review.py` (`:893-895`), `claude/.claude/hooks/tests/test_enforce_marker_script_shape.py` (`:2878`) and `claude/.claude/scripts/tests/test_branch_records_archive.py` (`:141-142`). Each real `append` passes `--pass-kind staged`: the three hooks tests through item 13's `_append_args` or `_clean_args`, and `test_branch_records_archive.py` through item 17's `review_ledger_append_argv`.
+11. `claude/.claude/scripts/tests/_ledger_reader_helpers.py`. Its `run_review_ledger_append`, the real-`append` runner the ledger-reader tests share, builds its command line with item 17's `review_ledger_append_argv`.
 12. `claude-skills/skills/tests/test_review_ledger_wiring.py`. Adds `TestReviewLedgerPassKindLiteral` beside `TestReviewLedgerAuthoringEffortLiteral` (M15). It takes every inline code span of `code-review/SKILL.md` that holds both `review-ledger.sh append` and `--disposition`, and asserts:
-    - There are four such spans.
+    - There are five such spans.
     - Each holds `--pass-kind ` exactly once.
-    - The span inside Step 0.1's section, read with `_heading_section_text` and `_CODE_REVIEW_STEP_0_1_HEADING` (`_skill_md_helpers.py:540`), passes `staged`, and the other three pass `<kind>`.
+    - The span inside Step 0.1's section, read with `_heading_section_text` and `_CODE_REVIEW_STEP_0_1_HEADING` (`_skill_md_helpers.py:585`), passes `staged`, and the other four pass `<kind>`.
 
-`claude/.claude/hooks/tests/test_lib_cursor_identity.py` also runs the real `append`, and needs no edit (row 24).
+13. `claude/.claude/hooks/tests/_review_ledger_helpers.py`, new. It holds what the tests that run `review-ledger.sh` share: the schema version, the flag values and rejection text the script emits, the argv builders and the runners. It spells each text out rather than deriving it from the script.
+    - `_append_args`, `_clean_args` and `_non_finding_args` take a `pass_kind` that defaults to `"staged"` and pass it as `--pass-kind` after `--round`, through `_append_prefix`. The `"staged"` default is load-bearing for `test_lib_cursor_identity.py` (row 24).
+    - `CURRENT_SCHEMA_VERSION`, `PASS_KINDS`, `PASS_KIND_MISSING_MESSAGE`, `PASS_KIND_LISTING`, `pass_kind_unknown_message(value)` and `pass_kind_conflict_notice(round, stored_kind)` hold the expected values and texts once. Items 14 and 16 import them.
+    - Items 7, 18, 19 and 20, and item 10's three hooks tests, import from it.
+14. `claude/.claude/hooks/tests/test_review_ledger_pass_kind.py`, new. Its `TestReviewLedgerPassKind` covers one subprocess case per branch, each with a seeded session and every other flag valid:
+    - Absent, on a finding row and on a CLEAN row: exit 2, no ledger file, and stderr holds the whole missing-value line the Approach gives.
+    - `cumulative-pass`: exit 2, no ledger file, and stderr holds the whole unknown-value line for that value.
+    - A CLEAN row with `--pass-kind cumulative` lands with `pass_kind` `cumulative` and `schema_version` 8.
+    - A `--relog` or carry row stores its own `pass_kind`, not its decision's.
+    - A second kind in one round lands and prints the pass-kind notice naming the first kind, and a second row of the same kind prints none (M4).
+    - The same class holds parity cases modeled on `TestRoundCapVerdictSkillParity`:
+      - `_skill_pass_kind_words` finds Step 0.1's sentence by its case-sensitive opener "Where `<kind>` is" and reads it up to its first period. They keep each backticked token that `re.fullmatch(r"[a-z][a-z-]*", token)` accepts, which drops `/ready-for-review`, `/review-pr` and `git diff --cached`.
+      - Exactly four words appear. This count also guards against a skill name leaking in through a looser match.
+      - Each word is accepted.
+      - The set equals the rejection's `Pass one of:` listing.
+      - The set equals the usage synopsis's alternatives, read from the first `--pass-kind` followed by `|`-joined words.
+15. `claude/.claude/scripts/tests/_review_ledger_lib_helpers.py`, new. It holds the runners that source `_review-ledger-lib.sh` and call one of its functions, for that library's tests.
+16. `claude/.claude/scripts/tests/test_review_ledger_lib_pass_kind.py`, new. Item 13's texts give its expected lines.
+    - `TestValidatePassKind`, modeled on `TestValidateRoundCapVerdict`, accepts each of the four values. It rejects `""` with the missing-value line. It rejects `Staged`, ` staged`, `staged `, `review_pr` and `cumulative-pass` with the unknown-value line for each. Every rejection ends with the four-value listing.
+    - `TestNotePassKindConflict` covers `_review_ledger_note_pass_kind_conflict`. A stored row of another kind in the same round prints the notice naming the stored kind. The printed kind has each control, format, line-separator or paragraph-separator character replaced by a space, as the lib's `clean` def does. It prints nothing for any of these:
+      - A stored row of the same kind.
+      - A row outside the round or below schema 8.
+      - A stored CONSULT or STOP row of another kind.
+      - A CONSULT or STOP append.
+      - A missing ledger file.
+17. `claude/.claude/scripts/tests/_review_ledger_append_argv.py`, new. `review_ledger_append_argv(*args)` returns the real `review-ledger.sh append code-review` command line with `--pass-kind staged`, for the scripts tests that run the writer.
+18. `claude/.claude/hooks/tests/test_lib_append_json_line_locked.py`. It imports `REVIEW_LEDGER_SCRIPT` and `_iter_lib_append_json_line_locked_call_sites` from item 13.
+19. `claude/.claude/hooks/tests/test_lib_cursor_identity.py`. It imports `_append_args` from item 13, whose `"staged"` default lets its real `append` land (row 24).
+20. `claude/.claude/hooks/tests/test_review_ledger_sweep_archive.py`. It imports `REVIEW_LEDGER_SCRIPT`, `SID`, `_append_args`, `_git` and `_run` from item 13.
 
-Dispatch split: one `code-writer` dispatch carries files 1-12 (M10), with Verification steps 1-4 as its commands. The session then runs `/code-review`, which invokes `/skill-review` for files 3 and 4, before the commit.
+Test selection and size ceilings:
 
-Projected diff: about 315 lines changed across these 15 files, mostly tests: about 130 in file 7, 55 in file 8, 30 in file 12 and 15 across files 9-11. Of the rest, files 1 and 2 take about 50, files 3 and 4 about 14, and files 5 and 6 about 22.
+21. `claude/.claude/scripts/select-tests.py`. `HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS` gains `_review_ledger_helpers.py` (`:342`), and `SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES` gains `test_review_ledger_lib_pass_kind.py` (`:418`), so a change to the shared helpers selects the lib's pass-kind tests.
+22. `claude/.claude/scripts/tests/test_select_tests.py`. Among its selection cases, it pins that a change to `_review_ledger_helpers.py` selects `test_review_ledger_lib_pass_kind.py` (`:2840-2843`).
+23. `code-file-size-exceptions.toml`. Each `split pending` entry below carries its file's line count on this branch as its ceiling:
+    - `_review-ledger-lib.sh`: 1476.
+    - `review-ledger.sh`: 1002, a new entry.
+    - `test_review_ledger_script.py`: 5043.
+    - `test_review_ledger_lib.py`: 4235.
+    - `test_enforce_marker_script_shape.py`: 4410.
+    - `test_require_code_review.py`: 1909.
+    - `select-tests.py`: 1494.
+    - `test_select_tests.py`: 5263.
+
+Dispatch split: one `code-writer` dispatch carries files 1-23 (M10), with Verification steps 1-4 as its commands. The session then runs `/code-review`, which invokes `/skill-review` for files 3 and 4, before the commit.
+
+Changed lines by file group, from the branch's `git diff --numstat origin/main...HEAD`:
+
+- Files 1 and 2: 84.
+- Files 3 and 4: 16.
+- Files 5 and 6: 23.
+- File 7: 379.
+- File 8: 66.
+- Files 9-11: 36.
+- File 12: 31.
+- Files 13-16: 639.
+- Files 17-20: 18.
+- Files 21-23: 38.
+
+Projected diff: 1330 lines changed (957 added, 373 deleted) across these 26 files, mostly tests, split by group as listed above.
 
 ## Verification
 
 1. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes from the worktree root. For this file set it selects `claude/.claude/hooks/tests`, `claude/.claude/scripts/tests` and `claude-skills/skills/tests` (row 29). The run includes these tests:
-   - The new `TestReviewLedgerPassKind`, `TestValidatePassKind` and `TestReviewLedgerPassKindLiteral`.
+   - The new `TestReviewLedgerPassKind` (`test_review_ledger_pass_kind.py`), `TestValidatePassKind` and `TestNotePassKindConflict` (`test_review_ledger_lib_pass_kind.py`), and `TestReviewLedgerPassKindLiteral`. The first two files import the shared `_review_ledger_helpers.py`, and the lib file also imports `_review_ledger_lib_helpers.py`.
    - `TestRoundCapVerdictSkillParity`, whose noise-row case guards the field position (M5).
    - `TestReviewLedgerSkillFlagParity`, which pins `--pass-kind` in the usage text and the template spans as sets.
    - The `_DEDUP_KEY_CHANGES` cases in `TestReviewLedgerDedupKey` and `TestReviewLedgerRefRetry`. They show a ref-less row with another `pass_kind` landing a second row, and a `--ref` retry with another `pass_kind` rejected as no longer live (M4).
-   - The two old-schema cells: a schema-6 row without `pass_kind` that an append does not dedup against, and a retry rejected against a retirer without `pass_kind` (M4).
+   - The two old-schema cells: a schema-7 row without `pass_kind` that an append does not dedup against, and a retry rejected against a retirer without `pass_kind` (M4).
    - `TestCheckNotRetired`, whose `_RETIRER_KEY_FIELD_CHANGES` case covers `pass_kind` at the lib layer.
    - `test_review_ledger_wiring.py`, `test_code_review_challenge_and_round_cap.py` and `test_lib_cursor_identity.py`.
 2. `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/` reports nothing.
@@ -362,12 +463,12 @@ Projected diff: about 315 lines changed across these 15 files, mostly tests: abo
 ## Out of scope
 
 - A fix-shape field (row 6).
-- Any report or reader that consumes `pass_kind`, including `render`, `show --trend`, `transcript-analysis.py author-outcome` and the defect-class replay (row 6).
+- Any report or reader that consumes `pass_kind` beyond `append`'s own pass-kind notice, including `render`, `show --trend`, `transcript-analysis.py author-outcome` and the defect-class replay (row 6).
 - Which round labels a pair in a count split by pass kind. Under M14 a pair's tally counts under round N+1's kind. A staged fix round follows a dirty cumulative pass. The cumulative stratum of that count is therefore empty by construction. The plan's reviewers traced this from the skill text and did not run it on a ledger file. A count labelled by round N's kind is a new report (row 6).
 - A read-back for a pass kind lost to compaction before the round's first append. `code-review/SKILL.md:25` reads the round number back from `show`, but no row of the round has landed yet to carry its kind. Such a session re-derives the kind from the invocation's args and subject, as Step 0.1 asks. A read-back would need a stored per-round state this plan does not add.
 - Rewording Step 0.1's "exactly `git diff --cached`" to name the base-relative staged diff of an in-progress merge, rebase, cherry-pick or revert. `:50` uses the same words for the same rounds, and M2 states that those rounds are `staged`.
 - Which rows make a round clean in the clean-cumulative-re-pass count. `ready-for-review/SKILL.md:93` counts a DEFER as resolved, while a CLEAN row means zero findings, so the report that reads the field picks one (row 6).
-- Backfilling or rewriting rows written before schema 7 (G1). M14 counts them under their round's kind, or as unknown.
+- Backfilling or rewriting rows written before schema 8 (G1). M14 counts them under their round's kind, or as unknown.
 - Barring Step 0.1's short-circuit in `/ready-for-review` step 3's invocation, as `review-pr/SKILL.md:86` bars it in a `/review-pr` pass. It does not fire there in the documented flow, and its row says `staged` either way (M13, row 36).
 - A way to correct a landed `--ref` row's pass kind. M4 makes it final, and the docs bullet says so.
 - A test that the hint's value meanings match Step 0.1's word for word. The parity tests pin the value set only (M11).
