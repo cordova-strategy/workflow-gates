@@ -96,7 +96,7 @@ def spawn_round_skill(block: dict) -> str | None:
     that is not a dict, an input that is not a dict and a subagent_type that is
     not a str, so a stray non-object in a content list cannot abort a scan.
 
-    Public (no leading underscore): author_outcome.py is a further consumer.
+    Public (no leading underscore): orchestrator_spawns.py is a further consumer.
     Reads only input["subagent_type"]; see _round_open_skill's OUTPUT
     INVARIANT for the fields that must never be extracted.
     """

@@ -1,9 +1,15 @@
 """Transcript corpus builders shared across the transcript-analysis test modules."""
 from pathlib import Path
 
+from transcript_analysis import corpus, review_rounds
+
 from .conftest import _agent_use, _asst, _priced, _tool_result, _user_msg, _write_jsonl, _write_subagent_dispatch
 
 _ORCHESTRATOR_AGENT_TYPE = "review-orchestrator"
+
+# A second round-opening agent type and the skill it opens, for tests that map the pair into review_rounds.
+_OTHER_ROUND_AGENT_TYPE = "plan-review-orchestrator"
+_OTHER_ROUND_SKILL = "plan-review"
 
 # Plain-ASCII prefix on every free-text value a review-orchestrator dispatch
 # carries that no round-consuming subcommand extracts. A prefix that appears in
@@ -81,6 +87,54 @@ def _orchestrator_return_record(tool_use_id: str, *, ts: str, branch: str = "fea
 def _as_sidechain(record: dict) -> dict:
     record["isSidechain"] = True
     return record
+
+
+def _spy_on_dispatch_index_builds(monkeypatch) -> list[Path]:
+    """Wrap corpus._index_subagent_dispatches and return the list each call appends its session file to."""
+    real_index = corpus._index_subagent_dispatches
+    built_for: list[Path] = []
+
+    def _counting_index(jsonl):
+        built_for.append(jsonl)
+        return real_index(jsonl)
+
+    monkeypatch.setattr(corpus, "_index_subagent_dispatches", _counting_index)
+    return built_for
+
+
+def _spy_on_sidecar_parses(monkeypatch) -> list[Path]:
+    """Wrap corpus._parse_jsonl_records and return the list each call appends its path to."""
+    real_parse = corpus._parse_jsonl_records
+    parsed: list[Path] = []
+
+    def _counting_parse(jsonl):
+        parsed.append(jsonl)
+        return real_parse(jsonl)
+
+    monkeypatch.setattr(corpus, "_parse_jsonl_records", _counting_parse)
+    return parsed
+
+
+def _map_another_agent_type_to_another_round_skill(monkeypatch) -> None:
+    """Map _OTHER_ROUND_AGENT_TYPE to _OTHER_ROUND_SKILL in review_rounds' round-open table, which holds one entry."""
+    monkeypatch.setitem(review_rounds._ROUND_OPEN_AGENT_SKILLS, _OTHER_ROUND_AGENT_TYPE, _OTHER_ROUND_SKILL)
+
+
+def _write_orchestrator_transcript(
+    fake_projects: Path, session_id: str, tool_use_id: str, records: list[dict],
+    *, description: str = "review", agent_type: str = _ORCHESTRATOR_AGENT_TYPE,
+) -> None:
+    """Write one round-opening dispatch's transcript and sidecar in the
+    session's flat subagents/ directory. Every record is stamped isSidechain
+    the way the harness writes a subagent transcript, so no caller can omit it.
+    The stamp mutates the caller's dicts in place, so a caller that compares
+    against them must build its expected records separately."""
+    for rec in records:
+        rec["isSidechain"] = True
+    _write_subagent_dispatch(
+        fake_projects, session_id, f"agent-{tool_use_id}", tool_use_id, records,
+        agent_type=agent_type, description=description,
+    )
 
 
 def _write_orchestrator_subagent_tree(

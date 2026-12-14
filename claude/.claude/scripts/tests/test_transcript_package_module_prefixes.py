@@ -64,6 +64,7 @@ PRODUCTION_MODULES = (
     "reviewer_reads.py",
     "review_ledger.py",
     "skill_reinjection.py",
+    "orchestrator_spawns.py",
 )
 TEST_FILES = (
     "test_transcript_cost_ledger.py",
@@ -165,6 +166,7 @@ TEST_FILES = (
     "test_transcript_scope_no_redact.py",
     "test_transcript_reviewer_yield_redaction.py",
     "test_transcript_skill_reinjection.py",
+    "test_transcript_orchestrator_spawns.py",
     "test_transcript_corpus.py",
     "test_transcript_routing_guard_capture.py",
     "test_transcript_routing_guard_compute.py",

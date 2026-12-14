@@ -31,22 +31,39 @@ The fourth answer settles that reviewers nested under non-orchestrator subagent 
 - New `claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py` holds `SpawnTranscript(spawn_idx, tool_use_id, round_skill, records)` and `iter_spawn_transcripts(jsonl, records, round_open_indices, *, dispatch_index=None)`, moved from the loop at author_outcome.py:523-541.
   - For each index in `sorted(set(round_open_indices))` whose record is an assistant record, every block that `review_rounds.spawn_round_skill` maps yields one item, in block order.
   - `dispatch_index` is the caller's when passed. Otherwise it is built from `corpus._index_subagent_dispatches(jsonl)` at most once, and only when a spawn block exists.
-  - `records` is `corpus._parse_jsonl_records` of the spawn's sidecar `.jsonl`, not deduped. It is None when the block's `id` is not a str, has no sidecar, or parses to no records. `tool_use_id` is the block's `id` when it is a str, else None.
-  - It imports `corpus` and `review_rounds` only. From the caller's records it reads only a spawn block's `id` and `input.subagent_type`, and it keeps no transcript after a yield.
-  - Its module docstring names `author_outcome.py` as its caller, and dispatch 2 adds `reviewer_yield.py`.
-- `author_outcome._orchestrator_spawns` keeps its signature, `_OrchestratorSpawn` and the `_DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE` key. It iterates the generator over its code-review round-open indices, skips an item whose `round_skill` is not `_CODE_REVIEW_SKILL`, counts a None `records` under that key, and runs `pricing.dedup_turns_by_request_id` before its existing projection. author-outcome and routing-guard output stay byte-identical, and `routing_guard.py` is not edited.
+  - `records` is `corpus._parse_jsonl_records` of the spawn's sidecar `.jsonl`, not deduped. It is None when no records can be obtained: the block's `id` is not a str, the id has no index entry, or its sidecar cannot be read or parses to no records. `tool_use_id` is the block's `id` when it is a str, else None.
+  - It imports `corpus` and `review_rounds` only, unless reviewer-yield's named seam (Critical files, dispatch 2) moves a helper in and adds `pricing`.
+  - `iter_spawn_transcripts` reads no free-text field (prompt, description, args) of the caller's records, itself or through `review_rounds.spawn_round_skill`. It reads no sidecar record's content beyond parsing it.
+  - It parses a sidecar only when the caller asks for that item.
+    - Retention: the generator keeps the last yielded item's records until one of four release points:
+      - it has parsed the next item's sidecar;
+      - a next block whose `id` is not a str or has no index entry rebinds the generator's local with no parse;
+      - it finishes;
+      - it closes.
+    - A caller that keeps at most one item therefore has at most two parsed sidecars live at once, the peak during the next item's parse.
+    - Parse before filter: it parses the sidecar of every spawn block that `review_rounds.spawn_round_skill` maps, before the caller filters on `round_skill`, so a caller that keeps one `round_skill` still pays for the other skills' parses.
+  - Tests pin a second mapped skill in four test functions, five collected cases (rows 53-55):
+    - `test_transcript_orchestrator_spawns.py`, one test: the generator yields that skill with its records;
+    - `test_author_outcome.py`, three tests: author-outcome parses that skill's sidecar before it drops the item; with the sidecar absent or present, it adds no counter or marker fact for it; and a code-review spawn after that skill's spawn on one record is still collected.
+- `author_outcome._orchestrator_spawns` keeps its signature, `_OrchestratorSpawn` and the `_DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE` key. author-outcome and routing-guard output stay byte-identical. `routing_guard.py` is not edited. Over its code-review round-open indices, it:
+  - iterates the generator;
+  - skips an item whose `round_skill` is not `_CODE_REVIEW_SKILL`;
+  - counts a None `records` under that key;
+  - runs `pricing.dedup_turns_by_request_id` before its existing projection.
 
 **reviewer-yield (dispatch 2).** In `compute_reviewer_yield_data`, per session:
-- Orchestrator rounds. `main_records` is the session's records without `isSidechain`. Round-open indices come from `review_rounds.detect_round_windows(main_records)`, whose default computes hook-denied ids, so a denied spawn opens no round and is never read. An index whose record's timestamp is at or after `until_ts` is dropped, because no nested dispatch inside the window can follow it. The generator runs over `main_records`, the list `detect_round_windows` indexed (row 35), with the remaining indices and the session's existing `dispatch_index` (reviewer_yield.py:532).
-  - Every orchestrator spawn the generator yields is read, whichever skill opened its record's round. reviewer-yield scores reviewer dispatches, not rounds, as it scores a main-thread reviewer dispatch in any round. author-outcome keeps its own code-review filter.
-  - A pure helper, `_spawn_tool_use_ids(transcript_records)`, adds each readable transcript's spawn ids to the session's `orchestrated_tool_use_ids`, and the transcript is then dropped.
+- Orchestrator rounds. `main_records` is the session's records without `isSidechain`. Round-open indices come from `review_rounds.detect_round_windows(main_records)`. Its default computes hook-denied ids, so a record whose only round-opening blocks are denied opens no round. That record's spawns are never read. An index whose record's timestamp is at or after `until_ts` is dropped, because no nested dispatch inside the window can follow it. The generator runs over `main_records`, the list `detect_round_windows` indexed (row 35), with the remaining indices and the session's existing `dispatch_index` (reviewer_yield.py:532).
+  - A denied spawn block on a record that an undenied block opens is still yielded, because the generator reads every mapped block on a passed record. A call that never ran has no sidecar, so it counts as an unreadable transcript, the never-run case the coverage line's docs name.
+  - Every orchestrator spawn the generator yields is read, whichever skill opened its record's round and whichever `round_skill` the item carries, since dispatch 2 filters on neither. reviewer-yield scores reviewer dispatches, not rounds, as it scores a main-thread reviewer dispatch in any round. author-outcome keeps its own code-review filter.
+  - reviewer-yield's nested population is therefore the reviewers of every agent type in `review_rounds._ROUND_OPEN_AGENT_SKILLS`, which holds `review-orchestrator` alone today (review_rounds.py:87). The architecture doc's reviewer_yield section names that coupling.
+  - Dispatch 2 consumes the generator one item at a time and carries only ids and counts across items, never an item or its `records`. A pure helper, `_spawn_tool_use_ids(transcript_records)`, adds each readable transcript's spawn ids to the session's `orchestrated_tool_use_ids`. The variable bound to each item keeps the last one until the next item rebinds it or its function returns, so the two-sidecar bound above also holds across sessions.
   - The helper keeps the `id` of each tool_use block on an assistant record whose name is in `pricing._SPAWN_TOOL_NAMES`, the predicate the pre-pass and the loop use. It skips a record or `message` that is not a dict, a block that is not a dict, a `content` that is not a list, and an `id` that is not a non-empty str, so the helper itself never raises on those shapes.
   - The pre-pass (:185-204) and the loop keep today's decode policy, which this plan does not change. Under it, a non-dict record or `message`, or a reviewer-typed spawn block with a list or dict `id`, anywhere in a session's merged records raises today.
   - The read is otherwise not bounded by `--since`, like the pre-pass's (:162-183), since a round opened before the window can hold nested dispatches inside it.
   - `orchestrated_tool_use_ids`, the distinct-id sets behind the coverage counts and the unresolved ids are per session, rebuilt for each session as `dispatch_index` is. One session's orchestrator round never admits another session's sidechain block.
 - Admission. A sidechain assistant record is counted, then scored only through spawn blocks an orchestrator transcript holds:
   - it always adds to `sidechain_turns` (:553-554);
-  - a spawn block on it is scored only when it passes the loop's existing filters in their order (:565-572), tool_use type, spawn name and reviewer type, then a str `id`, and then membership in `orchestrated_tool_use_ids`, so a non-reviewer block with an unhashable `id` on any subagent transcript is skipped before any membership test;
+  - a spawn block on it is scored only when it passes the loop's existing filters in their order (:565-572): tool_use type, spawn name and reviewer type, str `id`, then membership in `orchestrated_tool_use_ids`. That order skips a non-reviewer block with an unhashable `id` on any subagent transcript before any membership test;
   - every other sidechain block stays skipped, which in a session with no orchestrated ids means all of them, as today;
   - main-thread blocks score as today.
   - The window check at :556-563 becomes `_in_dispatch_window(rec, since_ts, until_ts)`, which the coverage counts also call.
@@ -56,7 +73,7 @@ The fourth answer settles that reviewers nested under non-orchestrator subagent 
 - Threshold. A nested dispatch's Active/Edited threshold is its paired `tool_result`, which the orchestrator transcript holds and the tool-result map already indexes (row 3). Main-thread dispatches use the same rule (:607), so `_ReviewerTranscriptScan` and the threshold code are not edited, and pooled rates keep one definition.
   - A `code-writer` the orchestrator dispatches after a nested reviewer's paired result counts toward Active, and toward Edited on a cited path, as a main-thread fix after an inline round does.
   - Known bias, for nested and main-thread dispatches alike: a background-run reviewer's paired result can be its launch acknowledgement (G3, row 26), so an edit made while that reviewer still runs can count as after it. How often that happens is not measured (row 16).
-  - The docs state the bias with no figure. This plan does not change it. The follow-up issue that Verification step 10 files carries the fix (rows 39, 42).
+  - The follow-up issue Verification step 10 files carries the fix (rows 39, 42).
 - Coverage counts. The returned dict gains three, each counting distinct ids within a session and summed across sessions:
   - `orchestrator_transcripts_read`: generator items with records whose spawn record passes `_in_dispatch_window`, one per distinct `tool_use_id`;
   - `orchestrator_transcript_read_errors`: the same for items with None `records`, where an item with a None id counts once each;
@@ -70,23 +87,29 @@ The fourth answer settles that reviewers nested under non-orchestrator subagent 
 - The module docstring's import list (:5) and the docstrings of `compute_reviewer_yield_data` and `cmd_reviewer_yield` state the widened population and the coverage counts.
 
 **Consumers.**
-- `cost-ledger --record`: `_reviewer_gap_pp` pools `agg2` across agent types by named keys (cost_ledger.py:318-348), so the column moves with the report and ignores the new keys. After the accumulation (:654-658), `--record` prints to stderr, prefixed `cost-ledger: `, the share line and the coverage line, each when its builder returns one, so an operator can carry the row's population into `--note`. A row already recorded is never recomputed (row 11), and `docs/cost-ledger.md` marks the population change.
-- `reviewer-reads`: its yield heading (reviewer_reads.py:780) reads `## Reviewer-yield: main-thread and review-orchestrator reviewer dispatches in the window`, with the withheld-row parenthetical unchanged. `_YieldPass` gains three defaulted `int = 0` fields, `orchestrator_transcripts_read`, `orchestrator_transcript_read_errors` and `orchestrator_reviewer_dispatches_unresolved`, and the pass line prints all three after `reviewer_transcript_read_errors`. The new `agg` and `agg2` keys reach its row Counters (:764-769) and are not printed.
+- `cost-ledger --record`: after the accumulation (cost_ledger.py:654-658), `--record` prints to stderr, prefixed `cost-ledger: `, the share line and the coverage line, each when its builder returns one, so an operator can carry the row's population into `--note`. Two things stay unchanged:
+  - `_reviewer_gap_pp` is not edited. It pools `agg2` across agent types by named keys (:318-348), so the column moves with the report and ignores the new keys.
+  - A row already recorded is never recomputed (row 11), and `docs/cost-ledger.md` marks the population change.
+- `reviewer-reads`:
+  - its yield heading (reviewer_reads.py:780) reads `## Reviewer-yield: main-thread and review-orchestrator reviewer dispatches in the window`, with the withheld-row parenthetical unchanged;
+  - `_YieldPass` gains three defaulted `int = 0` fields, `orchestrator_transcripts_read`, `orchestrator_transcript_read_errors` and `orchestrator_reviewer_dispatches_unresolved`;
+  - the pass line prints all three after `reviewer_transcript_read_errors`;
+  - the new `agg` and `agg2` keys reach its row Counters (:764-769) and are not printed.
 - The review-bench miner imports reviewer_yield's helpers and is not edited. Its import closure gains `orchestrator_spawns.py`, which therefore joins `_REVIEW_BENCH_SCRIPTS_DEPENDENCIES` (row 13).
 
 **Population boundary.** A reviewer nested under any subagent type other than `review-orchestrator`, or dispatched at depth 3 by a nested agent, is not on an orchestrator transcript's spawn blocks and stays out (rows 18, 38). The docs state that exclusion without saying such nesting never occurs, and a test pins it with a `general-purpose` parent in the same session as a counted orchestrator round.
 
 **The issue's questions, answered.**
-- Shared code: the find-and-read moves to `orchestrator_spawns.py`, and each caller keeps its own projection, for M1's reasons. #1257 named the projection itself (Context), so this shares less than that wording. Whether issue 1711's Scope asks for more is row 31's, which is unverified.
+- Shared code: the find-and-read moves to `orchestrator_spawns.py`, and author-outcome keeps its own projection, for M1's reasons. reviewer-yield's spawn-id projection, `_spawn_tool_use_ids`, stays in reviewer_yield.py unless its named seam (Critical files) moves it to the shared module. #1257 named the projection itself (Context), so this shares less than that wording. Whether issue 1711's Scope asks for more is row 31's, which is unverified.
 - Nested Active threshold and fixes inside the round: the Threshold bullets above.
-- Return-keyed completion: a separate PR after this one (row 39), tracked by the follow-up issue Verification step 10 files before this PR opens. Nested and main-thread dispatches both keep the paired-result threshold here, so the pooled rate keeps one definition. author-outcome's and routing-guard's completion stay out (Out of scope), and the same issue names them as the follow-up's other consumers.
+- Return-keyed completion: a separate PR after this one (row 39), as Out of scope states.
 - Edit attribution: the orchestrator's `code-writer` edits already reach the edit index (row 4), and a nested reviewer's writes already sit in the exclusion set (row 2). The orchestrator's tool grant is already pinned by equality (row 10), so no new test pins it.
 - cost-ledger: in step through the shared accumulation, with stderr population lines at `--record`, recorded rows not recomputed, and a `docs/cost-ledger.md` paragraph naming the population change and when to note it.
 - Unreadable orchestrator transcript: the coverage line in reviewer-yield, the stderr line in cost-ledger, and the pass-line fields in reviewer-reads.
 - Inline versus orchestrator-run: the `Orch` count column, pooled rows and rates, and the table-2 share footer (rows 32, 40). No table row carries a per-row inline-or-orchestrator indicator, because each row pools both paths.
 - Miner: a separate issue (row 22), filed before the PR opens (Verification step 9), for the reasons in row 19.
 - Other subagent types: out, and documented (rows 18, 38).
-- Done-when "Main-thread-only sessions produce unchanged output": met. No threshold moves, so a main-thread-only corpus's existing table cells and rates are unchanged. The `Orch` column is the one additive change. The table-2 footer and the stderr share line print only when some `Orch` count is non-zero, and the coverage line only when a coverage count is non-zero. The PR body states the bullet this way and names the `Orch` column as the one additive change.
+- Done-when "Main-thread-only sessions produce unchanged output": met. No threshold moves, so a main-thread-only corpus's existing table cells and rates are unchanged. The `Orch` column is the one additive change. The table-2 footer and the stderr share line print only when some `Orch` count is non-zero, and the coverage line only when a coverage count is non-zero. The PR body states the bullet this way.
 
 **Assumption ledger**
 
@@ -104,7 +127,7 @@ Rows:
 4. [verified: reviewer_yield.py:392-441, :547-548] The edit index is session-wide over the merged records and skips only reviewer-transcript write ids, so the orchestrator's `code-writer` edits already count. anchors: root
 5. [verified: corpus.py:21-35, :123-175] The merge keeps no per-file boundary, and `_index_subagent_dispatches` resolves nested dispatches through the flat directory. Telling an orchestrator's records from another subagent's therefore needs a read of the orchestrator transcript by its own path. anchors: root
 6. [unverified: carried from .claude/plans/count-review-orchestrator-rounds.md rows 1-2, checked there on one depth-1/depth-2 pair] A depth-2 `.meta.json`'s `toolUseId` equals the `Agent` tool_use id on its parent's transcript, and nested reviewer dispatches sit on the orchestrator transcript's assistant records with their paired results. Verification's local probe checks it. anchors: root
-7. [verified: author_outcome.py:501-550; routing_guard.py:1089-1092] `_orchestrator_spawns` admits code-review spawn blocks on round-open records, builds the dispatch index lazily, parses the transcript, counts a missing or empty one, dedups, and projects marker facts and nested `--agent` dispatches. routing_guard calls it with its own round spans. anchors: root
+7. [verified: author_outcome.py:501-550, before dispatch 1; routing_guard.py:1089-1092] `_orchestrator_spawns` admits code-review spawn blocks on round-open records, builds the dispatch index lazily, parses the transcript, counts a missing or empty one, dedups, and projects marker facts and nested `--agent` dispatches. routing_guard calls it with its own round spans. anchors: root
 8. [verified: code-file-size-exceptions.toml:261-263, :433-435, :473-476; claude/.claude/tests/test_code_file_size.py:413-420; .claude/rules/transcript-analysis-tests.md] `select-tests.py` (1492), `test_transcript_reviewer_yield.py` (2289) and `review_rounds.py` (1614) carry exact ceilings. The size check's first remedy is a new module or test file, and an over-limit test file splits into a seam-named file. anchors: root
 9. [verified: review_rounds.py:211-242; denials.py:155-167; review_trace.py:585-591; mine_review_rounds.py:187-200] `detect_round_windows` drops hook-denied spawn and `Skill` calls when its denied-id argument is None, and review-trace already runs it on main-thread records and the miner on undeduped ones. anchors: root
 10. [verified: claude/.claude/hooks/tests/test_agent_roster.py:953-970; claude/.claude/agents/review-orchestrator.md:4] The orchestrator's tool grant is pinned by equality to `Skill, Agent, Read, Grep, Glob, Bash`. anchors: root
@@ -132,9 +155,9 @@ Rows:
 32. [unverified: staff-data-engineer's `/plan-review` round-1 view on Context's third Step 4 answer; the engineer has not confirmed the shape] Rows and rates stay pooled, and table 1 keeps one `Orch` column. Each `agg2` value also carries its orchestrated `cited`, `active` and `edited`, and a table-2 footer gives the orchestrated share of Active per bucket. A path key in `agg` or `agg2` would break `_reviewer_gap_pp`'s `(agent type, bucket)` unpacking (cost_ledger.py:329-340) and reviewer-reads' loops (reviewer_reads.py:764-769). Split rows would also divide each cell's Active against the floor of 10 (reviewer_yield.py:48). `Orch` also tracks round type, because `review-orchestrator` opens `code-review` rounds only (review_rounds.py:87). anchors: root, row20 — superseded by row40: the tag's "the engineer has not confirmed the shape"
 33. [verified: test_transcript_reviewer_reads_report.py:528-543; reviewer_reads.py:752-770] The one stub of `compute_reviewer_yield_data` returns a hand-built dict, and `_yield_pass` indexes that dict outside its `try`, whose except tuple holds no `KeyError`. anchors: root
 34. [verified: test_transcript_package_module_prefixes.py:1-13, :27-68, :556] A `test_*.py` under scripts/tests that imports `transcript_analysis` and loads no shim fails unless `TEST_FILES` lists it, and each listed file's `<module>.<name>` reads must name real bindings. `PRODUCTION_MODULES` pins the by-module import discipline for each module it lists. anchors: root
-35. [verified: review_rounds.py:211-259; author_outcome.py:526-527] `detect_round_windows` returns indices into the list it is given, and the generator indexes the list it is given, so both take `main_records`. anchors: root
+35. [verified: review_rounds.py:211-259; author_outcome.py:526-527, before dispatch 1; orchestrator_spawns.py:62, :70, after it] `detect_round_windows` returns indices into the list it is given, and the generator indexes the list it is given, so both take `main_records`. anchors: root
 36. [verified: cost_ledger.py:210, :654-658; docs/cost-ledger.md:35-38, :80-82; docs/config-file.md:80] The ledger parser matches the header line exactly. `--record` prints none of reviewer-yield's counters and unions every declared account into one row. `review_orchestrator_routing` is per config dir and defaults to false. anchors: root
-37. [verified: line counts from a Grep of each file; code-file-size-exceptions.toml:272-274] reviewer_reads.py has 974 lines, reviewer_yield.py 801, cost_ledger.py 733, test_transcript_cost_ledger.py 832, test_transcript_reviewer_reads_report.py 609 and test_transcript_reviewer_yield_redaction.py 249. test_author_outcome.py sits at its exact ceiling of 3500. anchors: row8
+37. [verified: line counts from a Grep of each file; code-file-size-exceptions.toml:272-274] reviewer_reads.py has 974 lines, reviewer_yield.py 801, cost_ledger.py 733, test_transcript_cost_ledger.py 832, test_transcript_reviewer_reads_report.py 609 and test_transcript_reviewer_yield_redaction.py 249. Before dispatch 1, test_author_outcome.py sat at its exact ceiling of 3500. anchors: row8
 38. [engineer-verified: "Keep exclusion (Recommended)"] The exclusion of reviewers nested under other subagent types stays. anchors: root
 39. [engineer-verified: "Separate PR after this one (Recommended)"] The return-keyed completion change to reviewer-yield's Active/Edited threshold leaves this plan's scope for a separate PR after this one. anchors: root
 40. [engineer-verified: "Count column (Recommended)"] Table 1's `Orch` count column, with rows and rates pooled, is the shape built. anchors: root
@@ -148,6 +171,11 @@ Rows:
 48. [verified: claude/.claude/agents/review-orchestrator.md:3; docs/design-decisions/review-orchestrator-routing-gate.md:30] The routing gate lets through every call from an account whose `review_orchestrator_routing` is off, and the agent triggers on an explicit request to run `/code-review` through it. Any account can therefore hold a `review-orchestrator` round, and the key only makes such rounds routine. anchors: root
 49. [engineer-verified: "Proceed anyway (Recommended)"] This plan goes ahead at its current `Projected diff:` of about 1,800 lines without a split. anchors: root
 50. [engineer-verified: "Stays in scope (Recommended)"] `claude/.claude/scripts/tests/test_transcript_reviewer_yield_orchestrator_coverage.py` joins this plan's Critical files. anchors: root
+51. [engineer-verified: "Stays in scope (Recommended)"] The move of `_write_orchestrator_transcript` out of test_author_outcome.py into `_review_round_corpus_helpers.py` stays in this plan's scope. anchors: root
+52. [engineer-verified: "Stays in scope (Recommended)"] test_author_outcome.py's deletion of its local `_ORCHESTRATOR_AGENT_TYPE`, in favour of the constant `_review_round_corpus_helpers.py` already defines, stays in this plan's scope. anchors: root
+53. [engineer-verified: "Stays in scope (Recommended)"] The second mapped-skill tests in test_transcript_orchestrator_spawns.py and test_author_outcome.py, the two shared helpers they use in `_review_round_corpus_helpers.py`, and test_author_outcome.py's size ceiling raised to 3527 stay in this plan's scope. anchors: root — superseded by row55: the 3527 ceiling
+54. [engineer-verified: "Keep the test"] The consumer-level parse-spy test, test_author_outcome.py's `test_other_skills_spawn_sidecar_is_parsed_before_the_caller_drops_it`, stays in this plan's scope. anchors: root
+55. [engineer-verified: "Stays in scope (Recommended)"] The test `test_orchestrator_spawn_after_another_skills_spawn_on_one_record_is_still_collected` and the raise of test_author_outcome.py's size ceiling from 3527 to 3551 stay in this plan's scope. The 3551 is read at code-file-size-exceptions.toml:273. anchors: row53
 
 Mechanisms:
 - M1: the find-and-read moves into the new `orchestrator_spawns.py`, and author_outcome keeps the projection. This is heavier than editing in place, since it adds a module, its test file and an architecture-doc section. Lighter options checked:
@@ -161,7 +189,10 @@ Mechanisms:
   anchors: row7, row8, row13, row31
 - M2: reviewer-yield admits a sidechain spawn block when its `id` is among the orchestrator transcripts' spawn ids, inside its one existing loop over the merged records. This adds no harness dependency beyond what the package already reads. The depth-1 `toolUseId` join and the orchestrator transcript's nested `Agent` blocks are author-outcome's (row 7). The depth-2 `toolUseId` join (row 6) is one every option needs for the reviewer's own scan. Options set aside:
   - A depth-2 `.meta.json`'s `parentAgentId`, joined to the parent sidecar's `agentType`. It would remove the second parse, but:
-    - It adds two harness conventions no package module reads (row 29): the key, and its value naming the parent's sidecar file. Which harness versions write it is not known. A meta census in a committed plan finds `spawnDepth` absent from some metas, so the meta key set varies across files, and its minority count for `parentAgentId` cannot tell a key written only on nested dispatches from an unstable one (row 30). On a version without it, every nested reviewer drops out with no count saying so.
+    - It adds two harness conventions no package module reads (row 29): the key, and its value naming the parent's sidecar file.
+    - Which harness versions write the key is not known, and the meta key set varies across files (row 30).
+    - The census row 30 cites finds the key on a minority of metas, a count that cannot tell a key written only on nested dispatches from an unstable one.
+    - On a version without the key, every nested reviewer drops out with no count saying so.
     - It reads the parent link from the nested reviewer's own sidecar, so a nested reviewer with no sidecar cannot be attributed to an orchestrator round. The unresolved count then cannot exist.
     - It removes only the parse. The unreadable count still needs `detect_round_windows`' denial-filtered round-opens and their sidecar lookup, which is the shared module's find step.
     - With the sidecar link, reviewer-yield would share none of `_orchestrator_spawns`' find-and-read, and author-outcome would stay its only caller, against the shared module #1257 deferred to reviewer-yield (Context; row 31).
@@ -179,7 +210,7 @@ Mechanisms:
   - A ledger column for the population: the parser matches the header line exactly (row 36), so every stow user's ledger file would need migrating.
 
   anchors: row11, row12, row20, row32, row33, row36, row40, row48
-- M5: tests go in two new reviewer-yield seam files, split at the coverage counts and window so neither nears the line limit, the reviewer-yield redaction seam file and the new module's own file. They share one orchestrator-round builder and one leak corpus. anchors: row8, row34, row37
+- M5: tests go in two new reviewer-yield seam files, the existing reviewer-yield redaction seam file and the new module's own new test file. The two new seam files split at the coverage counts and the window, so neither nears the line limit. The new tests share one orchestrator-round builder and one leak corpus. anchors: row8, row34, row37
 
 ## Critical files
 
@@ -192,44 +223,93 @@ Commit dispatch 1 on its own after its `/code-review`, since it changes no outpu
 - No row number, M-number, dispatch label or plan heading appears in code, tests or docs. Each docstring, comment and test name states its own fact in one line.
 - Each behavior-change test is shown failing on the tree before its dispatch's code change. Characterization tests are marked as such and are not counted as fail-first.
 - A pass-before guard passes on the tree before the change and guards the new code against a defect that tree cannot show. It is marked as such with a named mutation of the new code, and it is shown failing under that mutation.
-- Fixture paths and `cwd` values are placeholders such as `/repo/...`, never a real machine path. Agent types are names this repo's `agents/` directory tracks, except values built on `_LEAK_SENTINEL_PREFIX`.
+- Fixture paths and `cwd` values are placeholders such as `/repo/...`, never a real machine path. Agent types are names this repo's `agents/` directory tracks, except values built on `_LEAK_SENTINEL_PREFIX` and `_OTHER_ROUND_AGENT_TYPE`, a type that maps to a round skill only under `_map_another_agent_type_to_another_round_skill`'s monkeypatch.
 - A new test file binds package modules as unaliased `from transcript_analysis import <module>` and joins `TEST_FILES` (row 34).
 - Run from the worktree root: `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` and `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/`. Return the selection line it printed.
-- When an over-limit file's line count changes, write the count the size check prints into its row in `code-file-size-exceptions.toml`. An edit that would take a file under 1,000 lines past that limit stops the dispatch, which returns instead of adding a row. `reviewer_yield.py` first takes its named seam under dispatch 2.
+- File size, each rule with its trigger:
+  - when an over-limit file's line count changes, write the count the size check prints into its row in `code-file-size-exceptions.toml`;
+  - when an edit would take a file under 1,000 lines past that limit, the dispatch stops and returns instead of adding a row;
+  - before that stop, `reviewer_yield.py` takes the named seam Dispatch 2's `reviewer_yield.py` bullet gives.
 - A gate denial goes back to the caller verbatim and is not retried in another form.
 
 **Dispatch 1: shared find-and-read, no output change**
-- `claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py` (new): `SpawnTranscript` and `iter_spawn_transcripts` as Approach states, with a module docstring naming `author_outcome.py` as its caller and the fields it reads.
-- `claude/.claude/scripts/transcript_analysis/author_outcome.py`: `_orchestrator_spawns` (:501-550) runs over the generator, and the module docstring (:10, :19-24) and import line (:65) name `orchestrator_spawns`.
+- `claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py` (new): `SpawnTranscript` and `iter_spawn_transcripts` as Approach states. Its module docstring states:
+  - its caller, `author_outcome.py`;
+  - that `iter_spawn_transcripts` reads no free-text field of the caller's records and no sidecar record's content beyond parsing it. Both sentences name that function, not the module, so a second function in the module leaves them true;
+  - the retention Approach states, naming the generator's reference and the caller's.
+- `claude/.claude/scripts/transcript_analysis/author_outcome.py`:
+  - `_orchestrator_spawns` (:501-550) runs over the generator;
+  - the module docstring (:10, :19-24) and import line (:65) name `orchestrator_spawns`;
+  - `_round_has_marker_write`'s `orchestrator_spawns` parameter and `compute_author_outcomes`' matching local become `spawns`, so neither shadows the module import. No caller passes that argument by keyword (a Grep of the worktree for `orchestrator_spawns=` finds none), so routing_guard.py stays unedited.
 - `claude/.claude/scripts/transcript_analysis/review_rounds.py`: in `spawn_round_skill`'s docstring (:99), the named consumer becomes `orchestrator_spawns.py`.
-- `claude/.claude/scripts/tests/_review_round_corpus_helpers.py`: `_spy_on_dispatch_index_builds(monkeypatch)` moves here from test_author_outcome.py:3235-3245 as a module-level function, because a second test file now uses it.
-- `claude/.claude/scripts/tests/test_author_outcome.py`: `TestOrchestratorDispatchIndexBuiltOncePerSession`'s tests call the shared spy in place of the static method. Nothing else in the file changes.
-- `claude/.claude/scripts/tests/test_transcript_orchestrator_spawns.py` (new), reusing `_orchestrator_spawn_record`, `_write_subagent_dispatch` and the shared spy:
-  - a readable spawn yields its index, id, `code-review` and its parsed records, not deduped: two records sharing a `requestId` both come back;
-  - a missing sidecar, an empty `.jsonl` and a non-str `id` each yield None records;
-  - a spawn on an index not passed yields nothing, and two spawn blocks in one record yield two items sharing `spawn_idx`;
-  - with no spawn block the index is never built, with two it is built once, and a passed index is used with no build, counted with the shared spy.
+- `claude/.claude/scripts/tests/_review_round_corpus_helpers.py`:
+  - two helpers move here from test_author_outcome.py as module-level functions, each because a second test file now uses it (rows 46, 51):
+    - `_spy_on_dispatch_index_builds(monkeypatch)`, from `TestOrchestratorDispatchIndexBuiltOncePerSession`'s static method;
+    - `_write_orchestrator_transcript`, which gains an `agent_type` parameter defaulting to `_ORCHESTRATOR_AGENT_TYPE`;
+  - the second mapped-skill tests' shared helpers are added (row 53):
+    - `_spy_on_sidecar_parses(monkeypatch)`, which wraps `corpus._parse_jsonl_records` and returns the list of paths it parsed;
+    - `_map_another_agent_type_to_another_round_skill(monkeypatch)`, which maps `_OTHER_ROUND_AGENT_TYPE` to `_OTHER_ROUND_SKILL` in `review_rounds._ROUND_OPEN_AGENT_SKILLS`;
+    - the constants `_OTHER_ROUND_AGENT_TYPE` and `_OTHER_ROUND_SKILL`.
+- `claude/.claude/scripts/tests/test_author_outcome.py`: changes by those two moves, one constant swap and the second mapped-skill tests only (rows 46, 51-55):
+  - both definitions leave, the file imports both from `_review_round_corpus_helpers.py`, and `TestOrchestratorDispatchIndexBuiltOncePerSession`'s tests call the shared spy in place of the static method;
+  - its local `_ORCHESTRATOR_AGENT_TYPE` leaves, and it imports the constant `_review_round_corpus_helpers.py` already defines;
+  - `TestOrchestratorTranscriptProjection` gains a static builder of a session whose `Skill` code-review round-open record also holds a spawn block of `_OTHER_ROUND_AGENT_TYPE`, with that spawn's sidecar optional. Three tests run under `_map_another_agent_type_to_another_round_skill`, the first two over that builder:
+    - one, parametrized over the sidecar absent and present, collects no spawn and adds no unreadable count or marker fact (pass-before guard; mutation: drop the caller's `round_skill` filter);
+    - one shows, with `_spy_on_sidecar_parses`, that the other skill's sidecar is parsed before author-outcome drops the item (row 54). It is fail-first, because before dispatch 1 author-outcome skips another skill's block before it parses (author_outcome.py:531, :537, before dispatch 1). Its mutation, parsing only a code-review spawn's sidecar, restores that order;
+    - one writes its own record holding that skill's spawn first and a `review-orchestrator` spawn second, each with a non-empty sidecar, and collects the orchestrator spawn alone with no unreadable count (row 55). Only the orchestrator's sidecar holds a clean marker write, so the asserted `(spawn_idx, has_clean_marker_write)` list `[(0, True)]` shows which spawn survived. It is a pass-before guard; mutation: `break` in place of the `continue` that skips the other skill's item.
+  - These marks live in this plan and Verification step 2, because each test's docstring already names the defect it guards. The row-55 test's sidecar change keeps test_author_outcome.py at the 3551 lines row 55 records. If it cannot, the dispatch stops and returns before the ceiling moves.
+- `claude/.claude/scripts/tests/test_transcript_orchestrator_spawns.py` (new), reusing `_orchestrator_spawn_record`, `_orchestrator_return_record`, `_write_orchestrator_transcript`, both spies, `_map_another_agent_type_to_another_round_skill` and the shared agent-type and skill constants:
+  - Items yielded:
+    - a readable spawn yields its index, id, `code-review` and its parsed records, not deduped: two records sharing a `requestId` both come back;
+    - a spawn block of `_OTHER_ROUND_AGENT_TYPE`, under `_map_another_agent_type_to_another_round_skill`, yields `_OTHER_ROUND_SKILL` and its records, which guards against a literal skill in place of the mapped one (row 53);
+    - a missing sidecar, an empty `.jsonl` and a non-str `id` each yield None records;
+    - a spawn on an index not passed yields nothing;
+    - a non-assistant record at a passed index yields nothing and builds no index;
+    - an assistant record whose `message` or `content` is None yields nothing;
+    - two spawn blocks in one record yield two items sharing `spawn_idx`, in block order;
+    - repeated and unsorted indices yield each spawn once, in ascending order;
+    - a non-orchestrator `Agent` block is not yielded.
+  - Dispatch index, counted with the shared spy:
+    - with no spawn block the index is never built;
+    - with two spawn blocks it is built once;
+    - a passed index is used with no build;
+    - a passed index's entry whose file is missing yields None records, with no build.
+  - Lazy parse, counted with `_spy_on_sidecar_parses`: taking one item of two spawns parses one sidecar. It is the only test of the lazy parse Approach states. The mutation it catches is building the item list before the first yield.
 - `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`: `orchestrator_spawns.py` joins `PRODUCTION_MODULES` (:27-67), and `test_transcript_orchestrator_spawns.py` joins `TEST_FILES` (:68-175).
 - `docs/transcript-analysis-architecture.md`:
-  - a new module section for `orchestrator_spawns.py` in its siblings' heading form, because the doc test requires one per module, stating the find-and-read, its caller `author_outcome.py` and its test file;
+  - a new module section for `orchestrator_spawns.py` stating the find-and-read, its caller `author_outcome.py` and its test file, in its siblings' heading form. The doc test requires one section per module;
   - `author_outcome.py`'s section (:316-321) says its projection reads through it;
   - `review_rounds.py`'s section (:276-277) names `orchestrator_spawns.py` as `spawn_round_skill`'s consumer.
-- `code-file-size-exceptions.toml`: test_author_outcome.py's ceiling (:272-274) takes its new count, and `review_rounds.py`'s takes its own if its count changes.
+- `code-file-size-exceptions.toml`: test_author_outcome.py's ceiling (:272-274) takes its new count, 3551 (row 55), and `review_rounds.py`'s takes its own if its count changes.
 
 **Dispatch 2: reviewer-yield**
 - `claude/.claude/scripts/transcript_analysis/reviewer_yield.py`: as Approach states. Itemized with docstrings, the additions come to about 170 lines, for about 970 (row 37).
-  - Its named seam: if the size check puts it past 1,000 lines, `_spawn_tool_use_ids` moves to `orchestrator_spawns.py` as `spawn_tool_use_ids`, and its unit tests move to `test_transcript_orchestrator_spawns.py`. `orchestrator_spawns.py` then also imports `pricing`, which reviewer_yield already brings into the miner's import closure.
+  - Its named seam: if the size check puts it past 1,000 lines, `_spawn_tool_use_ids` moves to `orchestrator_spawns.py` as `spawn_tool_use_ids`, and its unit tests move to `test_transcript_orchestrator_spawns.py`.
+    - The move deliberately widens `orchestrator_spawns.py`'s charter from find-and-read to find-and-read plus reviewer-yield's spawn-id projection of a read transcript. Each other home is worse: `review_rounds.py` sits at an exact ceiling (row 8), `pricing.py`'s charter is rates, token counts and dedup (pricing.py:1-3), and a new module needs its own test file, architecture-doc section and module-list rows.
+    - `orchestrator_spawns.py` then also imports `pricing`. reviewer_yield already brings `pricing` into the miner's import closure.
+    - The move rewrites these sentences, so each stays true:
+      - the module docstring's summary line (orchestrator_spawns.py:1) names the spawn-id projection beside the find-and-read;
+      - the docstring's projection sentence (:5-6) and the architecture doc's (:312) say `author_outcome.py` keeps its own projection and the module holds reviewer-yield's, `spawn_tool_use_ids`;
+      - the docstring's import sentence (:10-11) and the architecture doc's (:312-313) add `pricing`;
+      - one new docstring sentence says `spawn_tool_use_ids` reads each tool_use block's `type`, `name` and `id` on an assistant record, and no free-text field.
+    - The docstring's two read sentences need no rewrite, because they name `iter_spawn_transcripts` (dispatch 1's `orchestrator_spawns.py` bullet).
   - The dispatch stops only if the file is still past 1,000 after that move.
-- `claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py`: its module docstring adds `reviewer_yield.py` as a caller.
+- `claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py`: its module docstring adds `reviewer_yield.py` as a caller. Under `reviewer_yield.py`'s named seam it also takes that seam's rewrites.
 - `claude/.claude/scripts/transcript_analysis/review_rounds.py`: `detect_round_windows`' consumer list (:230-233) adds `reviewer_yield.py`.
 - `claude/.claude/scripts/transcript_analysis/reviewer_reads.py`: the heading (:780), `_YieldPass` (:735-741), `_yield_pass`'s return (:770) and the pass line (:793-797). Its edits net under 26 lines, for about 985 (row 37).
 - `claude/.claude/scripts/transcript_analysis/cost_ledger.py`: after :658, the two stderr lines, built by reviewer_yield's `_orchestrated_active_share_line` and `_orchestrator_coverage_line`. Expected about 740 lines.
 - `claude/.claude/scripts/select-tests.py`: `claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py` joins `_REVIEW_BENCH_SCRIPTS_DEPENDENCIES` (:150-164).
 - `code-file-size-exceptions.toml`: `select-tests.py`'s ceiling, and `review_rounds.py`'s if its count changes.
 - `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`: the two new seam files join `TEST_FILES`.
-- `claude/.claude/scripts/tests/_review_round_corpus_helpers.py`: two builders, reusing `_orchestrator_spawn_record`, `_orchestrator_return_record`, `_as_sidechain` and `_write_subagent_dispatch`.
-  - `_orchestrator_reviewer_round` writes an orchestrator transcript holding the given nested reviewer dispatches, each with its own dispatch and paired-result timestamps, verdict text and optional findings-file write. By default each reviewer's records fall between its dispatch and its paired result. A per-reviewer option places them, findings write included, after the paired result, the shape a background-run reviewer leaves. No task-notification record is written.
-  - It writes optional nested `code-writer` dispatches, each with an edit timestamp and path, and every nested sidecar at `spawn_depth=2`. It returns the main-thread spawn and return records for the caller's session file. The two new reviewer-yield seam files and the cost-ledger test call it.
+- `claude/.claude/scripts/tests/_review_round_corpus_helpers.py`: two builders, reusing `_orchestrator_spawn_record`, `_orchestrator_return_record`, `_as_sidechain`, `_write_orchestrator_transcript` and `_write_subagent_dispatch`.
+  - `_orchestrator_reviewer_round`:
+    - it writes an orchestrator transcript through `_write_orchestrator_transcript`, holding the given nested reviewer dispatches, each with its own dispatch and paired-result timestamps, verdict text and optional findings-file write;
+    - by default each reviewer's records fall between its dispatch and its paired result;
+    - a per-reviewer option places them, findings write included, after the paired result, the shape a background-run reviewer leaves;
+    - it writes optional nested `code-writer` dispatches, each with an edit timestamp and path, and every nested sidecar at `spawn_depth=2`;
+    - no task-notification record is written;
+    - it returns the main-thread spawn and return records for the caller's session file;
+    - its callers are the two new reviewer-yield seam files and the cost-ledger test.
   - `_write_orchestrator_reviewer_leak_corpus` builds the sentinel corpus the three leak tests below share.
 - `claude/.claude/scripts/tests/test_transcript_reviewer_yield_orchestrator.py` (new seam file, expected about 550 lines):
   - Population:
@@ -237,7 +317,9 @@ Commit dispatch 1 on its own after its `/code-review`, since it changes no outpu
     - a nested `staff-sdet` whose own records and findings write follow its paired result, built with the builder's after-result option, counts once and, with no other edit, stays at `Cited` 1 and `Active` 0 (fail-first);
     - a mixed session (fail-first): an inline and a nested findings-found `staff-sdet`, both Active, plus a nested unclassified verdict and a nested zero-finding verdict citing no path. It asserts table 1 `Dispatches` 4 and `Orch` 3, table 2's pooled findings-found `Active` 2, `orchestrated_active` 1 against `active` 2, and the footer's literal text with `findings-found 1 of 2`;
     - a reviewer nested under a main-thread `general-purpose` dispatch, in the same session as a counted orchestrator round, stays out: `Dispatches` and `Orch` count only the orchestrator's reviewer (pass-before guard; mutation: admit every sidechain reviewer block);
-    - two sessions that reuse one spawn id and one nested reviewer id: the session with no orchestrator round leaves its sidechain reviewer block under the reused id unscored, though that block has its own sidecar, and an unreadable spawn under one reused id counts once in each session, two in all (fail-first);
+    - two sessions that reuse ids, each case fail-first:
+      - one session's orchestrator round holds a nested reviewer, and a session with no orchestrator round holds a sidechain reviewer block under that reviewer's id, with its own sidecar. That block stays unscored, so `Dispatches` and `Orch` count only the orchestrator round's reviewer;
+      - an unreadable spawn under a spawn id both sessions use counts once in each session, two in all;
     - in an orchestrator-round corpus, `sidechain_turns` equals the corpus's sidechain assistant records (pass-before guard; mutation: move the increment past the admission branch);
     - with a main-file sidechain record before the spawn, the spawn's own transcript is the one read (fail-first);
     - a `review-orchestrator` spawn on a record whose `Skill` block opened a `plan-review` round is read, and its nested reviewer is scored, because reviewer-yield scores reviewer dispatches whatever round they sit in (fail-first);
@@ -252,15 +334,22 @@ Commit dispatch 1 on its own after its `/code-review`, since it changes no outpu
     - a control pair on one fixture: a sibling nested `staff-sdet`'s findings write after the first reviewer's paired result, with no other edit, leaves the first reviewer at `Cited` 1 and `Active` 0, and the identical write by a nested `code-writer` gives `Active` 1. The write follows the first reviewer's paired result and targets an absolute `/repo/...` path. The sibling's verdict cites no path other than its own findings file, so the row's cells are the first reviewer's.
     - The control pair's first case is shown failing with `_reviewer_write_tool_use_ids` patched to return an empty set. Its docstring says the sibling's write tests the exclusion because, in the default shape, a reviewer's own write precedes its own paired result.
   - Malformed input, each case naming its block's tool and subagent type:
-    - `_spawn_tool_use_ids` over a non-dict record, a non-dict `message`, a non-dict block, a `content` that is a str or a dict, and `Agent` blocks typed `code-writer` with an int, list, dict and empty-str `id` returns only the one valid `staff-sdet` `Agent` block's id (fail-first);
+    - `_spawn_tool_use_ids` over two groups of malformed input, beside one valid `staff-sdet` `Agent` block, returns only that block's id (fail-first):
+      - a non-dict record, a non-dict `message`, a non-dict block, and a `content` that is a str or a dict;
+      - `Agent` blocks typed `code-writer` with an int, list, dict and empty-str `id`;
     - an orchestrator transcript holding a non-dict block, a str and a dict `content`, and those four `code-writer`-typed `Agent` blocks, beside one valid nested `staff-sdet`, lets the run complete and scores that reviewer (fail-first);
     - a `code-writer`-typed `Agent` block with a list `id` on a `general-purpose` sidecar, in a session holding an orchestrator round, leaves the report complete with counts equal to the same fixture without that block (pass-before guard; mutation: test membership before the reviewer-type filter).
     - No case puts an unhashable `id` on a reviewer-typed spawn block or a non-dict record or `message` in a run-level fixture, since the unchanged pre-pass raises on those.
 - `claude/.claude/scripts/tests/test_transcript_reviewer_yield_orchestrator_coverage.py` (new seam file for the coverage counts and the window, expected about 400 lines):
   - Coverage counts, each printed line asserted as its literal text with every zero field:
-    - the print gate through `cmd_reviewer_yield`: a corpus with only reads, one with reads and an unresolved nested reviewer but no unreadable spawn, and one with only an unreadable spawn each print the line (fail-first);
+    - the print gate through `cmd_reviewer_yield`, where each of three corpora prints the line (fail-first):
+      - one with only reads;
+      - one with reads and an unresolved nested reviewer but no unreadable spawn;
+      - one with only an unreadable spawn;
     - an orchestrator spawn with no sidecar prints the line alone in the no-dispatches branch, and beside an inline reviewer (fail-first);
-    - a spawn record that appears twice counts once, two distinct unreadable spawns count two, and two spawn blocks with non-str ids count two;
+    - a spawn record that appears twice counts once;
+    - two distinct unreadable spawns count two;
+    - two spawn blocks with non-str ids count two;
     - a readable round and an unreadable one in one session score the readable round's reviewers and print `1 read, 1 had no readable transcript`;
     - a nested reviewer block on a readable transcript with no sidecar is not scored and counts once in `orchestrator_reviewer_dispatches_unresolved`;
     - a hook-denied orchestrator spawn, built with `_routing_deny_record` (_routing_guard_helpers.py:40-48), adds nothing (pass-before guard; mutation: skip the denial filter), and the same fixture with no denial prints the line (fail-first).
@@ -310,31 +399,48 @@ Commit dispatch 1 on its own after its `/code-review`, since it changes no outpu
   - Rows recorded by either kind of checkout measure Active and Edited from each dispatch's paired result, so the threshold does not differ between them.
   - Comparability: a row recorded by a checkout that counts them and one recorded by a checkout that does not are not comparable on this column alone, whatever their dates.
   - Recorded rows are never recomputed and transcripts expire, so the series cannot be backfilled across the boundary.
-  - `--note`: when `--record` prints its share line or its coverage line to stderr, the row holds `review-orchestrator`-run reviewers or missed orchestrator transcripts, and the operator carries those lines' counts into `--note`. Turning `review_orchestrator_routing` on or off, or changing the declared accounts, is a common cause. A key flip moves dispatches between the inline and orchestrator paths without changing whether they count, so its note records the share and coverage, not a dispatch-count change.
+  - `--note`: when `--record` prints its share line or its coverage line to stderr, the row holds `review-orchestrator`-run reviewers or missed orchestrator transcripts, and the operator carries those lines' counts into `--note`.
+  - Common causes of a population change the note records: turning `review_orchestrator_routing` on or off, or changing the declared accounts. A key flip moves dispatches between the inline and orchestrator paths without changing whether they count, so its note records the share and coverage, not a dispatch-count change.
   - The stderr lines are local counts for the operator's `--note`, not figures for a PR, issue or other public artifact.
   - A non-zero `had no readable transcript` or unresolved count can come from a transient read failure, which `--record --force --note` re-records while the week's transcripts survive. A persistent one can only be noted.
   - The paragraph describes recorded rows, not code, so it stays true under either kind of checkout. The PR body's rollback note says a revert keeps it.
-- `docs/transcript-analysis-architecture.md`: `reviewer_yield.py`'s section (:249-259) names the nested population and its imports of `orchestrator_spawns` and `review_rounds`. `orchestrator_spawns.py`'s section adds `reviewer_yield.py` as a caller. `review_rounds.py`'s (:291-293) adds reviewer_yield as a `detect_round_windows` consumer, and the Tests section (:939-941) names the two new seam files.
+- `docs/transcript-analysis-architecture.md`:
+  - `reviewer_yield.py`'s section (:249-259) names the nested population, the reviewers of every agent type in `review_rounds._ROUND_OPEN_AGENT_SKILLS`, and its imports of `orchestrator_spawns` and `review_rounds`;
+  - `orchestrator_spawns.py`'s section adds `reviewer_yield.py` as a caller, and under `reviewer_yield.py`'s named seam it takes that seam's rewrites;
+  - `review_rounds.py`'s section (:291-293) adds reviewer_yield as a `detect_round_windows` consumer;
+  - the Tests section's reviewer_yield sentence (:949-951 after dispatch 1) names the two new seam files.
 - `CHANGELOG.md`, `[Unreleased]` under `### Changed`: one entry, qualitative with no figure.
   - reviewer-yield counts reviewers that a main-thread `review-orchestrator` dispatch runs, and adds table 1's `Orch` column, a table-2 share footer and a coverage line.
   - Every dispatch keeps its paired-result Active/Edited threshold, so a main-thread-only corpus's existing cells and rates are unchanged.
   - `cost-ledger --record`'s `reviewer_gap_pp` and reviewer-reads' yield section follow, and `--record` prints the coverage and share lines to stderr. `docs/cost-ledger.md` says when an operator notes a recorded row's population.
   - Figures are recomputed from surviving transcripts, so a re-run differs from an earlier published figure for any window holding a `review-orchestrator` round. Recorded cost-ledger rows are not recomputed.
 
-Reuse: `review_rounds.detect_round_windows` and `spawn_round_skill`; `corpus._index_subagent_dispatches` and `_parse_jsonl_records`; `pricing.dedup_turns_by_request_id`, in author_outcome only; reviewer-yield's pre-pass, edit index and tool-result map, unchanged; `_routing_deny_record`, the shared dispatch-index spy and the test builders named above.
+Reuse:
+- `review_rounds.detect_round_windows` and `spawn_round_skill`
+- `corpus._index_subagent_dispatches` and `_parse_jsonl_records`
+- `pricing.dedup_turns_by_request_id`, in author_outcome only
+- reviewer-yield's pre-pass, edit index and tool-result map, unchanged
+- `_routing_deny_record`
+- the shared dispatch-index and sidecar-parse spies, and the test builders named above
 
-Projected diff: ~1,800 lines, about 300 in dispatch 1 and 1,500 in dispatch 2, roughly two-thirds of it tests.
+Projected diff: ~2,150 lines, about 645 in dispatch 1 (535 insertions and 86 deletions as staged, plus the 24-line consumer test) and 1,500 in dispatch 2, roughly two-thirds of it tests.
 
 ## Verification
 
 1. Each dispatch runs the two commands under Critical files from the worktree root and returns the selection line.
-2. Dispatch 1 changes no output: test_author_outcome.py and every `test_transcript_routing_guard_*.py` pass. `git diff --stat` shows no routing-guard test file, and test_author_outcome.py's diff is only the spy's move.
+2. Dispatch 1 changes no output: test_author_outcome.py and every `test_transcript_routing_guard_*.py` pass. `git diff --stat` shows no routing-guard test file. test_author_outcome.py's diff is only what its Critical files bullet names: the two helper moves, the `_ORCHESTRATOR_AGENT_TYPE` swap and the second mapped-skill tests with their static builder.
+   - Each dispatch-1 test that names a mutation under Critical files fails under that mutation of dispatch 1's code, which is then restored. These are the three second mapped-skill tests in test_author_outcome.py, and the mapped-skill and lazy-parse tests in test_transcript_orchestrator_spawns.py.
 3. After dispatch 1's commit, the main session runs a read-only probe from a scratch script. It checks row 6 and decides whether dispatch 2 starts.
    - Scratch handling, for this step and step 8: one owner-only directory made with `mktemp -d` outside the repository holds the script, every report and the recorded time. The script sends both output streams of every command it runs, and its own exception text, to files there, and prints only the words and counts named here. The directory is deleted once step 8's words are derived.
    - Scope: only this repository's own session files on the active account, the set `--this-repo` with a single top-level `--config-dir` resolves.
    - Rule, fixed before the run: on each `review-orchestrator` sidecar, a reviewer-typed `Agent` tool_use block is eligible when its paired tool_result exists and does not carry `is_error`, which excludes hook-denied calls (denials.py:27) and errored ones. An eligible block matches when some `.meta.json` in the session's flat `subagents/` directory carries its id as `toolUseId`. No `spawnDepth` key selects the metas.
-   - It prints one word and three counts, of eligible, matched and excluded blocks, with no id or path. The word is `holds` when every eligible block matches, `partial` when some do, `fails` when none does, `none` when no block is eligible, and `error` when the probe raises.
-   - `holds` lets dispatch 2 start. Every other word stops the run before dispatch 2 starts and goes to the engineer, who decides whether it starts. After `none`, row 6 stays unverified.
+   - It prints one word, which decides whether dispatch 2 starts:
+     - `holds`, when every eligible block matches: dispatch 2 starts;
+     - `partial`, when some but not every eligible block matches: the run stops before dispatch 2 starts and goes to the engineer, who decides whether it starts;
+     - `fails`, when no eligible block matches: the run stops and goes to the engineer, as after `partial`;
+     - `none`, when no block is eligible: the run stops and goes to the engineer, as after `partial`, and row 6 stays unverified;
+     - `error`, when the probe raises: the run stops and goes to the engineer, as after `partial`.
+   - Beside the word it prints three counts, of eligible, matched and excluded blocks, with no id or path.
    - The same step times step 8's report command on dispatch 1's commit, for step 8's comparison. It runs in the Bash tool's background mode, and dispatch 2 starts only after its completion notification. The recorded time is the lower of two runs, taken with no dispatch, test run or review round running alongside.
 4. Dispatch 2's fail-first tests fail on dispatch 1's commit, and its characterization tests and pass-before guards pass there. Each pass-before guard fails under its named mutation of dispatch 2's code, which is then restored.
 5. test_transcript_reviewer_yield.py passes with no edit, and test_transcript_reviewer_yield_redaction.py's existing tests pass unedited, which is the main-thread-only regression check. The evals tests that `select-tests.py` selects through `_REVIEW_BENCH_SCRIPTS_DEPENDENCIES` pass.
@@ -342,9 +448,9 @@ Projected diff: ~1,800 lines, about 300 in dispatch 1 and 1,500 in dispatch 2, r
 7. With the Grep tool: `main-thread reviewer dispatches` no longer appears in reviewer_reads.py, "never appears here" no longer appears in docs/transcript-analysis.md, and `parent-only vs` appears in neither docs/transcript-analysis.md nor reviewer_yield.py.
 8. After dispatch 2, the main session runs local, read-only probes from step 3's scratch directory, under its scratch handling and over its scope. Each runs in the Bash tool's background mode so the default timeout cannot cut it short, and each prints only the words named here, or `error` when its command fails.
    - The report command is `reviewer-yield --this-repo --since 30d --redact`, run through `scripts/venv-run.sh python3 claude/.claude/scripts/transcript-analysis.py` with a single top-level `--config-dir` naming the active account. Its words:
-     - `orch: nonzero` when some `Orch` cell is non-zero;
-     - `orch: zero` when every `Orch` cell is zero and the coverage line prints, so orchestrator rounds were seen and no reviewer was scored. It stops the run before the PR opens and goes to the engineer.
-     - `orch: none` when every `Orch` cell is zero and no coverage line prints, so admission was not exercised on real data. The engineer is told so, and the PR body claims no such exercise.
+     - `orch: nonzero`, when some `Orch` cell is non-zero;
+     - `orch: zero`: stop the run before the PR opens and go to the engineer. Every `Orch` cell is zero and the coverage line prints, so orchestrator rounds were seen and no reviewer was scored.
+     - `orch: none`: tell the engineer, and claim no exercise of admission on real data in the PR body. Every `Orch` cell is zero and no coverage line prints, so admission was not exercised on real data.
    - Wall-clock: the report command on dispatch 2's tree against step 3's recorded time on dispatch 1's commit, on the same day with the same window and scope, timed as step 3's was. The bound, stated before either run, is at most 1.25 times the step-3 time. It prints `within bound` or `over bound`, and `over bound` goes to the engineer before the PR opens.
    - Every word and count from steps 3 and 8 goes to the engineer in the session. None reaches a commit, PR body or issue, and neither does any table, header line, figure or timing (CLAUDE.md § "Redact private-project-identifying content"). A word reaches the PR body only when the owner authorizes it case by case under `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case", cited beside it with the command that produced it.
    - Before the PR opens, the session checks that the PR body carries three items:
@@ -365,9 +471,9 @@ Projected diff: ~1,800 lines, about 300 in dispatch 1 and 1,500 in dispatch 2, r
 
 - The review-bench miner learning orchestrator rounds, which goes to a separate issue (row 22), filed before the PR opens (Verification step 9). The shared find-and-read would give it only its first step: an orchestrator round also needs nested reviewers' Reads, nested reviewer scans and a between-rounds edit rule, and it changes the candidate set behind the bench's labels (row 19).
 - Folding the miner's local `_reviewer_dispatch_tool_use_ids` (mine_review_rounds.py:94-110), which restates reviewer-yield's spawn predicate, into reviewer-yield. This change edits no miner file, so that cleanup belongs with the separate issue's miner edits, and the issue's body names it.
-- Return-keyed completion for author-outcome and routing-guard. They order a dispatch's completion index against round-open indices (author_outcome.py:428-458, :480-498), not timestamps. Return-keying them is a separate design. Issue 1711 scopes reviewer-yield. The issue Verification step 10 files names them as the follow-up's other consumers, and the PR body cites its number.
+- Return-keyed completion for author-outcome and routing-guard. They order a dispatch's completion index against round-open indices (author_outcome.py:428-458, :480-498), not timestamps. Return-keying them is a separate design. Issue 1711 scopes reviewer-yield. Verification step 10's issue carries them.
 - Per-path rates, or rows split by path, in reviewer-yield, and an `Orch` breakdown in reviewer-reads' yield section (rows 20, 32, 40). A per-path filter flag on reviewer-yield is later work, which the `agg2` orchestrated keys keep cheap.
-- Return-keyed completion for reviewer-yield's Active/Edited threshold, which goes to a separate PR after this one (row 39). Its home is the issue Verification step 10 files, and the PR body cites that issue's number. Its items:
+- Return-keyed completion for reviewer-yield's Active/Edited threshold, which goes to a separate PR after this one (row 39). Its home is the issue Verification step 10 files. Its items:
   - a `completion_ts` field on `_ReviewerTranscriptScan` and a `_dispatch_threshold` helper taking the `max()` of it and the paired result;
   - the choice of finish signal, the reviewer's last assistant record or a parsed task-notification record (row 42);
   - acknowledged-dispatch fixtures, a builder that defaults to them, and the tests that pin the moved threshold;
