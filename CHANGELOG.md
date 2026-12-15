@@ -29,6 +29,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The change is live on `git pull`, and rolling it back means reverting the whole change.
   - The new record's Known gaps name an unmarked invariant finding that can still end DEFER with no stop, through an upheld DEFER or a conceded flip toward DEFER. They also name that no detective control replaces the pilot's safety guardrail or its end-of-window DEFER list.
   - The new record's Known gaps name the contradiction route's notice overstating the PR-body scan outside opted-in repositories.
+- **`/resume-context` now has Claude Code run its script with the engineer's typed text before the model reads the skill, and `skillOverrides: user-invocable-only` and `disable-model-invocation: true` hide the skill from the model.** The known exceptions are listed in `docs/scripts.md`'s `resume-context-same-session.sh` entry.
+  - Each run grants `Bash(~/.claude/scripts/resume-context-same-session.sh *)` for the lifetime `docs/scripts.md` records. The model can still run the script itself through Bash. The skill tells it not to. No hook blocks it. The `docs/scripts.md` entry records which calls the grant was observed to approve or reject.
+  - No repo `PreToolUse` hook is expected to see the injected run.
+  - A second bare `/resume-context` in a conversation lists or loads the next pending file.
+  - The change is live on `git pull`. Restart any session open across the pull or a revert.
 - **The README's "Repo relocation" section moved to `docs/repo-relocation.md`, which gains sections on the per-machine order, importing a peer clone's worktrees, keeping the old copy, undoing a move and the state keyed by path.** The README keeps one pointer line, and `docs/hooks.md`, `docs/scripts.md` and `relocate-claude-config`'s header and closing text point at the new doc. A pull plus `./install.sh` makes the closing text live.
 - **`import-peer-worktrees.sh`'s one fetch passes `--no-auto-maintenance`, so no background git maintenance the import started is still writing the live checkout when it ends.** The change is live on `git pull`.
 - **`relocate-claude-config` links the `claude` package in `install.sh`'s form: no `--adopt`, and one `--ignore` for each top-level package entry git does not track.**

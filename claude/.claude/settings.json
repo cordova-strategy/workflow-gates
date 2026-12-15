@@ -117,7 +117,7 @@
     "simplify": "name-only",
     "review-pr": "name-only",
     "period-cost-report": "name-only",
-    "resume-context": "name-only",
+    "resume-context": "user-invocable-only",
     "repo-relocation": "name-only",
     "claude-api": "off",
     "fewer-permission-prompts": "off",
