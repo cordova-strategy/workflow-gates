@@ -25,7 +25,7 @@ as "has no canonical principle behind it," which is a different claim from
 
 ## Load-on-demand routing architecture
 
-**Why ROUTING.md exists:** `check-skill-length.sh` enforces a hard length cap on `SKILL.md`. The Reviewer roles table, Reconciliation logic, and Item ownership table together account for ~83 lines — extracting them to a load-on-demand file via a Read directive was the primary lever for keeping SKILL.md under the cap without dropping behavioral content.
+**Why ROUTING.md exists:** `check-skill-length.sh` enforces a hard length cap on `SKILL.md`. The Reviewer roles table, Reconciliation logic, and Item ownership table together account for ~83 lines — extracting them to a load-on-demand file via a Read directive was the primary lever for shortening SKILL.md without dropping behavioral content.
 
 **The pattern:** SKILL.md's Reviewer routing section contains a single unconditional directive: `Read ${CLAUDE_SKILL_DIR}/ROUTING.md before any spawn decision.` All spawn criteria — including the always-spawn rules for ciso-reviewer and staff-product-engineer — live exclusively in ROUTING.md. The model reads ROUTING.md on demand before making any spawn decision.
 

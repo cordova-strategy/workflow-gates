@@ -20,6 +20,7 @@ from helpers import (
     build_path_without,
     edit_input,
     init_git_repo,
+    init_git_repo_with_commit,
     link_bash_into,
     push_conflicting_edit_to_origin,
     resolve_conflicted_rebase,
@@ -212,13 +213,34 @@ class TestCheckSkillLength:
         assert reason is not None
         assert "could not determine" in reason
 
-    def test_missing_character_unit_denies_every_commit_once_and_allows_non_commits(self, isolated_home, tmp_path):
+    @pytest.mark.parametrize(
+        "inside_repository",
+        [pytest.param(True, id="repo-staging-no-gated-path"), pytest.param(False, id="outside-any-repo")],
+    )
+    def test_missing_character_unit_denies_every_commit_once_and_allows_non_commits(
+        self, isolated_home, tmp_path, inside_repository
+    ):
         """A `_lib.sh` without the character unit would read `limit_for`'s character cap as no limit, so the
-        hook denies before any repository or path filter: this commit stages no gated path. The deny is one JSON
-        decision. `git status` still allows, which places the guard after the commit-shape check.
+        hook denies every commit. The deny is one JSON decision. The deny JSON plus the allow for `git status`
+        places the guard after the commit-shape check. Outside any repository, the deny places the guard before
+        the repository filter. In a repository that stages no gated path, `returncode == 0` pins the guard's own
+        `exit 0`, because a fall-through aborts at the staged length gate's bare read of the unit under `set -u`.
         The isolated `_lib.sh` is a new regular file that sources the real one and then unsets the unit, never a
         write through the symlink the builder creates."""
-        repo = make_repo_with_file_at(tmp_path, "README.md", "hello\n")
+        if inside_repository:
+            working_dir = init_git_repo_with_commit(tmp_path / "repo")
+        else:
+            working_dir = tmp_path / "not-a-repo"
+            working_dir.mkdir()
+        premise_run = subprocess.run(
+            ["git", "-C", str(working_dir), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert (premise_run.returncode == 0) == inside_repository, (
+            "premise: the working directory is inside a git repository only in the repo case"
+        )
         tracked_lib_before = (HOOKS_DIR / "_lib.sh").read_bytes()
         isolated_hook = build_isolated_hook(tmp_path, CHECK_SKILL_LENGTH_HOOK)
         isolated_lib = isolated_hook.parent / "_lib.sh"
@@ -231,7 +253,7 @@ class TestCheckSkillLength:
                 input=json.dumps(bash_input(command)),
                 capture_output=True,
                 text=True,
-                cwd=repo,
+                cwd=working_dir,
                 check=False,
             )
 
@@ -386,8 +408,8 @@ class TestCheckSkillLength:
         ],
     )
     def test_every_skill_md_path_shares_the_one_character_cap(self, isolated_home, tmp_path, skill_path):
-        """limit_for() holds no per-skill override: each path, including every one that once
-        had its own line cap, is committed at the cap, grows by one character and denies."""
+        """limit_for() holds no per-skill override: each path is committed at the cap, grows by
+        one character and denies."""
         repo = make_repo_with_skill_at(tmp_path, skill_path, SKILL_CHARACTER_CAP)
         _stage_file(repo, skill_path, character_lines(ONE_OVER_CAP))
         reason = commit_reason(repo)
@@ -474,6 +496,7 @@ class TestCheckSkillLength:
         sibling_path = "claude-skills/skills/pr-description/REFERENCES.md"
         repo = make_repo_with_file_at(tmp_path, sibling_path, character_lines(19500))
         _stage_file(repo, sibling_path, character_lines(19600))
+        assert staged_character_count(repo, sibling_path) > SKILL_CHARACTER_CAP, "premise: the staged file is over the cap"
         assert (
             run_hook(
                 CHECK_SKILL_LENGTH_HOOK,
@@ -494,6 +517,7 @@ class TestCheckSkillLength:
         nested_path = "vendor/claude-skills/skills/pr-description/DEFAULT_TEMPLATE.md"
         repo = make_repo_with_file_at(tmp_path, nested_path, character_lines(19500))
         _stage_file(repo, nested_path, character_lines(19600))
+        assert staged_character_count(repo, nested_path) > SKILL_CHARACTER_CAP, "premise: the staged file is over the cap"
         assert (
             run_hook(
                 CHECK_SKILL_LENGTH_HOOK,
@@ -823,12 +847,14 @@ class TestCheckSkillLength:
     def test_missing_awk_grep_or_wc_allows_growing_over_limit_file(
         self, isolated_home, tmp_path, missing_tool, gated_path, head_content, staged_content
     ):
-        """KNOWN-BUG PIN, not a spec: with grep unresolvable the gate cannot
-        filter staged paths, with wc unresolvable it cannot count the
-        characters of a SKILL.md, and with awk unresolvable it cannot count
-        the lines of ROUTING.md, so a commit that grows the file past its
-        limit is silently allowed instead of denied. The same commit denies on
-        the real PATH, so the allow comes from the missing tool. A fix that
+        """KNOWN-BUG PIN, not a spec: with one of these tools unresolvable, a commit
+        that grows a gated file past its limit is silently allowed instead of denied.
+
+        - grep: cannot filter staged paths
+        - wc: cannot count a SKILL.md's characters
+        - awk: cannot count ROUTING.md's lines
+
+        The same commit denies on the real PATH, so the allow comes from the missing tool. A fix that
         fails closed shows up as a visible, intentional edit to this assertion
         rather than a silent behavior flip."""
         repo = make_repo_with_file_at(tmp_path, gated_path, head_content)
