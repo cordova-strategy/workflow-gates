@@ -1343,11 +1343,12 @@ class TestReviewerYield:
         )
         assert cols["Edited"] == "1"
 
-    def test_plan_file_citations_excluded_from_cited_both_home_and_repo_forms(self, fake_projects, capsys):
+    def test_plan_file_citations_excluded_from_cited_both_home_and_repo_forms(self, fake_projects, capsys, monkeypatch):
         """A cited plan file under ~/.claude/plans/ or an in-repo
         .claude/plans/ is excluded — a /plan-review dispatch routinely
         cites the very plan the parent session then edits, a guaranteed
         self-match with no fix-work signal."""
+        monkeypatch.setenv("HOME", "/srv/reviewer")
         _write_jsonl(fake_projects / "sess.jsonl", [
             _asst("claude-opus-4-7", ts="2026-05-19T10:00:00.000Z", content=[_agent_use("a1", "staff-sdet")]),
             _user_msg([_tool_result("a1", "ok")], ts="2026-05-19T10:00:30.000Z"),

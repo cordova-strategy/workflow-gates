@@ -299,12 +299,10 @@ def _normalize_cited_path(candidate: str, cwd: str) -> str | None:
          manufacture a false in-repo match.
       3. Replace a leading "~" of a "~/..." candidate with $HOME, a literal
          substitution with no passwd lookup. A candidate is discarded when
-         $HOME is unset, empty, or not an absolute path. Any other
-         "~"-prefixed candidate is discarded too: every "~name/..." is
-         discarded without a passwd lookup, even when `name` is the analyst's
-         own login, because only a lookup could tell whether `name` is that
-         login or another user's. Trailing separators of $HOME are trimmed,
-         so $HOME of "/" yields "/notes.md".
+         $HOME is unset, empty, or not an absolute path. A "~name/..."
+         candidate is discarded, even when `name` is the analyst's own
+         login. Only a lookup could tell whether `name` is that login or
+         another user's.
          This runs before step 4 (relative-path resolution) because a
          "~"-prefixed candidate is neither absolute nor genuinely relative,
          so it must expand before anything joins it to `cwd`.
