@@ -418,9 +418,8 @@ quarantine_dangling_claude_entries() {
 # Determine the marketplace's current registration state for claude-config
 # by comparing the canonicalized recorded .path (from `claude plugin
 # marketplace list --json` — not .repo, which is github-source-only) against
-# the canonicalized new repo path: no-op if already correct, remove+add if
-# registered under a different path, add if not registered at all — three
-# distinct idempotent states, not a blind remove-then-add.
+# the canonicalized new repo path: no-op if already correct, otherwise `add`,
+# which repoints a name registered under a different path in place.
 sync_marketplace_registration() {
   local new_repo_path="$1"
 
@@ -453,12 +452,8 @@ sync_marketplace_registration() {
   fi
 
   echo "[relocate-claude-config] re-registering claude-config marketplace: $recorded_path -> $new_repo_real"
-  if ! claude plugin marketplace remove claude-config; then
-    err "marketplace re-registration failed removing the stale entry at '$recorded_path' — the relocation itself still succeeded. Run manually once resolved: claude plugin marketplace remove claude-config && claude plugin marketplace add \"$new_repo_real\" --scope user"
-    return 0
-  fi
   if ! claude plugin marketplace add --scope user -- "$new_repo_real"; then
-    err "marketplace re-registration failed adding '$new_repo_real' after removing the stale entry — the relocation itself still succeeded. Run manually: claude plugin marketplace add \"$new_repo_real\" --scope user"
+    err "marketplace re-registration failed adding '$new_repo_real' — the relocation itself still succeeded. Run manually: claude plugin marketplace add \"$new_repo_real\" --scope user"
   fi
 }
 
