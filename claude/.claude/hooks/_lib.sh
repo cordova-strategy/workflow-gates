@@ -3302,7 +3302,7 @@ _lib_staged_length_gate() {
 
   if [ "$fail" -eq 1 ]; then
     local reason
-    reason=$(printf '%s Reduce to the limit before committing:\n%b' "$over_limit_message" "$messages")
+    reason=$(printf '%s Bring each listed count back to its "was" figure or its limit, whichever is larger, before committing:\n%b' "$over_limit_message" "$messages")
     emit_deny "$reason"
   fi
   return 0

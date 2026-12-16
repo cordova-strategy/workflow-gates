@@ -747,7 +747,7 @@ class TestResumeContextSkill:
 # section states the directory rule and the command forms (three bullets), then a
 # second paragraph. The second paragraph holds the `cd <path> &&` prohibition and
 # the instruction to relay the announce hook's resume route, so a trim at the
-# line cap must fail here.
+# length cap must fail here.
 _PINNED_RESUME_DIRECTORY_CLAUSES: dict[str, tuple[str, str, str]] = {
     "handoff_directory_bullet": (
         "handoff",

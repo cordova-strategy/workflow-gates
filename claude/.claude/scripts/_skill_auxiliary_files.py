@@ -17,7 +17,8 @@ revisited.
 
 check-skill-length.sh keeps a hand-written exact-path regex for the
 runtime-read subset of this tuple, so a new runtime-read name needs a matching
-entry there.
+entry there. It also needs a line-cap arm in that hook's `limit_for`, or it
+falls to the `SKILL.md` character cap.
 
 Entries are bare filenames with no path separator, because select-tests.py
 matches `Path(path).name` against them.
