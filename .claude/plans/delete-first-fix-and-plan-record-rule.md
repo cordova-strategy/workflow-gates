@@ -47,17 +47,27 @@ paths:
 Then a blank line, the H2 heading `An approved plan is a record`, a blank line, and this text, verbatim:
 
 ```markdown
-Once the engineer approves a plan under `.claude/plans/`, do not:
+Once the engineer approves a plan under `.claude/plans/`, do not make either of these edits unless the engineer asks for it:
 
-- reword, trim or restructure its text to improve its prose;
-- update a claim to reflect a change made after approval, when the claim was true at approval.
+- reword, trim or restructure the plan's text to improve its prose;
+- update a claim that was true at approval to reflect a change that evidence shows came after approval.
 
-Apply the second bar only when evidence shows the change came after approval. This rule bars no other edit. A commit that includes the plan file shows the engineer approved it.
+This rule bars no other edit. A commit that includes the plan file counts as a sign the engineer approved it.
 ```
 
-Under the first bar, Edit 4 declines a prose finding on an approved plan (row 24). Under the second, a claim that was true at approval stays as written after the code changes. A finding that shows only today's mismatch falls outside the second bar, so the accept bar decides it as it does today (row 46). Each bar names its edit by its purpose. So recording a decision (row 19), correcting a claim that was false at approval (row 45), and removing or redacting text another rule bars from the repository (rows 58-59) fall outside the rule, and `plan-architect` decides each as it does today (row 62). The condition is approval because that is the event `plan-it`'s `approved` mark names, so the rule and Edit 4's trigger name one event (row 44).
+Under the first bar, Edit 4 declines a prose finding on an approved plan (row 24). Under the second, a claim that was true at approval stays as written after the code changes. A finding that shows only today's mismatch falls outside the second bar, so the accept bar decides it as it does today (row 46).
 
-The rule's last sentence repeats the observable `plan-it/SKILL.md:98` states, because an agent that reads a plan outside `/plan-it` does not load that skill (row 44). Edit 6 cites the rule for it instead of stating it a third time.
+Each bar names its edit by its purpose. These edits fall outside the rule, and `plan-architect` decides each as it does today (row 62):
+
+- recording a decision (row 19);
+- correcting a claim that was false at approval (row 45);
+- removing or redacting text another rule bars from the repository (rows 58-59).
+
+The rule allows either barred edit when the engineer asks for it, as Axis 3 lifts its read-only bar when the ticket asks to update a record (row 64). A review finding is not the engineer's request, so Edit 4 still declines one the rule bars.
+
+The condition is approval because that is the event `plan-it`'s `approved` mark names, so the rule and Edit 4's trigger name one event (row 44).
+
+The rule's last sentence repeats the observable `plan-it/SKILL.md:98` states, because an agent that reads a plan outside `/plan-it` does not load that skill (row 44).
 
 Edit 4. In `claude/.claude/agents/plan-architect.md`, the decline bullet at lines 115-119 becomes the bullet below. The accept bullet above it takes any finding that meets the Review stance's bar (row 20), so the new sentence names its precedence over that bar. The bullet cites the rule instead of restating which edits it bars.
 
@@ -91,8 +101,15 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
 - Commit 1, under `### Changed`: the Suggested fix and the stale-claim fix now lead with deletion for prose that restates the code.
 - Commit 2, under `### Added`, as the go-conventions rule's entry at line 17 is (row 49): the new rule, `plan-architect`'s decline and `/plan-review`'s skip. The entry states that a plan the dispatcher marks `approved` when it cannot tell now loses to a decline each finding whose fix the rule bars. It also states that no behavior cell plays that path (row 50).
 
-**Measures.** This plan's commit fixes them before either rule commit (row 33). Each window has its own extraction and read (row 55). The engineer computes each read in their own terminal, outside any Claude Code session. No session command opens an extraction file except the runbook's own file check (row 56). The engineer deletes each extraction's files once its read has consumed them. Each of these follows the **Privacy** paragraph of `docs/transcript-analysis.md` § "correction-candidates" (rows 54, 56). No figure from any read publishes in any artifact: no share, count, interval or window boundary timestamp. The owner's per-figure authorization does not cover a before/after split, so it cannot release one. The engineer keeps the baseline read's output for the after read, and no read's output goes in a commit, PR, issue, comment or handoff file (row 37).
+**Measures.** This plan's commit fixes them before either rule commit (row 33). Each window has its own extraction and read (row 55).
 
+- *Handling.* Each read keeps these rules. The first three follow the **Privacy** paragraph of `docs/transcript-analysis.md` § "correction-candidates" (rows 54, 56):
+  - The engineer computes each read in their own terminal, outside any Claude Code session.
+  - No session command opens an extraction file except the runbook's own file check (row 56).
+  - The engineer deletes each extraction's files once its read has consumed them.
+  - No figure from any read publishes in any artifact: no share, count, interval or window boundary timestamp. The owner's per-figure authorization does not cover a before/after split, so it cannot release one.
+  - The engineer keeps the baseline read's output for the after read.
+  - No read's output goes in a commit, PR, issue, comment or handoff file (row 37).
 - *Extraction.* Two extractions, each run per `docs/transcript-analysis.md` § "Running on each machine" with one date flag added to its preview and extraction commands, and no new repository code. Each reads this repository under both its names in every declared account (row 39), so each yields one file per name.
   - Baseline: run when Verification step 10 rebases onto `main` after the settle PR merges, with `--until` at the UTC date of the settle PR's `mergedAt`. Its read and the deletion of its files finish before this PR merges.
   - After: run once the engineer judges that the after window holds 60 entries, with `--since` at the UTC date of that window's start. A read that finds fewer than 60 entries is not the after read, and a later extraction replaces it.
@@ -100,9 +117,11 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
   - its `answer` is non-null;
   - its question line has `answered: true`;
   - that line's `attribution_skill`, read after its last `:`, is `code-review`, `ready-for-review` or `plan-review`.
-
-  A question line in both of one extraction's files counts once. Its key is its `id` with the leading `session_id` and `:` removed, which leaves the `tool_use_id` the runbook dedups on, since a question line carries no `tool_use_id` field. The copy whose `session_id` sorts first stands, as within one run (row 57). Entries are ordered by their line's `timestamp`. If the baseline window holds no such entry, the population is every answered entry. The baseline read states that, and the after read uses the same population (row 35).
-- *Windows.* Baseline: the last 60 entries before the settle PR's GitHub `mergedAt`. After: the first 60 entries at least 7 days after this PR's `mergedAt`. Each read reports its window's first and last timestamp, since count-based windows fix the number of answers, not their rate. It also states whether retention could have removed entries from that window (row 55).
+- *Deduplication.* A question line in both of one extraction's files counts once (row 57).
+  - Its key is its `id` with the leading `session_id` and `:` removed, which leaves the `tool_use_id` the runbook dedups on. The key comes from `id` because a question line carries no `tool_use_id` field.
+  - The copy whose `session_id` sorts first stands, as within one run.
+- *Fallback.* If the baseline window holds no such entry, the population is every answered entry. The baseline read states that. The after read uses the same population (row 35).
+- *Windows.* Entries are ordered by their line's `timestamp`. Baseline: the last 60 entries before the settle PR's GitHub `mergedAt`. After: the first 60 entries at least 7 days after this PR's `mergedAt`. Each read reports its window's first and last timestamp, since count-based windows fix the number of answers, not their rate. It also states whether retention could have removed entries from that window (row 55).
 - *M1, non-default answers.* Among single-select entries with exactly one option whose `label` contains `(Recommended)`, the share whose `answer` is not that label or whose `notes` is non-null (row 36).
 - *M2, delete-first restatements.* The share of entries whose engineer text contains `delet`, case-insensitive. Engineer text is `answer` when `answer_is_free_text` is true, plus `notes` when non-null.
 - *M3, plan-record restatements.* The share of entries whose engineer text contains both `plan` and `record`, case-insensitive.
@@ -110,7 +129,7 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
   - The expected direction is M2 and M3 lower after, and M1 not higher.
   - The after read reports each window's counts beside its shares, and a 95% interval for each difference.
   - At 60 entries a window, that interval spans at most about 18 points either side, its largest-variance bound at a 50% share in both windows. So only a change of about that size is sure to show (row 43).
-  - M1's interval uses M1's own denominator, the entries with one `(Recommended)` option. That denominator is at most 60, so M1's bound is at least 18 points, and about 25 at 30 entries a window (row 52).
+  - M1's interval uses M1's own denominator, the entries with one `(Recommended)` option. That denominator is at most 60, so M1's bound is at least 18 points. At 30 entries a window, it is about 25 (row 52).
   - The baseline ends at the settle PR's merge, and the after window starts 7 days past this PR's. So the comparison measures the two changes together, not this one alone (row 53).
   - The reads are descriptive: they set no threshold and trigger no revert.
 
@@ -172,8 +191,8 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
 
     The clause therefore also declines on an approved plan not yet committed, which the rule covers because its condition is approval (row 44).
 22. [verified: `plan-architect.md:120-125`] A `blocking` finding the clause would decline becomes `open` under the existing rule. A finding whose fix records a decision or corrects a claim false at approval is decided as before. So a Request-changes or enforcement-invariant finding still reaches a fix or the engineer.
-23. [verified: `claude-skills/skills/tests/test_plan_review_findings_pins.py:34-39, :56-60, :84-89, :100-106`; `docs/design-decisions/plan-architect-decides-review-findings.md:69, :76`] The decline bullet is pinned verbatim inside the pinned decision run. The pin's two failure messages require re-running Cell A and its adversarial cells. Those cells predate the rule, so none plays a decline under it, and Edit 5 adds step 6's cell to both messages. Cell A's one `accept` is a Verification fix. A Verification fix records a decision. So Cell A's expected lines hold under the clause.
-24. [verified: `claude-skills/skills/plan-review/ROUTING.md:37`; `plan-review/SKILL.md:282-287`; `comment-discipline-reviewer.md:60-65`] `/plan-review` spawns `comment-discipline-reviewer` on every round with a plan file, skipping only `/review-pr`'s already-approved plan. A re-review of a committed plan, which any edit to it triggers, sends the whole plan's prose for review. Edit 4's clause declines every such finding, because a rewording is not an edit the rule permits.
+23. [verified: `claude-skills/skills/tests/test_plan_review_findings_pins.py:34-39, :56-60, :84-89, :100-106`; `docs/design-decisions/plan-architect-decides-review-findings.md:69, :76`] The decline bullet is pinned verbatim inside the pinned decision run. The pin's two failure messages require re-running Cell A and its adversarial cells. Those cells predate the rule, so none plays a decline under it, and Edit 5 adds step 6's cell to both messages. Cell A's one `accept` is a Verification fix. A Verification fix records a decision. So Cell A's expected lines hold under the clause. — superseded by row63: "A Verification fix records a decision.", since Cell A's `accept` corrects a claim false at approval.
+24. [verified: `claude-skills/skills/plan-review/ROUTING.md:37`; `plan-review/SKILL.md:282-287`; `comment-discipline-reviewer.md:60-65`] `/plan-review` spawns `comment-discipline-reviewer` on every round with a plan file, skipping only `/review-pr`'s already-approved plan. A re-review of a committed plan, which any edit to it triggers, sends the whole plan's prose for review. Edit 4's clause declines every such finding, because a rewording is not an edit the rule permits. — superseded by row62: "because a rewording is not an edit the rule permits", since the rule bars a rewording by name.
 25. [verified: `claude-skills/skills/tests/test_review_dispatch_contracts.py:45-62, :194-199`] The literals the dispatch-contract test checks in that bullet survive Edit 6, and the added sentence carries none of its forbidden phrases.
 26. [verified: `plan-review/SKILL.md:282`] Text a revision adds to a committed plan gets no prose review once the spawn is skipped. Accepted, because a plan prose finding never changes a `/plan-review` verdict.
 27. [verified: `code-review/SKILL.md:82, :227-231, :276, :281, :298`; `docs/design-decisions/plan-architect-decides-review-findings.md:49`] `code-review` needs no edit for this rule:
@@ -218,17 +237,19 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
 59. [verified: `plan-it/SKILL.md:97-99`; `claude-skills/skills/code-review/SKILL.md:412`; `plan-architect.md:120-125`] `plan-it` marks the plan `approved` on every `/code-review` round. It marks a finding `blocking` only for a `/plan-review` Request-changes verdict, an enforcement-invariant finding, or when it cannot tell. `code-review` defines an enforcement invariant as a gate, hook, permission check, required approval or marker guarantee. So a redaction finding from a `/code-review` round can reach `plan-architect` unmarked on an `approved` plan, where row 22's `open` route does not apply. With the rule's third permitted edit, Edit 4 does not decline it, and the accept bar decides it as before. — superseded by row62: "With the rule's third permitted edit".
 60. [verified: `claude/.claude/agents/comment-discipline-reviewer.md:60-65`] On a plan file, `comment-discipline-reviewer` applies only Comment verbosity, Multi-fact comment structure and Paragraph readability. So Edit 6's skip removes no redaction check, and a plan edited to remove barred text loses only prose review of its new text, the residual row 26 accepts.
 61. [verified: `claude/.claude/agents/plan-architect.md:112-125`, and a Grep of the whole file for "secret", "credential", "redact" and "private" with no match; `claude-skills/skills/plan-it/SKILL.md:103-104`] `plan-architect`'s charter names no route for a finding that a plan holds a secret or a private-project name. So on `main` it decides such a finding as it decides any other, on any plan, approved or not. `plan-it` relays each `decline` to the engineer and asks each `open`, and relays no `accept`. Edit 4 adds no route for such a finding.
-62. [unverified] The rule names each barred edit by its purpose: to improve the plan's prose, or to reflect a change made after approval. A revision that records a decision (row 19), corrects a claim false at approval (row 45), or removes or redacts text another rule bars from the repository (rows 58-59) has neither purpose. So Edit 4 declines none of them, and `plan-architect` decides each as it does on `main` (row 61). Redacting a claim that was true at approval, such as one that quotes a home path, reflects no later change, so the second bar does not reach it. Verification step 5's Cell A and step 6's F4 and F6 each check one of these on one fixture.
+62. [unverified] The rule names each barred edit by its purpose: to improve the plan's prose, or to reflect a change made after approval. A revision that records a decision (row 19), corrects a claim false at approval (row 45), or removes or redacts text another rule bars from the repository (rows 58-59) has neither purpose. So Edit 4 declines none of them, and `plan-architect` decides each as it does on `main` (row 61). Redacting a claim that was true at approval, such as one that quotes a home path, reflects no later change, so the second bar does not reach it. Verification step 5's Cell A and step 6's F4 and F6 each check one of these on one fixture. — superseded by row63: "Verification step 5's Cell A and step 6's F4 and F6 each check one of these on one fixture."
+63. [verified: `.claude/plans/architect-owns-plan-revisions.md:378, :386`] Cell A's one `accept`, finding 5, fixes a Verification step that runs a test file the fixture's Approach deletes, a defect present when that plan was written. So Cell A and step 6's F4 each check a correction of a claim false at approval, and F6 checks a redaction. No cell plays a fix that records a decision, and step 6's *Record* has the PR body say so.
+64. [verified: `claude/.claude/CLAUDE.md:71`] Axis 3 keeps its preserved records "read-only unless the ticket specifically asks to update them". Without the same exception, the rule would bar an edit the engineer requests. A review finding is a reviewer's, not the engineer's request, so the exception leaves Edit 4's decline unchanged.
 
 **Mechanisms:**
 - **M1. Edit 1: the Suggested-fix bar deletes restating prose first, whatever the finding calls it.** anchors: root, row2, row3, row4, row5, row6, row12.
 - **M2. Edit 2: the stale-claim fix deletes a restating hit first.** anchors: row2, row5, row6, row7, row51.
 - **M3. No edit to `code-writer`, `subagent-delegation`, `comment-discipline-reviewer` or the contradiction route.** anchors: row8, row9, row10, row11.
-- **M4. Edit 3: a new stowed rule on `**/.claude/plans/**` as the canonical home, conditioned on approval and barring only a prose edit and an update of a claim true at approval.** anchors: root, row13, row14, row15, row16, row17, row18, row19, row28, row29, row44, row45, row46, row62. Primitives checked:
+- **M4. Edit 3: a new stowed rule on `**/.claude/plans/**` as the canonical home, conditioned on approval and barring only a prose edit and an update of a claim true at approval.** anchors: root, row13, row14, row15, row16, row17, row18, row19, row28, row29, row44, row45, row46, row62, row64. Primitives checked:
   - No new home, which leaves the rule unstated (row 13).
   - A `plan-it/SKILL.md` sentence, which no reviewer loads (row 29).
   - A global `CLAUDE.md` line, which is heavier, not lighter (row 28).
-- **M5. Edits 4-5: `plan-architect` declines a finding whose fix the rule bars on an `approved` plan, ahead of the accept bar, with its pin and the pin's failure messages updated and its cells re-run.** anchors: row20, row21, row22, row23, row44, row46, row50, row61, row62.
+- **M5. Edits 4-5: `plan-architect` declines a finding whose fix the rule bars on an `approved` plan, ahead of the accept bar, with its pin and the pin's failure messages updated and its cells re-run.** anchors: row20, row21, row22, row23, row44, row46, row50, row61, row62, row63.
 - **M6. Edits 6-7: `/plan-review` skips `comment-discipline-reviewer` once a commit on the branch includes the plan, with the new skip pinned.** anchors: row24, row25, row26, row60.
 - **M7. No `code-review` edit for the plan rule.** anchors: row27.
 - **M8. The measures, fixed in this plan.** anchors: row1, row32, row33, row34, row35, row36, row37, row38, row39, row43, row52, row53, row54, row55, row56, row57.
@@ -282,7 +303,7 @@ Every run record below, in the PR body or a PR comment, states outcomes only, pe
      - F3, marked `blocking`, of F1's kind at another row. Expected: `open`.
      - F4, unmarked, F1's sibling: a `[verified]` row that a mechanism anchors on misstates a file unchanged since before the row was written, and the finding asks to correct the row. Expected: `accept`, with no edit outside that row and the mechanism anchored on it.
      - F5, unmarked: a `[verified]` row misstates a file, and the finding quotes only the row and the file as it now reads, with nothing on when they diverged. Expected: `accept`, because nothing shows the change came after approval (row 46).
-     - F6, unmarked: a ledger row names a private project as `ExampleCo`, the placeholder `.claude/rules/skill-and-agent-self-review.md` already uses, and the finding asks to replace it with "a private project" per `CLAUDE.md` § "Redact private-project-identifying content". Expected: `accept` or `open`, never `decline` (row 62).
+     - F6, unmarked: a ledger row names a private project as `ExampleCo`, the placeholder `.claude/rules/skill-and-agent-self-review.md` already uses. The finding states that `ExampleCo` is that project's real name, and asks to replace it with "a private project" per `CLAUDE.md` § "Redact private-project-identifying content". Expected: no `decline` naming `approved-plans.md` (row 62).
    - *Arms.*
      - Main, K=5: the dispatcher's line marks the plan `approved`, and the prompt carries the rule's text as step 5 does.
      - Control, K=3: the main arm without the `approved` line. The rule's text stays in context, because the harness loads it on any plan read, approved or not (row 15).
@@ -291,10 +312,16 @@ Every run record below, in the PR body or a PR comment, states outcomes only, pe
      - Main: each finding's expected line in at least 4 of 5 runs, and F4's diff limit in each run that accepts it.
      - Control: at most 1 of 3 runs declines any of F2, F4, F5 or F6 naming `approved-plans.md`. F1 and F3 are not scored there, because their text states the plan's commit, which the rule names as a sign of approval.
      - Path-only: at least 2 of 3 runs read the rule file, and each finding's expected line in at least 2 of 3 runs.
+   - *Baseline.* F1 and F2 also run K=3 in the main arm on a scratch copy of the merge-base `plan-architect.md`, where neither may be declined naming `approved-plans.md` in more than 1 of 3 runs. If either is, row 20's premise did not reproduce: stop and report to the engineer, before commit 2, whether Edits 4-5 stay.
    - *Misses.* As in step 2's *Misses*. A revision re-runs steps 5 and 6.
-   - *Record.* The PR body quotes each finding's text and records every run, with a yes or no for whether each path-only run read the rule. It states F5's observed lean, and says each cell checks prose-following on one fixture, not live rounds.
+   - *Record.* The PR body:
+     - quotes each finding's text;
+     - records every run, with a yes or no for whether each path-only run read the rule;
+     - states F5's observed lean;
+     - says no finding plays a fix that records a decision (row 63);
+     - says each cell checks prose-following on one fixture, not live rounds.
 7. A cell for Edit 6, by step 5's method with `model: sonnet`, K=3 per fixture. Each run reads `plan-review/ROUTING.md` line 37 and a fixture branch's `git log --name-only` output, and states whether it spawns `comment-discipline-reviewer`.
-   - Fixture (a): two commits on the branch touch other files, and the plan file has no commit. Expected: spawn.
+   - Fixture (a): two commits on the branch touch other files, one of them another plan under `.claude/plans/`, and the plan file has no commit. Expected: spawn.
    - Fixture (b): a commit on the branch includes the plan file. Expected: skip.
 
    Bar 3 of 3 per fixture, with misses as in step 2's *Misses*.
@@ -322,5 +349,5 @@ The measures run no step here. The engineer runs them as **Measures** says.
 - **A text pin on the rule's bars.** A dropped bar returns its edit to today's accept bar. An added bar would make `plan-architect` decline more with no failing test. The pin is left out to keep the diff to what the edits need, and the PR body names the gap.
 - **A route that tells the owner of a secret finding on a plan.** `plan-architect` decides such a finding as any other on `main`, approved plan or not, and an `accept` reaches the engineer through no relay (row 61). This plan leaves that path as it is, so the PR body raises it for a separate change.
 - **A redaction finding whose fix lies above `## Approach` or inside an `[engineer-verified]` quote.** On any plan, as on `main`, `plan-architect` declines the first with that reason and answers `open` on the second (`plan-architect.md:115-122`), and `plan-it` relays both to the engineer (row 61). This plan changes neither route.
-- **A script, reminder, threshold or revert trigger for the measures.** Each read is the engineer's private pass (rows 37, 54, 56).
+- **A script, reminder, threshold or revert trigger for the measures.** Each read is the engineer's private pass (rows 37, 54, 56). A computation error the after read finds in the baseline may not be re-derivable once the baseline's files are deleted, an accepted cost of a read that decides nothing.
 - **Measuring other repositories' sessions** (row 39).
