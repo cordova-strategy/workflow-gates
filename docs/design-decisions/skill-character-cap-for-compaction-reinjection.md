@@ -2,7 +2,7 @@
 
 *2026-12-12.*
 
-`check-skill-length.sh` caps every gated `SKILL.md` at one character count, counted over the whole file with its frontmatter. `limit_for` in that hook holds the number, and this file is the one home for why the cap exists and why it has that value. `plan-review/ROUTING.md` and `pr-description/DEFAULT_TEMPLATE.md` keep line caps, because their skills Read them at runtime and the cut below applies to invoked skills only. `ROUTING.md` is over 19,000 characters and far under its 500-line cap, so a character cap would freeze it for a reason that does not apply to it.
+`check-skill-length.sh` caps every gated `SKILL.md` at one character count, counted over the whole file with its frontmatter. `limit_for` in that hook holds the number, and this file is the one home for why the cap exists and why it has that value. `plan-review/ROUTING.md` and `pr-description/DEFAULT_TEMPLATE.md` keep line caps, because their skills Read them at runtime and the documented cut names invoked skills only. `ROUTING.md` is over 19,000 characters and far under its 500-line cap, so a character cap would freeze it for a reason that does not apply to it.
 
 ## Why a cap exists
 

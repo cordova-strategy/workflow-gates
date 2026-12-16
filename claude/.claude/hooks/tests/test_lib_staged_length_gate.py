@@ -23,7 +23,7 @@ from ._lib_sh_helpers import (
     isolated_git_config,  # noqa: F401  # autouse fixture: pytest applies it to this module through the import
 )
 
-# Code points that take three and four UTF-8 bytes. TWO_BYTE_CHARACTER comes from the shared helpers.
+# Code points that take three and four UTF-8 bytes.
 THREE_BYTE_CHARACTER = "€"
 FOUR_BYTE_CHARACTER = "\U0001F600"
 

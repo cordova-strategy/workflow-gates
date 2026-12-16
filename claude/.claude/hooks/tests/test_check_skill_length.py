@@ -77,9 +77,9 @@ def staged_character_count(repo: Path, relative_path: str) -> int:
     return len(staged_bytes.decode())
 
 
-def commit_decision(repo: Path, *, cwd: Path | None = None, extra_env: dict | None = None) -> str:
+def commit_decision(repo: Path, *, extra_env: dict | None = None) -> str:
     return run_hook(
-        CHECK_SKILL_LENGTH_HOOK, bash_input("git commit -m foo"), cwd=cwd or repo, extra_env=extra_env
+        CHECK_SKILL_LENGTH_HOOK, bash_input("git commit -m foo"), cwd=repo, extra_env=extra_env
     )
 
 
@@ -410,9 +410,9 @@ class TestCheckSkillLength:
             "vendor/claude-skills/skills/code-review/SKILL.md",
         ],
     )
-    def test_every_skill_md_path_shares_the_one_character_cap(self, isolated_home, tmp_path, skill_path):
-        """limit_for() holds no per-skill override: each path is committed at the cap, grows by
-        one character and denies."""
+    def test_sampled_skill_md_paths_all_take_the_one_cap(self, isolated_home, tmp_path, skill_path):
+        """No sampled SKILL.md path has its own cap: at the cap, one more character denies. The
+        `vendor/` copy also pins that the gate's path pattern reaches a prefixed copy."""
         repo = make_repo_with_skill_at(tmp_path, skill_path, SKILL_CHARACTER_CAP)
         _stage_file(repo, skill_path, character_lines(ONE_OVER_CAP))
         reason = commit_reason(repo)

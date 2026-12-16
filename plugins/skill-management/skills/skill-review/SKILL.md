@@ -76,7 +76,7 @@ After a `TRIGGER`-block change, run `scripts/venv-run.sh python3 evals/run_skill
 
 ## 4. Length and the behavior test
 
-A `SKILL.md` is at most **19,000 characters**, counting the whole file. Claude Code keeps only the first 5,000 tokens of each invoked skill when it re-attaches skills after a compaction, and 19,000 sits a margin below that cut. Other files target **200 lines** (diminishing returns past 300).
+A `SKILL.md` is at most **19,000 characters**, counting the whole file. Per the Claude Code skills docs, Claude Code keeps only the first 5,000 tokens of each invoked skill when it re-attaches skills after a compaction, and 19,000 sits a margin below that cut. Other files target **200 lines** (diminishing returns past 300).
 Skill bodies are advisory; hooks and structural tests are
 deterministic. When a rule can be encoded mechanically, prefer
 mechanical enforcement.
