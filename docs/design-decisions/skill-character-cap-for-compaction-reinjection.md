@@ -58,7 +58,7 @@ A confirming run meets three checks:
 
 A byte cut would make the gate's character unit the wrong unit. Any run that fails a check, times out, exits non-zero or finds no transcript goes to the engineer, and its output is not posted publicly.
 
-Issue #1686 holds the re-run procedure. The session working that issue re-runs the eval when `claude --version` differs from the last version a run confirmed on it. No one owns the re-run once the issue closes.
+The session working issue #1686 re-runs the eval when `claude --version` differs from the last version a run confirmed on it. No one owns the re-run once the issue closes.
 
 `transcript-analysis.py skill-reinjection --this-repo` prints the shortest and longest cut copy of a tracked skill in code points, UTF-16 units and UTF-8 bytes, and it serves as a canary:
 
