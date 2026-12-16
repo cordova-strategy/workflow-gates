@@ -1,9 +1,8 @@
-"""The reviewer-yield command family: cmd_reviewer_yield and every helper
-used only by it, plus the two symbols review-trace and subagent-mix still
-reach back into.
+"""The reviewer-yield command family: cmd_reviewer_yield and its helpers.
 
-Imports corpus, pricing, render, and scope by module (attribute access, not
-by name) -- see scope.py's own top-of-file comment for why.
+Imports corpus, orchestrator_spawns, pricing, redaction, render, review_rounds,
+and scope by module (attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -15,7 +14,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, pricing, redaction, render, scope
+from transcript_analysis import corpus, orchestrator_spawns, pricing, redaction, render, review_rounds, scope
 
 # Exact-name reviewers (no staff- prefix) counted in review-trace and reviewer-yield.
 _REVIEWER_PREFIX = "staff-"
@@ -496,6 +495,108 @@ def _reviewer_yield_cited_keys(
     return keys
 
 
+def _in_dispatch_window(rec: dict, since_ts: float | None, until_ts: float | None) -> bool:
+    """True when rec's timestamp lies in [since_ts, until_ts). A record with
+    no parseable timestamp is outside any bounded window."""
+    if since_ts is None and until_ts is None:
+        return True
+    rec_ts = corpus._parse_ts(rec.get("timestamp"))
+    if rec_ts is None:
+        return False
+    if since_ts is not None and rec_ts < since_ts:
+        return False
+    return until_ts is None or rec_ts < until_ts
+
+
+def _is_at_or_after(rec: dict, until_ts: float | None) -> bool:
+    """True when rec's timestamp parses to a value at or after until_ts."""
+    if until_ts is None:
+        return False
+    rec_ts = corpus._parse_ts(rec.get("timestamp"))
+    return rec_ts is not None and rec_ts >= until_ts
+
+
+def _spawn_tool_use_ids(transcript_records: list) -> set[str]:
+    """The id of every Agent/Task tool_use block on an assistant record of
+    one transcript, whatever its subagent type. A record, message, content or
+    block of an unexpected shape, and an id that is not a non-empty str, are
+    skipped."""
+    ids: set[str] = set()
+    for rec in transcript_records:
+        if not isinstance(rec, dict) or rec.get("type") != "assistant":
+            continue
+        message = rec.get("message")
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            if block.get("name") not in pricing._SPAWN_TOOL_NAMES:
+                continue
+            block_id = block.get("id")
+            if isinstance(block_id, str) and block_id:
+                ids.add(block_id)
+    return ids
+
+
+class _OrchestratorRead(NamedTuple):
+    """What one session's orchestrator transcripts contribute, as ids and counts only.
+
+    spawn_tool_use_ids: every spawn id on a readable orchestrator transcript,
+      the ids a nested dispatch must be among to be scored.
+    transcripts_read / read_errors: distinct in-window spawns whose transcript
+      was / was not readable. A spawn with no non-empty str id counts once per block.
+    """
+
+    spawn_tool_use_ids: set[str]
+    transcripts_read: int
+    read_errors: int
+
+
+def _read_orchestrator_rounds(
+    jsonl: Path, records: list[dict], dispatch_index: dict[str, tuple[Path, str | None]],
+    since_ts: float | None, until_ts: float | None,
+) -> _OrchestratorRead:
+    """Read the own transcript of each review-orchestrator spawn on a main-thread
+    round-open record of one session.
+
+    The read is not bounded by since_ts: a round opened before the window can
+    still hold nested dispatches inside it. A round-open record at or after
+    until_ts is not read, because no nested dispatch inside the window can
+    follow it. Only a spawn whose own record is inside the window counts
+    toward the read and read-error counts.
+    """
+    main_records = [rec for rec in records if render._is_interpretable(rec)]
+    # Only the index of a record carrying a spawn block is consumed, so raw, non-deduped records are safe.
+    round_open_indices = [
+        open_idx for open_idx, _window_end, _skill in review_rounds.detect_round_windows(main_records)
+        if not _is_at_or_after(main_records[open_idx], until_ts)
+    ]
+    spawn_tool_use_ids: set[str] = set()
+    read_ids: set[str] = set()
+    unreadable_ids: set[str] = set()
+    unreadable_without_id = 0
+    for spawn in orchestrator_spawns.iter_spawn_transcripts(
+        jsonl, main_records, round_open_indices, dispatch_index=dispatch_index,
+    ):
+        in_window = _in_dispatch_window(main_records[spawn.spawn_idx], since_ts, until_ts)
+        if spawn.records is None:
+            if not in_window:
+                continue
+            if spawn.tool_use_id is None:
+                unreadable_without_id += 1
+            else:
+                unreadable_ids.add(spawn.tool_use_id)
+            continue
+        spawn_tool_use_ids |= _spawn_tool_use_ids(spawn.records)
+        if in_window:
+            read_ids.add(spawn.tool_use_id)
+    return _OrchestratorRead(spawn_tool_use_ids, len(read_ids), len(unreadable_ids) + unreadable_without_id)
+
+
 def compute_reviewer_yield_data(
     session_iter,
     since_ts: float | None = None,
@@ -505,6 +606,15 @@ def compute_reviewer_yield_data(
     cmd_reviewer_yield's own report and cost-ledger's per-week
     reviewer_gap_pp, extracted so the two share one pass over session_iter
     instead of two implementations kept in sync by hand.
+
+    Scores every main-thread reviewer dispatch, plus each reviewer dispatch
+    that sits on the own transcript of a main-thread review-orchestrator
+    spawn (see _read_orchestrator_rounds). A reviewer nested under any other
+    subagent type is not scored. The returned dict also carries three
+    per-session-distinct coverage counts, summed across sessions:
+    orchestrator_transcripts_read, orchestrator_transcript_read_errors and
+    orchestrator_reviewer_dispatches_unresolved (a nested reviewer dispatch on
+    a read transcript with no subagent sidecar, which is not scored).
 
     since_ts/until_ts are explicit epoch-second boundaries (until_ts
     exclusive) rather than _parse_since_nd_arg's relative-day CLI parsing,
@@ -519,16 +629,27 @@ def compute_reviewer_yield_data(
     is a documentation-only contract: session_iter is an opaque iterator with
     no type signal of how it was built, so nothing here enforces it mechanically.
     """
-    # agent_type -> {dispatches, findings_found, zero_finding, unclassified, total_findings}
+    # agent_type -> {dispatches, findings_found, zero_finding, unclassified, total_findings, orchestrated}
     agg: dict[str, dict[str, int]] = defaultdict(
-        lambda: {"dispatches": 0, "findings_found": 0, "zero_finding": 0, "unclassified": 0, "total_findings": 0}
+        lambda: {
+            "dispatches": 0, "findings_found": 0, "zero_finding": 0, "unclassified": 0, "total_findings": 0,
+            "orchestrated": 0,
+        }
     )
-    # (agent_type, bucket) -> {cited, active, edited}
-    agg2: dict[tuple[str, str], dict[str, int]] = defaultdict(lambda: {"cited": 0, "active": 0, "edited": 0})
+    # (agent_type, bucket) -> {cited, active, edited, orchestrated_cited, orchestrated_active, orchestrated_edited}
+    agg2: dict[tuple[str, str], dict[str, int]] = defaultdict(
+        lambda: {
+            "cited": 0, "active": 0, "edited": 0,
+            "orchestrated_cited": 0, "orchestrated_active": 0, "orchestrated_edited": 0,
+        }
+    )
     meta_read_errors = 0
     transcript_read_errors = 0
     subagent_spawns = 0
     sidechain_turns = 0
+    orchestrator_transcripts_read = 0
+    orchestrator_transcript_read_errors = 0
+    orchestrator_reviewer_dispatches_unresolved = 0
 
     for jsonl, records in session_iter:
         dispatch_index, session_meta_read_errors = corpus._index_subagent_dispatches(jsonl)
@@ -541,28 +662,27 @@ def compute_reviewer_yield_data(
         # bookkeeping can't inflate Active for a dispatch with no real fix
         # work behind it. See cmd_reviewer_yield's docstring for which
         # writes that covers.
-        # Cost: measured at ~104s added wall-clock over a --since 30d run across
-        # every declared root (53.8s parent-only vs 157.7s subagent-inclusive;
-        # see docs/transcript-analysis.md).
+        # Cost: the pre-pass and the orchestrator read each re-parse files the merge already read.
         reviewer_scans = _scan_reviewer_transcripts(records, dispatch_index)
         reviewer_write_ids = _reviewer_write_tool_use_ids(reviewer_scans)
         edit_index = _index_session_edits(records, since_ts, reviewer_write_tool_use_ids=reviewer_write_ids)
         overall_max_edit_ts = max(edit_index.values()) if edit_index else None
+        orchestrator_read = _read_orchestrator_rounds(jsonl, records, dispatch_index, since_ts, until_ts)
+        orchestrated_tool_use_ids = orchestrator_read.spawn_tool_use_ids
+        orchestrator_transcripts_read += orchestrator_read.transcripts_read
+        orchestrator_transcript_read_errors += orchestrator_read.read_errors
+        unresolved_tool_use_ids: set[str] = set()
 
         for rec in records:
             if rec.get("type") != "assistant":
                 continue
-            if bool(rec.get("isSidechain")):
+            is_nested = bool(rec.get("isSidechain"))
+            if is_nested:
                 sidechain_turns += 1
+                if not orchestrated_tool_use_ids:
+                    continue
+            if not _in_dispatch_window(rec, since_ts, until_ts):
                 continue
-            if since_ts is not None or until_ts is not None:
-                rec_ts = corpus._parse_ts(rec.get("timestamp"))
-                if rec_ts is None:
-                    continue
-                if since_ts is not None and rec_ts < since_ts:
-                    continue
-                if until_ts is not None and rec_ts >= until_ts:
-                    continue
             for block in ((rec.get("message") or {}).get("content") or []):
                 if not isinstance(block, dict) or block.get("type") != "tool_use":
                     continue
@@ -572,20 +692,31 @@ def compute_reviewer_yield_data(
                 stype = block_input.get("subagent_type") or ""
                 if not _is_reviewer_subagent_type(stype):
                     continue
-                tool_use_id = block.get("id") or ""
+                raw_tool_use_id = block.get("id")
+                if is_nested and not (
+                    isinstance(raw_tool_use_id, str) and raw_tool_use_id in orchestrated_tool_use_ids
+                ):
+                    continue
+                tool_use_id = raw_tool_use_id or ""
                 paired = dispatch_index.get(tool_use_id)
                 if paired is None:
+                    if is_nested:
+                        unresolved_tool_use_ids.add(tool_use_id)
                     continue  # no matching meta.json — excluded entirely, not "unclassified"
                 # The pre-pass above scans every reviewer dispatch resolvable
                 # through dispatch_index with no isSidechain/window filter, a
                 # strict superset of this loop's own filters — a lookup miss
-                # here would be a programming error, not a legitimate gap.
+                # here would be a programming error, not a legitimate gap. The
+                # pre-pass walks the same merged records, so a nested block
+                # this loop reaches always has a scan.
                 scan = reviewer_scans[tool_use_id]
                 if scan.read_error:
                     transcript_read_errors += 1
                 bucket, n = _classify_reviewer_verdict(scan.last_assistant_text)
                 row = agg[stype]
                 row["dispatches"] += 1
+                if is_nested:
+                    row["orchestrated"] += 1
                 if bucket == _REVIEWER_VERDICT_FINDINGS_FOUND:
                     row["findings_found"] += 1
                     row["total_findings"] += n
@@ -605,6 +736,8 @@ def compute_reviewer_yield_data(
                     continue
                 row2 = agg2[(stype, bucket)]
                 row2["cited"] += 1
+                if is_nested:
+                    row2["orchestrated_cited"] += 1
 
                 threshold = tool_result_ts.get(tool_use_id)
                 if threshold is None:
@@ -612,8 +745,13 @@ def compute_reviewer_yield_data(
                 if overall_max_edit_ts is None or overall_max_edit_ts <= threshold:
                     continue  # no qualifying edit anywhere in the session after this dispatch returned
                 row2["active"] += 1
+                if is_nested:
+                    row2["orchestrated_active"] += 1
                 if any(edit_index.get(k, float("-inf")) > threshold for k in cited_keys):
                     row2["edited"] += 1
+                    if is_nested:
+                        row2["orchestrated_edited"] += 1
+        orchestrator_reviewer_dispatches_unresolved += len(unresolved_tool_use_ids)
 
     return {
         "agg": agg,
@@ -622,15 +760,52 @@ def compute_reviewer_yield_data(
         "transcript_read_errors": transcript_read_errors,
         "subagent_spawns": subagent_spawns,
         "sidechain_turns": sidechain_turns,
+        "orchestrator_transcripts_read": orchestrator_transcripts_read,
+        "orchestrator_transcript_read_errors": orchestrator_transcript_read_errors,
+        "orchestrator_reviewer_dispatches_unresolved": orchestrator_reviewer_dispatches_unresolved,
     }
+
+
+def _orchestrator_coverage_line(data: dict) -> str | None:
+    """The line under table 1 counting orchestrator dispatches read and unread
+    and nested reviewers with no sidecar, or None when all three counts are
+    zero."""
+    read = data["orchestrator_transcripts_read"]
+    unreadable = data["orchestrator_transcript_read_errors"]
+    unresolved = data["orchestrator_reviewer_dispatches_unresolved"]
+    if not (read or unreadable or unresolved):
+        return None
+    return (
+        f"(review-orchestrator dispatches: {read:,} read, {unreadable:,} had no readable transcript;"
+        f" {unresolved:,} reviewer dispatches on a read transcript had no sidecar and are not counted)"
+    )
+
+
+def _orchestrated_active_share_line(data: dict) -> str | None:
+    """Table 2's footer: per bucket, the Active dispatches that a
+    review-orchestrator dispatch ran against all Active ones, summed across
+    agent types. None when no dispatch was run by an orchestrator."""
+    if not any(row["orchestrated"] for row in data["agg"].values()):
+        return None
+
+    def share(bucket: str) -> str:
+        bucket_rows = [counts for (_stype, row_bucket), counts in data["agg2"].items() if row_bucket == bucket]
+        orchestrated_active = sum(counts["orchestrated_active"] for counts in bucket_rows)
+        return f"{bucket} {orchestrated_active} of {sum(counts['active'] for counts in bucket_rows)}"
+
+    return (
+        "(Rates pool main-thread and review-orchestrator dispatches. Active from review-orchestrator dispatches:"
+        f" {share(_REVIEWER_VERDICT_FINDINGS_FOUND)}, {share(_REVIEWER_VERDICT_ZERO_FINDING)}.)"
+    )
 
 
 def cmd_reviewer_yield(args: argparse.Namespace) -> None:
     """Per-reviewer-agent-type dispatch-to-verdict yield, plus cited-path edit overlap.
 
-    Joins each main-thread reviewer-agent dispatch (Agent/Task tool_use with
+    Joins each reviewer-agent dispatch (Agent/Task tool_use with
     subagent_type in the reviewer set — _REVIEWER_PREFIX/_REVIEWER_EXACT_NAMES)
-    to its own subagent
+    on the main thread or on the own transcript of a main-thread
+    review-orchestrator dispatch to its own subagent
     transcript via subagents/<id>.meta.json's toolUseId field, then
     classifies that transcript's last assistant text (see
     _ReviewerTranscriptScan) as findings-found, zero-finding, or
@@ -680,6 +855,15 @@ def cmd_reviewer_yield(args: argparse.Namespace) -> None:
     of running its own pass over session_iter, so this report and
     cost-ledger's per-week reviewer_gap_pp can never drift apart.
 
+    Table 1's Orch column counts, of each row's dispatches, the ones a
+    main-thread review-orchestrator dispatch ran. Rows and rates pool both
+    paths, and Active/Edited are measured from each dispatch's paired
+    tool_result on both. A reviewer nested under any other subagent type is
+    not counted. A line under table 1 counts the orchestrator dispatches read
+    and unread and the nested reviewers with no sidecar, and a footer under
+    table 2 gives the orchestrated share of Active. Each prints only when
+    its counts are non-zero.
+
     --until DATE bounds the dispatch-detection loop behind table 1 only.
     Table 2's own tool-result/edit indexes stay since_ts-only regardless of
     --until (see compute_reviewer_yield_data's own docstring), so its heading
@@ -710,10 +894,13 @@ def cmd_reviewer_yield(args: argparse.Namespace) -> None:
     title_bounds = f"{title_since}, through {until_label}" if until_label else title_since
     print(f"\n## Reviewer-agent yield ({title_bounds})\n")
 
+    coverage_line = _orchestrator_coverage_line(data)
     if not agg:
         print("No reviewer-agent dispatches found.")
         if meta_read_errors:
             print(f"  ({meta_read_errors:,} meta.json files failed to parse, excluded)")
+        if coverage_line:
+            print(f"  {coverage_line}")
         return
 
     agent_type_labels = (
@@ -724,17 +911,21 @@ def cmd_reviewer_yield(args: argparse.Namespace) -> None:
 
     # Findings is a lower bound: it sums parsed "Found <N> issues" counts plus
     # 0 for each uncounted "Approve with concerns"/"Request changes" verdict.
-    header = f"{'AgentType':<28} {'Dispatches':>10} {'Found':>7} {'Zero':>6} {'Unclass':>8} {'Findings':>9}"
+    header = (
+        f"{'AgentType':<28} {'Dispatches':>10} {'Orch':>5} {'Found':>7} {'Zero':>6} {'Unclass':>8} {'Findings':>9}"
+    )
     print(header)
     print("-" * len(header))
     for stype in sorted(agg):
         row = agg[stype]
         print(
-            f"{agent_type_labels[stype]:<28} {row['dispatches']:>10} {row['findings_found']:>7} "
-            f"{row['zero_finding']:>6} {row['unclassified']:>8} {row['total_findings']:>9}"
+            f"{agent_type_labels[stype]:<28} {row['dispatches']:>10} {row['orchestrated']:>5} "
+            f"{row['findings_found']:>7} {row['zero_finding']:>6} {row['unclassified']:>8} {row['total_findings']:>9}"
         )
     if meta_read_errors:
         print(f"\n  ({meta_read_errors:,} meta.json files failed to parse, excluded)")
+    if coverage_line:
+        print(f"\n  {coverage_line}")
 
     print(f"\n## Reviewer-agent cited-path edit overlap ({title_since})\n")
     if until_label:
@@ -768,6 +959,9 @@ def cmd_reviewer_yield(args: argparse.Namespace) -> None:
                 f" {edited_s:>6} {rate_s:>12}"
             )
     print("\n  (Active/Edited count edits inside subagent transcripts too. A reviewer agent's own writes are excluded.)")
+    share_line = _orchestrated_active_share_line(data)
+    if share_line:
+        print(f"  {share_line}")
     if transcript_read_errors:
         print(f"\n  ({transcript_read_errors:,} reviewer transcripts failed to read, excluded from Cited)")
 
