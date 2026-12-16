@@ -290,23 +290,22 @@ def _normalize_cited_path(candidate: str, cwd: str) -> str | None:
     symlinks (e.g. macOS's /tmp -> /private/tmp) and would make the join key
     depend on where each analyst's clone lives, and an OSError from that
     traversal would embed the offending path in its message with no
-    top-level handler to catch it. The one exception is os.path.expanduser's
-    own pwd.getpwnam lookup for an "~otheruser" candidate (step 3, below) —
-    that candidate is discarded regardless of whether the lookup succeeds, so
-    it never affects the key of a candidate this function actually resolves.
+    top-level handler to catch it.
 
     Ordered steps (an implementer will get the order wrong otherwise):
       1. Strip a trailing ":line" or ":line:col" suffix.
       2. Reject a candidate with no directory separator — a bare "SKILL.md"
          is ordinary prose, not a path, and resolving it against `cwd` would
          manufacture a false in-repo match.
-      3. Expand a leading "~" lexically (os.path.expanduser). A candidate
-         still starting with "~" afterward is the unexpandable "~otheruser"
-         form and is discarded, not resolved via a directory-service lookup.
+      3. Replace a leading "~" of a "~/..." candidate with $HOME, a literal
+         substitution with no passwd lookup. A candidate is discarded when
+         $HOME is unset, empty, or not an absolute path. A "~name/..."
+         candidate is discarded, even when `name` is the analyst's own
+         login. Only a lookup could tell whether `name` is that login or
+         another user's.
          This runs before step 4 (relative-path resolution) because a
-         "~"-prefixed candidate is neither absolute nor genuinely relative —
-         expanduser is a no-op on a non-leading "~", so this must expand it
-         before anything joins it to `cwd`.
+         "~"-prefixed candidate is neither absolute nor genuinely relative,
+         so it must expand before anything joins it to `cwd`.
       4. Resolve ".." and relative segments against the **unstripped** `cwd`,
          for a candidate still relative after step 3. Must precede step 6:
          "../../../.venv/bin/pytest" (this repo's own CLAUDE.md idiom) means
@@ -325,9 +324,12 @@ def _normalize_cited_path(candidate: str, cwd: str) -> str | None:
         return None
 
     if path.startswith("~"):  # 3
-        path = os.path.expanduser(path)
-        if path.startswith("~"):
-            return None  # unexpandable "~otheruser/..." form
+        if not path.startswith("~/"):
+            return None  # "~name/...": its home needs a passwd lookup
+        home = os.environ.get("HOME")
+        if not home or not home.startswith("/"):
+            return None
+        path = home.rstrip("/") + path[1:]
 
     if not path.startswith("/"):  # 4 — still relative after step 3
         path = os.path.normpath(os.path.join(cwd, path))
