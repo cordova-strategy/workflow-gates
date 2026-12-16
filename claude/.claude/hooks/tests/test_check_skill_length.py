@@ -20,7 +20,6 @@ from helpers import (
     build_path_without,
     edit_input,
     init_git_repo,
-    init_git_repo_with_commit,
     link_bash_into,
     push_conflicting_edit_to_origin,
     resolve_conflicted_rebase,
@@ -214,24 +213,28 @@ class TestCheckSkillLength:
         assert "could not determine" in reason
 
     @pytest.mark.parametrize(
-        "inside_repository",
-        [pytest.param(True, id="repo-staging-no-gated-path"), pytest.param(False, id="outside-any-repo")],
+        ("working_dir_fixture", "inside_repository"),
+        [
+            pytest.param("shipping_repo", True, id="repo-staging-no-gated-path"),
+            pytest.param("non_repo_dir", False, id="outside-any-repo"),
+        ],
     )
     def test_missing_character_unit_denies_every_commit_once_and_allows_non_commits(
-        self, isolated_home, tmp_path, inside_repository
+        self, isolated_home, tmp_path, request, working_dir_fixture, inside_repository
     ):
         """A `_lib.sh` without the character unit would read `limit_for`'s character cap as no limit, so the
-        hook denies every commit. The deny is one JSON decision. The deny JSON plus the allow for `git status`
-        places the guard after the commit-shape check. Outside any repository, the deny places the guard before
-        the repository filter. In a repository that stages no gated path, `returncode == 0` pins the guard's own
-        `exit 0`, because a fall-through aborts at the staged length gate's bare read of the unit under `set -u`.
+        hook denies every commit.
+
+        - Both cases: the commit's stdout parses as exactly one JSON decision, so the guard denies once.
+        - Both cases: `git status` gets empty stdout while the commit is denied, which places the guard after
+          the commit-shape check.
+        - `outside-any-repo`: the deny places the guard before the repository filter.
+        - `repo-staging-no-gated-path`: `returncode == 0` pins the guard's own `exit 0`, because a fall-through
+          aborts at the staged length gate's bare read of the unit under `set -u`.
+
         The isolated `_lib.sh` is a new regular file that sources the real one and then unsets the unit, never a
         write through the symlink the builder creates."""
-        if inside_repository:
-            working_dir = init_git_repo_with_commit(tmp_path / "repo")
-        else:
-            working_dir = tmp_path / "not-a-repo"
-            working_dir.mkdir()
+        working_dir = request.getfixturevalue(working_dir_fixture)
         premise_run = subprocess.run(
             ["git", "-C", str(working_dir), "rev-parse", "--show-toplevel"],
             capture_output=True,

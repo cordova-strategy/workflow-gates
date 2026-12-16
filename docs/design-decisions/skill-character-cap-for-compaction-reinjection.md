@@ -38,7 +38,7 @@ The gate counts UTF-8 code points with `LC_ALL=C tr -d '\200-\277' | wc -c`, whi
 
 - **A total-budget drop.** Claude Code fills the 25,000-token combined budget from the most recently invoked skill, so it can drop any skill whole, a skill under the cap included. No per-file cap can prevent that.
 - **Text an invocation adds.** The gate cannot see an invocation's arguments, so a skill at the cap can still be cut if long arguments count toward the cut.
-- **A file a skill Reads.** Moving text to a co-located file shortens the `SKILL.md`, but compaction does not re-attach a Read result. The context-window passage names invoked skills only, and that a Read result is never re-attached is unverified. A split skill keeps working only if its re-attached body Reads the file again at the step that needs it.
+- **A file a skill Reads.** Moving text to a co-located file shortens the `SKILL.md`, but the context-window passage names only invoked skills as re-attached after a compaction. Whether compaction ever re-attaches a Read result is unverified, so a split skill can count on the file only if its re-attached body Reads it again at the step that needs it.
 - **An over-cap file that is not growing.** The gate denies only a file that is over its cap and grew past its base, so a file over the cap may shrink or hold and can still be cut. Issue #1686 is the plan for those files.
 
 ## Re-measuring the cut
