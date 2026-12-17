@@ -96,6 +96,15 @@ Two worked fixtures fix the fire condition to reach, not to sincerity or to the 
 
 The seventh tripwire (evidence restated across mechanisms) was added after a PR review flagged a plan-stage design where four mechanisms each independently restated the same claim and its measurement into different files with no site named as the home. The rule fires only on duplicated evidence — not on restated rule text (§4's no-shared-partials policy) and not on a compressed summary pointing at a named holding site. See `docs/design-decisions.md` §26 for the discriminator, the evidence ratio, and citations (including the source PR review comment and commit).
 
+The first tripwire (over-powered primitive) also fires when a lighter primitive's rejection cites ledger rows but none of them tagged `[verified` or `[engineer-verified`. Counting rejections alone let a plan pass by naming two rejected lighter primitives, whatever backed their reasons.
+
+- The tripwire reads each rejection whole, so one backed row among the rows it cites keeps it quiet. One reason that holds is enough to reject a primitive, and the spawned reviewers judge whether the backed one does.
+- A rejection that cites no row does not fire it, because such a rejection may rest on a design argument or an inline `path:line`, and a firing tripwire stops the review before any reviewer is spawned. The spawned domain reviewers grade those rejections through the question `ROUTING.md` puts to each of them.
+- When `ROUTING.md`'s skip rule leaves no domain reviewer spawned, nobody is asked that question, and the review's own B5 source check is the only check left on a rejection that cites no row.
+- The two-primitive threshold matches `plan-it` Step 5's rule for the plan author, so a plan that breaks that rule fails here instead of passing review.
+- `plan-it` holds the author to a wider bar: a reason resting on a fact that no such row backs rejects nothing, cited or not. The tripwire checks only the part of that bar a reader can see without a judgment call.
+- The wording passed a replay on seven synthetic plans before it shipped. `.claude/plans/plan-review-grades-rejected-alternatives.md` describes those plans and the bars the wording had to meet.
+
 Keep a paragraph here per tripwire. When Step 4 gains a rule and this section does not, the omission reads as "that rule has no recorded origin" — and the count drift is invisible until someone compares the two files line by line.
 
 ## Hook enforcement — 2026-05-05
