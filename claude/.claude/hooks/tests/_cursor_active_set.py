@@ -30,17 +30,20 @@ UNATTRIBUTED_HEADING_TEXT = "An unattributed-subagent deny"
 
 PARENT_ID = "conv-0000-4000-8000-12"
 
-# The roster types the rows use, and an allowlist table in the shape `install` records. `plan-architect`'s `tools:` line
-# omits Bash (claude/.claude/agents/plan-architect.md), and `general-purpose` has no agent file.
+# The roster types the rows use, and an allowlist table in the shape `install` records. `general-purpose` has no agent file.
 REVIEW_ONLY_TYPE = "staff-backend-engineer"
 PLAN_WRITER_TYPE = "plan-architect"
+# A roster type whose `tools:` line omits Bash (claude/.claude/agents/comment-discipline-reviewer.md). It holds Write,
+# which `plan-architect` does not, so a row that asserts a Write verdict must not reuse it unaware.
+NO_BASH_TYPE = "comment-discipline-reviewer"
 CODE_WRITER_TYPE = "code-writer"
 PERMISSIVE_TYPE = "general-purpose"
 # A table type whose list holds the MCP and web tools, named as the gate receives them.
 WEB_TOOLS_TYPE = "web-reader"
 AGENT_TOOLS_TABLE = {
     REVIEW_ONLY_TYPE: ["Read", "Grep", "Glob", "Bash", "Write"],
-    PLAN_WRITER_TYPE: ["Read", "Grep", "Glob", "Edit"],
+    PLAN_WRITER_TYPE: ["Read", "Grep", "Glob", "Bash", "Edit"],
+    NO_BASH_TYPE: ["Read", "Grep", "Glob", "Write"],
     CODE_WRITER_TYPE: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"],
     WEB_TOOLS_TYPE: ["Read", "MCP:fixture-tool", "WebFetch", "WebSearch"],
     "no-tools-line": None,

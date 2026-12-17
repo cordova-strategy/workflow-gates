@@ -9,6 +9,9 @@
 # writes are the findings file (agent-reviews/<agent>-<epoch>-<slug>.md,
 # via the Write tool) and anything under /tmp. Wired under both the Bash
 # and Edit|Write|MultiEdit PreToolUse matchers in settings.json.
+# A plan-writer agent's (_LIB_PLAN_WRITER_AGENTS) Bash calls take the same Bash
+# checks. Its Edit, Write and MultiEdit calls are left to
+# deny-plan-writer-off-plan-writes.sh.
 #
 # Motivation: a transcript scan found review-only agents mutating the tree
 # under review across every persona in the roster — `terraform fmt` (no
@@ -26,7 +29,9 @@
 # session started without a review-only `--agent`, code-writer,
 # general-purpose, or any agent not in the closed set) — this keeps it off the
 # latency budget for the overwhelmingly common call.
-# A review-only agent's command of several fragments can exceed the
+# A plan-writer's Bash call is the one non-review-only call it does not exit on.
+# A plan-writer's Edit, Write and MultiEdit calls exit there.
+# A review-only agent's or plan-writer's command of several fragments can exceed the
 # claude-hook-review per-fire budget (<100ms), stated in
 # plugins/claude-hook-review/skills/claude-hook-review/SKILL.md
 # § "7. Performance budget".
@@ -145,6 +150,12 @@
 #         cooperative grounds.
 #       - Each Bash-holding persona's "## Scratch execution" section is the
 #         current mitigation.
+#         - plan-architect.md's Bash paragraphs carry a subset of that section,
+#           its link rule included.
+#         - They omit its link-creating verb list, its plain-`cp` rule, its
+#           home-directory rule and its bar on writing into the tree under
+#           review, so for those shapes plan-architect has only this gate's
+#           checks.
 #       - Tests in test_deny_reviewer_tree_mutation.py pin this gap's current
 #         allow verdicts.
 #   - Combined short-option clusters (`sed -ni`, `perl -pi`) and GNU sed's
@@ -235,6 +246,10 @@
 #     exit status is checked and denies with an explicit message rather than
 #     falling through to this hook's normal "no gated fragment matched"
 #     allow path.
+#   - The six per-check deny strings that say "review-only agent" are
+#     class-specific wording a plan-writer also meets.
+#     Two of them, the quote-strip and fragment-split failures, end without the
+#     shared sanctioned-alternative sentence.
 
 set -uo pipefail
 
@@ -267,13 +282,13 @@ _lib_parse_tool_input_or_deny "could not parse tool-input JSON. Refusing to eval
 # jq failure before returning), so AGENT_TYPE is never empty here as a
 # silent read failure — only as a genuinely absent field.
 
-# Fast common-path exit, BEFORE any tool-specific work: a main session started
-# without a review-only `--agent`, code-writer, general-purpose, and every
-# agent outside the closed review-only set pass through unconditionally
-# regardless of tool or command.
-_lib_is_review_only_agent "$AGENT_TYPE" || exit 0
+# Fast common-path exit, before any tool-specific work, for every caller outside the review-only set except a plan-writer's Bash call.
+# A plan-writer's Edit, Write and MultiEdit exit here, because deny-plan-writer-off-plan-writes.sh confines them.
+_lib_is_review_only_agent "$AGENT_TYPE" \
+  || { [ "$TOOL_NAME" = Bash ] && _lib_is_plan_writer_agent "$AGENT_TYPE"; } \
+  || exit 0
 
-SANCTIONED_ALTERNATIVE="Reviewers are read-only on the tree under review. Treat a hook denial as final. Use Read, Grep, or Glob for a read the hook misjudges. Do not retry any other denied action through a script, another command form, or another tool. Confirm a claim by reading and tracing the code before running anything. Scratch work belongs only in a fresh directory you created under /tmp, holding only files you create there. Spell a /tmp path out literally, because this hook matches write targets as written. Never overwrite or replace an existing path, even one you created; write a new file under a new name instead. A write through a symlink or hard link changes the linked file, wherever it lives, so a /tmp path can still change a file outside /tmp. The only sanctioned in-tree write is the findings file (agent-reviews/<agent>-<epoch>-<slug>.md, via the Write tool)."
+SANCTIONED_ALTERNATIVE="Review-only and plan-writer agents are read-only on the tree they work in. Treat a hook denial as final. Use Read, Grep, or Glob for a read the hook misjudges. Do not retry any other denied action through a script, another command form, or another tool. Confirm a claim by reading and tracing the code before running anything. Scratch work belongs only in a fresh directory you created under /tmp, holding only files you create there. Spell a /tmp path out literally, because this hook matches write targets as written. Never overwrite or replace an existing path, even one you created; write a new file under a new name instead. A write through a symlink or hard link changes the linked file, wherever it lives, so a /tmp path can still change a file outside /tmp. A reviewer's only sanctioned in-tree write is its findings file (agent-reviews/<agent>-<epoch>-<slug>.md, via the Write tool). A plan-writer's is an Edit to an existing plan file directly under .claude/plans/, in MODE=plan-sections only."
 
 # Local to this hook, not _lib.sh: this prefix matcher is the only
 # in-place-edit-family word matcher without a second caller elsewhere.

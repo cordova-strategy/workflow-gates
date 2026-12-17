@@ -10,20 +10,20 @@ Today `plan-architect` holds `Read, Grep, Glob, Edit` (`claude/.claude/agents/pl
 
 ## Approach
 
-`plan-architect` gains `Bash`. `deny-reviewer-tree-mutation.sh` admits a plan-writer agent's `Bash` calls, and only those, to the Bash checks it already runs for review-only agents, so the architect gets the reviewers' command surface under one copy of their rules. Its `Edit` stays under `deny-plan-writer-off-plan-writes.sh` alone. That gate still confines it to plan files, except that a hard link the architect's own `Bash` creates under `.claude/plans/` passes its path check (rows 36, 50). Two short paragraphs in `plan-architect.md` say what to run and tell the architect to check a dispatcher's account of diff and ledger facts itself. They bar project test and lint runs and tell the architect to keep scratch work in one `/tmp` directory. The shapes the reviewer gate leaves open stay open for the architect, as they do for reviewers, and the plan records them as accepted debt (rows 36-38, 46).
+`plan-architect` gains `Bash`. `deny-reviewer-tree-mutation.sh` admits a plan-writer agent's `Bash` calls, and only those, to the Bash checks it already runs for review-only agents, so the architect gets the reviewers' command surface under one copy of their rules. Its `Edit` stays under `deny-plan-writer-off-plan-writes.sh` alone. That gate still confines it to plan files, except through two routes under `.claude/plans/` that the grant lets the architect use (rows 36, 50, 60). A hard link under `.claude/plans/` passes the gate's path check whoever made it, and the grant lets the architect make one. A create verb such as `touch` can make a new file there, which the gate then sees as an existing plan file. Two short paragraphs in `plan-architect.md` say what to run and tell the architect to check a dispatcher's account of diff and ledger facts itself. They bar project test and lint runs and tell the architect to keep scratch work in one `/tmp` directory. The shapes the reviewer gate leaves open stay open for the architect, as they do for reviewers, and the plan records them as accepted debt (rows 36-38, 46).
 
 **Design in brief.**
 - The admission is one condition at `deny-reviewer-tree-mutation.sh:274`. A plan-writer's `Edit`, `Write` and `MultiEdit` still exit there, because the reviewer Write/Edit arm would deny every plan-file `Edit` (row 9).
 - The gate's deny text names both agent classes and each class's one sanctioned in-tree write, the plan-writer's scoped to `MODE=plan-sections`. Today it names only a reviewer's findings file, written "via the Write tool", a tool the architect lacks (row 10).
 - The reviewer gate's tier stays `cooperative, irreversible`. A steered architect is outside the threat model (row 7).
-- The plan-writer gate records the new `Bash` route as a Known gap. That entry points at the reviewer gate's Known gaps as the carried set (row 55). It adds only the two routes that reach past the plan-writer gate's own confinement: a hard link the architect creates under `.claude/plans/`, and a nested `claude -p` session (rows 41, 50, 54).
+- The plan-writer gate records the new `Bash` route as a Known gap. That entry points at the reviewer gate's Known gaps as the carried set (row 55). It adds only the three routes that reach past the plan-writer gate's own confinement: a hard link the architect creates under `.claude/plans/`, a new file a create verb such as `touch` makes there, and a nested `claude -p` session (rows 41, 50, 54, 60).
 - The plan-writer gate never names the reviewer gate as its backstop, because that would lift the reviewer gate to `untrusted-input` (rows 16, 17).
-- The body carries the link rule that the reviewer gate's header names as the mitigation for its non-waived `/tmp` link gap (row 11). It carries only a subset of each persona's `## Scratch execution` section, so for the shapes the subset drops, the reviewer gate's own checks stand alone (row 53). The body also carries the persona program rule in one sentence (row 12) and the persona qualifier that read-only commands run bare, and it bars project test and lint commands (row 35).
+- The body carries the link rule that the reviewer gate's header names as the mitigation for its non-waived `/tmp` link gap (row 11). It carries only a subset of each persona's `## Scratch execution` section, so for the shapes the subset drops, the reviewer gate's own checks stand alone (row 53). The body also carries two persona rules: the program rule, in one sentence (row 12), and the qualifier that read-only commands run bare. It bars project test and lint commands (row 35).
 
 **Alternatives set aside.**
 - **Stricter allowlist.** The engineer selected parity instead (row 1). A `tools:` path specifier is undocumented for subagents, and a command specifier was not checked against vendor docs (row 27). The OS sandbox is not a lighter primitive here, because subagents "use the same sandbox configuration" as the parent session and frontmatter has no `sandbox` field (`docs/case-studies/claude-code-sandbox-write-boundary.md:184-190`).
 - **Extending the `SubagentStart` facts** (`announce-branch-review-history.sh`). That hook runs one fixed command as the dispatch starts, so it cannot supply a fact the architect needs only after reading the problem, such as `git log -S` on a symbol or a short probe (row 39).
-- **Closing, for the architect alone, the routes the reviewer gate leaves open.** That means a link-count check, an `ln`, `rm` or Delete deny, or a permission entry for a nested `claude -p`. The engineer declined guardrails beyond reviewer parity (rows 36-38).
+- **Closing, for the architect alone, the routes the reviewer gate leaves open.** That means a link-count check, an `ln`, `rm` or Delete deny, a deny of a create verb into `.claude/plans/`, or a permission entry for a nested `claude -p`. The engineer declined guardrails beyond reviewer parity (rows 36-38, 60).
 - **Adding `plan-architect` to `_LIB_REVIEW_ONLY_AGENTS`.** That routes its `Edit` into the reviewer Write/Edit arm and makes it a reviewer persona for the round-consult gate and recorder (row 14).
 - **A dedicated plan-writer Bash gate, or a Bash arm in `deny-plan-writer-off-plan-writes.sh`.** Either copies the fragment scan this gate keeps as local helpers (`deny-reviewer-tree-mutation.sh:278-404,498-684`), a second copy of the rules that row 2 rules out. The earlier "second invariant" objection does not apply, because a plan-writer's `Bash` shares the reviewer `Bash` invariant (row 26).
 - **A `settings.json` permission rule or agent-frontmatter hook.** Neither can key on agent identity for a dispatched subagent (G1).
@@ -112,6 +112,11 @@ Today `plan-architect` holds `Read, Grep, Glob, Edit` (`claude/.claude/agents/pl
 54. `[unverified]` A nested `claude -p` session is a top-level session, so the plan-writer's `tools:` line does not bound it, and `Skill`, `Write` and subagent dispatch are available there. Not checked against vendor docs. `enforce-marker-script-shape.sh:94-109` records the session's missing agent identity, not its tool set.
 55. `[verified: deny-reviewer-tree-mutation.sh:71-75,126-134,150-153]` The reviewer gate's Known gaps already list `rm`, `ln`, the source side of `mv`, an inline interpreter write, a tool's own output flag such as `git diff --output=<path>`, the glued, `>|` and command-substitution redirects, and `sed -ni`. `git show --output=<path>` is in the output-flag class. This list is the carried set the plan-writer gate's new entry points at.
 56. `[unverified]` How often an agent needs `git branch`, `git fetch`, `git worktree list`, `git stash list`, `git remote -v` or `git config --get` was not counted in this repo's transcripts. The architect that wrote this revision held no `Bash`, so the over-deny of row 44 is accepted at reviewer parity without a frequency (rows 1, 46).
+57. `[engineer-verified: "Add both files (Recommended)"]` `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py` joins this plan's Critical files. anchors: root
+58. `[engineer-verified: "Add both files (Recommended)"]` `code-file-size-exceptions.toml` joins this plan's Critical files. anchors: root
+59. `[engineer-verified: "Add the file (Recommended)"]` `claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py` joins this plan's Critical files. anchors: root
+60. `[engineer-verified: "Accept both as carried gaps (Recommended)"]` The engineer's selected label for whether `plan-architect`'s `Bash` reaching past the plan-writer gate's `Edit` confinement through a hard link under `.claude/plans/` and through a create verb such as `touch .claude/plans/new.md` stays a carried gap. anchors: root
+61. `[engineer-verified: "Proceed anyway"]` This plan goes ahead at its `Projected diff:` without a split. anchors: root
 
 **Mechanisms.**
 - **M1 — Admission.** Replace `deny-reviewer-tree-mutation.sh:270-274`'s comment and exit with the following. anchors: root, row1, row2, row9, row14, row26.
@@ -125,7 +130,7 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
 ```
 
 - **M2 — Deny text.** In `SANCTIONED_ALTERNATIVE`, the first sentence becomes "Review-only and plan-writer agents are read-only on the tree they work in." The last sentence becomes two: "A reviewer's only sanctioned in-tree write is its findings file (agent-reviews/<agent>-<epoch>-<slug>.md, via the Write tool). A plan-writer's is an Edit to an existing plan file directly under .claude/plans/, in MODE=plan-sections only." Every other sentence stays byte for byte, the four pinned ones included. The per-check deny strings that say "review-only agent" (lines 532, 553, 570, 592, 603 and 611) stay as written, and M6 records them as wording debt by choice. Four of the six end with `SANCTIONED_ALTERNATIVE`, whose new first sentence names both classes. `test_deny_reviewer_tree_mutation.py:721` and `test_transcript_denials.py:932-936` match their text, so a rewording would widen this diff to the transcript classifier's fixtures. anchors: row10.
-- **M3 — Header and comment sync.** anchors: row7, row11, row15, row16, row17, row25, row36, row37, row38, row41, row46, row50, row53, row54, row55.
+- **M3 — Header and comment sync.** anchors: row7, row11, row15, row16, row17, row25, row36, row37, row38, row41, row46, row50, row53, row54, row55, row60.
   - `deny-reviewer-tree-mutation.sh` header, one edit per location:
     - The Gate paragraph (lines 4-11) adds that a plan-writer agent's (`_LIB_PLAN_WRITER_AGENTS`) `Bash` calls take the same `Bash` checks, and that its Edit, Write and MultiEdit calls are left to `deny-plan-writer-off-plan-writes.sh`.
     - The fast-exit paragraph (lines 24-28) says the same.
@@ -134,7 +139,7 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
     - The tier line stays.
   - `deny-plan-writer-off-plan-writes.sh` header:
     - The scope lines (4-6) gain one line: "A plan-writer's Bash calls are outside this gate's scope (see Known gaps)."
-    - Known gaps gains the entry below. It points at the reviewer gate's Known gaps as the one carried set rather than restating them (row 55), and lists only the two routes past this gate's own confinement. It never calls the reviewer gate a backstop (row 16).
+    - Known gaps gains the entry below. It points at the reviewer gate's Known gaps as the one carried set rather than restating them (row 55), and lists only the three routes past this gate's own confinement (rows 50, 54, 60). It never calls the reviewer gate a backstop (row 16).
     - The tier line stays.
 
 ```bash
@@ -142,9 +147,11 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
 #     deny-reviewer-tree-mutation.sh checks them at its own cooperative tier, not as this gate's backstop.
 #     Every shape that gate's Known gaps list stays open to a plan-writer, and such a shape can change any file the user can write.
 #     Under the Cursor adapter, a Delete call reaches the hooks as `rm`, one of those shapes.
-#     Two routes also reach past this gate's own confinement:
-#       - A hard link a plan-writer creates under .claude/plans/ passes this gate's path check, as the hard-link entry above records.
+#     Three routes also reach past this gate's own confinement:
+#       - A hard link a plan-writer creates under .claude/plans/ passes this gate's path check, as any hard link there does regardless of when it was created.
 #         An Edit to that link changes the linked file only if the Edit tool writes in place, which is unverified.
+#       - A create verb deny-reviewer-tree-mutation.sh does not inspect, such as `touch`, `install` or `dd of=`, can make a new file under .claude/plans/.
+#         This gate then sees an existing file, so its bar on an Edit that names a missing file does not stop a later Edit there.
 #       - A nested `claude -p` session carries no agent type, so no agent-keyed gate, this one included, sees its calls.
 #         It is a top-level session, so the plan-writer's `tools:` line does not bound it.
 #     plan-architect.md's Bash paragraphs are the current mitigation, and they carry a subset of the persona scratch rules.
@@ -164,13 +171,13 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
   - A hook denial is reported as an unverified claim, so each mode's own channel carries it: an `[unverified]` row in `MODE=plan-sections`, and what the return did not verify in the other two modes. No stray note enters a plan-sections return.
   - The first paragraph's last sentence scopes it to a dispatcher's account and leaves the hook's history line to the existing **Review-ledger history** rules.
   - The draft carries a subset of the persona scratch rules (row 53). It stays at two short paragraphs, the size the engineer kept (row 48).
-  - The `## MODE=challenge` sentence at lines 226-227 ends "ignore any "Review-ledger history" line in your context, and run no `review-ledger.sh` command."
+  - The `## MODE=challenge` sentence at lines 226-227 gains the clause ", and run no `review-ledger.sh` command" after its closing words "line in your context". Its pinned copy moves with it (M5).
   - The review-ledger guard (lines 195-207) and every other mode section stay unchanged.
-- **M5 — Tests.** anchors: row9, row10, row11, row15, row20, row21, row22, row24, row38, row40, row53.
+- **M5 — Tests.** anchors: row9, row10, row11, row15, row20, row21, row22, row24, row38, row40, row53, row57, row58, row59, row60.
   - `test_deny_reviewer_tree_mutation.py`: a new class, parametrized over `plan_writer_agents()`.
-    - Deny: `git checkout -- x`, `cat > src/x`, `sed -i s/a/b/ src/x`, `scripts/venv-run.sh ruff format x.py`, and `echo x > agent-reviews/x.md`, since a plan-writer's `Bash` gets no findings-file exemption.
+    - Deny: `git checkout -- x`, `cat > src/x`, `sed -i s/a/b/ src/x`, `scripts/venv-run.sh ruff format x.py`, and `echo x > agent-reviews/x.md`, since the `Bash` arm has no `agent-reviews/` exemption for any agent (`deny-reviewer-tree-mutation.sh:665`).
     - Allow: `git diff`, `git --no-optional-locks status`, `wc -l README.md`, `~/.claude/scripts/review-ledger.sh show`, `mktemp -d /tmp/plan-architect.XXXXXX` and `echo x > /tmp/plan-architect.abc123/out.txt`.
-    - Carried-gap allows: `ln src/x .claude/plans/x.md` and `rm -- src/x`. They are pinned as the gate's header pins its `/tmp` link gap, so a later closure is deliberate. Each case's comment names it an accepted gap. The plan-writer gate's verdict on an `Edit` through such a link stays unpinned (Out of scope).
+    - Carried-gap allows: `ln src/x .claude/plans/x.md`, `touch .claude/plans/new.md` and `rm -- src/x`. They are pinned as the gate's header pins its `/tmp` link gap, so a later closure is deliberate. Each case's comment names it an accepted gap. The `touch` case pins the create-verb route (row 60). The plan-writer gate's verdict on an `Edit` through such a link stays unpinned (Out of scope).
     - Skip: a plan-writer's `Edit`, `Write` and `MultiEdit` on `/repo/src/main.py`, one parametrized id per tool, and its `Edit` on `/repo/.claude/plans/plan.md`, get no verdict from this hook.
     - Near-miss: `plan-architect-x` and `Plan-Architect` running `sed -i s/a/b/ src/x` get no verdict. That pins the composition of the two registry checks with the `Bash` clause.
     - A plan-writer deny reason carries the four pinned scratch sentences, `.claude/plans/` and `MODE=plan-sections`.
@@ -199,7 +206,18 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
       - Line 637: `reviewer-sed-i` denies for `{"review-only", "plan-writer"}`.
       - The new type's quoted-name constant goes beside `PLAN_WRITER_QUOTED`.
     - `test_cursor_adapter_install_check_state.py:100-104`: the drift fixture appends `Write`, renamed to match, with a docstring naming `Write` as the tool `plan-architect`'s line omits.
-- **M6 — Records and docs.** anchors: row7, row17, row23, row24, row25, row28, row29, row35, row38, row39, row40, row41, row43, row44, row46, row47, row50, row51, row52, row53, row55, row56.
+    - `test_cursor_adapter_gates_invariants.py` (row 59):
+      - The `plan-architect` type in `VALID_PAYLOAD` (lines 42-43), in the two malformed-table payloads (lines 55 and 58) and as the default type at line 183 becomes `NO_BASH_TYPE`. It is imported through the file's existing `_cursor_gates_helpers` import.
+      - Each of those payloads models a type without `Bash` making a `Bash` call, which `plan-architect` no longer is. The edit is for consistency with the sibling Cursor re-points.
+      - No test in the file can go red from M4, because the payloads are inline lists, not the real `tools:` line.
+      - Line 175's `plan-architect` sits inside an injection string, not a type name, and stays.
+  - `test_code_review_challenge_and_round_cap.py`: `_PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION` takes M4's `MODE=challenge` clause. The test is an exact-text change detector on that section, so any later edit to the sentence moves the pin with it (row 57).
+  - `code-file-size-exceptions.toml` (row 58):
+    - The `test_agent_roster.py` and `test_deny_reviewer_tree_mutation.py` ceilings are written last, from the check's printed `Write ceiling = N`.
+    - Any later edit to either file, a `/code-review` fix included, re-bumps its ceiling.
+    - The plan carries no literal count, per the toml's Conflict rule 5.
+    - A fix that carries another changed file past 1,000 lines also needs a row.
+- **M6 — Records and docs.** anchors: row7, row17, row23, row24, row25, row28, row29, row35, row38, row39, row40, row41, row43, row44, row46, row47, row50, row51, row52, row53, row55, row56, row60.
   - A new `docs/design-decisions/plan-architect-holds-gated-bash.md` records:
     - the grant and why the `Bash` checks join the reviewer gate (rows 2, 26);
     - why not the `SubagentStart` facts: that hook's command is fixed at dispatch start (row 39);
@@ -214,7 +232,11 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
       - a lent call still meets `plan-architect`'s bars;
     - accepted residuals:
       - the carried reviewer-gate `Bash` gaps, by pointer to that gate's Known gaps (row 55), with the engineer answer or reading each shape class rests on, as M7 splits them;
-      - the plan-writer gate's `Edit` confinement holds against a link the architect's `Bash` did not create, while a hard link the architect creates under `.claude/plans/` passes it, and whether an `Edit` then changes the linked file is unverified (row 50);
+      - the plan-writer gate's `Edit` confinement against links:
+        - It holds against a symlink present when the `Edit` is checked. A symlink swapped in after the check is the gate's own swap-window gap (`deny-plan-writer-off-plan-writes.sh:34`).
+        - A hard link under `.claude/plans/` passes its path check whoever created it, the architect's own `Bash` included.
+        - Whether an `Edit` through that hard link changes the linked file is unverified (row 50).
+      - a new file the architect's `Bash` makes under `.claude/plans/` with a create verb such as `touch`, which the plan-writer gate then sees as an existing plan file (row 60);
       - a nested `claude -p` session escapes every agent-keyed gate and the architect's `tools:` line (rows 41, 54);
       - the ungated `marker.sh deactivate`, `marker.sh clear-stale` and `review-ledger.sh clear-stale` (rows 15, 40);
       - the parity over-deny of `git branch`, `git fetch`, `git worktree list`, `git stash list`, `git remote -v` and `git config --get` (row 44), whose frequency was not counted (row 56);
@@ -227,7 +249,7 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
       - Added Opus turns: none of the per-agent transcript reports counts `Bash` calls per agent type (row 52). After the first five `plan-architect` dispatches that hold `Bash`, the engineer counts the `Bash` calls in each one's `subagents/agent-<agent id>.jsonl` transcript. If probes, rather than the listed read commands, make up most of them, M4's probe sentence is reopened.
   - Partial-supersession notes link the new record from `plan-it-step5-pinned-opus-dispatch.md`, `plan-architect-writes-its-own-plan-sections.md`, `plan-architect-decides-review-findings.md` and `plan-review-gate-disarms-on-empty-active-plan-set.md`. Each note is one line under the existing provenance line or note. The fourth note's text follows (rows 16, 17, 18, 50).
 
-    > `plan-architect` now holds `Bash`. `deny-plan-writer-off-plan-writes.sh` still confines its `Edit` against a link its `Bash` did not create, and `test_edit_to_loose_remote_ref_denied` pins the direct path only. A hard link its own `Bash` creates under `.claude/plans/` passes that gate's path check, an accepted gap. § "Why dropping the binding is safe" still holds for the plan-review anchor: a forged anchor adds nothing for an actor with an unwatched `Bash` write. For `plan-architect`, that premise holds only through the shapes `deny-reviewer-tree-mutation.sh` does not inspect, such as an inline interpreter write or that hard link.
+    > `plan-architect` now holds `Bash`. `deny-plan-writer-off-plan-writes.sh` still confines its `Edit` against a symlink present when the `Edit` is checked, and that gate's header records the swap window after the check. `test_edit_to_loose_remote_ref_denied` pins the direct path only. A hard link under `.claude/plans/` passes that gate's path check whoever created it, so one its own `Bash` creates there passes too, an accepted gap. § "Why dropping the binding is safe" still holds for the plan-review anchor: a forged anchor adds nothing for an actor with an unwatched `Bash` write. For `plan-architect`, that premise holds only through the shapes `deny-reviewer-tree-mutation.sh` does not inspect. An inline interpreter write is one. That hard link is another only if the Edit tool writes a linked file in place, which is unverified.
 
   - `docs/hooks.md`:
     - line 161 adds the plan-writer `Bash` scope;
@@ -246,10 +268,10 @@ _lib_is_review_only_agent "$AGENT_TYPE" \
 
     > `plan-architect` now holds `Bash`, under `deny-reviewer-tree-mutation.sh`'s `Bash` checks, with the open shapes that gate's and `deny-plan-writer-off-plan-writes.sh`'s headers list. The change is live on `git pull`. Under the Cursor adapter, those checks also apply from `git pull` to a sibling subagent's Shell and Delete calls while `plan-architect` runs under the same parent. `plan-architect`'s own Shell, and the Shell it lends a sibling, start once the adapter's `install` is re-run. Until then `check` reports the drift.
 
-- **M7 — PR body.** anchors: row7, row16, row24, row29, row36, row37, row38, row46, row55. It states:
+- **M7 — PR body.** anchors: row7, row16, row24, row29, row36, row37, row38, row46, row55, row60. It states:
   - the rationale for the plan-writer gate's new Known gap, as `docs/hooks.md:20,43` require for a gap recorded after the fact, by shape class:
     - for the shapes only a steered architect emits, an inline interpreter or here-doc write aimed at marker, review-ledger or hook files and a nested `claude -p` session, it quotes the engineer's steered-agent statement (row 7) and row 36;
-    - for the cooperative shapes the engineer's answers named, a self-made hard link under `.claude/plans/`, `rm` and Cursor Delete, it quotes rows 36 and 37;
+    - for the cooperative shapes the engineer's answers named, a self-made hard link under `.claude/plans/`, a new file a create verb such as `touch` makes there, `rm` and Cursor Delete, it quotes rows 36 and 37, and row 60 for the hard link and the create verb;
     - for the other carried shapes a cooperative architect can emit, such as `sed -ni`, a tool's own output flag (`git diff --output`, `git show --output`), the source side of `mv`, the glued redirect and an interpreter probe that writes in the tree (row 55), it quotes row 36's parity sentence and row 46's "same permissions as the reviewer agents" excerpt, and says that applying them to these shapes is the session's reading (row 38);
   - that no `./install.sh` is needed (row 29);
   - the Cursor sibling bar of G2 in both directions, quoting the label the engineer selected (row 24);
@@ -283,14 +305,17 @@ The files, each with the mechanisms it carries:
 - `docs/cursor-adapter.md` — M6.
 - `README.md` — M6.
 - `CHANGELOG.md` — M6.
+- `claude-skills/skills/tests/test_code_review_challenge_and_round_cap.py` — M4, M5: the pinned challenge string `_PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION` takes M4's `MODE=challenge` clause.
+- `code-file-size-exceptions.toml` — M5: the `test_agent_roster.py` and `test_deny_reviewer_tree_mutation.py` ceilings, written last.
+- `claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py` — M5: its no-`Bash` payload types become `NO_BASH_TYPE`, a consistency edit.
 
-Projected diff: about 350 lines.
+Projected diff: about 500 lines. The commit gate's count, additions plus deletions excluding `.claude/plans/`, measured 392 on the staged tree before the round-3 `/plan-review` fixes. The dispatching session estimates those fixes add 100-150 more, not yet measured.
 
 ## Verification
 
-1. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes. It selects the hooks, scripts and docs-reading tests this diff touches.
+1. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes. For this diff its selection spans the hooks, scripts and skills test trees and the file-size check, `test_code_file_size.py`. Compare the final diff's selected test files against the Critical-files list: a selected test that fails and is not listed means the list missed a file.
 2. `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/` and `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck` pass.
-3. Run before the edits, the M5 tests for a plan-writer's `Bash` deny cases fail on the current hook, and so do the `reviewer-sed-i` twin run for the plan-writer class and the new mixed-set test. Run after, they pass. A mutation pass then shows the allow, skip and near-miss cases discriminate. Apply each mutation alone and revert it:
+3. Before the edits, run these three and confirm each fails on the current hook: the M5 tests for a plan-writer's `Bash` deny cases, the `reviewer-sed-i` twin run for the plan-writer class, and the new mixed-set test. Run after, they pass. A mutation pass then shows the allow, skip and near-miss cases discriminate. Apply each mutation alone and revert it:
    - Drop `[ "$TOOL_NAME" = Bash ] &&` from M1: the skip cases go red.
    - Make a plan-writer's `Bash` an unconditional deny: the allow and carried-gap cases go red.
    - Remove the plan-writer disjunct: the deny cases, the deny-reason test, the `reviewer-sed-i` twin row and the mixed-set test go red.
@@ -308,7 +333,7 @@ Projected diff: about 350 lines.
 - Phase 2: retiring dispatcher plumbing, which covers `announce-branch-review-history.sh`, dispatcher-written diff artifacts, dispatcher-computed site counts and the `approved`/`blocking` marks. The review-ledger guard in `plan-architect.md` stays as it is.
 - Any grant of `Skill` or `Write`.
 - Project test and lint runs by `plan-architect` (row 35).
-- Guardrails for `plan-architect` beyond reviewer parity (rows 36-38, 46): a link-count check in the plan-writer gate, an `ln`, `rm` or Delete deny for a plan-writer, a permission entry for a nested `claude -p`, and an automated tree-state comparison around an architect dispatch.
+- Guardrails for `plan-architect` beyond reviewer parity (rows 36-38, 46, 60): a link-count check in the plan-writer gate, an `ln`, `rm` or Delete deny for a plan-writer, a deny of a create verb into `.claude/plans/`, a permission entry for a nested `claude -p`, and an automated tree-state comparison around an architect dispatch.
 - A rollback mechanism, or a split into a gate PR and a grant PR (rows 46, 47).
 - A test of `deny-plan-writer-off-plan-writes.sh`'s verdict on an `Edit` through a hard-linked plan file. That gap and the code behind it predate this change, which edits only that gate's header. M5's `ln` allow pins the half this change makes reachable.
 - Counting how often agents need the over-denied git shapes of row 44 (row 56).

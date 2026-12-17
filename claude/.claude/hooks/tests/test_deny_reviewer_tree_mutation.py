@@ -14,6 +14,7 @@ from helpers import (
     build_path_without,
     edit_input,
     multiedit_input,
+    plan_writer_agents,
     review_only_agents,
     run_hook,
     run_hook_reason,
@@ -1525,6 +1526,108 @@ class TestAgentTypeMatchSemantics:
         """Trailing whitespace is not trimmed before matching; the padded value
         is not a roster member."""
         assert run_hook(HOOK, bash_input("sed -i s/a/b/ x", agent_type="staff-sdet ")) == "allow"
+
+
+class TestPlanWriterBash:
+    """A plan-writer agent's Bash calls take this gate's Bash checks, and its
+    Edit, Write and MultiEdit calls are left to deny-plan-writer-off-plan-writes.sh."""
+
+    @pytest.mark.parametrize("agent", plan_writer_agents())
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git checkout -- x",
+            "cat > src/x",
+            "sed -i s/a/b/ src/x",
+            "scripts/venv-run.sh ruff format x.py",
+            # The Bash arm has no agent-reviews/ exemption for any agent, a plan-writer included.
+            "echo x > agent-reviews/x.md",
+        ],
+        ids=[
+            "git-write",
+            "raw-redirect-into-tree",
+            "sed-in-place",
+            "ruff-format",
+            "findings-file-redirect",
+        ],
+    )
+    def test_plan_writer_tree_mutating_bash_denied(self, agent, command):
+        assert run_hook(HOOK, bash_input(command, agent_type=agent)) == "deny"
+
+    @pytest.mark.parametrize("agent", plan_writer_agents())
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git diff",
+            "git --no-optional-locks status",
+            "git log",
+            "git show HEAD:README.md",
+            "wc -l README.md",
+            "~/.claude/scripts/review-ledger.sh show",
+            "mktemp -d /tmp/plan-architect.XXXXXX",
+            "echo x > /tmp/plan-architect.abc123/out.txt",
+        ],
+        ids=[
+            "git-diff",
+            "git-no-optional-locks-status",
+            "git-log",
+            "git-show-ref-path",
+            "wc",
+            "review-ledger-show",
+            "mktemp-scratch-directory",
+            "literal-tmp-write",
+        ],
+    )
+    def test_plan_writer_read_only_or_scratch_bash_allowed(self, agent, command):
+        assert run_hook(HOOK, bash_input(command, agent_type=agent)) == "allow"
+
+    @pytest.mark.parametrize("agent", plan_writer_agents())
+    @pytest.mark.parametrize(
+        "command",
+        [
+            # Accepted gap: a hard link into .claude/plans/ is not inspected. Pinned so a later closure is deliberate.
+            "ln src/x .claude/plans/x.md",
+            # Accepted gap: a create verb such as `touch` is not inspected, so a plan-writer can make a new file under
+            # .claude/plans/ that the plan-writer gate then sees as an existing plan file. Pinned so a later closure is
+            # deliberate.
+            "touch .claude/plans/new.md",
+            # Accepted gap: `rm` is not inspected, as for reviewers. Pinned so a later closure is deliberate.
+            "rm -- src/x",
+        ],
+        ids=["ln-into-plans-directory", "touch-into-plans-directory", "rm-in-tree"],
+    )
+    def test_plan_writer_carried_gap_bash_allowed(self, agent, command):
+        assert run_hook(HOOK, bash_input(command, agent_type=agent)) == "allow"
+
+    @pytest.mark.parametrize("agent", plan_writer_agents())
+    @pytest.mark.parametrize(
+        "payload_builder, path",
+        [
+            (edit_input, "/repo/src/main.py"),
+            (write_input, "/repo/src/main.py"),
+            (multiedit_input, "/repo/src/main.py"),
+            (edit_input, "/repo/.claude/plans/plan.md"),
+        ],
+        ids=["edit-in-tree", "write-in-tree", "multiedit-in-tree", "edit-plan-file"],
+    )
+    def test_plan_writer_file_tools_get_no_verdict_from_this_hook(self, agent, payload_builder, path):
+        assert run_hook(HOOK, payload_builder(path, agent_type=agent)) == "allow"
+
+    @pytest.mark.parametrize("agent_type", ["plan-architect-x", "Plan-Architect"])
+    def test_near_miss_plan_writer_agent_type_gets_no_verdict(self, agent_type):
+        assert run_hook(HOOK, bash_input("sed -i s/a/b/ src/x", agent_type=agent_type)) == "allow"
+
+    @pytest.mark.parametrize("agent", plan_writer_agents())
+    def test_plan_writer_deny_reason_names_both_sanctioned_writes(self, agent):
+        reason = run_hook_reason(HOOK, bash_input("sed -i s/a/b/ src/x", agent_type=agent))
+        assert reason is not None
+        assert SCRATCH_LINK_SENTENCE in reason, "denial reason lost the link-hazard sentence"
+        assert SCRATCH_NEW_NAME_SENTENCE in reason, "denial reason lost the new-name sentence"
+        assert SCRATCH_NO_RETRY_SENTENCE in reason, "denial reason lost the no-retry sentence"
+        assert SCRATCH_READ_TOOL_SENTENCE in reason, "denial reason lost the read-tool sentence"
+        assert "agent-reviews/<agent>-<epoch>-<slug>.md" in reason, "denial reason lost the reviewer's findings-file clause"
+        assert ".claude/plans/" in reason, "denial reason lost the plan-file path"
+        assert "MODE=plan-sections" in reason, "denial reason lost the plan-writer mode"
 
 
 def _run_hook_with_jq_failing_on(payload: dict, fail_token: str, tmp_path) -> str | None:

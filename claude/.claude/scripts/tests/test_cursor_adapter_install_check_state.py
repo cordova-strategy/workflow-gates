@@ -97,10 +97,18 @@ def _drop_the_recorded_table(world: World) -> None:
     (world.record_dir / "install.json").write_text(json.dumps(record))
 
 
-def _add_bash_to_plan_architects_recorded_tools(world: World) -> None:
-    """`plan-architect`'s `tools:` line omits Bash (claude/.claude/agents/plan-architect.md)."""
+def _add_write_to_plan_architects_recorded_tools(world: World) -> None:
+    """`plan-architect`'s `tools:` line omits Write (claude/.claude/agents/plan-architect.md)."""
     record = world.install_record()
-    record[AGENT_TOOLS_RECORD_KEY]["plan-architect"].append("Bash")
+    record[AGENT_TOOLS_RECORD_KEY]["plan-architect"].append("Write")
+    (world.record_dir / "install.json").write_text(json.dumps(record))
+
+
+def _record_plan_architects_tools_from_before_it_held_bash(world: World) -> None:
+    """An install record older than `plan-architect`'s `Bash` grant, whose list is spelled out here, not derived from the
+    agent file."""
+    record = world.install_record()
+    record[AGENT_TOOLS_RECORD_KEY]["plan-architect"] = ["Read", "Grep", "Glob", "Edit"]
     (world.record_dir / "install.json").write_text(json.dumps(record))
 
 
@@ -862,8 +870,18 @@ class TestCheckStateRemoval:
 
     @pytest.mark.parametrize(
         "drift",
-        [_drop_plan_architect_from_the_recorded_table, _drop_the_recorded_table, _add_bash_to_plan_architects_recorded_tools],
-        ids=["agent-missing-from-the-record", "record-holds-no-table", "agent-tools-differ-from-the-agent-file"],
+        [
+            _drop_plan_architect_from_the_recorded_table,
+            _drop_the_recorded_table,
+            _add_write_to_plan_architects_recorded_tools,
+            _record_plan_architects_tools_from_before_it_held_bash,
+        ],
+        ids=[
+            "agent-missing-from-the-record",
+            "record-holds-no-table",
+            "agent-tools-differ-from-the-agent-file",
+            "record-lacks-the-bash-the-agent-file-declares",
+        ],
     )
     def test_check_reports_an_allowlist_table_that_differs_from_the_agent_files(
         self, fast_world: World, drift: Callable[[World], None]

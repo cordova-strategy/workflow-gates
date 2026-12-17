@@ -5288,8 +5288,8 @@ _lib_is_review_only_agent() {
 }
 
 # Plan-writer agents: identities that may edit plan files and nothing else.
-# Sourced by deny-plan-writer-off-plan-writes.sh. Closed enumeration, same
-# discipline as _LIB_REVIEW_ONLY_AGENTS above.
+# Sourced by deny-plan-writer-off-plan-writes.sh, deny-reviewer-tree-mutation.sh
+# (Bash only) and _LIB_NO_GATE_RELEASE_AGENTS. Closed list like the one above.
 _LIB_PLAN_WRITER_AGENTS=(
   plan-architect
 )

@@ -15,6 +15,8 @@ from ._cursor_gates_helpers import (
     CODE_WRITER_TYPE,
     GATE_EVERY_RULE_SENTENCE,
     LONG_SUBAGENT_ID,
+    NO_BASH_QUOTED,
+    NO_BASH_TYPE,
     PERMISSIVE_TYPE,
     PLAN_WRITER_TYPE,
     REFERENCE_CALLS,
@@ -229,11 +231,10 @@ class TestAgentKeyedTwinRuns:
                 assert reason_core(reason) in twin["agent_message"]
                 assert f'"{agent_type}"' in twin["agent_message"]
 
-    @pytest.mark.parametrize("hook", list(MIXED_SET_CALLS))
-    def test_a_mixed_set_denies_with_the_denying_types_reason_whichever_entry_sorts_first(
-        self, tmp_path: Path, request: pytest.FixtureRequest, hook: str
+    @staticmethod
+    def _assert_mixed_set_denies_with_the_denying_types_reason(
+        tmp_path: Path, request: pytest.FixtureRequest, call_id: str, denying_class: str
     ) -> None:
-        call_id, denying_class = MIXED_SET_CALLS[hook]
         call = REFERENCE_CALLS[call_id]
         env = gates_env(tmp_path)
         root = workspace_repo(request)
@@ -250,6 +251,19 @@ class TestAgentKeyedTwinRuns:
             assert f'"{denier}"' in output["agent_message"]
             texts.append(output["agent_message"])
         assert texts[0] == texts[1]
+
+    @pytest.mark.parametrize("hook", list(MIXED_SET_CALLS))
+    def test_a_mixed_set_denies_with_the_denying_types_reason_whichever_entry_sorts_first(
+        self, tmp_path: Path, request: pytest.FixtureRequest, hook: str
+    ) -> None:
+        call_id, denying_class = MIXED_SET_CALLS[hook]
+        self._assert_mixed_set_denies_with_the_denying_types_reason(tmp_path, request, call_id, denying_class)
+
+    def test_a_plan_writer_beside_general_purpose_denies_a_reviewer_gate_bash_call_whichever_entry_sorts_first(
+        self, tmp_path: Path, request: pytest.FixtureRequest
+    ) -> None:
+        """The sibling bar: under the Cursor adapter, a plan-writer's `Bash` checks also land on a sibling's Shell call."""
+        self._assert_mixed_set_denies_with_the_denying_types_reason(tmp_path, request, "reviewer-sed-i", "plan-writer")
 
     def test_two_deniers_on_a_marker_write_carry_the_reason_of_the_first_type_in_sorted_order(
         self, tmp_path: Path, request: pytest.FixtureRequest
@@ -286,20 +300,20 @@ class TestAgentKeyedTwinRuns:
         assert GATE_EVERY_RULE_SENTENCE in texts[0]
         assert RUNNING_SIBLING_TEXT not in texts[0]
 
-    def test_the_agent_tools_gate_passes_a_plan_architect_shell_call_beside_general_purpose(self, tmp_path: Path) -> None:
+    def test_the_agent_tools_gate_passes_a_no_bash_shell_call_beside_general_purpose(self, tmp_path: Path) -> None:
         """The gate takes the union of the set's lists, and `general-purpose` has no agent file, so it permits Shell."""
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         shell = marked(shell_pre_payload(root, "echo hello"))
-        plant_entry(env, PLAN_WRITER_TYPE, FIRST_ID)
+        plant_entry(env, NO_BASH_TYPE, FIRST_ID)
         alone = decision(run_classify(env, tmp_path, shell))
         assert is_deny(alone), alone
-        assert '"plan-architect"' in alone["agent_message"]
-        for plan_writer_id, permissive_id in ((FIRST_ID, SECOND_ID), (SECOND_ID, FIRST_ID)):
+        assert NO_BASH_QUOTED in alone["agent_message"]
+        for no_bash_id, permissive_id in ((FIRST_ID, SECOND_ID), (SECOND_ID, FIRST_ID)):
             clear_active_sets(env)
             plant_entry(env, PERMISSIVE_TYPE, permissive_id)
-            plant_entry(env, PLAN_WRITER_TYPE, plan_writer_id)
-            assert decision(run_classify(env, tmp_path, shell)) == {}, (plan_writer_id, permissive_id)
+            plant_entry(env, NO_BASH_TYPE, no_bash_id)
+            assert decision(run_classify(env, tmp_path, shell)) == {}, (no_bash_id, permissive_id)
 
     def test_a_writer_beside_a_review_only_sibling_takes_the_running_sibling_sentence_and_a_one_type_set_does_not(
         self, tmp_path: Path, request: pytest.FixtureRequest

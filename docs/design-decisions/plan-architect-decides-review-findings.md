@@ -2,6 +2,8 @@
 
 *2026-11-22.*
 
+**Partially superseded by [plan-architect-holds-gated-bash.md](plan-architect-holds-gated-bash.md) (2026-12-16):** `plan-architect` now holds a gated `Bash`. It still cannot tell whether the engineer approved a plan this session, so the `approved` and `blocking` marks stay the dispatcher's.
+
 `/plan-review` and `/code-review` findings that call for an edit to a plan from its `## Approach` heading down go to one `plan-architect` revision re-dispatch, which accepts, declines or opens each finding and applies only what it accepts. The rule, and its one exception for engineer answers, is in `plan-it/SKILL.md` § "Step 5 — Architecture design". `plan-review`, `code-review`, `review-orchestrator`, `subagent-delegation` and `plan-it` Step 6 point there. This file records why, not what.
 
 ## Why the architect decides

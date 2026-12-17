@@ -4,6 +4,7 @@
 # Gate: confines a plan-writer agent's file writes (see _lib.sh's
 # _LIB_PLAN_WRITER_AGENTS) to existing plan files directly under this
 # repository's .claude/plans/.
+# A plan-writer's Bash calls are outside this gate's scope (see Known gaps).
 # A plan-writer agent reads repository files that can carry content from outside the session, so steered input is in scope.
 # A bypass edits the dispatching session's uncommitted tree.
 # An unparseable payload denies every caller, because the payload is parsed before the agent type is known.
@@ -54,6 +55,20 @@
 #     runs, such as the hook scripts under ~/.claude/hooks/.
 #   - Writes by the main session, and by agents outside the plan-writer
 #     registry, are out of scope.
+#   - A plan-writer's Bash calls are outside this gate's tool scope.
+#     deny-reviewer-tree-mutation.sh checks them at its own cooperative tier, not as this gate's backstop.
+#     Every shape that gate's Known gaps list stays open to a plan-writer.
+#     Such a shape can change any file the user can write.
+#     Under the Cursor adapter, a Delete call reaches the hooks as `rm`, one of those shapes.
+#     Three routes also reach past this gate's own confinement:
+#       - A hard link a plan-writer creates under .claude/plans/ passes this gate's path check, as any hard link there does regardless of when it was created.
+#         An Edit to that link changes the linked file only if the Edit tool writes in place, which is unverified.
+#       - A create verb deny-reviewer-tree-mutation.sh does not inspect, such as `touch`, `install` or `dd of=`, can make a new file under .claude/plans/.
+#         This gate then sees an existing file, so its bar on an Edit that names a missing file does not stop a later Edit there.
+#       - A nested `claude -p` session carries no agent type, so no agent-keyed gate, this one included, sees its calls.
+#         It is a top-level session, so the plan-writer's `tools:` line does not bound it.
+#     plan-architect.md's Bash paragraphs are the current mitigation.
+#     They carry a subset of the persona scratch rules.
 #
 # Exit codes:
 #   0      — allow (no opinion)
