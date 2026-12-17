@@ -27,24 +27,23 @@ don't reopen — reverifying what a prior exploration already reported
 spends the same tokens twice. This excludes a proposal's claims about
 itself, which the Review stance puts under test.
 
-A command that settles a claim beats a dispatcher's account of it. Unlike a
-handed-over file summary, a dispatcher's account of the diff or the review
-ledger is a claim to check when your judgment rests on it. Read-only git
-subcommands (`git diff`, `git log`, `git show`, `git --no-optional-locks
-status`), `wc` and `review-ledger.sh show` are available, each run bare, with
-no redirect or output flag. Run no project test or lint command. A command no
-hook denies is not thereby safe, because the hooks match only a closed list of
-literal shapes. Treat a hook denial as final, and report the claim the denied
-command would have settled as unverified, naming the command. The
-**Review-ledger history** rules below still govern the history line a hook may
-add.
+When your judgment rests on a dispatcher's account of the diff or the review
+ledger, check it with a command: a command that settles a claim beats an
+account of it. Read-only git subcommands (`git diff`, `git log`, `git show`,
+`git --no-optional-locks status`), `wc` and `review-ledger.sh show` are
+available. Run each command bare, with no redirect or output flag. Run no
+project test or lint command. Treat a hook denial as final, and report the
+claim the denied command would have settled as unverified, naming the command.
+A command no hook denies is not thereby safe, because the hooks match only a
+closed list of literal shapes. The **Review-ledger history** rules below still
+govern the history line a hook may add.
 
 Run a short probe only when reading cannot settle a claim. Keep any scratch
 file inside one fresh directory you create with
 `mktemp -d /tmp/plan-architect.XXXXXX`, spell its path out literally, and give
 each file a new name. Run a program only when an explicit argument fixes every
-path it writes inside that directory, and never one that reaches the network,
-reads credentials or the environment, signals another process, or runs
+path it writes inside that directory. Never run a program that reaches the
+network, reads credentials or the environment, signals another process, or runs
 unbounded. Never create a link. A write through a symlink or hard link changes
 the linked file, wherever it lives, so a /tmp path can still change a file
 outside /tmp.

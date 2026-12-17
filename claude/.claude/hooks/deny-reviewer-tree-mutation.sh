@@ -25,12 +25,11 @@
 # agent's cwd is never a legitimate git-write or in-place-format target.
 #
 # Fast common-path exit: the hook reads .agent_type before any tool-specific
-# work and returns immediately for every non-review-only caller (a main
-# session started without a review-only `--agent`, code-writer,
-# general-purpose, or any agent not in the closed set) — this keeps it off the
-# latency budget for the overwhelmingly common call.
-# A plan-writer's Bash call is the one non-review-only call it does not exit on.
-# A plan-writer's Edit, Write and MultiEdit calls exit there.
+# work and returns immediately for every caller in neither closed set (the
+# review-only agents and the plan-writer agents), such as a main session
+# started without a review-only `--agent`, code-writer or general-purpose.
+# This keeps it off the latency budget for the overwhelmingly common call.
+# A plan-writer's Edit, Write and MultiEdit calls exit there too.
 # A review-only agent's or plan-writer's command of several fragments can exceed the
 # claude-hook-review per-fire budget (<100ms), stated in
 # plugins/claude-hook-review/skills/claude-hook-review/SKILL.md
@@ -77,8 +76,14 @@
 #   - The Bash arm denies only the shapes this header names, so any other
 #     write verb or form (`rm`, `ln`, the source side of `mv`, an inline
 #     interpreter write such as `python3 -c`, a tool's own output flag, such
-#     as `git diff --output=<path>`) is not inspected.
+#     as `git diff --output=<path>`, `git log --output=<path>` or
+#     `git show --output=<path>`) is not inspected.
 #     The structural fix for this closed enumeration is deferred under GH-1208.
+#   - An allowlisted git subcommand can still run a program or reach the
+#     network, so Bash exec and egress are uncontrolled for every agent this
+#     gate covers: `git grep -O<program>` runs a program, and `git ls-remote
+#     <url>` contacts a remote.
+#     A nested `claude -p` and `bash -c` are the same class.
 #   - Plain `ruff check` writes to disk when the target repo's ruff config
 #     sets `fix = true`, or when the command passes `--config fix=true`.
 #     This gap is accepted permanently.
@@ -156,8 +161,9 @@
 #           home-directory rule and its bar on writing into the tree under
 #           review, so for those shapes plan-architect has only this gate's
 #           checks.
-#       - Tests in test_deny_reviewer_tree_mutation.py pin this gap's current
-#         allow verdicts.
+#       - Tests in test_deny_reviewer_tree_mutation.py and, for a plan-writer,
+#         test_deny_reviewer_tree_mutation_plan_writer.py pin this gap's
+#         current allow verdicts.
 #   - Combined short-option clusters (`sed -ni`, `perl -pi`) and GNU sed's
 #     `--in-place` long form are not matched by the `-i`-prefix check below
 #     — only literal `-i`/`-i<suffix>` tokens are, a missed mutation for the
@@ -253,6 +259,7 @@
 
 set -uo pipefail
 
+# The label covers review-only and plan-writer callers, so a denial's label alone does not say which class was denied, and denials are attributed by hand.
 DENY_GATE_LABEL="reviewer-tree-mutation"
 
 # Minimal bootstrap so a failed `source` of _lib.sh below can still deny.

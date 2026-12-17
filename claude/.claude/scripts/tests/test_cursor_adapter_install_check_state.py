@@ -104,9 +104,8 @@ def _add_write_to_plan_architects_recorded_tools(world: World) -> None:
     (world.record_dir / "install.json").write_text(json.dumps(record))
 
 
-def _record_plan_architects_tools_from_before_it_held_bash(world: World) -> None:
-    """An install record older than `plan-architect`'s `Bash` grant, whose list is spelled out here, not derived from the
-    agent file."""
+def _record_plan_architects_tools_without_bash(world: World) -> None:
+    """An install record whose `plan-architect` list omits `Bash`, spelled out here, not derived from the agent file."""
     record = world.install_record()
     record[AGENT_TOOLS_RECORD_KEY]["plan-architect"] = ["Read", "Grep", "Glob", "Edit"]
     (world.record_dir / "install.json").write_text(json.dumps(record))
@@ -874,7 +873,7 @@ class TestCheckStateRemoval:
             _drop_plan_architect_from_the_recorded_table,
             _drop_the_recorded_table,
             _add_write_to_plan_architects_recorded_tools,
-            _record_plan_architects_tools_from_before_it_held_bash,
+            _record_plan_architects_tools_without_bash,
         ],
         ids=[
             "agent-missing-from-the-record",

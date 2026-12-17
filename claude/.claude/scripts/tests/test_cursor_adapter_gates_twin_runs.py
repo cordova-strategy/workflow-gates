@@ -315,6 +315,27 @@ class TestAgentKeyedTwinRuns:
             plant_entry(env, NO_BASH_TYPE, no_bash_id)
             assert decision(run_classify(env, tmp_path, shell)) == {}, (no_bash_id, permissive_id)
 
+    def test_a_delete_from_a_no_bash_reviewer_passes_every_bar_beside_plan_architect_and_is_denied_alone(
+        self, tmp_path: Path, request: pytest.FixtureRequest
+    ) -> None:
+        """The lent Delete, an accepted residual: the union holds `plan-architect`'s `Bash`, and the reviewer gate does not
+        inspect the `rm` a Delete reaches the hooks as. A later closure must change this verdict."""
+        call = REFERENCE_CALLS["delete-tracked-file"]
+        env = gates_env(tmp_path)
+        root = workspace_repo(request)
+        delete = marked(call.cursor(root))
+        plant_entry(env, NO_BASH_TYPE, FIRST_ID)
+        alone = decision(run_classify(env, tmp_path, delete))
+        assert is_deny(alone), alone
+        assert NO_BASH_QUOTED in alone["agent_message"]
+
+        for no_bash_id, plan_writer_id in ((FIRST_ID, SECOND_ID), (SECOND_ID, FIRST_ID)):
+            clear_active_sets(env)
+            plant_entry(env, PLAN_WRITER_TYPE, plan_writer_id)
+            plant_entry(env, NO_BASH_TYPE, no_bash_id)
+            assert decision(run_classify(env, tmp_path, delete)) == {}, (no_bash_id, plan_writer_id)
+            assert twin_verdict(env, tmp_path, root, call, marked_call=True) == {}, (no_bash_id, plan_writer_id)
+
     def test_a_writer_beside_a_review_only_sibling_takes_the_running_sibling_sentence_and_a_one_type_set_does_not(
         self, tmp_path: Path, request: pytest.FixtureRequest
     ) -> None:

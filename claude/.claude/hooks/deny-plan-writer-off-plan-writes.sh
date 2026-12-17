@@ -4,7 +4,6 @@
 # Gate: confines a plan-writer agent's file writes (see _lib.sh's
 # _LIB_PLAN_WRITER_AGENTS) to existing plan files directly under this
 # repository's .claude/plans/.
-# A plan-writer's Bash calls are outside this gate's scope (see Known gaps).
 # A plan-writer agent reads repository files that can carry content from outside the session, so steered input is in scope.
 # A bypass edits the dispatching session's uncommitted tree.
 # An unparseable payload denies every caller, because the payload is parsed before the agent type is known.
@@ -57,7 +56,7 @@
 #     registry, are out of scope.
 #   - A plan-writer's Bash calls are outside this gate's tool scope.
 #     deny-reviewer-tree-mutation.sh checks them at its own cooperative tier, not as this gate's backstop.
-#     Every shape that gate's Known gaps list stays open to a plan-writer.
+#     The allow-verdict gaps in that gate's Known gaps list stay open to a plan-writer.
 #     Such a shape can change any file the user can write.
 #     Under the Cursor adapter, a Delete call reaches the hooks as `rm`, one of those shapes.
 #     Three routes also reach past this gate's own confinement:
