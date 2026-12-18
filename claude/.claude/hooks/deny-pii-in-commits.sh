@@ -176,11 +176,10 @@
 #    bare pathspec), worktree-vs-index content is not scanned.
 #  - Status 128 is git's generic fatal status. The work-tree probe skips on it
 #    only when `_lib_git_reports_no_repository` reads it as "no
-#    repository here", and denies on any other 128.
-#  - The work-tree probe skips when git itself reports no repository at or above
-#    its cwd (the helper's contract in `_lib.sh`).
-#    That verdict also covers a few cases where a repository is nearby;
-#    `_lib.sh` § `_lib_git_reports_no_repository` lists them. A directory name holding a newline followed by git's no-repository text also reads as that verdict, because the helper matches the text at any line start of git's stderr and git echoes the path into its other fatal messages.
+#    repository here" (the helper's contract in `_lib.sh`), and denies on any
+#    other 128.
+#    That verdict also covers a few other cases;
+#    `_lib.sh` § `_lib_git_reports_no_repository` lists them.
 #  - The HEAD probe treats 128 as an unborn HEAD and skips without logging.
 #  - A descendant of a capped git call that ignores SIGTERM and holds the
 #    captured stdout pipe keeps the hook open past the cap, because the cap

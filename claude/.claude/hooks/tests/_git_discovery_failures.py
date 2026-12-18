@@ -1,7 +1,10 @@
 """Builders for the ways git's repository discovery fails, shared by the tests of every hook that must tell them apart.
 
-`_lib_git_reports_no_repository` treats only git's own "no repository here" verdict as benign.
-Each fixture here is a different cause of a fatal git exit that verdict must not cover.
+The ownership-refusal, corrupt-`.git`-file, dangling-`.git`-file and deleted-cwd builders cause `git rev-parse --git-dir` to exit 128 without git's no-repository verdict, which `_lib_git_reports_no_repository` must not read as no repository.
+The bare-repository and `.git`-directory-cwd builders leave `--git-dir` succeeding, so only the hooks' separate `--show-toplevel` call fails.
+`arrange_git_missing` makes git exit 127.
+The `build_*_head_git_directory` and `build_missing_objects_git_directory` builders make git word a corrupt `.git` directory like no repository, a known gap pinned in `test_lib_git_reports_no_repository.py`.
+`build_empty_head_git_directory` is also used by a test where that directory sits inside another repository and the helper returns 1, which is not the gap.
 """
 from __future__ import annotations
 
@@ -19,7 +22,8 @@ FORBIDDEN_WORKAROUND_TEXT = "Do not pass -c safe.directory"
 FORBIDDEN_RETARGETING_TEXT = "Do not retarget the command at another directory or work tree"
 # The read-only command the hooks' deny names so the agent can see git's own error.
 READ_ONLY_GIT_ERROR_COMMAND = "git rev-parse --show-toplevel"
-# git's exit status for any fatal error, among them every discovery failure the fixtures here build.
+# git's exit status for any fatal error, such as the ownership refusal, the corrupt `.git` file and a deleted cwd.
+# A missing git exits 127 instead.
 GIT_FATAL_STATUS = 128
 # Exit statuses `deleted_cwd_shell_prefix` uses when it cannot enter or remove its directory.
 # They match no status git or the helper returns.

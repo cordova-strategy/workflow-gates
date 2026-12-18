@@ -164,6 +164,19 @@ def test_returns_not_outside_when_the_git_file_is_corrupt(tmp_path: Path) -> Non
     assert _helper_status(corrupt, env) == NOT_OUTSIDE_ANY_REPOSITORY
 
 
+def test_returns_not_outside_when_the_refused_path_contains_the_whole_verdict_line(tmp_path: Path) -> None:
+    """git echoes the path mid-line, so a path holding the full `fatal: ...` text must not match the line-start anchor."""
+    repo = init_git_repo_with_commit(tmp_path / f"fatal: {VERDICT_TEXT_DIRECTORY_NAME}")
+    env = _discovery_env(tmp_path, DUBIOUS_OWNERSHIP_ENV)
+    raw_discovery = _raw_git_discovery(repo, env)
+    stderr_lines = raw_discovery.stderr.splitlines()
+
+    assert raw_discovery.returncode == GIT_FATAL_STATUS
+    assert any(f"fatal: {VERDICT_TEXT}" in line for line in stderr_lines), raw_discovery.stderr
+    assert not any(line.startswith(f"fatal: {VERDICT_TEXT}") for line in stderr_lines), raw_discovery.stderr
+    assert _helper_status(repo, env) == NOT_OUTSIDE_ANY_REPOSITORY
+
+
 def test_returns_not_outside_when_the_corrupt_git_file_path_contains_the_verdict_text(tmp_path: Path) -> None:
     """git echoes the `.git` file path into its "invalid gitfile format" message."""
     corrupt = build_corrupt_git_file_directory(tmp_path / VERDICT_TEXT_DIRECTORY_NAME)

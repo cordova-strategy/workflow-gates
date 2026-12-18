@@ -682,6 +682,15 @@ For content that cannot be reworded, such as a lockfile, the agent stops and
 asks the human. The agent never removes the marker to get past a deny; see
 [Opt out](#opting-in-another-repository) below.
 
+**When git refuses the repo.** The hook denies a gated command in every
+repository, opted in or not, when `git rev-parse --show-toplevel` fails, except
+when git's own no-repository verdict is read. The deny text names
+the likely causes and the remedy for each, such as an ownership refusal, a
+corrupt `.git` file, a bare repository, or a deleted working directory. The
+helper reads that verdict from git's text, and a few other cases read the same
+way; they are listed in the header of
+`_lib_git_reports_no_repository` in `claude/.claude/hooks/_lib.sh`.
+
 **Suitability.** Opt in only a repo whose commits and PRs don't cite its own
 tracker IDs or carry hex digests, unless you accept rewording them. The tracker
 scan also denies ordinary technical terms shaped like uppercase letters, a

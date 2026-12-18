@@ -627,12 +627,13 @@ _lib_gate_repo_root_status_or_deny() {
   exit 0
 }
 
-# Returns 0 only when git itself reports no repository at or above the process cwd, and nonzero for every other outcome, because the last command is a bare grep.
+# Returns 0 only when git itself reports no repository at or above the process cwd, apart from the exceptions listed below, and nonzero for every other outcome, because the last command is a bare grep.
 # The other outcomes include a repository found, a `safe.directory` or ownership refusal, a corrupt or dangling `.git` file, a bad GIT_DIR, git missing (127), and a cap kill.
-# Git reports no repository, and this returns 0, in a few cases with a repository nearby: a `.git` directory git skips as invalid and a cwd on a nested mount inside a repository.
+# Git reports no repository, and this returns 0, in a few cases with a repository nearby: a corrupt or unreadable `.git` directory git skips and a cwd on a nested mount inside a repository.
 # It probes the process cwd only, with no `-C`.
 # Call it in a conditional context, because a bare call under `set -e` aborts at the `$(...)` assignment.
 # The verdict needs both exit status 128 and git's own `fatal: not a git repository (or any` line, because 128 is git's status for every fatal error. The line anchor keeps a path that git echoes mid-line into another fatal message from matching.
+# A directory name holding a newline followed by that text still matches, because the anchor holds at every line start of git's stderr and git echoes the path into its other fatal messages.
 # The matched fatal text opens both wordings git uses: "(or any of the parent directories)" and "(or any parent up to mount point ...)".
 # `LC_ALL=C` keeps git from translating the text.
 _lib_git_reports_no_repository() {

@@ -29,9 +29,9 @@
 #   silent elsewhere.
 # - Its fail-closed infrastructure denies (a failed `_lib.sh` source,
 #   unparseable tool input, a failed command-text quote-strip, fragment split, or
-#   commit-conclusion check, or a failed `git rev-parse --show-toplevel` that
-#   `_lib_git_reports_no_repository` does not read as "no repository here")
-#   run before the scope test, so they apply in every repo.
+#   commit-conclusion check) run before the scope test, so they apply in every repo.
+# - A failed `git rev-parse --show-toplevel` denies in every repo too, unless
+#   `_lib_git_reports_no_repository` reads it as "no repository here".
 # - Catches the mechanical category (tracker IDs shaped like [A-Z]{2,}-\d+).
 # - Catches a second mechanical category when the user creates
 #   ~/.claude/private-projects.md: a literal, case-insensitive
@@ -118,29 +118,30 @@
 #   code used by several hooks.
 # - `git -C <path> commit` aimed at a different work tree is still detected as a
 #   commit, but the staged-diff scan reads the session's own work tree.
-#   - A different work tree is another repository or another linked worktree of
-#     the same repository.
-#   - `--git-dir`, `--work-tree`, and a `GIT_DIR` or `GIT_INDEX_FILE` env prefix
-#     redirect only the commit, not the scan.
-#   - A relative `-F <path>` resolves against the hook's cwd, not the `-C`
-#     target, so `git -C a commit -F msg.txt` scans `msg.txt` while git reads
-#     `a/msg.txt`.
-#   - `-C` into a subdirectory of the same work tree is unaffected, because the
-#     scan pathspecs are repo-root-relative.
+#   A different work tree is another repository or another linked worktree.
+#   `--git-dir`, `--work-tree`, and a `GIT_DIR` or `GIT_INDEX_FILE` env prefix
+#   redirect only the commit, not the scan.
+#   A relative `-F <path>` resolves against the hook's cwd, not the `-C` target.
+#   `-C` into a subdirectory of the same work tree is unaffected, because the
+#   scan pathspecs are repo-root-relative.
 # - `gh api graphql` is a separate surface from the REST `gh api
 #   <path>` calls covered above. A tracker-ID literal in `-f query=`
 #   / `-F variables=` / `--input` is still caught by the same flag-
-#   based dispatch and the same scans. The residual gap is a persisted
-#   query or document referenced by ID, whose content lives server-side
-#   where the hook cannot inspect it.
-# - The `git commit` editor flow (`git commit` with neither `-m` nor `-F`)
-#   populates `.git/COMMIT_EDITMSG` interactively after the PreToolUse hook
-#   has already fired, so the hook has nothing to scan.
-# - The hook allows the command when git itself reports no repository at or above its cwd (the helper's contract in `_lib.sh`).
-#   That verdict also covers a few cases where a repository is nearby; `_lib.sh` § `_lib_git_reports_no_repository` lists them. A directory name holding a newline followed by git's no-repository text also reads as that verdict, because the helper matches the text at any line start of git's stderr and git echoes the path into its other fatal messages.
+#   based dispatch and the same scans; the residual gap is persisted-
+#   query / persisted-document idioms where the query is referenced
+#   by ID and the actual content lives server-side. The hook cannot
+#   inspect server-side state by design.
+# - The `git commit` editor flow (`git commit` with neither `-m` nor
+#   `-F`) populates `.git/COMMIT_EDITMSG` interactively after the
+#   PreToolUse hook has already fired. Nothing for the hook to scan
+#   at hook time.
+# - The hook allows the command when git reports no repository at or above its
+#   cwd. That verdict also covers a few other cases;
+#   `_lib.sh` § `_lib_git_reports_no_repository` lists them.
 # - COMMAND_UNQUOTED's and SCAN_TARGET_UNQUOTED's sed/tr strip failures
 #   both fail closed: each exit status is checked and denies with an
-#   explicit message rather than falling through to the allow path.
+#   explicit message rather than falling through to this hook's normal
+#   "nothing gated"/pre-patch raw-only-scan allow path.
 # - Every body/message-source file read in this hook is timeout-capped
 #   via _lib_capped and fails closed on a nonzero exit, so a FIFO with
 #   no writer cannot hang the hook. Capped sites:
@@ -148,9 +149,10 @@
 #     - git commit -F / --file
 #     - gh api --input
 #     - gh api -f/-F/--field/--raw-field key=@<path>
-#   This guarantee holds only when timeout(1) or gtimeout(1) is on PATH —
-#   see _lib_capped_for's own "neither binary present" fallback caveat in
-#   _lib.sh, which still applies here.
+#   The readability check above only proves the path is readable, not
+#   that reading it terminates. This guarantee holds only when timeout(1)
+#   or gtimeout(1) is on PATH — see _lib_capped_for's own "neither binary
+#   present" fallback caveat in _lib.sh, which still applies here.
 # - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #   path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
 #   The alias spellings were tested only at the `git commit -F` site, one of
