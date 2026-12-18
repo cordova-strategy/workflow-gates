@@ -88,14 +88,6 @@ def _context(result: subprocess.CompletedProcess) -> str | None:
 
 
 class TestFiresOnMidPromptMention:
-    def test_fires_and_names_the_skill(self, personal_skill, tmp_path):
-        result = _run(f"do X /{FIXTURE_SKILL}", tmp_path, personal_skill)
-
-        assert result.returncode == 0
-        context = _context(result)
-        assert context is not None, "a mid-prompt mention should be reported"
-        assert f"/{FIXTURE_SKILL}" in context
-
     def test_declares_the_userpromptsubmit_event(self, personal_skill, tmp_path):
         """The harness routes additionalContext by hookEventName; a
         mismatched name silently drops the advisory."""
@@ -103,6 +95,81 @@ class TestFiresOnMidPromptMention:
 
         payload = json.loads(result.stdout)
         assert payload["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+
+
+class TestInvocationOfferWording:
+    OFFER_LINE = (
+        "Before proceeding, ask the engineer whether to invoke each one that appears in your list of "
+        "available skills. You cannot invoke one that does not appear there or whose invocation is "
+        "refused: tell the engineer to send that one at the start of a new message instead, since "
+        "only a mention at the very start of the message, or chained immediately after other leading "
+        "skill mentions, triggers automatic expansion."
+    )
+
+    FIRST_SENTENCE_TAIL = (
+        "outside the leading command position, where the harness does not expand slash commands, "
+        "so nothing loaded automatically."
+    )
+
+    def test_offer_defers_to_the_agents_list_of_available_skills(self, personal_skill, tmp_path):
+        """An offer to invoke a skill the agent cannot invoke, such as /resume-context, misleads it.
+        The text names no specific harness because the hook also runs outside Claude Code."""
+        result = _run(f"do X /{FIXTURE_SKILL}", tmp_path, personal_skill)
+
+        assert result.returncode == 0
+        context = _context(result)
+        assert context is not None
+        assert context.splitlines() == [
+            f"This prompt mentions /{FIXTURE_SKILL} {self.FIRST_SENTENCE_TAIL}",
+            self.OFFER_LINE,
+        ]
+
+    def test_first_sentence_reads_correctly_over_a_list_of_skills(self, project_workspace, isolated_home):
+        """Skills appear in first-appearance order, and the sentence carries no singular pronoun."""
+        _, cwd = project_workspace
+        result = _run(f"do X /{FIXTURE_SKILL_B} /{FIXTURE_SKILL_A}", cwd, isolated_home)
+
+        assert result.returncode == 0
+        context = _context(result)
+        assert context is not None
+        assert context.splitlines()[0] == (
+            f"This prompt mentions /{FIXTURE_SKILL_B}, /{FIXTURE_SKILL_A} {self.FIRST_SENTENCE_TAIL}"
+        )
+
+    @pytest.mark.parametrize(
+        "frontmatter_line",
+        [
+            "disable-model-invocation: true",
+            "user-invocable: false",
+            'disable-model-invocation: "true"',
+        ],
+    )
+    def test_skill_md_content_leaves_the_message_unchanged(self, personal_skill, tmp_path, frontmatter_line):
+        """The message is byte-identical whatever SKILL.md frontmatter says. A frontmatter reader sees only
+        one of the sources that bar the agent from a skill, since `skillOverrides` settings bar it too."""
+        prompt = f"do X /{FIXTURE_SKILL}"
+        permission_modes = (None, "plan")
+        plain_contexts = [_context(_run(prompt, tmp_path, personal_skill, mode)) for mode in permission_modes]
+        skill_md = personal_skill / ".claude" / "skills" / FIXTURE_SKILL / "SKILL.md"
+        skill_md.write_text(f"---\nname: {FIXTURE_SKILL}\n{frontmatter_line}\n---\n# {FIXTURE_SKILL}\n")
+
+        rewritten_contexts = [_context(_run(prompt, tmp_path, personal_skill, mode)) for mode in permission_modes]
+
+        assert None not in plain_contexts
+        assert rewritten_contexts == plain_contexts
+
+    def test_one_barred_skill_among_two_leaves_the_message_unchanged(self, project_workspace, isolated_home):
+        project_root, cwd = project_workspace
+        prompt = f"do X /{FIXTURE_SKILL_A} /{FIXTURE_SKILL_B}"
+        permission_modes = (None, "plan")
+        plain_contexts = [_context(_run(prompt, cwd, isolated_home, mode)) for mode in permission_modes]
+        skill_md = project_root / ".claude" / "skills" / FIXTURE_SKILL_A / "SKILL.md"
+        skill_md.write_text(f"---\nname: {FIXTURE_SKILL_A}\ndisable-model-invocation: true\n---\n# {FIXTURE_SKILL_A}\n")
+
+        mixed_contexts = [_context(_run(prompt, cwd, isolated_home, mode)) for mode in permission_modes]
+
+        assert None not in plain_contexts
+        assert mixed_contexts == plain_contexts
 
 
 class TestSilentOnLeadingPosition:
@@ -122,7 +189,7 @@ class TestSilentOnLeadingPosition:
     def test_leading_chained_run_is_silent(self, project_workspace, isolated_home):
         """As of v2.1.199 the harness expands a leading chain of up to six
         skills -- matching only the first token would nag on this shape."""
-        project_root, cwd = project_workspace
+        _, cwd = project_workspace
         result = _run(
             f"/{FIXTURE_SKILL_A} /{FIXTURE_SKILL_B} do X", cwd, isolated_home
         )
@@ -277,26 +344,13 @@ class TestDedup:
         assert context.count(f"/{FIXTURE_SKILL}") == 1
 
 
-class TestMultipleDistinctSkills:
-    def test_fires_naming_both(self, project_workspace, isolated_home):
-        project_root, cwd = project_workspace
-        prompt = f"do X /{FIXTURE_SKILL_A} /{FIXTURE_SKILL_B}"
-        result = _run(prompt, cwd, isolated_home)
-
-        context = _context(result)
-        assert result.returncode == 0
-        assert context is not None
-        assert f"/{FIXTURE_SKILL_A}" in context
-        assert f"/{FIXTURE_SKILL_B}" in context
-
-
 class TestDiscussionProseFalsePositive:
     def test_fires_on_a_question_that_merely_discusses_a_skill(
         self, project_workspace, isolated_home
     ):
         """Accepted false positive, documented in the hook's own header:
         the hook cannot distinguish intent to invoke from mere discussion."""
-        project_root, cwd = project_workspace
+        _, cwd = project_workspace
         prompt = f"should I use /{FIXTURE_SKILL_A} here or /{FIXTURE_SKILL_B}?"
         result = _run(prompt, cwd, isolated_home)
 
