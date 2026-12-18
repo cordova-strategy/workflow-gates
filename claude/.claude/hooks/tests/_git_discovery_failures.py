@@ -1,10 +1,9 @@
 """Builders for the ways git's repository discovery fails, shared by the tests of every hook that must tell them apart.
 
-The ownership-refusal, corrupt-`.git`-file, dangling-`.git`-file and deleted-cwd builders cause `git rev-parse --git-dir` to exit 128 without git's no-repository verdict, which `_lib_git_reports_no_repository` must not read as no repository.
-The bare-repository and `.git`-directory-cwd builders leave `--git-dir` succeeding, so only the hooks' separate `--show-toplevel` call fails.
-`arrange_git_missing` makes git exit 127.
-The `build_*_head_git_directory` and `build_missing_objects_git_directory` builders make git word a corrupt `.git` directory like no repository, a known gap pinned in `test_lib_git_reports_no_repository.py`.
-`build_empty_head_git_directory` is also used by a test where that directory sits inside another repository and the helper returns 1, which is not the gap.
+The `build_*_head_git_directory` and `build_missing_objects_git_directory` builders make git word a corrupt `.git` directory
+like no repository, a known gap pinned in `test_lib_git_reports_no_repository.py`.
+`build_empty_head_git_directory` is also used by a test where that directory sits inside another repository
+and the helper returns 1, which is not the gap.
 """
 from __future__ import annotations
 

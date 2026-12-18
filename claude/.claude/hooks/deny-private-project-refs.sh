@@ -135,8 +135,7 @@
 #   `-F`) populates `.git/COMMIT_EDITMSG` interactively after the
 #   PreToolUse hook has already fired. Nothing for the hook to scan
 #   at hook time.
-# - The hook allows the command when git reports no repository at or above its
-#   cwd. That verdict also covers a few other cases;
+# - A few cases besides a missing repository read as that no-repository verdict;
 #   `_lib.sh` § `_lib_git_reports_no_repository` lists them.
 # - COMMAND_UNQUOTED's and SCAN_TARGET_UNQUOTED's sed/tr strip failures
 #   both fail closed: each exit status is checked and denies with an
@@ -634,7 +633,7 @@ if [ "$IS_GIT_COMMIT" -eq 1 ]; then
     exit 0
   fi
   # The exclusion can empty this diff while changes are staged, so a read of the whole index decides whether the message is scanned.
-  # `--ignore-submodules=none` keeps a staged submodule pointer bump visible when `.gitmodules` sets `ignore = all` for it.
+  # `--ignore-submodules=none` makes this emptiness test see a staged submodule pointer bump when `.gitmodules` sets `ignore = all` for it.
   if [ -n "$STAGED_DIFF" ] || ! git -c diff.relative=false diff --cached --quiet --ignore-submodules=none --no-ext-diff --no-textconv >/dev/null 2>&1; then
     # Scan ONLY added lines in the diff, not removed ones. Without this,
     # a commit that *removes* a tracker ID (legitimate cleanup) would be

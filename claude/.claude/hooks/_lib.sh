@@ -627,7 +627,7 @@ _lib_gate_repo_root_status_or_deny() {
   exit 0
 }
 
-# Returns 0 only when git itself reports no repository at or above the process cwd, apart from the exceptions listed below, and nonzero for every other outcome, because the last command is a bare grep.
+# Returns 0 only when git reports no repository at or above the process cwd, apart from the exceptions below, and nonzero otherwise.
 # The other outcomes include a repository found, a `safe.directory` or ownership refusal, a corrupt or dangling `.git` file, a bad GIT_DIR, git missing (127), and a cap kill.
 # Git reports no repository, and this returns 0, in a few cases with a repository nearby: a corrupt or unreadable `.git` directory git skips and a cwd on a nested mount inside a repository.
 # It probes the process cwd only, with no `-C`.
