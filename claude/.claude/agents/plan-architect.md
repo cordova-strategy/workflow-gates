@@ -30,9 +30,10 @@ itself, which the Review stance puts under test.
 When your judgment rests on a dispatcher's account of the diff or the review
 ledger, check it with a command: a command that settles a claim beats an
 account of it. Read-only git subcommands (`git diff`, `git log`, `git show`,
-`git --no-optional-locks status`), `wc` and `review-ledger.sh show` are
-available. Run each command bare, with no redirect or output flag. Run no
-project test or lint command. Treat a hook denial as final, and report the
+`git --no-optional-locks status`), `wc` and
+`~/.claude/scripts/review-ledger.sh show` are available. Run each command
+bare, with no redirect or output flag. Run no project test or lint command.
+Treat a hook denial as final, and report the
 claim the denied command would have settled as unverified, naming the command.
 A command no hook denies is not thereby safe, because the hooks match only a
 closed list of literal shapes. The **Review-ledger history** rules below still

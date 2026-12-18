@@ -1097,7 +1097,7 @@ class TestPlanWriterAgentsHoldOnlyPlanEditingAndGatedBashTools:
                 "either denies outright or never sees. Drop the tools or remove the agent from the registry."
             )
 
-    # Bash rules no hook enforces, so a plan-writer's text is their only control.
+    # Bash rules no hook fully enforces, so a plan-writer's text is the only control over the shapes they cover.
     PLAN_WRITER_BASH_RULE_SENTENCES = (
         "Run each command bare, with no redirect or output flag.",
         "Run no project test or lint command.",
@@ -1220,8 +1220,6 @@ SCRATCH_READ_TOOL_SENTENCE = "Use Read, Grep, or Glob for a read the hook misjud
 
 
 def assert_deny_reason_names_sanctioned_alternative(reason: str | None) -> None:
-    """Assert a deny reason from deny-reviewer-tree-mutation.sh carries the link, new-name, no-retry and read-tool
-    sentences of its SANCTIONED_ALTERNATIVE and the findings-file path, and does not sanction a /tmp copy."""
     assert reason is not None
     assert SCRATCH_LINK_SENTENCE in reason, "denial reason lost the link-hazard sentence"
     assert SCRATCH_NEW_NAME_SENTENCE in reason, "denial reason lost the new-name sentence"
