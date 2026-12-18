@@ -56,7 +56,7 @@ verdict = "split pending"
 seam = "Test families by concern: fire predicate (`test_fire_predicate_corpus`), pending-work detection (`test_dirty_tree_is_pending`), disable switches (`test_kill_switch_disables`), degraded environments (`test_jq_absent_exits_zero_empty_stdout`) and state sweep (`test_sweep_deletes_entries_older_than_30_days`)"
 
 ["claude/.claude/hooks/tests/test_agent_roster.py"]
-ceiling = 1453
+ceiling = 1451
 verdict = "split pending"
 seam = "Test-class families `TestReviewerAgentRoster`, `TestAgentFrontmatter`, `TestNoGateReleaseRosterSync`, `TestCisoReviewerSecurityBulletsPin` and `TestScratchExecutionSection`"
 
