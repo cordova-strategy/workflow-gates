@@ -103,7 +103,7 @@ The first tripwire (over-powered primitive) also fires when a lighter primitive'
 - When `ROUTING.md`'s skip rule leaves no domain reviewer spawned, nobody is asked that question, and the review's own Base checklist pass is the only check left on a rejection that cites no row.
 - The two-primitive threshold matches `plan-it` Step 5's rule for the plan author, so a plan that breaks that rule fails here instead of passing review.
 - `plan-it` holds the author to a wider bar: a reason resting on a fact that no such row backs rejects nothing, cited or not. The tripwire checks only the part of that bar a reader can see without a judgment call.
-- The wording passed a replay on synthetic plans before it shipped. `.claude/plans/plan-review-grades-rejected-alternatives.md` describes those plans and the bars the wording had to meet.
+- The shipped wording passed a replay on three synthetic plans: fixtures F1 and C3, and a plan with one rejected lighter primitive that cites no ledger row, which is not among the plan's fixtures. `.claude/plans/plan-review-grades-rejected-alternatives.md` describes all seven fixtures, and the other five (C1, C2, C4, F2, F3) were replayed only against an earlier wording of that line, where all seven passed.
 
 Keep a paragraph here per tripwire. When Step 4 gains a rule and this section does not, the omission reads as "that rule has no recorded origin" — and the count drift is invisible until someone compares the two files line by line.
 
