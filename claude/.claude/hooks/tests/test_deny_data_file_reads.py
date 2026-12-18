@@ -10,6 +10,7 @@ from helpers import (
     bash_input,
     edit_input,
     read_input,
+    real_binary_shim_env,
     run_hook,
     run_hook_payload,
     run_hook_reason,
@@ -63,6 +64,36 @@ class TestDenyDataFileReads:
         read_guard()
         assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(f"/tmp/export.{ext}")) == "deny"
 
+    @pytest.mark.parametrize("path", ["/tmp/session.jsonl.20260101T000000Z", "/tmp/schema.jsonl.md"])
+    def test_archived_jsonl_copy_denied(self, isolated_home, read_guard, path):
+        """An archive's beside copy `<id>.jsonl.<stamp>` does not end in `.jsonl` but holds the same records.
+
+        `schema.jsonl.md` is the documented, accepted over-match of `*.jsonl.<suffix>`: any suffix is denied.
+        """
+        read_guard()
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(path)) == "deny"
+
+    def test_archived_jsonl_copy_deny_names_the_matched_pattern_not_the_suffix(self, isolated_home, read_guard):
+        read_guard()
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("/tmp/session.jsonl.20260101T000000Z"))
+        assert reason is not None
+        assert "the name (it matches '*.jsonl.<suffix>', the shape of an archived '.jsonl' copy) is a data-file shape" in reason
+        assert "the '.20260101T000000Z' extension" not in reason
+
+    def test_plain_extension_deny_names_the_extension(self, isolated_home, read_guard):
+        read_guard()
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("/tmp/export.csv"))
+        assert reason is not None
+        assert "the '.csv' extension is a data-file shape" in reason
+
+    @pytest.mark.parametrize("path", ["/proj/export.csv.1", "/proj/export.csv.gz", "/proj/export.CSV"])
+    def test_names_outside_the_extension_rules_allowed(self, isolated_home, read_guard, path):
+        """Pins the settled decision in the hook's Known-gaps block: only the
+        `.jsonl.<suffix>` archived-copy shape is matched, so a rotated,
+        compressed or uppercase-extension name is left to the other rules."""
+        read_guard()
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(path)) == "allow"
+
     @pytest.mark.parametrize(
         "path",
         [
@@ -70,11 +101,236 @@ class TestDenyDataFileReads:
             "/proj/README.md",
             "/proj/config.json",
             "/proj/notes.txt",
+            "/proj/jsonl-format.md",
+            "/proj/myjsonl.txt",
+            "/proj/export.jsonlines",
         ],
     )
     def test_non_data_file_allowed(self, isolated_home, read_guard, path):
         read_guard()
         assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(path)) == "allow"
+
+    # ------------------------------------------------------------------ #
+    # Built-in rule: symlink resolving to a data-file extension           #
+    # ------------------------------------------------------------------ #
+
+    def test_symlink_without_extension_to_csv_denied(self, isolated_home, read_guard, tmp_path):
+        read_guard()
+        target = tmp_path / "export-2026.csv"
+        target.write_text("id,name\n1,x\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(link))) == "deny"
+
+    def test_symlink_deny_message_names_resolved_target_and_extension(self, isolated_home, read_guard, tmp_path):
+        read_guard()
+        target = tmp_path / "export-2026.csv"
+        target.write_text("id,name\n1,x\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert str(link) in reason
+        assert f"the symlink resolves to '{target.resolve()}'" in reason
+        assert "whose '.csv' extension" in reason
+
+    def test_symlink_chain_to_csv_denied(self, isolated_home, read_guard, tmp_path):
+        """`readlink -f` follows the whole chain, so an intermediate link with
+        no data extension does not hide the final target."""
+        read_guard()
+        target = tmp_path / "export-2026.csv"
+        target.write_text("id,name\n1,x\n")
+        inner = tmp_path / "inner"
+        inner.symlink_to(target)
+        outer = tmp_path / "latest"
+        outer.symlink_to(inner)
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(outer))) == "deny"
+
+    @pytest.mark.parametrize("target_name", ["notes.txt", "config.json", "README.md"])
+    def test_symlink_to_non_data_file_allowed(self, isolated_home, read_guard, tmp_path, target_name):
+        """Allow-side control: the symlink rule judges the target's extension,
+        so a link named like the denied case but pointing at text is allowed."""
+        read_guard()
+        target = tmp_path / target_name
+        target.write_text("plain text\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(link))) == "allow"
+
+    def test_dangling_symlink_to_csv_denied(self, isolated_home, read_guard, tmp_path):
+        """A missing target is still judged by its resolved name, as a
+        nonexistent `.csv` path is judged by the extension rule."""
+        read_guard()
+        link = tmp_path / "latest"
+        link.symlink_to(tmp_path / "missing-export.csv")
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(link))) == "deny"
+
+    def test_dangling_symlink_to_non_data_name_allowed(self, isolated_home, read_guard, tmp_path):
+        read_guard()
+        link = tmp_path / "latest"
+        link.symlink_to(tmp_path / "missing-notes.txt")
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(link))) == "allow"
+
+    def test_symlink_loop_allowed_unlike_env_hook_fail_closed(self, isolated_home, read_guard, tmp_path):
+        """`readlink -f` yields nothing for a symlink loop, so no resolved
+        name exists to judge. The hook falls through to its other rules and
+        allows."""
+        read_guard()
+        first = tmp_path / "loop-a"
+        second = tmp_path / "loop-b"
+        first.symlink_to(second)
+        second.symlink_to(first)
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(first))) == "allow"
+
+    def test_symlink_loop_under_downloads_denied_by_the_links_own_path(self, isolated_home, read_guard, tmp_path):
+        """With no resolved name, the other rules still judge the link's own path."""
+        read_guard()
+        downloads = tmp_path / "Downloads"
+        downloads.mkdir()
+        first = downloads / "loop-a"
+        second = downloads / "loop-b"
+        first.symlink_to(second)
+        second.symlink_to(first)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(first)))
+        assert reason is not None
+        assert "the path is under a Downloads/ directory" in reason
+        assert "the symlink resolves to" not in reason
+
+    def test_symlink_named_csv_to_text_file_denied_by_its_own_extension(self, isolated_home, read_guard, tmp_path):
+        """The link's own name is judged before its target's, so the deny
+        reads as a plain extension match, not a resolved-target one."""
+        read_guard()
+        target = tmp_path / "notes.txt"
+        target.write_text("plain text\n")
+        link = tmp_path / "export.csv"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert "the '.csv' extension is a data-file shape" in reason
+        assert "the symlink resolves to" not in reason
+
+    def test_symlink_to_archived_jsonl_copy_denied_naming_target_and_pattern(self, isolated_home, read_guard, tmp_path):
+        read_guard()
+        target = tmp_path / "session.jsonl.20260101T000000Z"
+        target.write_text("{}\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert f"the symlink resolves to '{target.resolve()}', whose name (it matches" in reason
+        assert "'*.jsonl.<suffix>', the shape of an archived '.jsonl' copy) is a data-file shape" in reason
+
+    def test_unresolvable_existing_symlink_denied(self, isolated_home, read_guard, tmp_path):
+        """A link that exists but whose `readlink -f` fails (a readlink without
+        `-f`) cannot be judged by its target, so it is denied (as
+        deny-env-reads.sh does) instead of allowed."""
+        read_guard()
+        target = tmp_path / "notes.txt"
+        target.write_text("plain text\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        failing_readlink_body = (
+            'for arg in "$@"; do\n'
+            '  [ "$arg" = "-f" ] && exit 1\n'
+            "done\n"
+            'exec "$REAL" "$@"'
+        )
+        shim_env = real_binary_shim_env(tmp_path / "failing-readlink-bin", {"readlink": failing_readlink_body})
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)), extra_env=shim_env)
+        assert reason is not None
+        assert str(link) in reason
+        assert "the symlink could not be resolved" in reason
+
+    def test_symlink_into_downloads_denied_naming_resolved_target(self, isolated_home, read_guard, tmp_path):
+        """The Downloads rule judges the resolved target, so an innocuously
+        named link outside Downloads/ cannot reach a file inside it."""
+        read_guard()
+        downloads = tmp_path / "Downloads"
+        downloads.mkdir()
+        target = downloads / "notes.txt"
+        target.write_text("plain text\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert f"the symlink resolves to '{target.resolve()}', which is under a Downloads/ directory" in reason
+
+    def test_symlink_matching_configured_glob_denied_naming_resolved_target(self, isolated_home, read_guard, tmp_path):
+        read_guard("**/patient-exports/**\n")
+        exports = tmp_path / "patient-exports"
+        exports.mkdir()
+        target = exports / "jan.txt"
+        target.write_text("plain text\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert f"the symlink resolves to '{target.resolve()}', which matches the glob '**/patient-exports/**'" in reason
+
+    @pytest.mark.parametrize(
+        ("link_dir_name", "guard_globs", "expected_subject"),
+        [
+            pytest.param("Downloads", "", "the path is under a Downloads/ directory", id="Downloads rule"),
+            pytest.param(
+                "patient-exports",
+                "**/patient-exports/**\n",
+                "the path matches the glob '**/patient-exports/**'",
+                id="configured glob rule",
+            ),
+        ],
+    )
+    def test_symlink_inside_flagged_directory_denied_by_its_own_path(
+        self, isolated_home, read_guard, tmp_path, link_dir_name, guard_globs, expected_subject
+    ):
+        """The path as given is judged as well as the resolved target, so a
+        link inside a flagged directory is denied though its target is not."""
+        read_guard(guard_globs)
+        target = tmp_path / "notes.txt"
+        target.write_text("plain text\n")
+        link_dir = tmp_path / link_dir_name
+        link_dir.mkdir()
+        link = link_dir / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert expected_subject in reason
+        assert "the symlink resolves to" not in reason
+
+    def test_symlink_outside_flagged_directory_to_plain_text_allowed(self, isolated_home, read_guard, tmp_path):
+        """Allow-side control for the deny test above: a link and a target that
+        both sit outside the flagged directory match no rule."""
+        read_guard("**/patient-exports/**\n")
+        target = tmp_path / "notes.txt"
+        target.write_text("plain text\n")
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(link))) == "allow"
+
+    def test_symlink_to_file_just_over_size_threshold_denied_naming_resolved_target(
+        self, isolated_home, read_guard, tmp_path
+    ):
+        """The size rule must measure the resolved target, not the link's own
+        few bytes of length."""
+        read_guard()
+        target = tmp_path / "big.log"
+        target.write_bytes(b"x" * 5242881)
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert f"the symlink resolves to '{target.resolve()}', which is 5242881 bytes, over the 5 MB threshold" in reason
+
+    def test_symlink_to_oversized_file_whose_name_ends_in_newline_denied(self, isolated_home, read_guard, tmp_path):
+        """The resolved name loses a trailing newline to command substitution,
+        so the size is measured through the path as given instead."""
+        read_guard()
+        target = tmp_path / "big.log\n"
+        target.write_bytes(b"x" * 5242881)
+        link = tmp_path / "latest"
+        link.symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
+        assert reason is not None
+        assert "5 MB threshold" in reason
 
     # ------------------------------------------------------------------ #
     # Built-in rule: under a Downloads/ directory                         #

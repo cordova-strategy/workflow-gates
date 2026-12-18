@@ -498,8 +498,14 @@ chmod 600 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/data-file-read-guard.md"
 - has a data-file extension: `.csv`, `.tsv`, `.parquet`, `.avro`, `.xlsx`,
   `.ndjson`, `.jsonl`, `.dump`, `.bak`, `.sqlite`, `.db`, `.dta`, `.sav`,
   `.pkl`; **or**
+- has a name matching `*.jsonl.<suffix>`, the shape of an archived `.jsonl`
+  copy (it also matches names such as `schema.jsonl.md`); **or**
 - sits under a `Downloads/` directory; **or**
 - exceeds 5 MB (a large file of any extension is likely a data dump).
+
+Every built-in rule and every configured glob also judges a symlink's resolved
+target, when the Read path itself is a symlink. A symlink whose target exists
+but that cannot be resolved is denied.
 
 Repo-relative data directories (`data/`, `exports/`, `dumps/`) are
 deliberately **not** built-in — a path component named `data/` is common in
