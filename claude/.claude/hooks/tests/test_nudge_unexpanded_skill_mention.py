@@ -125,15 +125,15 @@ class TestInvocationOfferWording:
         ]
 
     def test_first_sentence_reads_correctly_over_a_list_of_skills(self, project_workspace, isolated_home):
-        """With two skills named, the first sentence joins them with ", " and carries no singular pronoun."""
+        """Skills appear in first-appearance order, and the sentence carries no singular pronoun."""
         _, cwd = project_workspace
-        result = _run(f"do X /{FIXTURE_SKILL_A} /{FIXTURE_SKILL_B}", cwd, isolated_home)
+        result = _run(f"do X /{FIXTURE_SKILL_B} /{FIXTURE_SKILL_A}", cwd, isolated_home)
 
         assert result.returncode == 0
         context = _context(result)
         assert context is not None
         assert context.splitlines()[0] == (
-            f"This prompt mentions /{FIXTURE_SKILL_A}, /{FIXTURE_SKILL_B} {self.FIRST_SENTENCE_TAIL}"
+            f"This prompt mentions /{FIXTURE_SKILL_B}, /{FIXTURE_SKILL_A} {self.FIRST_SENTENCE_TAIL}"
         )
 
     @pytest.mark.parametrize(
@@ -159,7 +159,6 @@ class TestInvocationOfferWording:
         assert barred_contexts == plain_contexts
 
     def test_one_barred_skill_among_two_leaves_the_message_unchanged(self, project_workspace, isolated_home):
-        """Frontmatter on one listed skill does not change the message for the pair."""
         project_root, cwd = project_workspace
         prompt = f"do X /{FIXTURE_SKILL_A} /{FIXTURE_SKILL_B}"
         permission_modes = (None, "plan")
