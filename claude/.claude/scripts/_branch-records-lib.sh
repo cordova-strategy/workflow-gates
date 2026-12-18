@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _branch-records-lib.sh — copies a worktree's agent-reviews/, or a stale review-ledger file, into the branch-records archive before its remover deletes it.
+# _branch-records-lib.sh — copies a worktree's agent-reviews/ and session transcripts, or a stale review-ledger file, into the branch-records archive before its remover deletes it.
 #
 # Sourced by cleanup-merged-branches.sh, cleanup-idle-open-pr-worktrees.sh and review-ledger.sh, after hooks/_lib.sh.
 # Not executable on its own; source it, do not invoke it.
@@ -10,7 +10,7 @@
 #
 # Provides:
 #   branch_records_status              — whether the archive is disabled, ready or unavailable
-#   branch_records_archive_worktree    — a verified snapshot of one worktree's agent-reviews/
+#   branch_records_archive_worktree    — a verified copy of one worktree's session transcripts and a verified snapshot of its agent-reviews/
 #   branch_records_archive_ledger_file — a verified copy of one review-ledger file
 
 _BRANCH_RECORDS_SENTINEL_NAME='.agent-branch-records-root'
@@ -32,12 +32,20 @@ _BRANCH_RECORDS_REASON_MANIFEST='the snapshot manifest could not be written'
 _BRANCH_RECORDS_REASON_KEY_UNREADABLE='the archive setting in claude-config.toml could not be read as true or false'
 _BRANCH_RECORDS_REASON_LEDGER_COPY_FAILED='copying a review ledger file failed'
 _BRANCH_RECORDS_REASON_LEDGER_COPY_MISMATCH='the archived copy of a review ledger file differs from the original'
+_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED='copying a session transcript into the archive failed'
+_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_MISMATCH='the archived copy of a session transcript differs from the original'
+
+# The success lines of both cleanup scripts end with this notice.
+# shellcheck disable=SC2034 # read by the sourcing scripts, not by this lib; a lib-side reader would exist only to quiet this check.
+BRANCH_RECORDS_TRANSCRIPTS_SUFFIX='(persists regardless of cleanupPeriodDays)'
 
 # Outputs, read by the sourcing scripts.
 BRANCH_RECORDS_STATE=''
 BRANCH_RECORDS_REASON=''
 BRANCH_RECORDS_ACCOUNT_DIR=''
 BRANCH_RECORDS_SNAPSHOT=''
+BRANCH_RECORDS_CONFIG_DIR=''
+BRANCH_RECORDS_TRANSCRIPTS=''
 
 # Per-shell counter that keeps two snapshot names apart within one second.
 _branch_records_snapshot_seq=0
@@ -119,11 +127,12 @@ _branch_records_toml_confirms_off() {
 
 # branch_records_status
 # Always returns 0. Sets BRANCH_RECORDS_STATE (disabled, ready or unavailable),
-# BRANCH_RECORDS_REASON (unavailable only) and BRANCH_RECORDS_ACCOUNT_DIR (ready only). Creates nothing.
+# BRANCH_RECORDS_REASON (unavailable only), and BRANCH_RECORDS_ACCOUNT_DIR and BRANCH_RECORDS_CONFIG_DIR (ready only). Creates nothing.
 branch_records_status() {
   BRANCH_RECORDS_STATE=disabled
   BRANCH_RECORDS_REASON=''
   BRANCH_RECORDS_ACCOUNT_DIR=''
+  BRANCH_RECORDS_CONFIG_DIR=''
 
   local key_status=0 config_dir canonical_config_dir
   _config_enabled agent_branch_records || key_status=$?
@@ -175,6 +184,7 @@ branch_records_status() {
 
   BRANCH_RECORDS_STATE=ready
   BRANCH_RECORDS_ACCOUNT_DIR="$account_dir"
+  BRANCH_RECORDS_CONFIG_DIR="$canonical_config_dir"
   return 0
 }
 
@@ -252,16 +262,233 @@ _branch_records_make_archive_dirs() {
   _lib_capped chmod -- 700 "$account_dir" >/dev/null 2>&1 || true
 }
 
+# _branch_records_is_byte_prefix SHORT LONG
+# Returns 0 when SHORT's bytes are exactly the start of LONG.
+# An empty SHORT answers yes before any other call, so a copy of an empty original is replaced once it grows.
+# A failed `head` answers no, whether or not the caller set `pipefail`, because each pipeline status is read.
+_branch_records_is_byte_prefix() {
+  local short="$1" long="$2" size statuses=()
+  [ -f "$short" ] && [ ! -s "$short" ] && return 0
+  size=$(wc -c 2>/dev/null <"$short") || return 1
+  size=${size//[[:space:]]/}
+  case "$size" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  { head -c "$size" -- "$long" 2>/dev/null | cmp -s - "$short" 2>/dev/null; statuses=("${PIPESTATUS[@]}"); } || true
+  [ "${statuses[0]:-1}" -eq 0 ] && [ "${statuses[1]:-1}" -eq 0 ]
+}
+
+# _branch_records_beside_name ORIGINAL NAME
+# Prints NAME.<UTC stamp of ORIGINAL's last write>, the name a differing generation of NAME is archived under.
+# The name no longer ends in `.jsonl`, so a transcript reader that matches `*.jsonl` never counts one session twice.
+_branch_records_beside_name() {
+  local stamp
+  stamp=$(date -u -r "$1" +%Y%m%dT%H%M%SZ 2>/dev/null) || stamp=''
+  [ -n "$stamp" ] || return 1
+  printf '%s.%s' "$2" "$stamp"
+}
+
+# _branch_records_set_failure_reason STATUS FALLBACK_REASON
+# Sets BRANCH_RECORDS_REASON to the stalled-call reason when STATUS is a cap kill, and to FALLBACK_REASON otherwise.
+_branch_records_set_failure_reason() {
+  if _lib_status_consistent_with_cap_kill "$1"; then
+    BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_STALLED"
+  else
+    BRANCH_RECORDS_REASON="$2"
+  fi
+}
+
+# _branch_records_place_transcript_copy NAME
+# Moves the verified "$staging/copy" to NAME.
+# Judges the outcome by what is on disk, because GNU and BSD `mv -n` report a refusal differently.
+# Returns 0 when NAME ends as a regular file holding the copy's bytes, 2 when NAME holds other bytes, and 1 with BRANCH_RECORDS_REASON set otherwise.
+_branch_records_place_transcript_copy() {
+  # Reads `staging`, which _branch_records_archive_transcripts declares local and removes, by bash dynamic scope.
+  local name="$1" copy="$staging/copy" judged_after_move=0 move_status
+  while :; do
+    if [ ! -e "$name" ] && [ "$judged_after_move" -eq 0 ]; then
+      move_status=0
+      _lib_capped mv -n -- "$copy" "$name" >/dev/null 2>&1 || move_status=$?
+      if [ -f "$name" ] && [ ! -e "$copy" ]; then
+        return 0
+      fi
+      if [ -f "$name" ]; then
+        # A concurrent run placed NAME first, so NAME is judged as any existing file is.
+        judged_after_move=1
+        continue
+      fi
+      _branch_records_set_failure_reason "$move_status" "$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      return 1
+    fi
+    # The -f test comes before any read, because cmp on a FIFO would hang the run.
+    if [ ! -f "$name" ]; then
+      BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      return 1
+    fi
+    if cmp -s -- "$copy" "$name" >/dev/null 2>&1; then
+      return 0
+    fi
+    if _branch_records_is_byte_prefix "$name" "$copy"; then
+      move_status=0
+      _lib_capped mv -f -- "$copy" "$name" >/dev/null 2>&1 || move_status=$?
+      if [ -f "$name" ] && [ ! -e "$copy" ]; then
+        return 0
+      fi
+      _branch_records_set_failure_reason "$move_status" "$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      return 1
+    fi
+    return 2
+  done
+}
+
+# _branch_records_archive_transcript_file ORIGINAL SOURCE_DIR DESTINATION ACCOUNT_DIR
+# Archives one regular file of SOURCE_DIR under DESTINATION, at the same relative name.
+# Makes the calling step's staging directory at the first file that needs a copy.
+# Returns 0 when the file is archived, or 1 with BRANCH_RECORDS_REASON set.
+_branch_records_archive_transcript_file() {
+  local original="$1" source_dir="$2" destination="$3" account_dir="$4"
+  local name="$destination${original#"$source_dir"}" beside='' parent made copy place_status=0 compare_status=0 mkdir_status=0 mktemp_status=0
+
+  if [ -f "$name" ]; then
+    if cmp -s -- "$original" "$name" >/dev/null 2>&1; then
+      return 0
+    fi
+    if ! beside=$(_branch_records_beside_name "$original" "$name"); then
+      BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      return 1
+    fi
+    if [ -f "$beside" ] && cmp -s -- "$original" "$beside" >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+
+  parent=${name%/*}
+  if [ ! -d "$parent" ]; then
+    # A concurrent run may have just made it, so a failed mkdir only counts when the directory is still missing.
+    ( umask 077; _lib_capped mkdir -p -- "$parent" ) >/dev/null 2>&1 || mkdir_status=$?
+    if [ "$mkdir_status" -ne 0 ] && [ ! -d "$parent" ]; then
+      _branch_records_set_failure_reason "$mkdir_status" "$_BRANCH_RECORDS_REASON_DIRECTORY"
+      return 1
+    fi
+  fi
+
+  # Reads and sets `staging`, which _branch_records_archive_transcripts declares local and removes, by bash dynamic scope.
+  if [ -z "$staging" ]; then
+    # `staging` is assigned only once mktemp -d exits 0 with a path, so the caller's cleanup never acts on a failed call's output.
+    made=$(_lib_capped mktemp -d "$account_dir/.archiving.XXXXXXXXXX" 2>/dev/null) || mktemp_status=$?
+    if [ "$mktemp_status" -ne 0 ] || [ -z "$made" ]; then
+      _branch_records_set_failure_reason "$mktemp_status" "$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      return 1
+    fi
+    staging="$made"
+  fi
+  copy="$staging/copy"
+  # cp runs without -p, which would also copy the owner and a wider mode, so touch -r restores only the mtime.
+  if ! ( umask 077; cp -- "$original" "$copy" ) >/dev/null 2>&1 || ! touch -r "$original" -- "$copy" >/dev/null 2>&1; then
+    BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+    return 1
+  fi
+  cmp -s -- "$original" "$copy" >/dev/null 2>&1 || compare_status=$?
+  case "$compare_status" in
+    0) ;;
+    1)
+      BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_MISMATCH"
+      return 1
+      ;;
+    *)
+      BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      return 1
+      ;;
+  esac
+
+  _branch_records_place_transcript_copy "$name" || place_status=$?
+  case "$place_status" in
+    0) return 0 ;;
+    2) ;;
+    *) return 1 ;;
+  esac
+  # NAME holds other bytes, so the copy goes beside it and nothing archived is replaced.
+  if [ -z "$beside" ] && ! beside=$(_branch_records_beside_name "$original" "$name"); then
+    BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+    return 1
+  fi
+  place_status=0
+  _branch_records_place_transcript_copy "$beside" || place_status=$?
+  case "$place_status" in
+    0) return 0 ;;
+    2) BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED" ;;
+  esac
+  return 1
+}
+
+# _branch_records_archive_transcripts WORKTREE CONFIG_DIR ACCOUNT_DIR
+# Copies every regular file under <CONFIG_DIR>/projects/<slug>/ into <ACCOUNT_DIR>/projects/<slug>/, except the slug directory's own memory/ and every tool-results/ directory.
+# A non-ASCII character in WORKTREE becomes one `-` in the slug under Bash 5.2 in a UTF-8 locale, and one per byte in the C locale.
+# A missing source directory returns 0 and creates nothing. A link or other non-regular entry is skipped.
+# Returns 0 with BRANCH_RECORDS_TRANSCRIPTS naming the destination when at least one file was listed.
+# Returns 1 with BRANCH_RECORDS_REASON set at the first file that fails, when the listing itself fails, or when WORKTREE is empty, which would otherwise name every project's transcripts.
+# Removes nothing under CONFIG_DIR, and under ACCOUNT_DIR only the staging directory this call made and its one `copy` file.
+# The one other change to an archived file is a rename over a file that is a strict byte prefix of the new copy.
+# shellcheck disable=SC2034 # read by the sourcing scripts, not by this lib; a lib-side reader would exist only to quiet this check.
+_branch_records_archive_transcripts() {
+  local worktree="$1" config_dir="$2" account_dir="$3"
+  if [ -z "$worktree" ]; then
+    BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+    return 1
+  fi
+  local slug=${worktree//[^A-Za-z0-9]/-}
+  local source_dir="$config_dir/projects/$slug" destination="$account_dir/projects/$slug"
+  [ -d "$source_dir" ] || return 0
+
+  # Assigned by _branch_records_archive_transcript_file through bash's dynamic scope.
+  local staging='' original listed=0 failed=0 find_status=0 loop_status=0
+  # The listing is read from fd 3 so that no command in the loop can consume it.
+  while IFS= read -r -d '' -u 3 original; do
+    listed=1
+    if ! _branch_records_archive_transcript_file "$original" "$source_dir" "$destination" "$account_dir"; then
+      failed=1
+      break
+    fi
+  done 3< <(find "$source_dir" \( -path "*/projects/$slug/memory" -o -type d -name tool-results \) -prune -o -type f -print0 2>/dev/null) || loop_status=$?
+  if [ "$loop_status" -ne 0 ]; then
+    # A loop that ran returns 0, so a nonzero status means the listing was never opened, and `$!` is then some other job's pid.
+    BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+    failed=1
+  elif [ "$failed" -eq 0 ]; then
+    # Only a fully read listing carries find's status. After a failed file `find` can still be writing into the closed pipe and exit 141.
+    # Reading find's status through `wait "$!"` on the process substitution was verified on bash 5.2 only.
+    # No background job may start in the loop body or its callees, because `wait "$!"` reads the process substitution's pid.
+    wait "$!" || find_status=$?
+    if [ "$find_status" -ne 0 ]; then
+      BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_TRANSCRIPT_COPY_FAILED"
+      failed=1
+    fi
+  fi
+
+  if [ -n "$staging" ]; then
+    rm -f -- "$staging/copy" >/dev/null 2>&1 || true
+    rmdir -- "$staging" >/dev/null 2>&1 || true
+  fi
+  [ "$failed" -eq 0 ] || return 1
+  if [ "$listed" -eq 1 ]; then
+    BRANCH_RECORDS_TRANSCRIPTS="$destination"
+  fi
+  return 0
+}
+
 # branch_records_archive_worktree WORKTREE BRANCH MAIN_WORKTREE TRIGGER
 # BRANCH is the name that refs/heads/<BRANCH> resolves, with neither a refs/heads/ nor a heads/ prefix, because the ledger key hashes it verbatim.
-# Returns 0 with BRANCH_RECORDS_SNAPSHOT empty when the archive is disabled, which means nothing was archived.
-# Otherwise returns 0 with BRANCH_RECORDS_SNAPSHOT naming a complete snapshot of the worktree's current state.
-# Otherwise returns 1 and sets BRANCH_RECORDS_REASON.
+# Returns 0 with BRANCH_RECORDS_SNAPSHOT and BRANCH_RECORDS_TRANSCRIPTS empty when the archive is disabled, which means nothing was archived.
+# Returns 0 with BRANCH_RECORDS_SNAPSHOT naming a complete snapshot of the worktree's current state when the archive is ready.
+# Returns 1 with BRANCH_RECORDS_REASON set otherwise.
+# BRANCH_RECORDS_TRANSCRIPTS names the transcripts' destination directory, and stays empty when no transcript file was found.
+# The transcripts are copied first, so a reused snapshot never skips the copy and a failed copy leaves no new snapshot.
 # A snapshot is complete once its manifest.json exists, which is written last.
-# shellcheck disable=SC2034 # BRANCH_RECORDS_REASON and BRANCH_RECORDS_SNAPSHOT are read by the sourcing scripts, not by this lib.
+# shellcheck disable=SC2034 # BRANCH_RECORDS_REASON, BRANCH_RECORDS_SNAPSHOT and BRANCH_RECORDS_TRANSCRIPTS are read by the sourcing scripts, not by this lib.
 branch_records_archive_worktree() {
   local worktree="${1-}" branch="${2-}" main_worktree="${3-}" trigger="${4-}"
   BRANCH_RECORDS_SNAPSHOT=''
+  BRANCH_RECORDS_TRANSCRIPTS=''
   BRANCH_RECORDS_REASON=''
 
   branch_records_status
@@ -270,7 +497,7 @@ branch_records_archive_worktree() {
     ready) ;;
     *) return 1 ;;
   esac
-  local account_dir="$BRANCH_RECORDS_ACCOUNT_DIR"
+  local account_dir="$BRANCH_RECORDS_ACCOUNT_DIR" config_dir="$BRANCH_RECORDS_CONFIG_DIR"
 
   if [ -z "$worktree" ] || [ -z "$branch" ] || [ -z "$main_worktree" ] || [ -z "$trigger" ]; then
     BRANCH_RECORDS_REASON="$_BRANCH_RECORDS_REASON_LEDGER_KEY"
@@ -318,6 +545,7 @@ branch_records_archive_worktree() {
   local branches_dir="$account_dir/branches"
   local key_dir="$branches_dir/$ledger_key"
   _branch_records_make_archive_dirs "$account_dir" "$branches_dir" "$key_dir" || return 1
+  _branch_records_archive_transcripts "$worktree" "$config_dir" "$account_dir" || return 1
 
   # Every miss falls through to a fresh copy, so a removal never rests on a doubtful snapshot.
   local reusable_snapshot reuse_status=0
