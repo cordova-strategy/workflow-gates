@@ -567,12 +567,14 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
     (
         _PLAN_REVIEW_SKILL_PATH,
         _STEP4_HEADING,
+        "Plan uses a mechanism heavier, more invasive, or wider-scope than the task needs. "
         "Required: **at least two** lighter primitives named from the source documentation, "
         "each with a one-sentence reason it fails.",
     ),
     (
         _skill_file("plan-it"),
         _PLAN_IT_STEP5_HEADING,
+        "If a mechanism is heavier, more privileged, more invasive, or wider-scope than the task requires, "
         "enumerate at least two lighter primitives from the source documentation/system and justify in one sentence "
         "why each fails, anchored to the row it replaces; fewer than two found means re-read the source asking "
         "\"what mechanisms exist that do NOT require this heavier choice?\" before continuing.",
@@ -682,7 +684,6 @@ def test_review_clause_occurs_exactly_once_in_its_section(skill_path: Path, head
     The tuple includes ROUTING.md's Ledger cross-check literal-text clause to count it exactly once in the Reviewer roles section.
     The tuple also includes one agent-file entry, the carve-out clause in the spawn-dispatch check section
     of `claude/.claude/agents/skill-fidelity-reviewer.md`.
-    It also includes the plan-it Step 5 clause that voids a rejection no backing row supports.
     A merged pin also covers the text between the sentences it joins.
     A wording-only edit can otherwise remove or duplicate a clause while every other test stays green.
     """

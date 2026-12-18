@@ -100,7 +100,7 @@ The first tripwire (over-powered primitive) also fires when a lighter primitive'
 
 - The tripwire reads each rejection whole, so one backed row among the rows it cites keeps it quiet. One reason that holds is enough to reject a primitive, and the spawned reviewers judge whether the backed one does.
 - A rejection that cites no row does not fire it, because such a rejection may rest on a design argument or an inline `path:line`, and a firing tripwire stops the review before any reviewer is spawned. The spawned domain reviewers grade those rejections through the question `ROUTING.md` puts to each of them.
-- When `ROUTING.md`'s skip rule leaves no domain reviewer spawned, nobody is asked that question, and the review's own B5 source check is the only check left on a rejection that cites no row.
+- When `ROUTING.md`'s skip rule leaves no domain reviewer spawned, nobody is asked that question, and the review's own Base checklist pass is the only check left on a rejection that cites no row.
 - The two-primitive threshold matches `plan-it` Step 5's rule for the plan author, so a plan that breaks that rule fails here instead of passing review.
 - `plan-it` holds the author to a wider bar: a reason resting on a fact that no such row backs rejects nothing, cited or not. The tripwire checks only the part of that bar a reader can see without a judgment call.
 - The wording passed a replay on seven synthetic plans before it shipped. `.claude/plans/plan-review-grades-rejected-alternatives.md` describes those plans and the bars the wording had to meet.
