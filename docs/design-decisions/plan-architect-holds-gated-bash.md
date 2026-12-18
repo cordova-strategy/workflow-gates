@@ -28,15 +28,14 @@ The admission is `Bash`-only. The reviewer gate's `Write`/`Edit` arm allows only
 
 ## Tier
 
-The reviewer gate keeps its `cooperative, irreversible` tier. A steered `plan-architect` is outside this change's threat model, so the shapes that gate does not inspect stay open to it as they do to a reviewer. The plan-writer gate's header never names the reviewer gate as its backstop, because that would lift the reviewer gate to `untrusted-input` (`docs/hooks.md` § "Threat-model tiers").
+The reviewer gate keeps its `cooperative, irreversible` tier. A steered `plan-architect` is outside this change's threat model, so the shapes that gate does not inspect stay open to it as they do to a reviewer. This decision is the extension of the reviewer gate that [global-claude-md-agent-core-and-main-session-groups.md](global-claude-md-agent-core-and-main-session-groups.md)'s re-review triggers watch. It adds no PR-creation arm, so `gh pr create`, `gh pr edit` and `gh api` are as open to the architect as to a reviewer. The plan-writer gate's header never names the reviewer gate as its backstop, because that would lift the reviewer gate to `untrusted-input` (`docs/hooks.md` § "Threat-model tiers").
 
 ## Cursor parity
 
 Under the Cursor adapter, Shell and Delete calls reach the hooks as `Bash`, a Delete as `rm -- <path>`. The agent-keyed hooks run once per subagent type in the parent's active set, so a type's bar also lands on a sibling's call. The difference from Claude Code, which `docs/cursor-adapter.md` records for every agent-keyed gate, follows:
 
 - The plan-writer's `Bash` bar lands on a sibling subagent's Shell and Delete calls while `plan-architect` runs under the same parent. For a Delete the bar is nominal, because `rm` is a shape the reviewer gate does not inspect. A stale active-set entry keeps the bar longer, as `docs/cursor-adapter.md`'s stale-entry bullet records. The engineer accepted that sibling bar. It starts at `git pull`, because the agent-keyed hooks run whatever the recorded table holds.
-- `plan-architect`'s own Shell and Delete start when the consumer re-runs `install`, and so do the Shell and Delete its type lends a `Bash`-less sibling through the allowlist gate's union. A lent Delete is the unchecked `rm` of the bullet above. Until then `check` reports the drift.
-- Once the consumer re-runs `install`, the Cursor adapter's union of active agent types lends a `Bash`-less sibling a Shell and a Delete while `plan-architect` is active. This is a residual of the design. The twin-run test for the Delete runs beside `plan-architect` and pins the allowed verdict. The twin-run test for the Shell runs beside `general-purpose` and pins its allowed verdict there.
+- `plan-architect`'s own Shell and Delete start when the consumer re-runs `install`, and until then `check` reports the drift. The Shell and Delete its type lends a `Bash`-less sibling through the allowlist gate's union start then too, and are lent while `plan-architect` is active. That lend is a residual of the design. A lent Delete is the unchecked `rm` of the bullet above. The twin-run test for the Delete runs beside `plan-architect` and pins the allowed verdict. The twin-run test for the Shell runs beside `general-purpose` and pins its allowed verdict there.
 - A lent call still meets `plan-architect`'s bars, because its type is in the set.
 
 ## Accepted residuals
