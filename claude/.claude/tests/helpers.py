@@ -36,6 +36,9 @@ HOOKS_DIR = CLAUDE_DIR / "hooks"
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
 SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
+# The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
+SKILL_CHARACTER_CAP = 19000
+
 # Placeholder envelope: one element per line, as the harness emits it.
 # The multi-line text crosses the DOTALL span of `transcript_analysis.render._TASK_NOTIFICATION_RE`.
 TASK_NOTIFICATION_TEXT = (
@@ -84,6 +87,30 @@ HEREDOC_BODY_WITH_GAP_APOSTROPHE = 'Summary line\n\nCall it "it\'s" fine.'
 def heredoc_substitution(heredoc_body: str) -> str:
     """The dominant `"$(cat <<'EOF' ... )"` shape, as a single double-quoted shell word."""
     return f"\"$(cat <<'EOF'\n{heredoc_body}\nEOF\n)\""
+
+
+def project_slug(worktree: str | Path) -> str:
+    """The directory name Claude Code gives a session started in `worktree`.
+
+    Spelled apart from `transcript_analysis.scope._path_to_project_slug` on purpose: a test that derived its
+    expected name from that function would follow a change to the rule instead of failing on it.
+    """
+    return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
+
+
+# Spelled-out path and name pairs that the bash writer's tests, the Python reader's tests and `project_slug`'s own
+# test all assert, so a rule changed on one side fails a test even when that side's literals follow it.
+# `claude --version` printed `2.1.333 (Claude Code)` for the probe that wrote names this way (Linux, bash 5.2.21, UTF-8 locale).
+# Other punctuation, such as `( ) ' &`, was not probed.
+SLUG_PAIR_ASCII_PATH = "/Ab.c d_e@f+g~h/_w7"
+SLUG_PAIR_ASCII_NAME = "-Ab-c-d-e-f-g-h--w7"
+# The name a UTF-8 locale gives: one `-` for `é`.
+SLUG_PAIR_NON_ASCII_PATH = "/café/w"
+SLUG_PAIR_NON_ASCII_NAME = "-caf--w"
+SLUG_PAIRS = (
+    (SLUG_PAIR_ASCII_PATH, SLUG_PAIR_ASCII_NAME),
+    (SLUG_PAIR_NON_ASCII_PATH, SLUG_PAIR_NON_ASCII_NAME),
+)
 
 
 @functools.cache
@@ -1101,13 +1128,49 @@ def run_autonomous_shipping_root_for_cwd(
 
 
 def add_linked_worktree(repo: Path, destination: Path, *, branch: str = "feature") -> Path:
-    """Adds `destination` as a linked worktree of `repo` on a new `branch`."""
+    """Adds `destination` as a linked worktree of `repo` on a new `branch`.
+
+    The branch is cut from `repo`'s current HEAD commit, so the worktree carries only files committed there.
+    """
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", branch, str(destination)],
         cwd=repo,
         check=True,
     )
     return destination
+
+
+# `/ready-for-review` step 8's PR-title cap, which `pr-create-preflight.py create` enforces.
+PR_TITLE_MAX_CHARACTERS = 70
+# Step 8's PR-title character set, which `pr-create-preflight.py create` enforces.
+PR_TITLE_CHARACTER_LIST = "A-Z a-z 0-9 . _ : - and space"
+# The reason code of the title stop that step 8 rewrites the summary on.
+PR_TITLE_STOP_REASON_CODE = "not-plain-word"
+# What step 8 writes for each `'` inside its single-quoted summary word.
+SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE = "'\\''"
+
+# Repo-relative paths of the committed marker files, whose own comments name what reads them.
+REDACTION_OPTIN_MARKER_RELATIVE_PATH = ".claude/private-projects-optin"
+IDENTITY_MARKER_RELATIVE_PATH = ".claude/claude-config-identity"
+
+
+def write_arming_marker(repo: Path, marker_relative_path: str) -> Path:
+    """Write an empty file at `marker_relative_path` under the directory `repo` and return its path.
+
+    Does not stage the file or check whether it is tracked.
+    `repo` need not be a toplevel or exist.
+    Raises ValueError when the resolved destination is at or under the checkout running the tests (`REPO_ROOT`).
+    That guard does not cover sibling worktrees of that checkout.
+    """
+    marker = repo / marker_relative_path
+    resolved_marker = marker.resolve()
+    if resolved_marker.is_relative_to(REPO_ROOT):
+        raise ValueError(f"refusing to write a marker into the live checkout {REPO_ROOT}")
+    if not resolved_marker.is_relative_to(repo.resolve()):
+        raise ValueError(f"marker path must stay inside the repo, got {marker_relative_path!r}")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("")
+    return marker
 
 
 def posttooluse_input(file_path: str) -> dict:
@@ -1370,6 +1433,22 @@ def pretooluse_matcher_groups_for(hook: Path) -> list[str]:
     return [matcher for matcher, _entry in pretooluse_wired_entries(hook)]
 
 
+# The command marker.sh, require-ready-for-review.sh's push deny, enforce-marker-script-shape.sh's shape list and
+# ready-for-review/SKILL.md emit to re-activate a lapsed /ready-for-review run's marker.
+READY_FOR_REVIEW_RESUME_COMMAND = "~/.claude/scripts/marker.sh resume ready-for-review"
+READY_FOR_REVIEW_ACTIVATE_COMMAND = "~/.claude/scripts/marker.sh activate ready-for-review"
+READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate ready-for-review"
+# The status marker.sh exits with on an `activate` or `resume` refusal, which require-ready-for-review.sh's push
+# deny and ready-for-review/SKILL.md step 0 name.
+MARKER_REFUSAL_EXIT_STATUS = 3
+# The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
+READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+
+
+def ready_for_review_run_record_name(session_id: str) -> str:
+    return f"{session_id}{READY_FOR_REVIEW_RUN_RECORD_SUFFIX}"
+
+
 # activate-handoff-bypass.sh wraps its marker.sh call in a 2s `_lib_capped_for`
 # cap that can be exceeded under parallel-test-worker contention -- see that
 # hook's own header comment. Retrying is safe because `marker.sh activate` is
@@ -1624,6 +1703,107 @@ def write_continuity_named_file(config_dir: Path, relative_path: str, *, symlink
     return path
 
 
+_ORDINARY_TRANSCRIPT_RECORD = {
+    "type": "user",
+    "message": {"role": "user", "content": "ordinary transcript line"},
+    "sessionId": "transcript-session",
+}
+
+# The tests' only spelling of a `worktree-state` record's type member, from which _lib_sh_helpers.py derives the grep needle.
+WORKTREE_STATE_TYPE_MEMBER = {"type": "worktree-state"}
+
+
+def worktree_binding(
+    worktree_path: Path | str | None,
+    *,
+    binding_session_id: str = "binding-session",
+    decoy_path_members: dict[str, str] | None = None,
+) -> dict:
+    """The `worktreeSession` object of a Claude Code `worktree-state` transcript record. `None` leaves `worktreePath` out.
+    `decoy_path_members` adds other directory-valued members, ahead of `worktreePath`, that a reader must not mistake for it."""
+    binding: dict = dict(decoy_path_members or {})
+    if worktree_path is not None:
+        binding["worktreePath"] = str(worktree_path)
+    binding["sessionId"] = binding_session_id
+    return binding
+
+
+def worktree_state_record(
+    binding: object, *, transcript_session_id: str = "transcript-session", binding_key: bool = True
+) -> dict:
+    """A top-level `worktree-state` record. `binding` may be any JSON value; `binding_key=False` leaves the key out.
+    The session-id defaults differ from worktree_binding's, so a bound record has the inherited shape a `/clear`
+    after `EnterWorktree` leaves."""
+    record: dict = dict(WORKTREE_STATE_TYPE_MEMBER)
+    if binding_key:
+        record["worktreeSession"] = binding
+    record["sessionId"] = transcript_session_id
+    return record
+
+
+def transcript_line(record: object) -> str:
+    """One transcript record as the compact JSON line Claude Code writes."""
+    return json.dumps(record, separators=(",", ":"))
+
+
+def write_session_transcript(
+    path: Path, lines: tuple[str, ...] | list[str] = (), *, trailing_ordinary: int = 0, torn_tail: str = ""
+) -> Path:
+    """Writes an ordinary record, then each of `lines` and `trailing_ordinary` more ordinary records, each followed
+    by a newline, then `torn_tail` with none."""
+    ordinary = transcript_line(_ORDINARY_TRANSCRIPT_RECORD)
+    body = [ordinary, *lines, *([ordinary] * trailing_ordinary)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{line}\n" for line in body) + torn_tail, encoding="utf-8")
+    return path
+
+
+# post_clear_hook_inputs' default start directory: the payload's own `cwd`.
+START_DIR_FROM_PAYLOAD = object()
+
+
+def post_clear_hook_inputs(
+    payload: dict,
+    env: dict,
+    transcript: Path,
+    *,
+    bindings: tuple[Path | str | None, ...] = (),
+    start_dir: object = START_DIR_FROM_PAYLOAD,
+    transcript_state: str = "written",
+) -> tuple[dict, dict]:
+    """Copies of a PostToolUse `payload` and its hook `env` carrying the inputs announce-resume-command.sh reads to
+    predict where `/clear` starts the next session.
+
+    `transcript_state`:
+    - "written": writes `transcript` with one `worktree-state` record per entry of `bindings` (`None` is a null
+      binding, a path a binding to it) and names it in `transcript_path`;
+    - "missing": names `transcript`, which must not exist, and writes nothing;
+    - "unnamed": leaves `transcript_path` out of the payload.
+
+    The env's CLAUDE_PROJECT_DIR is `start_dir`, the empty string included, or is removed when `start_dir` is
+    `None`. `start_dir` defaults to the payload's `cwd`, or to `None` when the payload has none."""
+    payload = dict(payload)
+    env = dict(env)
+    if transcript_state == "written":
+        records = [worktree_state_record(None if path is None else worktree_binding(path)) for path in bindings]
+        write_session_transcript(transcript, [transcript_line(record) for record in records])
+        payload["transcript_path"] = str(transcript)
+    elif transcript_state == "missing":
+        assert not transcript.exists(), f"post_clear_hook_inputs: a missing transcript already exists: {transcript}"
+        payload["transcript_path"] = str(transcript)
+    elif transcript_state == "unnamed":
+        payload.pop("transcript_path", None)
+    else:
+        raise ValueError(f"unknown transcript_state: {transcript_state!r}")
+    if start_dir is START_DIR_FROM_PAYLOAD:
+        start_dir = payload.get("cwd")
+    if start_dir is None:
+        env.pop("CLAUDE_PROJECT_DIR", None)
+    else:
+        env["CLAUDE_PROJECT_DIR"] = str(start_dir)
+    return payload, env
+
+
 def code_span_command(message: str) -> str:
     """The command of a two-line hook `systemMessage`: a one-line lead, a newline, then the
     command alone in single backticks. Each clause fails with its own message, because
@@ -1652,6 +1832,23 @@ def code_span_command(message: str) -> str:
 SLASH_COMMAND_PREFIX = "/resume-context "
 SLASH_COMMAND_BARE = "/resume-context"
 SHELL_COMMAND_PREFIX = "resume-context "
+
+# Spelled out because Claude Code substitutes this token into a skill's injected command.
+SKILL_ARGUMENTS_PLACEHOLDER = "$ARGUMENTS"
+_RESUME_CONTEXT_INJECTED_LINE = re.compile(
+    rf"^!`(?P<command>(?P<script_path>\S+) '{re.escape(SKILL_ARGUMENTS_PLACEHOLDER)}')`$", flags=re.MULTILINE
+)
+
+
+def resume_context_injected_line(skill_text: str) -> re.Match[str]:
+    """The match of `resume-context/SKILL.md`'s injected line in `skill_text`. Group `script_path` is the script
+    path and group `command` is the injected command without its `` !` `` and closing backtick."""
+    found = _RESUME_CONTEXT_INJECTED_LINE.search(skill_text)
+    assert found, (
+        f"resume_context_injected_line: no line of the form !`<script path> '{SKILL_ARGUMENTS_PLACEHOLDER}'` "
+        "in the given SKILL.md text"
+    )
+    return found
 
 
 def announced_route(command: str) -> str:
@@ -3583,6 +3780,31 @@ def skip_without_timeout_binary() -> None:
 
     if not _timeout_binary_present():
         pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
+
+
+# The argv flag that selects `marker-clear-stale.py`'s liveness mode, which `marker.sh status` passes.
+PID_ALIVE_PROBE_FLAG = "--pid-alive"
+# What `marker-clear-stale.py --pid-alive PID` prints on stdout, and what `marker.sh status` reads back.
+PID_ALIVE_PROBE_ALIVE = "alive"
+PID_ALIVE_PROBE_DEAD = "dead"
+
+
+def _pid_one_signal_raises_eperm() -> bool:
+    """True where `os.kill(1, 0)` raises PermissionError, so PID 1 is a live process the caller cannot signal."""
+    try:
+        os.kill(1, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def skip_unless_pid_one_signal_raises_eperm() -> None:
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    if not _pid_one_signal_raises_eperm():
+        pytest.skip("needs a host where signalling PID 1 raises EPERM")
 
 
 def record_subprocess_runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple, dict]]:

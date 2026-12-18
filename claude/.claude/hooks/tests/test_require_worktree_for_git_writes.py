@@ -23,12 +23,17 @@ from helpers import (
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
+    _GIT_WORKTREE_UNLOCK_TEXT,
+    _OPTED_IN_WORKTREE_SESSION_ID,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
+    _enable_worktree_required,
+    _guard_lock_file_bytes,
     _live_claude_session_deny_text,
     _locked_file_bytes,
     _names_unlock_outside_the_deferral,
+    _quoted_unlock_command,
     _seed_session,
     _worktree_lock_reason,
 )
@@ -1152,7 +1157,7 @@ class TestGitVersionLiteral:
 
 
 class TestMachineLevelMarker:
-    """Tests for the machine-level ~/.claude/worktree-required marker."""
+    """Tests for the machine-level worktree_required switch."""
 
     def test_machine_marker_enforces_on_main_tree(self, non_opted_repo, user_marker_home):
         """Machine marker active + main tree → deny."""
@@ -1189,8 +1194,7 @@ class TestMachineMarkerUnderConfigDir:
 
     def test_machine_marker_under_config_dir_enforces(self, non_opted_repo, isolated_home, tmp_path):
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "worktree-required").write_text("# sentinel\n")
+        _enable_worktree_required(config_dir)
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -1201,15 +1205,20 @@ class TestMachineMarkerUnderConfigDir:
             == "deny"
         )
 
+    @pytest.mark.parametrize(
+        "arm_home",
+        [_enable_worktree_required, lambda claude_dir: (claude_dir / "worktree-required").write_text("# sentinel\n")],
+        ids=["config_row", "legacy_file"],
+    )
     def test_legacy_home_claude_marker_still_enforces_once_config_dir_set(
-        self, non_opted_repo, user_marker_home, tmp_path
+        self, non_opted_repo, isolated_home, tmp_path, arm_home
     ):
-        """A $HOME/.claude worktree-required marker still enforces even when
-        CLAUDE_CONFIG_DIR points elsewhere. This call site unions the two
-        locations rather than letting CLAUDE_CONFIG_DIR replace the legacy
-        check, pinning the same invariant test_require_worktree_for_file_writes.py's
-        TestMachineLevelMarker.test_home_legacy_marker_overrides_disagreeing_config_dir_row
-        pins for this hook's sibling consumer."""
+        """A worktree_required switch at $HOME/.claude, as a row or as the legacy file,
+        still enforces when CLAUDE_CONFIG_DIR points elsewhere, because this call site
+        unions the two locations. The sibling consumer's equivalent is
+        test_require_worktree_for_file_writes.py's
+        TestMachineLevelMarker.test_home_row_overrides_disagreeing_config_dir_row."""
+        arm_home(isolated_home / ".claude")
         empty_config_dir = tmp_path / "empty-profile"
         empty_config_dir.mkdir()
         assert (
@@ -1225,13 +1234,9 @@ class TestMachineMarkerUnderConfigDir:
     def test_config_dir_marker_takes_precedence_over_legacy(
         self, non_opted_repo, user_marker_home, tmp_path
     ):
-        """When the resolved config dir DOES hold its own worktree-required
-        marker, that arm short-circuits — the legacy $HOME/.claude fallback
-        is only consulted when the resolved config dir has no marker of its
-        own, not layered on top of it."""
+        """A `worktree_required = true` row in the config dir and in $HOME/.claude still enforces; the union hides which."""
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "worktree-required").write_text("# sentinel\n")
+        _enable_worktree_required(config_dir)
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -1243,19 +1248,15 @@ class TestMachineMarkerUnderConfigDir:
         )
 
     def test_config_dir_marker_plus_optout_allows(self, repo_with_optout, isolated_home, tmp_path):
-        """_lib.sh:629's config-dir-branch opt-out is a genuinely distinct
-        code path from the legacy branch's opt-out at :633-634 — a
-        config-dir-resolved marker combined with .claude/worktree-optout
-        must still allow, not just enforce (this class's other tests) or
-        allow via the legacy-marker branch (TestMachineLevelMarker). Pairs
+        """A `worktree_required` row at the resolved CLAUDE_CONFIG_DIR combined
+        with .claude/worktree-optout allows. Pairs
         with test_machine_marker_under_config_dir_enforces above: that test
-        proves config-dir marker detection itself works (no opt-out, denies);
+        proves config-dir row detection itself works (no opt-out, denies);
         this one isolates the opt-out short-circuit on top of it — neither
-        test alone distinguishes "opt-out worked" from "marker detection
+        test alone distinguishes "opt-out worked" from "row detection
         silently broke," but the pair together does."""
         config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "worktree-required").write_text("# sentinel\n")
+        _enable_worktree_required(config_dir)
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -1266,19 +1267,14 @@ class TestMachineMarkerUnderConfigDir:
             == "allow"
         )
 
-    def test_home_legacy_marker_overrides_disagreeing_config_dir_row(
+    def test_home_row_overrides_disagreeing_config_dir_row(
         self, non_opted_repo, user_marker_home, tmp_path
     ):
         """worktree_required's config-dir-or-home union, exercised through
         this hook rather than _config_value directly: an explicit
         `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
-        own claude-config.toml must not defeat $HOME/.claude's legacy
-        marker -- mirrors test_config_lib.py's own
-        TestUnionSemantics.test_explicit_false_in_config_dir_does_not_defeat_true_under_home_legacy,
-        which pins the same invariant generically against _config_value, and
-        test_require_worktree_for_file_writes.py's own
-        TestMachineLevelMarker.test_home_legacy_marker_overrides_disagreeing_config_dir_row,
-        which pins the same invariant against this hook's sibling consumer."""
+        own claude-config.toml must not defeat a `worktree_required = true`
+        row at $HOME/.claude."""
         config_dir = tmp_path / "profile"
         config_dir.mkdir()
         (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
@@ -1337,7 +1333,7 @@ class TestWorktreeCollisionGuard:
         context = payload.get("additionalContext")
         assert context is not None
         assert str(worktree) in context
-        assert "git worktree unlock" in context
+        assert _GIT_WORKTREE_UNLOCK_TEXT in context
         reason = _worktree_lock_reason(worktree)
         assert reason is not None
         assert f"pid {os.getpid()}" in reason
@@ -1379,29 +1375,30 @@ class TestWorktreeCollisionGuard:
         and re-acquired for this session within the same hook invocation
         -- reversing the "hook must not auto-evict a dead-pid lock"
         invariant a prior design iteration pinned here. See
-        docs/design-decisions.md §36."""
+        docs/design-decisions.md §36. The allow is silent, since only a lock
+        file absent at the pre-check earns the fresh-lock note."""
         _, worktree = opted_in_with_worktree
         dead_pid = _dead_pid()
         _lock_worktree(worktree, f"claude-code pid {dead_pid} session foreign-dead-their-session")
 
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
-        reason = _worktree_lock_reason(worktree)
-        assert reason is not None
-        assert f"pid {os.getpid()}" in reason
+        assert run_hook_payload(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) is None
+        assert _locked_file_bytes(worktree) == _guard_lock_file_bytes(os.getpid(), _OPTED_IN_WORKTREE_SESSION_ID)
 
-    def test_unparseable_reason_lock_denies_with_manual_remedy(self, isolated_home, opted_in_with_worktree):
+    def test_unparseable_reason_lock_denies_deferring_to_engineer(self, isolated_home, opted_in_with_worktree):
         """A lock reason with no parseable pid (e.g. a human ran `git
-        worktree lock` by hand for an unrelated reason) denies with the same
-        manual-unlock remedy, since there is no pid to diagnose."""
+        worktree lock` by hand for an unrelated reason) denies deferring to
+        the engineer, since the guard cannot tell whether its holder still
+        works there."""
         _, worktree = opted_in_with_worktree
         _lock_worktree(worktree, "reviewing")
+        lock_before = _locked_file_bytes(worktree)
 
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree)
         assert reason is not None
-        assert "git worktree unlock" in reason
-        assert _worktree_lock_reason(worktree) is not None, (
-            "hook must not auto-evict an unparseable-reason lock"
-        )
+        assert not _names_unlock_outside_the_deferral(reason, worktree), reason
+        assert _DEFER_TO_ENGINEER_TEXT in reason, reason
+        assert "reviewing" not in reason, reason
+        assert _locked_file_bytes(worktree) == lock_before, reason
 
     def test_foreign_live_lock_still_allows_read_via_fast_path(
         self, isolated_home, opted_in_with_worktree, live_pid, tmp_path
@@ -1456,19 +1453,16 @@ exec "{real_git}" "$@"
         """Same as above for a dead-pid foreign lock -- a read is allowed
         just like the live-lock case. Unlike that case, the guard here
         doesn't just observe the lock: since it auto-reclaims a dead lock
-        as a side effect of being called at all (the same "reads acquire
-        the lock too" side effect
-        test_read_in_freshly_unlocked_worktree_still_acquires_lock
-        documents for the never-locked case), the lock this read leaves
-        behind now names this session, not the dead pid."""
+        as a side effect of being called at all, the lock this read leaves
+        behind now names this session, not the dead pid. For a never-locked
+        worktree a read takes no lock; see
+        test_read_in_freshly_unlocked_worktree_does_not_reacquire_lock."""
         _, worktree = opted_in_with_worktree
         dead_pid = _dead_pid()
         _lock_worktree(worktree, f"claude-code pid {dead_pid}")
 
         assert run_hook(WORKTREE_HOOK, bash_input("git status"), cwd=worktree) == "allow"
-        reason = _worktree_lock_reason(worktree)
-        assert reason is not None
-        assert f"pid {os.getpid()}" in reason
+        assert _locked_file_bytes(worktree) == _guard_lock_file_bytes(os.getpid(), _OPTED_IN_WORKTREE_SESSION_ID)
 
     def test_foreign_dead_lock_reclaimed_via_slow_path_parser(self, isolated_home, opted_in_with_worktree):
         """The two dead-pid cases above both exercise the fast path -- its
@@ -1480,28 +1474,23 @@ exec "{real_git}" "$@"
         tree's own cwd (`SESSION_IS_WORKTREE` false), which always routes
         through the parser regardless of command content -- the same
         `cd <worktree> && git ...` shape
-        test_cd_worktree_amp_git_commit_allowed_from_main_tree uses."""
+        test_cd_worktree_amp_git_commit_allowed_from_main_tree uses. The slow
+        path is the only one that can send the fresh-lock note. A reclaim
+        still allows silently, since only a lock file absent at the pre-check
+        earns that note."""
         repo, worktree = opted_in_with_worktree
         dead_pid = _dead_pid()
         _lock_worktree(worktree, f"claude-code pid {dead_pid} session foreign-dead-their-session")
 
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"cd {worktree} && git commit -m foo"),
-                cwd=repo,
-            )
-            == "allow"
-        )
-        reason = _worktree_lock_reason(worktree)
-        assert reason is not None
-        assert f"pid {os.getpid()}" in reason
+        assert run_hook_payload(WORKTREE_HOOK, bash_input(f"cd {worktree} && git commit -m foo"), cwd=repo) is None
+        assert _locked_file_bytes(worktree) == _guard_lock_file_bytes(os.getpid(), _OPTED_IN_WORKTREE_SESSION_ID)
 
     def test_read_in_freshly_unlocked_worktree_does_not_reacquire_lock(self, isolated_home, opted_in_with_worktree):
-        """A read never acquires the worktree lock, on either path. The fast
-        path calls the collision guard only when the lock is already
-        present, so an absent lock falls through to full parsing, where the
-        read allowlist allows it with no guard call at all. Companion to
+        """A read never takes a worktree lock that is absent when the fast
+        path checks for it. The fast path calls the collision guard only
+        when the lock is already present, so an absent lock falls through
+        to full parsing, where the read allowlist allows it with no guard
+        call at all. Companion to
         test_foreign_live_lock_still_allows_read_via_fast_path and
         test_foreign_dead_lock_still_allows_read_via_fast_path, which cover
         the present-lock case where the guard is still called for a read."""
@@ -1517,7 +1506,7 @@ exec "{real_git}" "$@"
         # so pin the decision explicitly.
         assert run_hook(WORKTREE_HOOK, command, cwd=worktree) == "allow"
         assert _worktree_lock_reason(worktree) is None, (
-            "a read must never acquire the worktree lock as a side effect"
+            "a read must never take an absent worktree lock as a side effect"
         )
 
     def test_python3_absent_denies_read_against_never_locked_worktree(
@@ -1673,7 +1662,7 @@ exec "{real_git}" "$@"
         )
         assert context is not None, "expected an allow-with-context payload"
         assert str(worktree) in context
-        assert "git worktree unlock" in context
+        assert _GIT_WORKTREE_UNLOCK_TEXT in context
 
         assert _worktree_lock_reason(worktree) is not None, (
             "the guard's own call is expected to lock the worktree"
@@ -1774,7 +1763,7 @@ exec "{real_git}" "$@"
         )
         assert reason is not None, "expected exactly one deny payload"
         assert str(worktree) in reason
-        assert "git worktree unlock" in reason
+        assert _GIT_WORKTREE_UNLOCK_TEXT in reason
 
         assert _worktree_lock_reason(worktree) is not None, (
             "the earlier record's guard call is expected to lock the worktree "
@@ -1881,11 +1870,22 @@ exec "{real_git}" "$@"
         )
         assert context is not None, "expected an allow-with-context payload"
         assert str(worktree) in context
-        assert "git worktree unlock" in context
+        assert _GIT_WORKTREE_UNLOCK_TEXT in context
 
         assert _worktree_lock_reason(worktree) is not None, (
             "the write record's guard call is expected to lock the worktree"
         )
+
+    def test_fresh_acquire_from_subdirectory_names_worktree_root(self, isolated_home, opted_in_with_worktree):
+        """The note's unlock command names the worktree root, since `git worktree unlock` refuses a directory below it."""
+        _, worktree = opted_in_with_worktree
+        assert _worktree_lock_reason(worktree) is None, "fixture worktree must start unlocked"
+        sub = worktree / "sub"
+        sub.mkdir()
+
+        context = run_hook_context(WORKTREE_HOOK, bash_input("git commit -m x"), cwd=sub)
+        assert context is not None, "expected an allow-with-context payload"
+        assert _quoted_unlock_command(worktree) in context, context
 
     def test_or_chained_write_in_unlocked_worktree_denies_until_lock_held(
         self, isolated_home, opted_in_with_worktree

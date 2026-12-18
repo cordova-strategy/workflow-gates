@@ -15,7 +15,7 @@ echo "=== claude-config Setup ==="
 # REPO_DIR matches the canonicalized form the marketplace-registration check
 # below compares against — otherwise a symlink-adjacent invocation of this
 # script could make REPO_DIR byte-differ from the marketplace's recorded
-# .path even though they name the same directory, thrashing (remove+re-add)
+# .path even though they name the same directory, re-adding
 # the registration on every run.
 REPO_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$REPO_DIR"
@@ -905,7 +905,7 @@ _config_key_source() {
 
 # Schema-driven, replacing the old scope=machine-promptable/machine/account
 # reporters: every key's effective value now resolves through
-# _config_value, so one function reports all 21. For a
+# _config_value, so one function reports all 20. For a
 # config-dir-or-home key (worktree_required), also
 # prints $HOME/.claude's own value/source alongside the resolved config
 # dir's when the two differ -- the union means either can be the reason a

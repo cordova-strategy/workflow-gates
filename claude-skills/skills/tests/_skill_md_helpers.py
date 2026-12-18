@@ -557,6 +557,9 @@ def _assert_pinned_clause_right_bounded(
     )
 
 
+_DISPOSITION_RULE_ANCHOR_RE = re.compile(r"<!-- DISPOSITION_RULE:(\S+) (start|end) -->")
+
+
 _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR = "DISPOSITION_RULE:code-review-contradiction-route"
 
 
@@ -627,6 +630,9 @@ _PLAN_ARCHITECT_FINDING_LINE_VERBS = (
 _PLAN_ARCHITECT_BLOCKING_MARK = "blocking"
 _PLAN_ARCHITECT_APPROVED_MARK = "approved"
 _PLAN_ARCHITECT_MARKS = (_PLAN_ARCHITECT_BLOCKING_MARK, _PLAN_ARCHITECT_APPROVED_MARK)
+
+# The ledger-row ending plan-it tells a plan author to write and plan-review's ROUTING.md triggers on.
+_SUPERSEDED_ROW_MARKER = " — superseded by row<N>: "
 
 
 _MALFORMED_YAML_SKILL = "---\ndescription: bad: colon: here\n---\nbody\n"

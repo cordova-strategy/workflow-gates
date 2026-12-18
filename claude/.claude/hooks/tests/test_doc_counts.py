@@ -16,8 +16,9 @@ Design:
   - Per occurrence: re.findall(pattern, doc_text) must return exactly one match.
     - Zero matches → sentence was reworded; the claim is no longer detectable.
     - More than one match → duplicate or relocated sentence.
-  - The single captured group is the count token (English word or digit).
-  - Token parsing: digit string → int(); else lowercase + dict lookup.
+  - The single captured group is the count token (English word, digit string or comma-grouped number).
+  - Token parsing: digit string → int(); comma-grouped number → separators stripped, then int(); else lowercase + dict
+    lookup.
     Dict miss raises ValueError naming the unparseable token.
   - Assert claimed == actual with a message naming file, counts, and label.
 """
@@ -73,21 +74,27 @@ _ENGLISH_NUMBERS: dict[str, int] = {
 }
 
 
-def _parse_count_token(token: str) -> int:
-    """Parse a count token (English word or digit string) to an integer.
+_THOUSANDS_SEPARATED_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+")
 
-    Raises ValueError if the token is neither a digit string nor a recognised
-    English number word, naming the unparseable token explicitly.
+
+def _parse_count_token(token: str) -> int:
+    """Parse a count token (English word, digit string or comma-grouped number) to an integer.
+
+    Raises ValueError naming the token when it matches none of the three forms,
+    including a comma-grouped number whose groups are misplaced.
     """
     if token.isdigit():
         return int(token)
+    if _THOUSANDS_SEPARATED_NUMBER.fullmatch(token):
+        return int(token.replace(",", ""))
     lowered = token.lower()
     if lowered in _ENGLISH_NUMBERS:
         return _ENGLISH_NUMBERS[lowered]
     raise ValueError(
-        f"Unparseable count token {token!r}: not a digit string and not in the "
-        "English-number dictionary (one..twenty). Add it to _ENGLISH_NUMBERS or "
-        "fix the regex capturing group."
+        f"Unparseable count token {token!r}: not a digit string, not a comma-grouped "
+        "number (one to three digits, then groups of three), and not in the "
+        "English-number dictionary (one..twenty). Fix the number's grouping, add the "
+        "word to _ENGLISH_NUMBERS, or fix the regex capturing group."
     )
 
 
@@ -183,6 +190,7 @@ _GROUND_EVERY_CHOICE_BULLET = "- **Ground every choice.**"
 _GLOBAL_CLAUDE_MD = "claude/.claude/CLAUDE.md"
 _NUDGE_HOOK_REL_PATH = "claude/.claude/hooks/nudge-handoff-near-context-cap.sh"
 _CLAUDE_MD_LENGTH_HOOK_REL_PATH = "claude/.claude/hooks/check-claude-md-length.sh"
+_SKILL_LENGTH_HOOK_REL_PATH = "claude/.claude/hooks/check-skill-length.sh"
 _LIB_SH_REL_PATH = "claude/.claude/hooks/_lib.sh"
 _DIFF_SIZE_PROMPT_HOOK_REL_PATH = "claude/.claude/hooks/require-diff-size-prompt.sh"
 
@@ -245,6 +253,28 @@ def _count_claude_md_length_hook_limit() -> int:
             rel_path=_CLAUDE_MD_LENGTH_HOOK_REL_PATH,
             pattern=pattern,
             description="check-claude-md-length.sh: limit_for()'s wildcard-arm default",
+        ),
+    )
+    return int(matches[0])
+
+
+def _count_skill_length_hook_character_cap() -> int:
+    """Return the SKILL.md character cap from check-skill-length.sh's limit_for() wildcard arm.
+
+    Source-scans the arm for the same reason `_count_claude_md_length_hook_limit` does. The pattern requires the unit
+    word's variable after the number, so an arm that echoes a bare number, which the gate would count in lines,
+    matches nothing.
+    """
+    hook_path = REPO_ROOT / _SKILL_LENGTH_HOOK_REL_PATH
+    text = hook_path.read_text()
+    pattern = r"\*\)\s*\n\s*echo \"(\d+) \$_LIB_LENGTH_UNIT_CHARACTERS\" ;;"
+    matches = re.findall(pattern, text)
+    _assert_exactly_one_match(
+        matches,
+        Occurrence(
+            rel_path=_SKILL_LENGTH_HOOK_REL_PATH,
+            pattern=pattern,
+            description="check-skill-length.sh: limit_for()'s wildcard-arm character cap",
         ),
     )
     return int(matches[0])
@@ -573,6 +603,17 @@ _REGISTERED_FACTS: list[DocCountFact] = [
         ],
     ),
     DocCountFact(
+        ground_truth_fn=_count_skill_length_hook_character_cap,
+        label=f"limit_for()'s wildcard-arm character cap in {_SKILL_LENGTH_HOOK_REL_PATH}",
+        occurrences=[
+            Occurrence(
+                rel_path="plugins/skill-management/skills/skill-review/SKILL.md",
+                pattern=r"A `SKILL\.md` is at most \*\*(\d{1,3}(?:,\d{3})*) characters\*\*",
+                description="skill-review/SKILL.md: a SKILL.md is at most N characters",
+            ),
+        ],
+    ),
+    DocCountFact(
         ground_truth_fn=_count_diff_size_prompt_threshold_lines,
         label=f"_LIB_DIFF_SIZE_PROMPT_THRESHOLD_LINES in {_LIB_SH_REL_PATH}",
         occurrences=[
@@ -836,6 +877,15 @@ class TestParseCountToken:
     def test_digit_string_returns_int(self) -> None:
         assert _parse_count_token("8") == 8
         assert _parse_count_token("10") == 10
+
+    def test_comma_grouped_number_returns_int(self) -> None:
+        assert _parse_count_token("19,000") == 19000
+        assert _parse_count_token("1,234,567") == 1234567
+
+    @pytest.mark.parametrize("token", ["1,00", "19,0000", ",000", "19,", "1234,567"])
+    def test_misgrouped_number_raises_value_error(self, token: str) -> None:
+        with pytest.raises(ValueError, match="Unparseable count token"):
+            _parse_count_token(token)
 
     def test_english_word_parsed_case_insensitively(self) -> None:
         assert _parse_count_token("eight") == 8

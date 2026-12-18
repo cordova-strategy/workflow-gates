@@ -18,12 +18,12 @@ import signal
 import stat
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, real_binary_shim_env, write_prewarmed_stub
+from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, project_slug, real_binary_shim_env, write_prewarmed_stub
 
 from .conftest import (
     _INHERITED_GIT_VARIABLES,
@@ -43,7 +43,9 @@ STATUS_SHELL_OPTIONS = ("set -u", STRICT_SHELL_OPTIONS)
 STATUS_SHELL_OPTION_IDS = ("set-u", "strict")
 ARCHIVE_ARGUMENT_NAMES = ["worktree", "branch", "main_worktree", "trigger"]
 STAMP_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
-# A seeded transcript's mtime and the UTC stamp the lib derives from it for a beside copy.
+# The first seeded mtime and its UTC stamp, shared by transcript beside copies and review-ledger copies.
+# 23:30:00Z is the next local date in a zone ahead of UTC (08:30 the next day at UTC+9), so a test run under such a TZ can tell
+# a UTC stamp from a local-time stamp.
 TRANSCRIPT_MTIME_SECONDS = calendar.timegm((2024, 3, 1, 23, 30, 0))
 TRANSCRIPT_STAMP = "20240301T233000Z"
 # The notice that ends each cleanup script's transcripts line, spelled out here so a change to the lib's text fails the tests.
@@ -51,13 +53,19 @@ TRANSCRIPTS_SUFFIX = "(persists regardless of cleanupPeriodDays)"
 STAGING_DIRECTORY_PREFIX = ".archiving."
 SEEDED_SESSION_FILE = "session.jsonl"
 SEEDED_SESSION_BYTES = b'{"turn":1}\n'
+# Spelled out, not read from the writers: the review ledger's directory name, and a second ledger copy's stamp, which
+# is the source file's UTC mtime.
+LEDGER_DIRNAME = "review-narrative-ledger"
+# The second seeded mtime and its UTC stamp, one hour after the first pair.
+SECOND_MTIME = TRANSCRIPT_MTIME_SECONDS + 3600
+SECOND_MTIME_STAMP = "20240302T003000Z"
 
 LIB = SCRIPTS_DIR / "_branch-records-lib.sh"
 HOOKS_LIB = HOOKS_DIR / "_lib.sh"
 CALLER_UMASK = "0022"
 _REPORT_DELIMITER = "@@CALL@@"
 # Only has to exceed a call's normal latency under the parallel pass; no external document specifies it.
-_SUBPROCESS_TIMEOUT_SECONDS = 60
+SUBPROCESS_TIMEOUT_SECONDS = 60
 # A zombie in a container with no init never leaves the process table, so the wait for exit must end.
 _PROCESS_EXIT_WAIT_SECONDS = 5
 _PROCESS_EXIT_POLL_SECONDS = 0.01
@@ -116,8 +124,20 @@ def account_component(config_dir: Path) -> str:
     return str(config_dir.resolve()).replace("%", "%25").replace("/", "%2F")
 
 
+def account_config_file(config_dir: Path) -> Path:
+    return config_dir / "claude-config.toml"
+
+
 def account_directory(env: dict[str, str]) -> Path:
     return archive_root(env) / account_component(Path(env["CLAUDE_CONFIG_DIR"]))
+
+
+def ledger_copy_name(stem: str, stamp: str) -> str:
+    return f"{stem}.{stamp}.jsonl"
+
+
+def ledger_copy_path(env: dict[str, str], stem: str, stamp: str) -> Path:
+    return account_directory(env) / LEDGER_DIRNAME / ledger_copy_name(stem, stamp)
 
 
 def build_archive_env(
@@ -146,7 +166,7 @@ def build_archive_env(
         assert tmp_path in directory.parents, f"{directory} is outside {tmp_path}"
     home.mkdir(exist_ok=True)
     resolved_config_dir.mkdir(parents=True, exist_ok=True)
-    (resolved_config_dir / "claude-config.toml").write_text("" if key_line is None else key_line + "\n")
+    account_config_file(resolved_config_dir).write_text("" if key_line is None else key_line + "\n")
 
     env = dict(_clean_env() if base_env is None else base_env)
     env["HOME"] = str(home)
@@ -274,7 +294,7 @@ def assert_script_env_confined(env: dict[str, str], base: Path | None = None) ->
     base = _script_env_base if base is None else base
     assert base is not None, "the module did not install the pinned_script_env_base fixture"
     _assert_variable_confined_to(base, env, "CLAUDE_CONFIG_DIR", base)
-    config_file = Path(env["CLAUDE_CONFIG_DIR"]) / "claude-config.toml"
+    config_file = account_config_file(Path(env["CLAUDE_CONFIG_DIR"]))
     if config_file.is_file() and "agent_branch_records" in config_file.read_text():
         _assert_variable_confined_to(base, env, "HOME", base)
 
@@ -303,7 +323,7 @@ def run_lib(
         capture_output=True,
         text=True,
         check=False,
-        timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+        timeout=SUBPROCESS_TIMEOUT_SECONDS,
     )
     calls = []
     for block in result.stdout.split(_REPORT_DELIMITER + "\n")[1:]:
@@ -382,7 +402,7 @@ def reason_variables() -> dict[str, str]:
         'for name in "${!_BRANCH_RECORDS_REASON_@}"; do printf \'%s\\0%s\\0\' "$name" "${!name}"; done'
     )
     output = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS
+        ["bash", "-c", script], capture_output=True, text=True, check=True, timeout=SUBPROCESS_TIMEOUT_SECONDS
     ).stdout
     parts = output.split("\0")[:-1]
     prefix = "_BRANCH_RECORDS_REASON_"
@@ -444,13 +464,17 @@ def list_tree(root: Path) -> list[str]:
 
 
 @contextlib.contextmanager
-def read_only(directory: Path) -> Iterator[None]:
-    original_mode = stat.S_IMODE(directory.stat().st_mode)
-    directory.chmod(0o500)
+def mode_restored(path: Path, mode: int) -> Iterator[None]:
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    path.chmod(mode)
     try:
         yield
     finally:
-        directory.chmod(original_mode)
+        path.chmod(original_mode)
+
+
+def read_only(directory: Path) -> contextlib.AbstractContextManager[None]:
+    return mode_restored(directory, 0o500)
 
 
 def shim_path_env(env: dict[str, str], shim_dir: Path) -> dict[str, str]:
@@ -542,6 +566,125 @@ def assert_cleanup_manifest(
     assert manifest["agent_reviews"] == "copied"
 
 
+# Spelled out, not read from setup-branch-records-archive.py, so a change to what the script emits still fails a test.
+SETUP_SCRIPT = SCRIPTS_DIR / "setup-branch-records-archive.py"
+SETUP_KEY_NAME = "agent_branch_records"
+SETUP_ACCOUNT_LABEL, SETUP_ROOT_LABEL, SETUP_FOLDER_LABEL, SETUP_ARCHIVE_LABEL = "Account:", "Root:", "Folder:", "Archive:"
+SETUP_ACCOUNT_PREFIX = f"{SETUP_ACCOUNT_LABEL} "
+SETUP_ROOT_NONE_LINE = "Root: none"
+SETUP_ROOT_READY_PREFIX = "Root: ready ("
+SETUP_ROOT_CREATED_PREFIX = "Root: created ("
+SETUP_ROOT_UNUSABLE_PREFIX = "Root: unusable ("
+SETUP_FOLDER_REFUSED_PREFIX = "Folder: refused ("
+SETUP_ARCHIVE_READY_PREFIX = "Archive: ready ("
+SETUP_ARCHIVE_UNAVAILABLE_PREFIX = "Archive: unavailable ("
+SETUP_STDOUT_PREFIXES = (
+    SETUP_ACCOUNT_PREFIX,
+    f"{SETUP_ROOT_LABEL} ",
+    f"{SETUP_FOLDER_LABEL} ",
+    SETUP_ARCHIVE_READY_PREFIX,
+    SETUP_ARCHIVE_UNAVAILABLE_PREFIX,
+)
+SETUP_STDERR_PREFIX = "setup-branch-records-archive.py: "
+SETUP_KEY_LINE_MARKER = "asked config-set.sh to turn this account's archive setting on"
+SETUP_INTERRUPT_MARKER = "the run was interrupted"
+SETUP_SCRATCH_PREFIX = ".agent-branch-records-setup."
+SETUP_DOC_PATH = "docs/agent-branch-records.md"
+SETUP_CONFIRM_DISK_MISMATCH_TEXT = "--confirm-disk does not match the disk the named folder is on"
+SETUP_FOLDER_MISSING_REASON = "the named folder is not an existing directory the running user can list"
+SETUP_HOME_UNUSABLE_REASON = "HOME is unset, relative or not a directory this user can reach"
+SETUP_CONFIG_UNUSABLE_REASON = "the config directory is not a directory this user can reach"
+SETUP_ARCHIVE_ROW_NEXT_STEP = "see that Archive: line's row"
+SETUP_NEXT_RERUN_CHECK_JOIN = "; rerun --check. "
+SETUP_NEXT_HAND_FIX = "an agent stops, and the engineer fixes it by hand (step 5)"
+SETUP_DID_NOT_END_READY_REASON = "the run did not end at an Archive: ready line"
+# The stderr line config-set.sh prints on every run that replaces the config file. Spelled out, not read from config-set.sh.
+CONFIG_WRITE_NOTICE = "config-set.sh: wrote"
+SETUP_FOLDER_LINE = re.compile(r"Folder: (?P<folder>.*) \(disk mounted at (?P<mount_point>.*)\)")
+KEY_OFF_LINE = "agent_branch_records = false"
+
+
+def setup_line_labels(lines: list[str]) -> list[str]:
+    """Lets a case pin the line order."""
+    return [line.split(" ")[0] for line in lines]
+
+
+def parse_folder_line(line: str) -> tuple[str, str]:
+    match = SETUP_FOLDER_LINE.fullmatch(line)
+    assert match, line
+    return match["folder"], match["mount_point"]
+
+
+def key_exit_status(env: dict[str, str]) -> int:
+    """config-get.sh's exit status for the archive key: 0 when it reads on, 1 when it reads off or is unreadable."""
+    return subprocess.run(
+        [str(SCRIPTS_DIR / "config-get.sh"), SETUP_KEY_NAME],
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=SUBPROCESS_TIMEOUT_SECONDS,
+    ).returncode
+
+
+def make_empty_folder(tmp_path: Path, name: str = "volume") -> Path:
+    """A mode-700 folder as the engineer creates it for `--folder`: empty, on the volume's own path."""
+    folder = tmp_path / name
+    folder.mkdir(parents=True, mode=0o700)
+    return folder
+
+
+def real_form_arguments(folder: Path, named: bool, mount_point_of: Callable[[Path], str]) -> list[str]:
+    """The real form's options: the confirmed named folder, or the default folder.
+
+    `mount_point_of` is called only for a named folder, because each layer previews the folder its own way.
+    """
+    if not named:
+        return ["--default-folder"]
+    return ["--folder", str(folder), "--confirm-disk", mount_point_of(folder)]
+
+
+def snapshot_tree(root: Path) -> dict[str, tuple]:
+    """Equal snapshots mean no entry was added, removed or changed in kind, mode, link target or content.
+
+    An entry created and then removed, or rewritten with the same bytes, leaves the snapshots equal.
+    An absent `root` gives an empty snapshot.
+    """
+    entries: dict[str, tuple] = {}
+    if not os.path.lexists(root):
+        return entries
+    for path in [root, *sorted(root.rglob("*"))]:
+        status = path.lstat()
+        kind = stat.S_IFMT(status.st_mode)
+        link_target = os.readlink(path) if stat.S_ISLNK(status.st_mode) else None
+        content = path.read_bytes() if stat.S_ISREG(status.st_mode) else None
+        entries[str(path.relative_to(root))] = (kind, stat.S_IMODE(status.st_mode), link_target, content)
+    return entries
+
+
+def assert_setup_output_contract(
+    stdout: str, stderr: str, *, returncode: int, is_check_run: bool, key_line_expected: bool = False
+) -> None:
+    """The output rules a `setup-branch-records-archive.py` run obeys, whatever the case asserts besides.
+
+    The stdout rules hold only when no printed path holds a line break, which can split a stdout line into one with
+    any prefix, `Archive:` included.
+    """
+    lines = stdout.splitlines()
+    if not is_check_run:
+        prefixed_stderr_lines = [line for line in stderr.splitlines() if line.startswith(SETUP_STDERR_PREFIX)]
+        if returncode == 0:
+            assert not prefixed_stderr_lines, f"a run that exited 0 printed a prefixed line: {stderr!r}"
+        else:
+            assert prefixed_stderr_lines, f"a run that exited {returncode} printed no prefixed line: {stderr!r}"
+    for line in lines:
+        assert line.startswith(SETUP_STDOUT_PREFIXES), f"unexpected stdout line: {line!r}"
+    assert sum(line.startswith(SETUP_ARCHIVE_LABEL) for line in lines) <= 1, f"more than one Archive: line: {stdout!r}"
+    for stream in (stdout, stderr):
+        assert SENTINEL_NAME not in stream, f"a stream names the readiness file: {stream!r}"
+        assert "Traceback" not in stream, f"a stream holds a traceback: {stream!r}"
+    assert (SETUP_KEY_LINE_MARKER in stderr) == key_line_expected, f"key line expected={key_line_expected}: {stderr!r}"
+
+
 def assert_output_never_mentions_the_archive(output: str, tmp_path: Path) -> None:
     """Fails when `output` says `archive` in any letter case, ignoring every occurrence of `tmp_path`.
 
@@ -571,11 +714,6 @@ def assert_no_group_or_other_permission_bits(directory: Path, *, must_exist: boo
             continue
         mode = stat.S_IMODE(info.st_mode)
         assert mode & 0o077 == 0, f"{path} has mode {oct(mode)}"
-
-
-def project_slug(worktree: str | Path) -> str:
-    """The directory name Claude Code gives a session started in `worktree`."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
 
 
 def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, bytes]) -> Path:

@@ -84,8 +84,8 @@ LABEL=$(_lib_skill_basename "$SKILL_NAME")
 # -k SIGKILL) landing after the marker file is opened but before its PID is
 # written leaves the marker empty.
 # The PID is written by one small printf > file write.
-# _lib_active_bypass_marker_live evicts an empty, non-numeric, or dead-PID
-# marker, so an empty marker leaves the gate enforcing.
+# _lib_active_bypass_marker_live evicts an empty, non-numeric, zero,
+# zero-padded, or dead-PID marker, so an empty marker leaves the gate enforcing.
 if ! _lib_capped_for 2 "$CONFIG_DIR/scripts/marker.sh" activate handoff >/dev/null 2>&1; then
   # Observability only, same posture as the schema-drift signal above: a
   # per-session-deduped log line under a distinct tag distinguishes a

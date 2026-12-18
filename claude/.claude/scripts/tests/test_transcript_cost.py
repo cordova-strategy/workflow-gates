@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -36,6 +36,7 @@ from .conftest import (
 )
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
+_TODAY_PAST_DEFAULT_REVERIFY_BY = pricing._DEFAULT_REVERIFY_BY + timedelta(days=1)  # first stale day
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module
 # alone doesn't register it), so it can't shadow the real transcript_analysis package --
 # switching to the standard importlib recipe (which does register in sys.modules) would.
@@ -372,7 +373,7 @@ class TestCost:
         fires in the same output block as the dollar tables, not a separate
         log line."""
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000)])
-        cost._cost_report(_cost_args(), date(2026, 12, 5))
+        cost._cost_report(_cost_args(), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
         assert "STALE PRICING" in out
         assert "claude-sonnet-5" in out.split("## Cost by token class")[0]
@@ -2389,16 +2390,15 @@ class TestSonnet55Pricing:
     exact-match dict test supplies the same key it looks up, so no test here
     can catch a wrong guess at what Claude Code writes to message.model."""
 
-    def test_sonnet_5_5_rates_match_vendor_table_with_standard_cache_read(self):
-        """Cache-read is the standard 0.1x multiplier, so no
-        _CACHE_READ_MULTIPLIER_OVERRIDES entry applies."""
+    def test_sonnet_5_5_rates_match_vendor_table_with_reduced_cache_read(self):
+        """Cache-read is the pricing page's 0.05x exception, not the standard 0.1x."""
         rates = pricing._model_rates("claude-sonnet-5-5")
         assert rates is not None
         assert rates["input"] == pytest.approx(2.00)
         assert rates["output"] == pytest.approx(10.00)
         assert rates["cache_write_5m"] == pytest.approx(2.50)
         assert rates["cache_write_1h"] == pytest.approx(4.00)
-        assert rates["cache_read"] == pytest.approx(0.20)
+        assert rates["cache_read"] == pytest.approx(0.10)
 
     def test_sonnet_5_5_turn_is_priced_not_excluded_as_unpriced(self):
         """A Sonnet 5.5 turn must price rather than fall into the
@@ -2602,7 +2602,7 @@ class TestCostSummary:
             return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
         monkeypatch.setattr(subprocess, "run", fake_run)
 
-        cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 12, 5))
+        cost._cost_report(_cost_args(summary=True, this_repo=True), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
         assert "STALE PRICING" in out
 
@@ -3313,7 +3313,7 @@ class TestListPriceCaveat:
             return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
         monkeypatch.setattr(subprocess, "run", fake_run)
 
-        cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 12, 5))
+        cost._cost_report(_cost_args(summary=True, this_repo=True), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         lines = capsys.readouterr().out.splitlines()
         banner = next(i for i, line in enumerate(lines) if line.startswith("STALE PRICING"))
         assert lines[banner - 1] == ""
@@ -3614,7 +3614,7 @@ class TestPricingIntegrityBanner:
             _priced("claude-sonnet-5", input=1_000),
             _priced("claude-example-9", input=500_000),
         ])
-        cost._cost_report(_cost_args(), date(2026, 12, 5))
+        cost._cost_report(_cost_args(), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
         assert "STALE PRICING" in out
         assert _PRICING_INTEGRITY_MARKER in out

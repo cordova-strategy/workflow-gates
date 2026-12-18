@@ -5,7 +5,6 @@ hooks/tests/test_review_ledger_sweep_archive.py hold one case per sweep branch. 
 """
 from __future__ import annotations
 
-import calendar
 import os
 import shlex
 import stat
@@ -23,9 +22,15 @@ from helpers import (
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
+    LEDGER_DIRNAME,
+    SECOND_MTIME,
+    SECOND_MTIME_STAMP,
+    TRANSCRIPT_MTIME_SECONDS,
+    TRANSCRIPT_STAMP,
     account_directory,
     assert_no_group_or_other_permission_bits,
     build_archive_env,
+    ledger_copy_path,
     requires_non_root,
     run_archive_ledger,
     run_lib,
@@ -37,17 +42,15 @@ status_shell_options = records_helpers.status_shell_options
 process_isolation = records_helpers.process_isolation
 
 _LEDGER_STEM = "repohash.branchhash"
-_FIRST_MTIME = calendar.timegm((2024, 3, 1, 23, 30, 0))
-_FIRST_STAMP = "20240301T233000Z"
-_SECOND_MTIME = _FIRST_MTIME + 3600
-_SECOND_STAMP = "20240302T003000Z"
 _ROWS = '{"round":1}\n{"round":2}\n'
 # A POSIX zone nine hours ahead of UTC, so 23:30 UTC on 1 March reads as 2 March locally.
 # The angle-bracket name keeps the value clear of the tracker-ID shape the redaction hook denies.
 _ZONE_AHEAD_OF_UTC = "<+09>-9"
 
 
-def _write_ledger_file(tmp_path: Path, text: str = _ROWS, mtime: int = _FIRST_MTIME, stem: str = _LEDGER_STEM) -> Path:
+def _write_ledger_file(
+    tmp_path: Path, text: str = _ROWS, mtime: int = TRANSCRIPT_MTIME_SECONDS, stem: str = _LEDGER_STEM
+) -> Path:
     ledger_dir = tmp_path / "ledger_dir"
     ledger_dir.mkdir(exist_ok=True)
     ledger_file = ledger_dir / f"{stem}.jsonl"
@@ -57,8 +60,8 @@ def _write_ledger_file(tmp_path: Path, text: str = _ROWS, mtime: int = _FIRST_MT
     return ledger_file
 
 
-def _copy_path(env: dict[str, str], stamp: str = _FIRST_STAMP) -> Path:
-    return account_directory(env) / "review-narrative-ledger" / f"{_LEDGER_STEM}.{stamp}.jsonl"
+def _copy_path(env: dict[str, str], stamp: str = TRANSCRIPT_STAMP) -> Path:
+    return ledger_copy_path(env, _LEDGER_STEM, stamp)
 
 
 class TestCopy:
@@ -122,12 +125,12 @@ class TestCopy:
         if change == "replace-with-disjoint-rows":
             ledger_file.unlink()
         ledger_file.write_text(second_rows)
-        os.utime(ledger_file, (_SECOND_MTIME, _SECOND_MTIME))
+        os.utime(ledger_file, (SECOND_MTIME, SECOND_MTIME))
 
         report = run_archive_ledger(tmp_path, env, str(ledger_file), in_ready_account=True)
 
-        assert (report.rc, report.snapshot) == (0, _copy_path(env, _SECOND_STAMP))
-        assert _copy_path(env, _SECOND_STAMP).read_text() == second_rows
+        assert (report.rc, report.snapshot) == (0, _copy_path(env, SECOND_MTIME_STAMP))
+        assert _copy_path(env, SECOND_MTIME_STAMP).read_text() == second_rows
         assert _copy_path(env).read_text() == _ROWS
 
     def test_existing_copy_at_the_name_that_differs_is_overwritten(self, tmp_path):
@@ -224,7 +227,7 @@ class TestFailures:
         env = build_archive_env(tmp_path)
         ledger_file = _write_ledger_file(tmp_path)
         account_directory(env).mkdir(parents=True)
-        (account_directory(env) / "review-narrative-ledger").write_text("not a directory")
+        (account_directory(env) / LEDGER_DIRNAME).write_text("not a directory")
 
         report = run_archive_ledger(
             tmp_path, env, str(ledger_file), shell_options=status_shell_options, in_ready_account=True
@@ -240,7 +243,7 @@ class TestFailures:
         env = {
             **build_archive_env(tmp_path),
             **real_binary_shim_env(
-                tmp_path / "stub-bin", {"test": 'case "$*" in *review-narrative-ledger*) exit 124;; esac\nexec "$REAL" "$@"'}
+                tmp_path / "stub-bin", {"test": f'case "$*" in *{LEDGER_DIRNAME}*) exit 124;; esac\nexec "$REAL" "$@"'}
             ),
         }
         ledger_file = _write_ledger_file(tmp_path)
@@ -337,7 +340,7 @@ class TestFailures:
 
         assert (run.only.rc, run.only.reason, run.only.snapshot) == (1, reason["LEDGER_COPY_FAILED"], None)
         assert run.only.state == "ready"
-        ledger_copy_dir = account_directory(env) / "review-narrative-ledger"
+        ledger_copy_dir = account_directory(env) / LEDGER_DIRNAME
         assert ledger_copy_dir.is_dir()
         assert not list(ledger_copy_dir.glob("*.jsonl"))
         assert run.stderr == ""
@@ -404,7 +407,7 @@ class TestFailures:
         }
         ledger_file = _write_ledger_file(tmp_path)
         account_dir = account_directory(env)
-        archive_dir = account_dir / "review-narrative-ledger"
+        archive_dir = account_dir / LEDGER_DIRNAME
         copy = _copy_path(env)
         archive_volume_calls = [
             f"test -d {archive_dir}",

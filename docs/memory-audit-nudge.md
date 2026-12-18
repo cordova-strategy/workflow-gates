@@ -130,6 +130,9 @@ The hook checks this key before any filesystem scan. The grammar:
 ## Why the filing rules are shaped this way
 
 `memory-store-audit/SKILL.md` Step 4 states each rule; the reasons live here.
+The redaction gate these reasons rely on scans only where
+`.claude/private-projects-optin` is at the checkout's toplevel, and Step 4 does
+not confirm that marker.
 
 - **Body by file.** `--body-file` makes the bytes the engineer approved, the
   bytes the redaction gate scans, and the bytes GitHub receives the same

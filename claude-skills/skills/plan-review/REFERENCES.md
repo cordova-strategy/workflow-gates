@@ -25,7 +25,7 @@ as "has no canonical principle behind it," which is a different claim from
 
 ## Load-on-demand routing architecture
 
-**Why ROUTING.md exists:** The 200-line skill ceiling is a hard constraint enforced by `check-skill-length.sh`. The Reviewer roles table, Reconciliation logic, and Item ownership table together account for ~83 lines — extracting them to a load-on-demand file via a Read directive was the primary lever for getting SKILL.md under the ceiling without dropping behavioral content.
+**Why ROUTING.md exists:** `check-skill-length.sh` enforces a hard length cap on `SKILL.md`. The Reviewer roles table, Reconciliation logic, and Item ownership table together account for ~83 lines — extracting them to a load-on-demand file via a Read directive was the primary lever for shortening SKILL.md without dropping behavioral content.
 
 **The pattern:** SKILL.md's Reviewer routing section contains a single unconditional directive: `Read ${CLAUDE_SKILL_DIR}/ROUTING.md before any spawn decision.` All spawn criteria — including the always-spawn rules for ciso-reviewer and staff-product-engineer — live exclusively in ROUTING.md. The model reads ROUTING.md on demand before making any spawn decision.
 
@@ -54,6 +54,11 @@ mechanism than that gap requires. Reconciliation (ROUTING.md) already
 covers *how* two attributed findings merge into one entry, so this
 requirement only guarantees the merged or standalone entry is present at
 all.
+
+The same-decision rule sits in `plan-review/SKILL.md` § "Output format"
+rather than in the Reconciliation block that `code-review/SKILL.md`
+shares. Code-review logs one ledger row per finding against one site, so
+an entry folded across sites would collapse those rows.
 
 ## Smoke test — 2026-05-05
 

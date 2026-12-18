@@ -33,6 +33,35 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 
 RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum")
 
+TOOL_MAP_DRIFT_FINDING = "tool-map.json differs from the map the install recorded. Quit Cursor, re-run `install` and relaunch."
+NOT_EXECUTABLE_FIX_SENTENCE = "Restore the file's execute mode in the checkout."
+# Frontmatter the allowlist table reader refuses, each in one file named `<case>.md` beside a valid file named `a-valid.md`,
+# which the reader takes first.
+REFUSED_FRONTMATTER = {
+    "missing-name": "tools: Read\n",
+    "double-quoted-name": 'name: "quoted"\n',
+    "single-quoted-tools": "name: quoted-tools\ntools: 'Read, Grep'\n",
+    "flow-list-tools": "name: flow-list\ntools: [Read, Grep]\n",
+    "inline-comment": "name: commented\ntools: Read, Grep # note\n",
+    "repeated-key": "name: repeated\ntools: Read\ntools: Grep\n",
+    "continued-value": "name: continued\ntools: Read\n  Grep\n",
+    "empty-tools": "name: empty-tools\ntools:\n",
+    "disallowed-tools": "name: disallowed\ndisallowedTools: Write\n",
+    "disallowed-tools-beside-tools": "name: disallowed-beside\ntools: Read, Write\ndisallowedTools: Write\n",
+    # A line the closed key grammar refuses, whatever key YAML would decode it to.
+    "quoted-tools-key": 'name: quoted-key\n"tools": Read\n',
+    "tagged-tools-key": "name: tagged-key\n!!str tools: Read\n",
+    "name-outside-grammar": "name: has space\n",
+    "duplicate-name": "name: valid\n",
+}
+
+
+def agent_file(directory: Path, file_name: str, frontmatter: str) -> Path:
+    directory.mkdir(exist_ok=True)
+    path = directory / file_name
+    path.write_text(f"---\n{frontmatter}---\nThe agent's body.\n")
+    return path
+
 
 @dataclass
 class Result:

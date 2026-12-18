@@ -1,0 +1,3 @@
+# Arms claude-config's private-project redaction gate in this repo.
+# Presence of this file is the whole switch.
+# Not a repo-level check: it screens only Claude Code sessions on machines with claude-config's hooks installed.

@@ -27,6 +27,7 @@ from helpers import (
     write_reviewer_round_state,
 )
 
+from ._lib_sh_helpers import write_dead_pid_active_bypass_marker
 from .conftest import _dead_pid
 
 LOG_REVIEWER_ROUND_HOOK = HOOKS_DIR / "log-reviewer-round.sh"
@@ -292,6 +293,21 @@ class TestLogReviewerRoundStateAppend:
         run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, payload, cwd=repo, home=isolated_home)
         state_file = reviewer_round_state_path(isolated_home / ".claude", repo)
         assert not state_file.exists()
+
+    def test_evicted_plan_review_active_marker_records_the_round(self, isolated_home, tmp_path):
+        """The marker check reads only whether the status is 0, so a marker
+        the check evicts does not skip recording."""
+        repo = tmp_path / "plan-review-evicted-record"
+        _init_repo(repo)
+        _stage_change(repo, "first\nround-one\n")
+        value = reviewer_round_state_value(repo)
+        sid = "s-plan-review-evicted"
+        marker = write_dead_pid_active_bypass_marker(isolated_home, ".plan-review-active.d", sid)
+        payload = agent_input(session_id=sid, subagent_type=REVIEWER_PERSONA)
+        run_hook_advisory(LOG_REVIEWER_ROUND_HOOK, payload, cwd=repo, home=isolated_home)
+        state_file = reviewer_round_state_path(isolated_home / ".claude", repo)
+        assert state_file.read_text().splitlines() == [value]
+        assert not marker.exists(), "the check must evict a dead-PID marker"
 
     def test_live_ready_for_review_active_marker_records_the_round(self, isolated_home, tmp_path):
         """/ready-for-review reviews count toward the consult window, so a

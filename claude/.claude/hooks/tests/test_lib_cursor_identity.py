@@ -62,11 +62,14 @@ from ._cursor_payloads import (
     make_linked_worktree,
     worktree_lock_text,
 )
+from ._review_ledger_helpers import _append_args
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
+    _GIT_WORKTREE_UNLOCK_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
+    _evicted_lock_claim_name,
     _locked_file_bytes,
     _seed_session,
 )
@@ -77,7 +80,6 @@ from .test_lib_worktree_collision_guard import (
     _install_failing_ps,
     _run_lock_is_mine,
 )
-from .test_review_ledger_script import _append_args
 
 SNAPSHOT_HOOKS_DIR_ENV = "IDENTITY_SNAPSHOT_HOOKS_DIR"
 
@@ -1313,7 +1315,7 @@ def _assert_live_holder_deny_text(
     assert "cursor" not in text.lower()
     assert "claude" not in text.lower()
     assert _DEFER_TO_ENGINEER_TEXT in text
-    assert "git worktree unlock" not in text
+    assert _GIT_WORKTREE_UNLOCK_TEXT not in text
 
 
 def _guard(scene: Scene, worktree: Path, common_dir: str, payload: dict, *, claudecode: bool = False):
@@ -1422,7 +1424,7 @@ class TestSessionKeyedGuard:
         worktree, common_dir = make_linked_worktree(tmp_path)
         dead_pid = _dead_pid()
         _hold_lock(worktree, dead_pid, PARENT_CONVERSATION_ID)
-        Path(_git_dir(worktree), f"claude-evicted-lock-{dead_pid}-{PARENT_CONVERSATION_ID}").write_text("spent\n")
+        Path(_git_dir(worktree), _evicted_lock_claim_name(dead_pid, PARENT_CONVERSATION_ID)).write_text("spent\n")
 
         result = _guard(scene, worktree, common_dir, _cursor_payload(CONVERSATION_ID))
 

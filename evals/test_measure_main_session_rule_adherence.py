@@ -31,7 +31,7 @@ from pathlib import Path
 import measure_main_session_rule_adherence as m
 import measure_subagent_model_resolution as msmr
 import pytest
-from helpers import git_isolation_env
+from helpers import git_isolation_env, project_slug
 from process_test_helpers import is_running
 from review_bench import runner as bench_runner
 from review_bench.identifiers import InvalidIdentifierError
@@ -4220,7 +4220,7 @@ class TestInterrupts:
         projects_root = tmp_path / "projects"
 
         def sleeping_child(request: m.SampleRequest) -> m.RawSample:
-            store_dir = projects_root / str(request.project_dir).replace("/", "-")
+            store_dir = projects_root / project_slug(request.project_dir)
             store_dir.mkdir(parents=True)
             (store_dir / f"{request.session_id}.jsonl").write_text("{}\n")
             pid_file = pid_dir / request.session_id
@@ -4613,6 +4613,7 @@ class TestCli:
     def test_dry_run_prints_the_gate_schedule_and_the_sizing_table_and_launches_nothing(
         self, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        """No `--model` is passed, because only a live run, which launches a child, requires one."""
         monkeypatch.setattr(msmr, "_run_claude_to_completion", lambda *a, **k: pytest.fail("a dry run launched a child"))
 
         assert m.main(["--phase", "gate", "--dry-run"]) == 0
@@ -4924,14 +4925,6 @@ class TestRefusedResume:
 
 
 class TestSessionStoreCleanup:
-    def test_a_project_directory_with_an_underscore_and_a_dot_maps_to_both_store_spellings(self) -> None:
-        project_dir = Path("/private/var/folders/xx/abc_def/T/review-bench.main-session-x")
-
-        assert m.own_session_store_dir_names(project_dir) == {
-            "-private-var-folders-xx-abc_def-T-review-bench.main-session-x",
-            "-private-var-folders-xx-abc-def-T-review-bench-main-session-x",
-        }
-
     @staticmethod
     def _launcher_storing_session(projects_root: Path, directory_name_for) -> ScriptedLauncher:
         class StoringSession(ScriptedLauncher):
@@ -4944,30 +4937,35 @@ class TestSessionStoreCleanup:
 
         return StoringSession()
 
-    def test_removes_the_store_the_samples_own_project_directory_maps_to(self, kit: RunKit) -> None:
-        projects_root = kit.tmp_path / "projects"
-        launcher = self._launcher_storing_session(projects_root, lambda request: str(request.project_dir).replace("/", "-"))
-
-        kit.build(launcher, stop=0.05, workers=1).harness.run()
-
-        assert len(launcher.requests) == 1
-        assert list(projects_root.glob("*")) == []
-
     def test_removes_the_store_named_with_every_non_alphanumeric_character_of_the_project_directory_replaced(
         self, kit: RunKit,
     ) -> None:
         projects_root = kit.tmp_path / "projects"
-        launcher = self._launcher_storing_session(
-            projects_root, lambda request: re.sub(r"[^A-Za-z0-9]", "-", str(request.project_dir)),
-        )
+        launcher = self._launcher_storing_session(projects_root, lambda request: project_slug(request.project_dir))
 
         built = kit.build(launcher, stop=0.05, workers=1)
         built.harness.run()
 
         [request] = launcher.requests
-        assert str(request.project_dir).replace("/", "-") != re.sub(r"[^A-Za-z0-9]", "-", str(request.project_dir))
+        assert str(request.project_dir).replace("/", "-") != project_slug(request.project_dir)
         assert list(projects_root.glob("*")) == []
         assert not any("left" in notice for notice in built.notices)
+
+    def test_leaves_a_store_named_with_only_the_slashes_replaced_in_place(self, kit: RunKit) -> None:
+        projects_root = kit.tmp_path / "projects"
+
+        def slash_only_name(request: m.SampleRequest) -> str:
+            return str(request.project_dir).replace("/", "-")
+
+        launcher = self._launcher_storing_session(projects_root, slash_only_name)
+
+        built = kit.build(launcher, stop=0.05, workers=1)
+        built.harness.run()
+
+        [request] = launcher.requests
+        assert slash_only_name(request) != project_slug(request.project_dir)
+        assert (projects_root / slash_only_name(request) / "another-session.jsonl").is_file()
+        assert any("left" in notice and slash_only_name(request) in notice for notice in built.notices)
 
     def test_leaves_a_store_found_under_any_other_name_in_place(self, kit: RunKit) -> None:
         projects_root = kit.tmp_path / "projects"
@@ -4998,7 +4996,7 @@ class TestSessionStoreCleanup:
 
     def test_reports_nothing_when_the_stores_were_found_and_removed(self, kit: RunKit) -> None:
         projects_root = kit.tmp_path / "projects"
-        launcher = self._launcher_storing_session(projects_root, lambda request: str(request.project_dir).replace("/", "-"))
+        launcher = self._launcher_storing_session(projects_root, lambda request: project_slug(request.project_dir))
 
         built = kit.build(launcher, stop=0.05, workers=1)
         built.harness.run()
@@ -5061,7 +5059,7 @@ class TestSessionStoreCleanup:
                 real_rmtree(path, *args, **kwargs)
 
         monkeypatch.setattr(m.shutil, "rmtree", rmtree_that_leaves_session_stores)
-        launcher = self._launcher_storing_session(projects_root, lambda request: str(request.project_dir).replace("/", "-"))
+        launcher = self._launcher_storing_session(projects_root, lambda request: project_slug(request.project_dir))
 
         built = kit.build(launcher, stop=0.05, workers=1)
         built.harness.run()
@@ -5071,7 +5069,7 @@ class TestSessionStoreCleanup:
 
     def test_reports_nothing_when_every_directory_was_deleted(self, kit: RunKit) -> None:
         projects_root = kit.tmp_path / "projects"
-        launcher = self._launcher_storing_session(projects_root, lambda request: str(request.project_dir).replace("/", "-"))
+        launcher = self._launcher_storing_session(projects_root, lambda request: project_slug(request.project_dir))
 
         built = kit.build(launcher, stop=0.05, workers=1)
         built.harness.run()
@@ -5330,11 +5328,6 @@ class TestLiveRun:
         assert "--resume" in error_text
         assert not log_path.exists()
         assert not Path(f"{log_path}.d").exists()
-
-    def test_the_schedule_preview_needs_no_model(self, capsys: pytest.CaptureFixture) -> None:
-        assert m.main(["--phase", "calibrate", "--dry-run"]) == 0
-        assert m.main(["--list"]) == 0
-        capsys.readouterr()
 
     def test_a_json_path_in_a_missing_directory_is_refused_before_the_run_log_exists(
         self, kit: RunKit, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture,

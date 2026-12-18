@@ -59,10 +59,6 @@ def __getattr__(name: str) -> Path:
     return _claude_dir_cache / "usage-data" / "session-meta"
 
 
-def cwd_to_project_key(cwd: Path) -> str:
-    return str(cwd).replace("/", "-")
-
-
 def _find_session_in_root(session_id: str, root: Path) -> Path | None:
     """Search one root's transcripts for session_id, exact then prefix match.
 
@@ -307,7 +303,7 @@ examples:
         analyze_session(args.session_id, jsonl, roots)
         return
 
-    project_key = cwd_to_project_key(Path.cwd())
+    project_key = scope._path_to_project_slug(str(Path.cwd()))
     result = latest_session_jsonl(project_key, roots)
     if result is None:
         scope.print_resolved_scope("session", project_key, roots, file=sys.stderr)

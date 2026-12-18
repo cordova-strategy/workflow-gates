@@ -85,8 +85,9 @@ if [ -n "$claude_config_recorded_path" ] && [ "$claude_config_recorded_real" = "
   echo "  ✓ claude-config (already registered)"
 else
   if [ -n "$claude_config_recorded_path" ]; then
+    # The CLI says the marketplace "was already added from a different source and now
+    # points at the new one." and "Plugins already installed from it now update from the new source."
     echo "  → re-registering claude-config: $claude_config_recorded_path -> $REPO_DIR"
-    claude plugin marketplace remove claude-config
   else
     echo "  → adding claude-config ($REPO_DIR)"
   fi

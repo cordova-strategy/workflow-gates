@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
+import shutil
 import sys
 
 import pytest
@@ -12,8 +14,10 @@ from helpers import CLAUDE_DIR, SETTINGS_BASE_JSON
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
     HOOK_ENV_SURFACE,
+    NOT_EXECUTABLE_FIX_SENTENCE,
     ORIGINAL_HOOKS,
     SURFACES,
+    TOOL_MAP_DRIFT_FINDING,
     World,
     hooks_document,
     load_adapter_copy_with,
@@ -64,7 +68,7 @@ class TestCheckCommand:
 
         result = world.run("check")
 
-        assert "tool-map.json differs" in result.out
+        assert f"finding: {TOOL_MAP_DRIFT_FINDING}" in result.out.splitlines()
 
     def test_check_with_no_install_says_so(self, world: World) -> None:
         result = world.run("check")
@@ -119,21 +123,33 @@ class TestCheckCommand:
         assert result.status == 0
         assert "no findings" in result.out
 
-    def test_check_reports_a_hook_script_a_stale_install_no_longer_finds(self, fast_world: World) -> None:
+    @pytest.mark.parametrize("problem", ["missing", "not_executable"])
+    def test_check_reports_a_hook_script_that_is_missing_or_not_executable_with_the_fix_that_fits(
+        self, fast_world: World, problem: str
+    ) -> None:
         world = fast_world
         world.install()
-        missing = world.adapter.stow_hook_path("require-code-review.sh")
+        affected = world.adapter.stow_hook_path("require-code-review.sh")
         stowed_hooks = world.home / ".claude" / "hooks"
         stowed_hooks.unlink()
         stowed_hooks.mkdir()
         for hook_file in (CLAUDE_DIR / "hooks").iterdir():
-            if str(stowed_hooks / hook_file.name) != missing:
+            if str(stowed_hooks / hook_file.name) != affected:
                 (stowed_hooks / hook_file.name).symlink_to(hook_file)
+            elif problem == "not_executable":
+                # A plain copy: chmod through a symlink would change the checkout's own file.
+                shutil.copyfile(hook_file, affected)
+                os.chmod(affected, 0o644)
 
         result = world.run("check")
 
         assert result.status == 1
-        assert f"finding: {missing} is missing, so an entry in hooks.json cannot run: a stale install." in result.out
+        if problem == "missing":
+            assert f"finding: {affected} is missing, so an entry in hooks.json cannot run: a stale install." in result.out
+        else:
+            assert f"finding: {affected} is not executable, so an entry in hooks.json cannot run. " in result.out
+            assert NOT_EXECUTABLE_FIX_SENTENCE in result.out
+            assert "a stale install" not in result.out
 
 
 # --- hooks.json members a report must show ---
@@ -647,7 +663,7 @@ class TestComparisonBesideAFailedGeneration:
         assert fix_sentence in result.out
         assert (world.adapter.RESTORE_CHECKOUT_SENTENCE in result.out) is not on_session_start
         later_findings = [
-            "tool-map.json differs from the map the install recorded",
+            TOOL_MAP_DRIFT_FINDING,
             "contract version differs from the shim's: a stale install",
             f"foreign entry that holds an adapter path: stop [{position}]",
         ]
@@ -668,7 +684,7 @@ class TestComparisonBesideAFailedGeneration:
         result = run_surface(world, surface)
 
         assert "finding: The comparison failed (AdapterError" in result.out
-        for absent in ("tool-map.json differs", "a stale install", "foreign entry", "owned entry"):
+        for absent in (TOOL_MAP_DRIFT_FINDING, "a stale install", "foreign entry", "owned entry"):
             assert absent not in result.out, absent
 
 

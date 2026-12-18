@@ -7,20 +7,37 @@
 #   - ~/.claude/worktree-required       (machine-level personal default)
 #   - <repo>/.claude/worktree-optout    (per-repo opt-out of machine default only)
 # Companion to require-worktree-for-git-writes.sh, which blocks git write ops.
-# Also denies a write into a linked worktree already claimed by a different
-# live session via _lib_worktree_collision_guard (_lib.sh) — see that
-# function's header for the full design and known gaps.
+# Also runs _lib_worktree_collision_guard (_lib.sh) on a write into a linked
+# worktree. That function's header states when it allows, takes or denies the
+# worktree's lock, and its known gaps.
 #
-# Known gaps: a write that freshly acquires the worktree lock reports that
-# via additionalContext, decided by a plain `[ -e ... ]` pre-check on the lock
-# file just before the collision-guard call. An untranslated Cursor payload
-# gets no note (_lib_declines_untranslated_cursor_payload). The pre-check is wired
-# identically to require-worktree-for-git-writes.sh's own pre-check at its
-# one call site here. See that file's Known gaps for the full
-# TOCTOU/uncapped-stat analysis.
+# Known gaps:
+#   - A write the guard allows after the pre-check below found the lock file
+#     absent reports the acquisition via additionalContext.
+#     - An untranslated Cursor payload gets no note
+#       (_lib_declines_untranslated_cursor_payload).
+#     - require-worktree-for-git-writes.sh's Known gaps state this pre-check's
+#       races and uncapped stat, which apply here unchanged.
+#   - That note goes out with an allow for the one Edit, Write or MultiEdit.
+#     - Whether that allow also skips the auto-mode classifier is undocumented
+#       (docs/design-decisions/code-writer-self-review-send-back.md § "The `allow` on a spent marker").
+#     - That allow is accepted debt, with no issue filed, until a risky write
+#       let through on that call is observed (docs/hooks.md § "Threat-model tiers").
+#   - No worktree hook judges `git worktree unlock`, the `git worktree remove -f -f`
+#     and `move -f -f` that git's refusal on a locked worktree advises, or a
+#     write to or removal of `<git-dir>/locked`.
+#     - This is permanent debt until an agent is observed unlocking, or
+#       removing or moving with `-f -f`, a worktree whose lock another live
+#       process holds (docs/hooks.md § "Threat-model tiers").
+#   - The `git rev-parse` calls below have no timeout, so a path on a stalled
+#     network filesystem can hang this hook.
+#     - See `_lib_capped_for`'s header in `_lib.sh` for whether a hung gate
+#       blocks the call, including the effect of `onFailure`.
+#     - This is accepted for a developer-machine guardrail.
 #
-# Known exclusion: paths under $HOME/.claude/ are always exempt —
-# they are Claude Code harness/skill infrastructure, never project work.
+# Known exclusion: paths under $HOME/.claude/ are exempt on the terms the
+# exemption block below states.
+# They are Claude Code harness/skill infrastructure, never project work.
 # Assumption: no project repo will be placed directly under $HOME/.claude/
 # (a checkout at $HOME/.claude/my-project/ would be fully exempt). This is
 # acceptable against the threat model (concurrent-session races), not an
@@ -163,7 +180,7 @@ if [ "$GIT_DIR_ABS" != "$GIT_COMMON_DIR" ]; then
     exit 0
   }
   if $WAS_UNLOCKED; then
-    _lib_emit_allow_with_context "$TOOL_NAME on '$FILE_PATH' re-acquired the worktree lock for $lookup_dir, since worktree discipline allows only one live session per linked worktree at a time. If this was unintended, run 'git worktree unlock $lookup_dir' again."
+    _lib_emit_allow_with_context "$(_lib_worktree_fresh_lock_note "$TOOL_NAME on '$FILE_PATH'" "$REPO_ROOT")"
   fi
   exit 0
 fi
