@@ -4,7 +4,7 @@ and plan-review/ROUTING.md.
 The block is intentionally duplicated (no shared partials — root CLAUDE.md;
 design-decisions.md §4): `ROUTING.md` is a co-located auxiliary file, not a
 shared include, so the two Reconciliation sections must each stand alone.
-`ROUTING.md` carries the same length cap (`check-skill-length.sh`) and
+`ROUTING.md` carries a length cap (`check-skill-length.sh`) and the same
 review-marker requirement (`require-skill-review.sh`) as `SKILL.md` files,
 but neither mechanism diffs `ROUTING.md`'s content against
 `code-review/SKILL.md`'s — a length cap and a review marker each look at one

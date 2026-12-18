@@ -62,6 +62,7 @@ from ._cursor_payloads import (
     make_linked_worktree,
     worktree_lock_text,
 )
+from ._review_ledger_helpers import _append_args
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
     _GIT_WORKTREE_UNLOCK_TEXT,
@@ -79,7 +80,6 @@ from .test_lib_worktree_collision_guard import (
     _install_failing_ps,
     _run_lock_is_mine,
 )
-from .test_review_ledger_script import _append_args
 
 SNAPSHOT_HOOKS_DIR_ENV = "IDENTITY_SNAPSHOT_HOOKS_DIR"
 

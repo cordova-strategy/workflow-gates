@@ -18,9 +18,11 @@ from helpers import (
     _run_git,
     bare_remote_with_default_branch,
     isolated_git_config_env,
+    ready_for_review_run_record_name,
     reviewer_round_state_key,
     set_origin_head,
     transcript_line,
+    write_prewarmed_stub,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
@@ -35,8 +37,15 @@ REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working d
 REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
 
 
-def rfr_active_marker(home: Path, session_id: str) -> Path:
-    return home / ".claude" / ".ready-for-review-active.d" / session_id
+READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
+
+
+def rfr_active_marker(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return (home / ".claude" if config_dir is None else config_dir) / READY_FOR_REVIEW_ACTIVE_DIR_NAME / session_id
+
+
+def rfr_run_record(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return rfr_active_marker(home, session_id, config_dir=config_dir).parent / ready_for_review_run_record_name(session_id)
 
 
 def seed_live_active_marker(home: Path, session_id: str) -> Path:
@@ -45,6 +54,16 @@ def seed_live_active_marker(home: Path, session_id: str) -> Path:
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(str(os.getpid()))
     return marker
+
+
+def write_fake_gh_pr_exists(bin_dir: Path) -> Path:
+    """Create `bin_dir` holding a `gh` that reports an open PR (`pr view ...` prints 42) and exits 1 for any other call."""
+    bin_dir.mkdir()
+    return write_prewarmed_stub(
+        bin_dir / "gh",
+        '#!/bin/bash\n'
+        'case "$*" in *"pr view"*) echo 42 ;; *) exit 1 ;; esac\n',
+    )
 
 
 # The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
@@ -242,6 +261,20 @@ def test_isolated_git_config_fixture_reaches_every_git_child(tmp_path: Path) -> 
 def _lines(prefix: str, count: int) -> str:
     """`count` distinct lines, so a deleted line never equals an added one."""
     return "".join(f"{prefix}-{i}\n" for i in range(count))
+
+
+# A code point that takes two UTF-8 bytes, so a fixture of these has more bytes than characters.
+TWO_BYTE_CHARACTER = "é"
+
+
+def character_lines(character_count: int, *, character: str = TWO_BYTE_CHARACTER) -> bytes:
+    """UTF-8 text of exactly `character_count` characters, newlines included, in 100-character lines.
+    Every character but the newlines is `character`, so a two-byte `character` makes the byte length exceed
+    the character length and a byte count over-reads."""
+    line_characters = 100
+    whole_lines, remainder = divmod(character_count, line_characters)
+    text = (character * (line_characters - 1) + "\n") * whole_lines + character * remainder
+    return text.encode()
 
 
 def _stage_file(repo: Path, relative_path: str, content: str | bytes) -> None:

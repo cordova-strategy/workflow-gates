@@ -399,7 +399,7 @@ class TestRoundCapSecondNoiseVerdictStop:
             pytest.param(
                 "before retrying the denied spawn, log it with "
                 "`~/.claude/scripts/review-ledger.sh append code-review --disposition CONSULT "
-                "--rationale '<verdict>' --round <N>`",
+                "--rationale '<verdict>' --round <N> --pass-kind <kind>`",
                 id="logs-the-verdict-before-retrying-the-denied-spawn",
             ),
             pytest.param(
@@ -504,7 +504,7 @@ _PINNED_RIPPLE_CARRY_FORWARD_CLAUSE = (
     "missing or partial fix is a new finding for any reviewer that "
     "sees it, whichever agent raised the row. It re-flags a site an "
     "earlier fix or verdict rewrote only under a different rule than "
-    "the one behind the rewrite, or for a fact the rewrite dropped, "
+    "the one behind the rewrite, "
     "and when its fix would move a site back toward its earlier "
     "wording it names the finding it contradicts."
 )

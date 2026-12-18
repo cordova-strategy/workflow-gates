@@ -152,6 +152,7 @@ _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: frozenset[str] = frozenset({
     "claude/.claude/scripts/transcript_analysis/__init__.py",
     "claude/.claude/scripts/transcript_analysis/corpus.py",
     "claude/.claude/scripts/transcript_analysis/denials.py",
+    "claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py",
     "claude/.claude/scripts/transcript_analysis/pricing.py",
     "claude/.claude/scripts/transcript_analysis/publication_scope.py",
     "claude/.claude/scripts/transcript_analysis/redaction.py",
@@ -337,8 +338,10 @@ HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/conftest.py",
     "claude/.claude/hooks/tests/_lib_sh_helpers.py",
     "claude/.claude/hooks/tests/_cursor_payloads.py",
+    "claude/.claude/hooks/tests/_cursor_active_set.py",
     "claude/.claude/hooks/tests/_cursor_adapter_namespace.py",
     "claude/.claude/hooks/tests/_cursor_identity_fixtures.py",
+    "claude/.claude/hooks/tests/_review_ledger_helpers.py",
     "claude/.claude/hooks/tests/test_config_lib.py",
     "claude/.claude/hooks/tests/test_review_ledger_script.py",
 })
@@ -377,6 +380,10 @@ HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
     GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
     "claude/.claude/hooks/tests/test_send_back_skipped_self_review.py",
 })
+# SCRIPTS_TESTS_DIR test files that import SKILL_STRUCTURE_VALIDATOR_MODULE by name.
+SCRIPTS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_agent_tools_table.py",
+})
 
 # SKILLS_TESTS_DIR test files that import run_skill_evals by name, which in
 # turn imports CONFIG_DIR_MODULE and TRANSCRIPT_ANALYSIS_PACKAGE_DIR's scope module.
@@ -390,7 +397,15 @@ SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER: frozenset[str] = frozenset({
 # a SCRIPTS_TESTS_DIR helper module, or through another hooks-tree module this set lists.
 SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_config_parser_parity.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_active_set.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_attribution.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_attribution_hook_verdicts.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_twin_runs.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_generate.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_agent_tools_table.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_check_state.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_install_host_pid_writer.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_prerequisites.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_reports.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_install_roundtrip.py",
@@ -414,6 +429,7 @@ SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_cursor_adapter_translate.py",
     "claude/.claude/scripts/tests/test_diff_size_ack.py",
     "claude/.claude/scripts/tests/test_review_ledger_lib.py",
+    "claude/.claude/scripts/tests/test_review_ledger_lib_pass_kind.py",
     "claude/.claude/scripts/tests/test_review_pr_lib.py",
     "claude/.claude/scripts/tests/test_transcript_ledger_dispositions.py",
     "claude/.claude/scripts/tests/test_transcript_publication_scope.py",
@@ -525,6 +541,7 @@ DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_record_session_config_keys.py",
     "claude/.claude/hooks/tests/test_send_back_hook_design_record_citations.py",
     "claude/.claude/scripts/tests/test_branch_records_lib.py",
+    "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py",
     "claude/.claude/scripts/tests/test_setup_branch_records_archive.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_architecture_doc.py",
     "claude/.claude/scripts/tests/test_transcript_period_cost.py",
@@ -848,6 +865,8 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # predicate has to be too.
 # AGENTS_DIR: SKILLS_TESTS_DIR's tests read claude/.claude/agents/*.md through a helper module and function bodies,
 # which TestCrossDomainReadCompleteness cannot see.
+# SCRIPTS_TESTS_DIR is a target too: the Cursor adapter's `install` and `check` parse every agent file's frontmatter
+# through checkout_claude_directory(), so an agent file that does not parse fails the adapter's install tests.
 # REVIEW_BENCH_TEST_GLOB is also a target of this row: evals/review_bench/
 # arms.py's LENS_READ_CLAUSES hand-copies each lens's exact read-clause
 # wording out of its own production agent file, so an edit to any agent
@@ -970,7 +989,10 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == BRANCH_RECORDS_TEST_HELPERS, (REVIEW_LEDGER_SWEEP_ARCHIVE_TEST_PATH,)),
     (lambda p: p == SKILL_REINJECTION_TEST_HELPERS, (MEASURE_SKILL_REINJECTION_TEST,)),
     (lambda p: p in SCRIPTS_TESTS_PACKAGE_MARKERS, TESTS_IMPORTING_SCRIPTS_TESTS_PACKAGE),
-    (lambda p: p == SKILL_STRUCTURE_VALIDATOR_MODULE, tuple(sorted(HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR))),
+    (
+        lambda p: p == SKILL_STRUCTURE_VALIDATOR_MODULE,
+        tuple(sorted(HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR | SCRIPTS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR)),
+    ),
     (lambda p: p in HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS, tuple(sorted(SCRIPTS_TESTS_IMPORTING_HOOKS_TESTS_MODULES))),
     # claude/.claude/scripts/tests/conftest.py imports this module, so a break in it fails every scripts test.
     (lambda p: p == "claude/.claude/hooks/tests/_cursor_identity_fixtures.py", (SCRIPTS_TESTS_DIR,)),
@@ -998,7 +1020,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (
         lambda p: _is_under(p, AGENTS_DIR),
         (
-            HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, REVIEW_BENCH_TEST_GLOB,
+            HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR, REVIEW_BENCH_TEST_GLOB,
             TRANSCRIPT_COST_COUNTS_TEST_PATH, TRANSCRIPT_REDACTION_TEST_PATH, MEASURE_SUBAGENT_MODEL_RESOLUTION_TEST,
             TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH, REPLAY_BENCH_ARMS_TEST_PATH,
         ),

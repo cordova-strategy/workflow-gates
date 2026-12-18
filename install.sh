@@ -15,7 +15,7 @@ echo "=== claude-config Setup ==="
 # REPO_DIR matches the canonicalized form the marketplace-registration check
 # below compares against — otherwise a symlink-adjacent invocation of this
 # script could make REPO_DIR byte-differ from the marketplace's recorded
-# .path even though they name the same directory, thrashing (remove+re-add)
+# .path even though they name the same directory, re-adding
 # the registration on every run.
 REPO_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$REPO_DIR"

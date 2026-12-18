@@ -11,8 +11,9 @@ both, and calls `main()`. Everything else lives in the `transcript_analysis/` pa
 
 `cli.py` imports the command-group modules, and no package module imports `cli.py`, so no circular
 import is possible.
-A command-group module may import another by module (attribute access). Among the review modules,
-`reviewer_yield.py` and `review_rounds.py` import no other command-group module. `review_trace.py` imports `reviewer_yield.py` (for
+A command-group module may import another by module (attribute access). In the current import graph
+among the review modules, `review_rounds.py` imports no other command-group module, and `reviewer_yield.py`
+imports only `orchestrator_spawns.py` and `review_rounds.py`. `review_trace.py` imports `reviewer_yield.py` (for
 `_is_reviewer_subagent_type`) and `skill_invocation.py` (for `_normalize_skill_name`), and it imports
 `review_rounds.py` for the reads listed in the `review_trace.py` section below.
 `friction_count.py` imports `fail_seq.py` (for `TEST_RUNNER_RE` and `FAILED_RE`) and `struggle.py` (for
@@ -251,11 +252,24 @@ is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py`'
 The reviewer-yield command family: `cmd_reviewer_yield` and every helper used only by it —
 joining each main-thread reviewer-agent dispatch to its own subagent transcript, classifying its
 verdict (findings-found/zero-finding/unclassified), and scoring cited-path edit overlap
-(`compute_reviewer_yield_data`). Imports `corpus`, `pricing`, `redaction`, `render`, and `scope` all by module
-(attribute access), matching `cost.py`'s convention. `compute_reviewer_yield_data` is the one
-public name here, read by `cost_ledger.py`'s own `_cost_ledger_report` as
-`reviewer_yield.compute_reviewer_yield_data`. `_is_reviewer_subagent_type` is read by `review_trace.py`, via
-`reviewer_yield._is_reviewer_subagent_type` (attribute access). `cli.py` does not import it.
+(`compute_reviewer_yield_data`). It also scores the reviewers that a main-thread `review-orchestrator` dispatch runs,
+read from the orchestrator's own transcript through `orchestrator_spawns.py`. That nested population is the reviewers
+of every agent type in `review_rounds._ROUND_OPEN_AGENT_SKILLS`, which holds `review-orchestrator` alone today, and a
+reviewer nested under any other subagent type is out. Imports `corpus`, `orchestrator_spawns`, `pricing`, `redaction`,
+`render`, `review_rounds`, and `scope` all by module (attribute access), matching `cost.py`'s convention. `compute_reviewer_yield_data` is the one
+public name here. Other modules read these names from it:
+
+- `cost_ledger.py`: `compute_reviewer_yield_data` (in its own `_cost_ledger_report`), the verdict, active-floor and
+  insufficient-data constants, and the two line builders (`_orchestrated_active_share_line`,
+  `_orchestrator_coverage_line`).
+- `reviewer_reads.py`: `compute_reviewer_yield_data`, the verdict and insufficient-data constants, and
+  `_is_reviewer_subagent_type`. It also indexes the three orchestrator coverage keys
+  (`orchestrator_transcripts_read`, `orchestrator_transcript_read_errors`,
+  `orchestrator_reviewer_dispatches_unresolved`) in the dict `compute_reviewer_yield_data` returns.
+- `review_trace.py`: `_is_reviewer_subagent_type`.
+- `subagent_mix.py`: nothing.
+
+Every name read this way goes through `reviewer_yield.<name>` (attribute access).
 `_add_reviewer_yield_subparser` is the one name `build_parser()` reaches bare.
 
 ### `review_rounds.py`
@@ -274,7 +288,7 @@ window is attributed to it, never `scope._attributed_branch`'s sidechain timelin
 main-thread round-opening record never needs. `REVIEW_SKILLS`, `REVIEW_ROUND_RULE`, `compute_review_round_costs`, `compute_review_round_counts`, `detect_round_windows`,
 `spawn_round_skill`, and `round_opened_by_spawn` are the public names here. `compute_review_round_costs`
 is read by `pr_cost.py`. `spawn_round_skill` maps a spawn block to the
-review skill it opens (`author_outcome.py` is its consumer), and `round_opened_by_spawn` reports
+review skill it opens (`orchestrator_spawns.py` is its consumer), and `round_opened_by_spawn` reports
 whether a record's round came from a spawn block rather than a `Skill` block (the review-bench
 miner's round filter and `routing_guard.py`'s per-round `spawn_open` flag are its consumers).
 `REVIEW_SKILLS` is read by:
@@ -290,7 +304,7 @@ miner's round filter and `routing_guard.py`'s per-round `spawn_open` flag are it
 `period_cost.py`, `correction_candidates.py` and `compaction-context.py` (see "Sibling scripts") read it as well.
 `detect_round_windows` is public (no leading
 underscore) for a separate reason: `author_outcome.py` is a second consumer, reading only each
-window's own `open_idx`/`skill`. `review_trace.py` and `routing_guard.py` are further ones.
+window's own `open_idx`/`skill`. `review_trace.py`, `reviewer_yield.py` and `routing_guard.py` are further ones.
 `_add_review_round_cost_subparser` is the one name `build_parser()` reaches bare.
 
 ### `review_cost_by_size.py`
@@ -301,6 +315,16 @@ registration, and every helper used only by it. It reads each kept PR's `code-re
 rows. Imports `gh_cli`, `ledger_rounds`, `pr_cost_ledger`, `render`, and `scope` all by module (attribute access).
 `cli.py` reads `_add_review_cost_by_size_subparser` bare. The aggregation and the diagnostics are separate functions
 so tests can feed each one literals.
+
+### `orchestrator_spawns.py`
+
+The shared find-and-read of a main-thread `review-orchestrator` spawn's own transcript:
+`iter_spawn_transcripts` yields one `SpawnTranscript` (spawn index, `tool_use_id`, round skill, parsed
+records) for each spawn block that `review_rounds.spawn_round_skill` maps to a review skill, on each
+assistant record at a caller-passed round-open index. It locates each transcript through
+`corpus._index_subagent_dispatches`' `toolUseId` join. The records are not deduped by `requestId`.
+Each caller keeps its own projection of them. `author_outcome.py` and `reviewer_yield.py` are its callers. Imports `corpus` and
+`review_rounds` by module (attribute access). Its tests live in `tests/test_transcript_orchestrator_spawns.py`.
 
 ### `author_outcome.py`
 
@@ -317,14 +341,14 @@ round-open positions, dispatch completion ordering, and the `marker.sh write cod
 `review-orchestrator` round-open, `_orchestrator_spawns` also projects that spawn's own
 transcript, when it has readable records,
 into a `_OrchestratorSpawn` of derived facts (the marker-write facts and the nested `--agent`
-dispatches), located through
-`corpus._index_subagent_dispatches`' `toolUseId` join.
+dispatches). It reads each transcript through `orchestrator_spawns.iter_spawn_transcripts`, which
+locates it through `corpus._index_subagent_dispatches`' `toolUseId` join.
 
 See `_lib.sh`'s own `_lib_acquire_append_lock`/`_lib_append_json_line_locked`
 docstrings for the append-lock mechanism `review-ledger.sh`'s
 write depends on.
 
-Imports `corpus`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
+Imports `corpus`, `orchestrator_spawns`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
 (attribute access), matching `review_rounds.py`'s own convention.
 `_add_author_outcome_subparser` is the one name `build_parser()` reaches bare. See
 `docs/transcript-analysis.md`'s author-outcome section for the full failure definition, output
@@ -598,7 +622,8 @@ inline in `_cost_ledger_report`, before the write, per the governing decompositi
 a ledger's guard checks stay in the same function as its write; the git-tracked check itself calls
 the already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `cost`, `ledger_common`,
 `pricing`, `render`, `review_trace`, `reviewer_yield`, and `scope` all by module (attribute access),
-matching `cost.py`'s convention. Binds `config_dir` by name from `_config_dir`, the same pattern
+matching `cost.py`'s convention. The `reviewer_yield` names it reads are listed in that module's section above.
+Binds `config_dir` by name from `_config_dir`, the same pattern
 `pr_cost_ledger.py` uses. `_add_cost_ledger_subparser` is the one name `build_parser()` reaches bare.
 
 ### `workstream_cost.py`
@@ -938,7 +963,9 @@ scan-traversal, scan-gap, glob-selection, and removed-worktree-slug classes are 
 `tests/test_transcript_scope_no_redact.py`, the `--projects` keywords of `_add_project_scope_args` and the
 `_branch_never_joins_a_pr` predicate in `tests/test_transcript_scope_repo_scope.py`, and the rest of `scope.py` in
 `tests/test_transcript_scope.py`. `reviewer_yield.py`'s `AgentType` label map, both the `--redact` relabelling and the raw path's control-character strip, is tested in
-`tests/test_transcript_reviewer_yield_redaction.py`, and the rest of its tests live in
+`tests/test_transcript_reviewer_yield_redaction.py`. Its orchestrated-reviewer population, Orch column, share footer and
+edit threshold are tested in `tests/test_transcript_reviewer_yield_orchestrator.py`, and its orchestrator coverage counts
+and window in `tests/test_transcript_reviewer_yield_orchestrator_coverage.py`. The rest of its tests live in
 `tests/test_transcript_reviewer_yield.py`. `TestNoRedactFamilyRefusalThroughMain` and
 `TestProjectsFlagHasNoArgparseType` live in `tests/test_transcript_cli.py` because each walks every
 subparser `build_parser()` registers. `TestSkillFilesQuoteRootCountDescLiteral` lives
