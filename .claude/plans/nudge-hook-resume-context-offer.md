@@ -148,10 +148,10 @@ class TestInvocationOfferWording:
         skill_md = personal_skill / ".claude" / "skills" / FIXTURE_SKILL / "SKILL.md"
         skill_md.write_text(f"---\nname: {FIXTURE_SKILL}\n{frontmatter_line}\n---\n# {FIXTURE_SKILL}\n")
 
-        barred_contexts = [_context(_run(prompt, tmp_path, personal_skill, mode)) for mode in permission_modes]
+        rewritten_contexts = [_context(_run(prompt, tmp_path, personal_skill, mode)) for mode in permission_modes]
 
         assert None not in plain_contexts
-        assert barred_contexts == plain_contexts
+        assert rewritten_contexts == plain_contexts
 
     def test_one_barred_skill_among_two_leaves_the_message_unchanged(self, project_workspace, isolated_home):
         project_root, cwd = project_workspace
