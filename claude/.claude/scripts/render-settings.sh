@@ -104,7 +104,6 @@ base_file="$config_dir/settings.base.json"
 overlay_file="$config_dir/settings.overlay.json"
 target="$config_dir/settings.json"
 
-# defaultMode enum: default and plan are accepted.
 # bypassPermissions and acceptEdits are refused outright.
 # auto is refused until the shipped ask-review-permissions.sh's reason text is
 # verified under it (the "Untested" list in docs/security-hardening.md).

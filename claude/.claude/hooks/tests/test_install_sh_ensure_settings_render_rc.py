@@ -124,12 +124,9 @@ class TestInstallShSettingsRenderRc:
         assert "ensure-settings-render.sh" in content
 
     def test_dangling_symlinked_bashrc_warns_and_skips(self, tmp_path: Path) -> None:
-        """Pins that ensure_settings_render passes its own needle/description/
-        hint-line arguments through _ensure_rc_block correctly, not just that
-        _ensure_rc_block's safety net works in the abstract (already covered
-        exhaustively for ensure_local_bin_on_path in
-        test_install_sh_local_bin_path.py) -- a future edit that special-cases
-        one caller's argument shape would otherwise go uncaught here."""
+        """Pins that ensure_settings_render passes its own needle, description
+        and hint line through _ensure_rc_block. The helper's own safety net is
+        covered in test_install_sh_local_bin_path.py."""
         test_home = tmp_path / "home"
         test_home.mkdir()
         (test_home / ".bashrc").symlink_to(tmp_path / "nonexistent-target")
