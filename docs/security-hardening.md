@@ -505,7 +505,12 @@ chmod 600 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/data-file-read-guard.md"
 
 Every built-in rule and every configured glob also judges a symlink's resolved
 target, when the Read path itself is a symlink. A symlink whose target exists
-but that cannot be resolved is denied.
+but that cannot be resolved is denied. A configured glob is matched against the
+path as given and, for a leading `~/`, the path under `$HOME`. A glob line gets
+no tilde, `~user` or variable expansion, so a line starting `~/` matches only a
+path given in `~/` form. To flag a directory, write an absolute glob such as
+`/path/to/exports/**` (narrow) or `**/dir/**` (matches that directory name at
+any depth anywhere on the machine).
 
 Repo-relative data directories (`data/`, `exports/`, `dumps/`) are
 deliberately **not** built-in — a path component named `data/` is common in
@@ -699,6 +704,10 @@ to hold PII/PHI or live credentials:
   — it has no filesystem resolution, so a credential referenced only
   through an earlier symlink or rename under an innocuous name (not by its
   own path token, in the command this hook actually sees) is not caught.
+- The data-file read hook judges the path string and its resolved symlink
+  target at one instant. A link retargeted, or a file grown past the size
+  cap, between that check and the `Read` tool's open is not caught, because a
+  judgment keyed on a path is not atomic.
 - A dispatched subagent's own `Read` is checked by the data-file read hook
   when the guard file is armed. This is verified for a `general-purpose`
   subagent on Claude Code 2.1.318 with one probe:

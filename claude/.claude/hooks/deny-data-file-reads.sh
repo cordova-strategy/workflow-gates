@@ -29,13 +29,25 @@
 # Config-file grammar (~/.claude/data-file-read-guard.md): line-based,
 # `#` comments and blank lines ignored. Each non-comment line is a path
 # glob — an extension as `*.xlsx`, a directory as `**/patient-exports/**`.
+# A glob line gets no tilde, `~user` or environment-variable expansion.
+# `~/x/*` therefore matches only a path given in `~/` form.
+# `$HOME/x/*` matches nothing Read sends.
+# To flag a directory, write an absolute glob such as `/path/to/exports/**`,
+# or `**/dir/**`, which matches that directory name anywhere.
 # An empty file means built-in rules only.
 #
-# Deny message names the path and the rule that matched. The path is a
-# command argument, already present verbatim in the Read tool call the
-# agent issued — and the hook denies before the file's content is ever read.
+# Deny message names the path and the rule that matched.
+# Naming the path as given discloses nothing new, because it is a command
+# argument already present verbatim in the Read tool call the agent issued.
+# The hook denies before the file's content is ever read.
 # A symlink's resolved target is also named, which is acceptable because the
 # agent can already run `readlink` through Bash.
+# A leading `~/` in the path is expanded to `$HOME/` for every built-in rule probe.
+# A configured glob judges both the path as given and the expanded path.
+# The deny message shows the path as given.
+# Claude Code's Read tool handling of a leading `~/` is unverified. The symlink
+# and size probes judge the home-expanded path, a different file than Read
+# opens if Read does not expand `~/`.
 # There is no bypass valve in the hook (matches deny-env-reads.sh's posture):
 # patient data should not be on a developer machine, and if a file genuinely
 # must be inspected that is a deliberate human action outside Claude.
@@ -117,30 +129,34 @@ if [ ! -f "$GUARD_FILE" ] || [ ! -r "$GUARD_FILE" ]; then
   exit 0
 fi
 
-BASENAME=$(basename -- "$FILE_PATH")
+# The shell does not expand a `~/` that arrives inside a quoted argument.
+PROBE_PATH="$FILE_PATH"
+case "$FILE_PATH" in
+  \~/*) PROBE_PATH="${HOME%/}/${FILE_PATH#\~/}" ;;
+esac
+
+BASENAME=$(basename -- "$PROBE_PATH")
 
 # --- Leaf symlink resolution ---------------------------------------------
 # Resolved once so every rule below judges both the path as given and its
 # resolved target. An empty resolution of a nonexistent link (a loop, for
 # example) falls through to the rules as a nonexistent path does.
 RESOLVED=""
-if [ -L "$FILE_PATH" ]; then
-  RESOLVED=$(readlink -f -- "$FILE_PATH" 2>/dev/null)
-  if [ -z "$RESOLVED" ] && [ -e "$FILE_PATH" ]; then
+if [ -L "$PROBE_PATH" ]; then
+  RESOLVED=$(readlink -f -- "$PROBE_PATH" 2>/dev/null)
+  if [ -z "$RESOLVED" ] && [ -e "$PROBE_PATH" ]; then
     emit_deny "Read of '${FILE_PATH}' — the symlink could not be resolved, so its target cannot be judged against the data-file rules. Reading it could pull PII/PHI into Claude's conversation context. (Armed by ~/.claude/data-file-read-guard.md — see docs/security-hardening.md.)"
     exit 0
   fi
 fi
 
-JUDGED_PATHS=("$FILE_PATH")
+JUDGED_PATHS=("$PROBE_PATH")
 if [ -n "$RESOLVED" ]; then
   JUDGED_PATHS+=("$RESOLVED")
 fi
 
-# Prints the deny-message subject for a judged path: "the path" (or $2) for
-# the path as given, the resolved-target form for a symlink's target.
 judged_path_subject() {
-  if [ "$1" = "$FILE_PATH" ]; then
+  if [ "$1" = "$PROBE_PATH" ] || [ "$1" = "$FILE_PATH" ]; then
     printf '%s' "${2:-the path}"
   else
     printf "the symlink resolves to '%s', which" "$1"
@@ -148,7 +164,6 @@ judged_path_subject() {
 }
 
 # --- Built-in rule: data-file extension ----------------------------------
-# Prints the noun phrase naming why a basename is a data-file shape, or nothing.
 data_file_shape() {
   case "$1" in
     *.csv|*.tsv|*.parquet|*.avro|*.xlsx|*.ndjson|*.jsonl|*.dump|*.bak|*.sqlite|*.db|*.dta|*.sav|*.pkl)
@@ -197,10 +212,10 @@ file_size() {
   printf '%s' "$size"
 }
 
-if [ -f "$FILE_PATH" ]; then
+if [ -f "$PROBE_PATH" ]; then
   # The resolved target only names the file in the deny message.
-  SIZE_JUDGED_PATH="${RESOLVED:-$FILE_PATH}"
-  FILE_SIZE=$(file_size "$FILE_PATH")
+  SIZE_JUDGED_PATH="${RESOLVED:-$PROBE_PATH}"
+  FILE_SIZE=$(file_size "$PROBE_PATH")
   if [ -n "$FILE_SIZE" ] && [ "$FILE_SIZE" -gt "$_LIB_SIZE_THRESHOLD_BYTES" ] 2>/dev/null; then
     emit_deny "Read of '${FILE_PATH}' — $(judged_path_subject "$SIZE_JUDGED_PATH" "the file") is ${FILE_SIZE} bytes, over the 5 MB threshold. A large file of any extension is likely a data dump; Read truncates at 2000 lines but those lines are still PII/PHI. (Armed by ~/.claude/data-file-read-guard.md — see docs/security-hardening.md.)"
     exit 0
@@ -208,8 +223,13 @@ if [ -f "$FILE_PATH" ]; then
 fi
 
 # --- Configured path globs from data-file-read-guard.md ------------------
+GLOB_JUDGED_PATHS=("${JUDGED_PATHS[@]}")
+if [ "$FILE_PATH" != "$PROBE_PATH" ]; then
+  GLOB_JUDGED_PATHS+=("$FILE_PATH")
+fi
+
 while IFS=$'\t' read -r _lineno line; do
-  for judged_path in "${JUDGED_PATHS[@]}"; do
+  for judged_path in "${GLOB_JUDGED_PATHS[@]}"; do
     # Each line is a path glob. `case` glob matching treats `*` as matching
     # any character including `/`, so `**` collapses to `*` and a glob like
     # `**/patient-exports/**` matches at any depth.

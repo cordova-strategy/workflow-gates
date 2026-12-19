@@ -24,6 +24,14 @@ DATA_EXTENSIONS = [
     "dump", "bak", "sqlite", "db", "dta", "sav", "pkl",
 ]
 
+# A `readlink` shim body that fails any `-f` call, standing in for a readlink without `-f`.
+FAILING_READLINK_BODY = (
+    'for arg in "$@"; do\n'
+    '  [ "$arg" = "-f" ] && exit 1\n'
+    "done\n"
+    'exec "$REAL" "$@"'
+)
+
 
 class TestDenyDataFileReads:
     @pytest.fixture
@@ -88,7 +96,7 @@ class TestDenyDataFileReads:
 
     @pytest.mark.parametrize("path", ["/proj/export.csv.1", "/proj/export.csv.gz", "/proj/export.CSV"])
     def test_names_outside_the_extension_rules_allowed(self, isolated_home, read_guard, path):
-        """Pins the settled decision in the hook's Known-gaps block: only the
+        """Pins the gap the hook's Known-gaps block records: only the
         `.jsonl.<suffix>` archived-copy shape is matched, so a rotated,
         compressed or uppercase-extension name is left to the other rules."""
         read_guard()
@@ -229,17 +237,20 @@ class TestDenyDataFileReads:
         target.write_text("plain text\n")
         link = tmp_path / "latest"
         link.symlink_to(target)
-        failing_readlink_body = (
-            'for arg in "$@"; do\n'
-            '  [ "$arg" = "-f" ] && exit 1\n'
-            "done\n"
-            'exec "$REAL" "$@"'
-        )
-        shim_env = real_binary_shim_env(tmp_path / "failing-readlink-bin", {"readlink": failing_readlink_body})
+        shim_env = real_binary_shim_env(tmp_path / "failing-readlink-bin", {"readlink": FAILING_READLINK_BODY})
         reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)), extra_env=shim_env)
         assert reason is not None
         assert str(link) in reason
         assert "the symlink could not be resolved" in reason
+
+    def test_regular_file_allowed_when_readlink_fails(self, isolated_home, read_guard, tmp_path):
+        """Allow-side control: a failing `readlink -f` only matters for a symlink,
+        so an existing regular non-data file is still allowed."""
+        read_guard()
+        regular_file = tmp_path / "notes.txt"
+        regular_file.write_text("plain text\n")
+        shim_env = real_binary_shim_env(tmp_path / "failing-readlink-bin", {"readlink": FAILING_READLINK_BODY})
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(regular_file)), extra_env=shim_env) == "allow"
 
     def test_symlink_into_downloads_denied_naming_resolved_target(self, isolated_home, read_guard, tmp_path):
         """The Downloads rule judges the resolved target, so an innocuously
@@ -333,6 +344,67 @@ class TestDenyDataFileReads:
         assert "5 MB threshold" in reason
 
     # ------------------------------------------------------------------ #
+    # Leading `~/` in the path is probed under $HOME                      #
+    # ------------------------------------------------------------------ #
+
+    def test_tilde_symlink_to_data_extension_denied_naming_path_as_given(self, isolated_home, read_guard):
+        """`isolated_home` points $HOME at a temp dir, so `~/latest` only
+        resolves once the hook expands the leading `~/`; the deny message
+        still shows the path as given."""
+        read_guard()
+        target = isolated_home / "export-2026.csv"
+        target.write_text("id,name\n1,x\n")
+        (isolated_home / "latest").symlink_to(target)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("~/latest"))
+        assert reason is not None
+        assert "Read of '~/latest'" in reason
+        assert f"the symlink resolves to '{target.resolve()}', whose '.csv' extension" in reason
+
+    def test_tilde_regular_file_over_size_cap_denied(self, isolated_home, read_guard):
+        read_guard()
+        (isolated_home / "big.log").write_bytes(b"x" * 5242881)
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("~/big.log"))
+        assert reason is not None
+        assert "is 5242881 bytes, over the 5 MB threshold" in reason
+
+    def test_tilde_small_non_data_file_allowed(self, isolated_home, read_guard):
+        read_guard()
+        (isolated_home / "notes.txt").write_text("plain text\n")
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input("~/notes.txt")) == "allow"
+
+    def test_tilde_unresolvable_existing_symlink_denied_naming_path_as_given(
+        self, isolated_home, read_guard, tmp_path
+    ):
+        read_guard()
+        target = isolated_home / "notes.txt"
+        target.write_text("plain text\n")
+        (isolated_home / "latest").symlink_to(target)
+        shim_env = real_binary_shim_env(tmp_path / "failing-readlink-bin", {"readlink": FAILING_READLINK_BODY})
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("~/latest"), extra_env=shim_env)
+        assert reason is not None
+        assert "Read of '~/latest'" in reason
+        assert "the symlink could not be resolved" in reason
+
+    def test_tilde_symlink_to_plain_text_allowed(self, isolated_home, read_guard):
+        """Allow-side control for the unresolvable-symlink deny above: the real
+        `readlink -f` resolves the link to a plain text file."""
+        read_guard()
+        target = isolated_home / "notes.txt"
+        target.write_text("plain text\n")
+        (isolated_home / "latest").symlink_to(target)
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input("~/latest")) == "allow"
+
+    def test_tilde_path_matches_home_anchored_glob_under_trailing_slash_home(self, isolated_home, read_guard):
+        """A `$HOME` ending in `/` must not expand `~/exports/jan.txt` to a
+        `//` path that a `$HOME`-anchored glob misses."""
+        read_guard(f"{isolated_home}/exports/*\n")
+        assert run_hook(
+            DENY_DATA_FILE_READS_HOOK,
+            read_input("~/exports/jan.txt"),
+            extra_env={"HOME": f"{isolated_home}/"},
+        ) == "deny"
+
+    # ------------------------------------------------------------------ #
     # Built-in rule: under a Downloads/ directory                         #
     # ------------------------------------------------------------------ #
 
@@ -393,6 +465,39 @@ class TestDenyDataFileReads:
         read_guard("**/patient-exports/**\n")
         assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input("/srv/code/jan.txt")) == "allow"
 
+    def test_tilde_prefixed_config_glob_denies_tilde_path_naming_path_as_given(self, isolated_home, read_guard):
+        """A glob line written `~/...` matches the path as given: bash does not
+        tilde-expand a `case` pattern that arrives through a variable."""
+        read_guard("~/exports/*\n")
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("~/exports/jan.txt"))
+        assert reason is not None
+        assert "Read of '~/exports/jan.txt'" in reason
+        assert "the path matches the glob '~/exports/*'" in reason
+        assert "the symlink resolves to" not in reason
+
+    def test_tilde_prefixed_config_glob_does_not_match_absolute_form_of_same_path(self, isolated_home, read_guard):
+        """Pins the gap the hook's header records: a `~/` glob line is literal, so
+        it never matches the absolute path Read normally receives."""
+        read_guard("~/exports/*\n")
+        exports_dir = isolated_home / "exports"
+        exports_dir.mkdir()
+        exported_file = exports_dir / "jan.txt"
+        exported_file.write_text("plain text\n")
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(str(exported_file))) == "allow"
+
+    def test_home_anchored_config_glob_denies_tilde_path_naming_path_as_given(self, isolated_home, read_guard):
+        read_guard(f"{isolated_home}/exports/*\n")
+        reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("~/exports/jan.txt"))
+        assert reason is not None
+        assert "Read of '~/exports/jan.txt'" in reason
+        assert "the path matches the glob" in reason
+        assert "the symlink resolves to" not in reason
+
+    def test_tilde_prefixed_config_glob_allows_tilde_path_outside_it(self, isolated_home, read_guard):
+        """Allow-side control for the two tilde-path glob denies above."""
+        read_guard("~/exports/*\n")
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input("~/other/jan.txt")) == "allow"
+
     def test_config_comments_and_blanks_ignored(self, isolated_home, read_guard):
         read_guard("# a comment\n\n*.weirddata\n")
         assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input("/tmp/x.weirddata")) == "deny"
@@ -443,20 +548,24 @@ class TestDenyDataFileReads:
         ],
     )
     @pytest.mark.parametrize(
-        ("relative_path", "guard_globs", "file_size_bytes"),
+        ("relative_path", "guard_globs", "file_size_bytes", "read_via_symlink"),
         [
-            pytest.param("export.csv", "", 1, id="extension rule"),
-            pytest.param("Downloads/notes.txt", "", 1, id="Downloads rule"),
-            pytest.param("big.log", "", 6 * 1024 * 1024, id="size rule"),
-            pytest.param("patient-exports/jan.txt", "**/patient-exports/**\n", 1, id="configured glob rule"),
+            pytest.param("export.csv", "", 1, False, id="extension rule"),
+            pytest.param("session.jsonl.20260101T000000Z", "", 1, False, id="archived-name rule"),
+            pytest.param("Downloads/notes.txt", "", 1, False, id="Downloads rule"),
+            pytest.param("big.log", "", 6 * 1024 * 1024, False, id="size rule"),
+            pytest.param("patient-exports/jan.txt", "**/patient-exports/**\n", 1, False, id="configured glob rule"),
+            pytest.param("export.csv", "", 1, True, id="symlink-resolved arm"),
         ],
     )
     def test_subagent_read_denied_under_every_rule(
-        self, isolated_home, read_guard, tmp_path, identity, relative_path, guard_globs, file_size_bytes
+        self, isolated_home, read_guard, tmp_path, identity, relative_path, guard_globs, file_size_bytes,
+        read_via_symlink,
     ):
         """The hook ignores the `agent_id` and `agent_type` keys: a Read payload
         carrying any of the four identity combinations parametrized here is
-        denied under each rule class.
+        denied under each rule class, the archived-name rule and the
+        symlink-resolved arm included.
         This covers the hook's handling of the keys only, not whether the
         harness invokes the hook for a subagent Read.
         docs/security-hardening.md § "Limitations" relies on this."""
@@ -464,11 +573,15 @@ class TestDenyDataFileReads:
         target = tmp_path / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x" * file_size_bytes)
-        payload = {**read_input(str(target)), **identity}
+        read_path = target
+        if read_via_symlink:
+            read_path = tmp_path / "latest"
+            read_path.symlink_to(target)
+        payload = {**read_input(str(read_path)), **identity}
         hook_output = run_hook_payload(DENY_DATA_FILE_READS_HOOK, payload)
         assert hook_output is not None
         assert hook_output["permissionDecision"] == "deny"
-        assert str(target) in hook_output["permissionDecisionReason"]
+        assert str(read_path) in hook_output["permissionDecisionReason"]
 
     # ------------------------------------------------------------------ #
     # Deny message names the path and the matched rule                    #

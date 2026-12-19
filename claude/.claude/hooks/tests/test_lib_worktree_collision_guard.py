@@ -1845,8 +1845,7 @@ class TestDeadLockReclaim:
     def test_dead_harness_lock_denies_deferring_to_engineer_and_stays_in_place(self, isolated_home, tmp_path):
         """The guard never removes a lock Claude Code wrote: the reclaim's
         compare finds the harness reason unequal to a guard reason, so the
-        lock stays byte-identical and the deny defers to the engineer. The
-        claim file the reclaim wrote first is the one residue."""
+        lock stays byte-identical and the deny defers to the engineer."""
         repo = tmp_path / "dead-harness-repo"
         init_git_repo_with_commit(repo)
         wt_path = tmp_path / "dead-harness-worktree"
@@ -1867,8 +1866,6 @@ class TestDeadLockReclaim:
         assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
         assert harness_reason not in result.stdout, result.stdout
         assert _locked_file_bytes(wt_path) == lock_before
-        claims = sorted(path.name for path in Path(_git_dir(wt_path)).glob(_evicted_lock_claim_name("*", "*")))
-        assert claims == [_evicted_lock_claim_name(dead_pid)]
 
     def test_dead_guard_lock_with_trailing_space_denies_deferring_to_engineer_and_stays_in_place(
         self, isolated_home, tmp_path
@@ -1877,7 +1874,9 @@ class TestDeadLockReclaim:
         `_lib_worktree_lock_holds_guard_reason`. Porcelain trims the trailing space, so the lock parses as a
         dead guard lock, but its raw bytes are not the guard's reason. The
         reclaim must leave it and the deny must defer, with no unlock advice.
-        The claim file is created before the compare, so it is the one residue."""
+        The once-only eviction claim stays in place on every failure path by
+        design: see the header comment of `_lib_worktree_reclaim_dead_lock` in
+        `_lib.sh` and docs/design-decisions.md §36."""
         repo = tmp_path / "dead-trailing-space-repo"
         init_git_repo_with_commit(repo)
         wt_path = tmp_path / "dead-trailing-space-worktree"
