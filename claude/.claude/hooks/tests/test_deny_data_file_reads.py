@@ -74,7 +74,9 @@ class TestDenyDataFileReads:
 
     @pytest.mark.parametrize("path", ["/tmp/session.jsonl.20260101T000000Z", "/tmp/schema.jsonl.md"])
     def test_archived_jsonl_copy_denied(self, isolated_home, read_guard, path):
-        """An archive's beside copy `<id>.jsonl.<stamp>` does not end in `.jsonl` but holds the same records.
+        """The transcript archive (`docs/agent-branch-records.md` § "Transcript copies") stores a rewritten session
+        beside its archive copy as `<id>.jsonl.<stamp>`, a name that does not end in `.jsonl`
+        but still holds that session's records.
 
         `schema.jsonl.md` is the documented, accepted over-match of `*.jsonl.<suffix>`: any suffix is denied.
         """
