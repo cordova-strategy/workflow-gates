@@ -265,7 +265,10 @@ class TestAgentAttribution:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         payload = write_call(root)
-        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID, parent_id=payload["conversation_id"])
+        plant_entry(env, WEB_TOOLS_TYPE, LONG_SUBAGENT_ID, parent_id=payload["conversation_id"])
+        control = decision(run_classify(env, tmp_path, marked(payload, parent_id=payload["conversation_id"])))
+        assert is_deny(control), control
+        assert f'the tool "Write" {GATE_DENYING_TYPES_TEXT} "{WEB_TOOLS_TYPE}"' in control["agent_message"]
         assert decision(run_classify(env, tmp_path, payload)) == {}
 
     def test_a_restricted_childs_permitted_tool_and_the_allow_side_pass(self, tmp_path: Path) -> None:

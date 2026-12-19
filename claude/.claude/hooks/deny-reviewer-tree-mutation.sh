@@ -259,7 +259,7 @@
 
 set -uo pipefail
 
-# The label covers review-only and plan-writer callers, so a denial's label alone does not say which class was denied, and denials are attributed by hand.
+# The label covers review-only and plan-writer callers, so it alone does not say which class was denied. Denials are attributed by hand.
 DENY_GATE_LABEL="reviewer-tree-mutation"
 
 # Minimal bootstrap so a failed `source` of _lib.sh below can still deny.

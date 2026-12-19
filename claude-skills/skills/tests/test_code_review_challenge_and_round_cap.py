@@ -299,6 +299,11 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="never-calls-edit",
             ),
             pytest.param(
+                "run no `review-ledger.sh` command",
+                "the mode runs no ledger command, because the branch-foundation question belongs to `MODE=consult`",
+                id="runs-no-ledger-command",
+            ),
+            pytest.param(
                 "start no other line the same way",
                 "no line other than a row's verdict may start like one, so the verdict count is exact",
                 id="one-line-per-row",

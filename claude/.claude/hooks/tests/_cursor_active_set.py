@@ -32,9 +32,10 @@ PARENT_ID = "conv-0000-4000-8000-12"
 
 # The roster types the rows use, and an allowlist table in the shape `install` records. `general-purpose` has no agent file.
 REVIEW_ONLY_TYPE = "staff-backend-engineer"
+# Holds Edit, which the allowlist gate treats as permitting a Write, so only `deny-plan-writer-off-plan-writes.sh` denies
+# its Write. A Write-deny control needs a type without that class, such as WEB_TOOLS_TYPE.
 PLAN_WRITER_TYPE = "plan-architect"
-# A roster type whose `tools:` line omits Bash (claude/.claude/agents/comment-discipline-reviewer.md). It holds Write,
-# which `plan-architect` does not, so a row that asserts a Write verdict must not reuse it unaware.
+# A roster type whose `tools:` line omits Bash (claude/.claude/agents/comment-discipline-reviewer.md). It holds Write.
 NO_BASH_TYPE = "comment-discipline-reviewer"
 CODE_WRITER_TYPE = "code-writer"
 PERMISSIVE_TYPE = "general-purpose"
