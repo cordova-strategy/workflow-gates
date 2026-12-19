@@ -17,6 +17,7 @@ from _skill_md_helpers import (
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
 from helpers import (
+    DIFF_FILE_LINE_PREFIX,
     MARKER_REFUSAL_EXIT_STATUS,
     PR_TITLE_CHARACTER_LIST,
     PR_TITLE_MAX_CHARACTERS,
@@ -91,9 +92,9 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
     drop, and halt-clause removal independently. Step 4's reuse-vs-recompute
     split is pinned by its own text in Step 4 directly. The two
     reuse-vs-recompute literals below are anchored-phrase-presence checks.
-    An ordering check further asserts the reuse literal precedes the
-    cache-hit literal, catching a branch-assignment swap between the two
-    clauses. This is not a full-clause anchor pin. The trailing
+    The reuse literal binds its condition to its action, which pins the
+    cache-miss assignment. An ordering check asserts it precedes the
+    cache-hit literal, whose "that step 3" refers back to it. The trailing
     `reviewer_body` assertions guard `skill-fidelity-reviewer`'s own
     Input contract wording, which Step 4's prose points a reader at.
     """
@@ -106,7 +107,7 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
 
     for literal in (
         "~/.claude/scripts/pr-diff-against-base.sh --diff-file > /dev/null",
-        "DIFF_FILE:",
+        DIFF_FILE_LINE_PREFIX,
         "as its own Bash call",
         "skill/script version mismatch",
     ):
@@ -118,26 +119,22 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
         f"{skill_md_path}: step 3 must record its own --diff-file artifact "
         "alongside --record"
     )
-    assert "If step 3 ran this turn" in step4_text, (
-        f"{skill_md_path}: step 4 no longer carries the exact literal "
-        "'If step 3 ran this turn'"
+    reuse_clause = (
+        "If this run's latest step 3 was a cache miss, reuse the path "
+        f"its `{DIFF_FILE_LINE_PREFIX}` line named"
     )
-    for literal in (
-        "reuse the path its `DIFF_FILE:` line already named",
-        "If step 3 was skipped via the cache-hit branch",
-    ):
+    cache_hit_condition = "If that step 3 took the cache-hit branch"
+    for literal in (reuse_clause, cache_hit_condition):
         assert literal in step4_text, (
             f"{skill_md_path}: step 4 no longer carries the exact literal {literal!r}"
         )
-    assert step4_text.index("reuse the path its `DIFF_FILE:` line already named") < step4_text.index(
-        "If step 3 was skipped via the cache-hit branch"
-    ), (
-        f"{skill_md_path}: the reuse clause must precede the cache-hit clause "
-        "it governs, or the two branches' assigned actions may have been swapped"
+    assert step4_text.index(reuse_clause) < step4_text.index(cache_hit_condition), (
+        f"{skill_md_path}: the reuse clause must precede the cache-hit clause, "
+        "whose 'that step 3' refers back to it"
     )
 
     pr_diff_script_source = (SCRIPTS_DIR / "pr-diff-against-base.sh").read_text()
-    assert "DIFF_FILE:" in pr_diff_script_source
+    assert DIFF_FILE_LINE_PREFIX in pr_diff_script_source
 
     reviewer_body = _agent_body("skill-fidelity-reviewer")
     assert "a path to a diff file" in reviewer_body
