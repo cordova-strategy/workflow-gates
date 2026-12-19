@@ -986,13 +986,13 @@ exec "{real_git}" "$@"
         the raw lock file) still gets evicted, since the compare only
         covers the content read before the swap, not the content actually
         on disk at unlink time. Forced deterministically via an `rm`
-        wrapper placed first on PATH that, only when invoked as the exact
-        `rm -f <wt_git_dir>/locked` call, first writes a fresh lock for a
-        different live pid (simulating the manual unlock plus fresh
-        acquisition) before delegating to the real `rm` -- which then
-        deletes that fresh lock unconditionally, since the compare against
-        the stale content already succeeded before this wrapper ever ran.
-        See docs/design-decisions.md §36 for why no source fix closes this
+        wrapper placed first on PATH. The wrapper acts only when invoked
+        as the exact `rm -f <wt_git_dir>/locked` call. On that call it
+        first writes a fresh lock for a different live pid (simulating the
+        manual unlock plus fresh acquisition), then delegates to the real
+        `rm`. The real `rm` deletes that fresh lock unconditionally, since
+        the compare against the stale content succeeded before the wrapper
+        ran. See docs/design-decisions.md §36 for why no source fix closes this
         window; this test only pins the already-disclosed outcome, not a
         fix."""
         repo = tmp_path / "reclaim-inner-race-repo"

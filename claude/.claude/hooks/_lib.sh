@@ -4299,6 +4299,11 @@ _lib_worktree_lock_is_mine() {
 #   guarantee -- out of scope for this threat model.
 # - A claim burnt by an interrupted eviction permanently disables
 #   auto-eviction for that one lock identity in that one worktree.
+# - A lock file removed after the guard's porcelain reread but
+#   before the guard's raw read of it yields the defer-to-the-engineer
+#   advice instead of a retry hint, because an absent file reads the same as
+#   a file holding other bytes. That direction is safe. The window is
+#   ordinarily milliseconds.
 # - Claim files are not garbage-collected.
 # - If the harness kills the hook after the lock removal succeeds but before
 #   reacquisition is confirmed, the worktree can be left fully unlocked with
