@@ -23,18 +23,22 @@ from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
     SHELL_COMMAND_PREFIX,
+    SKILL_ARGUMENTS_PLACEHOLDER,
     SKILLS_DIR,
     SLASH_COMMAND_BARE,
     SLASH_COMMAND_PREFIX,
     START_DIR_FROM_PAYLOAD,
     _make_git_exiting_with_status,
+    _symlink_if_absent,
     announced_route,
     code_span_command,
     continuity_resume_section,
     init_git_repo_with_commit,
     install_resume_context_stub,
+    installed_locale_where,
     post_clear_hook_inputs,
     read_input,
+    resume_context_injected_line,
     resume_context_stub_invocations,
     write_continuity_body,
     write_input,
@@ -132,6 +136,18 @@ def _parse_stdout(stdout: str) -> list[tuple[str, str]]:
     return pairs
 
 
+def _verdict_outcome(result: subprocess.CompletedProcess[str]) -> _Outcome:
+    """Parses a finished run and asserts the exit and verdict rules every run must keep."""
+    pairs = _parse_stdout(result.stdout)
+    outcome = _Outcome(pairs, result.stderr)
+    assert result.returncode == 0, f"exit {result.returncode} before a verdict was printed: {pairs}"
+    printed_non_load_token = any(outcome.has(key) for key in _NON_LOAD_TOKEN_KEYS)
+    assert outcome.has("LOAD") != printed_non_load_token, (
+        f"a run prints either LOAD or one of {_NON_LOAD_TOKEN_KEYS}, never both or neither: {pairs}"
+    )
+    return outcome
+
+
 def _set_age_days(path: Path, days: float) -> None:
     moment = time.time() - days * _SECONDS_PER_DAY
     os.utime(path, (moment, moment))
@@ -208,14 +224,20 @@ class _Sandbox:
             env=self.env(env_extra),
             check=False,
         )
-        pairs = _parse_stdout(result.stdout)
-        outcome = _Outcome(pairs, result.stderr)
-        assert result.returncode == 0, f"exit {result.returncode} before a verdict was printed: {pairs}"
-        printed_non_load_token = any(outcome.has(key) for key in _NON_LOAD_TOKEN_KEYS)
-        assert outcome.has("LOAD") != printed_non_load_token, (
-            f"a run prints either LOAD or one of {_NON_LOAD_TOKEN_KEYS}, never both or neither: {pairs}"
+        return _verdict_outcome(result)
+
+    def run_shell_line(self, command_line: str, *, cwd: Path) -> _Outcome:
+        """Runs `command_line` through `bash -c` with this home's `.claude/scripts` linked to the checkout's scripts."""
+        _symlink_if_absent(self.home / ".claude" / "scripts", SCRIPTS_DIR)
+        result = subprocess.run(
+            ["bash", "-c", command_line],
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            env=self.env(),
+            check=False,
         )
-        return outcome
+        return _verdict_outcome(result)
 
     def write_pending(
         self,
@@ -287,6 +309,24 @@ class TestNoArgument:
         assert not mine.exists()
         assert other_worktree.exists() and no_cwd.exists() and other_brief.exists()
         assert "reload with: claude --append-system-prompt-file" in outcome.stderr
+
+    @pytest.mark.parametrize(
+        "blank_argument",
+        ["", " ", "\t", "\n", "\r", "\v", "\f", "  ", " \t "],
+        ids=[
+            "empty", "space", "tab", "newline", "carriage-return", "vertical-tab", "form-feed",
+            "two-spaces", "space-tab-space",
+        ],
+    )
+    def test_a_sole_empty_or_whitespace_argument_runs_as_no_argument(
+        self, sandbox: _Sandbox, blank_argument: str
+    ) -> None:
+        mine = sandbox.write_pending("mine", sandbox.worktree_a)
+
+        outcome = sandbox.run(blank_argument, cwd=sandbox.worktree_a)
+
+        assert outcome.first("SOURCE") == str(mine)
+        assert not mine.exists()
 
     def test_the_loaded_destination_is_owner_only_and_the_consume_is_in_the_production_index(
         self, sandbox: _Sandbox
@@ -360,6 +400,34 @@ class TestNoArgument:
         assert outcome.first("SOURCE") == str(fresh)
         assert stale.exists()
 
+    def test_a_second_no_argument_run_after_the_only_match_loaded_finds_nothing_pending(
+        self, sandbox: _Sandbox
+    ) -> None:
+        loaded_match = sandbox.write_pending("loaded-once", sandbox.worktree_a)
+        assert sandbox.run(cwd=sandbox.worktree_a).first("SOURCE") == str(loaded_match)
+
+        again = sandbox.run(cwd=sandbox.worktree_a)
+
+        assert not again.has("LOAD")
+        assert not again.has("SOURCE")
+        assert again.stop_code == "nothing-pending"
+
+    def test_a_second_no_argument_run_reports_the_remaining_stale_match_and_never_the_loaded_one(
+        self, sandbox: _Sandbox
+    ) -> None:
+        loaded_match = sandbox.write_pending("loaded-once", sandbox.worktree_a)
+        stale = sandbox.write_pending("stale-remaining", sandbox.worktree_a, age_days=_AGE_STALE_DAYS)
+        assert sandbox.run(cwd=sandbox.worktree_a).first("SOURCE") == str(loaded_match)
+        copies_after_load = sandbox.moved_copies()
+
+        again = sandbox.run(cwd=sandbox.worktree_a)
+
+        assert not again.has("LOAD")
+        assert again.candidate_names == [stale.name]
+        assert ">7d" in again.first("CANDIDATE")
+        assert sandbox.moved_copies() == copies_after_load
+        assert stale.exists()
+
     def test_no_match_prints_session_target_and_lists_the_others(self, sandbox: _Sandbox) -> None:
         elsewhere = sandbox.write_pending("elsewhere", sandbox.worktree_b)
 
@@ -405,7 +473,7 @@ class TestNoArgument:
 
         assert not outcome.has("LOAD")
         assert outcome.stop_code == "nothing-pending"
-        assert outcome.first("STOP_REASON").endswith("/scripts/find-consumed-continuity-file.sh [<slug>]")
+        assert re.search(r"look up .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
 
     def test_all_pending_names_unprintable_gives_nothing_pending_beside_skipped_count(
         self, sandbox: _Sandbox
@@ -418,7 +486,7 @@ class TestNoArgument:
         assert outcome.stop_code == "nothing-pending"
         assert outcome.first("SKIPPED_UNPRINTABLE") == "1"
         assert "has a name inside the printable allowlist" in outcome.first("STOP_REASON")
-        assert outcome.first("STOP_REASON").endswith("/scripts/find-consumed-continuity-file.sh [<slug>]")
+        assert re.search(r"look up .*/scripts/find-consumed-continuity-file\.sh \[<slug>\]$", outcome.first("STOP_REASON"))
 
     @pytest.mark.parametrize(
         ("session_directory", "expected_parses"),
@@ -631,33 +699,40 @@ class TestExplicitArgument:
         sandbox.assert_nothing_moved(handoff, brief)
 
     @pytest.mark.parametrize(
-        ("arguments", "expected_stop_code"),
+        ("arguments", "expected_stop_code", "expected_reason_text"),
         [
-            (("*",), "argument-not-allowed"),
-            (("pending/..",), "not-pending"),
-            (("pend.ng",), "not-pending"),
-            (("-x",), "argument-not-allowed"),
-            (("--cwd",), "argument-not-allowed"),
-            (("pending", "extra"), "argument-not-allowed"),
-            (("$(id)",), "argument-not-allowed"),
-            (("",), "argument-not-allowed"),
+            (("*",), "argument-not-allowed", "must use only letters"),
+            (("pending/..",), "not-pending", "no pending handoff or brief matches"),
+            (("pend.ng",), "not-pending", "no pending handoff or brief matches"),
+            (("-x",), "argument-not-allowed", "cannot start with a dash"),
+            (("--cwd",), "argument-not-allowed", "cannot start with a dash"),
+            (("pending", "extra"), "argument-not-allowed", "no second argument"),
+            (("$(id)",), "argument-not-allowed", "must use only letters"),
+            (("", "extra"), "argument-not-allowed", "no second argument"),
+            ((" ", "--cwd"), "argument-not-allowed", "no second argument"),
+            ((" --cwd",), "argument-not-allowed", "cannot start with a dash"),
+            (("\t-x",), "argument-not-allowed", "cannot start with a dash"),
+            (("--cwd ",), "argument-not-allowed", "cannot start with a dash"),
         ],
         ids=[
             "glob", "dot-dot", "regex-dot-against-a-real-slug", "dash", "cwd-flag",
-            "two-arguments", "command-substitution", "empty",
+            "two-arguments", "command-substitution", "empty-then-extra", "space-then-cwd-flag",
+            "padded-cwd-flag-leading-space", "padded-dash-leading-tab", "padded-cwd-flag-trailing-space",
         ],
     )
     def test_malformed_arguments_stop_with_the_expected_code_and_nothing_moved(
-        self, sandbox: _Sandbox, arguments: tuple[str, ...], expected_stop_code: str
+        self, sandbox: _Sandbox, arguments: tuple[str, ...], expected_stop_code: str, expected_reason_text: str
     ) -> None:
         """`pend.ng` survives the character allowlist and would match `pending` as a pattern; only
-        equality matching leaves it `not-pending`."""
+        equality matching leaves it `not-pending`. The reason text names which gate arm refused:
+        dash, multi-argument, or character allowlist."""
         pending = sandbox.write_pending("pending", sandbox.worktree_a)
 
         outcome = sandbox.run(*arguments, cwd=sandbox.worktree_a)
 
         assert not outcome.has("LOAD")
         assert outcome.stop_code == expected_stop_code
+        assert expected_reason_text in outcome.first("STOP_REASON")
         sandbox.assert_nothing_moved(pending)
 
     def test_cwd_flag_is_refused_with_the_accepted_forms(self, sandbox: _Sandbox) -> None:
@@ -667,6 +742,65 @@ class TestExplicitArgument:
 
         assert outcome.stop_code == "argument-not-allowed"
         assert "takes no --cwd" in outcome.first("STOP_REASON")
+
+    @pytest.mark.parametrize(
+        "padded_name",
+        [" b2", "b2 ", "  b2\t\n"],
+        ids=["leading-space", "trailing-space", "mixed-blank-runs-at-both-ends"],
+    )
+    def test_a_name_padded_with_ascii_blanks_loads_with_the_padding_stripped(
+        self, sandbox: _Sandbox, padded_name: str
+    ) -> None:
+        """Two fresh matches make a no-argument run list rather than load, so only the stripped name selects the file."""
+        pending = sandbox.write_pending("b2", sandbox.worktree_a)
+        other = sandbox.write_pending("other", sandbox.worktree_a)
+
+        outcome = sandbox.run(padded_name, cwd=sandbox.worktree_a)
+
+        assert outcome.first("SOURCE") == str(pending)
+        assert not pending.exists()
+        assert other.exists()
+
+    @pytest.mark.parametrize(
+        "inner_blank_name",
+        ["b 2", "b\t2", "b\n2"],
+        ids=["inner-space", "inner-tab", "inner-newline"],
+    )
+    def test_a_blank_inside_a_name_is_still_refused_by_the_allowlist(
+        self, sandbox: _Sandbox, inner_blank_name: str
+    ) -> None:
+        """Fails a strip that removes every blank, which would load `b2`."""
+        pending = sandbox.write_pending("b2", sandbox.worktree_a)
+
+        outcome = sandbox.run(inner_blank_name, cwd=sandbox.worktree_a)
+
+        assert outcome.stop_code == "argument-not-allowed"
+        assert "use only letters, digits" in outcome.first("STOP_REASON")
+        sandbox.assert_nothing_moved(pending)
+
+    @pytest.mark.parametrize("locale_kind", ["c-locale", "utf8-locale"])
+    def test_a_sole_ideographic_space_is_refused_by_the_allowlist_in_every_locale(
+        self, sandbox: _Sandbox, locale_kind: str
+    ) -> None:
+        """U+3000 is whitespace to `[[:space:]]` under some UTF-8 locales, so only an explicit ASCII blank set
+        gives the same verdict in each locale. The C-locale case is a control, and the UTF-8 case is the one that
+        fails on a revert to `[[:space:]]`."""
+        ideographic_space = chr(0x3000)
+        if locale_kind == "c-locale":
+            locale_name = "C"
+        else:
+            locale_name = installed_locale_where(
+                '[ -z "${1//[[:space:]]/}" ]',
+                ideographic_space,
+                absent_message="no installed locale makes [[:space:]] match U+3000",
+            )
+        pending = sandbox.write_pending("b2", sandbox.worktree_a)
+
+        outcome = sandbox.run(ideographic_space, cwd=sandbox.worktree_a, env_extra={"LC_ALL": locale_name})
+
+        assert outcome.stop_code == "argument-not-allowed"
+        assert "use only letters, digits" in outcome.first("STOP_REASON")
+        sandbox.assert_nothing_moved(pending)
 
     def test_absolute_path_outside_the_handoffs_directory_is_not_pending(self, sandbox: _Sandbox) -> None:
         outside = sandbox.write_named(sandbox.tmp_path / "elsewhere" / "stray-handoff.md", None)
@@ -1644,10 +1778,10 @@ class TestSkillContract:
         named_bytes = re.findall(r"`(.)`", step_four_sentence.group(1))
         assert sorted(named_bytes) == sorted(listed_shell_bytes)
 
-    def test_the_skill_argument_charset_equals_the_scripts_allowlist(self) -> None:
-        """The skill refuses before the script runs, so the two must accept the same characters."""
-        found = re.search(r"character outside `(\[[^`]+\])`", _SKILL_MD.read_text())
-        assert found, "resume-context/SKILL.md no longer states its argument charset in backticks"
+    def test_the_skipped_names_charset_the_skill_states_equals_the_scripts_allowlist(self, sandbox: _Sandbox) -> None:
+        """Step 4 tells the engineer which names the script skips, so the charset it states must equal the script's allowlist."""
+        found = re.search(r"have names with a character outside `(\[[^`]+\])`", _SKILL_MD.read_text())
+        assert found, "resume-context/SKILL.md no longer states the skipped names' charset in backticks"
         skill_charset = re.compile(found.group(1))
         printable_ascii = [chr(code) for code in range(0x20, 0x7F)]
         probe = (
@@ -1668,9 +1802,11 @@ class TestSkillContract:
         script_accepts = [char for char, verdict in zip(printable_ascii, result.stdout, strict=True) if verdict == "Y"]
         skill_accepts = [char for char in printable_ascii if skill_charset.fullmatch(char)]
         assert script_accepts == skill_accepts
+        refusal_listed = re.search(r"digits and the characters ([^;]+);", sandbox.run("a:b").first("STOP_REASON"))
+        assert refusal_listed and sorted(refusal_listed.group(1).split()) == sorted(c for c in script_accepts if not c.isalnum())
 
     @pytest.mark.parametrize(("argument", "refused"), [("a:b", True), ("a+b", False)], ids=["colon-refused", "plus-passed"])
-    def test_the_script_applies_that_allowlist_to_its_argument(
+    def test_the_script_applies_the_path_character_allowlist_to_its_argument(
         self, sandbox: _Sandbox, argument: str, refused: bool
     ) -> None:
         sandbox.write_pending("pending")
@@ -1678,6 +1814,43 @@ class TestSkillContract:
         outcome = sandbox.run(argument)
 
         assert (outcome.stop_code == "argument-not-allowed") is refused
+
+    @pytest.mark.parametrize("typed_text", ["", " "], ids=["empty", "single-space"])
+    def test_the_injected_line_runs_an_empty_or_blank_argument_as_no_argument(
+        self, sandbox: _Sandbox, typed_text: str
+    ) -> None:
+        mine = sandbox.write_pending("mine", sandbox.worktree_a)
+
+        outcome = sandbox.run_shell_line(_injected_command_line(typed_text), cwd=sandbox.worktree_a)
+
+        assert outcome.first("SOURCE") == str(mine)
+
+    def test_the_injected_line_loads_the_file_a_typed_slug_names(self, sandbox: _Sandbox) -> None:
+        """Two fresh matches make a no-argument run list rather than load, so only the slug selects the file."""
+        named = sandbox.write_pending("named", sandbox.worktree_a)
+        other = sandbox.write_pending("other", sandbox.worktree_a)
+
+        outcome = sandbox.run_shell_line(_injected_command_line("named"), cwd=sandbox.worktree_a)
+
+        assert outcome.first("SOURCE") == str(named)
+        assert other.exists()
+
+    def test_the_injected_line_keeps_a_typed_command_substitution_from_running(self, sandbox: _Sandbox) -> None:
+        """The single quotes keep a typed `$(...)` from running, so the script sees it as an argument and refuses it.
+        It is no break-out defense, since a typed `'` ends the quoting."""
+        marker = sandbox.tmp_path / "substitution-ran"
+        pending = sandbox.write_pending("mine", sandbox.worktree_a)
+
+        outcome = sandbox.run_shell_line(_injected_command_line(f"$(touch {marker})"), cwd=sandbox.worktree_a)
+
+        assert outcome.stop_code == "argument-not-allowed"
+        assert not marker.exists()
+        sandbox.assert_nothing_moved(pending)
+
+
+def _injected_command_line(typed_text: str) -> str:
+    injected_command = resume_context_injected_line(_SKILL_MD.read_text()).group("command")
+    return injected_command.replace(SKILL_ARGUMENTS_PLACEHOLDER, typed_text)
 
 
 def _hook_matcher_applies_to_tool(matcher: str | None, tool_name: str) -> bool:

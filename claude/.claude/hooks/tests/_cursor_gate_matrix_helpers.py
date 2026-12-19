@@ -465,7 +465,8 @@ TRIGGERS: dict[str, tuple[Trigger, ...]] = {
 # Gate scripts whose registration has no trigger above, each with the reason. A new gate, or a new trigger, forces an edit here.
 NO_TRIGGER_YET = {
     "require-diff-size-prompt.sh": "denies a commit only when the branch's cumulative diff passes a size threshold; "
-    "its roster deny keys on agent_type, which the shim does not forward, so that deny is inert under the shim",
+    "its roster deny keys on agent_type, which the shim sets only on a marked call, from an entry in its parent's active set. "
+    "This matrix plants no roster entry. TestAgentKeyedTwinRuns runs the per-type denies",
     "guard-settings-session-keys.sh": "denies a commit only when a staged settings.json holds session keys",
     "deny-private-project-refs.sh": "denies only against a populated private-project blocklist",
     "require-stow-reminder.sh": "denies a PR open or edit that adds a stowed path to this repository",
@@ -476,10 +477,13 @@ NO_TRIGGER_YET = {
     "deny-pii-in-commits.sh": "denies a commit only when its added lines hold personal data in a staged diff",
     "deny-invisible-commit-content.sh": "denies a commit only when its staged content holds invisible characters",
     "enforce-marker-script-shape.sh": "denies only a marker write or script of the wrong shape, which needs marker state; "
-    "its subagent bars key on agent_type and agent_id, which the shim does not forward, so they are inert under the shim",
-    "deny-reviewer-tree-mutation.sh": "keys on agent_type, which Cursor payloads do not carry until agent attribution lands",
+    "its subagent bars key on agent_type and agent_id, which the shim sets only on a marked call, to the type and "
+    "subagent_id of an entry in its parent's active set. TestAgentKeyedTwinRuns runs the per-type denies",
+    "deny-reviewer-tree-mutation.sh": "keys on agent_type, which the shim sets only on a marked call, from an entry in its "
+    "parent's active set. This matrix plants no review-only entry. TestAgentKeyedTwinRuns runs the per-type denies",
     "require-plan-review.sh": "denies a Write only while a modified plan awaits review, which needs plan state",
-    "deny-plan-writer-off-plan-writes.sh": "keys on agent_type, which Cursor payloads do not carry until attribution lands; "
+    "deny-plan-writer-off-plan-writes.sh": "keys on agent_type, which the shim sets only on a marked call, from an entry in "
+    "its parent's active set. This matrix plants no plan-writer entry. TestAgentKeyedTwinRuns runs the per-type denies, and "
     "the name outcomes run through the real gate with an injected agent_type in TestPlanWriterGateNameOutcomes",
     "require-routing-read.sh": "denies only during an active plan-review session, which needs session marker state",
     "require-architect-consult.sh": "denies a reviewer-persona dispatch only on a branch with plan state",

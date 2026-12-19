@@ -133,9 +133,10 @@ re-run and check.
     its repository itself.
   - Its `--all-accounts` output is never proposed for publication — see
     the next section.
-  - The reason: it reads pr-cost ledger rows, which do not record the
-    project scope their rounds were read from, so it refuses no wider
-    corpus.
+  - The reason: it selects ledger rows by this checkout's origin
+    repository, applies no filter on the capture scope a row records,
+    and refuses no wider project-directory scope
+    for the reads behind its rows.
 - `transcript-analysis.py read-cost --this-repo`, run from this
   repository's checkout, refuses `--projects` and a top-level
   `--config-dir` and reads the active config directory alone, without
@@ -240,7 +241,7 @@ A public artifact may record that the read happened and what it
 decided: which lever was adopted or declined, and which way the
 reading pointed. It names no figure from it. The withholding sites in
 `docs/cost-levers-considered.md` and `docs/design-decisions/` are the
-worked shape.
+worked shape. Two sections below make exceptions to this bar: the next one, figure by figure, and "Pooled review-ledger ratios", for one class of ratio.
 
 ### The owner can authorize one figure, case by case
 
@@ -342,6 +343,36 @@ This exemption covers what a figure is, not what it combines with —
 see "New figures against the grandfathered set" below for the
 composition check every new figure clears, own-history or not.
 
+### Pooled review-ledger ratios
+
+A ratio read from the review ledger's whole directory is a standing exception to the corpus-scope bar above: it needs no per-figure authorization. Every other bar in this document still applies to it, including the dimension bar, the calendar-time axis bar and "Account cardinality".
+
+The exception covers:
+
+- a share of findings, rounds or reviews read from ledger rows, a review being the rounds of one ledger file;
+- a labeler-agreement statistic;
+- a split of either by review length, class or labeler.
+
+It does not cover:
+
+- any `transcript-analysis.py`, `--share-only` or `review-round-cost --pooled` output;
+- a ratio of dollars or tokens;
+- a ratio of rounds that overlaps a grandfathered share, which takes the check in "New figures against the grandfathered set".
+
+The owner accepted what such a ratio can reveal about the size of the account's review work.
+
+Publish a share as a whole percent. Publish agreement as a whole percent or a coefficient at two decimals. Name the corpus as the unfiltered ledger directory, and the run date, in the artifact's scope paragraph and under every table of such ratios. A published ratio stands as published; the next measurement goes to the owner privately.
+
+Before publishing, have the script that computes a ratio check that no one ledger file supplies more than half of the ratio's denominator, per stratum when the ratio is split. Withhold the ratio if one does. The artifact's Sources must record that this check ran and passed.
+
+Five things stay out of the artifact, whatever the ratio:
+
+- a count or a denominator from the pooled read;
+- a project, account, or engagement name, or a split by any of them;
+- finding text, a quoted rationale, or a file name from the read;
+- the account cardinality barred below;
+- a second run of a ratio the repository already published, or two runs side by side, in a later artifact. A before/after split stays barred under the calendar-time bullet in the list under "The owner can authorize one figure, case by case".
+
 ### Account cardinality
 
 How many accounts or declared config-dir roots exist is never
@@ -363,7 +394,8 @@ judgment call in this section.
 
 Figures published before this bar stay published (see "Remediation"
 below). A new figure — own-history, drawn from this repository on one
-account, or an owner-authorized wider-corpus figure — can still newly
+account, a pooled review-ledger ratio, or an owner-authorized
+wider-corpus figure — can still newly
 disclose something private if it lets a reader subtract it from one of
 those down to its non-this-repo remainder. Before publishing, check
 the new figure against Remediation's named list. If it could narrow
@@ -649,6 +681,14 @@ The hook has two limits:
 For content that cannot be reworded, such as a lockfile, the agent stops and
 asks the human. The agent never removes the marker to get past a deny; see
 [Opt out](#opting-in-another-repository) below.
+
+**When git refuses the repo.** The hook denies a gated command in every
+repository, opted in or not, when `git rev-parse --show-toplevel` fails, unless
+git reports no repository at or above the cwd. The deny text states the remedy
+for the cause. A few cases still pass where a repository is nearby but git
+words the failure as "no repository", such as a corrupt `.git` directory. The
+header of `_lib_git_reports_no_repository` in `claude/.claude/hooks/_lib.sh`
+lists them.
 
 **Suitability.** Opt in only a repo whose commits and PRs don't cite its own
 tracker IDs or carry hex digests, unless you accept rewording them. The tracker

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs one unchanged harness hook on a Cursor payload and prints Cursor's hook output.
 
-Usage: hook-shim.py --contract-version V --claude-event CLAUDE_EVENT [--mode hook|pin|pin-check|classify]
+Usage: hook-shim.py --contract-version V --claude-event CLAUDE_EVENT [--mode hook|pin|pin-check|classify|attribution]
   [--matcher REGEX] [--script PATH] [--label NAME] [--deadline SECONDS] [--fail-closed|--fail-open]
 
 Cursor's payload arrives on stdin and Cursor's output leaves on stdout as one JSON document.
@@ -34,7 +34,7 @@ STALE_INSTALL_DETAIL = "stale install: the engineer quits Cursor, re-runs instal
 # equal to it.
 VALUE_FLAGS = ("--contract-version", "--claude-event", "--mode", "--matcher", "--script", "--label", "--deadline")
 SWITCH_FLAGS = ("--fail-closed", "--fail-open")
-MODES = ("hook", "pin", "pin-check", "classify")
+MODES = ("hook", "pin", "pin-check", "classify", "attribution")
 
 # The deadline is the entry's `--deadline`, in whole seconds.
 # The default is a project choice with no vendor value.
@@ -105,7 +105,11 @@ LOG_OVERFLOW_TOKEN = "overflow"
 LOG_VALUE_PATTERN = r"[0-9A-Za-z._:+-]+"
 # One line is at most this many bytes with its newline. A project choice with no documented source.
 LOG_LINE_MAX_BYTES = 1024
-# Field order and maxima. `runmode`, `hostwalk` and `cursorver` are written by cursor-adapter.py.
+# Field order and maxima. `runmode` and `cursorver` are written by cursor-adapter.py, and `hostwalk` by it and by a
+# subagentStart's attribution line. `entries`, `runs` and `denier` sit on a marked call's line, `entry` on an attribution
+# line, and `cause` on either. An entry type passes `is_valid_entry_value`, which allows up to ENTRY_FIELD_MAX_CHARS
+# characters outside its refused Unicode categories. That grammar is wider than `denier`'s, so `denier=overflow` is an
+# expected value. `log_value` holds the overflow rule.
 LOG_FIELDS = (
     ("ts", 12),
     ("reg", 64),
@@ -122,6 +126,11 @@ LOG_FIELDS = (
     ("runmode", 32),
     ("hostwalk", 16),
     ("cursorver", 64),
+    ("entries", 4),
+    ("runs", 4),
+    ("denier", 64),
+    ("entry", 16),
+    ("cause", 40),
 )
 
 # The grammar of a payload id used as a path component, the same as _lib_valid_session_id_component in hooks/_lib.sh.
@@ -171,6 +180,71 @@ PIN_CHECK_DETAIL = (
     "another entry replaced the command, so the gates cannot know which directory the command runs in."
 )
 
+# --- attribution ---
+
+# The active set is `<state dir>/active-set/<parent id>/`, one entry file per running subagent, named by the SHA-256
+# lowercase-hex digest of its `subagent_id`. A publisher writes a temporary name first, which the name pattern never matches.
+# cursor-adapter.py's `check` and `status` take the directory name from here.
+ACTIVE_SET_DIR_NAME = "active-set"
+# The install record's key for the allowlist table, which cursor-adapter.py's `install` and `check` take from here.
+AGENT_TOOLS_RECORD_KEY = "agent_tools"
+ENTRY_TEMP_PREFIX = ".entry-"
+ENTRY_NAME_PATTERN = r"[0-9a-f]{64}"
+_ENTRY_NAME_RE = re.compile(ENTRY_NAME_PATTERN, re.ASCII)
+ENTRY_ID_KEY = "subagent_id"
+ENTRY_TYPE_KEY = "subagent_type"
+ENTRY_HOST_KEY = "host_pid"
+# The most characters a subagentStart's type or id may hold. This is a project choice, well past any agent name or UUID.
+ENTRY_FIELD_MAX_CHARS = 256
+# `serialize` writes a code point outside the BMP as a 12-byte surrogate pair, the widest escape, so two such fields plus 128
+# bytes for the keys, the host PID text and the newline bound the largest entry `publish_active_entry` can write.
+ENTRY_MAX_BYTES = 2 * ENTRY_FIELD_MAX_CHARS * 12 + 128
+_CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+# Unicode categories Cf (format, such as bidi overrides and zero-width marks), Zl (line separator) and Zp (paragraph separator).
+ENTRY_REFUSED_CATEGORIES = frozenset({"Cf", "Zl", "Zp"})
+# The hooks whose verdict keys on `agent_type` or `agent_id`, run once per distinct type in a marked call's active set. A
+# test ties this set to the hooks under claude/.claude/hooks/ that read those fields.
+AGENT_KEYED_HOOK_SCRIPTS = (
+    "deny-reviewer-tree-mutation.sh",
+    "deny-plan-writer-off-plan-writes.sh",
+    "enforce-marker-script-shape.sh",
+    "require-diff-size-prompt.sh",
+)
+# The Cursor tools an unattributed subagent call may use. Every shipped agent's `tools:` line lists both, and no
+# agent-keyed hook's matcher selects them, so passing them skips no verdict.
+UNATTRIBUTED_PASS_TOOLS = frozenset({"Read", "Grep"})
+# Faults that end a marked call's run sequence as a deny does.
+RUN_FAULT_OUTCOMES = frozenset({"exit-nonzero", "non-json", "unknown-field"})
+# The `hostwalk` log field's walk results, which cursor-adapter.py's sessionStart line takes from here.
+HOST_WALK_FOUND = "found"
+HOST_WALK_NOT_FOUND = "not-found"
+# Headings of the Recovery entries in docs/cursor-adapter.md that attribution's deny texts name.
+STALE_ENTRY_HEADING = "A stale active-set entry"
+UNATTRIBUTED_HEADING = "An unattributed-subagent deny"
+RETRY_ONCE_SENTENCE = "Retry this call once, and if it is denied again, stop and tell the engineer in chat."
+UNATTRIBUTED_DETAIL = (
+    "This call comes from a subagent, and its conversation holds no active-subagent entry, so the subagent's type is "
+    f'unknown and only Read and Grep pass. {RETRY_ONCE_SENTENCE} The engineer reads the Recovery entry "{UNATTRIBUTED_HEADING}".'
+)
+# Follows an agent-keyed hook's deny and the agent tools gate's Agent-class deny when the set holds two or more distinct
+# types, after the stale-entry sentence that names the types. The retry is conditional and capped because the shim cannot
+# tell the caller's own entry from a sibling's.
+RUNNING_SIBLING_SENTENCE = (
+    "Another possible cause is a subagent of that type running beside the calling subagent under the same conversation. "
+    "If your task cannot finish without this call, retry it once, and if it is denied again, stop and return to your "
+    "dispatcher, naming the type or types this deny names."
+)
+# gate-agent-tools.sh puts this sentence in its Agent-class rule deny and in none of its fault denies.
+AGENT_CLASS_RULE_SENTENCE = (
+    "An Agent or Task call is denied when any active subagent type of this conversation is not permitted it."
+)
+UNREADABLE_ENTRY_DETAIL = (
+    "This call comes from a subagent, and an active-set entry of its conversation is unreadable, so only Read and Grep pass. "
+    f'The way out is a new conversation, which the Recovery entry "{STALE_ENTRY_HEADING}" describes.'
+)
+# The unreadable cause of an entry whose bytes the entry rule rejects, beside the errno names of one that cannot be read.
+MALFORMED_ENTRY_CAUSE = "malformed"
+
 # Cursor events whose deny takes the `permission: deny` shape.
 # `beforeSubmitPrompt` blocks with `continue: false` and is handled apart.
 DENY_SHAPE_EVENTS = frozenset({"preToolUse", "beforeShellExecution", "beforeReadFile", "subagentStart"})
@@ -208,6 +282,14 @@ class CallState:
         self.payload_bytes = 0
         self.state_dir = ""
         self.session_id = ""
+        # A marked call's active-set entry count, the runs it started and the type of the run that decided it.
+        self.entries = ""
+        self.runs = ""
+        self.denier = ""
+        # An attribution line's entry token and the subagentStart walk's result. The cause sits on either line kind.
+        self.entry = ""
+        self.cause = ""
+        self.hostwalk = ""
 
 
 class Arguments:
@@ -635,7 +717,9 @@ def parse_arguments(argv):
     if "--deadline" in values and not _is_valid_deadline(values["--deadline"]):
         return None
     # The wrapper runs from the resolved directory, so a relative script would not name the file `check_script` tested.
-    if values.get("--mode", "hook") == "hook" and not is_valid_tool_path(values.get("--script", "")):
+    # A `classify` entry's script is the agent tools gate, which only a marked call runs.
+    script_required = values.get("--mode", "hook") == "hook" or "--script" in values
+    if script_required and not is_valid_tool_path(values.get("--script", "")):
         return None
     arguments = Arguments(values)
     try:
@@ -853,6 +937,7 @@ class Facts:
         self.event_status = ""
         self.loop_count = 0
         self.skip = False
+        self.marked = False
 
 
 def dotted(path):
@@ -947,7 +1032,7 @@ def match_targets(claude_event, tool, payload, overwrite_names):
 def session_id_of(payload):
     """The call's session id: parent_agent_id when it is carried, else conversation_id. Raises Refusal for a bad one."""
     parent = payload.get("parent_agent_id")
-    if parent is None or (isinstance(parent, str) and parent == ""):
+    if not carries_parent(payload):
         if is_valid_session_id(payload.get("conversation_id")):
             return payload["conversation_id"]
         field = "conversation_id"
@@ -956,6 +1041,12 @@ def session_id_of(payload):
     else:
         field = "parent_agent_id"
     raise Refusal("session-id-grammar", f"The payload field {field} is missing or is not a valid session id.")
+
+
+def carries_parent(payload):
+    """Whether the payload carries `parent_agent_id`, by session_id_of's rule. A call that does is a subagent's, a marked call."""
+    parent = payload.get("parent_agent_id")
+    return not (parent is None or (isinstance(parent, str) and parent == ""))
 
 
 def roots_of(payload):
@@ -1009,7 +1100,7 @@ def examine_payload(payload, arguments, record, spec, parity, call=None):
     facts.tool = tool
     kind = tool["kind"]
     has_tool = event_spec.get("tool") is not None
-    if arguments.mode == "hook" and facts.claude_event_name != arguments.claude_event:
+    if arguments.mode in ("hook", "attribution") and facts.claude_event_name != arguments.claude_event:
         facts.skip = True
         return facts
     if arguments.mode == "classify" and has_tool and kind not in ("absent", "mapped", "mcp", "listed"):
@@ -1017,7 +1108,8 @@ def examine_payload(payload, arguments, record, spec, parity, call=None):
             "unknown-tool",
             "Cursor sent a tool name the adapter has not classified. The tool is denied until the engineer classifies it.",
         )
-    if arguments.mode == "classify" and kind != "absent":
+    # A marked call goes on through the whole derivation, because `classify` runs attribution's check on it.
+    if arguments.mode == "classify" and kind != "absent" and not carries_parent(payload):
         facts.tool_class = "none"
         return facts
     if arguments.mode == "hook" and has_tool and kind not in ("absent", "mapped", "mcp"):
@@ -1051,6 +1143,7 @@ def examine_payload(payload, arguments, record, spec, parity, call=None):
             "The field table lists no required key paths for a tool the install record maps, so the call cannot be checked.",
         )
     facts.session_id = session_id_of(payload)
+    facts.marked = carries_parent(payload)
     if call is not None:
         call.session_id = facts.session_id
     facts.roots = roots_of(payload)
@@ -1525,6 +1618,320 @@ def check_script(script):
         raise Refusal("script-not-executable", "The hook script is not an executable file.")
 
 
+# --- the active set ---
+
+
+def active_set_directory(state_dir, parent_id):
+    """The parent's set. `parent_id` has passed the session-id grammar, so it is one path component."""
+    return os.path.join(state_dir, ACTIVE_SET_DIR_NAME, parent_id)
+
+
+def entry_name(subagent_id):
+    # Imported here, so a call that publishes or removes no entry keeps its module set.
+    import hashlib
+
+    return hashlib.sha256(subagent_id.encode("utf-8")).hexdigest()
+
+
+def list_active_set(directory):
+    return os.listdir(directory)
+
+
+def read_active_entry(path):
+    """A planted link, FIFO or oversized entry raises OSError rather than redirecting, hanging or flooding the reader."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", path)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    with os.fdopen(descriptor, "rb") as handle:
+        data = handle.read(ENTRY_MAX_BYTES + 1)
+    if len(data) > ENTRY_MAX_BYTES:
+        raise OSError(errno.EFBIG, "entry over its size cap", path)
+    return data
+
+
+def unlink_active_entry(path):
+    os.unlink(path)
+
+
+def parse_active_entry(data):
+    """The entry's (type, id), or None for bytes that are not an object holding both as non-empty strings that
+    `is_valid_entry_value` accepts, so a planted file meets the rule a publish does."""
+    try:
+        value = parse_strict_json(data)
+    except ValueError:
+        return None
+    if not isinstance(value, dict):
+        return None
+    agent_type, agent_id = value.get(ENTRY_TYPE_KEY), value.get(ENTRY_ID_KEY)
+    if not (isinstance(agent_type, str) and agent_type and isinstance(agent_id, str) and agent_id):
+        return None
+    if not (is_valid_entry_value(agent_type) and is_valid_entry_value(agent_id)):
+        return None
+    return agent_type, agent_id
+
+
+def read_active_set(state_dir, parent_id):
+    """(the readable entries as (type, id) pairs in digest order, the unreadable cause or "").
+
+    The cause is the error name of a listing or entry read that failed, or MALFORMED_ENTRY_CAUSE, and the first in digest
+    order wins. A missing set, or no usable state dir, is the empty set. A level that is a link or not a directory reads as
+    unreadable, as the publisher refuses one. A name removed after the listing is absent, not unreadable."""
+    if not state_dir:
+        return [], ""
+    directory = state_dir
+    for name in (ACTIVE_SET_DIR_NAME, parent_id):
+        directory = os.path.join(directory, name)
+        try:
+            level_mode = os.lstat(directory).st_mode
+        except FileNotFoundError:
+            return [], ""
+        except OSError as error:
+            return [], error_name(error)
+        if not stat.S_ISDIR(level_mode):
+            return [], errno.errorcode[errno.ENOTDIR]
+    try:
+        names = list_active_set(directory)
+    except FileNotFoundError:
+        return [], ""
+    except OSError as error:
+        return [], error_name(error)
+    entries = []
+    unreadable_cause = ""
+    for name in sorted(name for name in names if _ENTRY_NAME_RE.fullmatch(name)):
+        try:
+            entry = parse_active_entry(read_active_entry(os.path.join(directory, name)))
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            unreadable_cause = unreadable_cause or error_name(error)
+            continue
+        if entry is None:
+            unreadable_cause = unreadable_cause or MALFORMED_ENTRY_CAUSE
+        else:
+            entries.append(entry)
+    return entries, unreadable_cause
+
+
+def field_shape(payload, field):
+    value = payload.get(field)
+    if value is None:
+        return f"{field}:absent"
+    if not isinstance(value, str):
+        return f"{field}:type"
+    return f"{field}:empty" if value == "" else None
+
+
+def is_valid_entry_value(value):
+    """Whether a non-empty string is within ENTRY_FIELD_MAX_CHARS and holds no control, format, line-separator or
+    paragraph-separator character, so the deny sentences that echo it stay bounded, on one line and free of text-reordering
+    marks. It is no pattern, because a Cursor built-in type may fall outside an agent name's."""
+    if len(value) > ENTRY_FIELD_MAX_CHARS or _CONTROL_CHARACTER_RE.search(value) is not None:
+        return False
+    # Imported here, so a call that neither publishes nor reads an entry keeps its module set.
+    import unicodedata
+
+    return all(unicodedata.category(character) not in ENTRY_REFUSED_CATEGORIES for character in value)
+
+
+def publish_active_entry(state_dir, parent_id, document):
+    """Publishes the entry under its digest name by a temporary file and a replace. Returns "" or the failure's cause."""
+    temporary = None
+    try:
+        directory = state_dir
+        for name in (ACTIVE_SET_DIR_NAME, parent_id):
+            directory = os.path.join(directory, name)
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(directory, 0o700)
+            if not usable_state_dir(directory):
+                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), directory)
+        candidate = os.path.join(directory, ENTRY_TEMP_PREFIX + os.urandom(16).hex())
+        descriptor = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        temporary = candidate
+        try:
+            handle = os.fdopen(descriptor, "wb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        # The buffered write sends its bytes at the flush `close` makes, so a full disk raises there, never suppressed.
+        with handle:
+            handle.write(serialize(document))
+        os.replace(temporary, os.path.join(directory, entry_name(document[ENTRY_ID_KEY])))
+    except OSError as error:
+        if temporary is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(temporary)
+        return error_name(error)
+    return ""
+
+
+def run_subagent_start(call, payload, record, deadline_at):
+    """Walks to the host, then publishes the subagent's entry under the start's own `conversation_id`."""
+    call.outcome = "attribution" if carries_parent(payload) else "no-parent"
+    for field in (ENTRY_TYPE_KEY, ENTRY_ID_KEY):
+        shape = field_shape(payload, field)
+        if shape is None and not is_valid_entry_value(payload[field]):
+            shape = f"{field}:grammar"
+        if shape is not None:
+            call.entry, call.cause = "malformed", shape
+            return {}
+    parent_id = payload["conversation_id"]
+    if not is_valid_session_id(parent_id):
+        call.entry, call.cause = "malformed", "conversation_id:grammar"
+        return {}
+    # With no usable state dir no entry can be published and no line written, so no walk starts.
+    if not call.state_dir:
+        return {}
+    # Unlike `run_pin`, which lets these faults deny its one Shell call, a fault here would leave the subagent with no
+    # entry, limited to Read and Grep for its life.
+    try:
+        host_pid = host_walk_pid(record, call.state_dir, deadline_at)
+    except (OSError, subprocess.SubprocessError) as error:
+        host_pid, call.cause = None, error_name(error)
+    call.hostwalk = HOST_WALK_NOT_FOUND if host_pid is None else HOST_WALK_FOUND
+    document = {ENTRY_ID_KEY: payload[ENTRY_ID_KEY], ENTRY_TYPE_KEY: payload[ENTRY_TYPE_KEY]}
+    if host_pid is not None:
+        document[ENTRY_HOST_KEY] = host_pid
+    cause = publish_active_entry(call.state_dir, parent_id, document)
+    call.entry, call.cause = ("added", call.cause) if cause == "" else ("publish-failed", cause)
+    return {}
+
+
+def run_subagent_stop(call, facts, payload):
+    """Removes the subagent's entry from its parent's set. A stop never raises and never removes the set."""
+    call.outcome = "attribution"
+    for field in ("parent_agent_id", ENTRY_ID_KEY):
+        shape = field_shape(payload, field)
+        if shape is not None:
+            call.entry, call.cause = "bad-keys", shape
+            return {}
+    if not call.state_dir:
+        call.entry = "absent"
+        return {}
+    # A carried parent_agent_id is the session id, which session_id_of has held to the grammar.
+    path = os.path.join(active_set_directory(call.state_dir, facts.session_id), entry_name(payload[ENTRY_ID_KEY]))
+    try:
+        unlink_active_entry(path)
+    except FileNotFoundError:
+        call.entry = "absent"
+    except OSError as error:
+        call.entry, call.cause = "unlink-failed", error_name(error)
+    else:
+        call.entry = "removed"
+    return {}
+
+
+def run_attribution(call, facts, payload, record, deadline_at):
+    if facts.event == "subagentStart":
+        return run_subagent_start(call, payload, record, deadline_at)
+    return run_subagent_stop(call, facts, payload)
+
+
+def attribution_install_is_current(arguments, record):
+    """Whether the install publishes and checks entries."""
+    return (
+        bool(arguments.script)
+        and agent_tools_table_is_usable(record.get(AGENT_TOOLS_RECORD_KEY))
+        and recorded_wrapper(record) is not None
+    )
+
+
+def unreadable_entry_refusal(cause):
+    """The unreadable-set deny, naming its cause. A transient cause adds the retry sentence to the new-conversation way out."""
+    detail = f"{UNREADABLE_ENTRY_DETAIL} The cause is {cause}."
+    if cause in TRANSIENT_ERRNO_SYMBOLS:
+        detail = f"{detail} {retry_sentence(cause)}"
+    return Refusal("active-set-unreadable", detail, cause)
+
+
+def unattributed_verdict(facts, unreadable_cause, install_is_current):
+    """The verdict for a marked call whose set is empty or holds an unreadable entry. Raises Refusal unless it passes.
+
+    A stale install comes first, because an install that recorded no allowlist table registered no subagentStart entry, so
+    every set is empty."""
+    if facts.cursor_tool in UNATTRIBUTED_PASS_TOOLS:
+        return
+    if not install_is_current:
+        raise Refusal("stale-install", STALE_INSTALL_DETAIL)
+    if unreadable_cause:
+        raise unreadable_entry_refusal(unreadable_cause)
+    raise Refusal("unattributed", UNATTRIBUTED_DETAIL)
+
+
+def read_marked_set(call, arguments, record, facts):
+    """A marked call's readable entries, once its set is known to hold one and nothing unreadable. Raises Refusal for a
+    stale install or the unattributed verdict, and returns None for a call that verdict passes."""
+    entries, unreadable_cause = read_active_set(call.state_dir, facts.session_id)
+    call.entries = str(len(entries))
+    call.cause = unreadable_cause
+    install_is_current = attribution_install_is_current(arguments, record)
+    if unreadable_cause or not entries:
+        unattributed_verdict(facts, unreadable_cause, install_is_current)
+        call.outcome = "unattributed-pass"
+        return None
+    if not install_is_current:
+        raise Refusal("stale-install", STALE_INSTALL_DETAIL)
+    return entries
+
+
+def stale_entry_sentence(agent_types):
+    # JSON quoting keeps a type holding a quote or a control character from reading as more text, as the gate's does.
+    names = ", ".join(json.dumps(agent_type) for agent_type in agent_types)
+    return (
+        f"The adapter checked this call as the active subagent type(s) {names}. If no such subagent is running under this "
+        f'conversation, the entry is stale, and the engineer starts a new conversation (Recovery entry "{STALE_ENTRY_HEADING}").'
+    )
+
+
+def with_appended_text(document, sentence):
+    """The deny document with `sentence` after its message, or the document unchanged when it is not a deny."""
+    if document.get("permission") != "deny":
+        return document
+    return {
+        **document,
+        "agent_message": f"{document['agent_message']} {sentence}",
+        "user_message": f"{document['user_message']} {sentence}",
+    }
+
+
+def running_sibling_sentence(entries):
+    """RUNNING_SIBLING_SENTENCE when the entries hold two or more distinct agent types, else the empty string.
+
+    A one-type set's deny is for the caller's own type, except where the caller's own entry is missing."""
+    return RUNNING_SIBLING_SENTENCE if len({agent_type for agent_type, _ in entries}) >= 2 else ""
+
+
+def with_attribution_text(mapped, entries, stale_sentence=""):
+    """The run's output with `stale_sentence` and the running-sibling sentence after a deny that a type's bar made.
+
+    An ask, the ask-in-chat deny and a fault name no type's bar, so none takes either sentence."""
+    if mapped["outcome"] in RUN_FAULT_OUTCOMES or mapped["outcome"] == "ask-in-chat":
+        return mapped["out"]
+    sentences = " ".join(sentence for sentence in (stale_sentence, running_sibling_sentence(entries)) if sentence)
+    return with_appended_text(mapped["out"], sentences) if sentences else mapped["out"]
+
+
+def marked_timeout(refusal, runs, types, entries):
+    """A marked call's timeout over two or more distinct types names the runs started, the type and entry counts and the
+    way out."""
+    if refusal.outcome != "timeout" or types < 2:
+        return refusal
+    return Refusal(
+        "timeout",
+        f"{refusal.detail} The call started {runs} of its {types} runs, one per distinct subagent type, over {entries} "
+        "active-set entries of this conversation. The engineer waits for this conversation's running subagents to finish "
+        "and re-dispatches the work, with fewer distinct subagent types at once if the deny recurs. If none is running, "
+        f'the Recovery entry "{STALE_ENTRY_HEADING}" applies.',
+    )
+
+
+def is_decisive(mapped):
+    return mapped["out"].get("permission") in ("deny", "ask") or mapped["outcome"] in RUN_FAULT_OUTCOMES
+
+
 # --- modes ---
 
 
@@ -1545,16 +1952,49 @@ def resolve_directory(facts, roots, record):
     return directory
 
 
-def run_classify(call):
-    call.outcome = "classified"
-    return {}
+def agent_tools_table_is_usable(table):
+    """The install record's allowlist table: agent name to a list of tool names, or null for an agent with no `tools:` list."""
+    return isinstance(table, dict) and all(
+        isinstance(name, str)
+        and (tools is None or (isinstance(tools, list) and all(isinstance(tool, str) for tool in tools)))
+        for name, tools in table.items()
+    )
+
+
+def run_classify(call, arguments, record, facts, payload, spec, deadline_at):
+    """Classifies the call, and for a marked call runs the agent tools gate once over every entry of its parent's set."""
+    if not facts.marked:
+        call.outcome = "classified"
+        return {}
+    entries = read_marked_set(call, arguments, record, facts)
+    if entries is None:
+        return {}
+    roots = Roots(facts.roots, os.environ.get("HOME", ""))
+    directory = resolve_directory(facts, roots, record)
+    require_enterable(directory, roots)
+    original = recognize_pin_prefix(facts.command, roots, record, facts.session_id)[0] if facts.tool_class == "shell" else ""
+    # A tool with no Claude equivalent reaches the gate under its Cursor name.
+    claude_name = facts.tool["claude"] if facts.tool["kind"] in ("mapped", "mcp") else facts.cursor_tool
+    claude_payload = build_claude_payload(payload, facts, spec, claude_name, directory, original)
+    claude_payload["agents"] = [{"agent_type": agent_type, "agent_id": agent_id} for agent_type, agent_id in entries]
+    claude_payload["agent_tools"] = record[AGENT_TOOLS_RECORD_KEY]
+    document = serialize(claude_payload)
+    check_script(arguments.script)
+    call.runs = "1"
+    environment = {**hook_environment(record), SESSION_ID_VARIABLE: facts.session_id}
+    mapped = run_mapped(call, arguments, record, facts, document, directory, environment, roots, deadline_at)
+    # The gate denies the Agent class when any entry lacks it, so a running sibling of the named type can cause the deny.
+    if AGENT_CLASS_RULE_SENTENCE in mapped["out"].get("agent_message", ""):
+        return with_attribution_text(mapped, entries)
+    return mapped["out"]
 
 
 def host_walk_pid(record, directory, deadline_at):
     """The PID text the hook-side host walk prints, or None when the walk fails in any way a Refusal names.
 
     The walk is a hook-shaped child: the recorded wrapper, the recorded bash and the lib of this shim's own stow tree.
-    A Refusal, a nonzero status or output outside the PID grammar means no host. Any other exception is a shim fault."""
+    A Refusal, a nonzero status or output outside the PID grammar means no host. Any other exception reaches the caller:
+    `run_pin` leaves it a shim fault, and `run_subagent_start` reads an OSError or SubprocessError as no host."""
     wrapper = recorded_wrapper(record)
     bash = (record.get("tool_paths") or {}).get("bash")
     if wrapper is None or bash is None:
@@ -1631,11 +2071,51 @@ def run_hook(call, arguments, record, facts, roots, payload, spec, deadline_at):
     ):
         call.outcome = "skipped"
         return {}
+    agent_keyed = facts.marked and os.path.basename(arguments.script) in AGENT_KEYED_HOOK_SCRIPTS
+    entries = []
+    if agent_keyed:
+        entries = read_marked_set(call, arguments, record, facts)
+        if entries is None:
+            return {}
     claude_payload = build_claude_payload(payload, facts, spec, claude_name, directory, original)
     document = serialize(claude_payload)
     check_script(arguments.script)
     # A hook's identity helpers read the call's session id from here when the payload they get carries no Cursor key.
     environment = {**hook_environment(record), SESSION_ID_VARIABLE: facts.session_id}
+    if agent_keyed:
+        return run_per_type(call, arguments, record, facts, claude_payload, entries, (directory, environment, roots), deadline_at)
+    return run_mapped(call, arguments, record, facts, document, directory, environment, roots, deadline_at)["out"]
+
+
+def run_per_type(call, arguments, record, facts, claude_payload, entries, placement, deadline_at):
+    """One run per distinct `agent_type` in sorted order, each as the first entry of that type in digest order. The
+    sequence stops at the first run that denies, asks or faults, and that run decides the call."""
+    directory, environment, roots = placement
+    first_id_of_type = {}
+    for agent_type, agent_id in entries:
+        first_id_of_type.setdefault(agent_type, agent_id)
+    mapped = None
+    for started, agent_type in enumerate(sorted(first_id_of_type)):
+        document = serialize({**claude_payload, "agent_type": agent_type, "agent_id": first_id_of_type[agent_type]})
+        # A run that cannot start is not counted, so the deny names only the runs that started.
+        if deadline_at - time.monotonic() < TIME_LEFT_FLOOR_SECONDS:
+            refusal = Refusal("timeout", "The shim's deadline passed before the hook could start.")
+            raise marked_timeout(refusal, started, len(first_id_of_type), len(entries))
+        runs = started + 1
+        call.runs = str(runs)
+        try:
+            mapped = run_mapped(call, arguments, record, facts, document, directory, environment, roots, deadline_at)
+        except Refusal as refusal:
+            call.denier = agent_type
+            raise marked_timeout(refusal, runs, len(first_id_of_type), len(entries)) from None
+        if is_decisive(mapped):
+            call.denier = agent_type
+            return with_attribution_text(mapped, entries, stale_entry_sentence([agent_type]))
+    return mapped["out"]
+
+
+def run_mapped(call, arguments, record, facts, document, directory, environment, roots, deadline_at):
+    """Runs the entry's script once on `document` and maps its result. Returns map_hook_output's result."""
     status, stdout, stderr = run_wrapped_hook(
         recorded_wrapper(record), [arguments.script], document, directory, environment, deadline_at, roots
     )
@@ -1653,7 +2133,7 @@ def run_hook(call, arguments, record, facts, roots, payload, spec, deadline_at):
     mapped = map_hook_output(meta, decode_text(stdout))
     call.outcome = mapped["outcome"]
     call.dropped = mapped["dropped"]
-    return mapped["out"]
+    return mapped
 
 
 # --- finishing ---
@@ -1674,6 +2154,12 @@ def log_call(call):
         "drop": call.dropped or "",
         "ver": call.contract_version,
         "size": call.payload_bytes or "",
+        "hostwalk": call.hostwalk,
+        "entries": call.entries,
+        "runs": call.runs,
+        "denier": call.denier,
+        "entry": call.entry,
+        "cause": call.cause,
     }
     # The line that wins the conversation's first-call mark also records the interpreter version. A mark whose line was
     # not written is released, so the pair stays whole.
@@ -1733,7 +2219,9 @@ def serve(call, arguments):
         call.outcome = "skipped"
         return emit(call, {})
     if arguments.mode == "classify":
-        return emit(call, run_classify(call))
+        return emit(call, run_classify(call, arguments, record, facts, payload, spec, deadline_at))
+    if arguments.mode == "attribution":
+        return emit(call, run_attribution(call, facts, payload, record, deadline_at))
     roots = Roots(facts.roots, os.environ.get("HOME", ""))
     if arguments.mode == "pin":
         return emit(call, run_pin(call, facts, roots, payload, record, deadline_at))

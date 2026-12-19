@@ -7,12 +7,15 @@ import pytest
 from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
 
 from ._pr_cost_helpers import (
+    _REMOVED_SLUG,
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
+    _ledger_rows,
     _merged_pr,
     _opt_in_pr_cost,
     _pr_cost_args,
     _sample_pr_cost_row,
+    _stub_repo_slugs,
 )
 from ._transcript_archive_helpers import (
     UNREADABLE_CAUSE,
@@ -130,6 +133,30 @@ class TestPrCostArchive:
         else:
             assert "ledger path is inside a git working tree" in captured.err
             assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+
+    def test_the_default_repo_scope_reads_a_removed_worktree_that_only_the_archive_holds(
+        self, tmp_path, monkeypatch,
+    ):
+        config_dir = tmp_path / "acct-a"
+        root = config_dir / "projects"
+        root.mkdir(parents=True)
+        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "no-declared-roots"))
+        _enable_pr_cost(config_dir)
+        _stub_repo_slugs(monkeypatch)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_archive_file(
+            home, config_dir, f"{_REMOVED_SLUG}/gone.jsonl",
+            [_priced("claude-sonnet-5", input=2_000_000, branch="feature-a", ts="2026-05-20T10:00:00.000Z")],
+        )
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")]))
+
+        pr_cost._pr_cost_report(_pr_cost_args(projects=None, record=True), _NOW, [root])
+
+        (row,) = _ledger_rows(config_dir / "pr-cost-ledger.tsv")
+        assert row["capture_scope"] == pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO
+        assert row["input_tokens"] == 2_000_000
+        assert row["input_usd"] == pytest.approx(4.0)
+        assert row["session_count"] == 1
 
     @pytest.mark.parametrize("run_shape", ["single-account-record", "two-account-read"])
     def test_every_other_run_refuses_before_any_gh_call_or_read(self, tmp_path, monkeypatch, capsys, run_shape):

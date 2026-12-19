@@ -14,7 +14,8 @@
 # versions drift). A skill named later in the prompt is inert text — nothing
 # loads unless the agent notices the mention unaided. This hook resolves a
 # candidate `/<name>` token outside that leading run against installed skill
-# directories and asks the agent to check with the engineer before invoking.
+# directories and asks the agent to check with the engineer before invoking
+# it, or to have the engineer resend one the agent cannot invoke.
 #
 # Fail-open, advisory only: every path below exits 0, including a missing
 # jq, an unreadable _lib.sh, an unresolvable config dir, and a malformed or
@@ -199,9 +200,11 @@ for _name in "${RESOLVED_SKILLS[@]}"; do
   fi
 done
 
+# Invocability is left to the agent's own list of available skills, since
+# settings, not only SKILL.md frontmatter, can bar the agent from a skill.
 ADDITIONAL_CONTEXT=$(printf '%s\n%s' \
-  "This prompt mentions ${SKILL_LIST} outside the leading command position, so Claude Code did not expand it as a slash command — nothing loaded automatically." \
-  "Ask the engineer whether to invoke it before proceeding: only a mention at the very start of the message, or chained immediately after other leading skill mentions, triggers automatic expansion.")
+  "This prompt mentions ${SKILL_LIST} outside the leading command position, where the harness does not expand slash commands, so nothing loaded automatically." \
+  "Before proceeding, ask the engineer whether to invoke each one that appears in your list of available skills. You cannot invoke one that does not appear there or whose invocation is refused: tell the engineer to send that one at the start of a new message instead, since only a mention at the very start of the message, or chained immediately after other leading skill mentions, triggers automatic expansion.")
 
 if [ "$PERMISSION_MODE" = "plan" ]; then
   ADDITIONAL_CONTEXT="$ADDITIONAL_CONTEXT"$'\n'"Since this session is in plan mode: if the engineer confirms, that skill's own workflow governs over the generic plan-mode phases."

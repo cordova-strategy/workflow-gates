@@ -1,7 +1,9 @@
 """scope.py's archive seam: the live-then-archived merge in the three iterators, attribution and the per-root scan count."""
 import argparse
 import errno
+import os
 from collections import Counter
+from pathlib import Path
 
 import pytest
 from transcript_analysis import archived_sessions, corpus, scope
@@ -16,6 +18,9 @@ from ._transcript_archive_helpers import (
     classified_archive,
     link_projects_to,
     make_config_dir,
+    refusal_line,
+    removed_worktrees_scope_label,
+    spy_on_parsed_reads,
     write_archive_file,
     write_live_session,
 )
@@ -206,6 +211,95 @@ class TestScopeBranches:
             "Only live project directories were checked. "
             f"The refusal stands even when this account's transcript archive holds the slug; {DOC_POINTER}\n",
         )
+
+    def test_this_repo_with_removed_worktrees_reads_a_removed_worktree_that_only_the_archive_holds(
+        self, tmp_path, monkeypatch,
+    ):
+        config_dir = make_config_dir(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        main_slug = scope._path_to_project_slug("/srv/checkouts/repo")
+        removed_slug = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/gone")
+        archived = write_archive_file(home, config_dir, f"{removed_slug}/gone-session.jsonl", _marked("gone"))
+        args = argparse.Namespace(this_repo=True, projects=None, _this_repo_slugs=[main_slug])
+
+        session_iter, label = scope._resolve_project_scope(
+            args, "test", roots=[config_dir / "projects"], include_removed_worktrees=True,
+        )
+
+        assert [(path, _markers(records)) for path, records in session_iter] == [(archived, {"gone"})]
+        assert label == removed_worktrees_scope_label(1)
+
+    def test_this_repo_with_removed_worktrees_counts_a_slug_held_both_live_and_archived_as_two_project_dirs(
+        self, tmp_path, monkeypatch,
+    ):
+        config_dir = make_config_dir(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        main_slug = scope._path_to_project_slug("/srv/checkouts/repo")
+        removed_slug = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/gone")
+        write_live_session(config_dir, removed_slug, "live-session", _marked("live"))
+        write_archive_file(home, config_dir, f"{removed_slug}/archived-session.jsonl", _marked("archived"))
+        args = argparse.Namespace(this_repo=True, projects=None, _this_repo_slugs=[main_slug])
+
+        session_iter, label = scope._resolve_project_scope(
+            args, "test", roots=[config_dir / "projects"], include_removed_worktrees=True,
+        )
+
+        assert {marker for _path, records in session_iter for marker in _markers(records)} == {"live", "archived"}
+        assert label == removed_worktrees_scope_label(2)
+
+    def test_this_repo_with_removed_worktrees_under_a_config_dir_refuses_when_only_a_removed_worktree_slug_is_live(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        config_dir = make_config_dir(tmp_path)
+        build_archive_home(tmp_path, monkeypatch)
+        main_slug = scope._path_to_project_slug("/srv/checkouts/repo")
+        removed_slug = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/gone")
+        write_live_session(config_dir, removed_slug, "live-session", _marked("live"))
+        args = argparse.Namespace(
+            this_repo=True, projects=None, config_dir=str(config_dir), _this_repo_slugs=[main_slug],
+        )
+
+        with pytest.raises(SystemExit) as exit_info:
+            scope._resolve_project_scope(
+                args, "test", roots=[config_dir / "projects"], include_removed_worktrees=True,
+            )
+
+        assert exit_info.value.code == 1
+        assert capsys.readouterr().err.startswith(
+            f"test: --this-repo matched zero project directories under --config-dir {config_dir} (checked 1 candidate",
+        )
+
+    def test_this_repo_with_removed_worktrees_refuses_on_an_unmounted_archive_before_listing_or_reading_any_root(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        config_dir = make_config_dir(tmp_path)
+        build_archive_home(tmp_path, monkeypatch, "empty")
+        write_live_session(config_dir, _LIVE_SLUG, "live", _marked("live"))
+        projects_directory = config_dir / "projects"
+        listed_directories: list[object] = []
+
+        def recording_listing_under_projects(real_listing):
+            def wrapper(directory, *args, **kwargs):
+                if isinstance(directory, str | os.PathLike) and Path(os.fspath(directory)).is_relative_to(projects_directory):
+                    listed_directories.append(directory)
+                return real_listing(directory, *args, **kwargs)
+            return wrapper
+
+        monkeypatch.setattr(Path, "iterdir", recording_listing_under_projects(Path.iterdir))
+        monkeypatch.setattr(os, "listdir", recording_listing_under_projects(os.listdir))
+        monkeypatch.setattr(os, "scandir", recording_listing_under_projects(os.scandir))
+        parsed_reads = spy_on_parsed_reads(monkeypatch)
+        args = argparse.Namespace(this_repo=True, projects=None, _this_repo_slugs=[_LIVE_SLUG])
+
+        with pytest.raises(SystemExit) as exit_info:
+            scope._resolve_project_scope(args, "test", roots=[config_dir / "projects"], include_removed_worktrees=True)
+
+        captured = capsys.readouterr()
+        assert exit_info.value.code == 1
+        assert captured.err == refusal_line("unmounted") + "\n"
+        assert captured.out == ""
+        assert listed_directories == []
+        assert parsed_reads == []
 
     @pytest.mark.parametrize("archive_root_state", ["marked", "linked"])
     def test_two_accounts_read_their_own_archives_and_attribute_each_path_to_its_own_root(

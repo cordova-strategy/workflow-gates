@@ -1,14 +1,30 @@
 """Tests for `reviewer-yield --redact`: untracked agent types print as agent-type-<N> in both tables."""
+import logging
 import sys
+import warnings
 
 import pytest
 from transcript_analysis import cli, redaction, reviewer_yield
 
+from ._review_round_corpus_helpers import _FINDINGS_FOUND_BUCKET as FINDINGS_FOUND_BUCKET
+from ._review_round_corpus_helpers import (
+    _LEAK_CORPUS_COVERAGE_COUNTS,
+    _LEAK_CORPUS_META_READ_ERRORS,
+    _LEAK_CORPUS_REVIEWER_DISPATCHES,
+    _expected_coverage_line,
+    _expected_share_line,
+    _leak_sentinel,
+    _table1_cols,
+    _table2_cols,
+    _texts_carrying_leak_sentinel,
+    _write_orchestrator_reviewer_leak_corpus,
+)
+from ._review_round_corpus_helpers import _TABLE2_HEADING as TABLE2_HEADING
+from ._review_round_corpus_helpers import _ZERO_FINDING_BUCKET as ZERO_FINDING_BUCKET
 from .conftest import (
     _agent_use,
     _asst,
     _reviewer_yield_args,
-    _table_cols,
     _two_declared_roots,
     _write_jsonl,
     _write_subagent_dispatch,
@@ -22,9 +38,6 @@ UNTRACKED_AGENT_TYPE_AFTER = "staff-zeta-widget"
 TRACKED_AGENT_TYPE_BETWEEN = "staff-middle-tracked"
 ZERO_FINDING_VERDICT = "**No concerns**"
 FINDINGS_FOUND_VERDICT = "Found 1 issue in /synthetic/module.py needing a fix"
-ZERO_FINDING_BUCKET = "zero-finding"
-FINDINGS_FOUND_BUCKET = "findings-found"
-FIRST_TABLE, SECOND_TABLE = 1, 2
 
 
 def _seed_dispatches(project_dir, verdicts_by_agent_type: dict[str, list[str]]) -> None:
@@ -45,15 +58,6 @@ def _seed_dispatches(project_dir, verdicts_by_agent_type: dict[str, list[str]]) 
         )
 
 
-def _type_row_dispatches(out: str, label: str, *, table: int, bucket: str | None = None) -> str:
-    """The Dispatches cell of `label`'s row in one `AgentType` table, so a label is bound to its type by dispatch count."""
-    row_contains = label if bucket is None else [label, bucket]
-    cols = _table_cols(
-        out, header_contains="AgentType", row_contains=row_contains, row_startswith=True, occurrence=table,
-    )
-    return cols["Dispatches"]
-
-
 @pytest.fixture
 def tracked_and_untracked_dispatches(fake_projects, stub_repo_tracked_agent_types):
     """One tracked type with a single dispatch, and one untracked type with a dispatch in each of two verdict buckets."""
@@ -66,21 +70,21 @@ def tracked_and_untracked_dispatches(fake_projects, stub_repo_tracked_agent_type
 
 def _assert_redacted_output(out: str) -> None:
     """The tracked type keeps its name and the untracked type is `agent-type-1`, in both tables and both buckets."""
-    assert _type_row_dispatches(out, TRACKED_AGENT_TYPE, table=FIRST_TABLE) == "1"
-    assert _type_row_dispatches(out, "agent-type-1", table=FIRST_TABLE) == "2"
-    assert _type_row_dispatches(out, TRACKED_AGENT_TYPE, table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-    assert _type_row_dispatches(out, "agent-type-1", table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-    assert _type_row_dispatches(out, "agent-type-1", table=SECOND_TABLE, bucket=FINDINGS_FOUND_BUCKET) == "1"
+    assert _table1_cols(out, TRACKED_AGENT_TYPE)["Dispatches"] == "1"
+    assert _table1_cols(out, "agent-type-1")["Dispatches"] == "2"
+    assert _table2_cols(out, ZERO_FINDING_BUCKET, TRACKED_AGENT_TYPE)["Dispatches"] == "1"
+    assert _table2_cols(out, ZERO_FINDING_BUCKET, "agent-type-1")["Dispatches"] == "1"
+    assert _table2_cols(out, FINDINGS_FOUND_BUCKET, "agent-type-1")["Dispatches"] == "1"
     assert UNTRACKED_AGENT_TYPE not in out
 
 
 def _assert_raw_output(out: str) -> None:
     """Both types print under their own names in both tables and both buckets, with no label."""
-    assert _type_row_dispatches(out, TRACKED_AGENT_TYPE, table=FIRST_TABLE) == "1"
-    assert _type_row_dispatches(out, UNTRACKED_AGENT_TYPE, table=FIRST_TABLE) == "2"
-    assert _type_row_dispatches(out, TRACKED_AGENT_TYPE, table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-    assert _type_row_dispatches(out, UNTRACKED_AGENT_TYPE, table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-    assert _type_row_dispatches(out, UNTRACKED_AGENT_TYPE, table=SECOND_TABLE, bucket=FINDINGS_FOUND_BUCKET) == "1"
+    assert _table1_cols(out, TRACKED_AGENT_TYPE)["Dispatches"] == "1"
+    assert _table1_cols(out, UNTRACKED_AGENT_TYPE)["Dispatches"] == "2"
+    assert _table2_cols(out, ZERO_FINDING_BUCKET, TRACKED_AGENT_TYPE)["Dispatches"] == "1"
+    assert _table2_cols(out, ZERO_FINDING_BUCKET, UNTRACKED_AGENT_TYPE)["Dispatches"] == "1"
+    assert _table2_cols(out, FINDINGS_FOUND_BUCKET, UNTRACKED_AGENT_TYPE)["Dispatches"] == "1"
     assert "agent-type-" not in out
 
 
@@ -96,6 +100,83 @@ class TestReviewerYieldRedact:
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args(redact=False))
 
         _assert_raw_output(capsys.readouterr().out)
+
+
+def _assert_leak_corpus_moved_every_printed_count(out: str, reviewer_label: str) -> None:
+    """Each channel of the leak corpus moved a printed count, so the run reached the tables with the corpus read."""
+    first_table = _table1_cols(out, reviewer_label)
+    # The reviewer type and the three nested reviewers' ids.
+    assert (first_table["Dispatches"], first_table["Orch"]) == (
+        str(_LEAK_CORPUS_REVIEWER_DISPATCHES), str(_LEAK_CORPUS_REVIEWER_DISPATCHES),
+    )
+    second_table = _table2_cols(out, FINDINGS_FOUND_BUCKET, reviewer_label)
+    # The relative citation and the sentinel cwd, the write blob's citation and each code-writer's edit. Cited
+    # stays below Dispatches because the third reviewer cites only its own findings target.
+    assert (second_table["Cited"], second_table["Active"], second_table["Edited"]) == ("2", "2", "2")
+    printed_lines = [line.strip() for line in out.splitlines()]
+    # The orchestrator, unreadable-spawn and unresolved-reviewer ids.
+    assert _expected_coverage_line(*_LEAK_CORPUS_COVERAGE_COUNTS) in printed_lines
+    assert _expected_share_line((2, 2), (0, 0)) in printed_lines
+    # The malformed `.meta.json` the corpus plants, counted and excluded.
+    assert f"({_LEAK_CORPUS_META_READ_ERRORS} meta.json files failed to parse, excluded)" in printed_lines
+
+
+class TestLeakSentinelDetector:
+    def test_a_stream_a_log_record_and_a_warning_each_carrying_a_sentinel_are_all_reported(self, caplog, recwarn):
+        leaking_stream = f"printed {_leak_sentinel('stream')}"
+        leaking_log_message = f"logged {_leak_sentinel('log')}"
+        leaking_warning_message = f"warned {_leak_sentinel('warning')}"
+        logging.getLogger(__name__).warning(leaking_log_message)
+        warnings.warn(leaking_warning_message, UserWarning, stacklevel=1)
+
+        carrying = _texts_carrying_leak_sentinel(leaking_stream, caplog, recwarn)
+
+        assert carrying == [leaking_stream, leaking_log_message, leaking_warning_message]
+
+    def test_a_clean_stream_log_record_and_warning_are_not_reported(self, caplog, recwarn):
+        logging.getLogger(__name__).warning("logged nothing sensitive")
+        warnings.warn("warned of nothing sensitive", UserWarning, stacklevel=1)
+
+        carrying = _texts_carrying_leak_sentinel("printed nothing sensitive", caplog, recwarn)
+
+        assert carrying == []
+
+    @pytest.mark.parametrize("truncated_length", [8, 12])
+    def test_a_session_id_sentinel_cut_to_the_length_a_command_prints_is_reported(
+        self, truncated_length, caplog, recwarn,
+    ):
+        truncated_session_id = _leak_sentinel("session-id")[:truncated_length]
+
+        carrying = _texts_carrying_leak_sentinel(f"session {truncated_session_id}", caplog, recwarn)
+
+        assert carrying == [f"session {truncated_session_id}"]
+
+
+class TestReviewerYieldOrchestratedLeak:
+    def test_no_sentinel_reaches_any_stream_and_every_channel_moved_a_printed_count(
+        self, fake_projects, stub_repo_tracked_agent_types, capfd, caplog, recwarn,
+    ):
+        stub_repo_tracked_agent_types()
+        _write_orchestrator_reviewer_leak_corpus(fake_projects)
+        caplog.set_level(logging.DEBUG)
+
+        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args(redact=True))
+
+        captured = capfd.readouterr()
+        assert _texts_carrying_leak_sentinel(captured.out + captured.err, caplog, recwarn) == []
+        _assert_leak_corpus_moved_every_printed_count(captured.out, "agent-type-1")
+
+    def test_without_redact_no_sentinel_reaches_any_stream_and_the_tracked_type_prints_raw(
+        self, fake_projects, capfd, caplog, recwarn,
+    ):
+        _write_orchestrator_reviewer_leak_corpus(fake_projects, reviewer_type=TRACKED_AGENT_TYPE)
+        caplog.set_level(logging.DEBUG)
+
+        reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args())
+
+        captured = capfd.readouterr()
+        assert _texts_carrying_leak_sentinel(captured.out + captured.err, caplog, recwarn) == []
+        _assert_leak_corpus_moved_every_printed_count(captured.out, TRACKED_AGENT_TYPE)
 
 
 class TestReviewerYieldRedactThroughMain:
@@ -133,17 +214,17 @@ class TestReviewerYieldRedactLabelIdentity:
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args(redact=True))
 
         out = capsys.readouterr().out
-        assert _type_row_dispatches(out, "agent-type-1", table=FIRST_TABLE) == "1"
-        assert _type_row_dispatches(out, TRACKED_AGENT_TYPE_BETWEEN, table=FIRST_TABLE) == "2"
-        assert _type_row_dispatches(out, "agent-type-2", table=FIRST_TABLE) == "3"
-        assert _type_row_dispatches(out, "agent-type-1", table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-        assert _type_row_dispatches(out, TRACKED_AGENT_TYPE_BETWEEN, table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "2"
-        assert _type_row_dispatches(out, "agent-type-2", table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "2"
-        assert _type_row_dispatches(out, "agent-type-2", table=SECOND_TABLE, bucket=FINDINGS_FOUND_BUCKET) == "1"
+        assert _table1_cols(out, "agent-type-1")["Dispatches"] == "1"
+        assert _table1_cols(out, TRACKED_AGENT_TYPE_BETWEEN)["Dispatches"] == "2"
+        assert _table1_cols(out, "agent-type-2")["Dispatches"] == "3"
+        assert _table2_cols(out, ZERO_FINDING_BUCKET, "agent-type-1")["Dispatches"] == "1"
+        assert _table2_cols(out, ZERO_FINDING_BUCKET, TRACKED_AGENT_TYPE_BETWEEN)["Dispatches"] == "2"
+        assert _table2_cols(out, ZERO_FINDING_BUCKET, "agent-type-2")["Dispatches"] == "2"
+        assert _table2_cols(out, FINDINGS_FOUND_BUCKET, "agent-type-2")["Dispatches"] == "1"
         assert UNTRACKED_AGENT_TYPE_BEFORE not in out
         assert UNTRACKED_AGENT_TYPE_AFTER not in out
         # Rows follow the raw-name sort, not the printed label's: the tracked name sits between the two relabelled rows.
-        first_table_text, second_table_text = out.split("## Reviewer-agent cited-path edit overlap")
+        first_table_text, second_table_text = out.split(TABLE2_HEADING)
         for table_text in (first_table_text, second_table_text):
             assert (
                 table_text.index("agent-type-1")
@@ -171,10 +252,10 @@ class TestReviewerYieldRedactLabelIdentity:
         redaction._repo_tracked_agent_type_names.cache_clear()
 
         out = capsys.readouterr().out
-        assert _type_row_dispatches(out, "agent-type-1", table=FIRST_TABLE) == "1"
-        assert _type_row_dispatches(out, "agent-type-2", table=FIRST_TABLE) == "2"
-        assert _type_row_dispatches(out, "agent-type-1", table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-        assert _type_row_dispatches(out, "agent-type-2", table=SECOND_TABLE, bucket=FINDINGS_FOUND_BUCKET) == "1"
+        assert _table1_cols(out, "agent-type-1")["Dispatches"] == "1"
+        assert _table1_cols(out, "agent-type-2")["Dispatches"] == "2"
+        assert _table2_cols(out, ZERO_FINDING_BUCKET, "agent-type-1")["Dispatches"] == "1"
+        assert _table2_cols(out, FINDINGS_FOUND_BUCKET, "agent-type-2")["Dispatches"] == "1"
         assert TRACKED_AGENT_TYPE not in out
         assert UNTRACKED_AGENT_TYPE not in out
 
@@ -196,10 +277,10 @@ class TestReviewerYieldRedactLabelIdentity:
         redacted_out = capsys.readouterr().out
 
         # The raw run shows the declared root was scanned, so the redacted run's absence is not vacuous.
-        assert _type_row_dispatches(raw_out, UNTRACKED_AGENT_TYPE, table=FIRST_TABLE) == "1"
-        assert _type_row_dispatches(redacted_out, "agent-type-1", table=FIRST_TABLE) == "1"
-        assert _type_row_dispatches(redacted_out, "agent-type-1", table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET) == "1"
-        assert _type_row_dispatches(redacted_out, TRACKED_AGENT_TYPE, table=FIRST_TABLE) == "1"
+        assert _table1_cols(raw_out, UNTRACKED_AGENT_TYPE)["Dispatches"] == "1"
+        assert _table1_cols(redacted_out, "agent-type-1")["Dispatches"] == "1"
+        assert _table2_cols(redacted_out, ZERO_FINDING_BUCKET, "agent-type-1")["Dispatches"] == "1"
+        assert _table1_cols(redacted_out, TRACKED_AGENT_TYPE)["Dispatches"] == "1"
         assert UNTRACKED_AGENT_TYPE not in redacted_out
 
 
@@ -214,13 +295,8 @@ class TestReviewerYieldRawAgentTypeControlCharacters:
 
         out = capsys.readouterr().out
         sanitized_label = "staff-syntheticforged-row[31mwidget"
-        assert _table_cols(
-            out, header_contains="AgentType", row_contains=sanitized_label, row_startswith=True, occurrence=FIRST_TABLE,
-        )["Dispatches"] == "1"
-        assert _table_cols(
-            out, header_contains="AgentType", row_contains=[sanitized_label, ZERO_FINDING_BUCKET],
-            row_startswith=True, occurrence=SECOND_TABLE,
-        )["Dispatches"] == "1"
+        assert _table1_cols(out, sanitized_label)["Dispatches"] == "1"
+        assert _table2_cols(out, ZERO_FINDING_BUCKET, sanitized_label)["Dispatches"] == "1"
         assert "\x1b" not in out
 
     def test_a_control_character_twin_of_a_real_type_prints_its_own_row_with_its_own_counts(
@@ -236,14 +312,10 @@ class TestReviewerYieldRawAgentTypeControlCharacters:
         reviewer_yield.cmd_reviewer_yield(_reviewer_yield_args(redact=False))
 
         out = capsys.readouterr().out
-        yield_table = out.split("## Reviewer-agent cited-path edit overlap")[0]
-        # _table_cols requires a unique row, so the shared-label rows of the first table are read directly.
+        yield_table = out.split(TABLE2_HEADING)[0]
+        # _table1_cols requires a unique row, so the shared-label rows of the first table are read directly.
         shared_label_rows = [line.split() for line in yield_table.splitlines() if line.startswith(UNTRACKED_AGENT_TYPE)]
         assert [row[1] for row in shared_label_rows] == ["1", "2"]
-        assert _type_row_dispatches(
-            out, UNTRACKED_AGENT_TYPE, table=SECOND_TABLE, bucket=ZERO_FINDING_BUCKET,
-        ) == "1"
-        assert _type_row_dispatches(
-            out, UNTRACKED_AGENT_TYPE, table=SECOND_TABLE, bucket=FINDINGS_FOUND_BUCKET,
-        ) == "2"
+        assert _table2_cols(out, ZERO_FINDING_BUCKET, UNTRACKED_AGENT_TYPE)["Dispatches"] == "1"
+        assert _table2_cols(out, FINDINGS_FOUND_BUCKET, UNTRACKED_AGENT_TYPE)["Dispatches"] == "2"
         assert "\x00" not in out

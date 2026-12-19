@@ -118,7 +118,7 @@
 #     can load a different file, a brief included, if it is the only pending file under 7 days old that targets the worktree.
 #   - A run of the no-argument command that only lists candidates prints no consumed-copy lookup hint, although
 #     find-consumed-continuity-file.sh with no argument lists a consumed copy whose index row and file both remain.
-#   - The no-argument command selects by the Bash $PWD when it runs, not the payload .cwd (residual in docs/scripts.md).
+#   - The no-argument command selects by the directory the harness runs the skill's injected command in, not the payload .cwd (residual in docs/scripts.md).
 #   - The post-/clear directory the slash condition above predicts is observed Claude Code behavior, not documented.
 #   - The binding comes from the last top-level worktree-state record in the payload's transcript_path, a format Claude Code does not document.
 #   - The hook assumes that file holds this session's own records, written before the hook runs (unverified).
@@ -135,6 +135,7 @@
 #     Cursor's value for CLAUDE_PROJECT_DIR is unverified: its hook environment names the variable, and no value was recorded.
 #     The post-/clear premise (that /clear keeps an EnterWorktree binding or returns to the start directory) was observed under Claude Code and is unverified under Cursor.
 #     Under the adapter's 10 s deadline the announcement can also be lost, as `docs/cursor-adapter.md` § "Limitations" states.
+#     Whether Cursor runs a skill's injected command is unverified, so the announced slash route may load nothing there.
 #   - A transcript line from any writer but Claude Code, an agent's own append included, chooses the directory the hook's test -d and git -C rev-parse calls run on.
 #     It also sets which route and which shell reason are announced.
 #     No text from it reaches either output channel.

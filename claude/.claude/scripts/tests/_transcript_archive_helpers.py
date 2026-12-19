@@ -1,7 +1,8 @@
 """Shared scaffolding for the tests of the transcript readers' archive support.
 
 Every value two test files must keep equal is spelled out here, never imported from the code under test:
-the refusal causes and exit codes, the doc pointer, the coverage sentences and the banner prefix.
+the refusal causes and exit codes, the doc pointer, the coverage sentences, the banner prefix and the
+removed-worktrees scope label.
 The builders seed an archive through `_branch_records_helpers`, which owns the writer's layout and stamps.
 """
 from __future__ import annotations
@@ -64,6 +65,10 @@ def refusal_line(outcome: str) -> str:
 def pr_cost_skip_line(ordinal: int, outcome: str) -> str:
     cause, _exit_code = REFUSALS[outcome]
     return f"pr-cost: account-{ordinal}: {cause} -- skipped, {DOC_POINTER}"
+
+
+def removed_worktrees_scope_label(project_dir_count: int) -> str:
+    return f"this repo, removed worktrees included ({project_dir_count} project dirs found)"
 
 
 def coverage_warning_text(date: str) -> str:

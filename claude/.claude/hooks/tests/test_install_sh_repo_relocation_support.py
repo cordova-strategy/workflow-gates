@@ -133,8 +133,8 @@ def _make_claude_marketplace_shim(
     add_log: Path,
 ) -> Path:
     """Handles only `plugin marketplace list --json`, `... remove <name>`,
-    and `... add <path> --scope user` — the three subcommands the extracted
-    marketplace block calls."""
+    and `... add <path> --scope user`. The shim logs `remove` so that
+    `removed == []` shows the extracted marketplace block never calls it."""
     marketplace_list_json = json.dumps(marketplace_entries)
     shim = textwrap.dedent(f"""\
         #!/usr/bin/env python3
@@ -220,8 +220,8 @@ class TestMarketplaceRegistrationIdempotency:
 
     def test_registered_at_stale_path_re_registers(self, tmp_path: Path) -> None:
         """A post-move registration whose recorded path no longer matches
-        REPO_DIR must be removed and re-added, not reported as already
-        registered."""
+        REPO_DIR must be re-registered by `add` alone, never `remove`, and not
+        reported as already registered."""
         repo_dir = _make_repo_dir(tmp_path, name="new-repo")
         stale_path = tmp_path / "old-repo-that-moved-away"
         entries = [{"name": "claude-config", "source": "directory", "path": str(stale_path)}]
@@ -229,7 +229,7 @@ class TestMarketplaceRegistrationIdempotency:
         result, removed, added = _run_marketplace_block(tmp_path, repo_dir, entries)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert removed == ["claude-config"]
+        assert removed == []
         assert added == [str(repo_dir)]
         assert "re-registering claude-config" in result.stdout
 
@@ -239,7 +239,7 @@ class TestMarketplaceRegistrationIdempotency:
         """The recorded .path and REPO_DIR are compared via readlink
         -f on both sides, not byte-for-byte — a recorded path that resolves
         to the same real directory through a different (symlinked) spelling
-        must still read as 'already registered', not thrash remove+re-add
+        must still read as 'already registered', not re-register by `add`
         on every install.sh run."""
         repo_dir = _make_repo_dir(tmp_path, name="real-repo")
         symlinked_alias = tmp_path / "repo-alias"

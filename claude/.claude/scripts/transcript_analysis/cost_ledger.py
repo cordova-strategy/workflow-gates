@@ -656,6 +656,12 @@ def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[P
     )
     reviewer_gap_pp = _reviewer_gap_pp(reviewer_data["agg2"])
     pricing._warn_if_subagent_format_drift(reviewer_data["subagent_spawns"], reviewer_data["sidechain_turns"])
+    for population_line in (
+        reviewer_yield._orchestrated_active_share_line(reviewer_data),
+        reviewer_yield._orchestrator_coverage_line(reviewer_data),
+    ):
+        if population_line:
+            print(f"cost-ledger: {population_line}", file=sys.stderr)
 
     new_row = {
         "week": week_str,

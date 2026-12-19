@@ -8,6 +8,7 @@ import pytest
 from _skill_md_helpers import (
     _AGENTS_DIR,
     _CODE_REVIEW_SKILL_PATH,
+    _CODE_REVIEW_STEP_0_1_HEADING,
     _DISPOSITION_RULE_ANCHOR_RE,
     _GLOBAL_CLAUDE_MD,
     _heading_section_text,
@@ -50,6 +51,36 @@ class TestReviewLedgerAuthoringEffortLiteral:
             "main finding append, main-flow CLEAN append) -- found "
             f"{skill_body.count(literal)}"
         )
+
+
+class TestReviewLedgerPassKindLiteral:
+    """The flag-parity tests compare per-subcommand flag sets, so one template carrying `--pass-kind` satisfies
+    them. A template that drops or doubles the flag needs this per-template pin."""
+
+    @staticmethod
+    def _append_template_spans(text: str) -> list[str]:
+        spans = re.findall(r"`([^`\n]*)`", text)
+        return [span for span in spans if "review-ledger.sh append" in span and "--disposition" in span]
+
+    def test_five_append_templates_each_carry_the_flag_once(self):
+        template_spans = self._append_template_spans(_skill_body("code-review"))
+
+        assert len(template_spans) == 5
+        for span in template_spans:
+            assert span.count("--pass-kind ") == 1, span
+
+    def test_the_step_0_1_template_passes_staged_and_the_others_pass_the_kind_placeholder(self):
+        step_0_1_text = _heading_section_text(_skill_file("code-review"), _CODE_REVIEW_STEP_0_1_HEADING)
+        step_0_1_spans = self._append_template_spans(step_0_1_text)
+        other_spans = [
+            span for span in self._append_template_spans(_skill_body("code-review")) if span not in step_0_1_spans
+        ]
+
+        assert len(step_0_1_spans) == 1
+        assert "--pass-kind staged" in step_0_1_spans[0]
+        assert len(other_spans) == 4
+        for span in other_spans:
+            assert "--pass-kind <kind>" in span, span
 
 
 class TestReviewLedgerReviewerLaneLiteral:

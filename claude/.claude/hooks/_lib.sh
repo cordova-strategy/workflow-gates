@@ -627,6 +627,23 @@ _lib_gate_repo_root_status_or_deny() {
   exit 0
 }
 
+# Returns 0 only when git reports no repository at or above the process cwd, apart from the exceptions below, and nonzero otherwise.
+# The other outcomes include a repository found, a `safe.directory` or ownership refusal, a corrupt or dangling `.git` file, a bad GIT_DIR, git missing (127), and a cap kill.
+# Git reports no repository, and this returns 0, in a few cases with a repository nearby: a corrupt or unreadable `.git` directory git skips and a cwd on a nested mount inside a repository.
+# It probes the process cwd only, with no `-C`.
+# Call it in a conditional context, because a bare call under `set -e` aborts at the `$(...)` assignment.
+# The verdict needs both exit status 128 and git's own `fatal: not a git repository (or any` line, because 128 is git's status for every fatal error. The line anchor keeps a path that git echoes mid-line into another fatal message from matching.
+# A directory name holding a newline followed by that text still matches, because the anchor holds at every line start of git's stderr and git echoes the path into its other fatal messages.
+# The matched fatal text opens both wordings git uses: "(or any of the parent directories)" and "(or any parent up to mount point ...)".
+# `LC_ALL=C` keeps git from translating the text.
+_lib_git_reports_no_repository() {
+  local discovery_stderr discovery_status
+  discovery_stderr=$(_lib_capped env LC_ALL=C git rev-parse --git-dir 2>&1 >/dev/null)
+  discovery_status=$?
+  [ "$discovery_status" -eq 128 ] || return 1
+  grep -q '^fatal: not a git repository (or any' <<< "$discovery_stderr"
+}
+
 # Main-tree root: dirname of --git-common-dir, which points at the shared .git
 # directory from any linked worktree (git-worktree(1), "Details").
 # review-pr-checkout.sh, review-pr-finish.sh, and
@@ -1279,9 +1296,9 @@ _lib_cumulative_review_value() {
 
 # _lib_cumulative_diff_hash REPO_ROOT PR_DIFF_SCRIPT
 # Hashes PR_DIFF_SCRIPT's (pr-diff-against-base.sh's) stdout for REPO_ROOT --
-# the completion-marker value for the `cumulative-review` kind. Only `status`
-# calls this helper; `write cumulative-review` hashes a recorded subject via
-# _lib_cumulative_review_value instead (design-decisions.md §50).
+# the completion-marker value for the `cumulative-review` kind. marker.sh's
+# `status` and `resume` call this helper; `write cumulative-review` hashes a
+# recorded subject via _lib_cumulative_review_value (design-decisions.md §50).
 #
 # Two-outcome contract, matching _lib_active_plan_hash:
 #   - exit 0, non-empty stdout: the _lib_cumulative_review_value of the diff.
@@ -3302,7 +3319,7 @@ _lib_staged_length_gate() {
 
   if [ "$fail" -eq 1 ]; then
     local reason
-    reason=$(printf '%s Reduce to the limit before committing:\n%b' "$over_limit_message" "$messages")
+    reason=$(printf '%s Bring each listed count back to its "was" figure or its limit, whichever is larger, before committing:\n%b' "$over_limit_message" "$messages")
     emit_deny "$reason"
   fi
   return 0
@@ -3583,7 +3600,7 @@ _lib_active_bypass_marker_live() {
     return 0
   fi
   # Two races also reach this branch, so the evicted status can misname its cause:
-  # - a check between `marker.sh activate`'s truncate and its write;
+  # - a check between the truncate and the write of `marker.sh activate` or `resume`;
   # - a check after a concurrent `deactivate` or `clear-stale` removed the file once `[ -f ]` passed.
   # Stdout goes to /dev/null so this call holds no captured pipe of a capped `$(...)` caller, per _lib_capped_for's Bound bullets.
   _lib_capped rm -f "$marker" >/dev/null 2>&1 || true
@@ -5292,8 +5309,8 @@ _lib_is_plan_writer_agent() {
 
 # Agent identities that may never release a review gate — every review-only
 # persona above, every plan-writer agent, plus the code-writer implementer.
-# Sourced by enforce-marker-script-shape.sh to deny `marker.sh write` and
-# `marker.sh activate` from these callers.
+# Sourced by enforce-marker-script-shape.sh and require-diff-size-prompt.sh;
+# each call site names what it denies these callers.
 #
 # The boundary rests on two different grounds, and conflating them misleads
 # whoever adds the next entry:

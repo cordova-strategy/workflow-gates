@@ -38,6 +38,7 @@ from .core import (
     read_json_object,
     settings_json_path,
     stow_adapter_path,
+    stow_agent_tools_gate_path,
     stow_hook_path,
     stow_shim_path,
 )
@@ -316,24 +317,42 @@ def hook_entry(command, timeout, *, matcher=None, fail_closed=False):
     return entry
 
 
+# The subagentStart and subagentStop entries' labels, whose log lines `status` and `check` count as attribution's starts and
+# stops.
+ATTRIBUTE_START_LABEL = "attribute-start"
+ATTRIBUTE_STOP_LABEL = "attribute-stop"
+# The `classify` entry's label, whose `unattributed` denies `status` counts.
+CLASSIFY_LABEL = "classify"
+
+
 def adapter_only_entries(shim, python_path, shim_path):
-    """The fail-closed `classify`, `pin` and `pin-check` entries and the informational sessionStart check entry."""
+    """The fail-closed `classify`, `pin` and `pin-check` entries, attribution's informational subagentStart and
+    subagentStop entries, and the informational sessionStart check entry.
+
+    The `classify` entry names the agent tools gate as its script, so the prerequisite check covers that file."""
     deadline = shim.DEFAULT_DEADLINE_SECONDS
     timeout = shim.entry_timeout_seconds(deadline)
     specs = (
-        ("preToolUse", "classify", "classify", None),
-        ("preToolUse", "pin", "pin", "Shell"),
-        ("beforeShellExecution", "pin-check", "pin-check", None),
+        ("preToolUse", CLASSIFY_LABEL, "classify", None, stow_agent_tools_gate_path()),
+        ("preToolUse", "pin", "pin", "Shell", None),
+        ("beforeShellExecution", "pin-check", "pin-check", None, None),
     )
     emitted = []
-    for event, label, mode, cursor_matcher in specs:
-        arguments = shim_form_arguments(shim, label, "PreToolUse", deadline, mode=mode)
+    for event, label, mode, cursor_matcher, script in specs:
+        arguments = shim_form_arguments(shim, label, "PreToolUse", deadline, mode=mode, script=script)
         command = render_command(python_path, shim_path, arguments, fail_closed_event=event)
         emitted.append(
             EmittedEntry(
                 event, label, hook_entry(command, timeout, matcher=cursor_matcher, fail_closed=True), True, None, deadline
             )
         )
+    for event, label, claude_event in (
+        ("subagentStart", ATTRIBUTE_START_LABEL, "SubagentStart"),
+        ("subagentStop", ATTRIBUTE_STOP_LABEL, "SubagentStop"),
+    ):
+        arguments = shim_form_arguments(shim, label, claude_event, deadline, mode="attribution", fail_closed=False)
+        command = render_command(python_path, shim_path, arguments)
+        emitted.append(EmittedEntry(event, label, hook_entry(command, timeout), False, None, deadline))
     command = render_command(python_path, stow_adapter_path(), CHECK_ARGUMENTS)
     emitted.append(EmittedEntry("sessionStart", "check", hook_entry(command, CHECK_ENTRY_TIMEOUT_SECONDS), False, None))
     return emitted
@@ -390,11 +409,19 @@ def generate_entries(*, python_path, registrations=None, listed_keys=None, shim_
 
 
 def assert_generation_invariants(shim, emitted):
-    """Fails on a label the log grammar rejects, a fail-closed entry on an event with no deny shape, or a timeout that does
-    not exceed the shim's worst-case wall time."""
+    """Fails on a label the log grammar rejects, a registration whose label an adapter-only entry already holds, a
+    fail-closed entry on an event with no deny shape, or a timeout that does not exceed the shim's worst-case wall time.
+
+    `status` and `check` select an entry's log lines by label alone, so a shared label would count one entry's lines as the
+    other's."""
+    adapter_only_labels = {item.label for item in emitted if item.registration_key is None}
     for item in emitted:
         if shim.log_value("reg", item.label) != item.label:
             raise AdapterError(f"The label {item.label} does not fit the log's registration field.")
+        if item.registration_key is not None and item.label in adapter_only_labels:
+            raise AdapterError(
+                f"The registration {item.registration_key} has the label {item.label}, which an adapter-only entry already holds."
+            )
         if item.fail_closed:
             if item.event not in FAIL_CLOSED_EVENTS:
                 raise AdapterError(f"The fail-closed entry {item.label} is on {item.event}, which has no deny shape.")

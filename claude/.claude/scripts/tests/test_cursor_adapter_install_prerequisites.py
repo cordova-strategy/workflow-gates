@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -16,6 +17,7 @@ from helpers import CLAUDE_DIR
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
     HOOK_ENV_SURFACE,
+    NOT_EXECUTABLE_FIX_SENTENCE,
     ORIGINAL_HOOKS,
     RECORDED_AFTER_PYTHON,
     SURFACES,
@@ -31,6 +33,7 @@ from ._cursor_install_helpers import (
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
     ADAPTER_DIR,
+    adapter_under_empty_home,  # noqa: F401 (the `adapter` fixture)
     wrapper_name,
     write_sh_script,
 )
@@ -847,3 +850,32 @@ class TestInstallRefusesAnEntryThatCouldNotRun:
         assert result.status == 1
         assert f"{absent} is missing, so an entry the install would write could not run" in result.err
         assert world.snapshot() == before
+
+    def test_the_agent_tools_gate_refuses_the_install_while_it_is_missing_or_not_executable(self, adapter) -> None:
+        emitted = adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+        for runtime_file in (adapter.stow_shim_path(), adapter.stow_adapter_path()):
+            Path(runtime_file).parent.mkdir(parents=True, exist_ok=True)
+            Path(runtime_file).write_text("")
+        gate = Path(adapter.stow_agent_tools_gate_path())
+
+        assert adapter.missing_prerequisites(emitted) == [(str(gate), "is missing")]
+        stow_fix_sentence = (
+            "Run `./install.sh` from the claude-config checkout, which stows it under the bare ~/.claude, or restore the file."
+        )
+        with pytest.raises(
+            adapter.AdapterError,
+            match=re.escape(f"{gate} is missing, so an entry the install would write could not run. {stow_fix_sentence}"),
+        ):
+            adapter.check_prerequisites(emitted)
+        gate.write_text("#!/bin/sh\n")
+        gate.chmod(0o644)
+        assert adapter.missing_prerequisites(emitted) == [(str(gate), "is not executable")]
+        with pytest.raises(
+            adapter.AdapterError,
+            match=re.escape(
+                f"{gate} is not executable, so an entry the install would write could not run. {NOT_EXECUTABLE_FIX_SENTENCE}"
+            ),
+        ):
+            adapter.check_prerequisites(emitted)
+        gate.chmod(0o755)
+        assert adapter.missing_prerequisites(emitted) == []

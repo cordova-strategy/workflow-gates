@@ -35,6 +35,9 @@ HOOKS_DIR = CLAUDE_DIR / "hooks"
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
 SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
+# The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
+SKILL_CHARACTER_CAP = 19000
+
 # Placeholder envelope: one element per line, as the harness emits it.
 # The multi-line text crosses the DOTALL span of `transcript_analysis.render._TASK_NOTIFICATION_RE`.
 TASK_NOTIFICATION_TEXT = (
@@ -1415,6 +1418,22 @@ def pretooluse_matcher_groups_for(hook: Path) -> list[str]:
     return [matcher for matcher, _entry in pretooluse_wired_entries(hook)]
 
 
+# The command marker.sh, require-ready-for-review.sh's push deny, enforce-marker-script-shape.sh's shape list and
+# ready-for-review/SKILL.md emit to re-activate a lapsed /ready-for-review run's marker.
+READY_FOR_REVIEW_RESUME_COMMAND = "~/.claude/scripts/marker.sh resume ready-for-review"
+READY_FOR_REVIEW_ACTIVATE_COMMAND = "~/.claude/scripts/marker.sh activate ready-for-review"
+READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate ready-for-review"
+# The status marker.sh exits with on an `activate` or `resume` refusal, which require-ready-for-review.sh's push
+# deny and ready-for-review/SKILL.md step 0 name.
+MARKER_REFUSAL_EXIT_STATUS = 3
+# The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
+READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+
+
+def ready_for_review_run_record_name(session_id: str) -> str:
+    return f"{session_id}{READY_FOR_REVIEW_RUN_RECORD_SUFFIX}"
+
+
 # activate-handoff-bypass.sh wraps its marker.sh call in a 2s `_lib_capped_for`
 # cap that can be exceeded under parallel-test-worker contention -- see that
 # hook's own header comment. Retrying is safe because `marker.sh activate` is
@@ -1798,6 +1817,23 @@ def code_span_command(message: str) -> str:
 SLASH_COMMAND_PREFIX = "/resume-context "
 SLASH_COMMAND_BARE = "/resume-context"
 SHELL_COMMAND_PREFIX = "resume-context "
+
+# Spelled out because Claude Code substitutes this token into a skill's injected command.
+SKILL_ARGUMENTS_PLACEHOLDER = "$ARGUMENTS"
+_RESUME_CONTEXT_INJECTED_LINE = re.compile(
+    rf"^!`(?P<command>(?P<script_path>\S+) '{re.escape(SKILL_ARGUMENTS_PLACEHOLDER)}')`$", flags=re.MULTILINE
+)
+
+
+def resume_context_injected_line(skill_text: str) -> re.Match[str]:
+    """The match of `resume-context/SKILL.md`'s injected line in `skill_text`. Group `script_path` is the script
+    path and group `command` is the injected command without its `` !` `` and closing backtick."""
+    found = _RESUME_CONTEXT_INJECTED_LINE.search(skill_text)
+    assert found, (
+        f"resume_context_injected_line: no line of the form !`<script path> '{SKILL_ARGUMENTS_PLACEHOLDER}'` "
+        "in the given SKILL.md text"
+    )
+    return found
 
 
 def announced_route(command: str) -> str:

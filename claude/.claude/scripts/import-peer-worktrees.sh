@@ -167,8 +167,9 @@ report_held() {
 # import_record <peer path> <branch>
 import_record() {
   local peer_path="$1" branch="$2" target="$LIVE/.claude/worktrees/$2" live_remote notes="" counted=0
+  # --no-auto-maintenance: no background maintenance may outlive the run.
   if ! live_contains "$branch" "$PEER_TIP" && ! git -C "$LIVE" fetch --no-tags --no-recurse-submodules \
-    --no-write-fetch-head "$PEER" "refs/heads/$branch:refs/heads/$branch" >&2; then
+    --no-auto-maintenance --no-write-fetch-head "$PEER" "refs/heads/$branch:refs/heads/$branch" >&2; then
     report 1 "skipped $peer_path: fetch failed"; return 0
   fi
   config_get "$LIVE" "branch.$branch.remote"
