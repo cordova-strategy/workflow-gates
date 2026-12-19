@@ -70,7 +70,7 @@ Question implementation choices, not feature scope. Feature scope is fixed by th
 
 ## Step 1.5 — Judgment-activation pass
 
-Evaluate the diff against CLAUDE.md §Engineering Judgment, §Working Style, and §Durable text — being loaded is not the same as being applied. The tripwires below fire on **diff surface**, not on internal reasoning, so they catch judgment-class defects even when the author's reasoning reads as coherent:
+Load the `durable-text` skill unless held. Check the diff against it, CLAUDE.md §Engineering Judgment and §Working Style — loading is not applying. The tripwires below fire on **diff surface**, not on internal reasoning, so they catch judgment-class defects even when the author's reasoning reads as coherent:
 
 - **Unverified external-state claim** — the diff or its commit message asserts state the author cannot observe (which env vars or secrets exist, CI/config contents, whether a migration was already applied, git blame or authorship, that a referenced file exists on `main`) without tool output or an explicit "unverified" flag. Default to flag — the model cannot observe external state by reading source files.
 - **Out-of-scope file edits** — files changed that the stated task did not require, especially copy, comment, or cosmetic edits on unrelated files. Distinct from item 14 (don't *fix* unchanged code): this is having *edited* what was out of scope. When the plan named for this branch's slug exists under `.claude/plans/`, a changed file its Critical files section does not name as a path to create or modify is a blocking stop-and-ask to the human, even when the change needs the file, which overrides CLAUDE.md Axis 1's required-edit carve-out. A reuse citation is not a listing. A listed directory or glob covers what it contains. The plan itself and a file a merge from the default branch brings in are exempt. Record a yes per `plan-it/SKILL.md` § "Step 5 — Architecture design". A no unstages that file, which stays on disk. Ask the human how to handle what the file served. Do no rework of your own.
@@ -136,7 +136,7 @@ Evaluate the code against each item. Only flag items where there is a concrete i
 
 12. **Stripped WHY comments** — In modified files, were comments documenting a non-obvious constraint, subtle invariant, bug workaround, or surprising behavior deleted? Stripping these regresses documentation that the original author judged worth keeping. A preference for minimal comments governs whether to *add* one; it does not authorize bulk removal during unrelated edits. Apply the same WHY test to existing comments: keep if it meets the standard, remove only if it restates WHAT the code does. Check `git diff` for deleted comment lines in changed hunks.
 
-12a. **Comment/prose discipline on added or modified text** — Does a new or modified comment or durable-doc paragraph violate CLAUDE.md §Durable text, §Prose and Output Format's "Lead with the answer", "Shape follows content", and "One idea per sentence" bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, or §Working Style's "Be precise" bullet?
+12a. **Comment/prose discipline on added or modified text** — Does a new or modified comment or durable-doc paragraph violate `durable-text`, CLAUDE.md §Prose and Output Format's "Lead with the answer", "Shape follows content", and "One idea per sentence" bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, or §Working Style's "Be precise" bullet?
    - Comment verbosity — a multi-paragraph rationale where one line suffices
    - Multi-fact comment structure — several independent facts chained into one run-on instead of split or listed
    - Paragraph readability — parallel rules stacked as sentences, or an instruction placed after its rationale or exception
@@ -251,7 +251,7 @@ For each finding, state:
 2. **File and line**
 3. **What the issue is** (one sentence)
 4. **Why it matters** (one sentence)
-5. **Suggested fix** (concrete, not "consider improving"; for a finding about prose, the replacement text itself, adding no fact the finding does not require). Instead, for prose that restates the code, the fix names the text to delete (CLAUDE.md §Durable text).
+5. **Suggested fix** (concrete, not "consider improving"; for a finding about prose, the replacement text itself, adding no fact the finding does not require). Instead, for prose that restates the code, the fix names the text to delete (`durable-text`).
 
 If no issues are found, say: "No issues found" — do not pad with praise or generic observations.
 
