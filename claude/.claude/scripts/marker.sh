@@ -1015,7 +1015,6 @@ case "$SUBCOMMAND" in
     fi
     REPO_ROOT=$(_resolve_repo_root) || exit 2
     REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT")
-    # Both restarts below run `deactivate`, which deletes the cumulative diff file until a `--diff-file` run rewrites it.
     # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks are markup, not substitutions.
     DEAD_DIFF_FILE_INSTRUCTION='`deactivate` deletes the cumulative diff file, so give a reviewer of the cumulative diff its path only after the restarted run'\''s own step 3 or step 4 has printed a `DIFF_FILE:` line.'
     # The two calls behind status's cumulative-review line, so this verdict and that line's `live` agree.

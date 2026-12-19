@@ -93,10 +93,9 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
     split is pinned by its own text in Step 4 directly. The two
     reuse-vs-recompute literals below are anchored-phrase-presence checks.
     The reuse literal binds its condition to its action, which pins the
-    cache-miss assignment. An ordering check asserts it precedes the
-    cache-hit literal, whose "that step 3" refers back to it. The trailing
-    `reviewer_body` assertions guard `skill-fidelity-reviewer`'s own
-    Input contract wording, which Step 4's prose points a reader at.
+    cache-miss assignment. The trailing `reviewer_body` assertions guard
+    `skill-fidelity-reviewer`'s own Input contract wording, which Step 4's
+    prose points a reader at.
     """
     skill_md_path = _skill_file("ready-for-review")
     lines = skill_md_path.read_text().splitlines(keepends=True)
