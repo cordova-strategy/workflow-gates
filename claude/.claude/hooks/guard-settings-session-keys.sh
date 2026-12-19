@@ -117,7 +117,7 @@ fi
 
 # Every git call below is capped via _lib_capped — see _lib.sh for the cap and its fallback behavior.
 # On a machine lacking both timeout(1) and gtimeout(1), _lib_capped runs
-# these git calls uncapped, so a stalled git (locked index, network mount)
+# these git calls uncapped, so a stalled git (hung filesystem, network mount)
 # hangs this gate rather than degrading gracefully.
 
 DENY_GATE_LABEL="settings session-keys"

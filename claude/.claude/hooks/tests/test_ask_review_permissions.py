@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from helpers import (
     HOOKS_DIR,
     _forced_fallback_path_env,
     _sourced_value,
+    assert_cap_engaged,
     bash_input,
     edit_input,
     multiedit_input,
@@ -21,6 +23,8 @@ from helpers import (
     run_hook_reason,
     write_input,
 )
+
+from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
 
 REVIEW_PERMS_HOOK = HOOKS_DIR / "ask-review-permissions.sh"
 
@@ -387,6 +391,257 @@ class TestAskReviewPermissions:
             == "allow"
         )
 
+    @staticmethod
+    def _make_rendered_profile(profile_dir, base_is_dangling=False, base_is_regular_file=False):
+        """Builds a profile dir holding a `settings.base.json`, a symlink by
+        default (the shape stow leaves for a non-default profile) or a regular
+        file, and returns the dir."""
+        profile_dir.mkdir(parents=True)
+        if base_is_regular_file:
+            (profile_dir / "settings.base.json").write_text("{}")
+            return profile_dir
+        base_target = profile_dir.parent / ("missing-base.json" if base_is_dangling else "shared-base.json")
+        if not base_is_dangling:
+            base_target.write_text("{}")
+        (profile_dir / "settings.base.json").symlink_to(base_target)
+        return profile_dir
+
+    @pytest.mark.parametrize(
+        "settings_name",
+        ["settings.json", "settings.base.json", "settings.overlay.json", "settings.local.json", "SETTINGS.json"],
+    )
+    @pytest.mark.parametrize(
+        "build_input",
+        [edit_input, write_input, multiedit_input],
+        ids=["edit", "write", "multiedit"],
+    )
+    def test_settings_file_beside_base_file_in_another_profile_asks(
+        self, tmp_path, build_input, settings_name
+    ):
+        """A rendered profile's settings.json has no `.claude/` segment and is
+        not the session's own config-dir root, so only the sibling
+        `settings.base.json` marks it as a profile settings file."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        assert run_hook(REVIEW_PERMS_HOOK, build_input(str(other_profile / settings_name))) == "ask"
+
+    def test_settings_file_beside_regular_base_file_asks(self, tmp_path):
+        """A `settings.base.json` that is a regular file, not a stow link,
+        also marks the dir as a profile, so the probe's `-f` leg is needed."""
+        other_profile = self._make_rendered_profile(
+            tmp_path / "claude-accounts" / "other", base_is_regular_file=True
+        )
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(other_profile / "settings.json"))) == "ask"
+
+    def test_settings_file_in_dir_without_base_file_allowed(self, tmp_path):
+        """Control for the base-file arm: the same path with no
+        `settings.base.json` beside it is an ordinary file and stays allowed."""
+        other_profile = tmp_path / "claude-accounts" / "other"
+        other_profile.mkdir(parents=True)
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(other_profile / "settings.json"))) == "allow"
+
+    def test_symlinked_overlay_resolving_to_unrelated_name_beside_base_file_asks(self, tmp_path):
+        """A dotfiles-linked `settings.overlay.json` can resolve to a file whose
+        name fails `settings*.json`, in a directory with no base file, so only
+        the as-named leaf and directory still mark it as a profile file."""
+        profile_dir = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        dotfiles_dir = tmp_path / "dotfiles"
+        dotfiles_dir.mkdir()
+        overlay_target = dotfiles_dir / "overlay-source.json"
+        overlay_target.write_text("{}")
+        (profile_dir / "settings.overlay.json").symlink_to(overlay_target)
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(profile_dir / "settings.overlay.json"))) == "ask"
+
+    def test_non_settings_name_beside_base_file_allowed(self, tmp_path):
+        """The base-file arm keeps the `settings*.json` name set: a file that
+        only contains `settings` mid-name does not ask."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(other_profile / "old-settings-archive.json"))) == "allow"
+
+    def test_settings_file_nested_below_base_file_dir_allowed(self, tmp_path):
+        """Only the settings file's immediate directory is probed, so a
+        `settings.json` one level below a dir holding a base file stays allowed."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(other_profile / "nested" / "settings.json"))) == "allow"
+
+    def test_settings_file_beside_dangling_base_symlink_asks(self, tmp_path):
+        """A stow link whose target is missing still marks the dir as a
+        profile, so the probe counts a dangling symlink, not only a file."""
+        other_profile = self._make_rendered_profile(
+            tmp_path / "claude-accounts" / "other", base_is_dangling=True
+        )
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(other_profile / "settings.json"))) == "ask"
+
+    def test_dotdot_aliased_settings_file_beside_base_file_asks(self, tmp_path):
+        """The probe runs on the normalized path, so a `..` alias through a
+        nonexistent `sub` still finds the base file in the real directory. A
+        probe on the raw path would miss it, since `sub/..` cannot resolve."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(f"{other_profile}/sub/../settings.json")) == "ask"
+
+    def test_dotdot_aliased_settings_file_beside_base_file_stays_allowed_under_forced_realpath_fallback(
+        self, tmp_path
+    ):
+        """Pins the disclosed residual, not a bug to fix: the manual
+        `_lib_realpath_m` fallback fails closed on a `..` component, so the
+        probe sees the raw path, and `sub/..` cannot resolve through a
+        nonexistent `sub`. See
+        test_dotdot_segment_aliased_path_stays_allowed_under_forced_realpath_fallback.
+        Pairs with
+        test_dotdot_aliased_settings_file_through_existing_dir_beside_base_file_asks_under_forced_realpath_fallback,
+        where an existing `sub` makes the same alias ask."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        assert (
+            run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(f"{other_profile}/sub/../settings.json"),
+                extra_env={"PATH": _forced_fallback_path_env(tmp_path)},
+            )
+            == "allow"
+        )
+
+    def test_dotdot_aliased_settings_file_through_existing_dir_beside_base_file_asks_under_forced_realpath_fallback(
+        self, tmp_path
+    ):
+        """Pins the base-file arm under the forced fallback: deleting the arm
+        makes this allow. With `sub` existing, the raw-directory probe resolves
+        `sub/..` through the kernel, so this asks whatever the fallback does with
+        the path. Pairs with
+        test_dotdot_aliased_settings_file_beside_base_file_stays_allowed_under_forced_realpath_fallback,
+        which bounds the fallback residual to a nonexistent `sub`."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        (other_profile / "sub").mkdir()
+        assert (
+            run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(f"{other_profile}/sub/../settings.json"),
+                extra_env={"PATH": _forced_fallback_path_env(tmp_path)},
+            )
+            == "ask"
+        )
+
+    @pytest.mark.timing
+    def test_base_file_probe_cap_kill_counts_as_no_base_file(self, tmp_path):
+        """The base-file probe runs through the `_lib_capped` cap, and a killed
+        probe counts as no base file, so the hook allows rather than hangs or
+        asks. The `test` stub hangs only on the `-f` and `-L` probes of the
+        profile's base file, so `_lib_realpath_m`'s own `test -e` calls pass
+        through. Four probes are killed: the `-f` and `-L` probes, each run
+        for the raw directory and again for the normalized one."""
+        real_test = shutil.which("test")
+        if not real_test:
+            pytest.skip("test(1) not found in PATH")
+        other_profile = self._make_rendered_profile(
+            tmp_path / "claude-accounts" / "other", base_is_regular_file=True
+        )
+        if not shutil.which("timeout") and not shutil.which("gtimeout"):
+            pytest.skip("neither timeout(1) nor gtimeout(1) available — BSD/macOS without coreutils")
+        if not _real_timeout_is_gnu_coreutils():
+            pytest.skip("scaled sub-second -k grace is truncated to 0 by a non-GNU timeout, so SIGKILL never fires")
+        path_env = _forced_fallback_path_env(tmp_path)
+        shim_dir = tmp_path / "realpath_shim"
+        base_file = other_profile / "settings.base.json"
+        _write_conditional_sleep_shim(
+            shim_dir,
+            "test",
+            real_test,
+            f'{{ [ "$1" = "-f" ] || [ "$1" = "-L" ]; }} && [ "$2" = {shlex.quote(str(base_file))} ]',
+            sigterm_immune=True,
+        )
+        with assert_cap_engaged(shim_dir, production_cap=5, killed_calls=4, command="test"):
+            decision = run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(str(other_profile / "settings.json")),
+                extra_env={"PATH": path_env},
+            )
+        assert decision == "allow"
+
+    def test_settings_file_beside_base_file_asks_when_config_dir_unresolvable(self, tmp_path):
+        """The base-file arm reads no config dir, so it still asks where the
+        gap (c) arm cannot run. Pairs with
+        test_config_dir_resolution_failure_falls_through_to_allow."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        assert (
+            run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(str(other_profile / "settings.json")),
+                extra_env={"CLAUDE_CONFIG_DIR": "", "HOME": ""},
+            )
+            == "ask"
+        )
+
+    def test_symlinked_settings_leaf_with_unrelated_name_resolving_beside_base_file_asks(self, tmp_path):
+        """The leaf loop checks the resolved leaf as well as the as-named one:
+        `current.json` fails `settings*.json` and its own directory holds no
+        base file, so only the resolved `settings.json` in the profile
+        directory marks it. The link's directory name carries `settings` so the
+        `*settings*.json` prefilter passes."""
+        profile_dir = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        (profile_dir / "settings.json").write_text("{}")
+        link_dir = tmp_path / "settings-links"
+        link_dir.mkdir()
+        (link_dir / "current.json").symlink_to(profile_dir / "settings.json")
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(link_dir / "current.json"))) == "ask"
+
+    def test_home_relative_path_beside_base_file_asks(self, tmp_path):
+        """A leading `~/` in `file_path` expands against $HOME, so the base-file
+        arm finds a profile named by a home-relative path."""
+        other_profile = self._make_rendered_profile(
+            tmp_path / ".local" / "state" / "claude-accounts" / "other"
+        )
+        home_relative_path = f"~/{other_profile.relative_to(tmp_path)}/settings.json"
+        assert (
+            run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(home_relative_path),
+                extra_env={"HOME": str(tmp_path)},
+            )
+            == "ask"
+        )
+
+    def test_home_relative_path_with_empty_home_stays_unexpanded_and_allowed(self, tmp_path):
+        """With an empty $HOME a leading `~/` stays unexpanded, so it does not
+        collapse to the root-anchored real profile path."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        home_relative_path = "~/" + str(other_profile).lstrip("/") + "/settings.json"
+        assert (
+            run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(home_relative_path),
+                extra_env={"HOME": "", "CLAUDE_CONFIG_DIR": ""},
+            )
+            == "allow"
+        )
+
+    def test_tilde_user_path_is_not_expanded_against_home(self, tmp_path):
+        """Only a bare leading `~/` expands, so a `~user/` prefix is not joined
+        to $HOME even where that join would land on a profile directory. Both
+        join targets hold a profile: `$HOME/<rel>` for a hook that strips
+        through the first slash, and `$HOME/someuser/<rel>` for one that
+        strips only the tilde."""
+        other_profile = self._make_rendered_profile(tmp_path / "claude-accounts" / "other")
+        relative_profile_path = other_profile.relative_to(tmp_path)
+        self._make_rendered_profile(tmp_path / "someuser" / relative_profile_path)
+        tilde_user_path = f"~someuser/{relative_profile_path}/settings.json"
+        assert (
+            run_hook(
+                REVIEW_PERMS_HOOK,
+                edit_input(tilde_user_path),
+                extra_env={"HOME": str(tmp_path)},
+            )
+            == "allow"
+        )
+
+    @pytest.mark.skipif(
+        not _filesystem_is_case_sensitive(),
+        reason="On a case-insensitive filesystem the folded directory also exists, "
+        "so the test cannot tell the unfolded probe from a folded one.",
+    )
+    def test_settings_file_in_mixed_case_profile_dir_asks(self, tmp_path):
+        """The base file is probed under the path's original case: a folded
+        `accounts/work` does not exist on a case-sensitive filesystem."""
+        other_profile = self._make_rendered_profile(tmp_path / "Accounts" / "Work")
+        assert run_hook(REVIEW_PERMS_HOOK, edit_input(str(other_profile / "settings.json"))) == "ask"
+
     def test_partial_realpath_failure_falls_back_to_raw_vs_raw_and_still_asks(self, tmp_path):
         """Pins that when only one of the two `_lib_realpath_m` calls
         succeeds, the hook compares raw-vs-raw rather than mixing a
@@ -565,7 +820,8 @@ class TestAskReviewPermissions:
 
     def test_ask_reason_names_allow_deny_default_mode_and_review_skill(self):
         """Pins the ask-reason wording — it must name permissions.allow,
-        permissions.deny, permissions.defaultMode and /review-permissions."""
+        permissions.deny, permissions.defaultMode, the overlay's autoMode, and
+        /review-permissions."""
         reason = run_hook_reason(
             REVIEW_PERMS_HOOK, edit_input("/some/project/.claude/settings.json")
         )
@@ -573,6 +829,7 @@ class TestAskReviewPermissions:
         assert "permissions.deny" in reason
         assert "permissions.defaultMode" in reason
         assert "permissions.allow" in reason
+        assert "autoMode" in reason
         assert "/review-permissions" in reason
 
     def test_unreadable_lib_sh_fails_open_with_stderr_diagnostic(self, tmp_path):

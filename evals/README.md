@@ -570,8 +570,7 @@ The preflight reads the ambient config dir's rendered `settings.json`, its
 scripts/venv-run.sh python3 evals/measure_main_session_rule_adherence.py --phase calibrate --dry-run
 
 # Run the calibration, with every output outside the repository. A live run
-# needs --model: the model is named by the operator and recorded in the run
-# header, never read from a settings file.
+# needs --model, which is recorded in the run header.
 mkdir -p /tmp/msra
 caffeinate -i scripts/venv-run.sh python3 evals/measure_main_session_rule_adherence.py --phase calibrate \
   --model <model> --run-log /tmp/msra/run.jsonl --json /tmp/msra/result.json --keep-artifacts /tmp/msra/streams

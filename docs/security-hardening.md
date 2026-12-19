@@ -271,6 +271,7 @@ Untested:
 - Older Claude Code versions.
 - The shipped hook's reason text in any configuration.
 - `dontAsk` in a live session.
+- The `Edit(//**/settings.overlay.json)` ask rule's match against a path with a hidden-directory ancestor, such as a profile directory under `~/.local/state/`. No in-repo test reaches the harness's runtime matching.
 
 Separately, OWASP's [GenAI Security Project — LLM01:2025 Prompt
 Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) gives a
@@ -758,6 +759,25 @@ to hold PII/PHI or live credentials:
   repo's checkout through the stow symlink, so a commit pulled into the
   checkout executes at the next such shell start, with no Claude Code session or
   `install.sh` run involved.
+- Re-rendering does not remove a top-level key that something other than the
+  render wrote into the live `settings.json` when neither
+  `settings.base.json` nor the overlay owns the key.
+  [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson)
+  states which keys each owns. Such a key can be `disableAllHooks`, which turns off every hook, gates included,
+  or a key that runs a command, such as `apiKeyHelper`. A render names such a
+  key only when it changes the file for another reason. `git status` does not
+  show it, because `settings.json` is gitignored.
+- An Edit, Write or MultiEdit of `settings.json` in a profile directory whose
+  path has no `.claude/` segment gets an ask from `ask-review-permissions.sh`
+  alone, in a session of any profile, when that profile holds a
+  `settings.base.json`. A probe error or a cap kill counts as no base file.
+  The arm has a `..`-alias residual; see gap (h) in
+  `docs/design-decisions/global-claude-md-agent-core-and-main-session-groups.md`.
+  No ask rule names such a file, so a session whose own
+  hooks are off gets no prompt there. The default profile's `~/.claude/` path
+  has a `.claude/` segment, so the `permissions.ask` rule
+  `Edit(//**/.claude/settings*.json)` in `settings.base.json` also names its
+  `settings.json`.
 - The data-file read hook only intercepts the `Read` tool. `Bash`-based
   reads (`cat`, `head`, `grep`), text a subagent returns to the session
   that dispatched it, and content pasted into a prompt do not cross that

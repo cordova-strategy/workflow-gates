@@ -207,6 +207,8 @@ What a render does with each key:
   none stays without one. No base change reaches that profile until base
   drops the key or the overlay sets it. For what that costs, see
   `docs/security-hardening.md` § "Limitations".
+- The render refuses to run as root when root does not own the config dir, and
+  prints a message.
 - Every other top-level key that neither file defines carries forward from the
   live `settings.json` unchanged, so a Claude Code write such as `/config` or
   `/theme` survives.
@@ -236,7 +238,8 @@ What a render does with each key:
   is not `~/.claude`.
 - Top-level keys and `env` keys are named by key only, never by value. A
   dropped `permissions` entry prints its rule text, which lets you recover a
-  dropped rule.
+  dropped rule. The scripts in this repo print that text to stderr and never
+  write it to a file, but a caller's own logging may collect it.
 - The render keeps no backup of the prior `settings.json`, so that stderr line
   is the only record of a drop. Only the render that makes the change prints
   it, so a drop has no record when nobody reads that render's stderr.

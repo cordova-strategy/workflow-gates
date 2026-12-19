@@ -1062,6 +1062,89 @@ class TestMissingBaseNamesTheRemedy:
         assert not missing_destination.exists()
 
 
+class TestRootRefusesForeignOwnedConfigDir:
+    """A root render would leave a root-owned 0600 settings.json in another
+    user's profile. A test cannot become root, so it supplies the effective uid
+    through the script's `--check-config-dir-owner` mode. The root directory is
+    owned by root, so it stands in for a config dir that a non-root test user
+    does not own. A suite that runs as root chowns a scratch directory to
+    another uid instead. A non-root CI run cannot execute the real-entrypoint
+    test, so the call-site wiring is pinned only where the suite runs as root."""
+
+    ROOT_UID = "0"
+    ANOTHER_USERS_UID = "1000"
+
+    @pytest.fixture
+    def directory_not_owned_by_test_user(self, tmp_path: Path) -> Path:
+        if os.geteuid() != 0:
+            return Path("/")
+        foreign_owned_dir = tmp_path / "foreign-owned"
+        foreign_owned_dir.mkdir()
+        os.chown(foreign_owned_dir, int(self.ANOTHER_USERS_UID), -1)
+        return foreign_owned_dir
+
+    @staticmethod
+    def _check_owner(euid: str, config_dir: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(_SCRIPT), "--check-config-dir-owner", euid, str(config_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+
+    def test_root_is_refused_a_config_dir_it_does_not_own(self, directory_not_owned_by_test_user: Path) -> None:
+        result = self._check_owner(self.ROOT_UID, directory_not_owned_by_test_user)
+
+        assert result.returncode == 1
+        assert "running as root" in result.stderr
+        assert f"{directory_not_owned_by_test_user} is not owned by root" in result.stderr
+        assert "refusing to render" in result.stderr
+
+    def test_root_is_allowed_a_config_dir_it_owns(self, tmp_path: Path) -> None:
+        """Bash `-O` tests the process's effective uid, so a directory the
+        test user just created counts as owned by the supplied root uid."""
+        owned_dir = tmp_path / "cfg"
+        owned_dir.mkdir()
+
+        result = self._check_owner(self.ROOT_UID, owned_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == ""
+
+    def test_non_root_is_not_refused_a_config_dir_another_user_owns(self, directory_not_owned_by_test_user: Path) -> None:
+        result = self._check_owner(self.ANOTHER_USERS_UID, directory_not_owned_by_test_user)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == ""
+
+    @pytest.mark.skipif(
+        os.geteuid() != 0,
+        reason="chown to another uid needs root, and CI runs non-root, so this runs only where the suite runs as root",
+    )
+    def test_root_render_of_a_foreign_owned_config_dir_exits_before_any_write(self, tmp_path: Path) -> None:
+        """The refusal must precede the overlay chmod, mktemp and mv."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        base_file = config_dir / "settings.base.json"
+        overlay_file = config_dir / "settings.overlay.json"
+        _write_json(base_file, {"permissions": {"deny": ["a"]}})
+        _write_json(overlay_file, {"env": {"DISABLE_TELEMETRY": "1"}})
+        overlay_file.chmod(0o644)  # any mode other than the 0600 the render's chmod would set
+        foreign_uid = int(self.ANOTHER_USERS_UID)
+        for owned_path in (config_dir, base_file, overlay_file):
+            os.chown(owned_path, foreign_uid, -1)
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 1
+        assert f"{config_dir} is not owned by root" in result.stderr
+        assert "refusing to render" in result.stderr
+        assert not (config_dir / "settings.json").exists()
+        assert list(config_dir.glob("settings.json.*")) == []
+        assert (overlay_file.stat().st_mode & 0o777) == 0o644
+
+
 class TestOverlayChmodHardening:
     """The overlay chmod runs before the validation checks below it, so
     rejection must not skip the hardening -- see render-settings.sh."""
@@ -1477,6 +1560,39 @@ class TestIdempotency:
         assert rendered == expected, (
             f"settings.json must hold the full merge output; got {rendered!r}"
         )
+
+    def test_each_render_stages_in_its_own_temp_file_beside_the_target(
+        self, tmp_path: Path
+    ) -> None:
+        """A temp name shared between invocations would let two concurrent
+        renders truncate each other's file. The mv shim records the path each
+        render stages before the replace, so the check needs no race. The shim
+        reads the staged path from `$2`, so it assumes the script calls
+        `mv -- <staged> <target>`."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        staged_paths_log = tmp_path / "staged-paths.log"
+        fake_bin = tmp_path / "fake-bin"
+        write_prelude_then_exec_real_shim(
+            fake_bin,
+            "mv",
+            f'[ -e "$2" ] && printf "%s\\n" "$2" >> "{staged_paths_log}"\n',
+        )
+        extra_env = {"PATH": _path_with_shim_first(fake_bin)}
+
+        for base_value in ("first-render", "second-render"):
+            _write_json(config_dir / "settings.base.json", {"otherKey": base_value})
+            result = _run_script(config_dir=config_dir, extra_env=extra_env)
+            assert result.returncode == 0, result.stderr
+
+        staged_paths = [Path(line) for line in staged_paths_log.read_text().splitlines()]
+        assert len(staged_paths) == 2, f"each render must stage once; got {staged_paths!r}"
+        assert staged_paths[0] != staged_paths[1]
+        for staged_path in staged_paths:
+            assert staged_path.parent == config_dir
+            assert staged_path.name.startswith("settings.json.")
+            assert not staged_path.exists()
+        assert sorted(entry.name for entry in config_dir.iterdir()) == ["settings.base.json", "settings.json"]
 
 
 class TestThemeTuiPreservation:

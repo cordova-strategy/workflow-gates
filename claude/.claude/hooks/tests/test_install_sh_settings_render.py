@@ -18,8 +18,11 @@ from helpers import (
     CI_SHELL_TOOLS_INSTALL_STEP,
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
+    assert_cap_engaged,
     require_real_binary,
+    scaled_shim_sleep,
     symlink_hooks_lib_chain,
+    write_scaled_timeout_shim,
 )
 
 from ._install_sh_blocks import (
@@ -35,6 +38,7 @@ from ._install_sh_blocks import (
     run_extracted_install_blocks,
     write_stow_packages_stub,
 )
+from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS
 
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
 _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
@@ -257,6 +261,35 @@ class TestRenderInvokeBlockAbortsOnMissingBase:
         assert f"did not finish within its 5s cap (exit {cap_kill_status})" in result.stderr
         assert "Fix the error above" not in result.stderr
         assert "Re-run ./install.sh" in result.stderr
+
+    def test_hung_render_is_killed_by_the_cap_and_aborts_with_the_cap_kill_status(
+        self, tmp_path: Path
+    ) -> None:
+        """A stub that exits with a cap-kill status passes with or without the
+        timeout wrapper. A stub that outlasts the scaled cap passes only when
+        the block runs the render under `timeout`."""
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        stub = repo_dir / "claude" / ".claude" / "scripts" / "render-settings.sh"
+        stub.unlink()
+        stub.write_text(f"#!/bin/bash\nsleep {scaled_shim_sleep(TIMEOUT_SHIM_SLEEP_SECONDS)}\n")
+        stub.chmod(0o755)
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        if not write_scaled_timeout_shim(bin_dir):
+            pytest.skip("neither timeout(1) nor gtimeout(1) available")
+
+        with assert_cap_engaged(bin_dir, production_cap=5):
+            result = _run_blocks(
+                _render_block(),
+                home,
+                repo_dir,
+                extra_env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+            )
+
+        assert result.returncode == 124
+        assert "did not finish within its 5s cap (exit 124)" in result.stderr
 
     @pytest.mark.parametrize("cap_kill_status", [124, 137, 143])
     def test_cap_kill_without_a_settings_json_says_no_deny_rules_or_hooks_are_active(

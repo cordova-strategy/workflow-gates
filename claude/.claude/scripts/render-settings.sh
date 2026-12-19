@@ -33,6 +33,20 @@ OVERLAY_ENV_ALLOWED_NAMES_JSON='["ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", 
 # env.ANTHROPIC_MODEL from the prior file; docs/auto-mode.md describes that.
 OVERLAY_ALLOWED_KEYS_JSON='["autoMode", "env", "skillListingBudgetFraction"]'
 
+# Refuses when $1 (the effective uid) is root and $2 (a config dir) is not owned
+# by the running process's effective uid, since bash's -O never reads $1.
+# The mktemp+mv replace would otherwise leave a root-owned 0600 settings.json in
+# another user's profile. The root condition keeps a non-root user's
+# bind-mounted profile, owned by another uid, renderable.
+refuse_foreign_owned_config_dir() {
+  local effective_uid="$1"
+  local dir="$2"
+  if [[ "$effective_uid" -eq 0 && ! -O "$dir" ]]; then
+    echo "render-settings.sh: running as root, but $dir is not owned by root -- refusing to render; a root-owned settings.json there would be unreadable to the profile's own user; re-run as the owner of $dir" >&2
+    exit 1
+  fi
+}
+
 # Direct-invocation modes for tests: each prints one constant as JSON and exits
 # before any render logic runs, mirroring guard-settings-session-keys.sh's own
 # --print-guarded-keys mode.
@@ -50,6 +64,12 @@ if [[ "${1:-}" == "--print-env-allowed-names" ]]; then
 fi
 if [[ "${1:-}" == "--print-overlay-allowed-keys" ]]; then
   printf '%s\n' "$OVERLAY_ALLOWED_KEYS_JSON"
+  exit 0
+fi
+# Also for tests: runs the ownership refusal with a supplied uid, since a test
+# cannot become root. Usage: --check-config-dir-owner EUID DIR
+if [[ "${1:-}" == "--check-config-dir-owner" ]]; then
+  refuse_foreign_owned_config_dir "${2:?euid}" "${3:?dir}"
   exit 0
 fi
 
@@ -97,6 +117,8 @@ if [[ ! -f "$base_file" ]]; then
   echo "render-settings.sh: $base_file not found -- cannot render settings.json without it; run whatever stows claude-config into $config_dir first (a profile gets settings.base.json from the stow, not from this script; docs/scripts.md's stow-packages.sh entry describes the command that lists the stow packages)" >&2
   exit 1
 fi
+
+refuse_foreign_owned_config_dir "$EUID" "$config_dir"
 
 # Succeeds when $1 holds exactly one JSON object and fails when it does not.
 # Exits when jq itself could not run (status 126 or 127), since that says
