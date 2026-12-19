@@ -6,7 +6,9 @@ import subprocess
 
 import pytest
 from helpers import (
-    installed_locale_where,
+    IDEOGRAPHIC_SPACE_LOCALE_PROBE_CONDITION,
+    IDEOGRAPHIC_SPACE_PROBE_CHARACTER,
+    locale_that_counts_ideographic_space_as_space,
     no_gate_release_agents,
     plan_writer_agents,
     review_only_agents,
@@ -123,21 +125,12 @@ def test_args_lead_word_is_rejects_an_empty_word() -> None:
     assert _args_lead_word_is("", "") == 1
 
 
-def _locale_where_ideographic_space_is_space() -> str:
-    """An installed UTF-8 locale under which an unpinned `[[:space:]]` matches
-    U+3000, the exposure `local LC_ALL=C` removes. `C.UTF-8` is not guaranteed
-    to match, so a test that hardcodes it cannot tell the pinned helper from an
-    unpinned one."""
-    return installed_locale_where(
-        '[[ "$1" == [[:space:]] ]]', "\u3000", absent_message="no installed locale makes [[:space:]] match U+3000"
-    )
-
-
 @pytest.mark.parametrize(
     "separator",
     [
         # Discriminates only on a libc that counts U+00A0 as space; glibc does not.
         pytest.param("\u00a0", id="no_break_space"),
+        # Discriminates only if the locale probed on U+3000 also counts U+2003 as space.
         pytest.param("\u2003", id="em_space"),
         pytest.param("\u3000", id="ideographic_space"),
     ],
@@ -150,7 +143,7 @@ def _locale_where_ideographic_space_is_space() -> str:
     ],
 )
 def test_args_lead_word_is_ignores_non_ascii_whitespace_in_a_utf8_locale(separator: str, build_args) -> None:
-    locale = _locale_where_ideographic_space_is_space()
+    locale = locale_that_counts_ideographic_space_as_space()
     args = build_args(separator)
     assert _args_lead_word_is(args, "unrouted", env_overrides={"LC_ALL": locale}) == 1
 
@@ -158,15 +151,15 @@ def test_args_lead_word_is_ignores_non_ascii_whitespace_in_a_utf8_locale(separat
 def test_args_lead_word_is_leaves_the_caller_locale_unchanged() -> None:
     """The helper's LC_ALL=C is function-local, so it must not leak into the
     caller's own shell."""
-    locale = _locale_where_ideographic_space_is_space()
+    locale = locale_that_counts_ideographic_space_as_space()
     result = subprocess.run(
         [
             "bash",
             "-c",
             f'. {_LIB_SH}; export LC_ALL={locale}; '
-            '_lib_args_lead_word_is x unrouted; printf %s "$LC_ALL"; [[ "$1" == [[:space:]] ]]',
+            f'_lib_args_lead_word_is x unrouted; printf %s "$LC_ALL"; {IDEOGRAPHIC_SPACE_LOCALE_PROBE_CONDITION}',
             "bash",
-            "\u3000",
+            IDEOGRAPHIC_SPACE_PROBE_CHARACTER,
         ],
         capture_output=True,
         text=True,

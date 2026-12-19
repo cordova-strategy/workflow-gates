@@ -4034,6 +4034,19 @@ def locale_that_folds_ascii_capital_i_to_a_non_ascii_letter() -> str:
     )
 
 
+IDEOGRAPHIC_SPACE_LOCALE_PROBE_CONDITION = '[[ "$1" == [[:space:]] ]]'
+IDEOGRAPHIC_SPACE_PROBE_CHARACTER = "\u3000"
+
+
+def locale_that_counts_ideographic_space_as_space() -> str:
+    """An installed UTF-8 locale under which bash's `[[:space:]]` matches U+3000 (ideographic space),
+    the exposure an `LC_ALL=C` pin or a spelled-out ASCII blank set removes."""
+    return installed_locale_where(
+        IDEOGRAPHIC_SPACE_LOCALE_PROBE_CONDITION, IDEOGRAPHIC_SPACE_PROBE_CHARACTER,
+        absent_message="no installed locale makes [[:space:]] match U+3000",
+    )
+
+
 @contextmanager
 def live_process():
     """Yield the pid of a real process this context owns for its duration,
