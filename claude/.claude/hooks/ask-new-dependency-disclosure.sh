@@ -171,9 +171,7 @@ _emit_degraded_ask() {
 }
 
 # --- Step 5: on-disk pre-state size guard -------------------------------
-# Portable byte-count probe: GNU stat, then BSD/macOS stat, then wc -c --
-# same pattern as deny-data-file-reads.sh's file_size() (not shared via
-# _lib.sh; see that hook for the canonical form).
+# Portable byte-count probe: GNU stat, then BSD/macOS stat, then wc -c.
 _file_size() {
   local target="$1" size
   size=$(stat -c%s -- "$target" 2>/dev/null) \

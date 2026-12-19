@@ -383,9 +383,7 @@ _status_report_active_bypass() {
 }
 
 # _marker_mtime_epoch TARGET
-# Prints TARGET's mtime as a Unix epoch, GNU stat first then BSD/macOS stat --
-# same probe order as ask-new-dependency-disclosure.sh's _file_size (not
-# shared via _lib.sh; that hook's comment names this as the canonical form).
+# Prints TARGET's mtime as a Unix epoch, GNU stat first then BSD/macOS stat.
 # Capped at 5s via _lib_capped_for, the same rationale _lib_staged_diff_hash's
 # own _lib_capped wrapping carries: a check call (unlike write) reads state
 # it doesn't control, so a stalled stat must not hang the gate it's backing.
