@@ -6,6 +6,7 @@
 #
 # Provides:
 #   strip_ascii_blanks  — trims leading and trailing ASCII blanks (space, tab, newline, carriage return, vertical tab, form feed) from $1 into STRIP_ASCII_BLANKS_RESULT
+#     Requires an argument; under set -u a call with none aborts.
 #
 # The function sets a global instead of printing, so a large argument is never copied through a command substitution.
 

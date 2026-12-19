@@ -1,7 +1,3 @@
-"""Unit tests for _ascii-blank-lib.sh.
-
-These tests source _ascii-blank-lib.sh standalone and pin strip_ascii_blanks over its input matrix.
-"""
 from __future__ import annotations
 
 import subprocess
@@ -40,10 +36,7 @@ _NON_ASCII_WHITESPACE_CASES = [
 
 
 def _strip(value: str, *, locale: str = "C", cwd: Path | None = None) -> str:
-    """Source the lib, strip `value` (passed as "$1", so it needs no shell quoting) and return the result.
-
-    stdout is read as bytes: text mode would translate a CR in the result into a newline.
-    """
+    """stdout is read as bytes: text mode would translate a CR in the result into a newline."""
     full_script = f'set -euo pipefail\n. "{_LIB}"\nstrip_ascii_blanks "$1"\nprintf "%s" "$STRIP_ASCII_BLANKS_RESULT"\n'
     result = subprocess.run(
         ["bash", "-c", full_script, "bash", value],
@@ -148,7 +141,8 @@ class TestStripAsciiBlanks:
     def test_non_ascii_whitespace_is_not_stripped_under_the_c_locale(self, value, expected):
         assert _strip(value, locale="C") == expected
 
-    # The UTF-8 group fails on a revert of the explicit blank set to [[:space:]]; the C-locale group above is its control.
+    # Rows holding U+3000 discriminate here, the mixed row included, and the C-locale group above is a control.
+    # glibc's [[:space:]] does not match U+00A0, so the rows whose only non-ASCII whitespace is U+00A0 are controls too.
     @pytest.mark.parametrize(("value", "expected"), _NON_ASCII_WHITESPACE_CASES)
     def test_non_ascii_whitespace_is_not_stripped_under_a_utf8_locale(self, value, expected, utf8_locale):
         assert _strip(value, locale=utf8_locale) == expected
