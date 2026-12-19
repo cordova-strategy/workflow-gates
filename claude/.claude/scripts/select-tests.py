@@ -377,6 +377,7 @@ HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_announce_branch_review_history.py",
     DOC_COUNTS_TEST_PATH,
     "claude/.claude/hooks/tests/test_deny_reviewer_tree_mutation.py",
+    "claude/.claude/hooks/tests/test_deny_reviewer_tree_mutation_plan_writer.py",
     GLOBAL_CLAUDE_MD_GROUPS_TEST_PATH,
     "claude/.claude/hooks/tests/test_send_back_skipped_self_review.py",
 })

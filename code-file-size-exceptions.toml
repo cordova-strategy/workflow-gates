@@ -46,7 +46,7 @@ verdict = "structural exception"
 reason = "In-file reorganization and the gate for moving any cluster are recorded in #1117, which governs this file's shape and ceiling. No further seam is assessed here."
 
 ["claude/.claude/hooks/enforce-marker-script-shape.sh"]
-ceiling = 1129
+ceiling = 1130
 verdict = "split pending"
 seam = "Bash write-scan (`_bash_marker_fragment_candidates`, `_bash_marker_redirect_candidates`, `_script_op_scan`) apart from the shape matcher (`_marker_shape_match`, `_shape_match_denial_reason`)"
 
@@ -56,7 +56,7 @@ verdict = "split pending"
 seam = "Test families by concern: fire predicate (`test_fire_predicate_corpus`), pending-work detection (`test_dirty_tree_is_pending`), disable switches (`test_kill_switch_disables`), degraded environments (`test_jq_absent_exits_zero_empty_stdout`) and state sweep (`test_sweep_deletes_entries_older_than_30_days`)"
 
 ["claude/.claude/hooks/tests/test_agent_roster.py"]
-ceiling = 1385
+ceiling = 1448
 verdict = "split pending"
 seam = "Test-class families `TestReviewerAgentRoster`, `TestAgentFrontmatter`, `TestNoGateReleaseRosterSync`, `TestCisoReviewerSecurityBulletsPin` and `TestScratchExecutionSection`"
 
@@ -112,7 +112,7 @@ seam = "One test class, so the seam is test-method families inside `TestDenyPriv
 issue = 1531
 
 ["claude/.claude/hooks/tests/test_deny_reviewer_tree_mutation.py"]
-ceiling = 1623
+ceiling = 1616
 verdict = "split pending"
 seam = "Test-class families `TestFileWriteTools`, `TestBashGitWrites`, `TestBashInPlaceEditFamily`, `TestCommandWordResolution`, `TestKnownGapBypass` and `TestFullRoster`"
 
@@ -122,7 +122,7 @@ verdict = "split pending"
 seam = "Test-class families `TestPerFileShape` and `TestFaultInjection`"
 
 ["claude/.claude/hooks/tests/test_enforce_marker_script_shape.py"]
-ceiling = 4410
+ceiling = 4411
 verdict = "split pending"
 seam = "Test-class families following the hook's write-scan and shape-matcher halves: shape (`TestEnforceMarkerScriptShape`, `TestPrescriptionAllowlistAlignment`), gate-release authority (`TestGateReleaseAuthority`, `TestGateReleaseAuthorityFileWrites`) and ledger paths (`TestReviewLedgerAppendAuthority`, `TestReviewLedgerStatePaths`)"
 
@@ -132,7 +132,7 @@ verdict = "split pending"
 seam = "Test-method families inside `TestGuardSettingsSessionKeys`: top-level keys (`test_model_change_denies_commit`), nested keys (`test_nested_effort_level_changed_denies`), deny messages (`test_deny_message_names_both_nested_keys`) and passthrough (`test_non_commit_command_allows`). The per-key matrix in `TestEveryGuardedKeyDenies` and the fail posture in `TestHookFailurePosture` are already separate classes"
 
 ["claude/.claude/hooks/tests/test_hook_alignment.py"]
-ceiling = 3888
+ceiling = 3904
 verdict = "split pending"
 seam = "Test families by concern: class headers (`TestHookClassHeader`), gate behavior (`TestGateHookBehavior`), regex portability (`test_no_gnu_backslash_s_regex_extension`) and registration shape (`test_every_registered_hook_entry_has_type_and_command`)"
 issue = 1532
@@ -269,7 +269,7 @@ verdict = "split pending"
 seam = "The `append` subcommand arm (flag parsing, validation and row construction) apart from the `show`, `render` and `clear-stale` arms and the sweep helpers (`_sweep_archive_ledger_file`, `_sweep_stale_ledger_files`)"
 
 ["claude/.claude/scripts/select-tests.py"]
-ceiling = 1529
+ceiling = 1530
 verdict = "split pending"
 seam = "Rule tables (`DOMAIN_RULES`, `CROSS_DOMAIN_EXCEPTIONS`, `GLOBAL_TRIGGER_PATHS`) apart from git plumbing (`compute_changed_paths`), worker sizing (`compute_worker_count`, `pytest_subprocess_env`) and selection logging (`record_selection`)"
 issue = 1603
@@ -345,7 +345,7 @@ verdict = "split pending"
 seam = "Test-class families by concern: preconditions and scope (`TestPreconditionRefusals`, `TestScopeGuard`, `TestLocalOptOut`), marketplace (`TestMarketplacePrecondition`, `TestLocalFiltersRunBeforeMarketplaceListing`), install (`TestInstallArgv`, `TestInstallCapKill`), lock and ceiling (`TestLock`, `TestWallClockCeiling`), audit log (`TestAuditLogFields`, `TestAuditLogConcurrency`, `TestAuditLogSizeCap`)"
 
 ["claude/.claude/scripts/tests/test_render_settings.py"]
-ceiling = 3063
+ceiling = 3179
 verdict = "split pending"
 seam = "Test-class families by render concern: overlay merge and validation (`TestOverlayMerge`, `TestOverlayValidation`, `TestOverlayAllowlist`, `TestOverlayValueShapes`), write path and idempotency (`TestWritePathFailures`, `TestIdempotency`, `TestRefusalPreservesPriorRender`), carry-forward (`TestThemeTuiPreservation`, `TestShallowCarryForward`), base and overlay disjointness (`TestBaseOverlayDisjointness`, `TestBaseOwnedKeysBinding`, `TestBaseOverlayDisjointnessAtRuntime`) and stderr disclosure (`TestStderrDisclosure`, `TestDisclosureNamesNonDefaultProfile`)"
 
@@ -355,7 +355,7 @@ verdict = "split pending"
 seam = "Test-class families by flag and mode: launch mode (`TestLaunchMode`), flags (`TestCwdFlag`, `TestModelFlag`), consume-only mode and index (`TestConsumeOnlyMode`, `TestConsumedIndex`), config fallback (`TestLegacyConfigDirFallback`), skip behavior (`TestSkipIfBytesExceedPathMax`, `TestSkipCallSiteWiring`)"
 
 ["claude/.claude/scripts/tests/test_resume_context_same_session.py"]
-ceiling = 1963
+ceiling = 1939
 verdict = "split pending"
 seam = "Test-class families by invocation shape: no argument (`TestNoArgument`), explicit argument (`TestExplicitArgument`), verdicts and targets (`TestVerdictsAndTargets`), pending set and consume (`TestPendingSet`, `TestConsume`), round trip and contracts (`TestRoundTrip`, `TestSkillContract`, `TestHookMatcherSemantics`)"
 
@@ -501,7 +501,7 @@ verdict = "split pending"
 seam = "Scan-root and project scope (`resolve_scan_roots`, `_resolve_project_scope`, `_resolve_cost_roots`), scoped session iteration (`_iter_scoped_sessions`, `_iter_project_dir_sessions`), branch attribution (`_session_branch_context`, `_attributed_branch`, `_pre_branch_run`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4719
+ceiling = 4732
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 

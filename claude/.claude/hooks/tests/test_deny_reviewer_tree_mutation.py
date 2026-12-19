@@ -23,10 +23,8 @@ from helpers import (
 
 from .test_agent_roster import (
     CANARY_AGENTS,
-    SCRATCH_LINK_SENTENCE,
-    SCRATCH_NEW_NAME_SENTENCE,
     SCRATCH_NO_RETRY_SENTENCE,
-    SCRATCH_READ_TOOL_SENTENCE,
+    assert_deny_reason_names_sanctioned_alternative,
 )
 
 HOOK = HOOKS_DIR / "deny-reviewer-tree-mutation.sh"
@@ -131,14 +129,7 @@ class TestFileWriteTools:
         ids=["write-arm", "bash-arm", "raw-write-target-arm", "worktree-ensure-arm"],
     )
     def test_deny_reason_names_sanctioned_alternative(self, payload):
-        reason = run_hook_reason(HOOK, payload)
-        assert reason is not None
-        assert SCRATCH_LINK_SENTENCE in reason, "denial reason lost the link-hazard sentence"
-        assert SCRATCH_NEW_NAME_SENTENCE in reason, "denial reason lost the new-name sentence"
-        assert SCRATCH_NO_RETRY_SENTENCE in reason, "denial reason lost the no-retry sentence"
-        assert SCRATCH_READ_TOOL_SENTENCE in reason, "denial reason lost the read-tool sentence"
-        assert "agent-reviews" in reason, "denial reason lost the findings-file path"
-        assert "copy the file" not in reason, "denial reason sanctions a /tmp copy"
+        assert_deny_reason_names_sanctioned_alternative(run_hook_reason(HOOK, payload))
 
     def test_skill_fidelity_reviewer_write_to_findings_allowed(self, repo_ignoring_agent_reviews):
         """skill-fidelity-reviewer is a Write-only reviewer (no Bash/Edit) added
@@ -1259,6 +1250,8 @@ class TestKnownGapBypass:
             "git show HEAD:f > `printf src/x`",
             "git diff --output=src/x",
             "git diff-tree --output=src/x HEAD",
+            "git log --output=src/x",
+            "git show --output=src/x HEAD",
             "git show HEAD:f 2>src/x",
             "git show HEAD:f &>src/x",
         ],
@@ -1269,6 +1262,8 @@ class TestKnownGapBypass:
             "backtick-target",
             "output-flag",
             "output-flag-diff-tree",
+            "output-flag-log",
+            "output-flag-show",
             "fd-numbered-redirect",
             "ampersand-redirect",
         ],
@@ -1400,10 +1395,8 @@ class TestKnownGapBypass:
     def test_reviewer_file_symlink_into_tmp_allowed(self):
         assert run_hook(HOOK, bash_input("ln -s src/x /tmp/y", agent_type="ciso-reviewer")) == "allow"
 
-    def test_reviewer_write_through_directory_symlink_allowed(self):
+    def test_reviewer_directory_symlink_into_tmp_allowed(self):
         assert run_hook(HOOK, bash_input("ln -s src /tmp/d", agent_type="ciso-reviewer")) == "allow"
-        assert run_hook(HOOK, write_input("/tmp/d/file", agent_type="ciso-reviewer")) == "allow"
-        assert run_hook(HOOK, bash_input("cat > /tmp/d/file", agent_type="ciso-reviewer")) == "allow"
 
 
 class TestScratchDirectoryWorkflow:

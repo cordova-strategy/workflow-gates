@@ -34,6 +34,8 @@ from ._cursor_gates_helpers import (
     GATE_DENYING_TYPES_TEXT,
     GATE_MALFORMED_FAULT_TEXT,
     LONG_SUBAGENT_ID,
+    NO_BASH_QUOTED,
+    NO_BASH_TYPE,
     NO_PARENT_FLAG_TEXT,
     PARENT_ID,
     PASSING_TOOLS,
@@ -97,10 +99,10 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 GATED_TOOLS = ("Write", "Delete", "Shell", "Task")
 # The tool map's passthrough tools: its WebFetch and WebSearch entries, and a name under its `MCP:` prefix class.
 PASSTHROUGH_TOOLS = ("MCP:fixture-tool", "WebFetch", "WebSearch")
-# Spelled out from the `tools:` line of claude/.claude/agents/staff-sdet.md and of comment-discipline-reviewer.md.
+# Spelled out from the `tools:` line of claude/.claude/agents/staff-sdet.md. The no-Bash type's list is the shared table's.
 REVIEWER_PAIR_TABLE = {
     "staff-sdet": ["Read", "Grep", "Glob", "Bash", "Write"],
-    "comment-discipline-reviewer": ["Read", "Grep", "Glob", "Write"],
+    NO_BASH_TYPE: AGENT_TOOLS_TABLE[NO_BASH_TYPE],
 }
 # Recorded tables the shim's shape check must refuse: a table that is not an object, and a type mapped to a string, to a list
 # holding a number and to an object.
@@ -220,11 +222,11 @@ class TestAgentAttribution:
 
     def test_a_marked_call_under_a_restricted_entry_is_checked_as_that_entry(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
+        plant_entry(env, NO_BASH_TYPE, LONG_SUBAGENT_ID)
         root = _workspace(tmp_path)
         shell = _marked_verdict(env, tmp_path, root, "Shell")
         assert is_deny(shell)
-        assert PLAN_WRITER_QUOTED in shell["agent_message"]
+        assert NO_BASH_QUOTED in shell["agent_message"]
         assert STALE_ENTRY_HEADING_TEXT in shell["agent_message"]
         assert RUNNING_SIBLING_TEXT not in shell["agent_message"]
         assert _marked_verdict(env, tmp_path, root, "Read") == {}
@@ -235,7 +237,7 @@ class TestAgentAttribution:
         """Catches a reader of these two workspace files only, not one of `~/.cursor/agents/` or of a git toplevel above a
         subdirectory `cwd`."""
         env = gates_env(tmp_path)
-        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
+        plant_entry(env, NO_BASH_TYPE, LONG_SUBAGENT_ID)
         root = _workspace(tmp_path)
         payload = marked({**tool_call(root, "Shell"), "cwd": str(root)})
         assert str(root) in payload["workspace_roots"]
@@ -243,12 +245,12 @@ class TestAgentAttribution:
         control = decision(run_classify(env, tmp_path, payload))
         assert is_deny(control), control
         assert "the allowlist table does not permit the tool" in control["agent_message"]
-        assert PLAN_WRITER_QUOTED in control["agent_message"]
+        assert NO_BASH_QUOTED in control["agent_message"]
         assert STALE_ENTRY_HEADING_TEXT in control["agent_message"]
         # With no `tools:` line, a reader that took either file would give the agent every tool.
         for agents_directory in (root / ".claude" / "agents", root / ".cursor" / "agents"):
             agents_directory.mkdir(parents=True)
-            (agents_directory / f"{PLAN_WRITER_TYPE}.md").write_text(f"---\nname: {PLAN_WRITER_TYPE}\n---\n")
+            (agents_directory / f"{NO_BASH_TYPE}.md").write_text(f"---\nname: {NO_BASH_TYPE}\n---\n")
 
         shared_name = decision(run_classify(env, tmp_path, payload))
 
@@ -263,7 +265,10 @@ class TestAgentAttribution:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         payload = write_call(root)
-        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID, parent_id=payload["conversation_id"])
+        plant_entry(env, WEB_TOOLS_TYPE, LONG_SUBAGENT_ID, parent_id=payload["conversation_id"])
+        control = decision(run_classify(env, tmp_path, marked(payload, parent_id=payload["conversation_id"])))
+        assert is_deny(control), control
+        assert f'the tool "Write" {GATE_DENYING_TYPES_TEXT} "{WEB_TOOLS_TYPE}"' in control["agent_message"]
         assert decision(run_classify(env, tmp_path, payload)) == {}
 
     def test_a_restricted_childs_permitted_tool_and_the_allow_side_pass(self, tmp_path: Path) -> None:
@@ -290,16 +295,16 @@ class TestAgentAttribution:
         env = gates_env(tmp_path, table=REVIEWER_PAIR_TABLE)
         root = _workspace(tmp_path)
         shell = marked(shell_pre_payload(root, "ls"))
-        plant_entry(env, "comment-discipline-reviewer", "reviewer-without-bash")
+        plant_entry(env, NO_BASH_TYPE, "reviewer-without-bash")
         alone = decision(run_classify(env, tmp_path, shell))
         assert is_deny(alone), alone
-        assert '"comment-discipline-reviewer"' in alone["agent_message"]
+        assert NO_BASH_QUOTED in alone["agent_message"]
         clear_active_sets(env)
         plant_entry(env, "staff-sdet", "reviewer-with-bash")
         web_fetch = decision(run_classify(env, tmp_path, marked(_passthrough_call(root, "WebFetch"))))
         assert is_deny(web_fetch), web_fetch
         assert '"staff-sdet"' in web_fetch["agent_message"]
-        plant_entry(env, "comment-discipline-reviewer", "reviewer-without-bash")
+        plant_entry(env, NO_BASH_TYPE, "reviewer-without-bash")
 
         pair = decision(run_classify(env, tmp_path, shell))
 
@@ -333,7 +338,6 @@ class TestAgentAttribution:
         assert GATE_ANY_RULE_SENTENCE in task["agent_message"]
         assert STALE_ENTRY_SENTENCE_TEXT in task["agent_message"]
         assert RUNNING_SIBLING_TEXT in task["agent_message"]
-        assert _marked_verdict(env, tmp_path, root, "Shell") == {}
         for one_type in one_type_sets:
             assert is_deny(one_type), one_type
             assert PLAN_WRITER_QUOTED in one_type["agent_message"]
@@ -390,7 +394,7 @@ class TestAgentAttribution:
         "spelled_out",
         [
             REVIEWER_PAIR_TABLE,
-            {name: AGENT_TOOLS_TABLE[name] for name in (REVIEW_ONLY_TYPE, PLAN_WRITER_TYPE, CODE_WRITER_TYPE)},
+            {name: AGENT_TOOLS_TABLE[name] for name in (REVIEW_ONLY_TYPE, PLAN_WRITER_TYPE, NO_BASH_TYPE, CODE_WRITER_TYPE)},
         ],
         ids=["reviewer-pair", "roster"],
     )
@@ -775,10 +779,10 @@ class TestAgentAttribution:
 
     def test_an_entry_with_an_unknown_third_key_reads_as_that_entry(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
-        plant_entry(env, PLAN_WRITER_TYPE, "x", extra={"future_key": [1, 2]})
+        plant_entry(env, NO_BASH_TYPE, "x", extra={"future_key": [1, 2]})
         output = _marked_verdict(env, tmp_path, _workspace(tmp_path), "Shell")
         assert is_deny(output)
-        assert PLAN_WRITER_QUOTED in output["agent_message"]
+        assert NO_BASH_QUOTED in output["agent_message"]
 
     def test_an_entry_over_the_size_cap_reads_as_unreadable_and_one_at_the_cap_reads(self, tmp_path: Path) -> None:
         """Both entries are valid JSON padded with trailing blanks, so only their size differs."""
@@ -971,9 +975,21 @@ class TestAgentAttribution:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         payload = marked(file_tool_payload(root, "Delete", str(root / DELETE_CASES[case_id])))
-        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
+        plant_entry(env, NO_BASH_TYPE, LONG_SUBAGENT_ID)
         denied = decision(run_classify(env, tmp_path, payload))
         assert is_deny(denied)
-        assert PLAN_WRITER_QUOTED in denied["agent_message"]
+        assert NO_BASH_QUOTED in denied["agent_message"]
         plant_entry(env, CODE_WRITER_TYPE, LONG_SUBAGENT_ID)
         assert decision(run_classify(env, tmp_path, payload)) == {}
+        # A plan-writer's `tools:` line holds Bash, so its Delete passes this gate. The Delete is then an uninspected `rm`, an
+        # accepted gap that deny-plan-writer-off-plan-writes.sh's header lists.
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
+        assert decision(run_classify(env, tmp_path, payload)) == {}
+
+    def test_a_plan_writers_shell_call_passes_the_agent_tools_gate(self, tmp_path: Path) -> None:
+        env = gates_env(tmp_path)
+        plant_entry(env, PLAN_WRITER_TYPE, LONG_SUBAGENT_ID)
+
+        shell = _marked_verdict(env, tmp_path, _workspace(tmp_path), "Shell")
+
+        assert shell == {}

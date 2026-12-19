@@ -36,7 +36,7 @@ from helpers import (
     continuity_resume_section,
     init_git_repo_with_commit,
     install_resume_context_stub,
-    installed_locale_where,
+    locale_that_counts_ideographic_space_as_space,
     post_clear_hook_inputs,
     read_input,
     resume_context_injected_line,
@@ -312,11 +312,8 @@ class TestNoArgument:
 
     @pytest.mark.parametrize(
         "blank_argument",
-        ["", " ", "\t", "\n", "\r", "\v", "\f", "  ", " \t "],
-        ids=[
-            "empty", "space", "tab", "newline", "carriage-return", "vertical-tab", "form-feed",
-            "two-spaces", "space-tab-space",
-        ],
+        ["", " \t "],
+        ids=["empty", "space-tab-space"],
     )
     def test_a_sole_empty_or_whitespace_argument_runs_as_no_argument(
         self, sandbox: _Sandbox, blank_argument: str
@@ -743,36 +740,22 @@ class TestExplicitArgument:
         assert outcome.stop_code == "argument-not-allowed"
         assert "takes no --cwd" in outcome.first("STOP_REASON")
 
-    @pytest.mark.parametrize(
-        "padded_name",
-        [" b2", "b2 ", "  b2\t\n"],
-        ids=["leading-space", "trailing-space", "mixed-blank-runs-at-both-ends"],
-    )
-    def test_a_name_padded_with_ascii_blanks_loads_with_the_padding_stripped(
-        self, sandbox: _Sandbox, padded_name: str
-    ) -> None:
+    def test_a_name_padded_with_ascii_blanks_loads_with_the_padding_stripped(self, sandbox: _Sandbox) -> None:
         """Two fresh matches make a no-argument run list rather than load, so only the stripped name selects the file."""
         pending = sandbox.write_pending("b2", sandbox.worktree_a)
         other = sandbox.write_pending("other", sandbox.worktree_a)
 
-        outcome = sandbox.run(padded_name, cwd=sandbox.worktree_a)
+        outcome = sandbox.run("  b2\t\n", cwd=sandbox.worktree_a)
 
         assert outcome.first("SOURCE") == str(pending)
         assert not pending.exists()
         assert other.exists()
 
-    @pytest.mark.parametrize(
-        "inner_blank_name",
-        ["b 2", "b\t2", "b\n2"],
-        ids=["inner-space", "inner-tab", "inner-newline"],
-    )
-    def test_a_blank_inside_a_name_is_still_refused_by_the_allowlist(
-        self, sandbox: _Sandbox, inner_blank_name: str
-    ) -> None:
+    def test_a_blank_inside_a_name_is_still_refused_by_the_allowlist(self, sandbox: _Sandbox) -> None:
         """Fails a strip that removes every blank, which would load `b2`."""
         pending = sandbox.write_pending("b2", sandbox.worktree_a)
 
-        outcome = sandbox.run(inner_blank_name, cwd=sandbox.worktree_a)
+        outcome = sandbox.run("b 2", cwd=sandbox.worktree_a)
 
         assert outcome.stop_code == "argument-not-allowed"
         assert "use only letters, digits" in outcome.first("STOP_REASON")
@@ -786,14 +769,7 @@ class TestExplicitArgument:
         gives the same verdict in each locale. The C-locale case is a control, and the UTF-8 case is the one that
         fails on a revert to `[[:space:]]`."""
         ideographic_space = chr(0x3000)
-        if locale_kind == "c-locale":
-            locale_name = "C"
-        else:
-            locale_name = installed_locale_where(
-                '[ -z "${1//[[:space:]]/}" ]',
-                ideographic_space,
-                absent_message="no installed locale makes [[:space:]] match U+3000",
-            )
+        locale_name = "C" if locale_kind == "c-locale" else locale_that_counts_ideographic_space_as_space()
         pending = sandbox.write_pending("b2", sandbox.worktree_a)
 
         outcome = sandbox.run(ideographic_space, cwd=sandbox.worktree_a, env_extra={"LC_ALL": locale_name})

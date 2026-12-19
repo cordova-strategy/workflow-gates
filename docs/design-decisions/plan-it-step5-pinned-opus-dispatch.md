@@ -2,6 +2,8 @@
 
 *2026-08-22. Formerly `docs/design-decisions.md` §30.*
 
+**Partially superseded by [plan-architect-holds-gated-bash.md](plan-architect-holds-gated-bash.md) (2026-12-16):** the statement that `plan-architect` holds no `Bash` is no longer current. It now holds a gated `Bash`.
+
 **Partially superseded by [plan-architect-writes-its-own-plan-sections.md](plan-architect-writes-its-own-plan-sections.md) (2026-10-05):** the `tools: Read, Grep, Glob` pin and the paragraph stating that `plan-architect` holds no `Edit` are no longer current. The agent now holds `Edit` and writes its own plan sections. The Opus pin and both residual risks stand. For the second residual risk the mechanism changed. The agent writes its sections directly by default. The session inserts them verbatim only in the fallback. That risk is now bounded by three controls. The Context hash covers text above `## Approach` only. The gate's path rule confines the write. `/plan-review` reviews the result.
 
 A whole-session `--model opus` anchor escalates every inheriting subagent dispatch and every low-judgment turn, not only Step 5's design synthesis. `/plan-it` Step 5 now dispatches a new repo-owned agent, `claude/.claude/agents/plan-architect.md`, isolating the escalation to that one call: an explicit `model: "opus"` per-dispatch parameter, on every run regardless of the session's own model.
