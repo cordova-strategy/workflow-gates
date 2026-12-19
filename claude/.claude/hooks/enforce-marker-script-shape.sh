@@ -204,8 +204,9 @@
 #     - A `--decided-by plan-architect` row, and a DEFER row, from a
 #       non-roster agent stay allowed. That is a decision, not an omission:
 #       `general-purpose` is the delegated review orchestrator and logs rows
-#       the way the dispatcher would, and plan-architect holds no Bash tool,
-#       so only a dispatcher can log its decision.
+#       the way the dispatcher would, and plan-architect is a roster agent,
+#       denied the literal `review-ledger.sh append` text shape. This header's
+#       residual lists name the shapes that text match misses.
 #     - An `ADDRESS --ref` row from a non-roster agent stays allowed, even one
 #       that retires an engineer decision, an enforcement-invariant one
 #       included. The next `render` then drops that decision's PR-body row.

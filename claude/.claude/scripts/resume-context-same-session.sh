@@ -40,6 +40,8 @@ SCRIPT_DIR=$(dirname "$0")
 . "$SCRIPT_DIR/../hooks/_lib.sh"
 # shellcheck source=_worktree-lib.sh
 . "$SCRIPT_DIR/_worktree-lib.sh"
+# shellcheck source=_ascii-blank-lib.sh
+. "$SCRIPT_DIR/_ascii-blank-lib.sh"
 
 CONSUMER="${RESUME_CONTEXT_CONSUMER:-$SCRIPT_DIR/resume-context.sh}"
 CANDIDATE_CAP=5
@@ -426,17 +428,12 @@ if ! _lib_passes_path_char_allowlist "$CONFIG_DIR"; then
 fi
 
 # A typed /resume-context can pass its argument padded with ASCII blanks, or only blanks when bare.
-# The set is spelled out, since [[:space:]] follows LC_CTYPE and would give a locale-dependent verdict.
-# The trailing strip costs about body length times trailing blanks (measured once: about 2 s for 16 KB in total,
-# an 8 KB body plus 8 KB of trailing blanks, under bash 5.3).
-# The engineer's typed text sets those lengths, and on the residual routes in docs/scripts.md the model's text does.
-# The cost is CPU time on this one run, which is accepted.
-ASCII_BLANKS=$' \t\n\r\v\f'
+# The strip's CPU cost depends on the argument's blank padding and length (see _ascii-blank-lib.sh) and is accepted for this one run.
+# The engineer's typed text sets both, and on the residual routes in docs/scripts.md the model's text does.
 if [ "$#" -eq 1 ]; then
-  STRIPPED_ARGUMENT=${1#"${1%%[!"$ASCII_BLANKS"]*}"}
-  STRIPPED_ARGUMENT=${STRIPPED_ARGUMENT%"${STRIPPED_ARGUMENT##*[!"$ASCII_BLANKS"]}"}
-  if [ -n "$STRIPPED_ARGUMENT" ]; then
-    set -- "$STRIPPED_ARGUMENT"
+  strip_ascii_blanks "$1"
+  if [ -n "$STRIP_ASCII_BLANKS_RESULT" ]; then
+    set -- "$STRIP_ASCII_BLANKS_RESULT"
   else
     set --
   fi
