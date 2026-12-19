@@ -64,8 +64,9 @@
 #         An Edit to that link changes the linked file only if the Edit tool writes in place, which is unverified.
 #       - A create verb deny-reviewer-tree-mutation.sh does not inspect, such as `touch`, `install` or `dd of=`, can make a new file under .claude/plans/.
 #         This gate then sees an existing file, so its bar on an Edit that names a missing file does not stop a later Edit there.
-#       - A nested `claude -p` session carries no agent type, so no agent-keyed gate, this one included, sees its calls.
-#         It is a top-level session, so the plan-writer's `tools:` line does not bound it.
+#       - A nested `claude -p` session carries no agent identity, so no agent-keyed gate, this one included, sees its calls.
+#         Its payload carries no `agent_id`, per `enforce-marker-script-shape.sh`'s header.
+#         Whether the plan-writer's `tools:` line bounds it is unverified.
 #     plan-architect.md's Bash paragraphs are the current mitigation.
 #     They carry a subset of the persona scratch rules.
 #

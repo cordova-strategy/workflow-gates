@@ -1118,15 +1118,12 @@ class TestPlanWriterAgentsHoldOnlyPlanEditingAndGatedBashTools:
 
     def test_every_bash_holding_plan_writer_carries_the_bash_rules(self):
         """The reviewer gate does not inspect the writes of a program a plan-writer runs, so the prose is
-        their only control. A plan-writer that holds Bash carries these rules in the opening text that
-        governs every mode: the bare-command, no-test-or-lint, denial-is-final, explicit-write-path and
-        no-network-or-credentials rules, plus the link rule and its own scratch-directory rule. A sentence
-        that survives only in a later mode section does not count."""
+        their only control. A sentence that survives only in a later mode section does not count."""
         agent_paths = {path.stem: path for path in TestAgentFrontmatter._AGENT_AND_PLUGIN_FILES}
         bash_holders = [
             agent_name
             for agent_name in plan_writer_agents()
-            if "Bash" in _declared_tool_names(agent_paths[agent_name])
+            if _agent_holds_bash(agent_paths[agent_name])
         ]
         assert bash_holders, "no plan-writer holds Bash, so this test would pass vacuously"
         shared_sentences = (

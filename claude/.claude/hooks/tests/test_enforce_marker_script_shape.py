@@ -2895,11 +2895,12 @@ class TestReviewLedgerAppendAuthority:
         }
         assert script_ops == set(LEDGER_SCRIPT_OPS_GATED_FOR_ROSTER)
 
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
     @pytest.mark.parametrize(("op", "gated"), sorted(LEDGER_SCRIPT_OPS_GATED_FOR_ROSTER.items()))
-    def test_roster_decision_for_each_script_op_matches_its_classification(self, op, gated):
+    def test_roster_decision_for_each_script_op_matches_its_classification(self, op, gated, agent_type):
         assert run_hook(
             ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
-            bash_input(f"{LEDGER} {op}", agent_type="code-writer"),
+            bash_input(f"{LEDGER} {op}", agent_type=agent_type),
         ) == ("deny" if gated else "allow")
 
 
