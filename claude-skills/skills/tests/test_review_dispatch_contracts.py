@@ -12,6 +12,7 @@ from _skill_md_helpers import (
     _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
     _CODE_REVIEW_RIPPLE_HEADING,
     _CODE_REVIEW_SKILL_PATH,
+    _PLAN_IT_STEP5_HEADING,
     _PLAN_REVIEW_SKILL_PATH,
     _ROUTING_MD_PATH,
     _ROUTING_ROLES_HEADING,
@@ -435,6 +436,7 @@ def test_routing_spawn_step_states_ledger_instruction_passed_as_literal_text() -
 
 _CODE_REVIEW_STEP_1_HEADING = "## Step 1 — Implementation-fitness gate"
 _PLAN_REVIEW_OUTPUT_HEADING = "## Output format"
+_BASE_CHECKLIST_HEADING = "## Base checklist"
 
 # The field and value constants below are shared by the pins and by `_DECLARATION_BLOCK_TEXT`.
 # That text is built from them, so renaming one in only one place fails a test.
@@ -489,6 +491,11 @@ _ROUTING_CISO_BULLET = (
     "the reviewer skip rule above names and that declaration puts the change outside `ciso-reviewer`'s threat model. "
     f"{_CISO_SKIP_NAMING_SENTENCE} {_CISO_DEFAULT_FIRE_SENTENCE}"
 )
+# The tag pair that plan-review Step 4's tripwire and plan-it Step 5's clause must both carry.
+_BACKING_TAGS = "`[verified` or `[engineer-verified`"
+# The plan-review base-checklist item ids that ROUTING.md's reviewer question and ledger cross-check pins name.
+_DECISION_RATIONALE_ITEM_ID = "B14"
+_EVIDENCE_ITEM_ID = "B5"
 _FIDELITY_CARVE_OUT_CLAUSE = (
     f"whose carve-out needs {_SKIP_FIRST_VALUES} does not count as matched when the diff genuinely meets that carve-out."
 )
@@ -563,6 +570,36 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
     ),
     (
         _PLAN_REVIEW_SKILL_PATH,
+        _STEP4_HEADING,
+        "Plan uses a mechanism heavier, more invasive, or wider-scope than the task needs. "
+        "Required: **at least two** lighter primitives named from the source documentation, "
+        "each with a one-sentence reason it fails.",
+    ),
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP5_HEADING,
+        "If a mechanism is heavier, more privileged, more invasive, or wider-scope than the task requires, "
+        "enumerate at least two lighter primitives from the source documentation/system and justify in one sentence "
+        "why each fails, anchored to the row it replaces; fewer than two found means re-read the source asking "
+        "\"what mechanisms exist that do NOT require this heavier choice?\" before continuing.",
+    ),
+    (
+        _PLAN_REVIEW_SKILL_PATH,
+        _STEP4_HEADING,
+        "If a lighter primitive's rejection cites rows but none of them tagged "
+        f"{_BACKING_TAGS}, the foundation is the finding, not the hardening on top of it. "
+        "A rejection citing no row does not fire. Fewer than two named still fires.",
+    ),
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP5_HEADING,
+        f"A reason resting on a fact that no {_BACKING_TAGS} row backs rejects nothing: "
+        "verify the fact, adopt the primitive, or return the check as an open decision.",
+    ),
+    (_PLAN_REVIEW_SKILL_PATH, _BASE_CHECKLIST_HEADING, f"{_DECISION_RATIONALE_ITEM_ID}. **Missing decision rationale**"),
+    (_PLAN_REVIEW_SKILL_PATH, _BASE_CHECKLIST_HEADING, f"{_EVIDENCE_ITEM_ID}. **Evidence and verification**"),
+    (
+        _PLAN_REVIEW_SKILL_PATH,
         _PLAN_REVIEW_OUTPUT_HEADING,
         "Step 4's `declared:` value, and which plan sections/phases were reviewed.",
     ),
@@ -608,6 +645,14 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
     ),
     (
         _ROUTING_MD_PATH,
+        _ROUTING_ROLES_HEADING,
+        "When the plan rejects a lighter primitive, also put this question, word for word, to each domain reviewer: "
+        "\"For each lighter primitive the plan rejects, does the plan's reason hold in your domain? "
+        f"File each reason that does not hold under {_DECISION_RATIONALE_ITEM_ID}, "
+        "naming the primitive and the check that would settle it.\"",
+    ),
+    (
+        _ROUTING_MD_PATH,
         _ROUTING_LEDGER_CROSS_CHECK_HEADING,
         "In every round, a first review included, when any ledger row carries the marker the next paragraph "
         "names, copy the next paragraph and its list into every spawned domain reviewer's prompt as literal text. "
@@ -617,7 +662,7 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
         "**Previously-settled, now reopened**: "
         "- Give no finding on a marked row for the text its marker names. "
         "- For the marked text, check only that row N is a later row that supports the marker. "
-        "Treat a marker that row N does not support as an ordinary B5 finding. "
+        f"Treat a marker that row N does not support as an ordinary {_EVIDENCE_ITEM_ID} finding. "
         "- As the one exception to the no-finding rule, flag to the human, and do not resolve, "
         "a marker that names an `[engineer-verified: \"<quote>\"]` "
         "row's quoted content, or any part of a bare `[engineer-verified]` row's claim, while row N carries "
