@@ -36,6 +36,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 - **The armed `deny-data-file-reads.sh` Read gate denies more data-file shapes, and the worktree lock guard's deny for a live holder changes its advice.**
   - `deny-data-file-reads.sh` now also denies a name matching `*.jsonl.<suffix>`, the shape of an archived `.jsonl` copy. The pattern also matches names such as `schema.jsonl.md`.
   - It now judges a symlink's resolved target against every rule it applies to the given path: the data-file extension, the archived-copy name, `Downloads/`, the 5 MB size cap and the configured globs. It denies a symlink whose target exists but that it cannot resolve.
+  - A Read path given in `~/` form is now also judged as the same path under `$HOME`. The 5 MB size cap applies to it, and a configured glob is matched against both forms, so an absolute glob under the home directory now denies it. The `deny-data-file-reads.sh` header notes what is unverified about Read's own `~/` handling.
   - A Claude Code session that meets a live holder whose lock is the one Claude Code writes on an `isolation: worktree` subagent's worktree, or whose text is not what the guard writes, is now told to ask the engineer, where it was told to wait for the holder to finish. It is still told it can work in a different worktree.
   - A Claude Code session that meets the guard's own lock held by a live process is still told to wait for it to finish.
   - The change is live on `git pull`.

@@ -72,9 +72,8 @@
 # a loop) gets no resolved-name judgment and is allowed unless another rule
 # matches.
 # A symlink in an ancestor directory of the path is not resolved.
-# The probes `[ -L ]`, `[ -e ]`, `[ -f ]`, `readlink`, `stat` and `wc` are
-# uncapped, so a hung mount stalls the Read until the harness timeout, which
-# denies.
+# The hook's filesystem probes are uncapped, so a hung mount stalls the Read
+# until the harness timeout, which denies.
 # This hook is a tripwire against the *accidental* Read of a data
 # dump — defense-in-depth, not an airtight gate. The airtight control is
 # machine segmentation (no PHI on the box), which is policy — see
