@@ -966,9 +966,10 @@ to hold PII/PHI or live credentials:
   check and before `onFailure`, and neither can detect it. No gate exists to
   protect user-writable PATH directories such as `~/.local/bin` or Homebrew's
   bin directory. `deny-reviewer-tree-mutation.sh`, a tree-mutation guard, also
-  denies its review-only roster some writes there, but only in the shapes its
-  header lists. Its Known gaps name shapes it leaves open, such as `ln`. Where
-  Homebrew installed the intended `bash`, it sits in that bin directory itself.
+  denies its review-only roster, and a plan-writer agent's `Bash` calls, some
+  writes there, but only in the shapes its header lists. Its Known gaps name
+  shapes it leaves open, such as `ln`. Where Homebrew installed the intended
+  `bash`, it sits in that bin directory itself.
   `install.sh`'s `ensure_local_bin_on_path` can add a shell rc line that
   prepends `~/.local/bin` to PATH.
 

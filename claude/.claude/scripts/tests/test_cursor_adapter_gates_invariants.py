@@ -16,6 +16,7 @@ from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, _hook_class, build_path_wi
 
 from ._cursor_gates_helpers import (
     ADAPTER_DIR,
+    AGENT_TOOLS_TABLE,
     ATTRIBUTE_START_LABEL,
     ATTRIBUTE_STOP_LABEL,
     GATE,
@@ -25,6 +26,7 @@ from ._cursor_gates_helpers import (
     GATE_EVERY_RULE_SENTENCE,
     GATE_JQ_UNAVAILABLE_TEXT,
     GATE_MALFORMED_FAULT_TEXT,
+    NO_BASH_TYPE,
     PROCESS_TIMEOUT_SECONDS,
 )
 
@@ -39,8 +41,8 @@ HUNG_JQ_BOUND_SECONDS = 20
 VALID_PAYLOAD = {
     "tool_name": "Bash",
     "tool_input": {"command": "ls"},
-    "agents": [{"agent_type": "plan-architect", "agent_id": "a"}],
-    "agent_tools": {"plan-architect": ["Read"]},
+    "agents": [{"agent_type": NO_BASH_TYPE, "agent_id": "a"}],
+    "agent_tools": {NO_BASH_TYPE: AGENT_TOOLS_TABLE[NO_BASH_TYPE]},
 }
 MALFORMED_INPUTS = {
     "empty": b"",
@@ -52,10 +54,10 @@ MALFORMED_INPUTS = {
     "type-not-a-string": json.dumps({**VALID_PAYLOAD, "agents": [{"agent_type": 5, "agent_id": "a"}]}).encode(),
     # The bad value sits under a type the call's entries do not name, which the gate must still refuse.
     "tools-list-holding-a-number": json.dumps(
-        {**VALID_PAYLOAD, "agent_tools": {"plan-architect": ["Read"], "other": ["Bash", 5]}}
+        {**VALID_PAYLOAD, "agent_tools": {NO_BASH_TYPE: AGENT_TOOLS_TABLE[NO_BASH_TYPE], "other": ["Bash", 5]}}
     ).encode(),
     "type-mapped-to-an-object": json.dumps(
-        {**VALID_PAYLOAD, "agent_tools": {"plan-architect": ["Read"], "other": {"k": "Bash"}}}
+        {**VALID_PAYLOAD, "agent_tools": {NO_BASH_TYPE: AGENT_TOOLS_TABLE[NO_BASH_TYPE], "other": {"k": "Bash"}}}
     ).encode(),
 }
 # The inputs that parse as a tool call and fail the gate's own read of `agents` and `agent_tools`.
@@ -180,8 +182,8 @@ class TestAdapterGateInvariants:
     def test_a_bidi_override_in_a_tool_name_or_a_type_reaches_the_deny_text_escaped(self, field: str) -> None:
         override = "\N{RIGHT-TO-LEFT OVERRIDE}"
         tool_name = f"MCP:server{override}name" if field == "tool_name" else "Bash"
-        agent_type = f"type{override}name" if field == "agent_type" else "plan-architect"
-        reason = _deny_reason(_run_gate(GATE, _gate_payload(tool_name, {agent_type: ["Read"]})))
+        agent_type = f"type{override}name" if field == "agent_type" else NO_BASH_TYPE
+        reason = _deny_reason(_run_gate(GATE, _gate_payload(tool_name, {agent_type: AGENT_TOOLS_TABLE[NO_BASH_TYPE]})))
         assert override not in reason
         assert "\\u202e" in reason
 

@@ -39,6 +39,7 @@ from hooks.tests._cursor_active_set import (  # noqa: E402, F401 (the sys.path e
     ENTRY_ID_KEY,
     ENTRY_MAX_BYTES,
     ENTRY_TYPE_KEY,
+    NO_BASH_TYPE,
     PARENT_ID,
     PERMISSIVE_TYPE,
     PLAN_WRITER_TYPE,
@@ -82,9 +83,10 @@ NESTED_CHILD_ID = "conv-0000-4000-8000-14"
 LONG_SUBAGENT_ID = "toolu_" + "a1B2c3D4e5" * 7 + "f6G7h8I9j"
 assert len(LONG_SUBAGENT_ID) == 85
 
-# A type the allowlist table does not hold, and the plan-writer type as a deny names it, JSON-quoted.
+# A type the allowlist table does not hold, and the plan-writer and no-Bash types as a deny names them, JSON-quoted.
 ABSENT_TYPE = "cursor-builtin-explorer"
 PLAN_WRITER_QUOTED = f'"{PLAN_WRITER_TYPE}"'
+NO_BASH_QUOTED = f'"{NO_BASH_TYPE}"'
 
 UNATTRIBUTED_TEXT = "its conversation holds no active-subagent entry"
 UNREADABLE_TEXT = "an active-set entry of its conversation is unreadable"
@@ -612,6 +614,17 @@ REDIRECT_CURSOR, REDIRECT_CLAUDE = _bash(MARKER_REDIRECT)
 APPEND_CURSOR, APPEND_CLAUDE = _bash(LEDGER_APPEND)
 QUOTE_CURSOR, QUOTE_CLAUDE = _bash(LEDGER_APPEND_QUOTE)
 ACK_CURSOR, ACK_CLAUDE = _bash(DIFF_SIZE_ACK)
+BENIGN_SHELL_CURSOR, BENIGN_SHELL_CLAUDE = _bash(f"wc -l {TRACKED_FILE}")
+
+
+def _delete_cursor(root: Path) -> dict:
+    return file_tool_payload(root, "Delete", str(root / TRACKED_FILE))
+
+
+def _delete_claude(root: Path) -> dict:
+    """The command the shim's delete translation hands the hooks, written out here: `rm -- '<path>'`."""
+    return {"command": f"rm -- '{root / TRACKED_FILE}'"}
+
 
 
 def _write(relative: str, content: str = "new text\n") -> tuple[Callable[[Path], dict], Callable[[Path], dict]]:
@@ -634,7 +647,9 @@ EVERY_CLASS = frozenset({"review-only", "plan-writer", "code-writer", "general-p
 WRITE_MATCHER = "Edit|Write|MultiEdit"
 
 REFERENCE_CALLS = {
-    "reviewer-sed-i": Call("deny-reviewer-tree-mutation.sh", "Bash", SED_CURSOR, "Bash", SED_CLAUDE, frozenset({"review-only"})),
+    "reviewer-sed-i": Call(
+        "deny-reviewer-tree-mutation.sh", "Bash", SED_CURSOR, "Bash", SED_CLAUDE, frozenset({"review-only", "plan-writer"})
+    ),
     "reviewer-tracked-write": Call(
         "deny-reviewer-tree-mutation.sh", WRITE_MATCHER, TRACKED_WRITE_CURSOR, "Edit", TRACKED_WRITE_CLAUDE,
         frozenset({"review-only"}),
@@ -667,6 +682,10 @@ REFERENCE_CALLS = {
         "enforce-marker-script-shape.sh", WRITE_MATCHER, NARRATIVE_CURSOR, "Write", NARRATIVE_CLAUDE, EVERY_CLASS
     ),
     "diff-size-ack": Call("require-diff-size-prompt.sh", "Bash", ACK_CURSOR, "Bash", ACK_CLAUDE, ROSTER),
+    "benign-shell": Call("deny-reviewer-tree-mutation.sh", "Bash", BENIGN_SHELL_CURSOR, "Bash", BENIGN_SHELL_CLAUDE, frozenset()),
+    # Pins an accepted gap: the gate does not inspect `rm`, so a Delete of a tracked file passes for every class, a plan-writer
+    # included (the plan-writer gate's header lists it under Known gaps). A later closure of the gap must change this row.
+    "delete-tracked-file": Call("deny-reviewer-tree-mutation.sh", "Bash", _delete_cursor, "Bash", _delete_claude, frozenset()),
 }
 
 

@@ -103,7 +103,7 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "behind it. Never call `Edit`, even when the prompt names a plan file. "
     "Judge only those rows. Whether the branch's foundation is wrong is a "
     '`MODE=consult` question, so ignore any "Review-ledger history" line in '
-    "your context. Work out each row's disposition yourself before you read its "
+    "your context, and run no `review-ledger.sh` command. Work out each row's disposition yourself before you read its "
     "rationale. Challenge in both directions: a DEFER the rules do not allow, "
     "and an ADDRESS that a closed-list DEFER criterion covers. Flip a row only "
     "for a defect that meets the Review stance's bar for a rejection, under "
@@ -297,6 +297,11 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 "Never call `Edit`, even when the prompt names a plan file.",
                 "the mode keeps the charter-only no-Edit rule, including the plan-file case",
                 id="never-calls-edit",
+            ),
+            pytest.param(
+                "run no `review-ledger.sh` command",
+                "the mode runs no ledger command, because the branch-foundation question belongs to `MODE=consult`",
+                id="runs-no-ledger-command",
             ),
             pytest.param(
                 "start no other line the same way",
