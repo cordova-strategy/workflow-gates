@@ -150,12 +150,14 @@ def build_archive_env(
     create_sentinel: bool = True,
     root_symlink_target: Path | None = None,
     create_symlink_target: bool = True,
+    root_ancestor_is_file: bool = False,
     home_name: str = "archive_home",
 ) -> dict[str, str]:
     """An environment whose HOME and CLAUDE_CONFIG_DIR sit under `tmp_path`.
 
     `root_symlink_target` holds the sentinel instead of the root.
     `create_symlink_target=False` leaves the root dangling, so no sentinel can exist.
+    `root_ancestor_is_file=True` makes the top directory of the root's relative path a regular file.
     """
     home = tmp_path / home_name
     resolved_config_dir = config_dir if config_dir is not None else tmp_path / "archive_config"
@@ -172,6 +174,9 @@ def build_archive_env(
     env["HOME"] = str(home)
     env["CLAUDE_CONFIG_DIR"] = str(resolved_config_dir)
     root = archive_root(env)
+    if root_ancestor_is_file:
+        assert not create_root, "a root cannot exist beneath a regular file"
+        (home / ARCHIVE_ROOT_RELATIVE_PATH.parts[0]).write_text("")
     if create_root:
         root_resolves = root_symlink_target is None or create_symlink_target
         if root_symlink_target is None:

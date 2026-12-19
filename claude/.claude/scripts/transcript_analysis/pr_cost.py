@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 
 import _config
 from transcript_analysis import (
+    archived_sessions,
     corpus,
     cost,
     gh_cli,
@@ -725,6 +726,9 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     fewer or less complete ones is refused before any write: a single-account
     --pr run exits 1 at once, and --all-accounts skips that account and exits
     1 after its summary.
+    A refusing transcript archive ends every other run before any `gh` call.
+    Under --all-accounts --record it instead skips each opted-in account whose archive refuses,
+    and exits 1 after the summary.
 
     Every stdout/stderr path below routes branch/repo values through
     _assign_root_scoped_redact_label -- no raw branch name or repo value is
@@ -788,6 +792,14 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         print(f"pr-cost: --machine-label {machine_label!r} must match ^[a-z0-9]{{1,8}}$", file=sys.stderr)
         sys.exit(1)
 
+    # A refusing archive ends the run before any `gh` call or account read, except under --all-accounts --record,
+    # where each refusing account is skipped below instead.
+    if all_accounts and record:
+        account_archives = scope.classify_transcript_archives(roots)
+    else:
+        scope.resolve_transcript_archives(roots)
+        account_archives = None
+
     corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo()
     if not gh_cli._gh_auth_preflight_ok(corpus_host):
         print("pr-cost: gh auth status failed -- run `gh auth login` before pr-cost", file=sys.stderr)
@@ -805,22 +817,30 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     recorded = skipped_no_sentinel = skipped_other = 0
     rows_with_failed_cells: list[str] = []
     force_refused = False
-    for root in roots:
+    archive_refused = False
+    for root_position, root in enumerate(roots):
         account_config_dir = root.parent
         ordinal = redact_ordinals[root.resolve()]
+        archive_refusal = (
+            archived_sessions.REFUSALS.get(account_archives[root_position].outcome) if account_archives else None
+        )
 
-        session_iter, scope_label = scope._resolve_project_scope(
-            args, "pr-cost", include_subagents=True, roots=[root]
-        )
-        scope.print_resolved_scope("pr-cost", scope_label, [root])
-        branch_totals, unbranched_agg = cost._compute_pr_cost_branch_totals(session_iter)
-        print(
-            f"pr-cost: {render._fmt_usd(sum(unbranched_agg['dollars'].values()))} across"
-            f" {unbranched_agg['turn_count']} priced turns attributed to no branch at all"
-            " (counted, not skipped, unlike `buckets`),"
-            f" {unbranched_agg['invalid_usage_records']:,} further turns excluded for malformed usage",
-            file=sys.stderr,
-        )
+        if archive_refusal is None:
+            session_iter, scope_label = scope._resolve_project_scope(
+                args, "pr-cost", include_subagents=True, roots=[root]
+            )
+            scope.print_resolved_scope("pr-cost", scope_label, [root])
+            branch_totals, unbranched_agg = cost._compute_pr_cost_branch_totals(session_iter)
+            print(
+                f"pr-cost: {render._fmt_usd(sum(unbranched_agg['dollars'].values()))} across"
+                f" {unbranched_agg['turn_count']} priced turns attributed to no branch at all"
+                " (counted, not skipped, unlike `buckets`),"
+                f" {unbranched_agg['invalid_usage_records']:,} further turns excluded for malformed usage",
+                file=sys.stderr,
+            )
+        else:
+            # The archive skip below ends this account's step before anything reads its scan.
+            branch_totals = {}
 
         ledger_path = pr_cost_ledger._pr_cost_ledger_path_or_exit("pr-cost", ordinal, account_config_dir)
 
@@ -947,10 +967,18 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 file=sys.stderr,
             )
             sys.exit(2)
+        if archive_refusal is not None:
+            print(
+                f"pr-cost: account-{ordinal}: {archive_refusal.cause} -- skipped, {archived_sessions.DOC_POINTER}",
+                file=sys.stderr,
+            )
+            skipped_other += 1
+            archive_refused = True
+            continue
 
-        # Resolved only after the opt-in gate and the git-tracked refusal
-        # above, so a run never creates a machine-id file for an account
-        # that never opted in to --record.
+        # Resolved only after the opt-in gate, the git-tracked refusal and the
+        # archive skip above, so a run never creates a machine-id file for an
+        # account that never opted in to --record or whose archive refused.
         # The refusal message names the account as account-N, not a resolved
         # path, because --all-accounts means account_config_dir isn't the
         # default ~/.claude the un-labeled convention would otherwise imply.
@@ -1237,7 +1265,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
             " inside cleanupPeriodDays (see docs/pr-cost.md)",
             file=sys.stderr,
         )
-    if rows_with_failed_cells or force_refused:
+    if rows_with_failed_cells or force_refused or archive_refused:
         sys.exit(1)
 
 
@@ -1246,7 +1274,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         "pr-cost",
         help=(
             "Per-PR AI-tooling dollar cost, joined against PR size/rework/review-surface via"
-            " gh. Default: list uncaptured merged PRs still in the local transcript window."
+            " gh. Default: list uncaptured merged PRs with local transcript activity."
             " --record durably appends one row per captured PR to the pr-cost ledger (see"
             " PR_COST_LEDGER_PATH). Always redacted -- no --no-redact escape hatch. Requires gh."
         ),

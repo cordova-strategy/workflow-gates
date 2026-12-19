@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 from config_rows import append_config_rows
 from helpers import (
+    ARCHIVE_FREE_HOME,
     CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -43,6 +44,7 @@ from helpers import (
     init_git_repo,
     install_shell_exec_guard,
     install_unwarmed_stub_guard,
+    isolate_transcript_archive,
 )
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, publication_scope, redaction, scope
@@ -1840,11 +1842,25 @@ def _pin_transcript_corpus_lookups(tmp_path, monkeypatch):
     only a clean run) — this fixture does not special-case it, since pinning
     CLAUDE_CONFIG_DIR to an empty tmp dir still satisfies that test's actual
     assertions.
+
+    It also calls helpers.isolate_transcript_archive, so an in-process reader sees no transcript archive.
     """
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "isolated-claude-config"))
     monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "nonexistent-transcript-config-dirs"))
     monkeypatch.delenv("PR_COST_LEDGER_PATH", raising=False)
     monkeypatch.delenv("COST_LEDGER_PATH", raising=False)
+    isolate_transcript_archive(monkeypatch)
+
+
+def archive_free_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    """A copy of `env` (default `os.environ`) whose HOME is `ARCHIVE_FREE_HOME`, for a test that spawns the CLI.
+
+    A HOME the caller chose stays: only an absent HOME or the inherited one is replaced.
+    """
+    spawn_env = dict(os.environ if env is None else env)
+    if "HOME" not in spawn_env or spawn_env["HOME"] == os.environ.get("HOME"):
+        spawn_env["HOME"] = ARCHIVE_FREE_HOME
+    return spawn_env
 
 
 @pytest.fixture(autouse=True)

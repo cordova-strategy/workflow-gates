@@ -644,6 +644,23 @@ def install_shell_exec_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subprocess, "run", guarded_run)
 
 
+# An absolute HOME whose branch-records archive root is absent, which no test creates. The transcript readers read
+# no archive under it, so a test of an unrelated behavior never meets this machine's real archive.
+ARCHIVE_FREE_HOME = "/nonexistent/archive-free-home"
+
+
+def isolate_transcript_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the transcript readers' archive lookups to `ARCHIVE_FREE_HOME` and empty their per-process state.
+
+    The kept archive results and the archived-generation registry are module dicts, so each test starts with fresh ones.
+    """
+    from transcript_analysis import archived_sessions, corpus, scope
+
+    monkeypatch.setattr(scope, "_archive_home", lambda: ARCHIVE_FREE_HOME)
+    monkeypatch.setattr(archived_sessions, "_KEPT_ARCHIVES", {})
+    monkeypatch.setattr(corpus, "_ARCHIVED_GENERATIONS", {})
+
+
 def run_hook(
     hook: Path,
     tool_input: dict,

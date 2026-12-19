@@ -94,6 +94,20 @@ def _index_subagent_dispatches(jsonl: Path) -> tuple[dict[str, tuple[Path, str |
     return index, meta_read_errors
 
 
+# Plain archived path -> the generation the enumeration picked. A session's identity comes from its plain path
+# (`jsonl.stem`, `<stem>/subagents`), so every read of that path in the process must open the same generation.
+_ARCHIVED_GENERATIONS: dict[Path, Path] = {}
+
+
+def _register_archived_generation(plain_path: Path, generation: Path) -> None:
+    _ARCHIVED_GENERATIONS[plain_path] = generation
+
+
+def generation_path(path: Path) -> Path:
+    """The file a read of `path` opens: its registered archived generation, else `path` itself."""
+    return _ARCHIVED_GENERATIONS.get(path, path)
+
+
 def _parse_jsonl_records(jsonl: Path) -> list[dict] | None:
     """Parse one .jsonl file into records, skipping malformed lines.
 
@@ -105,7 +119,7 @@ def _parse_jsonl_records(jsonl: Path) -> list[dict] | None:
     """
     records: list[dict] = []
     try:
-        with open(jsonl, "rb") as fh:
+        with open(generation_path(jsonl), "rb") as fh:
             for raw in fh:
                 try:
                     records.append(json.loads(raw.decode("utf-8")))

@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from _config_dir import declared_roots_file_is_overridden
-from transcript_analysis import corpus, denials, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import archived_sessions, corpus, denials, pricing, redaction, render, scope, session_pricing
 
 # The three review-loop skills a round opens on.
 REVIEW_SKILLS: tuple[str, ...] = ("code-review", "plan-review", "ready-for-review")
@@ -745,6 +745,7 @@ _POOLED_SCAN_GAP_REFUSAL = (
     " `find <projects-dir> ! -readable`; the paths it lists can name a private project, so keep"
     " them in your own session), then restore read access, or remove that account from"
     f" {scope.TRANSCRIPT_CONFIG_DIRS_LABEL} if it is a declared entry you no longer need."
+    f" {archived_sessions.ARCHIVE_GAP_NOTE}"
 )
 
 # Defense-in-depth backstop for cmd_review_round_cost's pooled scan-and-render sequence,

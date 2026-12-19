@@ -371,7 +371,7 @@ def _format_cost_ledger_read_row(row: dict) -> str:
 
 def _print_cost_ledger_read(existing_rows: list[dict], args: argparse.Namespace, roots: Sequence[Path]) -> None:
     """Read-mode output: every existing ledger row, then any ISO week present
-    in the live corpus that no row (for any machine) has captured yet -- the
+    in the scanned transcripts that no row (for any machine) has captured yet -- the
     gap between "recorded" and "still recoverable" this ledger exists to close.
     """
     session_iter, scope_label = scope._resolve_project_scope(args, "cost-ledger", include_subagents=True, roots=roots)
@@ -390,7 +390,7 @@ def _print_cost_ledger_read(existing_rows: list[dict], args: argparse.Namespace,
     recorded_weeks = {row["week"] for row in existing_rows}
     missing_weeks = sorted(w for w in cost_weeks if w not in recorded_weeks)
     if missing_weeks:
-        print("\nWeeks present in the live corpus with no ledger row yet:")
+        print("\nWeeks present in the scanned transcripts with no ledger row yet:")
         for week_str in missing_weeks:
             print(f"  {week_str}")
 
@@ -711,7 +711,7 @@ def _add_cost_ledger_subparser(subparsers: argparse._SubParsersAction) -> None:
         "cost-ledger",
         help=(
             "Read or append the local per-week cost/efficiency ledger (see COST_LEDGER_PATH)."
-            " Default: print existing rows plus any live-corpus weeks not yet recorded."
+            " Default: print existing rows plus any weeks in the scanned transcripts not yet recorded."
         ),
     )
     scope._add_project_scope_args(p_cost_ledger)

@@ -41,6 +41,10 @@ resolution, redaction, or pricing — every other module builds on this one.
 Also owns `split_command_segments` (tokenize a raw shell command, then split on `&&`/`||`/`;`/`|`)
 as the shared command segmenter.
 
+Also owns the archived-generation registry: `_register_archived_generation` records which generation of an archived
+file a session enumeration picked, and `generation_path` returns it, so every later read of that session's plain path
+opens the same bytes.
+
 ### `scope.py`
 
 Scan-root and project-scope resolution: `PROJECTS_DIR`, `resolve_scan_roots`,
@@ -68,9 +72,27 @@ call `_refuse_no_redact_above_one_root` on the roots they return.
 `scope.py` also owns `_iso_date`, the argparse `type=` validator for every YYYY-MM-DD flag, which
 `_parse_absolute_window_args` relies on.
 
+`scope.py` also owns the live-then-archived merge. `iter_root_sessions` is the one enumeration of a single root,
+and the multi-root iterators merge each root's archived sessions after its live ones through
+`_iter_archived_root_sessions`. `resolve_transcript_archives` and `classify_transcript_archives` are the HOME seam
+(`_archive_home`) over `archived_sessions.py`.
+
 Read reassignable module globals (`scope.PROJECTS_DIR`, `scope.config_dir`,
 `pricing._usage_drift_warned`) via attribute access, never `from module import NAME` — the latter
 binds at import time and misses later reassignment or monkeypatching.
+
+### `archived_sessions.py`
+
+One account's branch-records transcript archive, for the readers. It imports only `_branch_records` and `corpus`.
+`classify_root_archives` classifies each scan root's archive into one of five outcomes (`none`, `unresolvable`,
+`unmounted`, `unreadable`, `present`) once per config dir per process, and keeps the result.
+`resolve_root_archives` turns a refusing outcome into the `transcript-analysis:` refusal line and its exit code.
+The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry, live here.
+`archived_sessions_in` lists one archived slug directory and maps each session id to its newest generation of the
+main file and of each subagent file, or to `GAP` when a listing or `lstat` of one of its entries fails.
+It leaves out a session whose entry is not the regular file or directory the writer makes.
+`scanned_archive_for` answers which kept archive holds a path, for account attribution, the ledger lookup and
+`period_cost.py`'s and `cost.py`'s coverage exclusions.
 
 ### `redaction.py`
 
@@ -128,6 +150,8 @@ Each field's meaning is in its dataclass's docstring. It reads each session with
 `pricing._dedup_session` (the step `cost.py`'s report loop also calls), checks usage with its own
 strict token-field validator, and prices each turn with `pricing._price_turn`. It imports only
 `corpus` and `pricing` from the package, by module (attribute access), plus the standard library.
+It reads each path in `session_paths` as given and derives `<stem>/subagents` from it, so a `sessions --paths` line
+ending in a UTC stamp has no such directory and its subagent spend is silently left out.
 
 **Import path.** Append `<config-dir>/scripts` to the end of `sys.path`, where `<config-dir>` is the
 Claude Code config directory this repo is stowed into. Then run
@@ -238,7 +262,7 @@ The cost command family: `cmd_cost`, `cmd_cost_trend`, and every helper used onl
 corpus-wide dollar-cost reporting by token class/model ID/thread/account/project
 (`_cost_report`), and per-ISO-week cost-trend accumulation (`compute_cost_trend_data`,
 `_cost_trend_report`). The first command-group module in the package, not a leaf: it imports
-`corpus`, `scope`, `redaction`, `pricing`, `render`, and `session_pricing` all by module (attribute access), matching
+`archived_sessions`, `corpus`, `scope`, `redaction`, `pricing`, `render`, and `session_pricing` all by module (attribute access), matching
 the cross-module discipline every other package module already follows. `compute_cost_trend_data`
 is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py`'s own
 `_cost_ledger_report` as `cost.compute_cost_trend_data` — a normal cross-module package read.
@@ -266,7 +290,7 @@ per-branch review-round-window detection across three invocation shapes (the `Sk
 subagent dollar attribution via `corpus._index_subagent_dispatches`' toolUseId join (`compute_review_round_costs`). Also exports `compute_review_round_counts`, a
 count-only sibling reusing the same detection helpers to produce per-skill round counts with no
 pricing, no dispatch index, and no recursion — `subagent_mix.py`'s `cmd_cost_counts` calls it as
-`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `corpus`, `denials`, `pricing`, `redaction`, `render`,
+`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `archived_sessions`, `corpus`, `denials`, `pricing`, `redaction`, `render`,
 `scope`, and `session_pricing` all by module (attribute access), matching `cost.py`'s convention — deliberately no
 `cost.py` import: a round's own branch is its opening record's own `gitBranch`, carried forward
 when absent and passed through `scope._attribute_carried_branch`, and every record inside that round's
@@ -332,8 +356,8 @@ shape, and documented scope gaps.
 
 ### `review_ledger.py`
 
-Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports `scope`
-by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
+Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports `archived_sessions`
+and `scope` by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
 config-dir root's parsed ledger files, refreshed on
 every session lookup, and attributes each row to a session by its `session_id` field or, for a row without one, by its
 filename. `_read_ledger_row_entries_for_session` returns one session's rows sorted by `event_time`.
@@ -540,7 +564,7 @@ It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_
 The pr-cost command family: `cmd_pr_cost` and every helper used only by it — the branch-to-merged-PR
 join, per-PR gh enrichment, mechanical review-surface proxies, and the read/`--record` report. Every
 stdout/stderr path routes branch and repo values through `redaction._assign_root_scoped_redact_label`,
-never raw. Imports `corpus`, `cost`, `gh_cli`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
+never raw. Imports `archived_sessions`, `corpus`, `cost`, `gh_cli`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
 `redaction`, `render`, `review_rounds`, and `scope` all by module. The `cost` import reaches `cost.py`'s own
 `_compute_pr_cost_branch_totals` and `_new_pr_cost_agg` — the pr-cost command group depending on the
 cost command group, not the reverse. `_add_pr_cost_subparser` is the one name `build_parser()` reaches bare.
@@ -722,7 +746,7 @@ convention. The record schema and the typed-prompt rule live in `docs/transcript
 The skill-invocation command: `cmd_skill_invocation`, the per-skill tally of top-level, routed, and
 `/slash` invocations, `_normalize_skill_name`, the display-label helper that strips a directory
 qualifier from a skill name, and the `_add_skill_invocation_subparser` registration. Imports
-`corpus`, `render`, `review_rounds`, and `scope` all by module (attribute access), matching
+`render`, `review_rounds`, and `scope` all by module (attribute access), matching
 `cost.py`'s convention. `_normalize_skill_name` has its one definition here, and `review_trace.py` and
 `correction_candidates.py` read it. The `/slash` pattern is `review_rounds._SLASH_COMMAND_RE`.
 `_add_skill_invocation_subparser` is the one name `build_parser()` reaches bare.
@@ -741,7 +765,7 @@ window refusals, the per-session stream assignment, the anchor directories, the 
 repository resolver, the per-repository PR join, the Slack report renderer, and the stderr notices.
 The stream assignment runs the PR-cost attribution and pricing primitives per record
 (`pricing.dedup_turns_by_request_id`, `scope._attributed_branch`, `pricing._price_turn`) instead of
-calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports `corpus`, `cost`,
+calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports `archived_sessions`, `corpus`, `cost`,
 `gh_cli`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
 access), matching `cost.py`'s convention; the `cost` import reaches only `_LIST_PRICE_CAVEAT` and
 `_CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS`. It reads its one root, `scope.config_dir() / "projects"`,
@@ -890,7 +914,7 @@ bare.
 ### `routing_guard.py`
 
 The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subparser` registration.
-`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `author_outcome`, `corpus`, `denials`, `ledger_common`, `pricing`, `render`, `review_rounds`,
+`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `ledger_common`, `pricing`, `render`, `review_rounds`,
 `scope`, and `session_pricing` all by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
 
@@ -935,8 +959,14 @@ scan-traversal, scan-gap, and glob-selection classes are tested in
 `tests/test_transcript_scope_scan.py`, its absolute `--projects` value class in
 `tests/test_transcript_scope_absolute_projects.py`, its active-account narrowing helpers in
 `tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
-`tests/test_transcript_scope_no_redact.py`, and the rest of `scope.py` in
-`tests/test_transcript_scope.py`. `reviewer_yield.py`'s `AgentType` label map, both the `--redact` relabelling and the raw path's control-character strip, is tested in
+`tests/test_transcript_scope_no_redact.py`, its archive merge, attribution and per-root scan count in
+`tests/test_transcript_scope_archive.py`, and the rest of `scope.py` in
+`tests/test_transcript_scope.py`. `archived_sessions.py`'s tests live in `tests/test_transcript_archived_sessions.py`.
+The archive refusal of every enumeration entry point is tested in `tests/test_transcript_analysis_archive_wiring.py`,
+`pr_cost.py`'s archive skip in `tests/test_transcript_pr_cost_archive.py`, `cost.py`'s coverage warnings in
+`tests/test_transcript_cost_archive.py`, and `period_cost.py`'s in `tests/test_transcript_period_cost_archive.py`.
+`tests/test_transcript_analysis_iter_sessions_callers.py` pins `scope.iter_root_sessions` as the one `iter_sessions` caller.
+`tests/_transcript_archive_helpers.py` holds the archive builders and the spelled-out refusal and warning text. `reviewer_yield.py`'s `AgentType` label map, both the `--redact` relabelling and the raw path's control-character strip, is tested in
 `tests/test_transcript_reviewer_yield_redaction.py`, and the rest of its tests live in
 `tests/test_transcript_reviewer_yield.py`. `TestNoRedactFamilyRefusalThroughMain` and
 `TestProjectsFlagHasNoArgparseType` live in `tests/test_transcript_cli.py` because each walks every
