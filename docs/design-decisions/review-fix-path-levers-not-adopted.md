@@ -42,7 +42,7 @@ The scripts, samples and labels were scratch and are not committed. Labels came 
   - `docs/cost-levers-considered.md` records this family's `code-writer` form in its row "Steering review fixes away from fix-written churn" as "Deferred for more data (measured)".
 - **Tightening that `code-review` rule so a wrong or unsourced claim defaults to delete-or-narrow.**
   - The fix-size result under "What the evidence showed" does not support it.
-  - The 2026-10-24 follow-up in the row "Steering review fixes away from fix-written churn" adopted the suggested-fix-wording form by judgment, and this record declines tightening it further.
+  - The 2026-10-24 follow-up paragraph under the row "Steering review fixes away from fix-written churn" adopted the suggested-fix-wording form by judgment, and this record declines tightening it further.
 - **Reviewing only what a fix changed in rounds after a fix.** The result under "What the evidence showed" that next-round findings sat off the fix's lines argues against it.
 
 ## One lever not adopted
