@@ -521,7 +521,7 @@ install -m 755 -- "$REPO_DIR/claude/.claude/scripts/relocate-claude-config.sh" "
 # these helpers must be defined above that call.
 #
 # Whether $1 already has a non-comment line mentioning $2 — excludes
-# comment-only lines (same reason check_private_projects_file above excludes
+# comment-only lines (same reason check_private_projects_file excludes
 # comment/blank lines) so a stale "# TODO: add ~/.local/bin" note doesn't
 # false-positive as already-configured.
 _file_has_active_reference() {

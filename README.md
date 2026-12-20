@@ -91,7 +91,7 @@ cd ~/claude-config
 ./install.sh
 ```
 
-This links the entries of `claude/.claude/` one by one into a real `$HOME/.claude/` directory. See "Updating after git pull" for what a later pull needs.
+This links the entries of `claude/.claude/` one by one into a real `$HOME/.claude/` directory. The first `./install.sh` replaces an existing regular `~/.claude/settings.json` with no backup. It keeps only the top-level keys that `settings.base.json` does not define and the overlay may not set, plus `env.ANTHROPIC_MODEL` and `env.CLAUDE_CODE_EFFORT_LEVEL`. [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states what a render does with each key. See "Updating after git pull" for what a later pull needs.
 
 ### Updating after git pull
 

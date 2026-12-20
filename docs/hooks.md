@@ -197,7 +197,7 @@ Cites are to quoted header text, not line numbers, since the tier line's own ins
 
 A new gate registers every handler with `"onFailure": "block"` and ends its script with a column-0 `exit 0`, and `test_hook_alignment.py` fails a gate that lacks either. See [Bash version](#bash-version) for why.
 
-A change that deletes or renames a hook script registered in `settings.base.json` must leave a stub at the old path that exits 0 and prints nothing, and the stub stays. A consumer's live `settings.json` names the old path until its next render, and a gate whose script is missing blocks its own calls on Claude Code 2.1.295 or later (see [Gate deadlock recovery](#gate-deadlock-recovery)). The `steer-compaction-summary.sh` entry's rollback steps give the stub's required shape.
+A consumer's rendered `settings.json` keeps naming a deleted or renamed hook script until its next render; see [Gate deadlock recovery](#gate-deadlock-recovery) for the effect and the `steer-compaction-summary.sh` entry's rollback steps for the stub.
 
 ## Utility hooks
 

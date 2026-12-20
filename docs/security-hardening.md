@@ -636,7 +636,7 @@ variables include:
 - `CLAUDE_CODE_ENABLE_TELEMETRY` — OpenTelemetry export (off unless set).
 - `DISABLE_ERROR_REPORTING` — disable error reporting to Anthropic.
 - `DISABLE_FEEDBACK_COMMAND` — set to `1` to disable the `/feedback` command. Claude Code's [env-var reference](https://code.claude.com/docs/en/env-vars) says it also disables `/bug` and `/share`, and also accepts `DISABLE_BUG_COMMAND` as an alias. The overlay allowlist accepts both names.
-- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` — block non-essential external calls.
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` — block non-essential external calls. Claude Code's [env-var reference](https://code.claude.com/docs/en/env-vars) says it disables nonessential network traffic, including auto-updates, telemetry, error reporting, the `/feedback` command and availability checks. It stays in effect when set to `0` or `false`. Setting it means you upgrade Claude Code yourself.
 
 Verify exact names against the docs before relying on them — the set
 evolves. Set the chosen values under `env` in
