@@ -4,7 +4,7 @@
 
 The rules for code comments and durable in-repo docs live in `claude-skills/skills/durable-text/SKILL.md`, and `claude/.claude/CLAUDE.md` § "Durable text" points there. This record keeps only why.
 
-**Why a skill.** The rules govern comments and durable docs only. In CLAUDE.md they would load into every agent that reads it, including agents that write neither. A `skills:` preload puts them in each agent that writes or reviews such text at startup. A skill body has no byte cap, while CLAUDE.md's cap leaves no room for a sentence added to the section.
+**Why a skill.** The rules govern comments and durable docs only. In CLAUDE.md they would load into every agent that reads it, including agents that write neither. A `skills:` preload puts them in each agent that writes or reviews such text at startup. CLAUDE.md's byte cap (`GLOBAL_CLAUDE_MD_BYTE_LIMIT` in `claude/.claude/hooks/check-claude-md-length.sh`) left 64 bytes when this move was made. A skill body answers instead to `plugins/skill-management/skills/skill-review/SKILL.md` § "4. Length and the behavior test".
 
 **Why name-only.** The skill's trigger surface is as broad as `error-handling`'s, `test-conventions`'s and `sql-query-conventions`'s, which `docs/skills.md` § "Skills (slash commands)" gives as the reason they are name-only. Leaving it `on` would put its description in every session's skill listing, `general-purpose` included. The preload and `/code-review`'s by-name load are its reach.
 

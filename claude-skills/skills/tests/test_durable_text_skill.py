@@ -140,7 +140,8 @@ def test_every_preloaded_skill_resolves_to_a_skill_file(agent_file):
     ]
     assert not unresolved, (
         f"{agent_file.name} preloads skill(s) with no SKILL.md under {SKILLS_DIR}: {unresolved}. "
-        "A user-scope agent can preload only a stowed skill, because plugin skills install per project."
+        'Each plugin installs per project (`docs/skills.md` § "Project-scoped plugins"), so only a stowed skill '
+        "reaches a user-scope agent in every project."
     )
 
 
