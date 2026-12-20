@@ -234,6 +234,15 @@ def _live_claude_session_deny_text(pid: int) -> str:
     return f"live Claude Code session (pid {pid})"
 
 
+_DIFFERENT_WORKTREE_HINT_TEXT = f"work in a different worktree, or {_DEFER_TO_ENGINEER_TEXT}"
+
+
+def _held_by_live_process_deny_text(pid: int, session_id: str | None = None) -> str:
+    """The deny text naming a live holder by pid, and by session id when the lock records one."""
+    session_field = f", session {session_id}" if session_id else ""
+    return f"held by a live process (pid {pid}{session_field})"
+
+
 def _dead_holder_deny_text(pid: int) -> str:
     return f"locked by pid {pid}, which is no longer running"
 
