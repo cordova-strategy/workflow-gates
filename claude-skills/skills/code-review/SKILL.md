@@ -399,7 +399,11 @@ A finding with no explicit per-finding verdict from the consult (failed dispatch
 2. **Coordinated multi-PR effort, with design-tell test passed** — the fix requires changes across repos, services, or sequenced migrations that exceed this PR's coordination boundary. Before tagging DEFER here, run the design-tell test: if the coordination requirement signals the current PR's design is wrong-shape, re-run Step 1 instead of deferring. If it's pre-existing structural debt, DEFER is valid only when the issue is surfaced to the human in the recommendation. The DEFER row's `--rationale` names where the remediation would land. `review-ledger.sh render` carries that row into the PR body as the documented limit (see "Review-findings persistence" below), so file a ticket only when the engineer asks for one.
 3. **Gold-plating beyond declared user surface** — Step 1's implementation-fitness gate established the user surface and threat model; the finding adds a layer beyond it. The DEFER's rationale quotes the `declared:` value the **Spawn decisions:** line reports and names each field that excludes the finding, or quotes the declaration a loaded project layer states where it routes the finding here. When any field the declaration block requires to exclude the finding reads `undeclared`, the rationale rests on such a route or on Step 1's implementation-fitness answer.
 4. **Contract pinned at another layer** — test coverage suggested for a contract already enforced by another layer's test or invariant.
-5. **Edge case below current scale** — failure mode that doesn't fire at the system's operating scale; mark the boundary with an in-code comment so the future re-evaluation has a hook.
+5. **Edge case below current scale, or never shown to fire** — a failure mode that doesn't fire at operating scale, or one never shown to fire. Mark a below-scale boundary with an in-code comment. A failure mode is never shown to fire when all of these hold:
+   - The rationale names the input, edit or error event it needs and the `declared:` fields that include it, so an `undeclared` field never qualifies.
+   - No hostile agent, other caller or untrusted content the declaration does not exclude could produce it.
+   - No code, test, finding or ledger row shows it occurred, and the only path to it is one the reviewer constructed.
+   - No ordinary caller, reader or editor hits it.
 
 **Invalid DEFER rationales.** These look like dispositions but aren't — do not use them:
 
