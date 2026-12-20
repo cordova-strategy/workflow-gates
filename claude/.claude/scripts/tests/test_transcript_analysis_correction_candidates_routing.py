@@ -44,5 +44,7 @@ def test_runbook_step_6_keeps_its_reports_in_session():
 def test_runbook_keeps_the_folder_exclusion_and_confirmation_gates():
     assert "Silence and any other reply, such as a bare \"yes\", are not a path" in RUNBOOK_TEXT
     assert "Show each header, any `scanning root` lines, and each families line verbatim." in RUNBOOK_TEXT
-    assert "only after a later engineer message confirms every family in each families line. Silence is not confirmation." in RUNBOOK_TEXT
+    assert (
+        "only after a later engineer message confirms every family in each families line. Silence is not confirmation."
+    ) in RUNBOOK_TEXT
     assert "On a family the engineer does not confirm, stop." in RUNBOOK_TEXT
