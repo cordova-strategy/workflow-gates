@@ -68,5 +68,5 @@ class TestDataFileShape:
         assert _data_file_shape("a.jsonl.csv").stdout == "'.csv' extension"
 
     def test_extension_rule_reads_only_the_last_dot_segment(self):
-        """The extension rule uses only the last dot segment, so a `.csv` before a final `.jsonl` leaves the printed extension `.jsonl`."""
+        """The extension rule reads only the last dot segment, so `a.csv.jsonl` prints `.jsonl`, not `.csv`."""
         assert _data_file_shape("a.csv.jsonl").stdout == "'.jsonl' extension"
