@@ -51,7 +51,7 @@ fi
 if ! _lib_resolve_timeout_binary; then
   {
     printf '%s\n' \
-      "Neither \`timeout\` nor \`gtimeout\` is on PATH, and the hooks need one of them from GNU coreutils to cap their jq and git calls. Nothing was changed." \
+      "Neither \`timeout\` nor \`gtimeout\` is on PATH, and the hooks need one of them to cap their jq and git calls. Nothing was changed." \
       "Install coreutils: \`brew install coreutils\` on macOS, which installs \`gtimeout\`, or \`apt install coreutils\` on Debian and Ubuntu." \
       "If coreutils is already installed, its directory is missing from this shell's PATH." \
       "Then re-run ./install.sh and restart Claude Code, because its hooks resolve the binary on the PATH Claude Code started with."

@@ -1,7 +1,7 @@
 """Tests for the shared time-limit binary lookup, `_lib_resolve_timeout_binary`.
 
-`_config.sh` holds the definition. Each plugin `_lib.sh` carries a copy, because a plugin cannot source across the
-plugin boundary, so these cases pin every copy to `_config.sh`'s and run each plugin's `_lib_jq` through it.
+`_config.sh` holds the definition. Each plugin `_lib.sh` carries a copy.
+These cases pin every plugin copy to `_config.sh`'s and run each plugin's `_lib_jq` through it.
 """
 from __future__ import annotations
 

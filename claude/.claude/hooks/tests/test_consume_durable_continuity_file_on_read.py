@@ -438,7 +438,8 @@ class TestConsumeDurableContinuityFileOnRead:
     def test_gtimeout_only_host_runs_the_resume_script_under_gtimeout(self, isolated_home, tmp_path):
         """A host with only Homebrew's `gtimeout` must cap the consume call, not run it bare.
 
-        The recording stub also sees the hook's `_lib_jq` emit and the resume script's own capped calls,
+        The recording stub also sees the hook's own `_lib_jq` calls (the `tool_name` and `file_path` parses and the
+        output emit) and the resume script's own capped calls,
         so the assertion looks for the consume call among the logged ones rather than counting them.
         """
         resume_script = install_resume_context_script(isolated_home)

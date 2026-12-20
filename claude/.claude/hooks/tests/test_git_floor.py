@@ -272,8 +272,8 @@ def run_install_sh_in_tmp_repo(
     `timeout_binary_on_path` True writes a `timeout` stub that exits 0, so a run reaches its floor blocks on a host
     with no `timeout` in `/usr/bin` or `/bin`. False writes no stub and puts a mirror of the real PATH with neither
     `timeout` nor `gtimeout` where `/usr/bin:/bin` would be.
-    The True default depends on the host's `/usr/bin` and `/bin`; only the False branch is pinned, by
-    `test_a_host_with_neither_binary_ends_the_whole_script_before_it_changes_home`."""
+    On a host with `timeout` in `/usr/bin` or `/bin`, removing the True-branch stub leaves callers passing, so only
+    the False branch is pinned, by `test_a_host_with_neither_binary_ends_the_whole_script_before_it_changes_home`."""
     tmp_repo = tmp_path / "repo"
     (tmp_repo / _CONFIG_SH_REPO_PATH.parent).mkdir(parents=True)
     (tmp_repo / "install.sh").write_text(_INSTALL_SH.read_text())
