@@ -15,6 +15,7 @@ import os
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,49 @@ def _build_path_without_cap_binaries(farm_dir: Path) -> str:
     assert shutil.which("timeout", path=path_without_cap_binaries) is None
     assert shutil.which("gtimeout", path=path_without_cap_binaries) is None
     return path_without_cap_binaries
+
+
+def _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir: Path, farm_dir: Path) -> str:
+    """Return `stub_dir` followed by the cap-free PATH mirror built in `farm_dir`, which this creates."""
+    farm_dir.mkdir()
+    return f"{stub_dir}:{_build_path_without_cap_binaries(farm_dir)}"
+
+
+def _write_recording_timeout_stub(stub_dir: Path, binary_name: str) -> Callable[[], list[list[str]]]:
+    """Write an argv-recording stand-in for `binary_name` into `stub_dir`; return a reader of its calls.
+
+    `stub_dir` holds one recording stub: a second call for the same directory fails on its `recorded-calls` mkdir.
+    Each call writes its full argv, NUL-terminated per argument, to its own `call-<index>.argv` file under
+    `stub_dir/recorded-calls`. The reader returns one argv list per call, in call order.
+    The stub drops an optional leading `-k <grace>` pair, exits 125 with a stderr message when the next word is
+    not an integer number of seconds, drops that duration, and execs the rest. It does not enforce the duration.
+    """
+    log_dir = stub_dir / "recorded-calls"
+    log_dir.mkdir()
+    write_prewarmed_stub(
+        stub_dir / binary_name,
+        "#!/bin/bash\n"
+        f"log_dir={shlex.quote(str(log_dir))}\n"
+        "call_index=0\n"
+        'while [ -e "$log_dir/call-$call_index.argv" ]; do call_index=$((call_index + 1)); done\n'
+        ': > "$log_dir/call-$call_index.argv"\n'
+        'if [ "$#" -gt 0 ]; then printf \'%s\\0\' "$@" >> "$log_dir/call-$call_index.argv"; fi\n'
+        'if [ "${1-}" = "-k" ]; then shift 2; fi\n'
+        'case "${1-}" in\n'
+        "  '' | *[!0-9]*)\n"
+        '    printf \'recording timeout stub: expected a numeric duration, got "%s"\\n\' "${1-}" >&2\n'
+        "    exit 125\n"
+        "    ;;\n"
+        "esac\n"
+        "shift\n"
+        'exec "$@"\n',
+    )
+
+    def read_calls() -> list[list[str]]:
+        call_files = sorted(log_dir.glob("call-*.argv"), key=lambda call_file: int(call_file.stem.split("-")[1]))
+        return [call_file.read_text().split("\0")[:-1] for call_file in call_files]
+
+    return read_calls
 
 
 _DEFAULT_BRANCH_CANDIDATES = ("main", "master", "develop")

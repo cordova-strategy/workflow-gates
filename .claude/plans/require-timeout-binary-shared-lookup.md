@@ -123,6 +123,7 @@ Paths are relative to the repository root.
 50. `[verified: claude/.claude/hooks/_lib.sh:29-41]` `_lib_jq` has no probe or fallback of its own. It is `_lib_capped_for 5 jq "$@"`, and the probe sentence in its comment describes `_lib_capped_for`'s. `anchors: M2`
 51. `[engineer-verified: "Proceed anyway"]` This plan goes ahead at its `Projected diff:` without a split. `anchors: root`
 52. `[verified: code-file-size-exceptions.toml:1-3, :37-46, :134-135, :493-496, :603-604, claude/.claude/tests/code_file_size.py:337-353, wc -l of the edited files]` `code-file-size-exceptions.toml` pins `_config.sh` at 1393 lines, `_lib.sh` at 6490, `install.sh` at 1080, `helpers.py` at 4668 and `test_hook_alignment.py` at 3810, each its exact count today. `test_code_file_size.py` fails on a count above or below a row's ceiling, and on an unlisted file over 1,000 lines. `plugins/skill-management/hooks/_lib.sh` has 959 lines and the hooks tree's `conftest.py` 719. `helpers.py`'s row says a helper used by one test tree goes in that tree's local module. `anchors: M8`
+53. `[engineer-verified: "Fix memory-audit-nudge.md only (Recommended)"]` `docs/memory-audit-nudge.md` stays in this plan's scope for its one stale `install.sh` sentence, and the `SKILL.md:90` sentence stays a follow-up. `anchors: root`
 
 **Mechanisms:** M3 (the gate's deny reason) and M9 (the comment sweep) are retired by row 32. The others keep their numbers.
 - **M1 — the shared lookup.** `_lib_resolve_timeout_binary` sits in `_config.sh` after the Python floor helpers, outside the bash-3.2 region. `anchors: row1, row5, row6, row7, row8, row33, row34`
@@ -195,7 +196,7 @@ One `code-writer` dispatch. Every file depends on the resolver's name and its `_
 - `claude/.claude/hooks/consume-durable-continuity-file-on-read.sh`, `claude/.claude/hooks/check-branch-divergence.sh`, `claude/.claude/scripts/branch-divergence-status.sh`, `claude/.claude/scripts/reconcile-project-plugins.sh` — M6.
 - `plugins/lovable-cloud/hooks/_lib.sh`, `plugins/npm-semver/hooks/_lib.sh`, `plugins/plugin-semver/hooks/_lib.sh`, `plugins/skill-management/hooks/_lib.sh` — M4.
 - `plugins/lovable-cloud/.claude-plugin/plugin.json`, `plugins/npm-semver/.claude-plugin/plugin.json`, `plugins/plugin-semver/.claude-plugin/plugin.json`, `plugins/skill-management/.claude-plugin/plugin.json` — the version bumps (M4).
-- `README.md`, `CHANGELOG.md`, `docs/hooks.md`, `docs/commit-stall-block.md`, `docs/handoff-nudge.md` — M7.
+- `README.md`, `CHANGELOG.md`, `docs/hooks.md`, `docs/commit-stall-block.md`, `docs/handoff-nudge.md`, `docs/memory-audit-nudge.md` — M7.
 - `claude/.claude/hooks/tests/conftest.py`, `claude/.claude/hooks/tests/test_timeout_binary_lookup.py` (new), `claude/.claude/hooks/tests/test_consume_durable_continuity_file_on_read.py`, `claude/.claude/hooks/tests/test_hook_alignment.py` — M8.
 - `code-file-size-exceptions.toml` — the ceilings (M8, row 52).
 - `claude/.claude/hooks/tests/test_install_sh_timeout_warning.py`, renamed to `claude/.claude/hooks/tests/test_install_sh_timeout_binary_check.py`, `claude/.claude/hooks/tests/test_git_floor.py` and `claude/.claude/hooks/tests/test_install_sh_continuity_hardening.py` — M5.

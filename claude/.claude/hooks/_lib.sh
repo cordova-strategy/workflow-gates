@@ -31,8 +31,7 @@ fi
 # Cites guard-settings-session-keys.sh's _lib_capped 5s precedent.
 # Probes timeout(1) then gtimeout(1) (Homebrew coreutils' g-prefixed name),
 # falling back to bare jq only when neither is on PATH (stock macOS with no
-# coreutils installed). install.sh warns about missing timeout at onboarding
-# time.
+# coreutils installed). install.sh exits when neither binary is on PATH.
 # Security implication: on a machine with neither binary, a stalled or
 # replaced jq binary can hold a gate hook open until the harness's own hook
 # timeout. See _lib_capped_for's header for whether that blocks the call, including the effect of `onFailure`.
@@ -129,10 +128,8 @@ _lib_capped() {
 _lib_capped_for() {
   local seconds="${1:?_lib_capped_for requires a seconds argument}"
   shift
-  if command -v timeout >/dev/null 2>&1; then
-    timeout -k 2 "$seconds" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then
-    gtimeout -k 2 "$seconds" "$@"
+  if _lib_resolve_timeout_binary; then
+    "$_LIB_TIMEOUT_BINARY" -k 2 "$seconds" "$@"
   else
     printf '_lib_capped_for: neither timeout nor gtimeout is on PATH -- running %s uncapped\n' "$1" >&2
     "$@"

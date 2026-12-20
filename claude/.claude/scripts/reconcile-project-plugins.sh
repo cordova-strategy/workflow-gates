@@ -142,7 +142,7 @@ if ! command -v claude >/dev/null 2>&1; then
   _audit_log "-" "preflight_failed" "missing_claude"
   exit 0
 fi
-if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1; then
+if ! _lib_resolve_timeout_binary; then
   _audit_log "-" "preflight_failed" "missing_timeout_and_gtimeout"
   exit 0
 fi
