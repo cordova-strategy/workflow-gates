@@ -52,7 +52,9 @@ Reviewing only the lines changed since the last full pass, in later cumulative p
 - **For it:**
   - A later full pass can re-find text an earlier full pass already read.
   - A labeled sample of the findings on lines unchanged since the earlier full pass pointed toward the lever.
-- **Against it:** the false doc, comment and plan statements in that sample were real, and some persisted to the later tree. The late-findings case study found that late findings fall both inside and outside the changed lines, and the ones outside include real defects. One labeler read the sample, so it gives direction only.
+- **Against it:**
+  - The false doc, comment and plan statements in that sample were real, and some persisted to the later tree.
+  - The late-findings case study found that late findings fall both inside and outside the changed lines, and the ones outside include real defects.
 
 ## What the evidence cannot show
 
