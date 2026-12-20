@@ -14,6 +14,8 @@ import time
 import pytest
 from helpers import (
     CANARY_CONTENT,
+    DIFF_EMPTY_LINE_PREFIX,
+    DIFF_FILE_LINE_PREFIX,
     HOOKS_DIR,
     MARKER_REFUSAL_EXIT_STATUS,
     PID_ALIVE_PROBE_ALIVE,
@@ -2107,6 +2109,10 @@ class TestMarkerScriptResume:
     NO_MATCH_RESTART_INSTRUCTION = (
         f"run `{READY_FOR_REVIEW_DEACTIVATE_COMMAND}`, then `{READY_FOR_REVIEW_ACTIVATE_COMMAND}`, then every step from step 1."
     )
+    DEAD_DIFF_FILE_INSTRUCTION = (
+        "`deactivate` deletes the cumulative diff file, so give a reviewer of the cumulative diff its path only after "
+        f"the restarted run's own step 3 or step 4 has printed a `{DIFF_FILE_LINE_PREFIX}` line."
+    )
 
     def _open_run_with_lapsed_marker(self, home, cwd) -> None:
         _seed_session(home, self.SID)
@@ -2164,6 +2170,7 @@ class TestMarkerScriptResume:
         assert rfr_run_record(isolated_home, self.SID).exists()
         assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
         assert self.NO_MATCH_RESTART_INSTRUCTION in result.stderr
+        assert self.DEAD_DIFF_FILE_INSTRUCTION in result.stderr
         status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
         assert "cumulative-review: historical" in status.stdout, "resume and status must agree on the same state"
         assert "cumulative-review: could not verify" not in status.stderr, (
@@ -2185,6 +2192,7 @@ class TestMarkerScriptResume:
         self._assert_refused(result, isolated_home)
         assert RESUME_NO_MATCHING_REVIEW_MESSAGE in result.stderr
         assert self.NO_MATCH_RESTART_INSTRUCTION in result.stderr
+        assert self.DEAD_DIFF_FILE_INSTRUCTION in result.stderr
         status = _run(["status"], cwd=cumulative_diff_repo, home=isolated_home, extra_env=env)
         assert "cumulative-review: absent" in status.stdout, "resume and status must agree on the same state"
 
@@ -2208,6 +2216,7 @@ class TestMarkerScriptResume:
         assert "run `~/.claude/scripts/pr-diff-against-base.sh > /dev/null`" in result.stderr
         # The 15-second-cap cause is the one a restart can get past, so the message spells the restart out.
         assert f"a restart may get past the cap: {self.NO_MATCH_RESTART_INSTRUCTION}" in result.stderr
+        assert self.DEAD_DIFF_FILE_INSTRUCTION in result.stderr
 
     def test_resume_rejects_any_skill_but_ready_for_review(self, isolated_home, git_repo):
         _seed_session(isolated_home, self.SID)
@@ -2267,7 +2276,7 @@ class TestMarkerScriptResume:
             text=True,
         )
         assert premise.returncode == 0, premise.stderr
-        assert "DIFF_EMPTY:" in premise.stderr, "premise: the fixture's diff is empty, not failed to compute"
+        assert DIFF_EMPTY_LINE_PREFIX in premise.stderr, "premise: the fixture's diff is empty, not failed to compute"
         self._open_run_with_lapsed_marker(isolated_home, zero_diff_repo)
 
         result = _run(["resume", "ready-for-review"], cwd=zero_diff_repo, home=isolated_home, extra_env=env)
@@ -4579,9 +4588,8 @@ class TestMarkerScriptCumulativeReview:
         assert "is empty" in result.stderr.lower()
         # marker.sh's refusal points engineers at DIFF_EMPTY:, which the real --record run prints;
         # asserting both ends keeps the hint from going stale if the producer renames the token.
-        token = "DIFF_EMPTY:"
-        assert token in record_result.stderr
-        assert token in result.stderr
+        assert DIFF_EMPTY_LINE_PREFIX in record_result.stderr
+        assert DIFF_EMPTY_LINE_PREFIX in result.stderr
         marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an empty subject must not write a marker: {stray}"

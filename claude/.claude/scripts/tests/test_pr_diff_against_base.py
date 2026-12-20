@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    DIFF_EMPTY_LINE_PREFIX,
+    DIFF_FILE_LINE_PREFIX,
     GITLINK_AFTER,
     GITLINK_BEFORE,
     HOOKS_DIR,
@@ -44,6 +46,7 @@ _SCRIPT = Path(__file__).parent.parent / "pr-diff-against-base.sh"
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 _READY_FOR_REVIEW_SKILL_MD = SKILLS_DIR / "ready-for-review" / "SKILL.md"
 _READY_FOR_REVIEW_STEP3_HEADING = "## 3. Code review (halt on findings)"
+_CUMULATIVE_DIFF_EMPTY_LINE = f"{DIFF_EMPTY_LINE_PREFIX} no changes against base"
 
 
 def _gh_shim_source(base_ref: str | None, state_reply: str | None = None) -> str:
@@ -227,10 +230,11 @@ def _diff_file_announced_path(stderr: str) -> str:
     Raises rather than returning None on absence -- an unconditional lookup,
     not a generator expression that would let a caller's assertion pass
     vacuously against a script that silently dropped the flag."""
+    path_line_start = f"{DIFF_FILE_LINE_PREFIX} "
     for line in stderr.splitlines():
-        if line.startswith("DIFF_FILE: "):
-            return line[len("DIFF_FILE: ") :]
-    raise AssertionError(f"no DIFF_FILE: line in stderr: {stderr!r}")
+        if line.startswith(path_line_start):
+            return line[len(path_line_start) :]
+    raise AssertionError(f"no {DIFF_FILE_LINE_PREFIX} line in stderr: {stderr!r}")
 
 
 def _seed_session(config_dir: Path, session_id: str, pid: int | None = None) -> None:
@@ -355,7 +359,7 @@ class TestNormalPathAgainstMain:
         result = _run_script(local, env)
         assert result.returncode == 0, result.stderr
         assert result.stdout == "\n"
-        assert result.stderr == "DIFF_EMPTY: no changes against base\n"
+        assert result.stderr == f"{_CUMULATIVE_DIFF_EMPTY_LINE}\n"
 
     def test_branch_ahead_of_base_whose_commits_cancel_out_reports_diff_empty(self, tmp_path):
         """A branch with commits ahead of origin/main whose tree equals the base's tree
@@ -375,7 +379,7 @@ class TestNormalPathAgainstMain:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout == "\n"
-        assert result.stderr == "DIFF_EMPTY: no changes against base\n"
+        assert result.stderr == f"{_CUMULATIVE_DIFF_EMPTY_LINE}\n"
 
     def test_head_merged_into_a_strictly_ahead_base_reports_diff_empty(self, tmp_path):
         """A feature branch merged into main by a merge commit leaves origin/main
@@ -406,7 +410,7 @@ class TestNormalPathAgainstMain:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout == "\n"
-        assert result.stderr == "DIFF_EMPTY: no changes against base\n"
+        assert result.stderr == f"{_CUMULATIVE_DIFF_EMPTY_LINE}\n"
 
     def test_head_squash_merged_into_base_leaves_a_non_empty_diff_without_diff_empty(self, tmp_path):
         """A feature branch squash-merged into main leaves HEAD outside origin/main's
@@ -440,7 +444,7 @@ class TestNormalPathAgainstMain:
         assert result.returncode == 0, result.stderr
         assert "diff --git a/file.txt b/file.txt" in result.stdout
         assert "+work on feat/merged-by-squash" in result.stdout
-        assert "DIFF_EMPTY:" not in result.stderr
+        assert DIFF_EMPTY_LINE_PREFIX not in result.stderr
 
     @pytest.mark.parametrize(
         ("merge_method", "sync_state", "expect_diff_empty"),
@@ -506,10 +510,10 @@ class TestNormalPathAgainstMain:
         assert result.returncode == 0, result.stderr
         if expect_diff_empty:
             assert result.stdout == "\n"
-            assert result.stderr.splitlines().count("DIFF_EMPTY: no changes against base") == 1, result.stderr
+            assert result.stderr.splitlines().count(_CUMULATIVE_DIFF_EMPTY_LINE) == 1, result.stderr
         else:
             assert result.stdout.strip() != ""
-            assert "DIFF_EMPTY:" not in result.stderr
+            assert DIFF_EMPTY_LINE_PREFIX not in result.stderr
 
     def test_non_empty_cumulative_diff_does_not_report_diff_empty(self, tmp_path):
         """Guards against the DIFF_EMPTY: line being emitted unconditionally
@@ -522,7 +526,7 @@ class TestNormalPathAgainstMain:
         result = _run_script(local, env)
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() != ""
-        assert "DIFF_EMPTY:" not in result.stderr
+        assert DIFF_EMPTY_LINE_PREFIX not in result.stderr
 
     def test_merge_base_diff_ignores_color_and_external_diff_config(self, tmp_path):
         """Repo-local `color.ui=always` and `diff.external` must not reach the cumulative diff:
@@ -1019,7 +1023,7 @@ class TestStackBaseKeyPath:
         assert result.stdout == "\n"
         stderr_lines = result.stderr.splitlines()
         diff_empty_indexes = [
-            index for index, line in enumerate(stderr_lines) if line == "DIFF_EMPTY: no changes against base"
+            index for index, line in enumerate(stderr_lines) if line == _CUMULATIVE_DIFF_EMPTY_LINE
         ]
         using_indexes = [
             index
@@ -1522,9 +1526,11 @@ class TestDiffFileFlag:
         assert result.stdout == "\n"
         stderr_lines = result.stderr.splitlines()
         diff_empty_indexes = [
-            index for index, line in enumerate(stderr_lines) if line == "DIFF_EMPTY: no changes against base"
+            index for index, line in enumerate(stderr_lines) if line == _CUMULATIVE_DIFF_EMPTY_LINE
         ]
-        diff_file_indexes = [index for index, line in enumerate(stderr_lines) if line.startswith("DIFF_FILE: ")]
+        diff_file_indexes = [
+            index for index, line in enumerate(stderr_lines) if line.startswith(f"{DIFF_FILE_LINE_PREFIX} ")
+        ]
         assert len(diff_empty_indexes) == 1, result.stderr
         assert len(diff_file_indexes) == 1, result.stderr
         assert diff_empty_indexes[0] < diff_file_indexes[0], result.stderr
@@ -1533,14 +1539,13 @@ class TestDiffFileFlag:
     def test_diff_empty_line_starts_with_the_token_ready_for_review_step_3_keys_its_halt_on(self, tmp_path):
         """The empty-diff halt in ready-for-review step 3 is keyed on a `DIFF_EMPTY:` stderr
         line, so a real empty cumulative run must print a line starting with that token."""
-        token = "DIFF_EMPTY:"
         skill_lines = _READY_FOR_REVIEW_SKILL_MD.read_text().splitlines(keepends=True)
         step3_start = skill_lines.index(_READY_FOR_REVIEW_STEP3_HEADING + "\n")
         step3_end = next(
             (i for i in range(step3_start + 1, len(skill_lines)) if skill_lines[i].startswith("## ")),
             len(skill_lines),
         )
-        assert token in "".join(skill_lines[step3_start:step3_end]), (
+        assert DIFF_EMPTY_LINE_PREFIX in "".join(skill_lines[step3_start:step3_end]), (
             "ready-for-review/SKILL.md step 3 no longer keys its empty-diff halt on the DIFF_EMPTY: line"
         )
         local, _bare = _make_repo_with_remote(tmp_path)
@@ -1548,7 +1553,7 @@ class TestDiffFileFlag:
         result = _run_script(local, _env_with_gh_shim(tmp_path, "main"), record=True, diff_file=True)
 
         assert result.returncode == 0, result.stderr
-        assert any(line.startswith(token) for line in result.stderr.splitlines()), result.stderr
+        assert any(line.startswith(DIFF_EMPTY_LINE_PREFIX) for line in result.stderr.splitlines()), result.stderr
 
     def test_diff_file_rerun_supersedes_prior_artifact_at_same_path(self, tmp_path):
         """Two runs with different diff content leave one file at one path
@@ -1657,7 +1662,7 @@ class TestDiffFileFlag:
         assert result.returncode == 0, result.stderr
         assert "diff --git a/file.txt b/file.txt" in result.stdout
         assert "--diff-file could not resolve the repo root, config directory, or session id" in result.stderr
-        assert "DIFF_FILE:" not in result.stderr
+        assert DIFF_FILE_LINE_PREFIX not in result.stderr
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_diff_file_path_failure_leaves_prior_artifact_intact(self, tmp_path):
@@ -1686,7 +1691,7 @@ class TestDiffFileFlag:
             "a diff-file-path failure must not change the script's exit code"
         )
         assert "diff --git a/file.txt b/file.txt" in second.stdout
-        assert "DIFF_FILE:" not in second.stderr
+        assert DIFF_FILE_LINE_PREFIX not in second.stderr
         assert artifact.read_bytes() == prior_content
 
     def test_combined_flags_resolution_failure_prints_two_distinct_messages(self, tmp_path):
@@ -1752,7 +1757,7 @@ class TestDiffFileFlag:
             subject.parent.chmod(0o755)
 
         assert result.returncode == 0, result.stderr
-        assert "DIFF_FILE:" in result.stderr
+        assert DIFF_FILE_LINE_PREFIX in result.stderr
         artifact = _diff_artifact_path(env, local, self.SID)
         assert artifact.exists()
 
@@ -1780,7 +1785,7 @@ class TestDiffFileFlag:
 
         assert result.returncode == 0, result.stderr
         assert "subject not recorded" in result.stderr
-        assert "DIFF_FILE:" in result.stderr
+        assert DIFF_FILE_LINE_PREFIX in result.stderr
         artifact = _diff_artifact_path(env, local, self.SID)
         assert artifact.exists()
 
@@ -1803,7 +1808,7 @@ class TestDiffFileFlag:
 
         assert result.returncode == 0, result.stderr
         assert "diff file not written" in result.stderr
-        assert "DIFF_FILE:" not in result.stderr
+        assert DIFF_FILE_LINE_PREFIX not in result.stderr
         subject = _subject_path(env, local, self.SID)
         assert subject.exists()
 
@@ -1833,7 +1838,7 @@ class TestDiffFileFlagWithoutASession:
         assert result.returncode == 0, result.stderr
         assert "diff --git a/file.txt b/file.txt" in result.stdout
         assert "--diff-file could not resolve the repo root, config directory, or session id" in result.stderr
-        assert "DIFF_FILE:" not in result.stderr
+        assert DIFF_FILE_LINE_PREFIX not in result.stderr
         diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "cumulative-review-diff-markers"
         assert not diff_dir.exists() or list(diff_dir.iterdir()) == []
 
@@ -1849,9 +1854,9 @@ class TestDiffFileFlagWithoutASession:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "\n"
         stderr_lines = result.stderr.splitlines()
-        diff_empty_lines = [line for line in stderr_lines if line.startswith("DIFF_EMPTY:")]
-        assert diff_empty_lines == ["DIFF_EMPTY: no changes against base"]
-        assert not any(line.startswith("DIFF_FILE:") for line in stderr_lines)
+        diff_empty_lines = [line for line in stderr_lines if line.startswith(DIFF_EMPTY_LINE_PREFIX)]
+        assert diff_empty_lines == [_CUMULATIVE_DIFF_EMPTY_LINE]
+        assert not any(line.startswith(DIFF_FILE_LINE_PREFIX) for line in stderr_lines)
         assert "--record could not resolve the repo root, config directory, or session id" in result.stderr
         assert "--diff-file could not resolve the repo root, config directory, or session id" in result.stderr
         for artifact_dir_name in ("cumulative-review-subject-markers", "cumulative-review-diff-markers"):
@@ -2034,7 +2039,7 @@ class TestStagedMode:
         result = _run_script(local, env, staged=True, diff_file=True)
         assert result.returncode == 0, result.stderr
         assert result.stdout == ""
-        assert "DIFF_EMPTY: no staged changes" in result.stderr
+        assert f"{DIFF_EMPTY_LINE_PREFIX} no staged changes" in result.stderr
         diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "code-review-diff-markers"
         assert not diff_dir.exists() or list(diff_dir.iterdir()) == []
 
@@ -2161,7 +2166,7 @@ class TestStagedModeWithoutASession:
         assert result.returncode == 0, result.stderr
         assert "diff --git a/staged.txt b/staged.txt" in result.stdout
         assert "--diff-file could not resolve the repo root, config directory, or session id" in result.stderr
-        assert "DIFF_FILE:" not in result.stderr
+        assert DIFF_FILE_LINE_PREFIX not in result.stderr
         diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "code-review-diff-markers"
         assert not diff_dir.exists() or list(diff_dir.iterdir()) == []
 

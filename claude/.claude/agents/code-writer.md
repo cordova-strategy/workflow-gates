@@ -2,6 +2,8 @@
 name: code-writer
 description: Implements a specified code change, then self-reviews its own diff before returning. TRIGGER when delegating code-writing or implementation work to a subagent — feature code, bug fixes, refactors, migrations, schema, config, scripts. Returns a structured summary of what was implemented, what the self-review verified, and anything still uncertain. DO NOT TRIGGER for read-only exploration, codebase search, or research — use `Explore` or `general-purpose` for those.
 tools: Read, Edit, Write, Bash, Grep, Glob
+skills:
+  - durable-text
 model: sonnet
 effort: high
 ---
@@ -81,9 +83,9 @@ language and stack:
   clause a test pins verbatim, and the dispatch prompt does not direct it, stop
   and report it under **Still uncertain** — do not trim elsewhere to make room,
   and do not edit the pin.
-- As you write, let CLAUDE.md §Engineering Judgment, §Working Style, and
-  §Durable text actively steer choices — surface each at its own decision
-  point, not only at self-review:
+- As you write, let CLAUDE.md §Engineering Judgment and §Working Style, and
+  the `durable-text` skill, actively steer choices — surface each at its own
+  decision point, not only at self-review:
   - Understand the intent of existing code before changing it.
   - Ground every choice: timeouts, suppressions, discriminator literals, new
     dependencies.
@@ -91,11 +93,11 @@ language and stack:
   - Respect scope discipline (Axis 1–4).
   - Write any comment as a one-line durable fact, not PR narration — test: does
     it still make sense once the PR description is gone?
-  - Don't restate what the code already shows (§Durable text's "Don't restate
-    the code" bullet). Such prose only drifts. What earns a comment or
-    docstring is what the code can't carry: why this approach, an invariant
-    another site relies on, or an external fact such as a vendor quirk, a spec
-    clause, or a regression's issue.
+  - Don't restate what the code already shows (the `durable-text` skill's
+    "Don't restate the code" bullet). Such prose only drifts. What earns a
+    comment or docstring is what the code can't carry: why this approach, an
+    invariant another site relies on, or an external fact such as a vendor
+    quirk, a spec clause, or a regression's issue.
 
 This baseline is what you check while writing. It does not replace the
 self-review pass below.
@@ -135,8 +137,9 @@ more focused task than writing it — use that asymmetry deliberately.
    - Added or rewritten prose in a file the plan row in the table below does not cover always gets the read for the
      prose row, even on one line: in a one-paragraph-per-line file, one line is a whole paragraph.
    - When in doubt, read.
-6. Re-read the diff once more against CLAUDE.md §Engineering Judgment, §Working
-   Style, and §Durable text before handoff. Flag each of these separately:
+6. Re-read the diff once more against CLAUDE.md §Engineering Judgment and §Working
+   Style and the `durable-text` skill before handoff. Flag each of these
+   separately:
    - A factual claim the diff makes that you have not checked against the code,
      data or doc it describes: a count, a route, which rows or sites a rule
      covers, what a script, API or service does.

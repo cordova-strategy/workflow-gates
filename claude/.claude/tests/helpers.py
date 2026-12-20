@@ -1428,6 +1428,10 @@ READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate re
 MARKER_REFUSAL_EXIT_STATUS = 3
 # The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
 READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+# Starts the stderr line on which `pr-diff-against-base.sh --diff-file` prints the diff file's path.
+DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
+# Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
+DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
 
 
 def ready_for_review_run_record_name(session_id: str) -> str:
