@@ -18,6 +18,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The `durable-text` skill now says a feature doc owes its user only the choices they make and what each gets them in typical use, and `staff-product-engineer` step 7 now points at it.**
+  - The skill now says an edge-case result, such as what a missing file does, is not something a feature doc must state.
+  - The doc of a feature with no user-supplied choice, such as a hook, owes its user nothing under that sentence.
+  - Step 7 raises an omission only for something a feature doc owes its user.
+  - The change is live on `git pull`.
 - **The rules for code comments and durable in-repo docs now live in a new name-only skill, `durable-text`, and `claude/.claude/CLAUDE.md` § "Durable text" keeps a one-line pointer.** Every shipped agent except `Explore`, `review-orchestrator` and `skill-fidelity-reviewer` preloads it through `skills:`, and `/code-review` Step 1.5 loads it by name. An agent of your own that writes or reviews comments or durable docs gets the rules only once `durable-text` is listed under `skills:` in its frontmatter. Leave `durable-text` enabled, since these agents get the rules only through it. Live on `git pull`. To confirm, run the `ls` check in `README.md` § "Updating after git pull" on `skills/durable-text/SKILL.md`.
 - **The `pr-cost` ledger gains `review_rounds_absence`, `earliest_surviving_activity_at` and `capture_scope` columns, `pr-cost` defaults to a repo scope, and `--record` writes no row for a fork PR or a head branch no PR can own.**
   - **Ledger:** `capture_scope` holds `repo` or `glob`, the scope class of the run that wrote the row. `review_rounds_absence` holds why an empty `review_rounds` cell is empty. `earliest_surviving_activity_at` holds the earliest first valid-usage turn among the branch's surviving sessions. A row recorded earlier reads as empty in all three. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
