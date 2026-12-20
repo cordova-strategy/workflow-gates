@@ -7,31 +7,31 @@ from helpers import REPO_ROOT, SKILLS_DIR
 
 SKILL_TEXT = (SKILLS_DIR / "transcript-analysis" / "SKILL.md").read_text()
 RUNBOOK_TEXT = (REPO_ROOT / "docs" / "transcript-analysis.md").read_text()
-CAVEAT_START = "- `correction-candidates` writes raw text to a file"
-CAVEAT_END = "- `user-input` prints raw prompt text"
-CAVEAT = SKILL_TEXT[SKILL_TEXT.index(CAVEAT_START) : SKILL_TEXT.index(CAVEAT_END)]
+SKILL_LINES = SKILL_TEXT.splitlines()
+
+ROUTING_ROW = (
+    "| Which replies corrected an agent, or which questions could I not answer? (yields a raw file, not an answer)"
+    " | `correction-candidates`, only per the Caveats bullet's runbook |"
+)
+CAVEAT_LINES = [
+    "- `correction-candidates` writes raw text to a file and classifies nothing."
+    ' Run it only by following every step of `docs/transcript-analysis.md` § "Running on each machine" in order.'
+    " A general go-ahead waives none.",
+    "  - Never put the file's contents, or those of a hidden `.correction-candidates-*` temp file,"
+    " in a session by Read, Grep, Bash or script beyond the runbook's own checks."
+    " An unarmed guard is no permission; a denial is final.",
+    "  - Keep everything the runbook's step 6 reports in the session, the header included:"
+    " never put any of it in a commit, PR, issue, comment or handoff file.",
+]
 
 
-def test_routing_row_points_at_the_caveat_bullet():
-    assert "`correction-candidates`, only per the Caveats bullet's runbook |" in SKILL_TEXT
+def test_routing_row_is_the_exact_table_row():
+    assert ROUTING_ROW in SKILL_LINES
 
 
-def test_caveat_binds_every_runbook_step_and_no_go_ahead_waives_one():
-    assert "following every step of `docs/transcript-analysis.md` § \"Running on each machine\" in order" in CAVEAT
-    assert "A general go-ahead waives none." in CAVEAT
-
-
-def test_caveat_bars_every_in_session_read_of_the_output():
-    assert "Never put the file's contents" in CAVEAT
-    assert "`.correction-candidates-*` temp file" in CAVEAT
-    assert "Read, Grep, Bash or script" in CAVEAT
-    assert "An unarmed guard is no permission; a denial is final." in CAVEAT
-
-
-def test_caveat_keeps_every_step_6_report_out_of_published_artifacts():
-    assert "Keep everything the runbook's step 6 reports in the session" in CAVEAT
-    assert "commit, PR, issue, comment or handoff file" in CAVEAT
-    assert "in the session, the header included:" in CAVEAT
+def test_caveat_bullet_and_its_two_sub_bullets_are_exact_and_adjacent():
+    start = SKILL_LINES.index(CAVEAT_LINES[0])
+    assert SKILL_LINES[start : start + len(CAVEAT_LINES)] == CAVEAT_LINES
 
 
 def test_runbook_step_6_keeps_its_reports_in_session():
