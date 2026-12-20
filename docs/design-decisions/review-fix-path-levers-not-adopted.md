@@ -68,7 +68,9 @@ Reviewing only the lines changed since the last full pass, in later cumulative p
 Reopen the unadopted lever when both hold:
 
 - every ledger row records its `pass_kind`, so a full pass no longer has to be inferred from the tree;
-- ADDRESS rows carry a severity or defect-class tag, so what a lever would drop can be read without a labeler.
+- a replay over rows that record `pass_kind` places each finding of a later cumulative pass inside or outside the lines changed since the prior cumulative pass, and a blind labeling of the outside findings, by two labelers or the engineer's must-fix check, shows which of them matter.
+
+A severity or defect-class tag on ledger rows does not meet the second condition. It scores findings a full pass already made, so it cannot show which of them a narrower pass would have missed, and a tag set by the agent that dispositions the row is a single unblinded labeler.
 
 This does not replace the trigger in `docs/case-studies/review-loop-late-findings.md` § "Revisit trigger".
 
