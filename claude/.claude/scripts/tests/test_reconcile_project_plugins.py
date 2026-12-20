@@ -2297,6 +2297,32 @@ class TestAuditLogSizeCap:
         assert json.loads(logged_lines[-1])["decision"] == "m4_marketplace_not_registered"
         assert lock_file.read_text().strip() == str(os.getpid()), "the reconciler must not release a lock it does not hold"
 
+    def test_over_cap_symlinked_audit_log_leaves_its_target_unemptied(self, tmp_path: Path) -> None:
+        """A link's target is never emptied, whatever its size."""
+        repo = tmp_path / "repo"
+        init_reconciler_repo(repo, enabled_plugins={"foo@bar": True})
+        config_dir = tmp_path / "cfg"
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        make_reconciler_claude_shim(
+            bin_dir, marketplace_entries=[{"name": "someone-else", "source": "directory"}]
+        )
+        audit_log = config_dir / "plugin-bootstrap" / "audit.log"
+        audit_log.parent.mkdir(parents=True)
+        target_dir = tmp_path / "log-target"
+        target_dir.mkdir()
+        target_log = target_dir / "audit.log"
+        original_target_text = "x" * (_LIB_SIZE_THRESHOLD_BYTES + 1) + "\n"
+        target_log.write_text(original_target_text)
+        audit_log.symlink_to(target_log)
+
+        result = run_reconciler(repo, config_dir=config_dir, bin_dir=bin_dir)
+
+        assert result.returncode == 0, repr(result)
+        target_text = target_log.read_text()
+        assert target_text.startswith(original_target_text)
+        assert json.loads(target_text.splitlines()[-1])["decision"] == "m4_marketplace_not_registered"
+
     @pytest.mark.skipif(os.geteuid() == 0, reason="root writes a read-only file")
     def test_failed_truncation_and_append_on_a_read_only_oversized_audit_log_keeps_the_run_clean(
         self, tmp_path: Path

@@ -9,6 +9,7 @@
 # readable regular file. Every stow user gets this hook disabled by
 # default; arming it is a deliberate per-machine action. See
 # docs/security-hardening.md.
+# Once armed, it sources _data-file-lib.sh and denies every Read when that fails or defines no data_file_shape, or when _lib.sh defines no _lib_file_size.
 #
 # Built-in rules (active once armed) — deny the Read when the target:
 #  - has a data-file extension (.csv .tsv .parquet .avro .xlsx .ndjson
@@ -32,6 +33,7 @@
 # A glob line gets no tilde, `~user` or environment-variable expansion.
 # `~/x/*` therefore matches only a path given in `~/` form.
 # `$HOME/x/*` matches nothing Read sends.
+# Under Claude Code a glob line starting `~/` matches nothing either, because of the `~` expansion noted below.
 # To flag a directory, write an absolute glob such as `/path/to/exports/**`,
 # or `**/dir/**`, which matches that directory name anywhere.
 # An empty file means built-in rules only.
@@ -45,9 +47,7 @@
 # A leading `~/` in the path is expanded to `$HOME/` for every built-in rule probe.
 # A configured glob judges both the path as given and the expanded path.
 # The deny message shows the path as given.
-# Claude Code's Read tool handling of a leading `~/` is unverified. The symlink
-# and size probes judge the home-expanded path, a different file than Read
-# opens if Read does not expand `~/`.
+# Claude Code expands `~` before hooks run (hooks reference, "PreToolUse input" section, https://code.claude.com/docs/en/hooks, fetched 2026-12-19), so the `~/` expansion matters only under a harness that passes `~/` through.
 # There is no bypass valve in the hook (matches deny-env-reads.sh's posture):
 # patient data should not be on a developer machine, and if a file genuinely
 # must be inspected that is a deliberate human action outside Claude.
@@ -74,6 +74,8 @@
 # A symlink in an ancestor directory of the path is not resolved.
 # The hook's filesystem probes are uncapped, so a hung mount stalls the Read
 # until the harness timeout, which denies.
+# When both stat forms and wc -c fail on an existing regular file, only the 5 MB size rule is skipped.
+# Closing that needs a deny when the size is unknown.
 # This hook is a tripwire against the *accidental* Read of a data
 # dump — defense-in-depth, not an airtight gate. The airtight control is
 # machine segmentation (no PHI on the box), which is policy — see
@@ -128,6 +130,19 @@ if [ ! -f "$GUARD_FILE" ] || [ ! -r "$GUARD_FILE" ]; then
   exit 0
 fi
 
+# Loaded only once armed, so an unarmed gate never depends on the library file being linked.
+# A library that loads but defines nothing, such as an empty file, sources cleanly, so the function is checked too.
+if ! . "${0%/*}/_data-file-lib.sh" 2>/dev/null || ! declare -F data_file_shape >/dev/null; then
+  emit_deny "could not source _data-file-lib.sh. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository; the user, not the agent, runs ./install.sh from the claude-config checkout in a separate terminal only if that runbook says so. Path tried: ${0%/*}/_data-file-lib.sh."
+  exit 0
+fi
+
+# A _lib.sh that loads without _lib_file_size would leave FILE_SIZE empty and skip the size rule.
+if ! declare -F _lib_file_size >/dev/null; then
+  emit_deny "_lib.sh defines no _lib_file_size. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository; the user, not the agent, runs ./install.sh from the claude-config checkout in a separate terminal only if that runbook says so. Path tried: ${0%/*}/_lib.sh."
+  exit 0
+fi
+
 # The shell does not expand a `~/` that arrives inside a quoted argument.
 PROBE_PATH="$FILE_PATH"
 case "$FILE_PATH" in
@@ -163,19 +178,6 @@ judged_path_subject() {
 }
 
 # --- Built-in rule: data-file extension ----------------------------------
-data_file_shape() {
-  case "$1" in
-    *.csv|*.tsv|*.parquet|*.avro|*.xlsx|*.ndjson|*.jsonl|*.dump|*.bak|*.sqlite|*.db|*.dta|*.sav|*.pkl)
-      printf "'.%s' extension" "${1##*.}"
-      ;;
-    # `.jsonl.<suffix>` is the shape of an archived copy, but a name such as
-    # `schema.jsonl.md` matches too, so the phrase names the pattern only.
-    *.jsonl.*)
-      printf "name (it matches '*.jsonl.<suffix>', the shape of an archived '.jsonl' copy)"
-      ;;
-  esac
-}
-
 DATA_SHAPE=$(data_file_shape "$BASENAME")
 DATA_SHAPE_SUBJECT="the ${DATA_SHAPE}"
 # A symlink under an innocuous name is judged by its resolved target's name too.
@@ -199,22 +201,12 @@ for judged_path in "${JUDGED_PATHS[@]}"; do
 done
 
 # --- Built-in rule: file size over the threshold -------------------------
-# Portable size: GNU stat (-c%s), then BSD/macOS stat (-f%z), then wc -c.
-# `stat -L` dereferences, so the given path is measured through a symlink.
 # The resolved name is not measured: command substitution strips a trailing
 # newline from it, which would name a different file.
-file_size() {
-  local target="$1" size
-  size=$(stat -L -c%s -- "$target" 2>/dev/null) \
-    || size=$(stat -L -f%z -- "$target" 2>/dev/null) \
-    || size=$(wc -c < "$target" 2>/dev/null | tr -d '[:space:]')
-  printf '%s' "$size"
-}
-
 if [ -f "$PROBE_PATH" ]; then
   # The resolved target only names the file in the deny message.
   SIZE_JUDGED_PATH="${RESOLVED:-$PROBE_PATH}"
-  FILE_SIZE=$(file_size "$PROBE_PATH")
+  FILE_SIZE=$(_lib_file_size "$PROBE_PATH")
   if [ -n "$FILE_SIZE" ] && [ "$FILE_SIZE" -gt "$_LIB_SIZE_THRESHOLD_BYTES" ] 2>/dev/null; then
     emit_deny "Read of '${FILE_PATH}' — $(judged_path_subject "$SIZE_JUDGED_PATH" "the file") is ${FILE_SIZE} bytes, over the 5 MB threshold. A large file of any extension is likely a data dump; Read truncates at 2000 lines but those lines are still PII/PHI. (Armed by ~/.claude/data-file-read-guard.md — see docs/security-hardening.md.)"
     exit 0

@@ -18,7 +18,7 @@ Probe result (scratch headless `claude -p` run, Claude Code 2.1.353, Haiku model
 
 ## Approach
 
-Move `data_file_shape` into a new `claude/.claude/hooks/_data-file-lib.sh` with direct tests, and replace the three copies of the byte-size probe ladder with one `_lib_file_size` in `_lib.sh`. The symlink policy stays with each size check: `_lib_file_size` measures through a link, and `_lib_file_exceeds_size_cap` never reports a link as over the cap. No Read gate allows or denies anything new, except that an armed data gate denies every Read when it cannot load the new library, the library defines no classifier, or `_lib.sh` defines no `_lib_file_size`. The three gates keep their leaf-only symlink handling. The env and credential gates' headers record the gaps it leaves as permanent known limitations, and the env gate's header records that its Bash backstop misses `.env.prod`.
+Move `data_file_shape` into a new `claude/.claude/hooks/_data-file-lib.sh` with direct tests, and replace the three copies of the byte-size probe ladder with one `_lib_file_size` in `_lib.sh`. The symlink policy stays with each size check: `_lib_file_size` measures through a link, and `_lib_file_exceeds_size_cap` never reports a link as over the cap. Caller-level tests pin that verdict for the ask hook and both audit-log writers. No Read gate allows or denies anything new, except that an armed data gate denies every Read when it cannot load the new library, the library defines no classifier, or `_lib.sh` defines no `_lib_file_size`. The three gates keep their leaf-only symlink handling. The env and credential gates' headers record the gaps it leaves as permanent known limitations, and the env gate's header records that its Bash backstop misses `.env.prod`. The data gate's header records that its size rule is skipped when no probe can size an existing regular file.
 
 **What the probe changes in the request.**
 - Giving all three gates the same leading-`~/` handling is dropped. Claude Code expands `~` before hooks run (G1, row 55). The engineer chose "Don't add it to the siblings (Recommended)" (row 1). The data gate keeps its `~/` code (row 2). The two header sentences that call Claude Code's `~/` handling unverified are replaced (rows 33, 34).
@@ -55,22 +55,26 @@ The lines, per file:
   - Under Claude Code a `credential-file-guard.md` line starting `~/` never matches a Read path, and it still matches Bash command text spelled with `~/` (rows 59, 64).
   - The list is not exhaustive: whether Claude Code passes a path with a doubled slash or a dot segment through unnormalized is unverified, and that spelling of a directory-qualified shape matches no `_LIB_CREDENTIAL_PATH_REGEX` form (rows 22, 62, 66). Closing that, if a harness does pass one through, needs the path normalized lexically before the match.
 - `deny-data-file-reads.sh`: the ancestor-symlink line (:74) already states gap (c) and stays as it is. The gate is `cooperative, irreversible`, not `untrusted-input`. Its header already names Bash-based reads as uncovered (:55-56), so gap (c) gives an agent no route it lacks.
+- `deny-data-file-reads.sh`, one line in the Known-gaps list after the hung-mount line (:75-76): an existing regular file whose size neither `stat` form nor `wc -c` can read skips only the size rule, and closing that needs a deny when the size is unknown (row 75).
+  - The merge-base's inline ladder skipped the size rule the same way, so this records existing debt and opens no bypass the line would legalize (rows 57, 61).
 
 **Classifier library.** `_data-file-lib.sh` holds `data_file_shape`, moved verbatim from the data gate (:166-177). Its header follows `claude/.claude/scripts/_ascii-blank-lib.sh`: which hook sources it, that it is sourced and not run, and what it provides. One hook calls it, so the seams rule puts it in a new library rather than `_lib.sh`, and it needs no `docs/hooks.md` entry or `# hook-class:` header (row 16). The extraction with direct tests is the first step of the item the engineer accepted (row 45).
 - The data gate sources `${0%/*}/_data-file-lib.sh` right after the arming check (:127-129), so an unarmed gate never loads it.
 - The gate denies when that source fails, or when `declare -F data_file_shape` then finds no function. A library that loads but defines nothing, such as an empty or truncated file, returns 0 from the source. Without the check, `data_file_shape` would print nothing and the extension rules would allow every name (row 47).
 - Both conditions sit in the one `if ! . "${0%/*}/_data-file-lib.sh" 2>/dev/null || ! declare -F data_file_shape >/dev/null; then` line, which the sourcing check still reads as a source statement (row 54).
-- The reason is the 29 hooks' `_lib.sh` bootstrap text with `_data-file-lib.sh` in place of `_lib.sh`: `could not source _data-file-lib.sh.` followed by the same pointer sentence to `docs/hooks.md` § "Gate deadlock recovery" (row 36).
+- The reason is the 29 hooks' `_lib.sh` bootstrap text with `_data-file-lib.sh` in place of `_lib.sh`: `could not source _data-file-lib.sh.` followed by the same pointer sentence to `docs/hooks.md` § "Gate deadlock recovery" (row 36). It ends with `Path tried: ${0%/*}/_data-file-lib.sh.`, which names the file the gate tried to load (row 84). No other hook's deny carries that clause (row 76).
 - The branch ends with `exit 0`, as every other deny in the gate does. Here `emit_deny` is already `_lib_emit_deny`, which prints and returns, unlike the pre-source stub that gives the 29 hooks' text and exits 2. Without the `exit 0`, a path that trips a later rule would print a second JSON document (row 47).
-- That runbook's legacy-layout passage gains two sentences after `docs/hooks.md`:587. The existing sentence stays, because an unlinked `_config.sh` surfaces as `could not source _lib.sh`.
+- That runbook's legacy-layout passage gains two lines after `docs/hooks.md`:587. The existing sentence stays, because an unlinked `_config.sh` surfaces as `could not source _lib.sh`.
   - The first names `could not source _data-file-lib.sh` and `_lib.sh defines no _lib_file_size` literally and says that only an armed `deny-data-file-reads.sh` gives them.
-  - The second names the causes in one clause: on the legacy layout the new file is unlinked and `./install.sh` links it, and on any layout a missing, empty or damaged `_data-file-lib.sh`, or a `_lib.sh` without `_lib_file_size`, in the checkout is restored from git by the user in a separate terminal (rows 36, 47, 61).
+  - The second names the causes. On the legacy layout the new file is unlinked. `./install.sh`, or whichever installer stows the packages `stow-packages.sh` lists, links it. `./install.sh` stows into `$HOME` only. On any layout a missing, empty or damaged `_data-file-lib.sh`, or a `_lib.sh` without `_lib_file_size`, in the checkout is restored from git by the user in a separate terminal (rows 36, 47, 61, 76).
 - The data gate's header gains one line: once armed, it sources `_data-file-lib.sh` and denies every Read when that fails or defines no `data_file_shape`, or when `_lib.sh` defines no `_lib_file_size` (row 61).
 
 **Byte size.** One probe ladder, in `_lib_file_size`, replaces the three copies. The symlink policy stays with each check that compares a size with the cap.
 - `_lib_file_size FILE` takes the body of the data gate's `file_size` (:206-212). It tries `stat -L -c%s`, then `stat -L -f%z`, then `wc -c`, so it measures through any symlink.
   - It prints nothing when the size is unknown, and it always returns 0.
   - Its `wc -c` rung is written `wc -c 2>/dev/null < "$target"`. The moved body's order, `<` before `2>/dev/null`, prints the shell's open error for a missing file (row 52).
+  - Its ladder ends `|| size=""`, so a bare call returns 0 under `set -e` with `pipefail` too (row 76).
+  - Its comment says the caller guards with `[ -f ]`, because the `wc -c` rung blocks on a FIFO or device (row 76).
 - `_lib_file_exceeds_size_cap` keeps its name and return contract. It returns 1 for a symlink before measuring, then compares `_lib_file_size`'s output with the cap. Its comment gains two sentences: "A symlink is never reported as over the cap, whatever its target." and "A caller that must judge the target uses `_lib_file_size`."
 - The callers of `_lib_file_exceeds_size_cap`:
   - `_lib_read_guarded_settings` (`_lib.sh`:4593) and `_lib_missing_plugin_ids` (:4721) refuse a symlink before calling it, so nothing changes for them (row 12).
@@ -82,9 +86,13 @@ The lines, per file:
 - Right after the classifier-library check, the armed gate denies every Read when `declare -F _lib_file_size` finds no function, then runs `exit 0` (row 61).
   - Without it, a `_lib.sh` that loads but lacks the function, such as one an unfinished pull left behind the gate, would leave `FILE_SIZE` empty and skip the size rule. The merge-base's inline ladder cannot be missing, so that skip would be a new fail-open path.
   - It is its own `if`, because the classifier check's reason names `_data-file-lib.sh`.
-  - The reason is the 29 hooks' `_lib.sh` bootstrap text with `_lib.sh defines no _lib_file_size.` in place of `could not source _lib.sh.`
+  - The reason is the 29 hooks' `_lib.sh` bootstrap text with `_lib.sh defines no _lib_file_size.` in place of `could not source _lib.sh.`, ending with `Path tried: ${0%/*}/_lib.sh.` (row 76).
 
-**`_lib.sh` ceiling.** `_lib.sh` grows by `_lib_file_size`, less the probe chain `_lib_file_exceeds_size_cap` loses. Set its `code-file-size-exceptions.toml` row to the new physical line count after the last edit to `_lib.sh`, review fixes included, as the PRs that grew it have done (row 19). No test file this plan edits has a row.
+**`_lib.sh` ceiling.** `_lib.sh` grows by `_lib_file_size`, less the probe chain `_lib_file_exceeds_size_cap` loses. Set its `code-file-size-exceptions.toml` row to the new physical line count after the last edit to `_lib.sh`, review fixes included, as the PRs that grew it have done (row 19).
+- Set four more exact `split pending` rows to their files' new physical line counts, each after that file's last edit: the rows of the three caller test files that **Tests** below names (rows 19, 78), and `test_select_tests.py`'s row, which the file's staged one-line entry already exceeds by one line (row 82).
+- Raising a row is the size check's third remedy, which #1654 used for `test_reconcile_project_plugins.py` (row 78). Neither earlier remedy fits:
+  - The first, moving the new code into a new module or test file, fails because rows 72-74 put each caller test in its existing file, and `test_select_tests.py`'s line is one entry in the `_DOCS_NON_READING_TESTS` table that file defines (row 82).
+  - The second, a split along a seam, is far wider than one entry or one test per file.
 
 **Tests.** The name matrix moves to direct library tests, and the hook keeps one deny per classifier arm and one allow (row 16).
 - `test_data_file_lib.py` (new) sources `_data-file-lib.sh` and passes each name as an argument. `DATA_EXTENSIONS` moves here from the hook test. It expects:
@@ -100,21 +108,34 @@ The lines, per file:
     - Empty: unlink that link, then create a new regular empty file in its place. `build_isolated_hook` links every helper to the checkout's own file (`helpers.py`:1348-1357), so the test never opens the link for writing, which would empty the tracked library.
     - Runs: a benign non-data path and a path under `Downloads/`, in each case.
     - Expected: every run is denied with one JSON document on stdout. `run_hook_reason`'s parse enforces one, since two documents fail it.
-    - Reason: names `_data-file-lib.sh` and contains `HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text`, imported from `test_bash_floor.py`.
+    - Reason: contains `could not source _data-file-lib.sh` and `HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text`, imported from `test_bash_floor.py`.
   - The unarmed gate, with `_data-file-lib.sh` removed and `_lib.sh` replaced by the shim the next case builds, is allowed. That one run pins both checks below the arming check (rows 17, 61).
   - `_lib.sh` without `_lib_file_size`, from its own `build_isolated_hook` directory with the gate armed (row 61):
     - Unlink the isolated directory's `_lib.sh` link, then create a new regular `_lib.sh` that sources the checkout's `_lib.sh` by its `shlex.quote`d absolute path and then runs `unset -f _lib_file_size`. One module-level helper builds this shim for both cases that use it.
     - A benign non-data path and a path under `Downloads/` are each denied with one JSON document. The `Downloads/` run fails if the check's `exit 0` is dropped, because the Downloads rule would then print a second document.
-    - The reason names `_lib_file_size` and contains `HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text`.
+    - The reason contains `_lib.sh defines no _lib_file_size`, the literal the runbook and CHANGELOG name, and `HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text`.
   - Every symlink, `~/` and size test stays as it is, `test_symlink_loop_allowed_unlike_env_hook_fail_closed` and the `FAILING_READLINK_BODY` shim included (row 10).
 - `test_lib_missing_plugin_ids.py`:
   - A new `_lib_file_size` class checks that it prints:
     - a regular file's size, and the target's size through a symlink;
     - nothing on stdout or stderr for a missing file (row 52);
-    - the target's size through a symlink by way of `wc -c`, with `stat` shimmed to exit 1 through `real_binary_shim_env`.
+    - the target's size through a symlink by way of `wc -c`, with `stat` shimmed to exit 1 through `real_binary_shim_env`;
+    - a fixed size from the BSD rung, through a `stat` shim that fails a `-c` call and answers only the exact `-L -f%z -- <link>` call;
+    - `wc`'s count with its padding stripped, through a padding `wc` shim behind a failing `stat`.
+  - The same class checks that a bare call on a missing file does not end a `set -e` with `pipefail` caller.
   - `TestLibFileExceedsSizeCap` adds a symlink to an over-cap file, reported as not exceeded, named and documented for its reason: a link's target is never emptied. On a host with GNU or BSD `stat` it passes before this change too, so it is a refactor guard, not red-first.
   - The same case with `stat` shimmed to exit 1 is red-first, because today's `wc -c <` fallback measures through the link and reports the size as exceeded.
   - The module docstring names `_lib_file_size`.
+- Caller-level tests, one per caller of the predicate that this change can alter (rows 37, 56, 72-74):
+  - `test_ask_new_dependency_disclosure.py`, beside the one-byte-over case (:1000): one test parametrized over the symlink target's size. One target is the manifest `{"dependencies":{}}` as is. The other is that manifest padded with trailing spaces to one byte over `_LIB_SIZE_THRESHOLD_BYTES`. The test reads the cap with `_sourced_value`, as `test_bootstrap_project_plugins.py`:82 does, so a cap change re-aims that arm instead of leaving it under the cap (row 83).
+    - The link and its target are both named `package.json`, in different directories, as `test_symlinked_manifest_resolves_through_the_link` (:782) builds them.
+    - Each run edits the manifest through the link to add `lodash`, reusing `edit_input` and `run_hook_reason`.
+    - Each gets the ordinary ask naming `lodash@^4.0.0`, and its reason lacks "dependency delta could not be determined".
+    - The padding keeps the target valid JSON, which the helper reads through the link in full (row 79), so the expected ordinary ask cannot be confused with a degraded ask from a parse failure.
+  - `test_bootstrap_project_plugins.py`, beside `test_audit_log_past_size_cap_is_emptied_before_the_new_line_lands` (:1613): `sandbox.audit_log` is planted as a symlink to a target in another directory under `tmp_path`, holding one line over the cap. After the run, the target's text starts with that line and its last line is the `m1a_not_trusted` entry.
+  - `claude/.claude/scripts/tests/test_reconcile_project_plugins.py`, in `TestAuditLogSizeCap` (:2243): the same symlinked-log setup with that class's reconciler fixtures. The target starts with its original bytes and its last line is the `m4_marketplace_not_registered` entry.
+  - Each writer appends through the link with `>>`, so a log that is not emptied keeps its target's bytes as a prefix (row 77).
+  - On a host with GNU or BSD `stat` all three pass at the merge-base too, because the old ladder measured the link itself (rows 37, 56). They are wiring guards, not red-first: each fails when its caller is edited to compare `_lib_file_size`, which measures through the link, with the cap directly.
 
 **Headers and docs.**
 - The data gate's header lines :48-50 become one sentence: Claude Code expands `~` before hooks run, so the `~/` expansion matters only under a harness that passes `~/` through (rows 33, 34). It cites its source the way `docs/hooks.md`:584 cites one (row 49): the hooks reference's "PreToolUse input" section, https://code.claude.com/docs/en/hooks, with a fetch date. The lines :45-47 and the code at :131-135 stay.
@@ -149,7 +170,8 @@ The lines, per file:
   - The ask hook loses step 5's degraded ask for an over-cap symlinked manifest (row 37).
   - The audit-log writers stop emptying an over-cap symlinked log's target (row 56).
 - That second change is the effect the audit-log `[ ! -L ]` guards would have had, which the engineer cut as gold plating (row 31). It comes from the predicate's symlink return, which the single ladder needs, and the PR body discloses it for the reviewer's call.
-- No test pins that the two audit-log writers call `_lib_file_exceeds_size_cap` rather than comparing `_lib_file_size` with the cap directly, so a writer edited that way would empty a symlinked log's target with every test green (row 56). Leaving that wiring untested is this plan's own cut, not the engineer's, and the PR body leaves it to the reviewer's call.
+- The three caller-level tests pin that the ask hook and both writers judge a symlink through the predicate. On a host with GNU or BSD `stat` they pass at the merge-base too, so they guard a later edit rather than show this change (rows 72-74).
+- The engineer's answer "Keep as permanent debt (Recommended)" is quoted with the header line that records it (row 75). That answer keeps as permanent debt the size rule's skip when both `stat` forms and `wc -c` fail on an existing regular file.
 - Whether a Read hook under the Cursor adapter can receive a `~/` path unexpanded is open (row 24). If it can, the env and credential gates skip their leaf-symlink check for a `~/`-spelled link (row 51), and Cursor enforces no native Read rule behind them (G3).
 - The permissions reference, as a reviewer relays it, says a deny rule applies when either the requested or the resolved path matches (row 55). A native `Read(<dir>/**)` rule could therefore close gap (b) under Claude Code only, since Cursor does not enforce native rules (G3). This is raised as a reviewer's option, not decided.
 - README.md's credential-gate row says "including through a symlink", which gap (b) narrows. It stays, and the PR body raises its wording as a choice for the reviewer (row 65).
@@ -198,6 +220,11 @@ The lines, per file:
 - M12 — The single ladder's two accepted costs, weighed in "Alternatives set aside" against the data gate keeping its own ladder. `anchors: row56, row57, row61, row67`
 - M13 — The `_lib.sh` shim case's `Downloads/` run and the unarmed run with the shim, which pin the `_lib_file_size` deny's `exit 0` and its place after the arming check. `anchors: row47, row61`
 - M14 — The credential gate's deny text at :81 worded like header line :4, one fetch gating the four sites that rest on row 55's sentence, and both closing routes for the `.env` gaps stated as a match property. `anchors: row39, row55, row60, row64, row68, row69`
+- M15 — The three caller-level tests that pin a symlinked over-cap manifest or audit log as not over the cap, and their files' exact ceiling rows. `anchors: row19, row37, row56, row72, row73, row74, row77, row78, row79`
+- M16 — The data gate's Known-gaps line on an unknown size. `anchors: row57, row61, row75`
+- M17 — The `Path tried` clause on both bootstrap denies, the runbook's installer sentence for a non-`$HOME` config directory, and `_lib_file_size`'s `|| size=""` and `[ -f ]` comment. `anchors: row36, row76`
+- M18 — `test_select_tests.py`'s exact ceiling row set to its new count, the ask-hook case's over-cap size read from `_LIB_SIZE_THRESHOLD_BYTES`, and the `Path tried` clause described only as naming the file the gate tried. `anchors: row71, row82, row83, row84`
+- M19 — The `docs/hooks.md`:387 sentence that a symlinked audit log is never emptied, so its target can grow past 5 MB, which M15's two writer cases pin. `anchors: row56, row77, row85`
 
 **Assumptions:**
 1. `[engineer-verified: "Don't add it to the siblings (Recommended)"]` `deny-env-reads.sh` and `deny-credential-file-reads.sh` get no leading-`~/` handling.
@@ -276,35 +303,62 @@ The lines, per file:
 68. `[verified: deny-credential-file-reads.sh:4, :81; git grep -n "non-template" over claude/, docs/, README.md and CHANGELOG.md, and over plugins/, evals/, claude-skills/, scripts/ and both test directories]` The credential Read gate's deny text at :81 lists "a non-template .env variant" among the shapes that make a path credential-shaped, the same claim header :4 makes, while the regex names six forms (row 39). No test file contains "non-template", so rewording :81 changes no test.
 69. `[verified: deny-env-reads.sh:5-7, :64-73]` The env gate's three templates are `.env.example`, `.env.template` and `.env.sample`, and it excludes them with a `case` arm ahead of its `.env|.env.*` arm. `.env.*` admits any suffix, so no list of forms closes gap (a) or the backstop gap, while a match of any `.env.*` name with that exclusion made in code does.
 70. `[verified: deny-credential-file-reads.sh:80-97; GNU readlink --help, whose -f line reads "canonicalize by following every symlink in every component of the given name recursively"]` The credential gate runs `readlink -f` only under `[ -L "$FILE_PATH" ]` (:87-88), so it resolves a path only when the path's own last component is a symlink, and that resolution then follows every symlink in the path, ancestors included. A regular file reached through a symlinked directory fails `[ -L ]`, so the gate judges only the path as given (:80).
+71. `claude/.claude/scripts/tests/test_select_tests.py` joins this plan's Critical files. `[engineer-verified: "Add the file (Recommended)"]` anchors: root
+72. `claude/.claude/hooks/tests/test_ask_new_dependency_disclosure.py` joins this plan's Critical files. `[engineer-verified: "Add the three tests (Recommended)"]` anchors: root
+73. `claude/.claude/hooks/tests/test_bootstrap_project_plugins.py` joins this plan's Critical files. `[engineer-verified: "Add the three tests (Recommended)"]` anchors: root
+74. `claude/.claude/hooks/tests/test_reconcile_project_plugins.py` joins this plan's Critical files. `[engineer-verified: "Add the three tests (Recommended)"]` anchors: root
+75. The data gate's skipped size rule, when both `stat` forms and `wc -c` fail on an existing regular file, stays as permanent existing debt. `[engineer-verified: "Keep as permanent debt (Recommended)"]` anchors: root
+76. `[verified: git diff --cached of deny-data-file-reads.sh:131-142, _lib.sh:4565-4574 and docs/hooks.md:588-589; git grep -c "Path tried" over claude/.claude/hooks/ finds it only in deny-data-file-reads.sh]` Each staged bootstrap deny ends with `Path tried: ${0%/*}/<file>.`, naming `_data-file-lib.sh` or `_lib.sh` in the directory the gate ran from, and no other hook's deny carries that clause. The second added runbook line says an unlinked `_data-file-lib.sh` on the legacy layout is fixed by `./install.sh` or by re-running whichever installer stows the packages `stow-packages.sh` lists, and that `./install.sh` stows into `$HOME` only. `_lib_file_size`'s ladder ends `|| size=""`, and its comment says the caller guards with `[ -f ]`.
+77. `[verified: bootstrap-project-plugins.sh:139-143; reconcile-project-plugins.sh:132-136]` After the cap check, each writer appends its line with `printf ... >> "$AUDIT_LOG"`, which follows a symlink, so a symlinked log that is not emptied keeps its target's bytes as a prefix of the target.
+78. `[verified: git ls-files; wc -l; code-file-size-exceptions.toml:68-76, :337-340; claude/.claude/tests/code_file_size.py:413-419; git log -L338,338:code-file-size-exceptions.toml]` `test_reconcile_project_plugins.py` lives under `claude/.claude/scripts/tests/`, not under `claude/.claude/hooks/tests/` as row 74 spells its path. The three caller test files' `split pending` rows hold ceilings 1425, 1640 and 2364, each equal to the file's current line count, and the size check fails on any difference. On growth it prints three remedies in order: move the new code into a new module or test file, split the file along a named seam, or add or raise the row. #1654 raised `test_reconcile_project_plugins.py`'s row from 2345 to 2364. — superseded by row86: the ceilings 1425, 1640 and 2364 each equaling the file's current line count, since the staged rows hold 1455, 1657 and 2390
+79. `[verified: parse-manifest-dependencies.py:445; ask-new-dependency-disclosure.sh:190; test_ask_new_dependency_disclosure.py:782-797]` The helper reads the hook payload on stdin and the manifest from disk through `resolved.read_text`, with no byte cap on that read, and a test pins that it reads a symlinked manifest through the link. So a symlinked manifest that step 5 skips is parsed in full.
+80. `[verified: git diff --cached --numstat, leaving out .claude/plans/; git log origin/main..HEAD lists only the plan commit; _lib.sh:5482, :5531]` The staged implementation, round 5's other fixes included, changes 443 lines outside `.claude/plans/`, 351 added and 92 deleted. The diff-size prompt fires at 400 lines, counted from the staged index against the merge-base with `.claude/plans/` left out. — superseded by row86: the 443-line measurement
+81. This plan goes ahead at its `Projected diff:` without a split. `[engineer-verified: "Proceed anyway"]` anchors: root
+82. `[verified: wc -l; code-file-size-exceptions.toml:382-384; git diff --cached --numstat; git diff --cached of test_select_tests.py and code-file-size-exceptions.toml]` `claude/.claude/scripts/tests/test_select_tests.py` has an exact `split pending` row with ceiling 5277. The staged one-line entry in the `_DOCS_NON_READING_TESTS` table that file defines makes it 5278 lines. The staged toml changes only `_lib.sh`'s row, so the size check fails on the staged tree. — superseded by row86: "The staged toml changes only `_lib.sh`'s row, so the size check fails on the staged tree", since the staged toml also sets this row's ceiling to 5278
+83. `[verified: claude/.claude/tests/helpers.py:154; test_bootstrap_project_plugins.py:82; test_reconcile_project_plugins.py:66; test_lib_credentials.py:34; git grep of 5242880 and 5242881 over claude/, plugins/, evals/ and claude-skills/]` Two caller test files read the cap as `int(_sourced_value("_LIB_SIZE_THRESHOLD_BYTES"))`. `test_lib_credentials.py`:34 pins its value as `"5242880"`, so a cap change still fails a test. `test_ask_new_dependency_disclosure.py` spells cap-based sizes as literals at :991, :1002, :1281, :1384 and :1400, and `test_deny_data_file_reads.py` spells `5242881` too.
+84. `[verified: claude/.claude/settings.json:562]` The data gate is registered as `~/.claude/hooks/deny-data-file-reads.sh`, so `${0%/*}` is the directory that registered path names. Nothing read here shows that directory differing between config directories.
+85. `[verified: git diff --cached of docs/hooks.md, test_bootstrap_project_plugins.py and test_reconcile_project_plugins.py]` The staged `docs/hooks.md`:387 adds one sentence to the audit-log size note: "A symlinked log is never emptied, so its target can grow past 5 MB." Each writer's new symlinked-log case gives the link's target more bytes than the cap and runs the writer. It then asserts that the target still starts with that text and that its last line is the run's new entry.
+86. `[verified: git diff --cached --numstat and --shortstat, leaving out .claude/plans/; git log origin/main..HEAD lists only the plan commit; git diff --cached of code-file-size-exceptions.toml and deny-data-file-reads.sh]` Measured after round 6's fixes, the staged implementation changes 531 lines in 16 files outside `.claude/plans/`, 433 added and 98 deleted. It holds the three caller tests, the four test-file ceiling rows at 1455, 1657, 2390 and 5278, and the data gate's two-line Known-gaps entry, so nothing the plan estimated is left to write.
 
 ## Critical files
 
 - `claude/.claude/hooks/_lib.sh` — add `_lib_file_size` beside `_lib_file_exceeds_size_cap`, and give that function the symlink return and the call to `_lib_file_size`.
 - `claude/.claude/hooks/_data-file-lib.sh` (new) — `data_file_shape`, moved verbatim from the data gate.
-- `claude/.claude/hooks/deny-data-file-reads.sh` — library source with its `declare -F` check, deny and `exit 0`, the `declare -F _lib_file_size` check with its own deny and `exit 0`, `_lib_file_size` in place of `file_size`, the header's `~/` sentence, glob-grammar line and library line.
+- `claude/.claude/hooks/deny-data-file-reads.sh` — six edits:
+  - the library source with its `declare -F` check, deny and `exit 0`;
+  - the `declare -F _lib_file_size` check with its own deny and `exit 0`;
+  - each deny's `Path tried` clause;
+  - `_lib_file_size` in place of `file_size`;
+  - the header's `~/` sentence, glob-grammar line and library line;
+  - the Known-gaps line on an unknown size.
 - `claude/.claude/hooks/deny-env-reads.sh` — the known-gap list and the Bash-backstop sentence.
 - `claude/.claude/hooks/deny-credential-file-reads.sh` — the known-gap list, with its `~/` guard-line item and its not-exhaustive item, and the `.env` wording of header line :4 and of the deny text at :81.
 - `claude/.claude/hooks/ask-new-dependency-disclosure.sh` — delete `_file_size`, call `_lib_file_exceeds_size_cap`, and add the one-line callsite comment.
-- `code-file-size-exceptions.toml` — `_lib.sh`'s new exact ceiling.
+- `code-file-size-exceptions.toml` — the new exact ceilings of `_lib.sh`, of the three caller test files' rows and of `test_select_tests.py`'s row.
 - `claude/.claude/hooks/tests/test_data_file_lib.py` (new) — the name matrix, the arm-precedence rows and the pattern-phrase constant.
-- `claude/.claude/hooks/tests/test_lib_missing_plugin_ids.py` — `_lib_file_size` cases and symlink cases in `TestLibFileExceedsSizeCap`, reusing `real_binary_shim_env` from `helpers.py` for the failing-`stat` cases. Its module docstring names `_lib_file_size`.
+- `claude/.claude/hooks/tests/test_lib_missing_plugin_ids.py` — `_lib_file_size` cases and symlink cases in `TestLibFileExceedsSizeCap`, reusing `real_binary_shim_env` from `helpers.py` for the `stat` and `wc` shims. Its module docstring names `_lib_file_size`.
 - `claude/.claude/hooks/tests/test_deny_data_file_reads.py` — reuse `build_isolated_hook` from `helpers.py` for the missing-library, empty-library, unarmed and `_lib.sh` shim cases, import `HOOKS_DOC_GATE_DEADLOCK_RECOVERY` from `test_bash_floor.py`, and import the pattern phrase from `test_data_file_lib.py`.
-- `docs/hooks.md` — the two sentences after line 587 only.
+- `claude/.claude/scripts/tests/test_select_tests.py` — list `test_deny_data_file_reads.py` under the existing `_DOCS_NON_READING_TESTS` entry for tests that import `test_bash_floor.py`'s docs citation constants.
+- `claude/.claude/hooks/tests/test_ask_new_dependency_disclosure.py` — one parametrized case: a symlink to a manifest one byte over the cap gets the same ordinary ask as a symlink to a small one, not the degraded ask, reusing `edit_input`, `run_hook_reason` and `_sourced_value` from `helpers.py`.
+- `claude/.claude/hooks/tests/test_bootstrap_project_plugins.py` — one case: an over-cap symlinked audit log is left unemptied, reusing the `sandbox` fixture.
+- `claude/.claude/scripts/tests/test_reconcile_project_plugins.py` — one case in `TestAuditLogSizeCap`: an over-cap symlinked audit log is left unemptied, reusing `init_reconciler_repo`, `make_reconciler_claude_shim` and `run_reconciler`. The file's real path is under `scripts/tests/` (row 78).
+- `docs/hooks.md` — the two lines after line 587, and one sentence added to line 387's audit-log size note saying a symlinked log is never emptied, which the bootstrap and reconcile symlinked-log cases pin (row 85). Nothing else in the file changes.
 - `CHANGELOG.md` — one bullet.
 
-Changed lines per file, additions plus deletions:
-- `test_deny_data_file_reads.py` 112 (about 47 deleted), `test_data_file_lib.py` 70, `test_lib_missing_plugin_ids.py` 65.
-- `deny-data-file-reads.sh` 42 (about 25 deleted), `_lib.sh` 20, `_data-file-lib.sh` 18, `ask-new-dependency-disclosure.sh` 18 (about 14 deleted), `deny-env-reads.sh` 16, `deny-credential-file-reads.sh` 17.
-- `CHANGELOG.md` 7, `docs/hooks.md` 3, `code-file-size-exceptions.toml` 2.
+Changed lines per file, additions plus deletions, measured on the staged implementation (row 86):
+- `test_lib_missing_plugin_ids.py` 120 (3 deleted), `test_deny_data_file_reads.py` 118 (41 deleted), `test_data_file_lib.py` 72.
+- `test_ask_new_dependency_disclosure.py` 30, `test_reconcile_project_plugins.py` 26, `test_bootstrap_project_plugins.py` 17.
+- `deny-data-file-reads.sh` 46 (27 deleted), `_data-file-lib.sh` 22, `_lib.sh` 20 (4 deleted), `ask-new-dependency-disclosure.sh` 20 (15 deleted), `deny-credential-file-reads.sh` 12 (2 deleted), `deny-env-reads.sh` 7.
+- `code-file-size-exceptions.toml` 10 (5 deleted), `CHANGELOG.md` 6, `docs/hooks.md` 4 (1 deleted), `test_select_tests.py` 1.
 - Moves count twice: `data_file_shape`'s 12 lines, `DATA_EXTENSIONS` and the no-match names each leave one file and land in another.
 
-Projected diff: about 391 lines, about 9 under the 400-line diff-size prompt (`_lib.sh`:5470), which counts the branch's whole diff, review fixes included; the test-file figures are the least certain, and a later round of review fixes may cross it.
+Projected diff: 531 lines, measured with every planned edit written (row 86). That is over the 400-line diff-size prompt (`_lib.sh`:5482). The prompt counts the branch's whole diff outside `.claude/plans/`, review fixes included. A later review fix adds its own lines to that count.
 
 ## Verification
 
-- Stage the two new files with `git add claude/.claude/hooks/_data-file-lib.sh claude/.claude/hooks/tests/test_data_file_lib.py` before the commands below, since `scripts/list-shell-files.sh` and the corpus checks read tracked files only. Set `_lib.sh`'s ceiling row after the last edit to `_lib.sh`, review fixes included, because the check is exact.
-- `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` selects `claude/.claude/hooks/tests` for the hooks changes (row 30), `claude/.claude/tests/test_code_file_size.py` for `code-file-size-exceptions.toml`, and the docs-reading tests for `docs/hooks.md` (`select-tests.py`:1035, :1059).
-- After the test run, `git diff claude/.claude/hooks/_data-file-lib.sh` prints nothing, which shows the empty-library case did not write through the link. Then `scripts/venv-run.sh pytest claude/.claude/tests/test_code_file_size.py` passes, which shows the `_lib.sh` shim cases did not write through `_lib.sh`'s link, since a write-through would leave it two lines long against its exact ceiling.
+- Stage the two new files with `git add claude/.claude/hooks/_data-file-lib.sh claude/.claude/hooks/tests/test_data_file_lib.py` before the commands below, since `scripts/list-shell-files.sh` and the corpus checks read tracked files only. Set each ceiling row that **`_lib.sh` ceiling** names after its file's last edit, review fixes included, because the check is exact.
+- `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` selects `claude/.claude/hooks/tests` for the hooks changes (row 30), `claude/.claude/tests/test_code_file_size.py` for `code-file-size-exceptions.toml`, and the docs-reading tests for `docs/hooks.md` (`select-tests.py`:1035, :1059). It also covers the two changed test files under `claude/.claude/scripts/tests/` (`select-tests.py`:789). The run must include the three caller-level tests, and they pass.
+- After the test run, `git diff claude/.claude/hooks/_data-file-lib.sh` prints nothing, which shows the empty-library case did not write through the link. Then `scripts/venv-run.sh pytest claude/.claude/tests/test_code_file_size.py` passes. That shows every ceiling row this plan sets matches its file's count. It also shows the `_lib.sh` shim cases did not write through `_lib.sh`'s link, since a write-through would leave it two lines long against its exact ceiling.
 - `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/`
 - `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`
 
@@ -316,7 +370,8 @@ Projected diff: about 391 lines, about 9 under the 400-line diff-size prompt (`_
 - The data gate denying dangling or looping links. Its symlink handling and tests stay, `test_symlink_loop_allowed_unlike_env_hook_fail_closed` included (rows 10, 31).
 - `ask-new-dependency-disclosure.sh` measuring a symlinked manifest through the link (rows 14, 31).
 - `[ ! -L ]` guards in `bootstrap-project-plugins.sh` and `reconcile-project-plugins.sh`. The symlink return in `_lib_file_exceeds_size_cap` keeps a symlinked log untruncated without editing them (rows 31, 56).
-- A caller-layer test of a symlinked over-cap audit log. The predicate's failing-`stat` symlink case pins the predicate's return, not which function the two writers call. A writer edited to compare `_lib_file_size` with the cap directly would empty a symlinked log's target with every test green. That wiring is an unpinned residual, covered only by reading. The cut is this plan's, not the engineer's, since row 31's four changes do not include this test.
+- A deny in the data gate's size rule when no probe can size an existing regular file. The engineer kept that skip as permanent debt, and the gate's header records it (row 75).
+- Replacing the five cap-based size literals already in `test_ask_new_dependency_disclosure.py`. The new case reads the cap instead of adding a sixth (row 83).
 - Tests that pin gaps (a), (b) and (c) as allowed (row 42).
 - Boundary rows in `test_data_file_lib.py` beyond the moved matrix and the two arm-precedence rows.
 - Native `Read(...)` rules in `settings.json` as a second layer under the credential and env gates. This is a scope decision, not a technical one: the engineer accepted gaps (a), (b) and (c) as permanent debt rather than closing them (rows 32, 40). The PR body raises the native rule for gap (b) as a reviewer's option (row 55). For the data gate's shapes, see the probe bullets in **What the probe changes in the request.**

@@ -18,6 +18,12 @@
 # threat model here (prompt-injection or accidental access, not a privileged
 # on-system attacker). Documented, not closed.
 #
+# Known limitations of the symlink defense, documented, not closed:
+#  - A symlink is resolved only when its own name is an allowlisted template, so an ordinary-named link to a .env.* file, such as notes.txt linking to .env.prod, is allowed. Closing it needs every link resolved, not only one with an allowlisted name, or the .env match that deny-credential-file-reads.sh shares with deny-credential-bash-reads.sh widened to any .env.* name other than the three templates, with the exclusion made in code.
+#  - deny-credential-file-reads.sh resolves that link but denies only the .env forms _LIB_CREDENTIAL_PATH_REGEX names.
+#  - An agent that can create a symlink through Bash reaches this gap.
+#  - The link check reads the path as given, so it assumes the harness expanded a leading `~/`. Closing it needs that expansion done before the link check.
+#
 # Deliberate divergence from deny-private-project-refs.sh's "generic message"
 # invariant: the deny reason echoes FILE_PATH. Env paths are not user-flagged-
 # sensitive identifiers — naming the path helps the user see which Read was
@@ -25,6 +31,7 @@
 #
 # Scope: Read tool only. Bash(cat .env.*) is out of scope for this gate.
 # deny-credential-bash-reads.sh's env-variant token match is this gate's own backstop against that Bash-side gap, including a steered attempt to read the file through it.
+# That gate's .env match names only the forms in _LIB_CREDENTIAL_PATH_REGEX, so `cat <path>/.env.prod` is not caught there, and closing it needs a match of any .env.* name other than the three templates, with the exclusion made in code.
 
 set -uo pipefail
 
