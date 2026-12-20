@@ -8,10 +8,12 @@ from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
 
 from ._pr_cost_helpers import (
     _REMOVED_SLUG,
+    _all_accounts_summary_line,
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
     _ledger_rows,
     _merged_pr,
+    _not_opted_in_skip_line,
     _opt_in_pr_cost,
     _pr_cost_args,
     _sample_pr_cost_row,
@@ -96,7 +98,7 @@ class TestPrCostArchive:
             )
             assert len(recorded_rows) == 1
         recorded = 2 - len(refusals)
-        assert f"recorded {recorded} of 2 declared accounts (0 not opted in, {len(refusals)} skipped)" in captured.out
+        assert _all_accounts_summary_line(recorded, 2, 0, len(refusals)) in captured.out
 
     @pytest.mark.parametrize("skip_reason", ["not-opted-in", "ledger-inside-a-git-working-tree"])
     def test_an_account_another_check_skips_never_reaches_the_archive_skip_or_sets_the_exit_status(
@@ -128,11 +130,11 @@ class TestPrCostArchive:
         )
         assert len(recorded_rows) == 1
         if skip_reason == "not-opted-in":
-            assert "account-2 is not opted in (pr_cost_recording)" in captured.err
-            assert "recorded 1 of 2 declared accounts (1 not opted in, 0 skipped)" in captured.out
+            assert _not_opted_in_skip_line(2) in captured.err
+            assert _all_accounts_summary_line(1, 2, 1, 0) in captured.out
         else:
             assert "ledger path is inside a git working tree" in captured.err
-            assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+            assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
 
     def test_the_default_repo_scope_reads_a_removed_worktree_that_only_the_archive_holds(
         self, tmp_path, monkeypatch,

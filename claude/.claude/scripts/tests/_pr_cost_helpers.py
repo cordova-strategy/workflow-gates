@@ -294,6 +294,14 @@ def _already_captured_line(pr_number: int, machine: str = _SEEDED_MACHINE_IDENTI
     )
 
 
+def _not_opted_in_skip_line(ordinal: int) -> str:
+    return f"pr-cost: account-{ordinal} is not opted in (pr_cost_recording) -- skipped, see docs/pr-cost.md"
+
+
+def _all_accounts_summary_line(recorded: int, declared: int, not_opted_in: int, skipped: int) -> str:
+    return f"pr-cost: recorded {recorded} of {declared} declared accounts ({not_opted_in} not opted in, {skipped} skipped)"
+
+
 _NO_ACTIVITY_ACCOUNT_SKIP_STEM = "account-2 has no local corpus activity in this run's scope for this branch"
 _GLOB_RESCOPE_HINT = (
     "; a bare --force re-scopes the row to this repo, so pass the same --projects glob to keep its scope"

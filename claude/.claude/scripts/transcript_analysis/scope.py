@@ -422,7 +422,6 @@ def _iter_scoped_sessions(
 
     A plain function, not a generator, so a refusing transcript archive exits
     here, before the caller reads a session or prints a `scanning root` line.
-    Each root's archived sessions follow its live ones.
 
     Matching is by identity, not location: enumerate the directory names under
     each root in `roots` (default: PROJECTS_DIR alone, so every caller other
@@ -513,9 +512,7 @@ def _iter_glob_scoped_sessions(
     projects_glob must name one directory level; see _single_level_projects_glob's
     docstring for why, and which callers enforce it before calling here.
 
-    A plain function, not a generator, so a refusing transcript archive exits
-    here, before the caller reads a session or prints a `scanning root` line.
-    Each root's archived sessions follow its live ones.
+    Same contract as `_iter_scoped_sessions`: a plain function, so a refusing archive exits before any read.
     """
     return _glob_scoped_sessions(
         roots, projects_glob, include_subagents, resolve_transcript_archives(roots), scan_gaps,

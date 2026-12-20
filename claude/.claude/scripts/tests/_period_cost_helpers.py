@@ -157,6 +157,13 @@ def _lines_for(lines: list[str], tag: str) -> list[str]:
     return [line[len(prefix) :] for line in lines if line.startswith(prefix)]
 
 
+def _project_directories_line(project_directories: int, transcripts: int, read_failure_floor: int) -> str:
+    return (
+        f"project directories: {project_directories}; transcripts: {transcripts}; read failures: at least"
+        f" {read_failure_floor} (subagent files are not counted in that floor)"
+    )
+
+
 def _run_report(projects_root=None, *, window=None, today=_TODAY, deadline=_DEADLINE, account_source="CLAUDE_CONFIG_DIR"):
     """(stdout report, stderr notice lines) of _period_cost_report for the fixture account."""
     return period_cost._period_cost_report(

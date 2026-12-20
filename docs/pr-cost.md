@@ -92,7 +92,7 @@ A later column follows the same shape: freeze the outgoing header and document t
   - A cell whose every skill list is empty means captured with zero rounds.
   - A skill key absent from `rounds` was not tracked by the writer.
   - "Captured" and "recorded zero" mean among the records the pass could parse. An unreadable main transcript, or a non-UTF-8 or non-JSON line, is dropped without a count, so the cell does not claim completeness.
-  - A session older than `cleanupPeriodDays` at capture time makes the figure an undercount on the retention axis, because the pass reads only the sessions that survive, unless the branch-records archive held that session and the capturing pass's scope read it (`docs/transcript-analysis.md` § "Archived transcripts"). A row captured by a checkout that did not yet read the archive keeps its undercount whatever the archive holds, until a `--record --force --pr N` re-capture (see "The re-record contract") replaces it. This holds even when every round list is empty. The row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity").
+  - A session older than `cleanupPeriodDays` at capture time makes the figure an undercount on the retention axis, because the pass reads only the sessions that survive. This holds even when every round list is empty. The exception is a session the branch-records archive held and the capturing pass's scope read (`docs/transcript-analysis.md` § "Archived transcripts"). The row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity"). A row captured by a checkout whose scope did not read the archive keeps its undercount whatever the archive holds, until a `--record --force --pr N` re-capture (see "The re-record contract") replaces it.
   - A literal `null` cell is malformed.
 - **Trailing cell.** `capture_scope` is the current header's last column and is never empty on a row this checkout writes, so such a row does not end in a tab. A row recorded before that column ends in three empty cells, or four when its `review_rounds` cell is also empty, so it ends in tabs. Readers must not whitespace-strip lines.
 - **Round fields.** Every round holds these keys:
@@ -212,7 +212,12 @@ pr-cost: <n> row(s) recorded with failed cells (<list>); those rows are valid --
 
 `<list>` is `PR #<a> (<cells>), PR #<b> (<cells>)`, where `<cells>` is `model_breakdown`, `review_rounds`, or `model_breakdown and review_rounds`. Each entry is prefixed `account-K ` under `--all-accounts`. A run that stops early after such a row prints no count line, so its per-PR lines are the only record.
 
-The count line is what tells the meanings of exit 1 apart: a run that ends with it completed every branch of each account it did not skip and left rows to re-capture. Under `--all-accounts --record`, it may also have skipped an opted-in account whose archive refused, which that account's stderr skip line (`pr-cost: account-<N>: <cause> -- skipped, ...`) names. Exit 1 without it stopped early, refused, or (under `--all-accounts`) completed with a refused `--force` re-capture (see "The re-record contract"), or (under `--all-accounts --record`) completed having skipped an opted-in account whose archive refused (`docs/transcript-analysis.md` § "Archived transcripts").
+The count line is what tells the meanings of exit 1 apart: a run that ends with it completed every branch of each account it did not skip and left rows to re-capture. Under `--all-accounts --record`, it may also have skipped an opted-in account whose archive refused, which that account's stderr skip line (`pr-cost: account-<N>: <cause> -- skipped, ...`) names. Exit 1 without it means one of these:
+
+- The run stopped early.
+- The run refused.
+- Under `--all-accounts`, the run completed with a refused `--force` re-capture (see "The re-record contract").
+- Under `--all-accounts --record`, the run completed having skipped an opted-in account whose archive refused (`docs/transcript-analysis.md` § "Archived transcripts").
 
 The per-PR line carries no `account-K` label under `--all-accounts`, and neither does a `--force` refusal line. On stderr, the nearest `pr-cost: resolving branch account-K/branch-N...` line above it names the account. The count line also names the account for every PR once the run completes. A `--force` refusal adds no count-line entry, so its refusal line is the record.
 
@@ -604,7 +609,7 @@ A row skipped under the two bullets above is not grounds to refuse the whole inp
 
 Leave an input out of round sums when its provenance line's `review_rounds_dropped_keys` is nonzero, or re-export it from an updated checkout first, because its token splits can under-sum its dollars (see "Columns" above).
 
-A session older than `cleanupPeriodDays` at capture time makes a PR's round sum an undercount on the retention axis, unless the branch-records archive held that session and the capturing pass's scope read it, even when every round list is empty. A row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity").
+A session older than `cleanupPeriodDays` at capture time makes a PR's round sum an undercount on the retention axis, even when every round list is empty. The exception is a session the branch-records archive held and the capturing pass's scope read. A row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity").
 
 **Namespace every token by its source input.** Prefix every `account`, `host`, `repo`, `pr_number`, and `machine` token with a label naming the input file it came from, before comparing anything across inputs. A token is unique only within the export run that produced it, so once two exports are combined, a PR's true identity is the tuple of its input, account, host, repo, and PR number. The plain (account, host, repo, PR number) tuple is not enough, because two separately-run exports can each reuse the same tokens for different PRs.
 

@@ -28,7 +28,9 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
   - The key is not the root's resolved path, because under `_resolve_cost_roots` two config dirs whose `projects` resolve to one directory are two roots, each with its own archive (row 51).
 - `resolve_root_archives(roots, home)` calls it, then exits with the refusal of the first refusing root, or returns its result.
 - A kept `RootArchive` holds the outcome, the config dir (`root.parent` made absolute), the root's resolved path, the `projects/` path `archive_subtree` returned, that path's real path, and `slug_dirs`. The outcome is the first that applies:
-  - From an `os.stat` of the config dir, which follows a link as `Path.is_dir` does: `none` when it raises `FileNotFoundError` or `NotADirectoryError` or shows no directory, and `unreadable` when it raises any other `OSError`, as a failed marker stat does (row 87). The writer keys an account by its config dir's canonical path, so a missing config dir has no archive, and its live root reads nothing either. The step never raises.
+  - An `os.stat` of the config dir decides first. It follows a link, as `Path.is_dir` does. The step never raises.
+    - `none` when the stat raises `FileNotFoundError` or `NotADirectoryError`, or shows no directory. The writer keys an account by its config dir's canonical path, so a missing config dir has no archive, and its live root reads nothing either.
+    - `unreadable` when it raises any other `OSError`. A failed marker stat gives `unreadable` the same way (row 87).
   - From `_branch_records.archive_subtree(config_dir, "projects", home)`, passed that absolute config dir: `unresolvable` gives `unresolvable`, `absent` gives `none`, and `unreadable` gives `unreadable`. A relative one would give `unresolvable` (`_branch_records.py:83`), and `--config-dir` keeps the path as typed (`scope.py:539`, `:868`).
   - On `unmarked`, an `lstat` of `_branch_records.archive_root(home)` decides, by row 7:
     - `none` when it raises `FileNotFoundError` or `NotADirectoryError`, because no archive was ever set up there;
@@ -36,12 +38,16 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
     - `unmounted` when it raises any other error.
   - On `present`, the subtree is listed once. `slug_dirs` maps each entry whose `lstat` shows a directory to its path. An `OSError` from the listing or from an entry's `lstat` gives `unreadable`, as a failed ledger-copy listing does in `LedgerArchive._resolve` (`review_ledger.py:342-345`). It refuses rather than recording a gap because classification runs once per process and its kept result serves every later enumeration (row 82).
 - Names follow the live readers. A session is each name ending `.jsonl`, and its id is the name's stem, as the 16 `jsonl.stem` sites take it (row 74). A beside generation is `<name>.<stamp>` (`_branch-records-lib.sh:285-290`), where the stamp fully matches eight ASCII digits, `T`, six ASCII digits and `Z`.
-- `archived_sessions_in(slug_dir)` lists the slug directory once and returns `None` when that raises `OSError`. Otherwise it maps each session id to an `ArchivedSession` or to `GAP`, and leaves a skipped session out.
+- `archived_sessions_in(slug_dir)` lists the slug directory once and returns `None` when that raises `OSError`. Otherwise it maps each session id to an `ArchivedSession` or to `GAP`.
 - The entries it checks for a session, each with one `lstat`, are those a reader opens or a reader's pattern matches:
   - `<id>.jsonl` and its beside generations;
   - `<id>/` and `<id>/subagents/`, when the slug listing names `<id>`. `<id>/subagents/` is absent when its `lstat` raises `FileNotFoundError`;
   - every entry of `<id>/subagents/` whose name ends `.jsonl` or `.meta.json` (`corpus.py:75`, `corpus.py:155`, `read_cost.py:562-563`, `sessions.py:52`), and each beside generation of a subagent `.jsonl` file.
-- A session is skipped when one of those files is not a regular file or one of its two directories is not a directory. For a link this is stricter than the live readers, which follow a linked `*.jsonl` (`scope.py:371-372`), and the writer never makes one (row 61). It maps to `GAP` when the listing of `<id>/subagents/`, or any `lstat` but that absence check, raises `OSError`.
+- A session maps to `GAP` when any of these holds (row 114):
+  - one of those files is not a regular file;
+  - `<id>/` or `<id>/subagents/` is not a directory;
+  - the listing of `<id>/subagents/`, or any `lstat` other than the absence check above, raises `OSError`.
+- A link therefore maps its session to `GAP`, where the live readers follow a linked `*.jsonl` (`scope.py:388-392`). The writer never makes a link (row 61).
 - Otherwise its `ArchivedSession` holds the plain path and the newest generation of the main file and of each subagent `.jsonl` file. A `.meta.json` file is read at its plain name.
 - Newest is the largest `lstat` `st_mtime_ns`, because the writer sets every copy's mtime to its original's (`:387-388`). The `lstat` that checks a generation's kind also gives its mtime.
   - On equal `st_mtime_ns`, a beside generation beats the plain name, and among beside generations the lexicographically greatest stamp wins (row 100).
@@ -76,11 +82,11 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
 - Failures, by level, each gap counted only where the caller counts gaps, as the live rule counts them (row 44):
   - an account archive with a refusing outcome: the refusal above, or `pr-cost`'s skip under `--all-accounts --record`;
   - a slug directory that `archived_sessions_in` maps to `None`: a `project-dir` gap;
-  - a kept session mapped to `GAP`, or one whose read returns no group while `_failed_transcript_read_is_gap` holds for its newest main generation (`scope.py:376-379`): a `session-file` gap.
+  - a kept session mapped to `GAP`, or one whose read returns no group while `_failed_transcript_read_is_gap` (`scope.py:354-364`, called for a live file at `:394`) holds for its newest main generation: a `session-file` gap.
     - `GAP` takes the whole session, main file included.
     - A caller that passes no `scan_gaps`, such as `pr-cost` and `cost-ledger --record`, drops such a session silently, so a row either writes can understate it (row 105);
-  - a skipped session: no gap, so a link in the archive never makes `review-round-cost --pooled` or `routing-guard --capture` refuse.
-  - Those two commands refuse on any gap (row 44), and their refusal's advice checks only live `projects/` directories. Each refusal therefore ends with `archived_sessions.ARCHIVE_GAP_NOTE`, which reads `A gap can also sit in the transcript archive; see docs/transcript-analysis.md § "Archived transcripts".` after a space, built from the refusal lines' doc pointer (rows 102, 104).
+  - a session entry of a kind the writer does not make: its session maps to `GAP` (row 114). So one hand-placed link below a slug, in a session no live copy wins for, makes `review-round-cost --pooled` and `routing-guard --capture` refuse on every run whose scope holds that session, until someone removes or replaces that entry by hand. This plan accepts that consequence (row 115);
+  - a slug-level entry of a kind the writer does not make: left out of `slug_dirs` at classification with no gap, so every session under it goes unread (rows 116, 117);
   - `_resolve_project_scope`'s single-root branch counts no gaps (`scope.py:683-688`), as for an unreadable live directory (`docs/transcript-analysis.md:43`).
 - `_root_index_for_path` (`:948`), on finding no live root, returns the position of the root of the archive `scanned_archive_for(resolved)` returns, so an archived session takes its live root's position and `account-N` (row 5). It resolves the plain path, which shares its directory with the picked generation.
   - A path under no kept archive still raises its hash-only `AssertionError` (`scope.py:972-982`).
@@ -130,7 +136,11 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
 - `pr_cost.py` resolves every root's archive before its `gh` calls (`:791`) and its account loop (`:808`).
   - Under `--all-accounts --record` it calls `scope.classify_transcript_archives(roots)` (row 33). The loop's first step for each account reads its kept outcome. A refusing account skips the scan (`:812-823`), whose `_resolve_project_scope` call would otherwise exit.
   - The archive skip sits just before the machine identity is resolved (`:951-961`), the account's first write. Under `--record`, nothing before it reads the scan, because `:827-839` runs only without `--record`.
-  - The opt-in check (`:841-930`) and the git-tracked check (`:931-949`) run first, and neither reads the scan. A refusing account that is not opted in therefore takes the existing `not opted in` skip, counts in `skipped_no_sentinel` and leaves the exit status alone, as `docs/pr-cost.md:212` states. Only an account the run would otherwise record reaches the archive skip (row 75).
+  - The opt-in check (`:841-930`) and the git-tracked check (`:931-949`) run first, and neither reads the scan. A refusing account that is not opted in therefore:
+    - takes the existing `not opted in` skip;
+    - counts in `skipped_no_sentinel`;
+    - leaves the exit status alone, as `docs/pr-cost.md:212` states.
+  - Only an account the run would otherwise record reaches the archive skip (row 75).
   - At the archive skip, the account prints `pr-cost: account-<N>: <cause> -- skipped, see docs/transcript-analysis.md § "Archived transcripts"` (row 34).
   - The line is built inline from the cause constant.
   - It sits beside the loop's three other skip prints (`:893-897`, `:916-920`, `:937-941`) and takes their shape.
@@ -141,17 +151,21 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
 - `routing_guard._capture_scope` (`:940-957`) calls `scope.resolve_transcript_archives([root])` before it lists the live root (row 32).
   - Its orphan-prefix test runs over the live listing's names and the kept archive's `slug_dirs` names together. `_iter_scoped_sessions`' exact-name merge then reads each archived slug in the list.
   - `project_dir_count` counts wanted names in both, because `_scan_sessions` announces a live and an archived directory of one slug separately (`:1143-1146`).
+- The scan-gap refusals of `review-round-cost --pooled` (`review_rounds.py`) and `routing-guard --capture` each end with `archived_sessions.ARCHIVE_GAP_NOTE` (rows 102, 104).
+  - Both refuse on any gap (row 44), and each refusal's own advice checks only live `projects/` directories.
+  - The note follows the refusal's text after a space. It reads `A gap can also sit in the transcript archive; see docs/transcript-analysis.md § "Archived transcripts".`
+  - It is built from the refusal lines' doc pointer.
 - `redaction.py`:
   - `_sorted_distinct_proj_labels` reads through `iter_root_sessions`, so an archived-only project gets a label and `cost`'s redact-map assertion (`cost.py:898-909`) does not fire.
-  - Whether a slug's archived sessions are read turns only on files under that slug, so every slug a narrower `--projects` or `--this-repo` run reads an archived session under is one the label scan's `*` scan labels, with no pass of its own (rows 64, 66).
+  - Whether a slug's archived sessions are read turns only on files under that slug. So any slug a narrower `--projects` or `--this-repo` run reads an archived session under is already labelled by the label scan's `*` scan, which needs no pass of its own (rows 64, 66).
   - `_build_redact_map`'s multi-root branch numbers `private-project-N` once per `account-N`, over the sorted union of the labels of every root with that ordinal, in place of restarting at 1 for each root (`redaction.py:154-165`).
   - Two roots that share an ordinal (row 51) read different archives, so their label lists differ. Numbered root by root, the second root's pass would renumber labels the first root had numbered, and two projects could share one placeholder.
 
 **Trust boundary.** The archive holds the operator's own transcripts, copied by the operator's own writer script, and the readers trust it as they trust live transcripts (rows 27, 60).
 - Only the `projects/` subtree that `archive_subtree` returned as `present` is read, so the writer's `<account directory>/.archiving.*` staging leftovers never are. `archive_subtree` refuses a linked account directory or `projects/` (`_branch_records.py:136-154`) when the archive is classified.
-- `_branch_records.py:10-11` asks a reader to re-validate each archive entry it opens. `archived_sessions_in`'s kind check does so when a session is listed. The writer never makes a link or non-regular entry there (row 61), so the check skips only a hand-made one.
+- `_branch_records.py:10-11` asks a reader to re-validate each archive entry it opens. `archived_sessions_in`'s kind check does so when a session is listed. The writer never makes a link or non-regular entry there (row 61), so only a hand-made one maps its session to `GAP` (row 114).
 - Nothing is re-checked after listing. The writer changes a listed entry only by renaming over it a longer regular copy whose bytes begin with the old ones (`_branch-records-lib.sh:332-334`, `:432`), so the entry stays a regular file.
-- A link swapped in after listing needs a second writer of the archive, and so does a planted regular file, which is counted. Row 60 sets that writer aside.
+- A link swapped in after listing needs a second writer of the archive. So does a planted regular file, which a reader counts as a session. Row 60 sets that writer aside.
 - The module docstring says in one line that each entry is checked when its session is listed, not when it is opened.
 
 **Docs.** `docs/transcript-analysis.md` gains an `## Archived transcripts` section after "Corpus scope: the declared-roots file". It is the one home for the reader-side behavior, one bullet per topic, as Critical files lists them. Other docs point at it and change only the claims this PR makes false.
@@ -165,8 +179,8 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
 - Resolving the archive lazily inside the generators, which would exit after a header or `scanning root` line.
 - Resolving only in `_resolve_project_scope`, which misses the direct callers, `period-cost` among them.
 - Resolving without keeping the result, which costs attribution a filesystem call per session (`scope.py:951-954`).
-- Reporting a skipped archived session, as a scan gap or as a stderr count. The live side skips a non-regular `*.jsonl` silently (`scope.py:337-347`), and a gap would make `review-round-cost --pooled` and `routing-guard --capture` refuse on every run until someone edits the archive by hand (row 44).
-- Defending against a second writer of the archive: a re-check before each listing or open, a no-follow open (row 54), an owner-or-mode refusal (row 59) or an `st_uid` match. Under rows 27 and 60 the only writer is the operator's own writer script. Where POSIX modes hold, that script already writes owner-only (`docs/agent-branch-records.md:125`, `:128`). Where they do not, the volume enforces no owner-only mode and exposes the copies to every local account that can read it (`:122`, `:130`). That a volume's reported owner and modes then do not show who can write it is the architect's inference (row 59).
+- Reporting a slug-level entry of a kind the writer does not make, as a scan gap, a stderr count or a refusal. Row 116 gives why each is set aside for a regular file there, and keeps a FIFO or socket there as its own call. For a link there, row 117 records the engineer's answer to keep it silent and documented.
+- Defending against a second writer of the archive: a re-check before each listing or open, a no-follow open (row 54), an owner-or-mode refusal (row 59) or an `st_uid` match. Under rows 27 and 60 the only writer is the operator's own writer script. Where POSIX modes hold, that script already writes owner-only (`docs/agent-branch-records.md:125`, `:128`). Where they do not, the volume enforces no owner-only mode and exposes the copies to every local account that can read it (`:122`, `:130`). The architect infers that a volume's reported owner and modes then do not show who can write it (row 59).
 - Keying the kept archives by the root's resolved path. Two config dirs whose `projects` resolve to one directory would share one kept archive, so the second's own archived sessions would go unread (row 51). Making `resolve_scan_roots` dedup by config dir instead changes every caller's roots, and makes `--no-redact` refuse (`scope.py:552`) where one root is scanned today.
 - Keying the kept archives by HOME as well as the config dir. Outside tests, HOME is fixed for the process: `_archive_home()` reads it from the environment (`review_ledger.py:292-294`), and no Python module under `claude/.claude/scripts/` outside `tests/` sets it. Only tests vary HOME, and the `isolate_transcript_archive` call this plan puts in both test trees' autouse fixtures pins `scope._archive_home` and empties the generation registry before every test. A HOME key would remove only the kept-archive reset from that call, and would leave the call, its pin and its test in place.
 - Refusing on every `unmarked`. A stow consumer who never set up the archive has nothing at the root path, because only setup creates it (`docs/agent-branch-records.md:3`, `:16-18`), so every analysis command would refuse for them.
@@ -249,7 +263,7 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
     - `skill-fidelity-report.sh` passes the refusal line through on stderr and exits 1.
     - `pr-cost-section.sh` discards stderr, exits 3 and names the command to re-run, which prints the refusal.
     - `ready-for-review` step 4 defines no outcome for a failed `skill-fidelity-report.sh`, which `--this-repo`'s existing fail-closed exit already reaches.
-27. Only the operator's own user writes the archive volume. [unverified: Setup allows an own-folder volume, and a volume that ignores POSIX modes is open to every local account (`docs/agent-branch-records.md:130`)] On a volume others can write, every reader counts a planted regular-file session, and a planted link below the slug level only makes its session unread.
+27. Only the operator's own user writes the archive volume. [unverified: Setup allows an own-folder volume, and a volume that ignores POSIX modes is open to every local account (`docs/agent-branch-records.md:130`)] On a volume others can write, every reader counts a planted regular-file session, and a planted link below the slug level only makes its session unread. — superseded by row114: "only makes its session unread", since such a link now also maps its session to `GAP`
 28. The archive is never pruned, so every full-corpus scan reads all of it, the redact-map label scan and `period-cost` included. [unverified: from a review finding citing `docs/agent-branch-records.md` § "Known limits", not reopened]
     - That costs what keeping the same transcripts past `cleanupPeriodDays` would cost.
     - `period-cost`'s scan runs inside its 480-second run deadline (`period_cost.py:34`, `:1825`). A larger archive leaves less of it for the repository checks, which the report then lists as not checked. [unverified: any machine's archive size]
@@ -280,7 +294,7 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
     - Non-pooled `review-round-cost` (`review_rounds.py:1403-1411`), `subagents`, `subagent-mix`, `cache-efficiency`, `cache-rebuild`, `context-composition`, `edit-format`, `read-scope`, `rearm-backtest`, `handoff-signal-response` and `context-distribution` do too. [unverified: from review findings, not reopened]
     — superseded by row67: "every ... durable write", for `cost-ledger --record`'s machine-identity file
 43. The question the engineer answered for row 33 listed HOME unset or relative, a linked `<account directory>/projects`, an archive root with no readiness marker, and the five gap-recording commands. [unverified: the dispatching session's relay of that question's text]
-44. The live scan-gap rule counts a failed transcript read only while the path is still a regular file, or when its stat fails with an error other than not-found. A missing or non-directory listing target is an empty scope. [verified: `scope.py:320-347`]
+44. The live scan-gap rule counts a failed transcript read only while the path is still a regular file, or when its stat fails with an error other than not-found. A missing or non-directory listing target is an empty scope. [verified: `scope.py:342-347`, `:354-364`]
     - `review-round-cost --pooled` and `routing-guard --capture` refuse on any `session-file` gap, and their refusal text names neither the archive nor a link. [unverified: from a review finding citing `review_rounds.py:732-749` and `routing_guard.py:1572-1577`, not reopened]
     — superseded by row104: "their refusal text names neither the archive", since both refusals now end with a note naming it
 45. Only some archive states refuse one account of several. [verified: `_branch_records.py:115-155`]
@@ -380,6 +394,7 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
       - `period-cost`'s directory count, into its coverage case;
       - `cost`'s two warnings;
       - the caller test's scanned-set control, into its main test.
+    — superseded by row114: the linked-file cut's reason, that `archived_sessions_in`'s own skip case shows the session is left out before the merge sees it
 95. This plan goes ahead at its revised `Projected diff:` of about 2,350 changed lines without a further trim or a split. anchors: root. [engineer-verified: "Proceed at about 2,350 (Recommended)"]
 96. The plan adds no multi-root call-time-exit case to the iterator test table, answering the question that offered "Add the case (Recommended)", "Docstring line only" and "Keep current text". anchors: root. [engineer-verified: "Keep current text"]
 97. The `archived_sessions.py` docstring and the doc's Trust bullet gain no reason for the check-once rule, answering the question that offered "Docstring sentence only (Recommended)", "Docstring and Trust bullet" and "Keep current text". anchors: root. [engineer-verified: "Keep current text"]
@@ -390,17 +405,17 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
      - The writer makes a beside generation only when the plain name already holds other bytes, and replaces the plain copy only with a copy whose bytes extend it. On a tie the beside generation is therefore the later copy, unless a later version of the original again begins with the plain copy's bytes. [verified: `_branch-records-lib.sh:332-334`, `:353-364`, `:405-417`]
 101. Skipping an archived session whose project directory and id were yielded, subagent files included, loses nothing only when the yielded copy holds every file the archived copy holds. That holds when Claude Code's retention sweep removes a session's files together. [unverified: the sweep is vendor behavior, and G2 records that its documentation was not read]
      - If the sweep removes each file once its own mtime ages out, a subagent file, which usually stops changing before its main transcript does, can go first. Until the main transcript follows, the live copy holds fewer files than the archived one and still wins, so a run in that window undercounts the session's subagent spend. [unverified: the architect's inference]
-     - The architect reads rows 4 and 65 as standing either way: the live copy wins per project directory and session id even when it holds fewer files, and the new doc section says so. Under a `cleanupPeriodDays` longer than a week, a durable row takes the shortfall only from a `pr-cost --record` capture inside that window, because `cost-ledger --record` writes only the current week (`cost_ledger.py:600-604`). [unverified: the architect's reading of rows 4 and 65, not put to the engineer]
+     - The architect reads rows 4 and 65 as standing either way. The live copy wins per project directory and session id even when it holds fewer files. The new doc section says so. Under a `cleanupPeriodDays` longer than a week, only a `pr-cost --record` capture inside that window carries the shortfall into a durable row. `cost-ledger --record` cannot, because it writes only the current week (`cost_ledger.py:600-604`). [unverified: the architect's reading of rows 4 and 65, not put to the engineer]
 102. `review_rounds.py` stays in this plan's scope and joins its Critical files, with an archive-gap note on the `review-round-cost --pooled` refusal. anchors: root. [engineer-verified: "Add review_rounds.py (Recommended)"]
 103. `period-cost-report/SKILL.md` stays in this plan's scope and joins its Critical files, edited at `:18` and `:55`, with a `/skill-review` pass before the commit. anchors: root. [engineer-verified: "Edit the skill (Recommended)"]
 104. Both scan-gap refusals end with one note, `archived_sessions.ARCHIVE_GAP_NOTE`, saying a gap can also sit in the transcript archive and pointing at the new section. Each refusal's own advice checks only live `projects/` directories: the pooled refusal names `find <projects-dir> ! -readable` (`review_rounds.py:740-748`), and the capture refusal says "part of the scan root could not be read" of `account_dir / "projects"` (`routing_guard.py:1570-1577`). [verified: both refusals] Row 102's answer names the pooled refusal. The capture refusal's note extends it to the sibling refusal, in a file already in this plan's Critical files. [unverified: the architect's call, not put to the engineer]
-105. A failed listing or `lstat` of any entry `archived_sessions_in` checks for a session maps the whole session to `GAP`, main file included, where a live session loses only the subagent files that fail to list or read (`scope.py:361-367`). Narrowing `GAP` to the failing entry would leave that file's plain name for the readers' own subagent lookups, which can be older than a beside generation that went unchecked. [unverified: the architect's call] A caller that passes no `scan_gaps` drops such a session silently, `pr-cost` (`pr_cost.py:511`, `:812-814`) and `cost-ledger --record` (`cost_ledger.py:606`) among them, so a row either writes can understate it. [verified: none of those calls passes `scan_gaps`]
+105. A failed listing or `lstat` of any entry `archived_sessions_in` checks for a session maps the whole session to `GAP`, main file included, where a live session loses only the subagent files that fail to list or read (`scope.py:361-367`). A narrower `GAP`, over the failing entry alone, would let the readers' own subagent lookups find that file's plain name. That plain file can be older than a beside generation that went unchecked. [unverified: the architect's call] A caller that passes no `scan_gaps` drops such a session silently. `pr-cost` (`pr_cost.py:511`, `:812-814`) and `cost-ledger --record` (`cost_ledger.py:606`) are two such callers. A row either writes can therefore understate the session. [verified: none of those calls passes `scan_gaps`]
 106. This plan goes ahead at its revised `Projected diff:` of about 2,460 changed lines without a further trim or a split. anchors: root. [engineer-verified: "Proceed at about 2,460 (Recommended)"]
 107. Review rounds on this plan from round 18 on mark ADDRESS only a finding that would make an implementer build wrong code or a test that cannot fail, and log a wording or completeness finding as DEFER. anchors: root. [engineer-verified: "Narrow the review (Recommended)"]
 108. `claude/.claude/scripts/tests/_period_cost_helpers.py` joins this plan's Critical files, holding the six helpers `test_transcript_period_cost_archive.py` and `test_transcript_period_cost.py` share. anchors: root. [engineer-verified: "Move them (Recommended)"]
 109. `claude/.claude/scripts/tests/test_select_tests.py` joins this plan's Critical files, gaining cases for the `select-tests.py` import-edge mapping. anchors: root. [engineer-verified: "Add the cases (Recommended)"]
 110. `claude/.claude/scripts/tests/_branch_records_helpers.py` joins this plan's Critical files, gaining the `root_ancestor_is_file` switch on `build_archive_env`. anchors: root. [engineer-verified: "Keep the helper edit"]
-111. `pr-cost`'s default scope is its `--this-repo` arm with removed worktrees included, and so is its explicit `--this-repo`. Only an explicit `--projects` takes the glob arm. The removed-worktree arm adds to `git worktree list`'s slugs every slug name under the main worktree's `--claude-worktrees-` prefix, taken from each root's live listing and, under this plan, from its kept archive's `slug_dirs`, so it reads a removed worktree's sessions even when only the archive holds them. [verified, after merging `main`: `pr_cost.py:797-798` sets `this_repo` when neither flag is given; `_resolve_pr_cost_scope` passes `include_removed_worktrees=True` (`pr_cost.py:539-545`); `scope.py:224-231`, `:855-871`]
+111. `pr-cost`'s default scope is its `--this-repo` arm with removed worktrees included, and so is its explicit `--this-repo`. Only an explicit `--projects` takes the glob arm. The removed-worktree arm adds to `git worktree list`'s slugs every slug name under the main worktree's `--claude-worktrees-` prefix, taken from each root's live listing. Under this plan it also takes those names from each root's kept archive's `slug_dirs`. So it reads a removed worktree's sessions even when only the archive holds them. [verified, after merging `main`: `pr_cost.py:797-798` sets `this_repo` when neither flag is given; `_resolve_pr_cost_scope` passes `include_removed_worktrees=True` (`pr_cost.py:539-545`); `scope.py:224-231`, `:855-871`]
      - Row 41 predates merging the `main` change that made this arm `pr-cost`'s default and widened it by live names only. [unverified: a review reports that change on `origin/main` and not an ancestor of the plan commit; the architect did not check it]
      - Taking the archived names too, as `routing-guard --capture`'s orphan-prefix test does (row 32), keeps the reach row 41 gave `pr-cost`'s default scope before the merge: a removed worktree's archived sessions. [unverified: the architect's call, extending row 32 by analogy, with no engineer answer on it recorded]
        - So the first `pr-cost --record` after updating can record merged PRs of any age whose sessions the archive holds, among the up to 1000 merged PRs `gh pr list` returns. [verified: `gh_cli.py:56`; `docs/pr-cost.md:266` after merging `main`]
@@ -408,6 +423,27 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
      - Every other command's `--this-repo`, `skill-invocation`'s default scope and the PR cost block's `cost --this-repo` still match exact names only, so row 99's wording stands for them. [verified: outside tests, `include_removed_worktrees=True` appears only at `pr_cost.py:544` after merging `main`; `pr-cost-section.sh:39`, `:47`]
      - `--this-repo`'s zero-match refusal under a top-level `--config-dir` runs before the widening and checks only live directories of `git worktree list`'s slugs, so it refuses a config dir holding only removed worktrees' sessions, live or archived. It sits in the `--this-repo` branch, so an explicit `--projects` glob does not reach it. [verified, after merging `main`: `scope.py:839-854`]
        - The `docs/pr-cost.md` sentence Critical files adds names this refusal for `pr-cost`'s repo scope, with an explicit `--projects` glob or `--all-accounts` as the way around it. [unverified: the `--all-accounts` workaround is relayed from a code review of this branch]
+112. `claude/.claude/scripts/tests/test_transcript_pr_cost_gh.py` joins this plan's Critical files, switching its copies of the fixed `pr-cost` output text to the shared definitions in `_pr_cost_helpers.py`. anchors: root. [engineer-verified: "Add them to the plan (Recommended)"]
+113. `claude/.claude/scripts/tests/test_transcript_pr_cost.py` joins this plan's Critical files, switching its copy of the recorded-accounts summary template to the shared definition in `_pr_cost_helpers.py`. anchors: root. [engineer-verified: "Add them to the plan (Recommended)"]
+114. An archived session entry of a kind the writer does not make maps its session to `GAP`, as a failed `lstat` of that entry does. anchors: root. [engineer-verified: "Tick a gap (Recommended)"]
+115. Row 114's scope and consequence beyond its quote. [unverified: the dispatching session's relay and reading, not the engineer's words]
+     - The question, as the dispatching session relays it, asked about a wrong-kind archive entry that silently dropped its session with no gap tick. Its other options were "Document the silent drop" and "Decide later", and every option's text was agent wording.
+     - A session entry is any entry Approach lists under "The entries it checks for a session". [verified: `archived_sessions.py:236-284`]
+     - The live rule counts no gap for a non-regular `*.jsonl` (row 44; `_failed_transcript_read_is_gap`, `scope.py:354-364`), so the archive is stricter here than the live readers.
+     - Whether the question named the consequence that Approach's Failures list gives for a session entry of a kind the writer does not make is unrecorded.
+     - Row 94's linked-file cut stands on another reason: `archived_sessions_in`'s link case shows the session maps to `GAP`, and the iterators' `GAP` case pins what the merge does with one.
+116. An entry directly under an account's `projects/` is a slug-level entry. One of a kind the writer does not make stays out of `slug_dirs` with no gap, and every session under it goes unread. [unverified: the dispatching session's call, not the engineer's]
+     - Classification has no gap counter in reach, because it runs once per process and its kept result serves every later enumeration (row 82). Refusing there instead would end every reader over one stray non-directory file.
+     - The lighter way to count a gap is for the kept `RootArchive` to carry the wrong-kind slug names, and for each enumeration whose scope names one to count a `project-dir` gap. It is set aside for a regular file at the slug level. [verified: `scope.py:342-347`, `archived_sessions.py:113-123`; the rest the architect's reasoning]
+       - The live rule reads a non-directory project directory as an empty scope with no gap (`scope.py:342-347`).
+       - A regular file at the slug level holds no session.
+       - So under the default `--projects '*'` scope, a gap would make `review-round-cost --pooled` and `routing-guard --capture` refuse over a file that hides nothing.
+     - A stderr count is set aside, as an archive line in the resolved-scope header is (Out of scope).
+     - A slug-level FIFO or socket stays this row's call, not the engineer's, because row 117's question named only a link. [unverified: the architect's call]
+     - A link to a directory there does hide the sessions behind it. Whether row 114's question covered that case is unrecorded. [unverified]
+     — superseded by row117: the last bullet's "Whether row 114's question covered that case is unrecorded", for a link at the slug level
+117. A slug-level link stays out of `slug_dirs` with no gap, and the plan and docs say so. anchors: root. [engineer-verified: "Keep it silent, documented (Recommended)"]
+     - The question, as the dispatching session relays it, named only "a link sitting where a whole project folder belongs", which drops that slug's sessions with no gap. [unverified: the dispatching session's relay]
 
 **Mechanisms:**
 - M1. `classify_root_archives` classifies one account's archive into five outcomes over G3's states, kept per config dir. anchors: row1, row6, row7, row14, row51.
@@ -422,15 +458,31 @@ Every session enumeration in `scope.py`, and with it `period-cost`'s, also reads
 - M10. One canonical doc section, with elsewhere only the claims this PR makes false changed, `cost_ledger.py`'s three "live corpus" strings included. anchors: root, row69.
 - M12. `_capture_scope`, and `_resolve_project_scope`'s `include_removed_worktrees` arm that `pr-cost`'s repo scope runs, take orphaned-worktree slug names from the kept archive as well as the live listing. anchors: row32, row111. Only the name source changes, because the exact-name merge already reads an archived slug the list names. Running capture through a `--projects`-style glob over the prefix would also change which live directories it reads.
 - M13. Under `pr-cost --all-accounts --record`, a non-exiting classification before the `gh` calls. Each refusing account then skips its scan at the top of its loop step and takes the archive skip just before its machine identity is resolved, its line built inline as the loop's other skip lines are. anchors: row33, row34, row38, row75. Skipping at the top of the loop step would take a not-opted-in account out of the skip `docs/pr-cost.md:212` describes. Moving every account's scan below the opt-in check would change what a not-opted-in account prints today. Two lighter primitives fail. Catching `SystemExit` around each account's `_resolve_project_scope` would also swallow that call's other exits, after a refusal line that says no report was written. Resolving with exit, as every other run does, ends the whole run, which row 33 rules out.
-- M14. A skipped archived session records no gap and prints nothing, and one whose `lstat` or listing fails records a `session-file` gap, as the live rule does, unless `_unyielded_archived_sessions` drops it first as already yielded. anchors: row26, row44. Reporting skipped sessions fails as Alternatives states.
+- M14. An archived session records a `session-file` gap when its `lstat` or listing fails, or when one of its entries is of a kind the writer does not make. `_unyielded_archived_sessions` drops a session first when it was already yielded, so a live copy that wins records no gap. A slug-level entry of the wrong kind records no gap and prints nothing. anchors: row26, row44, row114, row116, row117. Reporting that slug-level entry fails as Alternatives states.
 - M15. Both coverage warnings date the earliest live record, say in a clause true with or without an archive that archived sessions before it are counted, and fire for an account with no live dated record, `period-cost`'s for any window length when an archived record falls in the window. anchors: row35, row46, row70, row73.
 - M16. Both scan-gap refusals end with one note from `archived_sessions.py` that names the archive. anchors: row44, row102, row104. A doc sentence alone fails, because the refusal's own advice, which checks only live `projects/` directories, is all an operator who meets it reads.
 
 ## Critical files
 
 Code, all under `claude/.claude/scripts/` except where a path says otherwise:
-- `transcript_analysis/archived_sessions.py` (new): `RootArchive`, `ArchivedSession`, `GAP`, `classify_root_archives` and `resolve_root_archives` with their results kept per config dir, the stamp pattern, the newest-generation pick with its tie rule, `archived_sessions_in`, `scanned_archive_for`, each refusing outcome's cause, exit code and refusal line as constants, and `ARCHIVE_GAP_NOTE`, built from the refusal lines' doc pointer. Its module docstring says in one line when entries are checked.
-- `transcript_analysis/scope.py`: `_archive_home`, `resolve_transcript_archives`, `classify_transcript_archives`, `iter_root_sessions`, `_iter_archived_root_sessions` with its set of yielded project directory and id pairs per resolved root path, `_unyielded_archived_sessions`, the two iterators as plain functions, the exact-name branch's archive read for a root it skips live, `_resolve_project_scope`'s `include_removed_worktrees` arm with the archive's slug names and the zero-match refusal's two-sentence tail as Approach gives it (row 111), and the changes at `:694`, `:889` and `:948`. Reuse `_list_dir_recording_gaps`, `_failed_transcript_read_is_gap` and the `_SCAN_GAP_*` tags.
+- `transcript_analysis/archived_sessions.py` (new):
+  - `RootArchive`, `ArchivedSession` and `GAP`;
+  - `classify_root_archives` and `resolve_root_archives`, with their results kept per config dir;
+  - the stamp pattern, and the newest-generation pick with its tie rule;
+  - `archived_sessions_in` and `scanned_archive_for`;
+  - each refusing outcome's cause, exit code and refusal line, as constants;
+  - `ARCHIVE_GAP_NOTE`, built from the refusal lines' doc pointer.
+  - Its module docstring says in one line when entries are checked.
+- `transcript_analysis/scope.py`:
+  - `_archive_home`, `resolve_transcript_archives`, `classify_transcript_archives` and `iter_root_sessions`;
+  - `_iter_archived_root_sessions`, with its set of yielded project directory and id pairs per resolved root path;
+  - `_unyielded_archived_sessions`;
+  - the two iterators as plain functions;
+  - the exact-name branch's archive read for a root it skips live;
+  - `_resolve_project_scope`'s `include_removed_worktrees` arm with the archive's slug names (row 111);
+  - the zero-match refusal's two-sentence tail, as Approach gives it (row 111);
+  - the changes at `:694`, `:889` and `:948`.
+  - Reuse `_list_dir_recording_gaps`, `_failed_transcript_read_is_gap` and the `_SCAN_GAP_*` tags.
   - Docstrings this change makes false:
     - `_iter_glob_scoped_sessions` drops its clause that every other single-root caller calls `iter_sessions` directly for its flat sort (`:450-452`).
     - `_scan_root_transcripts`' summary line (`:890`) also counts the root's archive.
@@ -473,10 +525,11 @@ Test support:
   - It pins `scope._archive_home` to its HOME.
   - It holds one errno injector, which both new archive test files use. It patches `os.lstat`, `os.stat`, the directory-listing primitive `archived_sessions.py` calls, the live root listings at `scope.py:328` and `:427`, and the `open`s at `corpus.py:108` and `scope.py:941`. It raises the named errno only for the paths a test names, and can return a named directory's listing in a stated order.
   - It holds the values more than one test file must keep equal, each spelled out from this plan's text and never imported from the code under test:
-    - the three causes, the exit codes 2, 1 and 1, the `pr-cost` skip-line shape, the doc path `docs/transcript-analysis.md` and the cited heading `Archived transcripts`;
+    - the three causes, the exit codes 2, 1 and 1, the doc path `docs/transcript-analysis.md` and the cited heading `Archived transcripts`;
     - the three refusal lines, each built from its cause, that doc path and that heading, and the archive-gap note built from that doc path and heading;
     - the COVERAGE WARNING sentence, the report-note sentence and `cost`'s two warnings, each with its placeholders;
     - the banner prefix `DO NOT PUBLISH`, never taken from `_correction_candidates_helpers.BANNER`, which is `scope`'s own constant.
+  - It also holds the `pr-cost` archive skip-line builder, which only `test_transcript_pr_cost_archive.py` calls. It sits here because it builds its line from the causes, doc path and heading above.
 - `claude/.claude/scripts/tests/test_transcript_cli_bootstrap.py`: `_run` (`:34-46`) builds its env through `archive_free_env`.
 - `claude/.claude/scripts/tests/test_transcript_review_rounds.py`: the spawn's env at `:5386-5390` goes through `archive_free_env`, and the pooled scan-gap refusal test at `:5053-5068` also asserts stderr holds the shared helper's archive-gap note.
 - `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`: `TEST_FILES` gains each new test file that imports `transcript_analysis`, which is every new one but the `iter_sessions` caller test, and `PRODUCTION_MODULES` gains `archived_sessions.py`.
@@ -499,13 +552,23 @@ Tests, each layer proving only what it owns. Every refusal line, cause, exit cod
   - A root spelled relative, `Path(<config dir name>) / "projects"`, with the cwd moved to the config dir's parent and the archive built for the config dir's absolute path. The outcome is `present`, not `unresolvable`, with the `projects/` path and `slug_dirs` the builder made, and the kept `RootArchive`'s config dir is that absolute path. It compares with the builder's paths, because a second call with the absolute spelling would return this kept result.
   - `archived_sessions_in`:
     - one parametrization over the generation picked: a newer beside generation over the plain file, a plain file newer than its beside copy, and, at one `st_mtime_ns` shared by the plain file and two beside generations, the beside generation whose stamp sorts last. The tie case runs with the slug listing in ascending and in descending name order, set through the injector, so a pick that keeps the first or the last tied name listed fails one order;
-    - a session whose plain `<id>.jsonl` is a link, beside a newer regular beside copy, is skipped;
+    - two sessions in one slug (row 114):
+      - one whose plain `<id>.jsonl` is a link, with a newer regular beside generation of that same file, maps to `GAP`;
+      - another, under its own id and with only regular entries, maps to an `ArchivedSession`;
     - one parametrization over its failures: an `lstat` of a subagent file raising `EIO` maps its session to `GAP`, and a failed slug listing gives `None`.
   - `classify_root_archives` returns a refusing root's outcome without exiting, and a later `resolve_root_archives` over that root exits with its refusal.
   - `scanned_archive_for` holds a path under a scanned archive, and gives `None` for a live path of the same account, which the coverage exclusions rely on.
-  - One writer-agreement case through `_branch_records_helpers` (`build_archive_env`, `seed_transcripts`, `run_lib`). Seed one session with a main file and, under `<id>/subagents/`, a `.jsonl` and a `.meta.json`, and archive the slug with the real writer, which copies each at its relative name (`_branch-records-lib.sh:351`, `:453`). Append to the main file, rewrite the subagent `.jsonl` with bytes that do not start with its old ones, set both to `SECOND_MTIME`, archive again and delete the originals. Then `archived_sessions_in` returns the session, not skipped, with:
-    - the main file's plain name as its newest generation, because the writer renamed the longer copy over it (`:332-334`);
-    - the subagent file's beside copy, stamped `SECOND_MTIME_STAMP`, as that file's newest generation.
+  - One writer-agreement case through `_branch_records_helpers` (`build_archive_env`, `seed_transcripts`, `run_lib`). The real writer copies each file at its relative name (`_branch-records-lib.sh:351`, `:453`). Its steps, in order:
+    1. Seed one session with a main file and, under `<id>/subagents/`, a `.jsonl` and a `.meta.json`.
+    2. Archive the slug with the real writer.
+    3. Append to the main file.
+    4. Rewrite the subagent `.jsonl` with bytes that do not start with its old ones.
+    5. Set the main file and the subagent `.jsonl` to `SECOND_MTIME`.
+    6. Archive the slug again.
+    7. Delete the originals.
+    8. Then `archived_sessions_in` maps the session to an `ArchivedSession`, not `GAP`, with:
+       - the main file's plain name as its newest generation, because the writer renamed the longer copy over it (`:332-334`);
+       - the subagent file's beside copy, stamped `SECOND_MTIME_STAMP`, as that file's newest generation.
   - The three refusals as one table, with exit codes 2, 1 and 1, nothing on stdout, and stderr exactly the refusal line.
 - `claude/.claude/scripts/tests/test_transcript_scope_archive.py` (new, `scope.py`'s archive seam):
   - The merge, through `_iter_archived_root_sessions` with explicit inputs. Live and archived copies hold different marker records.
@@ -566,18 +629,28 @@ Tests, each layer proving only what it owns. Every refusal line, cause, exit cod
   - It imports no `transcript_analysis` module, so `TEST_FILES` leaves it out (`test_transcript_package_module_prefixes.py:556-567`). Listing it would fail that file's attribute-read check (`:505-515`).
 - `claude/.claude/scripts/tests/test_transcript_pr_cost_archive.py` (new, `pr_cost.py`'s archive seam, row 93): one class of its own, `TestPrCostArchive`, holding three tests. It imports its fixtures from `_pr_cost_helpers.py` and the scripts conftest, as `test_transcript_pr_cost_gh.py:16-28` does.
   - Two tests under `--all-accounts --record`, each over two accounts built by the shared builder.
-    - Both accounts opted in, parametrized over three refusals: one account's archive account directory a link; an unmarked archive root, which refuses both (row 87); and `scope._archive_home` pinned to a relative path after the builder runs, which refuses both as `unresolvable`, the one outcome whose own exit code is 2.
-      - each account that does not refuse records its row, which holds vacuously for the two ids that refuse both;
-      - each refusing account:
-        - setup: it is opted in through `_opt_in_pr_cost` alone, which seeds no machine identity (`_pr_cost_helpers.py:244-250`);
-        - assertions: after the run its ledger bytes are unchanged, and its config dir holds no machine-identity file;
-        - the bug they catch: a skip placed after `_resolve_machine_identity` (`pr_cost.py:957`);
-      - stderr holds each refusing account's skip line, spelled out with its `account-N` and its cause, `unreadable`, `unmounted` or `unresolvable`;
-      - the summary counts each as skipped, and the run exits 1, not 2.
+    - Both accounts opted in, parametrized over three refusals:
+      - one account's archive account directory is a link;
+      - the archive root is unmarked, which refuses both (row 87);
+      - `scope._archive_home` is pinned to a relative path after the builder runs, which refuses both as `unresolvable`, the one outcome whose own exit code is 2.
+      - Its assertions:
+        - each account that does not refuse records its row, which holds vacuously for the two ids that refuse both;
+        - each refusing account:
+          - setup: it is opted in through `_opt_in_pr_cost` alone, which seeds no machine identity (`_pr_cost_helpers.py:320-321`);
+          - assertions: after the run its ledger bytes are unchanged, and its config dir holds no machine-identity file;
+          - the bug they catch: a skip placed after `_resolve_machine_identity` (`pr_cost.py:957`);
+        - stderr holds each refusing account's skip line, spelled out with its `account-N` and its cause, `unreadable`, `unmounted` or `unresolvable`;
+        - the summary counts each as skipped, and the run exits 1, not 2.
     - One opted-in account with a healthy archive, and a second account whose archive account directory is a link, parametrized over the second account's skip reason (row 75). In each case the run returns without exiting, the opted-in account records its row, and stderr holds no archive skip line.
       - Not opted in: stderr holds the `not opted in` line, and the summary reads `recorded 1 of 2 declared accounts (1 not opted in, 0 skipped)`.
       - Opted in with its ledger path inside a git working tree: `ledger_common._ledger_path_is_git_tracked` is patched through the module attribute, as `_correction_candidates_helpers.py:266` does, to return True only for the second account's ledger path. Stderr holds a line containing `ledger path is inside a git working tree`, and the summary reads `recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)`.
-  - One parametrization over single-account `pr-cost --record` and two-account `pr-cost --all-accounts` without `--record`, through `_pr_cost_helpers._fake_pr_cost_subprocess_run`, each with one live session and an unmarked root: the exit code is 1, stderr is exactly the `unmounted` refusal line, stdout is empty, the fake records no `gh` call, a spy on `corpus._parse_jsonl_records` records no call, and the ledger's bytes are unchanged.
+  - One parametrization over single-account `pr-cost --record` and two-account `pr-cost --all-accounts` without `--record`, through `_pr_cost_helpers._fake_pr_cost_subprocess_run`, each with one live session and an unmarked root. Its assertions:
+    - the exit code is 1;
+    - stderr is exactly the `unmounted` refusal line;
+    - stdout is empty;
+    - the fake records no `gh` call;
+    - a spy on `corpus._parse_jsonl_records` records no call;
+    - the ledger's bytes are unchanged.
 - `claude/.claude/scripts/tests/test_transcript_cost_ledger_record_gates.py` (row 85): one test in `TestCostLedgerSentinelGate`.
   - That class's `--record` refusal tests already run `_cost_ledger_report` over `cost_ledger_enabled` and `cost_ledger_file`. The module docstring's "every path where --record must refuse" therefore stays true unedited.
   - The test is one `--record` run through `_cost_ledger_report` over `cost_ledger_enabled` and an unmarked archive root built by the shared builder. That fixture's seeded machine identity leaves the run nothing to create before its scan (row 67).
@@ -594,10 +667,29 @@ Tests, each layer proving only what it owns. Every refusal line, cause, exit cod
   - An archived record older than the window start, under a slug the live corpus also holds, leaves COVERAGE WARNING dated at the earliest live record. The warning and the report note read the shared helper's sentences exactly, and the slug counts as one project directory.
   - Parametrized over a one-day window and a window of several days, an account with no live dated record and an archived record in the window gets COVERAGE WARNING and the note, dated the day after `--until` (row 73). Only the longer window tells the day after `--until` from the window start plus one day. The warning needs that record's usage in the window, so this case also fails when `_contained_sessions` drops an archived session.
 - `claude/.claude/scripts/tests/_period_cost_helpers.py` (new, row 108): the helpers `test_transcript_period_cost_archive.py` shares with `test_transcript_period_cost.py`, with the constants and functions they depend on, imported by both.
+- `claude/.claude/scripts/tests/_pr_cost_helpers.py` (rows 112, 113): two line builders, after the file's other output-line builders and just before `_NO_ACTIVITY_ACCOUNT_SKIP_STEM` (`:297`).
+  - `_not_opted_in_skip_line(ordinal)` returns `pr-cost: account-<ordinal> is not opted in (pr_cost_recording) -- skipped, see docs/pr-cost.md`, the `--all-accounts` skip line at `pr_cost.py:1009-1010`.
+  - `_all_accounts_summary_line(recorded, declared, not_opted_in, skipped)` returns `pr-cost: recorded <recorded> of <declared> declared accounts (<not_opted_in> not opted in, <skipped> skipped)`, the summary at `pr_cost.py:1363-1364`.
+  - Each spells its words out and imports nothing from `pr_cost`, per `test-conventions/SKILL.md` § "6. Test data".
+  - Each is a two-line function with no docstring, as `_force_refusal_line` (`:279-280`) is. The file grows from 982 lines to about 990, so it needs no size-table row. A count over 1,000 stops dispatch 1, which reports the count to the main session rather than adding a row or splitting the file.
+  - The ledger-path text gets no builder. Its two forms are separate lines: the per-account skip at `pr_cost.py:1030` and the single-root refusal at `:1037`. Each form has one asserting test file, `test_transcript_pr_cost_archive.py` and `test_transcript_pr_cost.py` respectively. Rewording one form would not have to reword the other, so they are not one fact, and each stays inline in its one file.
+- `claude/.claude/scripts/tests/test_transcript_pr_cost_gh.py` (row 112), `claude/.claude/scripts/tests/test_transcript_pr_cost.py` (row 113) and `test_transcript_pr_cost_archive.py` import the two builders, and each assertion below switches to them, keeping its `in` check:
+  - `test_transcript_pr_cost_gh.py`: the not-opted-in line at `:546`, and the summary at `:547`, `:562`, `:591`, `:619`, `:654`, `:731`, `:771`, `:803`, `:894` and `:1016`;
+  - `test_transcript_pr_cost.py`: the summary at `:907`, `:1867` and `:3577`, and the not-opted-in line at `:2309`;
+  - `test_transcript_pr_cost_archive.py`: the summary at `:99`, `:132` and `:135`, and the not-opted-in line at `:131`.
+  - `:1867` and `:2309` assert a prefix today and move to the full line. An account that records a row adds only to `recorded` (`pr_cost.py:1352-1359`), so `:1867`'s two of two is `_all_accounts_summary_line(2, 2, 0, 0)`. `:2309` becomes `_not_opted_in_skip_line(2)`.
+  - Row 113 names only the summary. `:2309` switches too, because `CLAUDE.md`'s single-source rule bars a third test file's copy of a line the other two take from the shared builder.
+  - Not copies, so unchanged:
+    - `test_transcript_pr_cost.py:1027` and `test_transcript_pr_cost_archive.py:134`, the two ledger-path forms above;
+    - `test_transcript_pr_cost_export.py`'s asserts of `pr-cost-export`'s own not-opted-in line (`pr_cost_export.py:223`);
+    - the capture tests' asserts of `routing-guard`'s own opt-in refusal (`routing_guard.py:576`).
 - `claude/.claude/scripts/tests/test_select_tests.py` (row 109): cases for the `scope` to `archived_sessions` to `_branch_records` import edge that `select-tests.py` follows.
 - `claude/.claude/scripts/tests/test_transcript_cost_archive.py` (new, `cost`'s archive seam):
   - one parametrization over its two warnings, each run under default redaction with the warning's `{label}` `account-<K>` (row 72): the earliest-turn warning ignores an archived record and reads the shared helper's sentence exactly, and under `--since` an account whose only dated turns are archived gets the shared helper's `no live turn found` warning;
-  - one in-process `cost` run with default redaction over two accounts, one of which holds a project only its archive has, under a slug with no live directory, whose one session's id is also live under another slug of that account. It is parametrized over `--projects '*'` and `--projects <that slug>` (row 66).
+  - one in-process `cost` run with default redaction over two accounts. Its fixture:
+    - one account holds a project only its archive has, under a slug with no live directory;
+    - that project's one session id is also live under another slug of the same account.
+    - The run is parametrized over `--projects '*'` and `--projects <that slug>` (row 66).
     - Each run exits 0 and labels that project's row `account-<K>/private-project-<N>`, so `cost`'s own enumeration and the redact map agree.
     - Under `'*'`, the run also passes `--by-project`, and the project's raw label, which its slug contains, appears nowhere on stdout or stderr (row 72).
     - The narrowed run's scope header prints the glob its operator typed (`scope.py:702`, `:755`), so that run asserts only the label above.
@@ -628,7 +720,9 @@ Docs and tables:
       - `sessions --paths` prints the file it read, whose name can end in a UTC stamp, for a main file or a subagent file. So a consumer opens each printed line and derives no session id or `<stem>/subagents` path from it.
       - `review-trace`'s `###` line names the main file it read the same way, and the `line` numbers under it index that file.
     - Labels: an archived session takes its live account's `account-N` and project label and follows the live sessions. A project only the archive holds takes a `private-project-N` label, so redacted ordinals can renumber once.
-    - Coverage warnings: both date the earliest live record, and any archived spend before it is counted. An account with no live dated record still gets one. `period-cost` gives it when an archived record falls in the period, for any window length, dated the day after `--until`, and otherwise prints `NO ACTIVITY`. `cost` gives it under `--since` for an archived dated turn of any date, reading `no live turn found`.
+    - Coverage warnings: both date the earliest live record. Any archived spend before that date is counted. An account with no live dated record still gets a warning:
+      - `period-cost` gives it when an archived record falls in the period, for any window length. It is dated the day after `--until`. With no dated usage in the period, it prints `NO ACTIVITY` instead.
+      - `cost` gives it under `--since` for an archived dated turn of any date. It reads `no live turn found`.
     - `author-outcome` joins an archived session to its config directory's live `review-narrative-ledger/` only. So one whose ledger file was swept, with a first round-open older than 30 days, leaves the headline and counts under the data-quality line that the author-outcome section's Ledger-possibly-swept check describes.
     - Refusals, each with its fix. It opens with one sentence: every fix is the engineer's act from their own terminal, and an agent relays the refusal line and changes nothing under the archive or HOME, as `docs/agent-branch-records.md` § "When a script refuses" says of the writer's refusals.
       - `unresolvable`, exit 2: HOME selects the archive, so set HOME to an absolute path, and spell the config directory's path without exactly two leading slashes.
@@ -643,18 +737,23 @@ Docs and tables:
     - `pr-cost --all-accounts --record` instead skips each refusing account that is opted in to `pr_cost_recording`, with a line naming it as `account-N`, counts it as skipped and exits 1 after its summary. An account that is not opted in, or whose ledger path is inside a git working tree, takes its own skip whatever its archive state. Anything at the archive root path without a readiness marker refuses every account, so such a run records nothing (row 87).
     - Scan gaps, by level:
       - A failed check or listing of an account's `projects/`, or a failed check of one of its slug entries, refuses as `unreadable`.
+      - A slug entry below `projects/` that is a link, or of a kind the writer does not make, is skipped with no gap, and every session under it goes unread (rows 116, 117).
       - Each of these counts as a scan gap in every command that records scan gaps (see "Terms"):
         - a failed listing of a slug directory;
-        - a failed listing or check of a session's entries under one, unless its live copy wins (see "Which copy is read");
+        - a failed listing or check of a session's entries under one;
+        - a session entry of a kind the writer does not make, such as a link, a FIFO, a directory where a file belongs or a file where a directory belongs, with the same weight as a failed check of that entry (row 114);
         - a failed read of a session's main file.
-      - A failed check of any of a session's entries, a subagent file's included, leaves the whole session unread, where a live session loses only the failing file.
-      - A session a failed check left unread, or one whose main file fails to open, also counts as unreadable in a per-root `scanned N transcripts` line, as a live file that fails to open does.
-      - A command that records no scan gaps skips the failure silently, so a row `pr-cost --record` or `cost-ledger --record` writes can understate a session the check left unread.
+      - A session's listing, check or kind failure is not counted when its live copy wins (see "Which copy is read").
+      - A failed check or wrong kind of any of a session's entries, a subagent file's included, leaves the whole session unread, where a live session loses only the failing file.
+      - A session a failed check or wrong kind left unread, or one whose main file fails to open, also counts as unreadable in a per-root `scanned N transcripts` line, as a live file that fails to open does. Two config directories whose `projects` resolve to one directory each count the shared live files and their own archive's sessions, so their per-root lines can overlap (row 51). Each root's count dedups live directories within that root only and classifies only that root's archive (`scope.py:1120-1142`, `:1152`).
+      - A command that records no scan gaps drops such a session silently, so a row `pr-cost --record` or `cost-ledger --record` writes can understate a session left unread.
       - A subagent file that fails to read is skipped silently, as for a live session.
-      - `review-round-cost --pooled` and `routing-guard --capture` refuse on any scan gap, and their refusal ends with a pointer here, because its own advice checks only live `projects/` directories. With GNU find, `find ~/.local/state/agent-branch-records/*/projects ! -readable` lists each archive entry you cannot read. Its output can name a private project, so keep it in your own session.
-      - A link, or an entry of a kind the writer does not make, below `projects/` is skipped with no gap, and the session or slug it belongs to goes unread.
-    - What the archive holds: only transcripts a cleanup script copied with the key on. A script copies a worktree's transcripts when it archives that worktree, whether or not that run then removes it, so a worktree skipped as in use, or kept after a failed copy, can have archived copies while it stays on disk, as `docs/agent-branch-records.md` § "What a run prints" says (row 86). Turning the key off does not stop the readers. The resolved-scope header does not name the archive, and no line reports how many of the scanned sessions came from it.
-    - Weekly outputs: `cost-ledger`, `cost-trend` and `spend-over-threshold` bucket archived sessions by ISO week as they do live ones. A week older than the account's earliest live record holds only archived sessions' spend, so it can understate that week, and no label marks it. `cost-ledger`'s read mode keeps listing such a week as unrecorded, and `--record`, which writes only the current week (`cost_ledger.py:600-604`), cannot record it.
+      - `review-round-cost --pooled` and `routing-guard --capture` refuse on any scan gap. Their refusal ends with a pointer here, because the refusal's own advice checks only live `projects/` directories. Two GNU find recipes help:
+        - `find ~/.local/state/agent-branch-records/*/projects ! -readable` lists each archive entry you cannot read.
+        - `find ~/.local/state/agent-branch-records/*/projects -mindepth 2 ! -type f ! -type d` lists each entry below a slug that is neither a regular file nor a directory, which is the writer's own test for an entry it does not support (`_branch-records-lib.sh:205`). So it finds links and special files only, not a directory where a file belongs or a file where a directory belongs. Remove or replace each entry it lists by hand, as `docs/agent-branch-records.md` § "When a script refuses" says of the writer's own refusal over such an entry (`:85`).
+      - The output of either recipe can name a private project, so keep it in your own session.
+    - What the archive holds: only transcripts a cleanup script copied with the key on. A script copies a worktree's transcripts when it archives that worktree, whether or not that run then removes it. So a worktree skipped as in use, or kept after a failed copy, can have archived copies while it stays on disk, as `docs/agent-branch-records.md` § "What a run prints" says (row 86). Turning the key off does not stop the readers. The resolved-scope header does not name the archive. No line reports how many of the scanned sessions came from it.
+    - Weekly outputs: `cost-ledger`, `cost-trend` and `spend-over-threshold` bucket archived sessions by ISO week as they do live ones. A week older than the account's earliest live record holds only archived sessions' spend, so it can understate that week. No label marks such a week. `cost-ledger`'s read mode keeps listing it as unrecorded. `--record` cannot record it, because it writes only the current week (`cost_ledger.py:600-604`).
     - Cost:
       - the archive is never pruned, so full-corpus scans read all of it, and so does the project-label scan behind `cost`'s default redaction and behind `--redact`;
       - `pr-cost`'s repo scope reads the archived sessions under every slug with the main checkout's `--claude-worktrees-` prefix, in both of its transcript passes, so its run time grows with the repository's removed-worktree history (row 111);
@@ -666,7 +765,11 @@ Docs and tables:
   - `:1019`: `cost`'s warning reads `earliest live turn found is …`, and an account with only archived dated turns gets `no live turn found`.
   - `:2658` and `:2682`, the two statements of when COVERAGE WARNING fires: the earliest live record is more than a day after the period starts, or no live record is dated and an archived record falls in the period, which dates it the day after `--until` for any window length. Any archived spend before its date is counted.
   - "Testing against a synthetic corpus" (`:156-162`): a synthetic run also needs HOME set to a scratch directory, or the real archive root's state applies.
-  - `period-cost` "Fixed scope" (`:2573-2580`): the account's archive is read too, and an unusable HOME exits 2 even with `CLAUDE_CONFIG_DIR` set. `:2575`'s missing or non-directory root is "an empty live scope", and `:2576` drops a path that resolves "outside the resolved root and the account's archive".
+  - `period-cost` "Fixed scope" (`:2573-2580`):
+    - it says the account's archive is read too;
+    - it says an unusable HOME exits 2 even with `CLAUDE_CONFIG_DIR` set;
+    - `:2575`'s missing or non-directory root is "an empty live scope";
+    - `:2576` drops a path that resolves "outside the resolved root and the account's archive".
   - `:2728`'s retention claim, qualified to sessions the archive does not hold, with a pointer, since `period-cost`'s fixed scope reads every archived slug. Its sentence on what silences COVERAGE WARNING reads `A single surviving live record from before the period silences COVERAGE WARNING, so no warning is not proof of complete coverage.`
   - `:1854`'s retention claim, stated over the capturing checkout (row 78): a row undercounts for a session retention removed before capture unless the archive held it and the capturing pass's scope read it. A row captured by a checkout that did not yet read the archive keeps its undercount whatever the archive holds, until a `--record --force --pr N` re-capture under `docs/pr-cost.md` § "The re-record contract" replaces it.
   - `:2724`'s "Run-time reads" list adds the account's archived transcripts, and `:1969`'s "reads the active config directory's `projects/` alone" adds that account's archived transcripts for a worktree re-created at its old path, each with a pointer to the new section.
@@ -696,23 +799,23 @@ Docs and tables:
   - the readers read archived transcripts, and `routing-guard --capture` takes orphaned-worktree slugs from the archive too. The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions. `--this-repo` and `skill-invocation`'s default scope reach them only for a worktree re-created at its old path, and `/ready-for-review`'s PR-cost and skill-fidelity steps use those scopes;
   - `pr-cost`'s default scope and its own `--this-repo` are the exception: they read archived sessions under the main checkout's `--claude-worktrees-` name prefix, so they reach a removed worktree's (row 111);
   - under a top-level `--config-dir`, `--this-repo`, which `pr-cost`'s default scope also runs, refuses with exit 1 when none of the repository's current worktree slugs has a live project directory in that config dir, even when that config dir's archive holds one;
-  - the first `pr-cost --record` after updating can record merged PRs of any age whose sessions the archive holds, among the up to 1000 `gh pr list` returns. A row recorded from a PR whose earlier sessions were swept before archiving undercounts. No field marks it, and its `earliest_surviving_activity_at` is the one field that bears on it, as `docs/pr-cost.md` § "Upgrading an existing ledger" says;
+  - the first `pr-cost --record` after updating can record merged PRs of any age whose sessions the archive holds, among the up to 1000 `gh pr list` returns. A row recorded from a PR whose earlier sessions were swept before archiving undercounts. No field marks it. Its `earliest_surviving_activity_at` is the one field that bears on it, as `docs/pr-cost.md` § "Upgrading an existing ledger" says;
   - no archive call is time-capped, so a stalled archive volume blocks every command that reads the archive, `/ready-for-review`'s PR-cost and skill-fidelity steps included;
   - `period-cost`'s scan counts against its run deadline and is not itself time-bounded. A large archive can therefore leave more of its repository lookup cut off by the time limit, or get the run killed with nothing written, as "The run deadline" and "Wall time" in `docs/transcript-analysis.md` § "period-cost" say;
   - `sessions --paths` and `review-trace`'s `###` line can print a transcript name ending in a UTC stamp;
   - HOME must now be an absolute path;
   - redacted project ordinals can renumber once;
-  - the coverage warnings date the earliest live record, and any archived spend before it is counted. `period-cost` now also warns for an account with no live dated record when an archived record falls in the period, and `cost --since` for one whose only dated turns are archived, and `cost`'s warning now reads `earliest live turn found` or `no live turn found`;
+  - the coverage warnings date the earliest live record. Any archived spend before that date is counted. `period-cost` now also warns for an account with no live dated record when an archived record falls in the period. `cost --since` now also warns for an account whose only dated turns are archived. `cost`'s warning now reads `earliest live turn found` or `no live turn found`;
   - `cost-ledger`, `cost-trend` and `spend-over-threshold` can list a week older than the earliest live record that holds only archived sessions' spend and so can understate that week, and `cost-ledger`'s read-mode heading says `scanned transcripts` in place of `live corpus`;
   - `author-outcome` joins an archived session to the live ledger only, so one whose ledger file was swept, with a first round-open older than 30 days, leaves the headline and counts under the data-quality line that the Ledger-possibly-swept check in `docs/transcript-analysis.md` § "author-outcome" describes;
-  - anything at the archive root path that lacks a readiness marker, such as an empty directory or a dangling link, now ends every reader before its report. A root path with nothing at it still reads as no archive, so while nothing is there every account under that HOME reads what it did before, apart from the HOME requirement;
+  - anything at the archive root path that lacks a readiness marker, such as an empty directory or a dangling link, now ends every reader before its report. A root path with nothing at it still reads as no archive. While nothing is there, every account under that HOME reads what it did before, apart from the HOME requirement;
   - a link where an account directory or its `projects` belongs, or an account archive that cannot be read, ends any reader that scans that account before its report;
   - the new doc section gives each refusal's check and fix, and the `review-round-cost --pooled` and `routing-guard --capture` scan-gap refusals point at it, because a gap can now sit in the archive;
   - `pr-cost --all-accounts --record` instead skips each refusing account that is opted in to `pr_cost_recording` and exits 1 after its summary. An account that is not opted in, or whose ledger path is inside a git working tree, keeps its existing skip whatever its archive state.
-- `code-file-size-exceptions.toml`: the ceiling of each touched file with a row whose line count changes, set to the count the check prints. Those files are `scope.py`, `period_cost.py`, `cost.py`, `pr_cost.py`, `routing_guard.py`, `review_rounds.py`, `select-tests.py`, `tests/conftest.py`, `tests/test_transcript_cli_bootstrap.py`, `tests/test_transcript_review_rounds.py`, `tests/test_transcript_routing_guard_capture.py`, `tests/test_transcript_period_cost.py`, `tests/test_transcript_cost.py`, `evals/test_review_bench_mining.py` and `claude/.claude/tests/helpers.py`.
+- `code-file-size-exceptions.toml`: the ceiling of each touched file with a row whose line count changes, set to the count the check prints. Those files are `scope.py`, `period_cost.py`, `cost.py`, `pr_cost.py`, `routing_guard.py`, `review_rounds.py`, `select-tests.py`, `tests/conftest.py`, `tests/test_transcript_cli_bootstrap.py`, `tests/test_transcript_review_rounds.py`, `tests/test_transcript_routing_guard_capture.py`, `tests/test_transcript_period_cost.py`, `tests/test_transcript_cost.py`, `tests/test_transcript_pr_cost.py`, `tests/test_transcript_pr_cost_gh.py`, `evals/test_review_bench_mining.py` and `claude/.claude/tests/helpers.py`. `tests/_pr_cost_helpers.py` stays under the limit with no row, as its bullet above states.
 
 Dispatch split: two sequenced `code-writer` dispatches. Each ends on a tree its named verification passes.
-1. Every `.py` file above except the heading test, plus the size table and `docs/transcript-analysis-architecture.md`, verified by Verification steps 1 to 3.
+1. Every `.py` file above except the heading test, plus the size table and `docs/transcript-analysis-architecture.md`, verified by Verification steps 1 to 3 and 6.
    - The table's ceilings are this dispatch's own final line counts, which `test_code_file_size.py`'s exact ceilings require.
    - The architecture doc's section for `archived_sessions.py` is the one `test_transcript_analysis_architecture_doc.py` requires for every package module.
    - It owns `review_trace.py` and `test_transcript_review_trace.py` together, because the test asserts the `###` line the code prints. Dispatch 2 owns the doc bullet that names that line (row 71).
@@ -737,7 +840,7 @@ The estimate the `Projected diff:` line below totals, each figure an estimate in
   - about 60 is for the config dir's `stat` rule, the archive-gap note on both scan-gap refusals (rows 102, 104), the skill edit (row 103), and the cases for the `_scan_root_transcripts` `GAP` entries, the tie's listing order, the config dir's failed `stat` and a root with no listable live `projects/`.
 - Each new file sits under the 1,000-line limit, so none names a split seam.
 
-Projected diff: about 2,460 changed lines, an estimate: about 490 code, 1,765 tests, 175 docs, changelog and skill, and 30 table, above row 80's 2,200 (row 94) and about 110 above row 95's 2,350. It predates row 111: that row's arm, its three test cases and its doc text are not re-derived into it.
+Projected diff: about 2,460 changed lines, an estimate: about 490 code, 1,765 tests, 175 docs, changelog and skill, and 30 table, above row 80's 2,200 (row 94) and about 110 above row 95's 2,350. It predates rows 111 to 117. Row 111's arm, its three test cases and its doc text are not re-derived into it. Neither is rows 112 and 113's switch of 19 assertions to two builders, nor rows 114 to 117's change of a wrong-kind session entry from a silent drop to `GAP`, with its test and doc text. A changed line counts additions plus deletions, as `plan-it/SKILL.md` § "Step 5 — Architecture design" defines a `Projected diff:` line. Whether each estimate above counted deletions on that basis is unverified.
 
 ## Verification
 
@@ -762,6 +865,10 @@ Projected diff: about 2,460 changed lines, an estimate: about 490 code, 1,765 te
    - Any other outcome, such as a non-zero exit with no refusal line or a traceback, the main session reports to the engineer in this session only. Its stderr can name a real path, so it is not copied into the PR, a commit, a ticket or this plan. The session may still debug it here or pass it to a dispatch.
    - `--this-repo` is required: `cost --summary` without it exits 2 before any archive is resolved (`cost.py:568-574`). It is the corpus-refusing form `docs/private-project-redaction.md` § "Publishing a tooling measurement" names.
 5. After dispatch 2, the heading test in `test_transcript_analysis_archive_wiring.py` passes under step 1's run, so every refusal's cited section exists.
+6. The `pr-cost` output-text switch (rows 112, 113), once, after dispatch 1:
+   - `grep -rnE "declared accounts|is not opted in|inside a git working tree" claude/.claude/scripts/tests/ --include=*.py`. Expected: outside `_pr_cost_helpers.py`'s two builders, every hit is a "Not copies" entry under Critical files' `pr-cost` test-file switch, or a docstring or comment. Any other hit is a surviving copy. [unverified: the hits outside the three `pr-cost` test files come from a review's grep, which the architect did not re-run]
+   - One mutation check: reword `declared accounts` at `pr_cost.py:1363`, then run `scripts/venv-run.sh pytest` on `test_transcript_pr_cost_gh.py`, `test_transcript_pr_cost.py` and `test_transcript_pr_cost_archive.py`. Expect a failure in each file.
+   - Undo the reword with the inverse edit, never `git checkout`, because `pr_cost.py` also holds this PR's edits. Then confirm `git diff` of `pr_cost.py` shows what it showed before the reword.
 
 ## Out of scope
 
@@ -788,7 +895,12 @@ Projected diff: about 2,460 changed lines, an estimate: about 490 code, 1,765 te
 - A check in `_root_index_for_path` and `_contained_sessions` that a kept archive's root is among the caller's roots, which an earlier revision added. An enumeration yields an archived path only under the archive of a root it scanned, and its caller passes that root, so no path this PR's code yields fails the check (row 60).
 - `_scan_root_transcripts` counting the archive of a root whose live `projects/` is missing or fails its `os.access` check (`scope.py:923-924`). Each of its four callers catches that root's `PermissionError` and reports it as a root it cannot scan, as today (`cost.py:699-700`), and the report still reads the root's archive through the iterators (Approach). Only that per-root count line leaves the archived sessions out.
 - A `subprocess.Popen` guard against a later test spawning the real CLI with the inherited HOME, which a review asked for. Verification step 3 checks today's spawns, and a later one meets a real archive only on a machine that has one.
-- A per-slot, per-condition test table for `archived_sessions_in`, and a doc recipe for listing links below an account's `projects/`, both from review findings. Only a hand edit or a second writer puts a link there (row 61). The `unreadable` fix's `ls -ld` recipe covers account directories and their `projects/`, a level at which the writer doc describes a link (`docs/agent-branch-records.md:130`, `:167`).
+- A per-slot, per-condition test table for `archived_sessions_in`, from a review finding. Row 62 covers one non-regular entry and one failing `lstat`, not every slot, under rows 60 and 61.
+- A doc recipe for listing slug-level links, from a review finding.
+  - Only a hand edit or a second writer puts a link at the slug level (row 61).
+  - A slug-level link counts no gap (rows 116, 117), so no refusal sends anyone looking for one.
+  - The `unreadable` fix's `ls -ld` recipe covers account directories and their `projects/`, a level at which the writer doc describes a link (`docs/agent-branch-records.md:130`, `:167`). The Scan gaps bullet's `find` recipes cover entries below a slug.
+- A test that a regular file directly under an account's `projects/` stays out of `slug_dirs` with no gap. Row 94's cut of the slug-level cases stands, so this plan accepts that a change admitting such a file into `slug_dirs` goes unpinned. Its failed slug listing would then count a `project-dir` gap on every run whose scope matches its name.
 - A doc warning that a corrupt archived file ends every run that reads it until someone removes it, which a review asked for. A corrupt live file already ends every run that reads it, and its archived copy only outlives it. Only the `docs/pr-cost.md` sentences that say such a failure ends at `cleanupPeriodDays` change (`:113`, `:170`).
 - Making the two root builders agree where two config dirs' `projects` resolve to one directory. `resolve_scan_roots`' callers read only the first config dir's archive there, and Alternatives gives why neither builder changes (row 51).
 - A refusal line that names the command refusing. Every archive refusal starts with the fixed `transcript-analysis:` prefix (row 39).

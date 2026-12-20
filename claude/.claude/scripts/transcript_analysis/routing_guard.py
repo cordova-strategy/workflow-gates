@@ -952,7 +952,9 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
         )
     slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
     (archive,) = scope.resolve_transcript_archives([root])
-    # Recorded again by the later listing, harmless (counter read for truthiness); this record refuses an unsearchable parent.
+    # Recording an unreadable root here is what refuses a root under an unsearchable parent.
+    # `_scan_sessions` lists the root again through `scope._iter_scoped_sessions` and records it a second time.
+    # The scan-gap counter is read only for truthiness, so that double count is harmless.
     on_root = scope._list_dir_recording_gaps(root, scan_gaps, scope._SCAN_GAP_ROOT)
     listed_names = [*(entry.name for entry in on_root), *archive.slug_dirs]
     scoped_slugs = scope._with_removed_worktree_slugs(slugs, listed_names)

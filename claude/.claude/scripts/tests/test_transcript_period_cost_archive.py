@@ -7,6 +7,7 @@ from ._period_cost_helpers import (
     _install_fake,
     _lines_for,
     _parsed_rows,
+    _project_directories_line,
     _run_report,
     _window,
     _write_session,
@@ -58,7 +59,7 @@ class TestPeriodCostArchive:
 
         assert _lines_for(notices, "COVERAGE WARNING") == [coverage_warning_text("2026-09-15")]
         assert coverage_note_text("2026-09-15") in report.splitlines()
-        assert any("project directories: 1; transcripts: 2;" in line for line in _lines_for(notices, "SCOPE"))
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 2, 0)
         assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
         _assert_nothing_names_the_archive(report, notices, capsys, tmp_path, live_account)
@@ -96,7 +97,7 @@ class TestPeriodCostArchive:
 
         report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 1; transcripts: 1; read failures: at least 1 (")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 1)
         assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
 
@@ -108,7 +109,7 @@ class TestPeriodCostArchive:
         report, notices = _run_report()
 
         assert _lines_for(notices, "COVERAGE WARNING") == [coverage_warning_text("2026-10-01")]
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 1; transcripts: 1; read failures: at least 0 (")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 0)
         assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
 

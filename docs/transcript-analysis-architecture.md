@@ -90,8 +90,8 @@ One account's branch-records transcript archive, for the readers. It imports onl
 `resolve_root_archives` turns a refusing outcome into the `transcript-analysis:` refusal line and its exit code.
 The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry, live here.
 `archived_sessions_in` lists one archived slug directory and maps each session id to its newest generation of the
-main file and of each subagent file, or to `GAP` when a listing or `lstat` of one of its entries fails.
-It leaves out a session whose entry is not the regular file or directory the writer makes.
+main file and of each subagent file, or to `GAP` when a listing or `lstat` of one of its entries fails or finds
+an entry that is not the regular file or directory the writer makes.
 `scanned_archive_for` answers which kept archive holds a path, for account attribution, the ledger lookup and
 `period_cost.py`'s and `cost.py`'s coverage exclusions.
 

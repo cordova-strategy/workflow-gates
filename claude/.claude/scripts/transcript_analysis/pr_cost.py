@@ -858,8 +858,6 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         print(f"pr-cost: --machine-label {machine_label!r} must match ^[a-z0-9]{{1,8}}$", file=sys.stderr)
         sys.exit(1)
 
-    # A refusing archive ends the run before any `gh` call or account read, except under --all-accounts --record,
-    # where each refusing account is skipped below instead.
     if all_accounts and record:
         account_archives = scope.classify_transcript_archives(roots)
     else:

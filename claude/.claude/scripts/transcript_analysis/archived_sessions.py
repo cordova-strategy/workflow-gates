@@ -93,7 +93,7 @@ class _Gap:
         return "GAP"
 
 
-# `archived_sessions_in` maps a session to GAP when a listing or `lstat` of one of its entries fails.
+# `archived_sessions_in` maps a session to GAP when a listing or `lstat` of one of its entries fails or finds the wrong kind.
 GAP = _Gap()
 SessionEntry = ArchivedSession | _Gap
 
@@ -203,12 +203,8 @@ class _Generation(NamedTuple):
     path: Path
 
 
-class _SkipSession(Exception):
-    """An entry a reader would open is not the kind the writer makes."""
-
-
 class _GapSession(Exception):
-    """A listing or `lstat` of an entry failed."""
+    """A listing or `lstat` of an entry failed, or an entry a reader would open is not the kind the writer makes."""
 
 
 def _lstat_regular(path: Path) -> os.stat_result:
@@ -217,7 +213,7 @@ def _lstat_regular(path: Path) -> os.stat_result:
     except OSError as exc:
         raise _GapSession from exc
     if not stat.S_ISREG(entry_stat.st_mode):
-        raise _SkipSession
+        raise _GapSession
     return entry_stat
 
 
@@ -258,7 +254,7 @@ def _subagent_generations(session_dir: Path) -> dict[Path, Path]:
     except OSError as exc:
         raise _GapSession from exc
     if not stat.S_ISDIR(subagents_mode):
-        raise _SkipSession
+        raise _GapSession
     listing = _list_directory(subagents_dir)
     besides = _beside_names_by_plain_name(listing)
     generations: dict[Path, Path] = {}
@@ -283,7 +279,7 @@ def _archived_session(
         except OSError as exc:
             raise _GapSession from exc
         if not stat.S_ISDIR(session_dir_mode):
-            raise _SkipSession
+            raise _GapSession
         generations.update(_subagent_generations(session_dir))
     return ArchivedSession(plain_path, generations)
 
@@ -291,8 +287,8 @@ def _archived_session(
 def archived_sessions_in(slug_dir: Path) -> dict[str, SessionEntry] | None:
     """Each session of an archived slug directory by id, or None when the directory cannot be listed.
 
-    A session whose entry is not a regular file or directory, as the writer makes them, is left out.
-    A session whose listing or `lstat` of an entry fails maps to GAP.
+    A session maps to GAP when a listing or `lstat` of one of its entries fails, or when an entry is not the regular
+    file or directory the writer makes.
     """
     try:
         listing = sorted(os.listdir(slug_dir))
@@ -307,8 +303,6 @@ def archived_sessions_in(slug_dir: Path) -> dict[str, SessionEntry] | None:
         session_id = name.removesuffix(_SESSION_SUFFIX)
         try:
             sessions[session_id] = _archived_session(slug_dir, name, listed_names, besides.get(name, ()))
-        except _SkipSession:
-            continue
         except _GapSession:
             sessions[session_id] = GAP
     return sessions

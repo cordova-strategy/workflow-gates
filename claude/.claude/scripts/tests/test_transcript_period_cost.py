@@ -40,6 +40,7 @@ from ._period_cost_helpers import (
     _install_fake,
     _lines_for,
     _parsed_rows,
+    _project_directories_line,
     _run_report,
     _stamp,
     _window,
@@ -3051,9 +3052,7 @@ class TestNoticeLines:
 
         second = _lines_for(period_cost._notice_lines(facts), period_cost._NOTICE_SCOPE)[1]
 
-        assert second == (
-            "project directories: 4; transcripts: 9; read failures: at least 2 (subagent files are not counted in that floor)"
-        )
+        assert second == _project_directories_line(4, 9, 2)
 
     def test_scope_line_three_lists_resolved_repositories_largest_first_with_the_unresolved_counts(self):
         facts = _facts(
@@ -4165,10 +4164,7 @@ class TestTopologyReport:
         _report, notices = _run_report()
 
         first, counts, repositories, unlinked = _lines_for(notices, "SCOPE")
-        assert counts == (
-            "project directories: 15; transcripts: 15; read failures: at least 0 (subagent files are not counted in that"
-            " floor)"
-        )
+        assert counts == _project_directories_line(15, 15, 0)
         assert repositories.startswith("resolved repositories: 9 (")
         assert repositories.endswith(
             "unresolved directories: 2; directories not checked before the time limit: 0; records with no recorded directory: 1"
@@ -4243,7 +4239,7 @@ class TestSubagentFiles:
 
         assert _parsed_rows(report) == {"acme/alpha": [("#10", "Alpha feature", "open", "$6.00", "")]}
         assert [cmd[5] for cmd in call_log if cmd[0] == "git"] == [alpha]
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 1; transcripts: 1; read failures: at least 0")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 0)
 
 
 _RESOLVE_ERRORS = [
@@ -4519,10 +4515,7 @@ class TestResolutionFailures:
         counts = _lines_for(notices, "SCOPE")[1]
         # 9 session projects + real-session = 10 spend-bearing directories, the in-root alias adds none; the empty,
         # unreadable, and outside-root directories yield no priced transcript.
-        assert counts == (
-            "project directories: 10; transcripts: 10; read failures: at least 2 (subagent files are not counted in that"
-            " floor)"
-        )
+        assert counts == _project_directories_line(10, 10, 2)
         assert "Note: some session records could not be read" in report
 
     def test_a_symlink_to_an_in_root_transcript_is_priced_once(self, projects_dir, tmp_path, monkeypatch):
@@ -4542,7 +4535,7 @@ class TestResolutionFailures:
 
         assert "*Total: $3.00*" in report.splitlines()
         assert "Note: some session records could not be read" not in report
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 1; transcripts: 1;")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 0)
 
     def test_an_outside_root_drop_alone_sets_the_read_failure_floor_and_note_six_but_no_scan_gap(
         self, projects_dir, tmp_path, monkeypatch
@@ -4556,7 +4549,7 @@ class TestResolutionFailures:
 
         report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 0; transcripts: 0; read failures: at least 1 (")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 1)
         assert (
             "_Note: some session records could not be read and are left out, so these figures may understate the spend._"
             in report.splitlines()
@@ -4569,7 +4562,7 @@ class TestResolutionFailures:
 
         report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 0; transcripts: 0; read failures: at least 1 (")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 1)
         assert (
             "_Note: some session records could not be read and are left out, so these figures may understate the spend._"
             in report.splitlines()
@@ -4852,9 +4845,7 @@ class TestVariantSelection:
         report, notices = _run_report()
 
         assert report.splitlines()[2].startswith("No Claude Code usage was found")
-        assert _lines_for(notices, "SCOPE")[1] == (
-            "project directories: 0; transcripts: 0; read failures: at least 0 (subagent files are not counted in that floor)"
-        )
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 0)
 
     def test_a_projects_path_that_is_a_file_is_an_empty_scope(self, tmp_path):
         root = period_cost._projects_root()
@@ -4863,7 +4854,7 @@ class TestVariantSelection:
 
         _report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 0; transcripts: 0; read failures: at least 0")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 0)
 
 
 class TestNoticesAtReportLevel:
@@ -5688,7 +5679,7 @@ class TestCommandWiring:
             "only the active account's projects directory and its transcript archive are read, taken from the default"
             " config directory; the declared-roots file is not read"
         )
-        assert scope_lines[1].startswith("project directories: 3; transcripts: 3;")
+        assert scope_lines[1] == _project_directories_line(3, 3, 0)
         assert "*Total: $9.00*" in report
 
     @pytest.mark.parametrize(

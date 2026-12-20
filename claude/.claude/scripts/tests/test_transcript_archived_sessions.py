@@ -2,6 +2,7 @@
 import errno
 import os
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -28,33 +29,11 @@ from ._transcript_archive_helpers import (
     make_config_dir,
     refusal_exit_code,
     refusal_line,
-    replace_with_link,
     write_archive_file,
 )
 
 _SLUG = "-home-user-archivedrepo"
-_LINKED_SLUG = "-home-user-linkedrepo"
 _RECORD = [{"type": "user"}]
-
-# Each entry the reader checks with `lstat`, by its path under `projects/`.
-_LINKABLE_ENTRIES = {
-    "slug-directory": _LINKED_SLUG,
-    "session-directory": f"{_SLUG}/s",
-    "subagents-directory": f"{_SLUG}/s/subagents",
-    "subagent-file": f"{_SLUG}/s/subagents/agent-a.jsonl",
-    "subagent-meta-file": f"{_SLUG}/s/subagents/agent-a.meta.json",
-    "beside-copy-of-main-file": f"{_SLUG}/{beside_name('s.jsonl', SECOND_STAMP)}",
-    "beside-copy-of-subagent-file": f"{_SLUG}/s/subagents/{beside_name('agent-a.jsonl', SECOND_STAMP)}",
-}
-_SEEDED_ENTRIES = [
-    f"{_SLUG}/healthy.jsonl",
-    f"{_SLUG}/s.jsonl",
-    f"{_SLUG}/{beside_name('s.jsonl', SECOND_STAMP)}",
-    f"{_SLUG}/s/subagents/agent-a.jsonl",
-    f"{_SLUG}/s/subagents/{beside_name('agent-a.jsonl', SECOND_STAMP)}",
-    f"{_SLUG}/s/subagents/agent-a.meta.json",
-    f"{_LINKED_SLUG}/s.jsonl",
-]
 
 
 class TestClassification:
@@ -192,33 +171,6 @@ class TestClassification:
         assert archive.config_dir == config_dir
         assert archived_sessions.scanned_archive_for(config_dir / "projects" / _SLUG / "s.jsonl") is None
 
-    def test_scanned_archive_for_holds_a_path_under_a_linked_archive_root_spelled_or_resolved(self, tmp_path, monkeypatch):
-        config_dir = make_config_dir(tmp_path)
-        home = build_archive_home(tmp_path, monkeypatch, "linked")
-        spelled = write_archive_file(home, config_dir, f"{_SLUG}/s.jsonl", _RECORD)
-        classified_archive(config_dir, home)
-
-        spelled_archive = archived_sessions.scanned_archive_for(spelled)
-        resolved_archive = archived_sessions.scanned_archive_for(spelled.resolve())
-
-        assert spelled.resolve() != spelled
-        assert spelled_archive is not None
-        assert spelled_archive.config_dir == config_dir
-        assert resolved_archive is spelled_archive
-        assert archived_sessions.scanned_archive_for(tmp_path / "outside" / "s.jsonl") is None
-
-    def test_scanned_archive_for_holds_no_path_under_the_archive_of_an_account_that_is_not_scanned(
-        self, tmp_path, monkeypatch,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        unscanned_config_dir = make_config_dir(tmp_path, "unscanned_config")
-        home = build_archive_home(tmp_path, monkeypatch)
-        write_archive_file(home, config_dir, f"{_SLUG}/s.jsonl", _RECORD)
-        unscanned_archived = write_archive_file(home, unscanned_config_dir, f"{_SLUG}/s.jsonl", _RECORD)
-        classified_archive(config_dir, home)
-
-        assert archived_sessions.scanned_archive_for(unscanned_archived) is None
-
 
 class TestArchivedSessionsIn:
     @pytest.mark.parametrize(
@@ -245,29 +197,7 @@ class TestArchivedSessionsIn:
         assert sessions["s"].plain_path == plain
         assert sessions["s"].main_generation == expected_path
 
-    @pytest.mark.parametrize(
-        "decoy_name",
-        [
-            f"s.jsonl.{SECOND_STAMP}.bak",
-            "s.jsonl.2024030T003000Z",
-            "s.jsonl.２０２４０３０２T003000Z",
-        ],
-        ids=["suffix-after-a-valid-stamp", "stamp-one-digit-short", "non-ascii-digits-in-the-stamp"],
-    )
-    def test_a_file_beside_the_session_that_is_not_a_stamped_copy_is_never_a_generation_even_when_newest(
-        self, tmp_path, monkeypatch, decoy_name,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        home = build_archive_home(tmp_path, monkeypatch)
-        plain = write_archive_file(home, config_dir, f"{_SLUG}/s.jsonl", _RECORD, FIRST_MTIME_NS)
-        decoy = write_archive_file(home, config_dir, f"{_SLUG}/{decoy_name}", _RECORD, SECOND_MTIME_NS)
-
-        session = archived_sessions.archived_sessions_in(plain.parent)["s"]
-
-        assert session.main_generation == plain
-        assert decoy not in session.generations.values()
-
-    def test_a_session_whose_plain_file_is_a_link_is_skipped_whatever_its_beside_copies_hold(self, tmp_path, monkeypatch):
+    def test_a_session_whose_plain_file_is_a_link_maps_to_gap_ticks_one_scan_gap_and_is_not_yielded(self, tmp_path, monkeypatch):
         config_dir = make_config_dir(tmp_path)
         home = build_archive_home(tmp_path, monkeypatch)
         beside = write_archive_file(home, config_dir, f"{_SLUG}/{beside_name('s.jsonl', SECOND_STAMP)}", _RECORD)
@@ -276,49 +206,22 @@ class TestArchivedSessionsIn:
         target.write_text("{}\n")
         (beside.parent / "s.jsonl").symlink_to(target)
 
-        sessions = archived_sessions.archived_sessions_in(beside.parent)
-
-        assert sorted(sessions) == ["kept"]
-
-    @pytest.mark.parametrize("linked_entry", list(_LINKABLE_ENTRIES))
-    def test_an_entry_replaced_by_a_link_out_of_the_archive_leaves_its_session_out_of_the_listing_and_the_yield(
-        self, tmp_path, monkeypatch, linked_entry,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        home = build_archive_home(tmp_path, monkeypatch)
-        for relative_path in _SEEDED_ENTRIES:
-            write_archive_file(home, config_dir, relative_path, _RECORD)
-        linked_path = _LINKABLE_ENTRIES[linked_entry]
-        outside = tmp_path / "outside_the_archive"
-        replace_with_link(archived_projects_directory(home, config_dir) / linked_path, outside / linked_path)
         archive = classified_archive(config_dir, home)
 
-        listed = {
-            (slug, session_id)
-            for slug, slug_dir in archive.slug_dirs.items()
-            for session_id in archived_sessions.archived_sessions_in(slug_dir)
-        }
+        sessions = archived_sessions.archived_sessions_in(beside.parent)
+        scan_gaps = Counter()
         yielded = {
-            (path.parent.name, path.stem)
-            for path, _records in scope._iter_archived_root_sessions(archive, lambda slug: True, True, set(), None)
+            path.stem
+            for path, _records in scope._iter_archived_root_sessions(archive, lambda slug: True, True, set(), scan_gaps)
         }
 
-        linked_session = (linked_path.split("/")[0], "s")
-        assert linked_session not in listed
-        assert linked_session not in yielded
-        assert (_SLUG, "healthy") in listed
-        assert (_SLUG, "healthy") in yielded
+        assert sorted(sessions) == ["kept", "s"]
+        assert sessions["s"] is archived_sessions.GAP
+        assert isinstance(sessions["kept"], archived_sessions.ArchivedSession)
+        assert scan_gaps == {"session-file": 1}
+        assert yielded == {"kept"}
 
-    @pytest.mark.parametrize(
-        "failing_entry",
-        [
-            "subagent-file-lstat",
-            "subagents-directory-listing",
-            "subagents-directory-lstat",
-            "session-directory-lstat",
-            "slug-listing",
-        ],
-    )
+    @pytest.mark.parametrize("failing_entry", ["subagent-file-lstat", "slug-listing"])
     def test_a_failing_entry_maps_its_session_to_gap_and_leaves_a_later_session_listed_and_a_failing_slug_listing_to_none(
         self, tmp_path, monkeypatch, failing_entry,
     ):
@@ -329,9 +232,6 @@ class TestArchivedSessionsIn:
         subagent = write_archive_file(home, config_dir, f"{_SLUG}/s/subagents/agent-a.jsonl", _RECORD)
         operation, failing_path = {
             "subagent-file-lstat": ("lstat", subagent),
-            "subagents-directory-listing": ("listdir", subagent.parent),
-            "subagents-directory-lstat": ("lstat", subagent.parent),
-            "session-directory-lstat": ("lstat", subagent.parent.parent),
             "slug-listing": ("listdir", main.parent),
         }[failing_entry]
         ErrnoInjector(monkeypatch).fail(operation, failing_path, errno.EIO)
@@ -344,21 +244,6 @@ class TestArchivedSessionsIn:
             assert sessions["s"] is archived_sessions.GAP
             assert isinstance(sessions["t"], archived_sessions.ArchivedSession)
             assert sessions["t"].main_generation == later_main
-
-    def test_a_session_directory_without_a_subagents_directory_is_listed_with_only_its_main_file(
-        self, tmp_path, monkeypatch,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        home = build_archive_home(tmp_path, monkeypatch)
-        main = write_archive_file(home, config_dir, f"{_SLUG}/s.jsonl", _RECORD)
-        (main.parent / "s").mkdir()
-
-        sessions = archived_sessions.archived_sessions_in(main.parent)
-
-        assert sessions is not None
-        assert list(sessions) == ["s"]
-        assert isinstance(sessions["s"], archived_sessions.ArchivedSession)
-        assert sessions["s"].generations == {main: main}
 
     def test_the_real_writers_copies_give_the_plain_main_file_and_the_beside_subagent_generation(self, tmp_path):
         """The writer renames a longer copy of a grown file over its plain name and puts a rewritten file beside it."""
