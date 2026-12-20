@@ -17,24 +17,42 @@ The scripts, samples and labels were scratch and are not committed. Labels came 
 ## What the evidence showed
 
 - **Some findings on a fix's lines were not fix-induced.** The defect was in text that predated the fix. A fresh pass raises old defects, which is quality the loop is built to keep.
-- **Fix-induced findings came from these sources:** new text a `code-writer` had added, points the writer's return never mentioned, and Still-uncertain entries the parent did not act on. Where the return named what it had checked against and the finding still held, the check was insufficient, not missing. Some fixes did not go through `code-writer` at all, such as plan edits.
-- **Fix size drove later findings more than fix type did.** A fix that deleted or narrowed text did not draw fewer later findings on its own lines than one that added text, once size was held roughly constant.
+- **Next-round findings sat off the fix's lines, and they were real.**
+- **Fix-induced findings came from these sources:**
+  - New text a `code-writer` had added.
+  - Points the writer's return never mentioned.
+  - Still-uncertain entries the parent did not act on.
+- Where a writer's return named what it had checked against and the finding still held, the check was insufficient, not missing.
+- Some fixes did not go through `code-writer` at all, such as plan edits.
+- **Fix size drove later findings more than fix type did.** A fix that deleted or narrowed text did not draw fewer later findings on its own lines than one that added text, once size was held roughly constant. What difference showed shrank under that control.
 - **Narrowing or pointing to a canonical site would not have closed every fix-induced prose finding.** Where the fact had to be stated, or the fix was test or code logic, narrowing would have lost something a reader needs.
 
 ## Levers declined
 
 - **A self-check on `plan-architect` revisions, or skipping review of already-approved plan lines.** An `authoring_agent` value of `unknown` means the author could not be determined, not that `plan-architect` wrote the edit. Unchanged approved plan lines drew findings that matter.
-- **Requiring evidence for each "checked" claim in `code-writer`'s self-review, and listing factual clauses before review.** Evidence cannot show a check was sufficient, and `code-writer.md` already requires claim checks. The edit would add another layer, and its fallback is the Still-uncertain channel the parent does not reliably act on.
+- **Requiring evidence for each "checked" claim in `code-writer`'s self-review, and listing factual clauses before review.**
+  - Evidence cannot show a check was sufficient.
+  - `code-writer.md` already requires claim checks.
+  - The edit would add another layer, and its fallback is the Still-uncertain channel the parent does not reliably act on.
 - **Widening the parent's rule on Still-uncertain entries to cover "could not verify" items.** It would reach few findings. In the read, the unacted entries mostly fell under the existing rule in `subagent-delegation/SKILL.md` § "Implementation work → `code-writer`", so the gap is compliance, not wording.
-- **A sentence in `subagent-delegation/SKILL.md` letting the writer close a finding by narrowing it.** The writer never loads that skill. `code-review/SKILL.md` § "Output format" already states the form of a prose fix and of a fix for prose that restates the code. Deleting could also close a finding by hiding a real defect. `docs/cost-levers-considered.md` records this family's `code-writer` form in its row "Steering review fixes away from fix-written churn" as "Deferred for more data (measured)", and that row's reopening conditions govern it.
-- **Tightening that `code-review` rule so a wrong or unsourced claim defaults to delete-or-narrow.** Later findings on a fix's own added lines did not differ between fix types in a way that supported it, and what difference showed shrank once fix size was held roughly constant. The same row's 2026-10-24 follow-up adopted the suggested-fix-wording form by judgment, and this record declines tightening it further.
-- **Reviewing only what a fix changed in rounds after a fix.** Next-round findings also sit off the fix's lines, and they are real.
+- **A sentence in `subagent-delegation/SKILL.md` letting the writer close a finding by narrowing it.**
+  - The writer never loads that skill.
+  - `code-review/SKILL.md` § "Output format" already states the form of a prose fix and of a fix for prose that restates the code.
+  - Deleting could also close a finding by hiding a real defect.
+  - `docs/cost-levers-considered.md` records this family's `code-writer` form in its row "Steering review fixes away from fix-written churn" as "Deferred for more data (measured)".
+- **Tightening that `code-review` rule so a wrong or unsourced claim defaults to delete-or-narrow.**
+  - The fix-size result under "What the evidence showed" does not support it.
+  - The 2026-10-24 follow-up in the row "Steering review fixes away from fix-written churn" adopted the suggested-fix-wording form by judgment, and this record declines tightening it further.
+- **Reviewing only what a fix changed in rounds after a fix.** The result under "What the evidence showed" that next-round findings sat off the fix's lines argues against it.
 
 ## One lever not adopted
 
 Reviewing only the lines changed since the last full pass, in later cumulative passes of a branch's `/ready-for-review` run, stays unadopted. It is close to the row "Narrowing `ready-for-review`'s cumulative pass to the increment since the last clean review" in `docs/cost-levers-considered.md`, recorded as "Not pursued (measured)", and to the "no delta-only review" conclusion in `docs/case-studies/review-loop-late-findings.md` § "What this supports, and what it doesn't". This record reverses neither. It differs from the stopping-rule candidates in the earlier record, because it keeps every pass and narrows only what later full passes re-read.
 
-- **For it:** a later full pass can re-find text an earlier full pass already read, and a labeled sample of the findings on lines unchanged since the earlier full pass pointed toward the lever. A clean round is not a reliable stop; see [Does a clean round predict a clean next round?](../case-studies/review-loop-late-findings.md#does-a-clean-round-predict-a-clean-next-round) in the review-loop case study.
+- **For it:**
+  - A later full pass can re-find text an earlier full pass already read.
+  - A labeled sample of the findings on lines unchanged since the earlier full pass pointed toward the lever.
+  - A clean round is not a reliable stop, so the lever keeps every pass and narrows only what a later pass re-reads; see [Does a clean round predict a clean next round?](../case-studies/review-loop-late-findings.md#does-a-clean-round-predict-a-clean-next-round) in the review-loop case study.
 - **Against it:** the false doc, comment and plan statements in that sample were real, and some persisted to the later tree. The late-findings case study found that late findings fall both inside and outside the changed lines, and the ones outside include real defects. One labeler read the sample, so it gives direction only.
 
 ## What the evidence cannot show
@@ -53,7 +71,10 @@ Reopen the unadopted lever when both hold:
 
 This does not replace the trigger in `docs/case-studies/review-loop-late-findings.md` § "Revisit trigger".
 
-Where a declined lever's bullet names a row in `docs/cost-levers-considered.md`, that row's reopening conditions govern it. Reopen any other declined lever if a later measurement shows a clear effect on a fix's own added lines, scored by one rule across every fix type, or if a finding class appears that the existing rules do not already cover.
+Where a declined lever's bullet names a row in `docs/cost-levers-considered.md`, that row's reopening conditions govern it. Reopen any other declined lever when either holds:
+
+- a later measurement shows a clear effect on a fix's own added lines, scored by one rule across every fix type;
+- a finding class appears that the existing rules do not already cover.
 
 ## Sources
 
@@ -61,4 +82,3 @@ Where a declined lever's bullet names a row in `docs/cost-levers-considered.md`,
 - [`docs/case-studies/review-loop-late-findings.md`](../case-studies/review-loop-late-findings.md), the single-branch study and its replay of late findings.
 - [`docs/cost-levers-considered.md`](../cost-levers-considered.md), the verdicts on narrowing the cumulative pass and on steering review fixes away from fix-written churn.
 - `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact", the reason this record states each result as a direction only.
-- `CLAUDE.md` § "Also redact structural fingerprints and provenance", the bar on a split by project, account or engagement.
