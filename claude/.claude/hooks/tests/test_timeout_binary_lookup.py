@@ -69,10 +69,8 @@ def test_plugin_lib_jq_runs_under_gtimeout_when_timeout_is_absent(plugin_lib: Pa
 @requires_jq
 @pytest.mark.parametrize("plugin_lib", _PLUGIN_LIB_PARAMS)
 def test_plugin_lib_jq_runs_bare_and_silent_when_neither_binary_is_on_path(plugin_lib: Path, tmp_path: Path) -> None:
-    """A host with neither binary keeps today's behavior: jq runs uncapped, with no note on stderr."""
-    farm_dir = tmp_path / "farm"
-    farm_dir.mkdir()
-    path_without_cap_binaries = _build_path_without_cap_binaries(farm_dir)
+    """A host with neither binary runs jq uncapped, with no note on stderr."""
+    path_without_cap_binaries = _build_path_without_cap_binaries(tmp_path / "farm")
 
     result = _run_lib_jq_emitting_one(plugin_lib, path_without_cap_binaries, tmp_path)
 

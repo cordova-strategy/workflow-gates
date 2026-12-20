@@ -41,7 +41,7 @@ _lib_resolve_timeout_binary() {
 }
 
 # Backstop against a hung jq (~5s, not a per-fire latency budget).
-# Cites guard-settings-session-keys.sh's git_capped 5s precedent.
+# Cites guard-settings-session-keys.sh's _lib_capped 5s precedent.
 # Fallback to bare jq when neither timeout(1) nor gtimeout(1) is on PATH (stock macOS with no coreutils).
 # Security implication: on BSD/macOS without coreutils, a stalled or
 # replaced jq binary can hold a gate hook open indefinitely. The harness's

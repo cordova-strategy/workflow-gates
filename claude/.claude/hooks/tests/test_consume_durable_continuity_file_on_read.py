@@ -403,6 +403,8 @@ class TestConsumeDurableContinuityFileOnRead:
         exercised, since `timeout` is present on essentially every CI runner.
         Also asserts both the systemMessage and additionalContext emission
         (not just consumption).
+        The `stderr == ""` assertion pins that nothing reaches stderr on this PATH:
+        the hook's `2>/dev/null` redirects discard the note, which `test_lib_capped_for.py` pins as emitted.
         """
         install_resume_context_script(isolated_home)
         fixture = _write_fixture(isolated_home, ".claude/handoffs/example-handoff.md")
@@ -423,6 +425,7 @@ class TestConsumeDurableContinuityFileOnRead:
             extra_env={"PATH": str(shadow_bin), "RESUME_CONTEXT_TMPDIR": str(tmpdir_root)},
         )
         assert result.returncode == 0
+        assert result.stderr == ""
         assert not fixture.exists()
         moved = [p for p in tmpdir_root.iterdir() if p.name.startswith("resume-context.")]
         assert len(moved) == 1

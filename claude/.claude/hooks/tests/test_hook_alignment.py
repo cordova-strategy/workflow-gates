@@ -982,8 +982,9 @@ def test_version_bump_plugin_gate_keeps_its_commit_if_matcher(
 # fails loudly instead of outliving its reason.
 _BARE_JQ_EXEMPT_HOOKS: dict[str, str] = {
     "check-branch-divergence.sh": (
-        "sources _lib.sh, emits its advisory with one bare `jq -n`, and caps "
-        "only its fetch, with the binary _lib_resolve_timeout_binary names"
+        "emits its advisory with one bare `jq -n --arg`, which reads no "
+        "stdin or file, so it has no blocking read for the timeout "
+        "backstop to bound"
     ),
 }
 

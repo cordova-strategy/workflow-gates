@@ -2,6 +2,8 @@
 
 *2026-09-30.*
 
+**Superseded in part by [`README.md` § "Requirements"](../../README.md#requirements) (2026-12-19):** `install.sh` now exits before changing anything when neither `timeout` nor `gtimeout` is on PATH, so the "warns ... and continues" clause and the declined alternative in the "`_lib_capped`'s cap is not a universal backstop" section no longer hold. That section's first consequence still holds for a host installed earlier, or one whose Claude Code PATH lacks both binaries, because `install.sh` checks only its own shell's PATH. Its second consequence is unaffected.
+
 `require-code-review.sh` and `require-skill-review.sh` gate `git commit`, `git merge --continue`, `git cherry-pick --continue`, and `git revert --continue`. They do not gate `git rebase --continue`. The other five commit gates that read `git diff --cached` (`deny-pii-in-commits.sh`, `deny-private-project-refs.sh`, `check-skill-length.sh`, `check-claude-md-length.sh`, `guard-settings-session-keys.sh`) gate all four `--continue` forms, rebase included. This file records why the marker gates differ, the anchor test the novel-content base rests on, and the residuals accepted along the way.
 
 ## Why `git rebase --continue` is not gated by the marker gates

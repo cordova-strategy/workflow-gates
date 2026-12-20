@@ -195,7 +195,8 @@ disk space is a concern: `> "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.memory-audit-n
   `awk` uncapped, as `_lib_capped_for` does for every other hook. A persistent
   stall then costs up to the registration timeout at every session start, with
   no log line and no state write. `install.sh` exits 1 before it changes
-  anything when neither `timeout` nor `gtimeout` is on PATH.
+  anything when neither `timeout` nor `gtimeout` is on PATH. It checks only
+  its own shell's PATH, as `README.md` § "Requirements" explains.
 - **The `"timeout": 10` registration is the only whole-process bound.**
   The value is a repo-chosen ceiling above the 7 s single-cap worst case (5 s
   cap plus 2 s kill grace). Setting it lowers the harness's command-hook

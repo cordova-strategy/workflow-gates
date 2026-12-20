@@ -125,10 +125,12 @@ def _dead_pid() -> int:
 
 
 def _build_path_without_cap_binaries(farm_dir: Path) -> str:
-    """Return a PATH mirroring the real one inside the already-created `farm_dir`, resolving neither cap binary.
+    """Return a PATH mirroring the real one inside `farm_dir`, resolving neither cap binary.
 
+    Creates `farm_dir` when it does not exist yet.
     `_lib_capped` probes both `timeout` and `gtimeout`, so a PATH that drops only one still caps.
     """
+    farm_dir.mkdir(exist_ok=True)
     path_without_cap_binaries = build_path_without("timeout", farm_dir)
     (farm_dir / "gtimeout").unlink(missing_ok=True)
     assert shutil.which("timeout", path=path_without_cap_binaries) is None
@@ -137,8 +139,7 @@ def _build_path_without_cap_binaries(farm_dir: Path) -> str:
 
 
 def _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir: Path, farm_dir: Path) -> str:
-    """Return `stub_dir` followed by the cap-free PATH mirror built in `farm_dir`, which this creates."""
-    farm_dir.mkdir()
+    """Return `stub_dir` followed by the cap-free PATH mirror built in `farm_dir`."""
     return f"{stub_dir}:{_build_path_without_cap_binaries(farm_dir)}"
 
 
@@ -146,10 +147,9 @@ def _write_recording_timeout_stub(stub_dir: Path, binary_name: str) -> Callable[
     """Write an argv-recording stand-in for `binary_name` into `stub_dir`; return a reader of its calls.
 
     `stub_dir` holds one recording stub: a second call for the same directory fails on its `recorded-calls` mkdir.
-    Each call writes its full argv, NUL-terminated per argument, to its own `call-<index>.argv` file under
-    `stub_dir/recorded-calls`. The reader returns one argv list per call, in call order.
-    The stub drops an optional leading `-k <grace>` pair, exits 125 with a stderr message when the next word is
-    not an integer number of seconds, drops that duration, and execs the rest. It does not enforce the duration.
+    The stub does not enforce the duration, and it accepts only an integer number of seconds as the duration.
+    The reader returns one argv list per call, in call order.
+    Each recorded argv is complete, including any `-k <grace>` pair the stub drops before it execs.
     """
     log_dir = stub_dir / "recorded-calls"
     log_dir.mkdir()

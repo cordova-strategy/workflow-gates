@@ -47,12 +47,13 @@ fi
 # markers below and runs them after sourcing _config.sh. Keep both
 # markers on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: timeout-binary-check — start
-# README.md § "Requirements" gives the reason for this requirement.
+# README.md § "Requirements" lists this requirement and the `-k` support it needs.
 if ! _lib_resolve_timeout_binary; then
   {
     printf '%s\n' \
       "Neither \`timeout\` nor \`gtimeout\` is on PATH, and the hooks need one of them from GNU coreutils to cap their jq and git calls. Nothing was changed." \
       "Install coreutils: \`brew install coreutils\` on macOS, which installs \`gtimeout\`, or \`apt install coreutils\` on Debian and Ubuntu." \
+      "If coreutils is already installed, its directory is missing from this shell's PATH." \
       "Then re-run ./install.sh and restart Claude Code, because its hooks resolve the binary on the PATH Claude Code started with."
   } >&2
   exit 1
