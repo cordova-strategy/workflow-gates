@@ -18,7 +18,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import SCRIPTS_DIR
+from helpers import DIFF_EMPTY_LINE_PREFIX, SCRIPTS_DIR
 
 _INVALID_SKIP_HEADING = "**Invalid skip rationales.**"
 _SKIP_RATIONALE_LABEL_RE = re.compile(r'^[-*] \*\*"(?P<label>[^"]+)"\*\*')
@@ -559,7 +559,7 @@ def test_code_review_staged_diff_instruction_lives_in_its_own_note_only() -> Non
     )
 
     for literal in (
-        "DIFF_EMPTY:",
+        DIFF_EMPTY_LINE_PREFIX,
         "pasted-snippet or ad-hoc review with no git diff behind it at all",
         "quote the script's own stderr line",
         "halt the review",

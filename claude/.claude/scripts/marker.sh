@@ -1015,15 +1015,17 @@ case "$SUBCOMMAND" in
     fi
     REPO_ROOT=$(_resolve_repo_root) || exit 2
     REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT")
+    # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks are markup, not substitutions.
+    DEAD_DIFF_FILE_INSTRUCTION='`deactivate` deletes the cumulative diff file, so give a reviewer of the cumulative diff its path only after the restarted run'\''s own step 3 or step 4 has printed a `DIFF_FILE:` line.'
     # The two calls behind status's cumulative-review line, so this verdict and that line's `live` agree.
     if ! CUMULATIVE_REVIEW_VALUE=$(_lib_cumulative_diff_hash "$REPO_ROOT" "$PR_DIFF_SCRIPT"); then
       # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark commands to run, not substitutions.
-      printf 'marker.sh: resume refused, nothing written: the cumulative-review check could not run, or the cumulative diff against the base is empty. Retry `~/.claude/scripts/marker.sh resume ready-for-review` once. If it fails the same way, run `~/.claude/scripts/pr-diff-against-base.sh > /dev/null`. Its stderr names the cause when the script fails or the diff is empty. Stop and report that cause: restarting /ready-for-review would not help, because its step 3 computes the diff through the same script. A silent exit 0 points at the diff normalizer, for which restarting would not help either, or at the 15-second cap on this check, which step 3 does not have. Stop and report that too, and say that a restart may get past the cap: run `~/.claude/scripts/marker.sh deactivate ready-for-review`, then `~/.claude/scripts/marker.sh activate ready-for-review`, then every step from step 1.\n' >&2
+      printf 'marker.sh: resume refused, nothing written: the cumulative-review check could not run, or the cumulative diff against the base is empty. Retry `~/.claude/scripts/marker.sh resume ready-for-review` once. If it fails the same way, run `~/.claude/scripts/pr-diff-against-base.sh > /dev/null`. Its stderr names the cause when the script fails or the diff is empty. Stop and report that cause: restarting /ready-for-review would not help, because its step 3 computes the diff through the same script. A silent exit 0 points at the diff normalizer, for which restarting would not help either, or at the 15-second cap on this check, which step 3 does not have. Stop and report that too, and say that a restart may get past the cap: run `~/.claude/scripts/marker.sh deactivate ready-for-review`, then `~/.claude/scripts/marker.sh activate ready-for-review`, then every step from step 1. %s\n' "$DEAD_DIFF_FILE_INSTRUCTION" >&2
       exit "$MARKER_REFUSAL_STATUS"
     fi
     if ! _lib_marker_value_present "$CONFIG_DIR/cumulative-review-markers" "$CUMULATIVE_REVIEW_VALUE" "$REPO_HASH."; then
       # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark commands to run, not substitutions.
-      printf 'marker.sh: resume refused, nothing written: no clean cumulative review matches the current cumulative diff. End this run and restart it: run `~/.claude/scripts/marker.sh deactivate ready-for-review`, then `~/.claude/scripts/marker.sh activate ready-for-review`, then every step from step 1.\n' >&2
+      printf 'marker.sh: resume refused, nothing written: no clean cumulative review matches the current cumulative diff. End this run and restart it: run `~/.claude/scripts/marker.sh deactivate ready-for-review`, then `~/.claude/scripts/marker.sh activate ready-for-review`, then every step from step 1. %s\n' "$DEAD_DIFF_FILE_INSTRUCTION" >&2
       exit "$MARKER_REFUSAL_STATUS"
     fi
     # The run record stays, so the run's next lapse can resume too.
