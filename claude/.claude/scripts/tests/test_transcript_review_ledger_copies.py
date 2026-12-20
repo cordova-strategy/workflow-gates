@@ -31,13 +31,11 @@ from ._ledger_reader_helpers import (
     append_finding,
     init_repo_with_seeded_session,
 )
+from ._transcript_archive_helpers import ARCHIVE_HOME_AT_IMPORT
 from .conftest import _ledger_row
 
 # The autouse fixture applies only where the test module binds it, and an import would trip F401.
 process_isolation = records_helpers.process_isolation
-
-# Bound at import, so the unset-HOME test reaches the real HOME-reading function even if a fixture replaces `_archive_home`.
-_ARCHIVE_HOME_AT_IMPORT = scope._archive_home
 
 _REPO_HASH = "a" * 64
 _BRANCH_HASH = "b" * 64
@@ -565,11 +563,11 @@ class TestLedgerArchive:
 
     def test_an_unset_home_reads_as_empty_and_leaves_the_root_unresolvable(self, tmp_path, monkeypatch):
         monkeypatch.delenv("HOME", raising=False)
-        monkeypatch.setattr(scope, "_archive_home", _ARCHIVE_HOME_AT_IMPORT)
+        monkeypatch.setattr(scope, "_archive_home", ARCHIVE_HOME_AT_IMPORT)
 
         archive = review_ledger.LedgerArchive()
 
-        assert _ARCHIVE_HOME_AT_IMPORT() == ""
+        assert ARCHIVE_HOME_AT_IMPORT() == ""
         assert archive.state(tmp_path) is _branch_records.SubtreeState.UNRESOLVABLE
         assert archive.copy_files(tmp_path) == []
 

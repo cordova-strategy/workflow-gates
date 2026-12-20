@@ -21,6 +21,9 @@ assert _OUTPUT_TOKENS_PER_DOLLAR * _dollars_per_output_token(_MODEL) == pytest.a
 )
 _DEFAULT_CWD = "/srv/work/checkout"
 _DEFAULT_BRANCH = "main"
+# The report's group heading, and the Other-row label inside it, for spend no repository could be determined for.
+_UNDETERMINED_REPOSITORY_GROUP = "Repository not determined"
+_UNLINKED_WORK_LABEL = "Work not linked to a repository"
 # The leading argv of every git child the origin resolver runs, up to and including the -C flag whose value is the directory.
 _GIT_ARGV_PREFIX = ["git", "--no-pager", "-c", "safe.bareRepository=explicit", "-C"]
 _DEADLINE = 540.0

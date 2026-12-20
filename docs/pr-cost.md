@@ -92,7 +92,8 @@ A later column follows the same shape: freeze the outgoing header and document t
   - A cell whose every skill list is empty means captured with zero rounds.
   - A skill key absent from `rounds` was not tracked by the writer.
   - "Captured" and "recorded zero" mean among the records the pass could parse. An unreadable main transcript, or a non-UTF-8 or non-JSON line, is dropped without a count, so the cell does not claim completeness.
-  - A session older than `cleanupPeriodDays` at capture time makes the figure an undercount on the retention axis, because the pass reads only the sessions that survive. This holds even when every round list is empty. The exception is a session the branch-records archive held and the capturing pass's scope read (`docs/transcript-analysis.md` § "Archived transcripts"). The row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity"). A row captured by a checkout whose scope did not read the archive keeps its undercount whatever the archive holds, until a `--record --force --pr N` re-capture (see "The re-record contract") replaces it.
+  - A session older than `cleanupPeriodDays` at capture time makes the figure an undercount on the retention axis, because the pass reads only the sessions that survive, unless the branch-records archive held it and the capturing pass's scope read it (`docs/transcript-analysis.md` § "Archived transcripts"). This holds even when every round list is empty. The row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity").
+  - A row captured by a checkout whose scope did not read the archive keeps its undercount whatever the archive holds, until a `--record --force --pr N` re-capture (see "The re-record contract") replaces it.
   - A literal `null` cell is malformed.
 - **Trailing cell.** `capture_scope` is the current header's last column and is never empty on a row this checkout writes, so such a row does not end in a tab. A row recorded before that column ends in three empty cells, or four when its `review_rounds` cell is also empty, so it ends in tabs. Readers must not whitespace-strip lines.
 - **Round fields.** Every round holds these keys:
@@ -169,7 +170,8 @@ An empty reason beside an empty `review_rounds` cell means unknown: the row pred
 
 **`earliest_surviving_activity_at`** is the earliest first valid-usage turn among the sessions the dollar pass attributed to the branch, in UTC to the second.
 - It is not a measured start of the work, and a span from it bounds the work's duration in neither direction.
-- Sessions deleted before capture are not counted, and neither are sessions outside the capture scope.
+- Sessions deleted before capture that the branch-records archive does not hold are not counted, and neither are sessions outside the capture scope.
+- The span heuristic applies only when no archived session fed the row (see the "First `--record` after updating to the archive-reading scope" bullet in "Upgrading an existing ledger").
 - A span from it to `captured_at` near the capturing account's `cleanupPeriodDays` means older sessions may have aged out. A shorter span shows no evidence of truncation but does not rule it out.
 
 ### Write-time check failures
@@ -609,7 +611,7 @@ A row skipped under the two bullets above is not grounds to refuse the whole inp
 
 Leave an input out of round sums when its provenance line's `review_rounds_dropped_keys` is nonzero, or re-export it from an updated checkout first, because its token splits can under-sum its dollars (see "Columns" above).
 
-A session older than `cleanupPeriodDays` at capture time makes a PR's round sum an undercount on the retention axis, even when every round list is empty. The exception is a session the branch-records archive held and the capturing pass's scope read. A row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity").
+A session older than `cleanupPeriodDays` at capture time makes a PR's round sum an undercount on the retention axis, unless the branch-records archive held it and the capturing pass's scope read it. This holds even when every round list is empty. A row's `earliest_surviving_activity_at` is the one field that bears on it (see "Capture scope, rounds absence and earliest activity").
 
 **Namespace every token by its source input.** Prefix every `account`, `host`, `repo`, `pr_number`, and `machine` token with a label naming the input file it came from, before comparing anything across inputs. A token is unique only within the export run that produced it, so once two exports are combined, a PR's true identity is the tuple of its input, account, host, repo, and PR number. The plain (account, host, repo, PR number) tuple is not enough, because two separately-run exports can each reuse the same tokens for different PRs.
 

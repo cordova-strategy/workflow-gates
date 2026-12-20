@@ -1524,8 +1524,9 @@ def _coverage_gap_date(
 ) -> str | None:
     """The earliest live record's date when it is more than a day after the window start, else None.
 
-    With no live dated record, the usage dated in the window came from the archive, so the date is the exclusive window
-    end's, the day after `--until`, whatever the window's length.
+    With no live dated record, the in-window usage came from the archive.
+    The date is then the exclusive window end, the day after `--until`, whatever the window's length.
+    With no live dated record and no dated usage in the period, the result is None.
     """
     if earliest_ts is None:
         return render._fmt_date(until_epoch) if dated_usage_in_period else None

@@ -187,6 +187,7 @@ TEST_FILES = (
     "test_transcript_cost_archive.py",
     "test_transcript_period_cost_archive.py",
     "test_transcript_analysis_archive_wiring.py",
+    "test_transcript_analysis_pr_cost_block_corpus.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --

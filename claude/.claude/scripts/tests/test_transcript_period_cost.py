@@ -33,6 +33,8 @@ from ._period_cost_helpers import (
     _MODEL,
     _OUTPUT_TOKENS_PER_DOLLAR,
     _TODAY,
+    _UNDETERMINED_REPOSITORY_GROUP,
+    _UNLINKED_WORK_LABEL,
     _completed,
     _fake_period_cost_run,
     _group_blocks,
@@ -1836,8 +1838,8 @@ class TestFallbackNotices:
         [
             pytest.param(_WIDGETS, "acme/widgets", id="directory_resolves_on_github"),
             pytest.param(_TOOLS, "ghe.example/acme/tools", id="directory_resolves_on_another_host"),
-            pytest.param(_UNRESOLVED, "Repository not determined", id="directory_unresolved"),
-            pytest.param(_NOT_CHECKED, "Repository not determined", id="directory_not_checked"),
+            pytest.param(_UNRESOLVED, _UNDETERMINED_REPOSITORY_GROUP, id="directory_unresolved"),
+            pytest.param(_NOT_CHECKED, _UNDETERMINED_REPOSITORY_GROUP, id="directory_not_checked"),
         ],
     )
     def test_an_unidentified_window_notice_names_the_group_its_directory_resolved_to_else_the_undetermined_group(
@@ -2306,7 +2308,7 @@ class TestAssembleGroups:
 
         (group,) = assembly.groups
         assert group.undetermined is True
-        assert group.display_name == "Repository not determined"
+        assert group.display_name == _UNDETERMINED_REPOSITORY_GROUP
         assert assembly.directories_not_checked is True
         undetermined = assembly.undetermined
         assert dict(undetermined.not_checked_directory_dollars) == {_UNCHECKED_DIR: 2.0}
@@ -2424,7 +2426,7 @@ def _other_row(dollars: float, label: str = "Work not linked to a listed PR", **
 
 
 def _undetermined_group(dollars: float):
-    return _group("Repository not determined", _other_row(dollars, "Work not linked to a repository"), undetermined=True)
+    return _group(_UNDETERMINED_REPOSITORY_GROUP, _other_row(dollars, _UNLINKED_WORK_LABEL), undetermined=True)
 
 
 def _render(groups, *, flags=None, window=None):
@@ -2581,7 +2583,7 @@ class TestRenderSlackReport:
         assert [lines[index] for index in name_indexes] == [
             "*acme/billing-api*",
             "*acme/widgets*",
-            "*Repository not determined*",
+            f"*{_UNDETERMINED_REPOSITORY_GROUP}*",
         ]
         blank_indexes = [index for index, line in enumerate(lines[: total_index + 1]) if line == ""]
         assert blank_indexes == [index - 1 for index in name_indexes] + [total_index - 1]
@@ -2598,7 +2600,7 @@ class TestRenderSlackReport:
             # Zero repositories here catches a blank-line gate keyed on repository count, not displayed-group count.
             pytest.param(
                 [_undetermined_group(0.5)],
-                "*Repository not determined*",
+                f"*{_UNDETERMINED_REPOSITORY_GROUP}*",
                 "*Total: $0.50*",
                 id="only_the_undetermined_group",
             ),
@@ -2651,7 +2653,7 @@ class TestRenderSlackReport:
         lines = _render(groups).splitlines()
 
         names = [line for line in lines if line.startswith("*") and not line.startswith(("*Claude", "*Total"))]
-        assert names == ["*acme/widgets*", "*ghe.example/acme/tools*", "*zeta/app*", "*Repository not determined*"]
+        assert names == ["*acme/widgets*", "*ghe.example/acme/tools*", "*zeta/app*", f"*{_UNDETERMINED_REPOSITORY_GROUP}*"]
         first_fence = lines.index("```")
         first_block_rows = lines[first_fence + 2 : lines.index("```", first_fence + 1)]
         assert [row[: row.index("  ")] for row in first_block_rows] == ["#9", "#10", "Rev #1", "Rev #2", "Other"]
@@ -2669,7 +2671,7 @@ class TestRenderSlackReport:
     def test_an_undetermined_group_below_half_a_cent_behaves_the_same(self):
         report = _render([_group("acme/widgets", _pr_row(1, "x", 1.0)), _undetermined_group(0.004)])
 
-        assert "Repository not determined" not in report
+        assert _UNDETERMINED_REPOSITORY_GROUP not in report
         assert "*Total: $1.00*" in report.splitlines()
 
     def test_when_every_row_is_below_half_a_cent_the_second_no_table_variant_renders(self):
@@ -3085,7 +3087,7 @@ class TestNoticeLines:
 
         assert len(scope_lines) == 4
         assert scope_lines[3] == (
-            f"Unlinked: ${unlinked} of ${total} ({percent}%) is in Other rows or Repository not determined."
+            f"Unlinked: ${unlinked} of ${total} ({percent}%) is in Other rows or {_UNDETERMINED_REPOSITORY_GROUP}."
         )
 
     def test_scope_line_four_is_absent_when_no_table_is_shown_and_scope_never_prints_a_fifth_line(self):
@@ -3299,7 +3301,7 @@ class TestNoticeLines:
         )
 
     def test_other_breakdown_prints_the_undetermined_parts_as_a_count_and_dollars_each(self):
-        breakdown = period_cost._OtherBreakdown(display_name="Repository not determined")
+        breakdown = period_cost._OtherBreakdown(display_name=_UNDETERMINED_REPOSITORY_GROUP)
         breakdown.unresolved_directory_dollars.update({"/srv/a": 1.0, "/srv/b": 0.2})
         breakdown.not_checked_directory_dollars.update({"/srv/c": 0.1})
         breakdown.no_anchor_records = 5
@@ -3310,7 +3312,7 @@ class TestNoticeLines:
         )
 
         assert line == (
-            "Repository not determined: unresolved directories 2 ($1.20); directories not checked before the time limit 1"
+            f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 2 ($1.20); directories not checked before the time limit 1"
             " ($0.10); records with no recorded directory 5 ($0.30)"
         )
         assert "/srv" not in line
@@ -4039,8 +4041,8 @@ class _Topology:
         "ghe.example/acme/tools": [("#1", "Tools b", "open", "$2.00", ["s10"])],
         "other-org/other-repo": [("Rev #55", "Review: Review target", "merged", "$6.00", ["s6_review"])],
         "zeta/app": [("#3", "Zeta fix", "open", "$1.00", ["s9"])],
-        "Repository not determined": [
-            ("Other", "Work not linked to a repository", "", "$3.00", ["s11_removed", "s12_no_cwd", "s13_plain"]),
+        _UNDETERMINED_REPOSITORY_GROUP: [
+            ("Other", _UNLINKED_WORK_LABEL, "", "$3.00", ["s11_removed", "s12_no_cwd", "s13_plain"]),
         ],
     }
 
@@ -4079,7 +4081,7 @@ class TestTopologyReport:
             "*ghe.example/acme/tools*",
             "*other-org/other-repo*",
             "*zeta/app*",
-            "*Repository not determined*",
+            f"*{_UNDETERMINED_REPOSITORY_GROUP}*",
         ]
         assert lines[-1] == _CAVEAT_LINE
 
@@ -4140,12 +4142,14 @@ class TestTopologyReport:
 
         report, notices = _run_report()
 
-        assert _parsed_rows(report)["Repository not determined"] == [
-            ("Other", "Work not linked to a repository", "", "$3.00", ""),
+        assert _parsed_rows(report)[_UNDETERMINED_REPOSITORY_GROUP] == [
+            ("Other", _UNLINKED_WORK_LABEL, "", "$3.00", ""),
         ]
-        (breakdown,) = (line for line in _lines_for(notices, "OTHER BREAKDOWN") if line.startswith("Repository not determined:"))
+        (breakdown,) = (
+            line for line in _lines_for(notices, "OTHER BREAKDOWN") if line.startswith(f"{_UNDETERMINED_REPOSITORY_GROUP}:")
+        )
         assert breakdown == (
-            "Repository not determined: unresolved directories 2 ($2.00); records with no recorded directory 1 ($1.00)"
+            f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 2 ($2.00); records with no recorded directory 1 ($1.00)"
         )
 
     def test_the_stdout_holds_no_notice_tag_and_no_period_cost_prefix_and_the_notices_hold_scope_and_sharing(self, topology):
@@ -4169,7 +4173,7 @@ class TestTopologyReport:
         assert repositories.endswith(
             "unresolved directories: 2; directories not checked before the time limit: 0; records with no recorded directory: 1"
         )
-        assert unlinked == "Unlinked: $11.00 of $42.00 (26%) is in Other rows or Repository not determined."
+        assert unlinked == f"Unlinked: $11.00 of $42.00 (26%) is in Other rows or {_UNDETERMINED_REPOSITORY_GROUP}."
 
     def test_gh_is_looked_for_once_each_other_host_is_checked_once_and_only_repositories_with_candidates_or_reviews_are_listed(
         self,
@@ -4287,7 +4291,7 @@ class TestContainedSessionsResolveFailures:
         assert (tally.dropped, tally.transcripts) == (1, 1)
 
 
-_UNDETERMINED_OTHER_ROW = ("Other", "Work not linked to a repository", "", "$3.00", "")
+_UNDETERMINED_OTHER_ROW = ("Other", _UNLINKED_WORK_LABEL, "", "$3.00", "")
 
 
 class TestRepositoryReachedOnlyByMovedOnSpend:
@@ -4336,7 +4340,7 @@ class TestRepositoryReachedOnlyByMovedOnSpend:
 
         rows = _parsed_rows(report)
         assert rows["acme/alpha"] == [("Other", "Work not linked to a listed PR", "", "$2.00", "")]
-        successor_group = "acme/beta" if successor == "other_repository" else "Repository not determined"
+        successor_group = "acme/beta" if successor == "other_repository" else _UNDETERMINED_REPOSITORY_GROUP
         assert rows[successor_group] == successor_group_rows
         listed = [cmd[cmd.index("--repo") + 1] for cmd in call_log if cmd[:3] == ["gh", "pr", "list"]]
         assert listed == (["github.com/acme/beta"] if successor == "other_repository" else [])
@@ -4458,7 +4462,7 @@ class TestDirectoriesOnlyAKeyCarriesAreResolved:
         assert git_directories == [in_period_clone]
         rows = _parsed_rows(report)
         assert [row[3] for row in rows["acme/widgets"]] == ["$2.00"]
-        assert "Repository not determined" not in rows
+        assert _UNDETERMINED_REPOSITORY_GROUP not in rows
 
 
 class TestResolutionFailures:
@@ -4509,7 +4513,7 @@ class TestResolutionFailures:
         report, notices = _run_report()
 
         assert _parsed_rows(report) == {
-            "Repository not determined": [("Other", "Work not linked to a repository", "", "$10.00", "")]
+            _UNDETERMINED_REPOSITORY_GROUP: [("Other", _UNLINKED_WORK_LABEL, "", "$10.00", "")]
         }
         assert "*Total: $10.00*" in report.splitlines()
         counts = _lines_for(notices, "SCOPE")[1]
@@ -4965,7 +4969,7 @@ class TestNoticesAtReportLevel:
             "acme/widgets: unlinked branches no-pr-yet ($1.00); default-branch, detached, and unbranched spend $2.00;"
             " leading default-branch spend from sessions whose successor directory did not resolve to this repository $1.00;"
             " unidentified reviews started 2026-09-01 ($3.00)",
-            "Repository not determined: unresolved directories 1 ($1.00); records with no recorded directory 2 ($3.00)",
+            f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 1 ($1.00); records with no recorded directory 2 ($3.00)",
         ]
 
     def test_a_directory_not_checked_before_the_deadline_prints_note_thirteen_and_its_breakdown_part(
@@ -4993,7 +4997,7 @@ class TestNoticesAtReportLevel:
             "directories not checked before the time limit: 2; records with no recorded directory: 0"
         )
         assert any(
-            line.startswith("Repository not determined: directories not checked before the time limit 2 (")
+            line.startswith(f"{_UNDETERMINED_REPOSITORY_GROUP}: directories not checked before the time limit 2 (")
             for line in _lines_for(notices, "OTHER BREAKDOWN")
         )
 
@@ -5021,14 +5025,14 @@ class TestNoticesAtReportLevel:
 
         report, notices = _run_report()
 
-        assert _parsed_rows(report)["Repository not determined"] == [
-            ("Other", "Work not linked to a repository", "", "$2.00", "")
+        assert _parsed_rows(report)[_UNDETERMINED_REPOSITORY_GROUP] == [
+            ("Other", _UNLINKED_WORK_LABEL, "", "$2.00", "")
         ]
         assert _parsed_rows(report)["acme/billing-api"][0][:4] == ("#30", "Billing feature x", "open", "$3.00")
         assert _lines_for(notices, "SCOPE")[2].endswith(
             "unresolved directories: 1; directories not checked before the time limit: 0; records with no recorded directory: 0"
         )
-        assert "Repository not determined: unresolved directories 1 ($2.00)" in _lines_for(notices, "OTHER BREAKDOWN")
+        assert f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 1 ($2.00)" in _lines_for(notices, "OTHER BREAKDOWN")
         assert not any("time limit" in line for line in report.splitlines())
 
     def test_a_list_that_reaches_the_gh_limit_prints_note_eleven_and_the_limit_notice(self, tmp_path, projects_dir, monkeypatch):

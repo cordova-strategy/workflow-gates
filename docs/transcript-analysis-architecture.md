@@ -89,9 +89,7 @@ One account's branch-records transcript archive, for the readers. It imports onl
 `unmounted`, `unreadable`, `present`) once per config dir per process, and keeps the result.
 `resolve_root_archives` turns a refusing outcome into the `transcript-analysis:` refusal line and its exit code.
 The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry, live here.
-`archived_sessions_in` lists one archived slug directory and maps each session id to its newest generation of the
-main file and of each subagent file, or to `GAP` when a listing or `lstat` of one of its entries fails or finds
-an entry that is not the regular file or directory the writer makes.
+`archived_sessions_in` lists one archived slug directory and maps each session id to its newest generations, or to `GAP` (see its docstring).
 `scanned_archive_for` answers which kept archive holds a path, for account attribution, the ledger lookup and
 `period_cost.py`'s and `cost.py`'s coverage exclusions.
 
@@ -991,6 +989,7 @@ per-root scan count in `tests/test_transcript_scope_archive.py`, and the rest of
 The archive refusal of every enumeration entry point is tested in `tests/test_transcript_analysis_archive_wiring.py`,
 `pr_cost.py`'s archive skip in `tests/test_transcript_pr_cost_archive.py`, `cost.py`'s coverage warnings in
 `tests/test_transcript_cost_archive.py`, and `period_cost.py`'s in `tests/test_transcript_period_cost_archive.py`.
+`tests/test_transcript_analysis_pr_cost_block_corpus.py` pins the sessions the two `transcript-analysis.py` calls in `pr-cost-section.sh` parse.
 `tests/test_transcript_analysis_iter_sessions_callers.py` pins `scope.iter_root_sessions` as the one `iter_sessions` caller.
 `tests/_transcript_archive_helpers.py` holds the archive builders and the spelled-out refusal and warning text. `reviewer_yield.py`'s `AgentType` label map, both the `--redact` relabelling and the raw path's control-character strip, is tested in
 `tests/test_transcript_reviewer_yield_redaction.py`. Its orchestrated-reviewer population, Orch column, share footer and

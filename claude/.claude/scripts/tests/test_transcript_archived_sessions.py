@@ -2,11 +2,10 @@
 import errno
 import os
 import shutil
-from collections import Counter
 from pathlib import Path
 
 import pytest
-from transcript_analysis import archived_sessions, scope
+from transcript_analysis import archived_sessions
 
 from ._branch_records_helpers import (
     SECOND_MTIME,
@@ -30,6 +29,7 @@ from ._transcript_archive_helpers import (
     refusal_exit_code,
     refusal_line,
     write_archive_file,
+    write_session_whose_plain_file_is_a_link,
 )
 
 _SLUG = "-home-user-archivedrepo"
@@ -197,29 +197,17 @@ class TestArchivedSessionsIn:
         assert sessions["s"].plain_path == plain
         assert sessions["s"].main_generation == expected_path
 
-    def test_a_session_whose_plain_file_is_a_link_maps_to_gap_ticks_one_scan_gap_and_is_not_yielded(self, tmp_path, monkeypatch):
+    def test_a_session_whose_plain_file_is_a_link_maps_to_gap_and_a_later_session_stays_listed(self, tmp_path, monkeypatch):
         config_dir = make_config_dir(tmp_path)
         home = build_archive_home(tmp_path, monkeypatch)
-        beside = write_archive_file(home, config_dir, f"{_SLUG}/{beside_name('s.jsonl', SECOND_STAMP)}", _RECORD)
-        write_archive_file(home, config_dir, f"{_SLUG}/kept.jsonl", _RECORD)
-        target = tmp_path / "link-target.jsonl"
-        target.write_text("{}\n")
-        (beside.parent / "s.jsonl").symlink_to(target)
-
-        archive = classified_archive(config_dir, home)
+        beside = write_session_whose_plain_file_is_a_link(home, config_dir, _SLUG, "s.jsonl")
+        write_archive_file(home, config_dir, f"{_SLUG}/tail.jsonl", _RECORD)
 
         sessions = archived_sessions.archived_sessions_in(beside.parent)
-        scan_gaps = Counter()
-        yielded = {
-            path.stem
-            for path, _records in scope._iter_archived_root_sessions(archive, lambda slug: True, True, set(), scan_gaps)
-        }
 
-        assert sorted(sessions) == ["kept", "s"]
+        assert sorted(sessions) == ["s", "tail"]
         assert sessions["s"] is archived_sessions.GAP
-        assert isinstance(sessions["kept"], archived_sessions.ArchivedSession)
-        assert scan_gaps == {"session-file": 1}
-        assert yielded == {"kept"}
+        assert isinstance(sessions["tail"], archived_sessions.ArchivedSession)
 
     @pytest.mark.parametrize("failing_entry", ["subagent-file-lstat", "slug-listing"])
     def test_a_failing_entry_maps_its_session_to_gap_and_leaves_a_later_session_listed_and_a_failing_slug_listing_to_none(

@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 from transcript_analysis import archived_sessions, corpus, scope
 
+from ._branch_records_helpers import build_archive_env
 from ._transcript_archive_helpers import (
+    ARCHIVE_HOME_AT_IMPORT,
     DOC_POINTER,
     SECOND_MTIME_NS,
     SECOND_STAMP,
@@ -23,6 +25,8 @@ from ._transcript_archive_helpers import (
     spy_on_parsed_reads,
     write_archive_file,
     write_live_session,
+    write_session_whose_plain_file_is_a_link,
+    zero_match_refusal_head,
 )
 from .conftest import _asst
 
@@ -38,10 +42,32 @@ def _markers(records: list[dict]) -> set[str]:
     return {record["gitBranch"] for record in records}
 
 
+def _zero_match_refusal_prefix(config_dir: Path) -> str:
+    return f"{zero_match_refusal_head('test')} {config_dir} (checked 1 candidate"
+
+
 def _archived_merge(archive, *, include_subagents=False, yielded=None, scan_gaps=None, slug_selected=lambda slug: True):
     return list(scope._iter_archived_root_sessions(
         archive, slug_selected, include_subagents, set() if yielded is None else yielded, scan_gaps,
     ))
+
+
+class TestArchiveHome:
+    def test_the_archive_home_is_the_home_environment_variable(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+
+        assert ARCHIVE_HOME_AT_IMPORT() == str(tmp_path)
+
+    def test_a_reader_run_finds_the_archive_under_the_home_the_environment_names(self, tmp_path, monkeypatch):
+        config_dir = make_config_dir(tmp_path)
+        home = Path(build_archive_env(tmp_path, config_dir=config_dir)["HOME"])
+        archived = write_archive_file(home, config_dir, f"{_SLUG}/archived-only.jsonl", _marked("archived"))
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setattr(scope, "_archive_home", ARCHIVE_HOME_AT_IMPORT)
+
+        sessions = list(scope.iter_root_sessions(config_dir / "projects", "*", False))
+
+        assert [path for path, _records in sessions] == [archived]
 
 
 class TestArchivedMerge:
@@ -104,6 +130,7 @@ _BROKEN_SLUG = "-home-user-brokenrepo"
 _GAPS_BY_SCENARIO = {
     "archived-slug-listing-fails": Counter({"project-dir": 1}),
     "unreadable-session": Counter({"session-file": 1}),
+    "plain-file-is-a-link": Counter({"session-file": 1}),
     "live-twin-of-an-unreadable-session": Counter(),
     "live-root-absent": Counter(),
     "live-listing-fails": Counter({"root": 1}),
@@ -130,6 +157,9 @@ class TestArchivedGaps:
             subagent = write_archive_file(home, config_dir, f"{_SLUG}/{session_id}/subagents/agent-a.jsonl", _marked("sub"))
             injector.fail("lstat", subagent, errno.EIO)
             assert archived_sessions.archived_sessions_in(slug_dir)[session_id] is archived_sessions.GAP
+        if scenario == "plain-file-is-a-link":
+            write_session_whose_plain_file_is_a_link(home, config_dir, _SLUG, "linked.jsonl")
+            session_after_the_link = write_archive_file(home, config_dir, f"{_SLUG}/zlater.jsonl", _marked("after-the-link"))
         if scenario == "live-twin-of-an-unreadable-session":
             write_live_session(config_dir, _SLUG, "twin", _marked("live"))
         if scenario == "live-listing-fails":
@@ -148,6 +178,10 @@ class TestArchivedGaps:
         assert scan_gaps == _GAPS_BY_SCENARIO[scenario]
         assert healthy in [path for path, _records in sessions]
         assert healthy in [path for path, _records in sessions_without_a_counter]
+        if scenario == "plain-file-is-a-link":
+            assert "linked" not in {path.stem for path, _records in sessions}
+            assert session_after_the_link in [path for path, _records in sessions]
+            assert session_after_the_link in [path for path, _records in sessions_without_a_counter]
         if scenario == "live-twin-of-an-unreadable-session":
             (twin_records,) = [records for path, records in sessions if path.stem == "twin"]
             assert _markers(twin_records) == {"live"}
@@ -204,9 +238,7 @@ class TestScopeBranches:
 
         assert exit_info.value.code == 1
         stderr = capsys.readouterr().err
-        assert stderr.startswith(
-            f"test: --this-repo matched zero project directories under --config-dir {config_dir} (checked 1 candidate",
-        )
+        assert stderr.startswith(_zero_match_refusal_prefix(config_dir))
         assert stderr.endswith(
             "Only live project directories were checked. "
             f"The refusal stands even when this account's transcript archive holds the slug; {DOC_POINTER}\n",
@@ -265,9 +297,7 @@ class TestScopeBranches:
             )
 
         assert exit_info.value.code == 1
-        assert capsys.readouterr().err.startswith(
-            f"test: --this-repo matched zero project directories under --config-dir {config_dir} (checked 1 candidate",
-        )
+        assert capsys.readouterr().err.startswith(_zero_match_refusal_prefix(config_dir))
 
     def test_this_repo_with_removed_worktrees_refuses_on_an_unmounted_archive_before_listing_or_reading_any_root(
         self, tmp_path, monkeypatch, capsys,

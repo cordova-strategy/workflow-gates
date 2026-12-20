@@ -104,7 +104,6 @@ def _register_archived_generation(plain_path: Path, generation: Path) -> None:
 
 
 def generation_path(path: Path) -> Path:
-    """The file a read of `path` opens: its registered archived generation, else `path` itself."""
     return _ARCHIVED_GENERATIONS.get(path, path)
 
 

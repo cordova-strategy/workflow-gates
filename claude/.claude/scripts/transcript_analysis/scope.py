@@ -593,7 +593,6 @@ def _live_then_archived_sessions(
 def _unyielded_archived_sessions(
     slug: str, archived: dict[str, archived_sessions.SessionEntry], yielded: set[tuple[str, str]],
 ) -> dict[str, archived_sessions.SessionEntry]:
-    """`archived` without each entry, a gap included, whose (slug, session id) pair the run already yielded."""
     return {session_id: entry for session_id, entry in archived.items() if (slug, session_id) not in yielded}
 
 

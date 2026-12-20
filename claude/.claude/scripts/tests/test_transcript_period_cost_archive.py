@@ -3,6 +3,8 @@ import pytest
 from transcript_analysis import period_cost
 
 from ._period_cost_helpers import (
+    _UNDETERMINED_REPOSITORY_GROUP,
+    _UNLINKED_WORK_LABEL,
     _hand_priced,
     _install_fake,
     _lines_for,
@@ -22,7 +24,7 @@ from ._transcript_archive_helpers import (
 )
 
 _LIVE_SLUG = "-home-user-liverepo"
-_UNLINKED_ROW = ("Other", "Work not linked to a repository", "", "$1.00", "")
+_UNLINKED_ROW = ("Other", _UNLINKED_WORK_LABEL, "", "$1.00", "")
 
 
 @pytest.fixture()
@@ -60,7 +62,7 @@ class TestPeriodCostArchive:
         assert _lines_for(notices, "COVERAGE WARNING") == [coverage_warning_text("2026-09-15")]
         assert coverage_note_text("2026-09-15") in report.splitlines()
         assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 2, 0)
-        assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
+        assert _parsed_rows(report) == {_UNDETERMINED_REPOSITORY_GROUP: [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
         _assert_nothing_names_the_archive(report, notices, capsys, tmp_path, live_account)
 
@@ -78,7 +80,7 @@ class TestPeriodCostArchive:
 
         assert _lines_for(notices, "COVERAGE WARNING") == [coverage_warning_text(warning_date)]
         assert coverage_note_text(warning_date) in report.splitlines()
-        assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
+        assert _parsed_rows(report) == {_UNDETERMINED_REPOSITORY_GROUP: [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
         _assert_nothing_names_the_archive(report, notices, capsys, tmp_path, live_account)
 
@@ -98,7 +100,7 @@ class TestPeriodCostArchive:
         report, notices = _run_report()
 
         assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 1)
-        assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
+        assert _parsed_rows(report) == {_UNDETERMINED_REPOSITORY_GROUP: [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
 
     def test_an_archived_session_is_priced_when_the_archive_root_is_a_link(self, tmp_path, monkeypatch, live_account):
@@ -110,7 +112,7 @@ class TestPeriodCostArchive:
 
         assert _lines_for(notices, "COVERAGE WARNING") == [coverage_warning_text("2026-10-01")]
         assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 0)
-        assert _parsed_rows(report) == {"Repository not determined": [_UNLINKED_ROW]}
+        assert _parsed_rows(report) == {_UNDETERMINED_REPOSITORY_GROUP: [_UNLINKED_ROW]}
         assert "*Total: $1.00*" in report.splitlines()
 
 

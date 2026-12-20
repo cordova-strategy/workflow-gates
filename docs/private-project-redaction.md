@@ -207,6 +207,32 @@ covers the wrapper path only, and a change to what the block prints
 reopens this bar. A diff that widens either call's scope, or weakens a
 refusal a publication instrument depends on, is a P1 finding.
 
+Both calls also read the active account's branch-records archive, only
+under the project slugs of this checkout's current worktrees (see
+`docs/transcript-analysis.md` § "Archived transcripts"). That corpus is the
+same account's own, and this pre-clearance covers it.
+Nothing prunes the archive (see `docs/agent-branch-records.md` § "Known limits"),
+so the block can count a session of any age filed under one of those slugs.
+That covers a worktree re-created at its old path.
+The match is by slug, not by repository, so it also covers another checkout
+whose path maps to the same slug.
+That checkout may once have used the same path, or use a path that differs
+only in a character the slug replaces, as `a.b` and `a-b` do
+(`scope._path_to_project_slug`).
+The `cost` call's "Transcript files scanned" cell, and its "Of those,
+unreadable" cell when that prints, count every live session file under those
+slugs and every archived session that no opened live copy shadows, with no
+branch or age filter.
+The block's other figures count only records attributed to the PR's branch.
+`claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
+pins the sessions the two calls parse, so a change that lets either call
+parse another slug's or another account's sessions, live or archived,
+fails that test.
+Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
+above says.
+The test does not pin the files-scanned count, because the probe behind it
+opens files without parsing them.
+
 Within that scope nothing further is withheld. A total, a rate, a
 median, a share, a pool size, a per-day series, a before/after split
 at any pivot — all publishable. This repository's own commit and PR

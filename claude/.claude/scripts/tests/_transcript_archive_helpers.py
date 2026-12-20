@@ -1,8 +1,8 @@
 """Shared scaffolding for the tests of the transcript readers' archive support.
 
 Every value two test files must keep equal is spelled out here, never imported from the code under test:
-the refusal causes and exit codes, the doc pointer, the coverage sentences, the banner prefix and the
-removed-worktrees scope label.
+the refusal causes and exit codes, the doc pointer, the coverage sentences, the banner prefix, the
+removed-worktrees scope label and the head of the zero-match refusal.
 The builders seed an archive through `_branch_records_helpers`, which owns the writer's layout and stamps.
 """
 from __future__ import annotations
@@ -51,6 +51,9 @@ DOC_POINTER = f'see {ARCHIVE_DOC_PATH} § "{ARCHIVE_HEADING}"'
 ARCHIVE_GAP_NOTE = f"A gap can also sit in the transcript archive; {DOC_POINTER}."
 BANNER_PREFIX = "DO NOT PUBLISH"
 
+# Bound at import, so the HOME tests reach the real HOME-reading function even though a fixture replaces `_archive_home`.
+ARCHIVE_HOME_AT_IMPORT = scope._archive_home
+
 
 def refusal_exit_code(outcome: str) -> int:
     _cause, exit_code = REFUSALS[outcome]
@@ -65,6 +68,11 @@ def refusal_line(outcome: str) -> str:
 def pr_cost_skip_line(ordinal: int, outcome: str) -> str:
     cause, _exit_code = REFUSALS[outcome]
     return f"pr-cost: account-{ordinal}: {cause} -- skipped, {DOC_POINTER}"
+
+
+def zero_match_refusal_head(command: str) -> str:
+    """The start of the `--this-repo` zero-match refusal under a top-level `--config-dir`, up to the directory it names."""
+    return f"{command}: --this-repo matched zero project directories under --config-dir"
 
 
 def removed_worktrees_scope_label(project_dir_count: int) -> str:
@@ -157,6 +165,19 @@ def replace_with_link(path: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     path.rename(target)
     path.symlink_to(target)
+
+
+def write_session_whose_plain_file_is_a_link(
+    home: Path, config_dir: Path, slug_directory_name: str, session_file_name: str,
+) -> Path:
+    """Only that the plain name is a link matters; the target lies outside the archive and its content is arbitrary."""
+    beside = write_archive_file(
+        home, config_dir, f"{slug_directory_name}/{beside_name(session_file_name, SECOND_STAMP)}", [{"type": "user"}],
+    )
+    link_target = home / f"{session_file_name}.link-target"
+    link_target.write_text("{}\n")
+    (beside.parent / session_file_name).symlink_to(link_target)
+    return beside
 
 
 def link_account_directory(home: Path, config_dir: Path, target: Path) -> None:

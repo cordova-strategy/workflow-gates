@@ -324,12 +324,13 @@ CONFIG_DIR_MODULE = "claude/.claude/scripts/_config_dir.py"
 # just those modules, so the predicate stays correct when their own imports change.
 TRANSCRIPT_ANALYSIS_PACKAGE_DIR = "claude/.claude/scripts/transcript_analysis"
 
-# Import dependency of each test set and script set that lists it, by one of two routes. HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS
-# and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH reach it via transcript_analysis.review_ledger, which author_outcome and
-# ledger_dispositions import. SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER, the compaction-context row and
-# _REVIEW_BENCH_SCRIPTS_DEPENDENCIES reach it via scope -> archived_sessions -> _branch_records.
-# The review-bench set is checked against the real import graph by
-# test_review_bench_scripts_dependencies_equal_transitive_first_party_imports.
+# Import dependency of each test set and script set that lists it, by one of two routes:
+# - HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH reach it via
+#   transcript_analysis.review_ledger, which author_outcome and ledger_dispositions import.
+# - SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER, the compaction-context row and _REVIEW_BENCH_SCRIPTS_DEPENDENCIES
+#   reach it via scope -> archived_sessions -> _branch_records.
+# test_review_bench_scripts_dependencies_equal_transitive_first_party_imports checks the review-bench set against the
+# real import graph.
 BRANCH_RECORDS_MODULE = "claude/.claude/scripts/_branch_records.py"
 
 # Import dependency of HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR's test files.

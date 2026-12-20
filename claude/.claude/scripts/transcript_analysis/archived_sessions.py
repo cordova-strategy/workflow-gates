@@ -93,7 +93,6 @@ class _Gap:
         return "GAP"
 
 
-# `archived_sessions_in` maps a session to GAP when a listing or `lstat` of one of its entries fails or finds the wrong kind.
 GAP = _Gap()
 SessionEntry = ArchivedSession | _Gap
 
