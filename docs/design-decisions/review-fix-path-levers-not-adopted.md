@@ -47,12 +47,11 @@ The scripts, samples and labels were scratch and are not committed. Labels came 
 
 ## One lever not adopted
 
-Reviewing only the lines changed since the last full pass, in later cumulative passes of a branch's `/ready-for-review` run, stays unadopted. It is close to the row "Narrowing `ready-for-review`'s cumulative pass to the increment since the last clean review" in `docs/cost-levers-considered.md`, recorded as "Not pursued (measured)", and to the "no delta-only review" conclusion in `docs/case-studies/review-loop-late-findings.md` § "What this supports, and what it doesn't". This record reverses neither. It differs from the stopping-rule candidates in the earlier record, because it keeps every pass and narrows only what later full passes re-read.
+Reviewing only the lines changed since the last full pass, in later cumulative passes of a branch's `/ready-for-review` run, stays unadopted. It is close to the row "Narrowing `ready-for-review`'s cumulative pass to the increment since the last clean review" in `docs/cost-levers-considered.md`, recorded as "Not pursued (measured)", and to the "no delta-only review" conclusion in `docs/case-studies/review-loop-late-findings.md` § "What this supports, and what it doesn't". This record reverses neither. It differs from the stopping-rule candidates in the earlier record, because it keeps every pass (see [Does a clean round predict a clean next round?](../case-studies/review-loop-late-findings.md#does-a-clean-round-predict-a-clean-next-round)) and narrows only what later full passes re-read.
 
 - **For it:**
   - A later full pass can re-find text an earlier full pass already read.
   - A labeled sample of the findings on lines unchanged since the earlier full pass pointed toward the lever.
-  - A clean round is not a reliable stop, so the lever keeps every pass and narrows only what a later pass re-reads; see [Does a clean round predict a clean next round?](../case-studies/review-loop-late-findings.md#does-a-clean-round-predict-a-clean-next-round) in the review-loop case study.
 - **Against it:** the false doc, comment and plan statements in that sample were real, and some persisted to the later tree. The late-findings case study found that late findings fall both inside and outside the changed lines, and the ones outside include real defects. One labeler read the sample, so it gives direction only.
 
 ## What the evidence cannot show
