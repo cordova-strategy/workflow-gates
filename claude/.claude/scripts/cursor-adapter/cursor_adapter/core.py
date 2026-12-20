@@ -155,9 +155,13 @@ ASK_ON_WRITE_SCRIPTS = frozenset({"ask-review-permissions.sh", "ask-new-dependen
 # shim's own.
 SHIM_VALUE_FLAGS = ("--contract-version", "--claude-event", "--mode", "--matcher", "--script", "--label", "--deadline")
 SHIM_SWITCH_FLAGS = ("--fail-closed", "--fail-open")
-SHIM_MODES = ("hook", "pin", "pin-check", "classify", "attribution")
+SHIM_MODES = ("hook", "gate", "pin", "pin-check", "classify", "attribution")
 # The adapter gate the `classify` entry runs for a subagent's call, beside the shim in the stowed adapter directory.
 AGENT_TOOLS_GATE_FILE_NAME = "gate-agent-tools.sh"
+# The scripts the `gate`-mode entries run, beside the shim in the stowed adapter directory.
+SELF_PROTECTION_GATE_FILE_NAME = "gate-self-protection.sh"
+CREDENTIAL_EXPOSURE_GATE_FILE_NAME = "gate-credential-exposure.sh"
+CREDENTIAL_OUTPUT_GATE_FILE_NAME = "gate-credential-output.sh"
 AGENTS_DIRECTORY_NAME = "agents"
 CHECK_ARGUMENTS = ("check", "--hook-env")
 
@@ -370,6 +374,10 @@ def stow_adapter_path():
 
 def stow_agent_tools_gate_path():
     return os.path.join(home_directory(), STOW_ADAPTER_RELATIVE_DIR, AGENT_TOOLS_GATE_FILE_NAME)
+
+
+def stow_gate_path(file_name):
+    return os.path.join(home_directory(), STOW_ADAPTER_RELATIVE_DIR, file_name)
 
 
 def stow_hook_path(script):

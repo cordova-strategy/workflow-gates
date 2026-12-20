@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs one unchanged harness hook on a Cursor payload and prints Cursor's hook output.
 
-Usage: hook-shim.py --contract-version V --claude-event CLAUDE_EVENT [--mode hook|pin|pin-check|classify|attribution]
+Usage: hook-shim.py --contract-version V --claude-event CLAUDE_EVENT [--mode hook|gate|pin|pin-check|classify|attribution]
   [--matcher REGEX] [--script PATH] [--label NAME] [--deadline SECONDS] [--fail-closed|--fail-open]
 
 Cursor's payload arrives on stdin and Cursor's output leaves on stdout as one JSON document.
@@ -34,7 +34,9 @@ STALE_INSTALL_DETAIL = "stale install: the engineer quits Cursor, re-runs instal
 # equal to it.
 VALUE_FLAGS = ("--contract-version", "--claude-event", "--mode", "--matcher", "--script", "--label", "--deadline")
 SWITCH_FLAGS = ("--fail-closed", "--fail-open")
-MODES = ("hook", "pin", "pin-check", "classify", "attribution")
+MODES = ("hook", "gate", "pin", "pin-check", "classify", "attribution")
+# The modes that run one script on the translated payload. `gate` adds the keys of `gate_payload_keys` to that payload.
+SCRIPT_MODES = ("hook", "gate")
 
 # The deadline is the entry's `--deadline`, in whole seconds.
 # The default is a project choice with no vendor value.
@@ -583,6 +585,11 @@ def shim_directory():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def sibling_hooks_directory(adapter_script_directory):
+    """The hooks directory that sits beside `scripts/` in both the stow tree and the checkout."""
+    return os.path.join(os.path.dirname(os.path.dirname(adapter_script_directory)), "hooks")
+
+
 def read_json_file(path):
     with open(path, "rb") as handle:
         return parse_strict_json(handle.read())
@@ -718,7 +725,7 @@ def parse_arguments(argv):
         return None
     # The wrapper runs from the resolved directory, so a relative script would not name the file `check_script` tested.
     # A `classify` entry's script is the agent tools gate, which only a marked call runs.
-    script_required = values.get("--mode", "hook") == "hook" or "--script" in values
+    script_required = values.get("--mode", "hook") in SCRIPT_MODES or "--script" in values
     if script_required and not is_valid_tool_path(values.get("--script", "")):
         return None
     arguments = Arguments(values)
@@ -1100,7 +1107,7 @@ def examine_payload(payload, arguments, record, spec, parity, call=None):
     facts.tool = tool
     kind = tool["kind"]
     has_tool = event_spec.get("tool") is not None
-    if arguments.mode in ("hook", "attribution") and facts.claude_event_name != arguments.claude_event:
+    if arguments.mode in (*SCRIPT_MODES, "attribution") and facts.claude_event_name != arguments.claude_event:
         facts.skip = True
         return facts
     if arguments.mode == "classify" and has_tool and kind not in ("absent", "mapped", "mcp", "listed"):
@@ -1112,11 +1119,11 @@ def examine_payload(payload, arguments, record, spec, parity, call=None):
     if arguments.mode == "classify" and kind != "absent" and not carries_parent(payload):
         facts.tool_class = "none"
         return facts
-    if arguments.mode == "hook" and has_tool and kind not in ("absent", "mapped", "mcp"):
+    if arguments.mode in SCRIPT_MODES and has_tool and kind not in ("absent", "mapped", "mcp"):
         facts.skip = True
         return facts
     if (
-        arguments.mode == "hook"
+        arguments.mode in SCRIPT_MODES
         and kind != "absent"
         and arguments.claude_event in MATCHER_EVENTS
         and not any(
@@ -1999,7 +2006,7 @@ def host_walk_pid(record, directory, deadline_at):
     bash = (record.get("tool_paths") or {}).get("bash")
     if wrapper is None or bash is None:
         return None
-    lib_path = os.path.join(os.path.dirname(os.path.dirname(shim_directory())), "hooks", "_lib.sh")
+    lib_path = os.path.join(sibling_hooks_directory(shim_directory()), "_lib.sh")
     # The walk ends by the entry's deadline less the kill grace and the drain bound, so its pipes drain by the deadline.
     walk_deadline_at = deadline_at - GRACE_PERIOD_SECONDS - DRAIN_BOUND_SECONDS
     try:
@@ -2055,6 +2062,46 @@ def run_pin_check(call, facts, roots, record):
     raise Refusal("pin-check", PIN_CHECK_DETAIL)
 
 
+CURSOR_DIRECTORY_NAME = ".cursor"
+HOOKS_JSON_FILE_NAME = "hooks.json"
+# The adapter's script directory at its stow path, where the shim reads its data files on every call. The adapter's copy in
+# cursor_adapter/core.py, STOW_ADAPTER_RELATIVE_DIR, must stay equal to it.
+STOWED_ADAPTER_RELATIVE_DIR = ".claude/scripts/cursor-adapter"
+PROTECTED_ADAPTER_FILE_NAMES = ("hook-shim.py", FIELD_TABLE_FILE_NAME, PARITY_EXCEPTIONS_FILE_NAME)
+# Every adapter gate sources `_lib.sh` from the hooks directory, and `_lib.sh` sources `_config.sh` beside it.
+PROTECTED_HOOKS_FILE_NAMES = ("_lib.sh", "_config.sh")
+
+
+def protected_paths(record):
+    """The user-level paths `gate-self-protection.sh` guards, as absolute `directories` and `files`.
+
+    `~/.cursor` is listed as a directory, so every path inside it is protected, and its adapter subdirectory, which holds the
+    install record, is listed beside it. A missing listed path makes the gate deny every Write or Delete call."""
+    home = os.environ.get("HOME", "")
+    cursor_directory = os.path.join(home, CURSOR_DIRECTORY_NAME)
+    adapter_directory = os.path.join(home, STOWED_ADAPTER_RELATIVE_DIR)
+    hooks_directory = sibling_hooks_directory(adapter_directory)
+    return {
+        "directories": [
+            cursor_directory,
+            os.path.dirname(os.path.join(home, INSTALL_RECORD_RELATIVE_PATH)),
+            os.path.join(record["routed_config_dir"], STATE_DIR_NAME),
+            adapter_directory,
+            hooks_directory,
+        ],
+        "files": [
+            os.path.join(cursor_directory, HOOKS_JSON_FILE_NAME),
+            *(os.path.join(adapter_directory, name) for name in PROTECTED_ADAPTER_FILE_NAMES),
+            *(os.path.join(hooks_directory, name) for name in PROTECTED_HOOKS_FILE_NAMES),
+        ],
+    }
+
+
+def gate_payload_keys(payload, record):
+    """The keys `gate` mode adds to the Claude-shaped payload. Each replaces a key of that name the payload holds."""
+    return {"cursor": payload, "protected_paths": protected_paths(record)}
+
+
 def run_hook(call, arguments, record, facts, roots, payload, spec, deadline_at):
     directory = resolve_directory(facts, roots, record)
     require_enterable(directory, roots)
@@ -2078,6 +2125,8 @@ def run_hook(call, arguments, record, facts, roots, payload, spec, deadline_at):
         if entries is None:
             return {}
     claude_payload = build_claude_payload(payload, facts, spec, claude_name, directory, original)
+    if arguments.mode == "gate":
+        claude_payload.update(gate_payload_keys(payload, record))
     document = serialize(claude_payload)
     check_script(arguments.script)
     # A hook's identity helpers read the call's session id from here when the payload they get carries no Cursor key.
@@ -2201,7 +2250,7 @@ def note_usage(call):
 
 def serve(call, arguments):
     started = call.started
-    record = read_install_record(call, arguments.mode == "hook")
+    record = read_install_record(call, arguments.mode in SCRIPT_MODES)
     if arguments.contract_version != CONTRACT_VERSION:
         raise Refusal("stale-install", STALE_INSTALL_DETAIL)
     deadline_at = started + arguments.deadline

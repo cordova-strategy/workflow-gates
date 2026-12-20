@@ -12,6 +12,7 @@ import copy
 import dataclasses
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -61,6 +62,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     make_shim_env,
     read_log_lines,
     recorded_tool_paths,
+    recording_probe_script,
     run_shim,
     shell_pre_payload,
     shim_json,
@@ -763,3 +765,208 @@ def twin_verdict(env, tmp_path: Path, root: Path, call: Call, marked_call: bool,
 def reason_core(reason: str) -> str:
     """The hook's own reason without the `Blocked by <label> gate: ` lead the deny envelope adds."""
     return re.sub(r"^Blocked by [^:]+: ", "", reason.strip())
+
+
+# --- the gate-mode scripts ---
+
+SELF_PROTECTION_GATE = ADAPTER_DIR / "gate-self-protection.sh"
+CREDENTIAL_EXPOSURE_GATE = ADAPTER_DIR / "gate-credential-exposure.sh"
+CREDENTIAL_OUTPUT_GATE = ADAPTER_DIR / "gate-credential-output.sh"
+
+# What each kind of script prints for an allow, as (exit status, stdout): a pre-call script prints nothing, and the output
+# script prints the empty object.
+PRE_CALL_ALLOW = (0, b"")
+POST_CALL_ALLOW = (0, b"{}\n")
+# The adapter files the self-protection gate guards beside `~/.cursor`, by name.
+PROTECTED_ADAPTER_FILES = ("hook-shim.py", "field-table.json", "parity-exceptions.json")
+# The hooks-library files the self-protection gate also guards, spelled out here and not taken from the shim.
+HOOKS_LIBRARY_FILES = ("_lib.sh", "_config.sh")
+IS_MACOS = platform.system() == "Darwin"
+# The prefix a macOS data volume's paths also resolve under.
+DATA_VOLUME_PREFIX = "/System/Volumes/Data"
+
+# The registration labels of the gate-mode entries.
+SELF_PROTECTION_LABEL = "self-protection"
+CREDENTIAL_READ_LABEL = "credential-read"
+CREDENTIAL_SHELL_LABEL = "credential-shell"
+CREDENTIAL_GREP_LABEL = "credential-grep"
+CREDENTIAL_MCP_LABEL = "credential-mcp"
+CREDENTIAL_OUTPUT_LABEL = "credential-output"
+
+# The logged outcome tokens that the gate rows assert, spelled out once here as the shim's log writes them.
+OUTCOME_OK = "ok"
+OUTCOME_DENY = "deny"
+OUTCOME_CONTEXT = "context"
+OUTCOME_EXIT_NONZERO = "exit-nonzero"
+OUTCOME_EXIT_TWO = "exit-2"
+OUTCOME_NON_JSON = "non-json"
+OUTCOME_UNKNOWN_FIELD = "unknown-field"
+OUTCOME_TIMEOUT = "timeout"
+OUTCOME_SIGNAL = "signal"
+OUTCOME_HOOK_OUTPUT_CAP = "hook-output-cap"
+OUTCOME_SCRIPT_MISSING = "script-missing"
+OUTCOME_SCRIPT_NOT_EXECUTABLE = "script-not-executable"
+OUTCOME_PAYLOAD_OVER_CAP = "payload-over-cap"
+OUTCOME_PAYLOAD_MALFORMED = "payload-malformed"
+OUTCOME_ASK = "ask"
+OUTCOME_ASK_IN_CHAT = "ask-in-chat"
+
+# The one fixed text of each script's fault, and of each deny. The scripts print them with no part of the payload.
+CREDENTIAL_EXPOSURE_FAULT_TEXT = (
+    "could not check this call for credential exposure, so it is denied. The cause can be transient, such as a jq call cut "
+    "off at its time cap: retry this call once, and if it is denied again, stop and tell the engineer in chat."
+)
+CREDENTIAL_OUTPUT_FAULT_LINE = (
+    "gate-credential-output: could not judge this call's output, so it reached the agent without the gate's verdict."
+)
+CREDENTIAL_READ_DENY_TEXT = (
+    "the file this call reads holds a credential-shaped value, so the read is denied. Do not read, quote or copy the file. "
+    "The engineer inspects it in a separate terminal outside this session."
+)
+CREDENTIAL_SHELL_DENY_TEXT = (
+    "this command prints the environment or a stored credential, so it is denied. Do not run it or a variant of it. If the "
+    "task needs one value, ask the engineer in chat, or the engineer runs it in a separate terminal outside this session."
+)
+CREDENTIAL_GREP_DENY_TEXT = (
+    "this search targets a path where credentials are kept, or a directory that holds one, so it is denied. Search a path "
+    "inside the project that holds none, or ask the engineer in chat."
+)
+CREDENTIAL_DETECTION_CONTEXT = (
+    "A credential-shaped value remains in this tool's output. Do not repeat, write or send it, and tell the engineer in chat "
+    "that the output held one."
+)
+SELF_PROTECTION_PROTECTED_PATHS_TEXT = (
+    "the adapter's list of protected paths is missing or unusable, so this call is denied. The engineer quits Cursor, "
+    "re-runs install and relaunches."
+)
+SELF_PROTECTION_NOT_ABSOLUTE_TEXT = (
+    "the target path is not absolute as sent, so the gate cannot tell what it names. Retry with an absolute path that holds "
+    "no .. part, and if the path already is one, ask the engineer in chat."
+)
+SELF_PROTECTION_UNRESOLVABLE_TEXT = (
+    "the target path cannot be resolved: it holds a dangling link, a .. part after a part that does not exist, a part that "
+    "cannot be read, or more than 64 directories. Retry with an absolute path that holds no .. part, and if the path "
+    "already is one, ask the engineer in chat."
+)
+SELF_PROTECTION_FAULT_TEXT = (
+    "could not check this call against the protected paths, so it is denied. The cause can be transient, such as a jq call "
+    "cut off at its time cap: retry this call once, and if it is denied again, stop and tell the engineer in chat."
+)
+
+# A fake credential shape: a GitHub token prefix and 24 filler characters, past the library's `{20,}` floor.
+FAKE_CREDENTIAL = "ghp_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8"
+REDACTED_MARKER = "[REDACTED-CREDENTIAL]"
+
+
+class _Absent:
+    """The marker of a payload key a builder leaves out."""
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+
+ABSENT = _Absent()
+
+
+def gate_payload(cursor: dict, claude_tool_name: str, claude_tool_input: dict, **extra: object) -> dict:
+    """What `gate` mode hands a script: a Claude-shaped payload, the Cursor payload as `cursor`, and any extra key."""
+    return {"tool_name": claude_tool_name, "tool_input": claude_tool_input, "cursor": cursor, **extra}
+
+
+def read_gate_payload(content: object, file_path: str = "/work/notes.txt") -> dict:
+    cursor = {"hook_event_name": "beforeReadFile", "file_path": file_path}
+    if content is not ABSENT:
+        cursor["content"] = content
+    return gate_payload(cursor, "Read", {"file_path": file_path})
+
+
+def shell_gate_payload(command: object) -> dict:
+    cursor = {"hook_event_name": "preToolUse", "tool_name": "Shell", "tool_input": {"command": command}}
+    return gate_payload(cursor, "Bash", {"command": command})
+
+
+def grep_gate_payload(tool_input: object, workspace_roots: list | None) -> dict:
+    """A Grep payload with `cursor.tool_input` and `cursor.workspace_roots`, and the Claude-shaped `pattern` alone."""
+    cursor: dict = {"hook_event_name": "preToolUse", "tool_name": "Grep", "tool_input": tool_input}
+    if workspace_roots is not None:
+        cursor["workspace_roots"] = workspace_roots
+    return gate_payload(cursor, "Grep", {"pattern": "needle"})
+
+
+def post_gate_payload(tool_name: str, tool_output: str, tool_response: object = ABSENT) -> dict:
+    """A postToolUse payload: `tool_response` is what the shim's translation makes of `tool_output` unless a row gives it."""
+    response = decoded_tool_response(tool_output) if tool_response is ABSENT else tool_response
+    cursor = {"hook_event_name": "postToolUse", "tool_name": tool_name, "tool_input": {}, "tool_output": tool_output}
+    return gate_payload(cursor, tool_name, {}, tool_response=response)
+
+
+def decoded_tool_response(tool_output: str) -> object:
+    """The decoded object or array for JSON text of one, and the text itself otherwise, as the translation gives it."""
+    try:
+        parsed = json.loads(tool_output)
+    except ValueError:
+        return tool_output
+    return parsed if isinstance(parsed, dict | list) else tool_output
+
+
+def mcp_result_text(text: str, *, is_error: bool = False) -> str:
+    """JSON text of an MCP tool result holding one text part, in `json.dumps`'s default spaced form."""
+    return json.dumps({"content": [{"type": "text", "text": text}], "isError": is_error})
+
+
+def run_gate_script(
+    script: Path, payload: object, env: dict | None = None, *, timeout: float = PROCESS_TIMEOUT_SECONDS
+) -> subprocess.CompletedProcess:
+    data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+    return subprocess.run([str(script)], input=data, capture_output=True, check=False, timeout=timeout, env=env)
+
+
+def run_under_empty_home(script: Path, payload: object, env: dict | None = None) -> subprocess.CompletedProcess:
+    """The redaction library falls back to `$HOME/.claude/credential-value-patterns.md`, so a row with no env of its own
+    must not see the contributor's HOME."""
+    if env is not None:
+        return run_gate_script(script, payload, env)
+    with tempfile.TemporaryDirectory() as empty_home:
+        return run_gate_script(script, payload, {**os.environ, "HOME": empty_home})
+
+
+def deny_reason_of(result: subprocess.CompletedProcess) -> str:
+    """The reason of a gate script's deny envelope, which must be exit 0 with `permissionDecision` `deny`."""
+    assert result.returncode == 0, (result.returncode, result.stderr)
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    assert output["permissionDecision"] == "deny", output
+    return output["permissionDecisionReason"]
+
+
+def gate_denied_with(result: subprocess.CompletedProcess, text: str) -> bool:
+    """True when the script's deny envelope carries `text` after its `Blocked by <label> gate: ` lead."""
+    return result.returncode == 0 and bool(result.stdout) and reason_core(deny_reason_of(result)) == text
+
+
+def expected_protected_paths(env: ShimEnv) -> dict:
+    """The user-level paths the self-protection gate guards under the env's home, spelled out here and not taken from the
+    shim."""
+    cursor = env.home / ".cursor"
+    script_dir = env.home / ".claude" / "scripts" / "cursor-adapter"
+    hooks_dir = env.home / ".claude" / "hooks"
+    return {
+        "directories": [str(cursor), str(cursor / "cursor-adapter"), str(env.state_dir), str(script_dir), str(hooks_dir)],
+        "files": [
+            str(cursor / "hooks.json"),
+            *(str(script_dir / name) for name in PROTECTED_ADAPTER_FILES),
+            *(str(hooks_dir / name) for name in HOOKS_LIBRARY_FILES),
+        ],
+    }
+
+
+def post_spec(tmp_path: Path, tool: str, tool_output: str, spec_id: str = "shell_post") -> dict:
+    """A Cursor postToolUse payload for `tool`, with `tool_output` in place of the recorded spec's."""
+    spec = copy.deepcopy(build_spec(spec_id, _workspace(tmp_path)).cursor)
+    spec.update(tool_name=tool, tool_output=tool_output)
+    return spec
+
+
+def recording_gate(tmp_path: Path, stdout_text: str = "", exit_code: int = 0) -> tuple[Path, Path]:
+    """A stand-in gate that saves its stdin and prints `stdout_text`, and the file it saves to."""
+    saved = tmp_path / "gate-stdin.json"
+    return recording_probe_script(tmp_path / "recording-gate.sh", saved, stdout_text, exit_code), saved
