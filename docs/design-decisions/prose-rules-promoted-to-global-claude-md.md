@@ -2,7 +2,7 @@
 
 *2026-08-31. Formerly `docs/design-decisions.md` §38.*
 
-**Partially superseded by [The durable-text rules live in a preloaded skill](durable-text-rules-in-a-preloaded-skill.md) (2026-12-19):** the paragraph on the overlap between "One idea per sentence" and "Split multi-fact comments" rests partly on both sharing one always-loaded file, which no longer holds, since the second lives in the `durable-text` skill. The overlap stands, for the reason the newer record gives.
+**Partially superseded by [The durable-text rules live in a preloaded skill](durable-text-rules-in-a-preloaded-skill.md) (2026-12-19):** the paragraph on the overlap between "One idea per sentence" and "Split multi-fact comments" rests partly on both sharing one always-loaded file. That no longer holds, since the second lives in the `durable-text` skill. The overlap stands, for the reason the newer record gives.
 
 Response-shape, concision, and sentence-craft rules are not personal taste, but they lived only in `<config-dir>/output-preferences.md`. That file is uncommitted and per-user, and it reaches a session only through an optional `Read` instruction inside `claude/.claude/CLAUDE.md`. `claude/.claude/CLAUDE.md` itself stows to every consumer's user-scope `CLAUDE.md` and loads before the first turn, for the session and for every subagent except `Explore`/`Plan`. Placing non-taste rules on the weaker of the two surfaces meant a subagent, or a fresh consumer who never created the personal file, drafted without them, and `tighten-prose` absorbed the cost afterward by rewriting prose that had already been produced instead of shaping it up front.
 
