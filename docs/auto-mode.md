@@ -75,8 +75,8 @@ cannot make auto mode your default. Start auto mode per session with
 The render checks `permissions.defaultMode` in `<config-dir>/settings.overlay.json`
 against a fixed set. `<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else
 `~/.claude`; see "What to put in `settings.overlay.json`" below. The
-`ACCEPTED_DEFAULT_MODES_JSON` comment in `render-settings.sh` is the code-side
-home for this set.
+`render-settings.sh` holds the set in `ACCEPTED_DEFAULT_MODES_JSON` and the
+refusal reasons in the comment above it.
 
 - Accepted: `default` and `plan`.
 - Refused:
