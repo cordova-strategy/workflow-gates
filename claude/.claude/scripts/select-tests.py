@@ -545,6 +545,7 @@ DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py",
     "claude/.claude/scripts/tests/test_setup_branch_records_archive.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_architecture_doc.py",
+    "claude/.claude/scripts/tests/test_transcript_analysis_correction_candidates_routing.py",
     "claude/.claude/scripts/tests/test_transcript_period_cost.py",
     "claude/.claude/scripts/tests/test_transcript_review_cost_by_size.py",
     TRANSCRIPT_REVIEW_ROUNDS_TEST_PATH,
