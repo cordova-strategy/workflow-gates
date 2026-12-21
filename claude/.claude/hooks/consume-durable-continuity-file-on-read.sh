@@ -51,8 +51,8 @@
 # With neither timeout nor gtimeout on PATH the call runs bare, and the note `_lib_capped_for` prints is discarded by this call's `2>/dev/null`.
 # The `DEST=$(...)` substitution waits on any surviving process that holds
 # its pipe, so a child that outlives the cap is bounded only by the harness's
-# default hook timeout, since settings.json registers this hook with no `timeout`.
-# The default's value and source are in docs/hooks.md § "Gate deadlock recovery".
+# default hook timeout (value and source in docs/hooks.md § "Gate deadlock recovery"),
+# since settings.json registers this hook with no `timeout`.
 # Accepted as a named residual: it requires a hung network-backed $HOME
 # or tmpdir root.
 # Not a one-shot cost, though — every hook fire against a still-hung mount
