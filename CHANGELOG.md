@@ -84,6 +84,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     1. Copy any value you want to keep out of `~/.claude/settings.json`, `~/.claude/settings.overlay.json`, and any `claude/.claude/settings.json` in the checkout before you pull, because the pull overwrites a gitignored one without error.
     2. Pull, then follow the install steps in the rollback commit's own CHANGELOG entry.
     3. Re-apply the copied values.
+- **`claude-hook-review` 2.7.1 (patch, prose only) now says `install.sh` exits, not warns, when neither `timeout` nor `gtimeout` is on its PATH.** The plugin must update to 2.7.1 to carry the change.
 - **The `transcript-analysis.py` commands, `period-cost` and `mine-rounds` now read the transcript copies in the branch-records archive.** A removed worktree's sessions stay countable after Claude Code's `cleanupPeriodDays` sweep deletes the originals. `routing-guard --capture` takes orphaned-worktree slugs from the archive too. See `docs/transcript-analysis.md` § "Archived transcripts" for which copy is read, each refusal's check and fix, and the limits.
   - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions.
   - `--this-repo` and `skill-invocation`'s default scope reach them only for a worktree re-created at its old path, and `/ready-for-review`'s PR cost block and skill-fidelity steps use those scopes.

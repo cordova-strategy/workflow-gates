@@ -87,7 +87,7 @@ The helper uses a single `_lib_jq` call to extract both `.tool_name` and `.tool_
 - **(b) empty INPUT** — stdin EOF, closed pipe, or harness misbehavior.
 - **(c) empty TOOL_NAME** — valid JSON but `.tool_name` absent (e.g. `{}`), indicating the call did not originate from a real tool invocation.
 
-The helper uses a 5s `timeout` backstop around every jq call (citing `guard-settings-session-keys.sh`'s `git_capped` precedent). On systems without `timeout` (BSD/macOS default), the helper falls back to bare `jq`; `install.sh` warns at onboarding time (including the `gtimeout` macOS alias case). This is a latency backstop, not a correctness boundary.
+The helper uses a 5s `timeout` backstop around every jq call (citing `guard-settings-session-keys.sh`'s `git_capped` precedent). On a host where neither `timeout` nor `gtimeout` is on the PATH Claude Code starts with, the helper falls back to bare `jq`; `install.sh` exits at onboarding time when neither is on its own PATH. This is a latency backstop, not a correctness boundary.
 
 A fourth silent-allow path: `emit_deny` failing to JSON-encode its own reason (jq missing/failed/timed out) and exiting 0 anyway with a half-built payload the harness reads as no-decision — the Section 3 skeleton's two-path `emit_deny` (encode-or-exit-2) closes this.
 
