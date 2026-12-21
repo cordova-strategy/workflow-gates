@@ -19,9 +19,9 @@
 # Known gaps (what this model does NOT close):
 #   - A glob that matches a credential name without spelling it passes, and so does a search that reaches a credential file
 #     only by recursing from a directory none of the checks names.
-#   - The Shell arm reads the command grammar below, so a wrapper outside its list, shell indirection and a credential-printing
-#     command outside its list pass. So does a trigger split by a backslash-newline continuation, which the fragment splitter
-#     does not join.
+#   - A wrapper that `_lib_fragment_command_word` in `hooks/_lib.sh` does not list, shell indirection and a credential-printing
+#     command outside the Shell arm's list pass. So does a trigger split by a backslash-newline continuation, which the
+#     fragment splitter does not join.
 #   - An environment-printing command other than `env` that names no variable (`printenv`, `export -p`, `declare -x`, a bare
 #     `set`) passes.
 #   - The case folds ignore ASCII letter case only.

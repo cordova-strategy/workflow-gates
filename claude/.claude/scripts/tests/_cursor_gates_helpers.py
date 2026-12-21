@@ -92,6 +92,8 @@ NO_BASH_QUOTED = f'"{NO_BASH_TYPE}"'
 
 UNATTRIBUTED_TEXT = "its conversation holds no active-subagent entry"
 UNREADABLE_TEXT = "an active-set entry of its conversation is unreadable"
+# A phrase of the deny the shim emits in place of an ask on a call whose hook cannot ask (outcome `ask-in-chat`).
+ASK_IN_CHAT_TEXT = "asks for the engineer's approval"
 # The stale-entry sentence that follows an agent-keyed hook's deny and that the agent tools gate's Agent-class deny carries
 # itself: its cause clause, which the running-sibling sentence below stands beside.
 STALE_ENTRY_SENTENCE_TEXT = "the entry is stale, and the engineer starts a new conversation"

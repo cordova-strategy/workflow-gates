@@ -258,9 +258,9 @@ ENTRIES = (
     ),
 )
 PRE_CALL_ENTRIES = tuple(entry for entry in ENTRIES if entry.fail_closed)
-# One entry of each script, the one whose allow payload the script-level rows run.
 ADAPTER_GATES = tuple(dict.fromkeys(entry.script for entry in ENTRIES))
 GATE_CLASS_SCRIPTS = tuple(script for script in ADAPTER_GATES if script != CREDENTIAL_OUTPUT_GATE)
+# One entry of each script, the one whose allow payload the script-level rows run.
 FIRST_ENTRY_OF = {script: next(entry for entry in ENTRIES if entry.script == script) for script in ADAPTER_GATES}
 # The tier line each gate-class script's header carries, spelled out here and not read from the header. The output script
 # is informational and carries none.

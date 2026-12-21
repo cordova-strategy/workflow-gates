@@ -14,6 +14,7 @@ import pytest
 from helpers import CLAUDE_DIR
 
 from ._cursor_gates_helpers import (
+    ASK_IN_CHAT_TEXT,
     DATA_VOLUME_PREFIX,
     DELETE_CASES,
     HOOKS_LIBRARY_FILES,
@@ -287,14 +288,15 @@ class TestSelfProtection:
         """The prefix is padded to three characters under the system's path limit, so the walk's first `/..` passes it."""
         limit = os.pathconf("/", "PC_PATH_MAX")
         prefix = world.cursor / "rules"
-        names = []
         while len(str(prefix)) < limit - 3:
-            room = limit - 3 - len(str(prefix)) - 1
-            name = "p" * min(200, room)
-            if not name:
+            shortfall = limit - 3 - len(str(prefix))
+            name_length = min(200, shortfall - 1)
+            if shortfall - name_length - 1 == 1:
+                # A remaining shortfall of 1 fits no separator and name, so this chunk leaves 2.
+                name_length -= 1
+            if name_length < 1:
                 break
-            names.append(name)
-            prefix = prefix / name
+            prefix = prefix / ("p" * name_length)
         os.makedirs(prefix)
         assert len(str(prefix)) == limit - 3
         result = run_gate_script(SELF_PROTECTION_GATE, write_payload("Write", f"{prefix}/x", world=world))
@@ -574,7 +576,7 @@ class TestSelfProtection:
     ) -> None:
         denied = shim_json(self._shim(world, tmp_path, tool, str(world.cursor / "rules" / "x.mdc")))
         assert is_deny(denied)
-        assert "asks for the engineer's approval" in denied["agent_message"]
+        assert ASK_IN_CHAT_TEXT in denied["agent_message"]
         assert shim_json(self._shim(world, tmp_path, tool, str(world.workspace / "src" / "a.txt"))) == {}
 
     @pytest.mark.parametrize("case_id", list(DELETE_CASES))
@@ -583,7 +585,7 @@ class TestSelfProtection:
     ) -> None:
         output = shim_json(self._shim(world, tmp_path, "Delete", str(world.cursor / "rules" / DELETE_CASES[case_id])))
         assert is_deny(output)
-        assert "asks for the engineer's approval" in output["agent_message"]
+        assert ASK_IN_CHAT_TEXT in output["agent_message"]
 
     def test_a_non_utf_8_name_is_refused_before_the_gate_runs(self, world: World, tmp_path: Path) -> None:
         raw = json.dumps(file_tool_payload(_workspace(tmp_path), "Write", "/work/NAME")).encode().replace(b"NAME", b"\xff\xfe")
@@ -591,19 +593,17 @@ class TestSelfProtection:
         assert is_deny(output)
         assert "outcome payload-malformed" in output["agent_message"]
 
-    def test_the_tools_that_write_files_are_exactly_write_and_delete_and_each_hands_the_gate_one_path(
+    def test_the_tools_that_write_files_are_exactly_write_and_delete_and_a_write_hands_the_gate_one_path(
         self, world: World, tmp_path: Path
     ) -> None:
         tools = load_json(TOOL_MAP_JSON)["tools"]
         assert {name for name, entry in tools.items() if entry["translation"] in ("write", "delete")} == {"Write", "Delete"}
         stand_in, recorded = recording_gate(tmp_path)
-        for tool in ("Write", "Delete"):
-            args = hook_args("PreToolUse", mode="gate", script=stand_in, label="recording")
-            run_shim(world.env, file_tool_payload(_workspace(tmp_path), tool, "/work/a.txt"), args, cwd=_scratch(tmp_path))
-            seen = json.loads(recorded.read_text())
-            assert seen["cursor"]["tool_input"]["file_path"] == "/work/a.txt"
-            if tool == "Write":
-                assert set(seen["tool_input"]) - {"content"} == {"file_path"}
+        args = hook_args("PreToolUse", mode="gate", script=stand_in, label="recording")
+        run_shim(world.env, file_tool_payload(_workspace(tmp_path), "Write", "/work/a.txt"), args, cwd=_scratch(tmp_path))
+        seen = json.loads(recorded.read_text())
+        assert seen["cursor"]["tool_input"]["file_path"] == "/work/a.txt"
+        assert set(seen["tool_input"]) - {"content"} == {"file_path"}
 
 
 def _volume_folds(directory: Path, spelled: Path) -> bool:

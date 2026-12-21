@@ -276,7 +276,7 @@ class TestCredentialArms:
         assert gate_denied_with(run_exposure(shell_gate_payload(command)), CREDENTIAL_SHELL_DENY_TEXT)
 
     @pytest.mark.parametrize("command", [*ALLOWED_SHELL, *RESIDUAL_SHELL])
-    def test_a_command_the_grammar_does_not_reach_passes(self, command: str) -> None:
+    def test_a_command_matching_no_shell_deny_trigger_passes(self, command: str) -> None:
         assert exit_and_output(run_exposure(shell_gate_payload(command))) == PRE_CALL_ALLOW
 
     @pytest.mark.skipif(not IS_MACOS, reason="the volume's fold of a non-ASCII name is observed on macOS only")

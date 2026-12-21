@@ -12,6 +12,7 @@ import pytest
 from helpers import CLAUDE_DIR
 
 from ._cursor_gates_helpers import (
+    ASK_IN_CHAT_TEXT,
     CREDENTIAL_EXPOSURE_GATE,
     CREDENTIAL_GREP_LABEL,
     CREDENTIAL_MCP_LABEL,
@@ -220,7 +221,7 @@ class TestGateMode:
             assert read_log_lines(env)[-1]["out"] == OUTCOME_ASK
         else:
             assert is_deny(output)
-            assert "asks for the engineer's approval" in output["agent_message"]
+            assert ASK_IN_CHAT_TEXT in output["agent_message"]
             assert read_log_lines(env)[-1]["out"] == OUTCOME_ASK_IN_CHAT
 
     # --- the branches `gate` shares with `hook` ---
