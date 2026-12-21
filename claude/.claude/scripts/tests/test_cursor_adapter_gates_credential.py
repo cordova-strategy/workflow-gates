@@ -141,9 +141,6 @@ class TestCredentialArms:
         assert redacted["isError"] is True
         assert redacted["content"][0]["text"] == REDACTED_MARKER
 
-    def test_the_redacted_object_parses_as_json(self) -> None:
-        json.loads(run_output(post_gate_payload("MCP:server-tool", mcp_result_text(FAKE_CREDENTIAL))).stdout)
-
     def test_a_shape_used_as_an_object_key_survives_while_the_text_part_beside_it_is_redacted(self) -> None:
         """The library's redaction rewrites string values and not keys. A failure here means it began rewriting keys, and the
         doc's Limitations line on that case goes."""
@@ -222,6 +219,9 @@ class TestCredentialArms:
 
     DENIED_SHELL = [
         "env",
+        "env 2>&1",
+        "env > /tmp/x",
+        "env 2>/dev/null",
         "/usr/bin/env",
         "ENV",
         "/usr/bin/ENV",

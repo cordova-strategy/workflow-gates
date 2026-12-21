@@ -19,7 +19,6 @@ from ._cursor_gates_helpers import (
     CREDENTIAL_OUTPUT_LABEL,
     CREDENTIAL_SHELL_LABEL,
     FAKE_CREDENTIAL,
-    HOOKS_LIBRARY_FILES,
     OUTCOME_ASK,
     OUTCOME_ASK_IN_CHAT,
     OUTCOME_CONTEXT,
@@ -33,11 +32,10 @@ from ._cursor_gates_helpers import (
     OUTCOME_SIGNAL,
     OUTCOME_TIMEOUT,
     OUTCOME_UNKNOWN_FIELD,
-    PROTECTED_ADAPTER_FILES,
     SELF_PROTECTION_GATE,
     SELF_PROTECTION_LABEL,
-    expected_protected_paths,
     gates_env,
+    install_protected_paths,
     is_deny,
     mcp_result_text,
     post_spec,
@@ -71,21 +69,6 @@ EVENT_CLAUDE_EVENT = {
 # The field size the large-field rows send.
 LARGE_FIELD_CHARACTERS = 1_400_000
 ASK_DOCUMENT = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"why"}}'
-
-
-def install_protected_paths(env: ShimEnv) -> dict:
-    """Creates the user-level protected paths under the env's home and returns the list the self-protection gate guards."""
-    cursor = env.home / ".cursor"
-    script_dir = env.home / ".claude" / "scripts" / "cursor-adapter"
-    script_dir.mkdir(parents=True)
-    (cursor / "hooks.json").write_text("{}")
-    for name in PROTECTED_ADAPTER_FILES:
-        (script_dir / name).write_text("{}")
-    hooks_dir = env.home / ".claude" / "hooks"
-    hooks_dir.mkdir(parents=True)
-    for name in HOOKS_LIBRARY_FILES:
-        (hooks_dir / name).write_text("")
-    return expected_protected_paths(env)
 
 
 def run_gate(
@@ -191,8 +174,9 @@ class TestGateMode:
         env = gates_env(tmp_path)
         protected = install_protected_paths(env)
         payload = EVENT_PAYLOADS["preToolUse"](_workspace(tmp_path))
-        payload["tool_input"]["cursor"] = {"fake": True}
-        payload["tool_input"]["protected_paths"] = {"fake": True}
+        for holder in (payload, payload["tool_input"]):
+            holder["cursor"] = {"fake": True}
+            holder["protected_paths"] = {"fake": True}
         script, saved = recording_gate(tmp_path)
         assert run_gate(env, tmp_path, payload, script).returncode == 0
         seen = json.loads(saved.read_text())

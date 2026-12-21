@@ -100,18 +100,19 @@ Three scripts run under the shim's `gate` mode, which hands each the translated 
   - the user-level hooks directory at `~/.claude/hooks/`, with `_lib.sh` and `_config.sh`, which every adapter gate sources;
   - a workspace's `.cursor/hooks.json`, `.cursor/mcp.json` and `.cursor/sandbox.json` at any depth, which Cursor loads with no Shell call.
 
-  - A Delete of an ancestor of a protected path, such as `~/.cursor`, the routed config dir or `$HOME`, is refused too.
-  - "At or inside" is decided by file identity, not spelling, so a link, a hard link or a case or Unicode spelling the volume treats as one file matches.
-  - A target that is not absolute, or that cannot be resolved, takes a deny of its own that says how to retry.
-  - A missing or unusable `protected_paths` denies with text that says to quit Cursor, re-run `install` and relaunch.
-  - A listed path that is missing from disk takes the same deny for every Write and Delete call. For the state directory, re-run `install`. For the stowed files, restore the checkout or re-stow.
+  The gate also:
+  - Refuses a Delete of an ancestor of a protected path, such as `~/.cursor`, the routed config dir or `$HOME`.
+  - Decides "at or inside" by file identity, not spelling, so a link, a hard link or a case or Unicode spelling the volume treats as one file matches.
+  - Gives a target that is not absolute, or that cannot be resolved, a deny of its own that says how to retry.
+  - Denies a missing or unusable `protected_paths` with text that says to quit Cursor, re-run `install` and relaunch.
+  - Gives the same deny to every Write and Delete call when a listed path is missing from disk. For the state directory, re-run `install`. For the stowed files, restore the checkout or re-stow.
 
   Its residuals:
   - A Shell command can remove or rewrite any protected path, and no hook prompts for it. Cursor's run mode, under the run-mode precondition, is the only layer in front of a Shell route, as Claude Code's permission prompts are for the harness's own root. Under Auto-Review (with Sandbox) that layer is Auto-review's own approval and its sandbox, not a prompt. The vendor calls its allowlist and auto-run settings "Not a security boundary".
-  - A workspace `.cursor` directory that holds no `hooks.json`, `mcp.json` or `sandbox.json` yet, where a Write creates one under a non-ASCII spelling the volume folds onto that name, because the name compare ignores ASCII case only.
+  - In a workspace `.cursor` directory that holds no `hooks.json`, `mcp.json` or `sandbox.json` yet, a Write that creates one under a non-ASCII spelling the volume folds onto that name passes, because the name compare ignores ASCII case only.
   - A Delete of a directory that holds a workspace `hooks.json`, `mcp.json` or `sandbox.json`, such as `.cursor` or a folder above it, is not refused.
   - A hard link, which only a Shell call can make, from another directory to an unlisted file inside a protected directory, or to a workspace `hooks.json`, `mcp.json` or `sandbox.json`, matches only the file it links to.
-  - Where a stow link at `~/.claude/hooks`, `~/.claude/scripts` or `~/.claude/scripts/cursor-adapter` makes `~/.claude/hooks` or `~/.claude/scripts/cursor-adapter` the checkout's own directory, so a Write or Delete of any file in it by checkout path, `hooks/tests/` included, takes the ask-in-chat deny. The way out is to make the change from a linked worktree, which passes.
+  - A Write or Delete of any file by checkout path, `hooks/tests/` included, takes the ask-in-chat deny when a stow link at `~/.claude/hooks`, `~/.claude/scripts` or `~/.claude/scripts/cursor-adapter` makes `~/.claude/hooks` or `~/.claude/scripts/cursor-adapter` the checkout's own directory. Make the change from a linked worktree, which passes.
   - Under Auto-Review (with Sandbox), a Shell call that plants a hard link or symlink to a protected file in a directory the sandbox leaves writable and then writes through it. Whether the sandbox stops that write is untested.
   - The store that holds Cursor's run mode, which nobody has located, so a write tool may change the mode or the import toggle for a later session with no deny.
   - A workspace `.cursor/sandbox.json` that exists before the conversation, which wins over the adapter's file and loads with no Shell call, so no deny sees it.
@@ -509,7 +510,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
     - The keychain spellings `find-generic-password -g` and `-ga` and `dump-keychain -d`.
     - The command-substitution shapes `echo $(gh auth token) x`, `echo "$(gh auth token) x"` and `echo $(env) y`, because the fragment splitter leaves a closing `)` on the last word.
     - A backslash-newline line continuation inside a trigger, such as `gh auth \` then `token` on the next line, because the splitter does not join continuation lines.
-  - Its over-reach: the environment-dump trigger also denies a command that holds `env` with no argument but prints no credential, such as `env | grep PATH`, `uv run env` and `command -v env`. A task that needs one variable asks the engineer in chat.
+  - Its over-reach: the environment-dump trigger also denies a command that holds `env` with no argument, or one whose command word, after any wrapper, is a redirection and which holds `env`, but prints no credential, such as `env | grep PATH`, `uv run env`, `command -v env`, `env 2>&1 ls` and a commit-body line `> note: set the env var`. A task that needs one variable asks the engineer in chat.
 - **The credential arms' case folds** ignore ASCII letter case only:
   - A `/System/Volumes/Data` spelling of the home, of an ancestor of it or of its `.config` passes the Grep arm's `$HOME` check. So does a non-ASCII case or normalization variant of the home's path where the hook resolves paths with GNU coreutils' `realpath -m` or `grealpath -m`, which keep the spelling as given. A Mac reaches them when a directory on the hook's `PATH` holds either.
   - A non-ASCII case variant of a tool name, such as `ſecurity` with U+017F, passes the Shell arm on a volume that resolves the spelling.

@@ -959,6 +959,26 @@ def expected_protected_paths(env: ShimEnv) -> dict:
     }
 
 
+def install_protected_paths(env: ShimEnv, checkout: Path | None = None) -> dict:
+    """Creates the user-level protected paths under the env's home and returns the list the self-protection gate guards.
+    With a `checkout`, the stowed script and hooks files are links to files under `checkout/scripts/cursor-adapter` and
+    `checkout/hooks`. Without one, they are plain files."""
+    (env.home / ".cursor" / "hooks.json").write_text("{}")
+    stowed = (
+        (env.home / ".claude" / "scripts" / "cursor-adapter", PROTECTED_ADAPTER_FILES, "{}", "scripts/cursor-adapter"),
+        (env.home / ".claude" / "hooks", HOOKS_LIBRARY_FILES, "", "hooks"),
+    )
+    for stowed_dir, names, content, checkout_subdirectory in stowed:
+        stowed_dir.mkdir(parents=True)
+        source_dir = stowed_dir if checkout is None else checkout / checkout_subdirectory
+        source_dir.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (source_dir / name).write_text(content)
+            if checkout is not None:
+                (stowed_dir / name).symlink_to(source_dir / name)
+    return expected_protected_paths(env)
+
+
 def post_spec(tmp_path: Path, tool: str, tool_output: str, spec_id: str = "shell_post") -> dict:
     """A Cursor postToolUse payload for `tool`, with `tool_output` in place of the recorded spec's."""
     spec = copy.deepcopy(build_spec(spec_id, _workspace(tmp_path)).cursor)

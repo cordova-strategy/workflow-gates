@@ -32,7 +32,7 @@ fault() {
   exit 1
 }
 
-# The stow tree mirrors the checkout, so the hooks directory sits two levels above this script's directory in both.
+# The stow tree mirrors the checkout, so `../../hooks` from this script's directory is the hooks directory in both.
 if ! . "${0%/*}/../../hooks/_lib.sh" 2>/dev/null; then
   fault
 fi

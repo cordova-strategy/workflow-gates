@@ -8,14 +8,17 @@
 #     `cursor.tool_name`, and never from the `rm` command a Delete translates to.
 #   - `protected_paths`: an object of two non-empty lists of absolute paths, `directories` and `files`.
 # It allows any `cursor.tool_name` other than `Write` and `Delete`.
-# A target is protected when it is at or inside a listed directory, is a listed file, or, for a Delete, is an ancestor of
-# either. A workspace's `.cursor/hooks.json`, `.cursor/mcp.json` and `.cursor/sandbox.json` are protected at any depth.
-# "At or inside" is decided by file identity (`-ef`) along the walk from the target's nearest existing directory to the root,
-# so a symlink, a hard link or a case or Unicode spelling the volume treats as one file matches.
-# An existing file reached through a link is also walked from the directory the link resolves to.
-# The workspace files have no fixed path, so they are matched on the as-sent path lexically normalized and on its
-# `_lib_realpath_m` form. A part that does not exist yet has no identity, so its name is compared ignoring ASCII letter case.
-# A target that is not absolute, or that cannot be resolved, takes a deny of its own.
+# A target is protected when:
+#   - it is at or inside a listed directory, is a listed file, or, for a Delete, is an ancestor of either;
+#   - it is a workspace's `.cursor/hooks.json`, `.cursor/mcp.json` or `.cursor/sandbox.json`, at any depth.
+# The match works as follows:
+#   - "At or inside" is decided by file identity (`-ef`) along the walk from the target's nearest existing directory to the
+#     root, so a symlink, a hard link or a case or Unicode spelling the volume treats as one file matches.
+#   - An existing file reached through a link is also walked from the directory the link resolves to.
+#   - The workspace files have no fixed path, so they are matched on the as-sent path lexically normalized and on its
+#     `_lib_realpath_m` form.
+#   - A part that does not exist yet has no identity, so its name is compared ignoring ASCII letter case.
+#   - A target that is not absolute, or that cannot be resolved, takes a deny of its own.
 # Fails closed: a missing _lib.sh, an unparsable payload, a missing or unusable `protected_paths` or any failed child call denies.
 # Untrusted input: the target is a payload value that fetched or repository content can steer.
 #
@@ -46,7 +49,7 @@ emit_deny() {
   exit 2
 }
 
-# The stow tree mirrors the checkout, so the hooks directory sits two levels above this script's directory in both.
+# The stow tree mirrors the checkout, so `../../hooks` from this script's directory is the hooks directory in both.
 if ! . "${0%/*}/../../hooks/_lib.sh" 2>/dev/null; then
   # False positive: shellcheck's static pass doesn't model this stub-then-override redefinition, which resolves
   # correctly at call time (see _lib.sh's _lib_emit_deny comment).
@@ -73,7 +76,6 @@ deny() {
 
 _lib_parse_tool_input_or_deny "$FAULT_TEXT"
 
-# Prints the `ask` decision and exits.
 ask() {
   local reason_json
   reason_json=$(printf '%s' "$ASK_REASON" | _lib_jq -Rs . 2>/dev/null) || deny "$FAULT_TEXT"

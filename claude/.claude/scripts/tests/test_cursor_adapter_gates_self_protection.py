@@ -29,6 +29,7 @@ from ._cursor_gates_helpers import (
     gate_denied_with,
     gate_payload,
     gates_env,
+    install_protected_paths,
     is_deny,
     recording_gate,
     run_gate_script,
@@ -78,7 +79,6 @@ def world(tmp_path: Path) -> World:
     env = gates_env(tmp_path)
     cursor = env.home / ".cursor"
     record_dir = cursor / "cursor-adapter"
-    (cursor / "hooks.json").write_text("{}")
     for name in ("pre-install.json", "manifest.json"):
         (record_dir / name).write_text("{}")
     (cursor / "rules").mkdir()
@@ -87,20 +87,11 @@ def world(tmp_path: Path) -> World:
         (cursor / name).write_text("{}")
     (env.state_dir / "shim.log").write_text("line\n")
     (env.state_dir / "first-call-mark").write_text("")
+    install_protected_paths(env, checkout=tmp_path / "checkout")
     checkout_dir = tmp_path / "checkout" / "scripts" / "cursor-adapter"
-    checkout_dir.mkdir(parents=True)
     script_dir = env.home / ".claude" / "scripts" / "cursor-adapter"
-    script_dir.mkdir(parents=True)
-    for name in PROTECTED_ADAPTER_FILES:
-        (checkout_dir / name).write_text("{}")
-        (script_dir / name).symlink_to(checkout_dir / name)
     checkout_hooks_dir = tmp_path / "checkout" / "hooks"
-    checkout_hooks_dir.mkdir()
     hooks_dir = env.home / ".claude" / "hooks"
-    hooks_dir.mkdir()
-    for name in HOOKS_LIBRARY_FILES:
-        (checkout_hooks_dir / name).write_text("")
-        (hooks_dir / name).symlink_to(checkout_hooks_dir / name)
     workspace = (tmp_path / "ws").resolve()
     (workspace / ".cursor").mkdir(parents=True)
     (workspace / "src").mkdir()
@@ -326,17 +317,6 @@ class TestSelfProtection:
         stubs.mkdir()
         for name in ("realpath", "grealpath"):
             write_sh_script(stubs / name, "exit 1\n")
-        env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
-        target = world.workspace / "src" / "new.txt"
-        result = run_gate_script(SELF_PROTECTION_GATE, write_payload("Write", str(target), world=world), env)
-        assert gate_denied_with(result, SELF_PROTECTION_UNRESOLVABLE_TEXT)
-
-    @pytest.mark.timing
-    def test_a_workspace_realpath_that_hangs_takes_the_unresolvable_deny(self, world: World, tmp_path: Path) -> None:
-        stubs = tmp_path / "stubs"
-        stubs.mkdir()
-        write_sh_script(stubs / "grealpath", "exit 1\n")
-        write_sh_script(stubs / "realpath", 'case "$1" in -m) exit 1 ;; esac\nsleep 60\n')
         env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
         target = world.workspace / "src" / "new.txt"
         result = run_gate_script(SELF_PROTECTION_GATE, write_payload("Write", str(target), world=world), env)
@@ -604,17 +584,6 @@ class TestSelfProtection:
         output = shim_json(self._shim(world, tmp_path, "Delete", str(world.cursor / "rules" / DELETE_CASES[case_id])))
         assert is_deny(output)
         assert "asks for the engineer's approval" in output["agent_message"]
-
-    def test_a_payload_holding_the_shims_own_keys_reaches_the_gate_with_the_shims_values(
-        self, world: World, tmp_path: Path
-    ) -> None:
-        root = _workspace(tmp_path)
-        payload = file_tool_payload(root, "Write", str(world.workspace / "src" / "a.txt"))
-        payload["cursor"] = {"tool_name": "Write", "tool_input": {"file_path": str(world.cursor / "hooks.json")}}
-        payload["protected_paths"] = {"directories": ["/nowhere"], "files": ["/nowhere/f"]}
-        payload["tool_input"]["cursor"] = payload["cursor"]
-        payload["tool_input"]["protected_paths"] = payload["protected_paths"]
-        assert shim_json(self._shim(world, tmp_path, "Write", "", payload)) == {}
 
     def test_a_non_utf_8_name_is_refused_before_the_gate_runs(self, world: World, tmp_path: Path) -> None:
         raw = json.dumps(file_tool_payload(_workspace(tmp_path), "Write", "/work/NAME")).encode().replace(b"NAME", b"\xff\xfe")

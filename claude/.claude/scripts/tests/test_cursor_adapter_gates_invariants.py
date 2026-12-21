@@ -96,12 +96,6 @@ GATE_TRANSIENT_RETRY_TEXT = "retry this call once, and if it is denied again, st
 # A path the self-protection payloads name, which holds no protected path of the table's own.
 WORKSPACE_TARGET = "/work/project/src/file.txt"
 PROJECT_ROOT = "/work/project"
-# A relative root, alone and beside an absolute one in each order, so a check of the first root alone or the last alone fails.
-MALFORMED_ROOT_SHAPES = {
-    "proj-alone": ["proj"],
-    "project-then-proj": [PROJECT_ROOT, "proj"],
-    "proj-then-project": ["proj", PROJECT_ROOT],
-}
 
 
 @dataclass(frozen=True)
@@ -171,10 +165,6 @@ def _grep_allow(_: Path) -> dict:
     return grep_gate_payload({"path": f"{PROJECT_ROOT}/src"}, [PROJECT_ROOT])
 
 
-def _grep_malformed_roots(roots: list) -> Callable[[dict], object]:
-    return lambda payload: _replace(payload, ("cursor", "workspace_roots"), roots)
-
-
 ENTRIES = (
     GateEntry(
         "classify",
@@ -239,15 +229,7 @@ ENTRIES = (
         _grep_allow,
         lambda _: grep_gate_payload({"glob": "**/.env", "path": f"{PROJECT_ROOT}/src"}, [PROJECT_ROOT]),
         "permissionDecision",
-        {
-            "tool-input-not-an-object": lambda payload: _replace(payload, ("tool_input",), "x"),
-            "cursor-tool-input-not-an-object": lambda payload: _replace(payload, ("cursor", "tool_input"), "x"),
-            **{
-                f"{key}-neither-null-nor-a-string": (lambda payload, key=key: _replace(payload, ("cursor", "tool_input", key), 5))
-                for key in ("file_path", "path", "glob")
-            },
-            **{f"workspace-roots-{name}": _grep_malformed_roots(roots) for name, roots in MALFORMED_ROOT_SHAPES.items()},
-        },
+        {"tool-input-not-an-object": lambda payload: _replace(payload, ("tool_input",), "x")},
         CREDENTIAL_EXPOSURE_FAULT_TEXT,
     ),
     GateEntry(

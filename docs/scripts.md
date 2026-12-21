@@ -695,7 +695,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
       - An argument the parser rejects, an abbreviated flag included, ends the run with exit 1 and no output.
       - `--claude-event` (the Claude Code event) is required, and so is `--script` in `hook` and `gate` mode, where it is an absolute path with no `:`, newline, NUL or `..` component.
       - Every generated command carries `--contract-version` equal to the shim's `CONTRACT_VERSION`. An absent or different value, and a record of a different version, deny as `stale-install`.
-      - `--mode` is `hook`, `gate`, `pin`, `pin-check`, `classify` or `attribution`. `gate` takes every branch `hook` takes, and hands the script the translated payload with two keys added, each replacing a payload key of that name: `cursor`, the payload as Cursor sent it, and `protected_paths`, an object of two lists of absolute paths, `directories` and `files`, that `gate-self-protection.sh` guards.
+      - `--mode` is `hook`, `gate`, `pin`, `pin-check`, `classify` or `attribution`. `gate` takes every branch `hook` takes. It hands the script the translated payload with two keys added, `cursor` and `protected_paths`, each replacing a payload key of that name. `cursor` is the payload as Cursor sent it. `protected_paths` is the paths `gate-self-protection.sh` guards, and that script's header states its shape.
       - `--matcher` is a Claude matcher the shim re-checks.
       - `--label` names the registration in the log and takes characters of `[0-9A-Za-z._:+-]` only. Any other label is logged as `unlabeled`.
       - `--deadline` is a whole number of seconds from 2 to 60 (10 by default).

@@ -10,9 +10,9 @@
 #     `gh auth token`, `gh auth status` with a show-token flag, `git credential fill`, and a keychain read with `-w`.
 #   - preToolUse `Grep`: denies a search that targets a credential path, a credential store's directory, or `$HOME`, an
 #     ancestor of it or `$HOME/.config`. A search that names no path is judged by `cursor.workspace_roots`, or `$HOME` with none.
-# Fails closed: a missing _lib.sh, an unparsable payload or a failed call to a `_lib_` function or to `grep` denies, with one
-# fixed text. Two children are unchecked: the extraction grep inside `_lib_has_unsafe_ssh_dir_reference` and the here-string
-# redirects.
+# Fails closed: a missing _lib.sh denies with the bootstrap's recovery text, and every other fault denies with one fixed text.
+# The faults are an unparsable payload and a failed call to a `_lib_` function or to `grep`. Two children are unchecked: the
+# extraction grep inside `_lib_has_unsafe_ssh_dir_reference` and the here-string redirects.
 # Every text it prints is a constant that quotes no part of the payload.
 # Untrusted input: file content, a command and a search target are values that fetched or repository content can steer.
 #
@@ -42,7 +42,7 @@ emit_deny() {
   exit 2
 }
 
-# The stow tree mirrors the checkout, so the hooks directory sits two levels above this script's directory in both.
+# The stow tree mirrors the checkout, so `../../hooks` from this script's directory is the hooks directory in both.
 if ! . "${0%/*}/../../hooks/_lib.sh" 2>/dev/null; then
   # False positive: shellcheck's static pass doesn't model this stub-then-override redefinition, which resolves
   # correctly at call time (see _lib.sh's _lib_emit_deny comment).
@@ -98,9 +98,10 @@ has_fragment_flag() {
 fragment_prints_credential() {
   local fragment="$1" folded command_word tool word
   local -a folded_words
+  local redirection_word_regex='^([0-9]*[<>]|&>)'
   folded="${fragment,,}"
   command_word=$(_lib_fragment_command_word "$folded") || fault
-  if [[ -z "$command_word" ]]; then
+  if [[ -z "$command_word" || "$command_word" =~ $redirection_word_regex ]]; then
     read -r -a folded_words <<< "$folded"
     for word in "${folded_words[@]}"; do
       [[ "${word##*/}" == "env" ]] && return 0
@@ -131,7 +132,8 @@ shell_arm() {
   printf '%s\n' "$INPUT" | _lib_jq -e '.tool_input.command | type == "string"' >/dev/null 2>&1 || fault
   stripped=$(_lib_strip_shell_quotes "$COMMAND") || fault
   fragments=$(_lib_split_fragments "$stripped") || fault
-  # A fragment list over about 64 KiB makes bash write this here-string to a temp file, and a failed create there is not caught.
+  # Unconfirmed: a fragment list over roughly 64 KiB may make bash write this here-string to a temp file, and a failed
+  # create there is not caught.
   while IFS= read -r fragment; do
     if fragment_prints_credential "$fragment"; then
       emit_deny "$SHELL_DENY_TEXT"
@@ -186,7 +188,6 @@ add_form() {
   return 0
 }
 
-# Adds the absolute path $1 as spelled and in its `_lib_realpath_m` form, each alone and joined with the glob.
 add_path_target() {
   local resolved
   resolved=$(_lib_realpath_m "$1") || fault
@@ -263,7 +264,8 @@ grep_arm() {
 
   local targets_text status
   targets_text=$(printf '%s\n' "${TARGETS[@]}")
-  # Target text over about 64 KiB makes bash write this here-string to a temp file, and a failed create there is not caught.
+  # Unconfirmed: target text over roughly 64 KiB may make bash write this here-string to a temp file, and a failed create
+  # there is not caught.
   grep -qEi -- "$_LIB_CREDENTIAL_PATH_REGEX" <<< "$targets_text"
   status=$?
   case "$status" in
