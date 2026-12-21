@@ -116,6 +116,7 @@
     "period-cost-report": "name-only",
     "resume-context": "user-invocable-only",
     "repo-relocation": "name-only",
+    "durable-text": "name-only",
     "claude-api": "off",
     "fewer-permission-prompts": "off",
     "init": "off",

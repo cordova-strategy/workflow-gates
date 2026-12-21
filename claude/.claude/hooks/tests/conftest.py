@@ -15,6 +15,7 @@ import os
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -124,15 +125,58 @@ def _dead_pid() -> int:
 
 
 def _build_path_without_cap_binaries(farm_dir: Path) -> str:
-    """Return a PATH mirroring the real one inside the already-created `farm_dir`, resolving neither cap binary.
+    """Return a PATH mirroring the real one inside `farm_dir`, resolving neither cap binary.
 
+    Creates `farm_dir` when it does not exist yet.
     `_lib_capped` probes both `timeout` and `gtimeout`, so a PATH that drops only one still caps.
     """
+    farm_dir.mkdir(exist_ok=True)
     path_without_cap_binaries = build_path_without("timeout", farm_dir)
     (farm_dir / "gtimeout").unlink(missing_ok=True)
     assert shutil.which("timeout", path=path_without_cap_binaries) is None
     assert shutil.which("gtimeout", path=path_without_cap_binaries) is None
     return path_without_cap_binaries
+
+
+def _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir: Path, farm_dir: Path) -> str:
+    """Return `stub_dir` followed by the cap-free PATH mirror built in `farm_dir`."""
+    return f"{stub_dir}:{_build_path_without_cap_binaries(farm_dir)}"
+
+
+def _write_recording_timeout_stub(stub_dir: Path, binary_name: str) -> Callable[[], list[list[str]]]:
+    """Write an argv-recording stand-in for `binary_name` into `stub_dir`; return a reader of its calls.
+
+    `stub_dir` holds one recording stub: a second call for the same directory fails on its `recorded-calls` mkdir.
+    The stub does not enforce the duration, and it accepts only an integer number of seconds as the duration.
+    The reader returns one argv list per call, in call order.
+    Each recorded argv is complete, including any `-k <grace>` pair the stub drops before it execs.
+    """
+    log_dir = stub_dir / "recorded-calls"
+    log_dir.mkdir()
+    write_prewarmed_stub(
+        stub_dir / binary_name,
+        "#!/bin/bash\n"
+        f"log_dir={shlex.quote(str(log_dir))}\n"
+        "call_index=0\n"
+        'while [ -e "$log_dir/call-$call_index.argv" ]; do call_index=$((call_index + 1)); done\n'
+        ': > "$log_dir/call-$call_index.argv"\n'
+        'if [ "$#" -gt 0 ]; then printf \'%s\\0\' "$@" >> "$log_dir/call-$call_index.argv"; fi\n'
+        'if [ "${1-}" = "-k" ]; then shift 2; fi\n'
+        'case "${1-}" in\n'
+        "  '' | *[!0-9]*)\n"
+        '    printf \'recording timeout stub: expected a numeric duration, got "%s"\\n\' "${1-}" >&2\n'
+        "    exit 125\n"
+        "    ;;\n"
+        "esac\n"
+        "shift\n"
+        'exec "$@"\n',
+    )
+
+    def read_calls() -> list[list[str]]:
+        call_files = sorted(log_dir.glob("call-*.argv"), key=lambda call_file: int(call_file.stem.split("-")[1]))
+        return [call_file.read_text().split("\0")[:-1] for call_file in call_files]
+
+    return read_calls
 
 
 _DEFAULT_BRANCH_CANDIDATES = ("main", "master", "develop")
@@ -232,6 +276,15 @@ def _quoted_unlock_command(worktree_root: Path) -> str:
 
 def _live_claude_session_deny_text(pid: int) -> str:
     return f"live Claude Code session (pid {pid})"
+
+
+_DIFFERENT_WORKTREE_HINT_TEXT = f"work in a different worktree, or {_DEFER_TO_ENGINEER_TEXT}"
+
+
+def _held_by_live_process_deny_text(pid: int, session_id: str | None = None) -> str:
+    """The deny text naming a live holder by pid, and by session id when the lock records one."""
+    session_field = f", session {session_id}" if session_id else ""
+    return f"held by a live process (pid {pid}{session_field})"
 
 
 def _dead_holder_deny_text(pid: int) -> str:

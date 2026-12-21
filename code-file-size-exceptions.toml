@@ -35,13 +35,13 @@ verdict = "split pending"
 seam = "Test-class families `TestParseSkillFrontmatter`, `TestExtractGoverningRule`, `TestDetectDispatch`, `TestBuildDispatchCommand` and `TestRaiseIfBlockedPromptStream`"
 
 ["claude/.claude/hooks/_config.sh"]
-ceiling = 1393
+ceiling = 1408
 verdict = "split pending"
 seam = "Writer half (`_config_set`, `_config_scaffold`, `_config_quote_value_for_write`) apart from the reader (`_config_resolve`, `_config_lookup`); the writer sibling must stay independent of `_lib.sh`"
 issue = 1117
 
 ["claude/.claude/hooks/_lib.sh"]
-ceiling = 6490
+ceiling = 6521
 verdict = "structural exception"
 reason = "In-file reorganization and the gate for moving any cluster are recorded in #1117, which governs this file's shape and ceiling. No further seam is assessed here."
 
@@ -66,12 +66,12 @@ verdict = "split pending"
 seam = "One test class, so the seam is test-method families inside `TestAnnounceResumeCommand`: runner resolution (`test_runner_resolves_resume_context_to_the_recording_stub`), linked-worktree advertising (`test_linked_worktree_with_matching_cwd_advertises_slash_form_in_both_channels`) and refused-name mismatches (`test_refused_name_in_a_file_naming_another_directory_announces_the_mismatch_target`)"
 
 ["claude/.claude/hooks/tests/test_ask_new_dependency_disclosure.py"]
-ceiling = 1425
+ceiling = 1455
 verdict = "split pending"
 seam = "Test-class families by manifest format (`TestComputeNewDependencyNamesRequirementsTxt`, `TestComputeNewDependencyNamesGoMod`, `TestComputeNewDependencyNamesCargoToml`) apart from the hook-level classes (`TestCliWrapperIO`, `TestHookFilterSteps`, `TestHookEnvelopeIntegrity`)"
 
 ["claude/.claude/hooks/tests/test_bootstrap_project_plugins.py"]
-ceiling = 1639
+ceiling = 1656
 verdict = "split pending"
 seam = "Test-class families `TestLaunchContract`, `TestMissingIdDecision`, `TestPayloadResolution`, `TestTrustLayerOne`, `TestMachineLevelSwitch` and `TestAuditLog`"
 
@@ -132,7 +132,7 @@ verdict = "split pending"
 seam = "Test-method families inside `TestGuardSettingsSessionKeys`: top-level keys (`test_model_change_denies_commit`), nested keys (`test_nested_effort_level_changed_denies`), deny messages (`test_deny_message_names_both_nested_keys`) and passthrough (`test_non_commit_command_allows`). The per-key matrix in `TestEveryGuardedKeyDenies` and the fail posture in `TestHookFailurePosture` are already separate classes"
 
 ["claude/.claude/hooks/tests/test_hook_alignment.py"]
-ceiling = 3904
+ceiling = 3905
 verdict = "split pending"
 seam = "Test families by concern: class headers (`TestHookClassHeader`), gate behavior (`TestGateHookBehavior`), regex portability (`test_no_gnu_backslash_s_regex_extension`) and registration shape (`test_every_registered_hook_entry_has_type_and_command`)"
 issue = 1532
@@ -143,7 +143,7 @@ verdict = "split pending"
 seam = "Test-class families by subject: install.sh rc block (`TestInstallShSettingsRenderRc`, `TestRcBlockExecution`, `TestRcBlockReentryAndStatus`) apart from the ensure script's guards (`TestEnsureSettingsRenderTimeoutGuard`, `TestEnsureSettingsRenderWithoutTimeoutBinary`, `TestEnsureSettingsRenderWithGtimeoutOnly`, `TestEnsureSettingsRenderProbeOrder`) and its profile and failure handling (`TestEnsureSettingsRenderProfileResolution`, `TestEnsureSettingsRenderFailureStatus`)"
 
 ["claude/.claude/hooks/tests/test_lib_cursor_identity.py"]
-ceiling = 2182
+ceiling = 2186
 verdict = "split pending"
 seam = "Test-class families `TestAdapterIdentity`, `TestSessionKeyedLockRule`, `TestSessionKeyedGuard`, `TestCopyAllowSuppressed` and `TestCursorPayloadDecline`"
 
@@ -153,9 +153,9 @@ verdict = "split pending"
 seam = "Test-class families `TestLibResumeContextIndexDir`, `TestLibLinkedWorktreeRoot`, `TestLibContinuityFileResumeCwd` and `TestLibIsPendingContinuityFile`"
 
 ["claude/.claude/hooks/tests/test_lib_worktree_collision_guard.py"]
-ceiling = 2533
+ceiling = 2683
 verdict = "split pending"
-seam = "Test-class families `TestConcurrentLockRace`, `TestCollisionGuardBranches`, `TestDeadLockReclaim`, `TestWorktreeLockPid`, `TestResolveClaudePid` and `TestRegisteredLiveSid`"
+seam = "Test-class families `TestConcurrentLockRace`, `TestCollisionGuardBranches`, `TestDeadLockReclaim`, `TestWorktreeLockPid`, `TestResolveClaudePid` and `TestRegisteredLiveSid`, plus the controls for the conftest helper `_names_unlock_outside_the_deferral` in `TestNamesUnlockOutsideTheDeferral`"
 
 ["claude/.claude/hooks/tests/test_marker_lib.py"]
 ceiling = 1967
@@ -163,7 +163,7 @@ verdict = "split pending"
 seam = "Test-class families `TestLibHashDiffText`, `TestGitDiffEntryShapes`, `TestLibCumulativeReviewValue`, `TestLibActivePlanHash` and `TestLibRepoRoot`"
 
 ["claude/.claude/hooks/tests/test_marker_script.py"]
-ceiling = 8189
+ceiling = 8197
 verdict = "split pending"
 seam = "Test-class families following marker.sh's status and write halves: write (`TestMarkerScriptHappyPath`, `TestMarkerScriptVerification`), status (`TestMarkerScriptStatusCompletionMarkers`, `TestMarkerScriptStatusActiveBypass`), `TestMarkerScriptClearStale`, `TestMarkerScriptCheck` and `TestMarkerScriptReviewPr`"
 issue = 1530
@@ -214,7 +214,7 @@ verdict = "split pending"
 seam = "Test-class families `TestRequireSkillReview`, `TestSharedGateDiffBaseClosureResidual`, `TestSkillReviewGateMergeAwareVerdict`, `TestSkillReviewGateConflictMarkerHardDeny`, `TestSkillReviewPathspecParity` and `TestCorpusBudgetWarning`"
 
 ["claude/.claude/hooks/tests/test_require_worktree_for_git_writes.py"]
-ceiling = 1954
+ceiling = 1956
 verdict = "split pending"
 seam = "Test-class families `TestRequireWorktreeForGitWrites`, `TestMachineLevelMarker`, `TestMachineMarkerUnderConfigDir` and `TestWorktreeCollisionGuard`"
 
@@ -269,13 +269,13 @@ verdict = "split pending"
 seam = "The `append` subcommand arm (flag parsing, validation and row construction) apart from the `show`, `render` and `clear-stale` arms and the sweep helpers (`_sweep_archive_ledger_file`, `_sweep_stale_ledger_files`)"
 
 ["claude/.claude/scripts/select-tests.py"]
-ceiling = 1530
+ceiling = 1540
 verdict = "split pending"
 seam = "Rule tables (`DOMAIN_RULES`, `CROSS_DOMAIN_EXCEPTIONS`, `GLOBAL_TRIGGER_PATHS`) apart from git plumbing (`compute_changed_paths`), worker sizing (`compute_worker_count`, `pytest_subprocess_env`) and selection logging (`record_selection`)"
 issue = 1603
 
 ["claude/.claude/scripts/tests/conftest.py"]
-ceiling = 2136
+ceiling = 2152
 verdict = "split pending"
 seam = "Transcript-record builders (`_asst`, `_priced`, `_user_msg`, `_write_jsonl`), git repo and worktree builders (`_make_worktree`, `_make_repo_with_remote`, `_init_repo`), direnv shim sources (`_shimmed_env`, `_noop_direnv_shim_source`), command shims (`_make_gh_pr_view_shim`, `_git_shim_that_fails_on_subcommand`)"
 
@@ -335,12 +335,12 @@ verdict = "split pending"
 seam = "Function groups by section: boot-time probes (`test_boot_time_darwin_parses_sysctl_kern_boottime_output`), registry and lock readers (`test_read_registry_unicode_digit_filename_stem_does_not_raise`, `test_read_lock_malformed_json_returns_none`), transcript and lookup readers (`test_read_transcript_head_exhausts_bound_without_finding_cwd`, `test_read_lookup_entries_excludes_file_outside_window`), session-end records (`test_read_session_end_records_missing_dir_reports_not_found`), classification (`test_classify_registry_dead_before_boot_with_transcript_is_resumable`), report rendering (`test_render_report_possible_crash_section_lists_rows_sorted_by_recency`), CLI wiring (`test_main_rejects_nonexistent_config_dir`)"
 
 ["claude/.claude/scripts/tests/test_pr_diff_against_base.py"]
-ceiling = 2178
+ceiling = 2183
 verdict = "split pending"
 seam = "Test-class families by mode and flag: base resolution and fallback (`TestNormalPathAgainstMain`, `TestGhPrViewFailureFallback`, `TestStackBaseKeyPath`), record flag (`TestRecordFlag`, `TestRecordFlagWithoutASession`), diff-file flag (`TestDiffFileFlag`, `TestDiffFileFlagWithoutASession`), staged mode (`TestStagedMode`, `TestStagedModeWithoutASession`)"
 
 ["claude/.claude/scripts/tests/test_reconcile_project_plugins.py"]
-ceiling = 2364
+ceiling = 2390
 verdict = "split pending"
 seam = "Test-class families by concern: preconditions and scope (`TestPreconditionRefusals`, `TestScopeGuard`, `TestLocalOptOut`), marketplace (`TestMarketplacePrecondition`, `TestLocalFiltersRunBeforeMarketplaceListing`), install (`TestInstallArgv`, `TestInstallCapKill`), lock and ceiling (`TestLock`, `TestWallClockCeiling`), audit log (`TestAuditLogFields`, `TestAuditLogConcurrency`, `TestAuditLogSizeCap`)"
 
@@ -390,7 +390,7 @@ verdict = "split pending"
 seam = "Test-class families by check: usage and marker (`TestUsageErrors`, `TestMissingCompletionMarker`, `TestCompletionMarkerSelfConsuming`), hash and identity (`TestBodyHashMismatch`, `TestPrIdentityCrossCheck`), authorship (`TestRequestChangesAuthorshipCheck`), mode and target (`TestModeGating`, `TestTargetArgument`), allowlist (`TestAllowEntryMatcher`, `TestSettingsAllowlistKeepsReviewPrFetchAndPostBehindThePrompt`)"
 
 ["claude/.claude/scripts/tests/test_select_tests.py"]
-ceiling = 5294
+ceiling = 5320
 verdict = "split pending"
 seam = "Test-class families matching the script's parts: selection (`TestSelectPytestTargets`, `TestCursorAdapterSelection`, `TestResolveTargetPaths`), rule-table audits (`TestCrossDomainReadCompleteness`, `TestKnownCrossDomainReadsAudit`, `TestRuleTablePathFidelity`), run and workers (`TestBuildPytestArgv`, `TestComputeWorkerCount`, `TestPytestSubprocessEnv`), git paths (`TestComputeChangedPathsGitSmoke`, `TestComputeChangedPathsFailureModes`), logging (`TestRecordSelection`, `TestRecordSelectionReasonCoverage`), main (`TestMainComposition`)"
 issue = 1603
@@ -401,12 +401,12 @@ verdict = "split pending"
 seam = "Test-class families by migration step: backup selection (`TestNewestBackupSelection`, `TestNewestBackupNameBoundary`), unadopt run selection (`TestNewestUnadoptRunNameBoundary`, `TestNewestUnadoptRunSameNameSelection`), repair and entry (`TestRepairNestedAdoption`, `TestStowUnadoptEntry`, `TestStowUntrackedPackageEntries`), escape handling (`TestGlobEscapeAdversarial`, `TestRegexEscapeAdversarial`)"
 
 ["claude/.claude/scripts/tests/test_transcript_cli_bootstrap.py"]
-ceiling = 1500
+ceiling = 1510
 verdict = "split pending"
 seam = "Function groups per subcommand family as plain test functions: top-level help (`test_transcript_analysis_help_exits_zero`), cost and pr-cost (`test_transcript_analysis_pr_cost_help_exits_zero`), review trace (`test_transcript_analysis_review_trace_help_exits_zero`), period cost (`test_transcript_analysis_period_cost_help_exits_zero`), routing guard (`test_transcript_analysis_routing_guard_help_exits_zero`)"
 
 ["claude/.claude/scripts/tests/test_transcript_cost.py"]
-ceiling = 4532
+ceiling = 4531
 verdict = "split pending"
 seam = "Test-class families by report facet: core and roots (`TestCost`, `TestCostResolveRoots`, `TestCostMultiRootReport`), scoping (`TestCostByProject`, `TestCostByAccount`, `TestCostBranchFilter`), pricing (`TestFablePricing`, `TestOpus55Pricing`, `TestSonnet55Pricing`), summary and banners (`TestCostSummary`, `TestExcludedSpendBanner`, `TestPricingIntegrityBanner`), trend (`TestCostTrend`, `TestCostTrendConfigDir`)"
 
@@ -421,17 +421,17 @@ verdict = "split pending"
 seam = "Test-class families by helper: discovery (`TestGhDiscoverMergedPrsPagination`, `TestGhDiscoveryArgv`, `TestGhPrList`), backoff (`TestGhCallWithBackoffFailureClassBehavior`, `TestGhCallWithBackoffMaxAttempts`), repo identity (`TestResolvePinnedGhRepoIdentity`, `TestGhHostQualifiedRepo`), origin parsing (`TestGitRemoteOriginHostAndOwnerRepoRegex`, `TestOriginIdentityFromUrl`, `TestOriginIdentityAtRealGit`)"
 
 ["claude/.claude/scripts/tests/test_transcript_period_cost.py"]
-ceiling = 6314
+ceiling = 6149
 verdict = "split pending"
 seam = "Test-class families matching the module's parts: windows (`TestValidatedWindow`, `TestReviewPrWindows`), pull-request lookup (`TestValidatedPrList`, `TestFetchPrLists`), group assembly (`TestAssembleGroups`, `TestPeriodStreamTotals`), rendering (`TestRenderSlackReport`, `TestGoldenSample`), notices (`TestNoticeLines`, `TestNoticesAtReportLevel`), topology and command (`TestTopologyReport`, `TestCommandBehavior`, `TestCommandWiring`)"
 
 ["claude/.claude/scripts/tests/test_transcript_pr_cost.py"]
-ceiling = 3998
+ceiling = 4000
 verdict = "split pending"
 seam = "Test-class families by ledger cell: branch totals (`TestComputePrCostBranchTotals`, `TestPrCostBranchTotalsByModel`), branch-to-PR resolution (`TestResolveBranchPrTieBreak`, `TestResolveBranchPrJoinConfidence`), report and recording (`TestPrCostReportOrchestration`, `TestPrCostRecordWritesAndReportsTheBreakdown`), model-breakdown cell (`TestCheckModelBreakdownCell`, `TestSeededBreakdownSweep`), review-rounds cell (`TestReviewRoundsCellCapture`, `TestCheckReviewRoundsCell`, `TestReviewRoundsForceRefusal`)"
 
 ["claude/.claude/scripts/tests/test_transcript_pr_cost_gh.py"]
-ceiling = 1016
+ceiling = 1018
 verdict = "split pending"
 seam = "Test-class families: enrichment failures (`TestPrCostPerPrEnrichmentRateLimitDegradesRowNotRun`), pinning and host (`TestPrCostGhCallsPinnedAfterRepoIdentityResolution`, `TestPrCostGheHostQualifiesGhRepoCalls`), ledger isolation (`TestPrCostCrossRepoLedgerIsolation`, `TestPrCostCrossHostLedgerIsolation`), refusal redaction (`TestPrCostMultiRootRefusalRedaction`, `TestPrCostReadModeRedaction`), all accounts and end to end (`TestPrCostAllAccounts`, `TestCmdPrCostEndToEndViaRealArgparse`)"
 
@@ -441,7 +441,7 @@ verdict = "split pending"
 seam = "Test-class families by ledger layer: rows (`TestAppendPrCostLedgerRow`, `TestPrCostLedgerConcurrentWrite`, `TestParsePrCostLedgerFileTextMalformed`), headers and migration (`TestPrCostLedgerFrozenHeaders`, `TestPrCostLedgerLegacyHostColumnMigration`), model-breakdown cell (`TestDecodeModelBreakdownCell`, `TestFormatModelBreakdownCell`), file write (`TestWritePrCostLedgerFileDurability`, `TestWritePrCostLedgerFileValuePostcondition`), review-rounds cell (`TestDecodeReviewRoundsCellAccepts`, `TestDecodeReviewRoundsCellRefuses`)"
 
 ["claude/.claude/scripts/tests/test_transcript_review_rounds.py"]
-ceiling = 6682
+ceiling = 6685
 verdict = "split pending"
 seam = "Test-class families matching the module's parts: round costs (`TestComputeReviewRoundCosts`, `TestComputeReviewRoundCounts`, `TestGoldenRoundProjections`), round-open detection (`TestRoundOpenAgentSkills`, `TestSlashRoundOpenRecordClass`, `TestOrchestratorDispatchOpensCodeReviewRound`), command (`TestCmdReviewRoundCost`), bootstrap (`TestBootstrapShareIntervals`), pooled block (`TestPooledPricingTrustLines`, `TestCmdReviewRoundCostPooled`, `TestPooledShowWithheld`)"
 
@@ -451,7 +451,7 @@ verdict = "split pending"
 seam = "Test-class families: reviewer detection (`TestIsReviewerSubagentType`), core yield (`TestReviewerYield`), cited paths (`TestExtractCitedPaths`, `TestNormalizeCitedPath`, `TestReviewerYieldCitedKeys`), transcript scanning (`TestScanReviewerTranscripts`, `TestScanReviewerTranscriptHandback`), edit indexing (`TestIndexSessionEdits`)"
 
 ["claude/.claude/scripts/tests/test_transcript_routing_guard_capture.py"]
-ceiling = 5565
+ceiling = 5616
 verdict = "split pending"
 seam = "Test-class families by lifecycle stage: capture (`TestFirstCapture`, `TestLoops`, `TestGrowthAndLaterTurns`), note parsing (`TestNoteParser`, `TestNoteLocation`), deny reconciliation (`TestDenyExtraction`, `TestReconcileDenies`), store and rows (`TestStore`, `TestValidator`, `TestRowLines`), log reading and causes (`TestLogReader`, `TestKeyStateAt`, `TestCauses`, `TestLostEvents`), output (`TestOutput`, `TestFreeText`)"
 
@@ -471,37 +471,37 @@ verdict = "split pending"
 seam = "Test-class families by helper: in-use detection (`TestWorktreeInUseIdlePath`, `TestWorktreeInUseLiveProcess`, `TestCollectProcessCwdsExcludesSelf`), resolution and listing (`TestResolveWorktreeForBranch`, `TestCollectAllWorktrees`, `TestWorktreeMatchesFilter`), state checks (`TestWorktreeIsClean`, `TestWorktreeRemovalVerdict`), ensure checks (`TestEnsureNameCheck`, `TestEnsureClassify`, `TestEnsureTargetCheck`, `TestEnsureDescribeRecord`)"
 
 ["claude/.claude/scripts/transcript_analysis/cost.py"]
-ceiling = 1344
+ceiling = 1358
 verdict = "split pending"
 seam = "Cost report (`cmd_cost`, `_cost_report`) with its table printers (`_print_scan_coverage_table`, `_print_token_class_table`, `_print_excluded_spend_banner`) apart from the trend subcommand (`cmd_cost_trend`, `compute_cost_trend_data`, `_cost_trend_report`) and branch totals (`_compute_pr_cost_branch_totals`, `_compute_workstream_dollars`)"
 
 ["claude/.claude/scripts/transcript_analysis/period_cost.py"]
-ceiling = 1868
+ceiling = 1901
 verdict = "split pending"
 seam = "Review-window detection (`_review_pr_windows`, `_ReviewWindow`), pull-request lookup (`_fetch_pr_lists`, `_validated_pr_list`), group assembly (`_assemble_groups`), Slack rendering (`_render_slack_report`), report notices (`_notice_lines`)"
 
 ["claude/.claude/scripts/transcript_analysis/pr_cost.py"]
-ceiling = 1434
+ceiling = 1460
 verdict = "split pending"
 seam = "Model-breakdown cell (`_build_model_breakdown_cell`, `_check_model_breakdown_cell`), review-rounds cell (`_build_review_rounds_cell`, `_check_review_rounds_cell`), branch-to-PR resolution (`_resolve_branch_pr`, `_gh_pr_view_enrichment`) apart from the report body (`_pr_cost_report`)"
 
 ["claude/.claude/scripts/transcript_analysis/review_rounds.py"]
-ceiling = 1614
+ceiling = 1615
 verdict = "split pending"
 seam = "Round-window detection (`detect_round_windows`), dispatch pricing (`compute_review_round_costs`, `_price_dispatch`), pooled block (`_render_pooled_block`, `_pooled_shares`, `_bootstrap_share_intervals`), subcommand entry (`cmd_review_round_cost`)"
 
 ["claude/.claude/scripts/transcript_analysis/routing_guard.py"]
-ceiling = 2070
+ceiling = 2079
 verdict = "split pending"
 seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_load_capture_file`), session config-keys log reading (`_read_session_config_keys_log`), deny reconciliation (`_reconcile_denies`), compute (`_run_compute`, `_bootstrap_net`)"
 
 ["claude/.claude/scripts/transcript_analysis/scope.py"]
-ceiling = 1306
+ceiling = 1489
 verdict = "split pending"
 seam = "Scan-root and project scope (`resolve_scan_roots`, `_resolve_project_scope`, `_resolve_cost_roots`), scoped session iteration (`_iter_scoped_sessions`, `_iter_project_dir_sessions`), branch attribution (`_session_branch_context`, `_attributed_branch`, `_pre_branch_run`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4732
+ceiling = 4753
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 
@@ -601,7 +601,7 @@ verdict = "split pending"
 seam = "Fixture repos and artifacts (`TestBuildTwoCommitRepo`, `TestWriteBenchArtifacts`, `TestBuildSingleCommitRepo`), archive extraction (`TestExtractArchiveRefusesAGitPathComponent`, `TestExtractArchiveRefusesALinkIntoGit`, `TestExtractArchiveRefusesWritesThroughHarnessAndConfigPaths`), arm rendering (`TestRenderArmAgent`, `TestSnapshotArmAndInstallArm`)"
 
 ["evals/test_review_bench_mining.py"]
-ceiling = 6610
+ceiling = 6615
 verdict = "split pending"
 seam = "Candidate schema and description policy (`TestCandidateAndConfirmedDefectSchema`, `TestDescriptionPolicy`), SZZ miner (`TestMineSzz`, `TestMineSzzSkipsPythonDocstringLines`), review-round miner (`TestResolveDefectCommits`, `TestMineReviewRoundsCandidates`), PR-comment miner (`TestMinePrComments`, `TestClassifyReply`), confirm CLI (`TestConfirmCli`)"
 
@@ -611,6 +611,6 @@ verdict = "split pending"
 seam = "Run records (`TestRunRecordJsonlRoundTrip`, `TestCombineAttemptRecords`), run validity (`TestJudgeRunValidity`, `TestLeakAndOutOfSessionChecks`, `TestDefaultLiveCheckoutRoots`), transcript extraction (`TestExtractResultUsage`, `TestExtractReadLikeCallTargets`), environment record (`TestReadEnvironmentRecord`, `TestEnvironmentMismatchHaltsBlock`), campaign orchestration (`TestRunCampaignSystemicFailure`, `TestRunCampaignResume`), run store (`TestRunStoreResume`, `TestRunStoreLock`)"
 
 ["install.sh"]
-ceiling = 1212
+ceiling = 1217
 verdict = "split pending"
 seam = "Sentinel reporting (`report_sentinel_inventory`, `_report_repo_sentinel`), opt-in prompts (`configure_machine_level_opt_ins`, `_prompt_sentinel_opt_in`), stale-copy cleanup (`_report_and_clean_stale_migration_copy`), PATH setup (`ensure_local_bin_on_path`), contributor prompt (`prompt_contributor_intent`)"

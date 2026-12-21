@@ -35,6 +35,7 @@ from helpers import (
     write_prewarmed_stub,
 )
 
+from .conftest import _build_path_with_stub_dir_ahead_of_cap_free_mirror
 from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requirements_bullet
 
 # test_python_floor.py and test_check_python_floor.py import this name from here.
@@ -262,12 +263,17 @@ def python_floor_fields() -> tuple[str, str]:
 
 
 def run_install_sh_in_tmp_repo(
-    tmp_path: Path, *, python3_stub: str, git_version_script: str
+    tmp_path: Path, *, python3_stub: str, git_version_script: str, timeout_binary_on_path: bool = True
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run a tmp copy of install.sh with stub tools first on PATH; return the result and the empty HOME it ran under.
 
     `python3_stub` is the whole text of the `python3` executable.
-    `git_version_script` is the body of the stub `git`'s `--version` branch."""
+    `git_version_script` is the body of the stub `git`'s `--version` branch.
+    `timeout_binary_on_path` True writes a `timeout` stub that exits 0, so a run reaches its floor blocks on a host
+    with no `timeout` in `/usr/bin` or `/bin`. False writes no stub and puts a mirror of the real PATH with neither
+    `timeout` nor `gtimeout` where `/usr/bin:/bin` would be.
+    On a host with `timeout` in `/usr/bin` or `/bin`, removing the True-branch stub leaves callers passing, so only
+    the False branch is pinned, by `test_a_host_with_neither_binary_ends_the_whole_script_before_it_changes_home`."""
     tmp_repo = tmp_path / "repo"
     (tmp_repo / _CONFIG_SH_REPO_PATH.parent).mkdir(parents=True)
     (tmp_repo / "install.sh").write_text(_INSTALL_SH.read_text())
@@ -279,11 +285,16 @@ def run_install_sh_in_tmp_repo(
     write_prewarmed_stub(stub_dir / "python3", python3_stub)
     write_prewarmed_stub(stub_dir / "claude", "#!/bin/sh\necho '2.1.295 (Claude Code)'\n")
     _write_git_stub(stub_dir, version_script=git_version_script)
+    if timeout_binary_on_path:
+        write_prewarmed_stub(stub_dir / "timeout", "#!/bin/sh\nexit 0\n")
+        path = f"{stub_dir}:/usr/bin:/bin"
+    else:
+        path = _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir, tmp_path / "farm")
     home = tmp_path / "home"
     home.mkdir()
     env = {k: v for k, v in exact_output_env().items() if k != "CLAUDE_CONFIG_DIR"}
     env["HOME"] = str(home)
-    env["PATH"] = f"{stub_dir}:/usr/bin:/bin"
+    env["PATH"] = path
 
     result = subprocess.run(
         [BASH_PATH, str(tmp_repo / "install.sh")],

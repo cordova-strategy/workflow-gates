@@ -294,6 +294,14 @@ def _already_captured_line(pr_number: int, machine: str = _SEEDED_MACHINE_IDENTI
     )
 
 
+def _not_opted_in_skip_line(ordinal: int) -> str:
+    return f"pr-cost: account-{ordinal} is not opted in (pr_cost_recording) -- skipped, see docs/pr-cost.md"
+
+
+def _all_accounts_summary_line(recorded: int, declared: int, not_opted_in: int, skipped: int) -> str:
+    return f"pr-cost: recorded {recorded} of {declared} declared accounts ({not_opted_in} not opted in, {skipped} skipped)"
+
+
 _NO_ACTIVITY_ACCOUNT_SKIP_STEM = "account-2 has no local corpus activity in this run's scope for this branch"
 _GLOB_RESCOPE_HINT = (
     "; a bare --force re-scopes the row to this repo, so pass the same --projects glob to keep its scope"
@@ -371,6 +379,21 @@ def _assert_one_temp_file_in_directory_with_command_prefix_and_removed(
     assert created_paths[0].name.startswith(_TEMP_FILE_PREFIX), created_paths[0].name
     assert created_paths[0].parent == directory, (created_paths[0].parent, directory)
     assert not created_paths[0].exists(), created_paths[0]
+
+
+# Slugs built through scope._path_to_project_slug, so none hand-types the worktree infix.
+_MAIN_SLUG = scope._path_to_project_slug("/srv/checkouts/repo")
+_LIVE_UNDER_PREFIX_SLUG = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/live")
+_LIVE_ELSEWHERE_SLUG = scope._path_to_project_slug("/srv/checkouts/elsewhere")
+_REMOVED_SLUG = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/gone")
+
+
+def _stub_repo_slugs(monkeypatch, live_slugs: list[str] | None = None) -> None:
+    """Resolve this checkout's live worktrees without git: `live_slugs`, by default the main worktree, one under
+    .claude/worktrees/, and one elsewhere."""
+    if live_slugs is None:
+        live_slugs = [_MAIN_SLUG, _LIVE_UNDER_PREFIX_SLUG, _LIVE_ELSEWHERE_SLUG]
+    monkeypatch.setattr(scope, "_repo_scoped_project_slugs", lambda command_label="skill-invocation": list(live_slugs))
 
 
 def _pr_cost_args(

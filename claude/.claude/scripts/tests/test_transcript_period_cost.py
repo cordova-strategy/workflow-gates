@@ -25,9 +25,32 @@ import yaml
 from helpers import HOOKS_DIR, REPO_ROOT, SKILLS_DIR
 from transcript_analysis import corpus, cost, gh_cli, period_cost, pr_cost_ledger, pricing, scope
 
+from ._period_cost_helpers import (
+    _DEADLINE,
+    _DEFAULT_BRANCH,
+    _DEFAULT_CWD,
+    _GIT_ARGV_PREFIX,
+    _MODEL,
+    _OUTPUT_TOKENS_PER_DOLLAR,
+    _TODAY,
+    _UNDETERMINED_REPOSITORY_GROUP,
+    _UNLINKED_WORK_LABEL,
+    _completed,
+    _fake_period_cost_run,
+    _group_blocks,
+    _hand_priced,
+    _install_fake,
+    _lines_for,
+    _parsed_rows,
+    _project_directories_line,
+    _run_report,
+    _stamp,
+    _window,
+    _write_session,
+)
+from ._transcript_archive_helpers import coverage_note_text, coverage_warning_text
 from .conftest import (
     _TASK_NOTIFICATION_TEXT,
-    _dollars_per_output_token,
     _priced,
     _record_ids_in_dollars,
     _signed_priced_turn,
@@ -50,18 +73,8 @@ _REAL_SUBPROCESS_RUN = subprocess.run
 _REAL_UTC_TODAY = period_cost._utc_today
 _REAL_MONOTONIC = period_cost._monotonic
 
-_TODAY = date(2026, 10, 2)
-_MODEL = "claude-sonnet-5"
-_OUTPUT_TOKENS_PER_DOLLAR = round(1 / _dollars_per_output_token(_MODEL))
-assert _OUTPUT_TOKENS_PER_DOLLAR * _dollars_per_output_token(_MODEL) == pytest.approx(1), (
-    f"{_MODEL}'s output rate no longer divides a dollar into whole tokens; hand-priced turns need a whole-dollar token count"
-)
-_DEFAULT_CWD = "/srv/work/checkout"
-_DEFAULT_BRANCH = "main"
 _FEATURE_BRANCH = "feature-x"
 _GH_TOKEN_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
-# The leading argv of every git child the origin resolver runs, up to and including the -C flag whose value is the directory.
-_GIT_ARGV_PREFIX = ["git", "--no-pager", "-c", "safe.bareRepository=explicit", "-C"]
 
 
 class _Which:
@@ -135,11 +148,6 @@ def projects_dir(tmp_path):
 # ---------------------------------------------------------------------------
 # Record builders
 # ---------------------------------------------------------------------------
-
-
-def _stamp(position: int, day: int = 15) -> str:
-    """A strictly increasing UTC timestamp: one minute per position within a day, positions below 1440."""
-    return f"2026-09-{day:02d}T{position // 60:02d}:{position % 60:02d}:00.000Z"
 
 
 def _epoch(position: int, day: int = 15) -> float:
@@ -230,36 +238,6 @@ def _identity(number_text: str, owner_repo: str = "acme/widgets") -> str:
     return f"{owner_repo}#{number_text}"
 
 
-def _hand_priced(
-    position: int,
-    dollars: int = 1,
-    *,
-    branch: str | None = _DEFAULT_BRANCH,
-    cwd: str | None = _DEFAULT_CWD,
-    day: int = 15,
-    sidechain: bool = False,
-    content: list | None = None,
-    model: str = _MODEL,
-    request_id: str | None = None,
-) -> dict:
-    """A priced turn that costs exactly `dollars` on the fixture model."""
-    rec = _priced(
-        model,
-        output=_OUTPUT_TOKENS_PER_DOLLAR * dollars,
-        ts=_stamp(position, day),
-        branch=branch or "",
-        content=content,
-        request_id=request_id,
-    )
-    if branch is None:
-        del rec["gitBranch"]
-    if cwd is not None:
-        rec["cwd"] = cwd
-    if sidechain:
-        rec["isSidechain"] = True
-    return rec
-
-
 def _signed(
     record_id: int,
     position: int,
@@ -285,21 +263,10 @@ def _ids(dollars: float) -> frozenset[int]:
     return _record_ids_in_dollars(dollars, _MODEL)
 
 
-def _write_session(projects: Path, dir_name: str, records: list[dict], session_id: str = "session-1") -> Path:
-    project = projects / dir_name
-    project.mkdir(parents=True, exist_ok=True)
-    _write_jsonl(project / f"{session_id}.jsonl", records)
-    return project / f"{session_id}.jsonl"
-
-
 def _make_dir(base: Path, *parts: str) -> str:
     path = base.joinpath(*parts)
     path.mkdir(parents=True, exist_ok=True)
     return str(path)
-
-
-def _window(since: str = "2026-09-01", until: str = "2026-09-30", today: date = _TODAY):
-    return period_cost._validated_window(Namespace(since=since, until=until, sample=False), today)
 
 
 def _totals(*sessions: list[dict], since: str = "2026-09-01", until: str = "2026-09-30"):
@@ -345,83 +312,6 @@ def _listed_pr(number: int, branch: str, *, title: str = "A change", state: str 
         "headRefName": branch,
         "isCrossRepository": cross_repo,
     }
-
-
-def _completed(cmd, returncode: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess:
-    return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
-
-
-def _fake_period_cost_run(
-    *,
-    origins_by_dir: dict,
-    pr_lists_by_repo: dict,
-    hosts_without_working_login=(),
-    list_failure_stderr_by_repo: dict | None = None,
-    list_stdout_override_by_repo: dict | None = None,
-    call_log: list | None = None,
-    env_log: list | None = None,
-):
-    """A subprocess.run double answering exactly the three command shapes period-cost issues, and raising
-    AssertionError on any other -- `gh repo view`, `gh pr view`, and a `gh auth status` for github.com included.
-
-    git ... remote get-url origin answers from origins_by_dir (a str is the URL, an exception instance is raised) and
-    exits 2 for an unknown directory; gh auth status exits 1 for a host in hosts_without_working_login; gh pr list is
-    keyed by its host-qualified --repo argument and returns only the requested --json fields. Repositories named in
-    list_failure_stderr_by_repo fail with that stderr, and list_stdout_override_by_repo replaces a repository's stdout.
-    env_log, when given, receives one (argv prefix, effective environment) pair per gh call: the explicit env argument,
-    or a copy of os.environ for a call that passes none, as a real child would inherit it.
-    """
-    failures = list_failure_stderr_by_repo or {}
-    overrides = list_stdout_override_by_repo or {}
-
-    def fake_run(cmd, *args, **kwargs):
-        if call_log is not None:
-            call_log.append(list(cmd))
-        env = kwargs.get("env")
-        if (
-            len(cmd) == 9
-            and cmd[:5] == _GIT_ARGV_PREFIX
-            and cmd[6:] == ["remote", "get-url", "origin"]
-        ):
-            assert env is not None, "the git child must get an explicit environment"
-            leaked = set(env) & (set(gh_cli._GIT_REPOSITORY_LOCAL_ENV_VARS) | set(gh_cli._GH_TOKEN_ENV_VARS))
-            assert not leaked, f"git child environment leaks {sorted(leaked)}"
-            assert "GIT_CEILING_DIRECTORIES" in env
-            origin = origins_by_dir.get(cmd[5])
-            if isinstance(origin, BaseException):
-                raise origin
-            if origin is None:
-                return _completed(cmd, returncode=2, stderr="fatal: not a git repository\n")
-            return _completed(cmd, stdout=f"{origin}\n")
-        if len(cmd) == 5 and cmd[:4] == ["gh", "auth", "status", "--hostname"]:
-            assert cmd[4] != "github.com", "github.com repositories are listed with no auth check"
-            assert env is not None and not set(env) & set(gh_cli._GH_TOKEN_ENV_VARS)
-            if env_log is not None:
-                env_log.append((tuple(cmd[:3]), env))
-            return _completed(cmd, returncode=1 if cmd[4] in hosts_without_working_login else 0)
-        if cmd[:3] == ["gh", "pr", "list"]:
-            if env_log is not None:
-                env_log.append((tuple(cmd[:3]), dict(os.environ) if env is None else env))
-            assert cmd[cmd.index("--state") + 1] == "all"
-            assert cmd[cmd.index("--limit") + 1] == "1000"
-            repo = cmd[cmd.index("--repo") + 1]
-            assert repo in pr_lists_by_repo or repo in failures or repo in overrides, f"unexpected list for {repo}"
-            if repo in failures:
-                return _completed(cmd, returncode=1, stderr=failures[repo])
-            if repo in overrides:
-                return _completed(cmd, stdout=overrides[repo])
-            fields = cmd[cmd.index("--json") + 1].split(",")
-            return _completed(cmd, stdout=json.dumps([{name: pr[name] for name in fields} for pr in pr_lists_by_repo[repo]]))
-        raise AssertionError(f"unexpected command: {cmd!r}")
-
-    return fake_run
-
-
-def _install_fake(monkeypatch, **kwargs) -> list:
-    """Install _fake_period_cost_run and return its call log."""
-    call_log: list = []
-    monkeypatch.setattr(subprocess, "run", _fake_period_cost_run(call_log=call_log, **kwargs))
-    return call_log
 
 
 # ---------------------------------------------------------------------------
@@ -1948,8 +1838,8 @@ class TestFallbackNotices:
         [
             pytest.param(_WIDGETS, "acme/widgets", id="directory_resolves_on_github"),
             pytest.param(_TOOLS, "ghe.example/acme/tools", id="directory_resolves_on_another_host"),
-            pytest.param(_UNRESOLVED, "Repository not determined", id="directory_unresolved"),
-            pytest.param(_NOT_CHECKED, "Repository not determined", id="directory_not_checked"),
+            pytest.param(_UNRESOLVED, _UNDETERMINED_REPOSITORY_GROUP, id="directory_unresolved"),
+            pytest.param(_NOT_CHECKED, _UNDETERMINED_REPOSITORY_GROUP, id="directory_not_checked"),
         ],
     )
     def test_an_unidentified_window_notice_names_the_group_its_directory_resolved_to_else_the_undetermined_group(
@@ -2418,7 +2308,7 @@ class TestAssembleGroups:
 
         (group,) = assembly.groups
         assert group.undetermined is True
-        assert group.display_name == "Repository not determined"
+        assert group.display_name == _UNDETERMINED_REPOSITORY_GROUP
         assert assembly.directories_not_checked is True
         undetermined = assembly.undetermined
         assert dict(undetermined.not_checked_directory_dollars) == {_UNCHECKED_DIR: 2.0}
@@ -2536,7 +2426,7 @@ def _other_row(dollars: float, label: str = "Work not linked to a listed PR", **
 
 
 def _undetermined_group(dollars: float):
-    return _group("Repository not determined", _other_row(dollars, "Work not linked to a repository"), undetermined=True)
+    return _group(_UNDETERMINED_REPOSITORY_GROUP, _other_row(dollars, _UNLINKED_WORK_LABEL), undetermined=True)
 
 
 def _render(groups, *, flags=None, window=None):
@@ -2693,7 +2583,7 @@ class TestRenderSlackReport:
         assert [lines[index] for index in name_indexes] == [
             "*acme/billing-api*",
             "*acme/widgets*",
-            "*Repository not determined*",
+            f"*{_UNDETERMINED_REPOSITORY_GROUP}*",
         ]
         blank_indexes = [index for index, line in enumerate(lines[: total_index + 1]) if line == ""]
         assert blank_indexes == [index - 1 for index in name_indexes] + [total_index - 1]
@@ -2710,7 +2600,7 @@ class TestRenderSlackReport:
             # Zero repositories here catches a blank-line gate keyed on repository count, not displayed-group count.
             pytest.param(
                 [_undetermined_group(0.5)],
-                "*Repository not determined*",
+                f"*{_UNDETERMINED_REPOSITORY_GROUP}*",
                 "*Total: $0.50*",
                 id="only_the_undetermined_group",
             ),
@@ -2763,7 +2653,7 @@ class TestRenderSlackReport:
         lines = _render(groups).splitlines()
 
         names = [line for line in lines if line.startswith("*") and not line.startswith(("*Claude", "*Total"))]
-        assert names == ["*acme/widgets*", "*ghe.example/acme/tools*", "*zeta/app*", "*Repository not determined*"]
+        assert names == ["*acme/widgets*", "*ghe.example/acme/tools*", "*zeta/app*", f"*{_UNDETERMINED_REPOSITORY_GROUP}*"]
         first_fence = lines.index("```")
         first_block_rows = lines[first_fence + 2 : lines.index("```", first_fence + 1)]
         assert [row[: row.index("  ")] for row in first_block_rows] == ["#9", "#10", "Rev #1", "Rev #2", "Other"]
@@ -2781,7 +2671,7 @@ class TestRenderSlackReport:
     def test_an_undetermined_group_below_half_a_cent_behaves_the_same(self):
         report = _render([_group("acme/widgets", _pr_row(1, "x", 1.0)), _undetermined_group(0.004)])
 
-        assert "Repository not determined" not in report
+        assert _UNDETERMINED_REPOSITORY_GROUP not in report
         assert "*Total: $1.00*" in report.splitlines()
 
     def test_when_every_row_is_below_half_a_cent_the_second_no_table_variant_renders(self):
@@ -2866,7 +2756,7 @@ class TestRenderSlackReport:
             "_+ Also has spend outside this period, which is not counted here._",
             "_? A review's end was not recorded, so a marked row may include later work that belongs to another row._",
             _SCOPE_NOTE,
-            "_Note: no Claude Code records were found before 2026-09-10; spend before that date, if any, is not included._",
+            coverage_note_text("2026-09-10"),
             "_Note: some session records could not be read and are left out, so these figures may understate the spend._",
             "_Note: some usage could not be priced or dated and is left out, so these figures understate the spend._",
             (
@@ -3046,9 +2936,12 @@ class TestGoldenSample:
 # ---------------------------------------------------------------------------
 
 _WINDOW_SINCE_TS = _window("2026-09-01", "2026-09-30").since_ts
+_WINDOW_UNTIL_EPOCH = _window("2026-09-01", "2026-09-30").until_epoch
 
 
 def _facts(**overrides):
+    """Facts of a quiet run. `earliest_ts` defaults to the window start, because `dated_usage_in_period=True` with no
+    live dated record would fire COVERAGE WARNING for usage the archive holds."""
     fields = dict(
         account_source="CLAUDE_CONFIG_DIR",
         project_directories=2,
@@ -3063,7 +2956,8 @@ def _facts(**overrides):
         unlinked_cents=Decimal("2.00"),
         total_cents=Decimal("10.00"),
         since_ts=_WINDOW_SINCE_TS,
-        earliest_ts=None,
+        until_epoch=_WINDOW_UNTIL_EPOCH,
+        earliest_ts=_WINDOW_SINCE_TS,
         undated_turns=0,
         invalid_usage_records=0,
         unpriced_tokens={},
@@ -3076,11 +2970,6 @@ def _facts(**overrides):
     )
     fields.update(overrides)
     return period_cost._NoticeFacts(**fields)
-
-
-def _lines_for(lines: list[str], tag: str) -> list[str]:
-    prefix = f"period-cost: {tag}: "
-    return [line[len(prefix) :] for line in lines if line.startswith(prefix)]
 
 
 def _widgets_breakdown(**fields):
@@ -3097,7 +2986,7 @@ _TRIGGERS_BY_TAG = {
     period_cost._NOTICE_SCOPE: {},
     period_cost._NOTICE_SHARING: {},
     period_cost._NOTICE_COVERAGE_WARNING: {"earliest_ts": _WINDOW_SINCE_TS + 86401},
-    period_cost._NOTICE_NO_ACTIVITY: {"table_shown": False, "dated_usage_in_period": False},
+    period_cost._NOTICE_NO_ACTIVITY: {"table_shown": False, "dated_usage_in_period": False, "earliest_ts": None},
     period_cost._NOTICE_EXCLUDED_SPEND: {"unpriced_tokens": {"claude-x": 1234}},
     period_cost._NOTICE_STALE_PRICING: {"stale_models": (("claude-sonnet-5", date(2026, 9, 1)),)},
     period_cost._NOTICE_PRICING_INTEGRITY: {"pricing_integrity": True},
@@ -3142,7 +3031,7 @@ class TestNoticeLines:
 
         assert _lines_for(at_limit, period_cost._NOTICE_COVERAGE_WARNING) == []
         (line,) = _lines_for(past_limit, period_cost._NOTICE_COVERAGE_WARNING)
-        assert line.startswith("no Claude Code records were found before 2026-09-02;")
+        assert line == coverage_warning_text("2026-09-02")
         assert "retention deleted older transcripts" in line
 
     @pytest.mark.parametrize("count,fires", [(999, False), (1000, True)])
@@ -3165,9 +3054,7 @@ class TestNoticeLines:
 
         second = _lines_for(period_cost._notice_lines(facts), period_cost._NOTICE_SCOPE)[1]
 
-        assert second == (
-            "project directories: 4; transcripts: 9; read failures: at least 2 (subagent files are not counted in that floor)"
-        )
+        assert second == _project_directories_line(4, 9, 2)
 
     def test_scope_line_three_lists_resolved_repositories_largest_first_with_the_unresolved_counts(self):
         facts = _facts(
@@ -3200,7 +3087,7 @@ class TestNoticeLines:
 
         assert len(scope_lines) == 4
         assert scope_lines[3] == (
-            f"Unlinked: ${unlinked} of ${total} ({percent}%) is in Other rows or Repository not determined."
+            f"Unlinked: ${unlinked} of ${total} ({percent}%) is in Other rows or {_UNDETERMINED_REPOSITORY_GROUP}."
         )
 
     def test_scope_line_four_is_absent_when_no_table_is_shown_and_scope_never_prints_a_fifth_line(self):
@@ -3414,7 +3301,7 @@ class TestNoticeLines:
         )
 
     def test_other_breakdown_prints_the_undetermined_parts_as_a_count_and_dollars_each(self):
-        breakdown = period_cost._OtherBreakdown(display_name="Repository not determined")
+        breakdown = period_cost._OtherBreakdown(display_name=_UNDETERMINED_REPOSITORY_GROUP)
         breakdown.unresolved_directory_dollars.update({"/srv/a": 1.0, "/srv/b": 0.2})
         breakdown.not_checked_directory_dollars.update({"/srv/c": 0.1})
         breakdown.no_anchor_records = 5
@@ -3425,7 +3312,7 @@ class TestNoticeLines:
         )
 
         assert line == (
-            "Repository not determined: unresolved directories 2 ($1.20); directories not checked before the time limit 1"
+            f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 2 ($1.20); directories not checked before the time limit 1"
             " ($0.10); records with no recorded directory 5 ($0.30)"
         )
         assert "/srv" not in line
@@ -4011,19 +3898,7 @@ class TestStaleBranchAfterAWorktreeEntry:
 # Report level: _period_cost_report over JSONL sessions, the fake, and a topology of repositories
 # ---------------------------------------------------------------------------
 
-_DEADLINE = 540.0
 _FIRST_DAY = 1  # Records on the period's first day keep the coverage warning quiet.
-
-
-def _run_report(projects_root=None, *, window=None, today=_TODAY, deadline=_DEADLINE, account_source="CLAUDE_CONFIG_DIR"):
-    """(stdout report, stderr notice lines) of _period_cost_report for the fixture account."""
-    return period_cost._period_cost_report(
-        window or _window(),
-        today,
-        deadline,
-        projects_root or period_cost._projects_root(),
-        account_source,
-    )
 
 
 class _Turns:
@@ -4045,37 +3920,6 @@ class _Turns:
             self.ids_by_label[label] = record_id
             return _signed(record_id, position, day=self.day, **kwargs)
         return _hand_priced(position, dollars, day=self.day, **kwargs)
-
-
-def _group_blocks(report: str) -> dict[str, list[str]]:
-    """Each group's name line mapped to the code-block lines under it (the header row first)."""
-    lines = report.splitlines()
-    blocks: dict[str, list[str]] = {}
-    for index, line in enumerate(lines):
-        if line.startswith("*") and line.endswith(("*", ")")) and lines[index + 1] == "```":
-            name = line[1:].split("*")[0]
-            end = lines.index("```", index + 2)
-            blocks[name] = lines[index + 2 : end]
-    return blocks
-
-
-_ROW_TAIL_RE = re.compile(r"^(?P<status>[a-z]*)\s*(?P<cost>\$[\d,]+\.\d\d)\s*(?P<markers>[+?]*)$")
-
-
-def _parsed_rows(report: str) -> dict[str, list[tuple[str, str, str, str, str]]]:
-    """Per group, each row as (label, title, status, cost, markers), cut by the header row's column offsets."""
-    parsed: dict[str, list[tuple[str, str, str, str, str]]] = {}
-    for name, block in _group_blocks(report).items():
-        header, *rows = block
-        title_at, status_at = header.index("Title"), header.index("Status")
-        parsed[name] = []
-        for row in rows:
-            tail = _ROW_TAIL_RE.match(row[status_at:])
-            assert tail is not None, row
-            parsed[name].append(
-                (row[:title_at].strip(), row[title_at:status_at].strip(), tail["status"], tail["cost"], tail["markers"])
-            )
-    return parsed
 
 
 class _Topology:
@@ -4197,8 +4041,8 @@ class _Topology:
         "ghe.example/acme/tools": [("#1", "Tools b", "open", "$2.00", ["s10"])],
         "other-org/other-repo": [("Rev #55", "Review: Review target", "merged", "$6.00", ["s6_review"])],
         "zeta/app": [("#3", "Zeta fix", "open", "$1.00", ["s9"])],
-        "Repository not determined": [
-            ("Other", "Work not linked to a repository", "", "$3.00", ["s11_removed", "s12_no_cwd", "s13_plain"]),
+        _UNDETERMINED_REPOSITORY_GROUP: [
+            ("Other", _UNLINKED_WORK_LABEL, "", "$3.00", ["s11_removed", "s12_no_cwd", "s13_plain"]),
         ],
     }
 
@@ -4237,7 +4081,7 @@ class TestTopologyReport:
             "*ghe.example/acme/tools*",
             "*other-org/other-repo*",
             "*zeta/app*",
-            "*Repository not determined*",
+            f"*{_UNDETERMINED_REPOSITORY_GROUP}*",
         ]
         assert lines[-1] == _CAVEAT_LINE
 
@@ -4298,12 +4142,14 @@ class TestTopologyReport:
 
         report, notices = _run_report()
 
-        assert _parsed_rows(report)["Repository not determined"] == [
-            ("Other", "Work not linked to a repository", "", "$3.00", ""),
+        assert _parsed_rows(report)[_UNDETERMINED_REPOSITORY_GROUP] == [
+            ("Other", _UNLINKED_WORK_LABEL, "", "$3.00", ""),
         ]
-        (breakdown,) = (line for line in _lines_for(notices, "OTHER BREAKDOWN") if line.startswith("Repository not determined:"))
+        (breakdown,) = (
+            line for line in _lines_for(notices, "OTHER BREAKDOWN") if line.startswith(f"{_UNDETERMINED_REPOSITORY_GROUP}:")
+        )
         assert breakdown == (
-            "Repository not determined: unresolved directories 2 ($2.00); records with no recorded directory 1 ($1.00)"
+            f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 2 ($2.00); records with no recorded directory 1 ($1.00)"
         )
 
     def test_the_stdout_holds_no_notice_tag_and_no_period_cost_prefix_and_the_notices_hold_scope_and_sharing(self, topology):
@@ -4322,15 +4168,12 @@ class TestTopologyReport:
         _report, notices = _run_report()
 
         first, counts, repositories, unlinked = _lines_for(notices, "SCOPE")
-        assert counts == (
-            "project directories: 15; transcripts: 15; read failures: at least 0 (subagent files are not counted in that"
-            " floor)"
-        )
+        assert counts == _project_directories_line(15, 15, 0)
         assert repositories.startswith("resolved repositories: 9 (")
         assert repositories.endswith(
             "unresolved directories: 2; directories not checked before the time limit: 0; records with no recorded directory: 1"
         )
-        assert unlinked == "Unlinked: $11.00 of $42.00 (26%) is in Other rows or Repository not determined."
+        assert unlinked == f"Unlinked: $11.00 of $42.00 (26%) is in Other rows or {_UNDETERMINED_REPOSITORY_GROUP}."
 
     def test_gh_is_looked_for_once_each_other_host_is_checked_once_and_only_repositories_with_candidates_or_reviews_are_listed(
         self,
@@ -4400,7 +4243,7 @@ class TestSubagentFiles:
 
         assert _parsed_rows(report) == {"acme/alpha": [("#10", "Alpha feature", "open", "$6.00", "")]}
         assert [cmd[5] for cmd in call_log if cmd[0] == "git"] == [alpha]
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 1; transcripts: 1; read failures: at least 0")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 0)
 
 
 _RESOLVE_ERRORS = [
@@ -4448,7 +4291,7 @@ class TestContainedSessionsResolveFailures:
         assert (tally.dropped, tally.transcripts) == (1, 1)
 
 
-_UNDETERMINED_OTHER_ROW = ("Other", "Work not linked to a repository", "", "$3.00", "")
+_UNDETERMINED_OTHER_ROW = ("Other", _UNLINKED_WORK_LABEL, "", "$3.00", "")
 
 
 class TestRepositoryReachedOnlyByMovedOnSpend:
@@ -4497,7 +4340,7 @@ class TestRepositoryReachedOnlyByMovedOnSpend:
 
         rows = _parsed_rows(report)
         assert rows["acme/alpha"] == [("Other", "Work not linked to a listed PR", "", "$2.00", "")]
-        successor_group = "acme/beta" if successor == "other_repository" else "Repository not determined"
+        successor_group = "acme/beta" if successor == "other_repository" else _UNDETERMINED_REPOSITORY_GROUP
         assert rows[successor_group] == successor_group_rows
         listed = [cmd[cmd.index("--repo") + 1] for cmd in call_log if cmd[:3] == ["gh", "pr", "list"]]
         assert listed == (["github.com/acme/beta"] if successor == "other_repository" else [])
@@ -4619,7 +4462,7 @@ class TestDirectoriesOnlyAKeyCarriesAreResolved:
         assert git_directories == [in_period_clone]
         rows = _parsed_rows(report)
         assert [row[3] for row in rows["acme/widgets"]] == ["$2.00"]
-        assert "Repository not determined" not in rows
+        assert _UNDETERMINED_REPOSITORY_GROUP not in rows
 
 
 class TestResolutionFailures:
@@ -4670,16 +4513,13 @@ class TestResolutionFailures:
         report, notices = _run_report()
 
         assert _parsed_rows(report) == {
-            "Repository not determined": [("Other", "Work not linked to a repository", "", "$10.00", "")]
+            _UNDETERMINED_REPOSITORY_GROUP: [("Other", _UNLINKED_WORK_LABEL, "", "$10.00", "")]
         }
         assert "*Total: $10.00*" in report.splitlines()
         counts = _lines_for(notices, "SCOPE")[1]
         # 9 session projects + real-session = 10 spend-bearing directories, the in-root alias adds none; the empty,
         # unreadable, and outside-root directories yield no priced transcript.
-        assert counts == (
-            "project directories: 10; transcripts: 10; read failures: at least 2 (subagent files are not counted in that"
-            " floor)"
-        )
+        assert counts == _project_directories_line(10, 10, 2)
         assert "Note: some session records could not be read" in report
 
     def test_a_symlink_to_an_in_root_transcript_is_priced_once(self, projects_dir, tmp_path, monkeypatch):
@@ -4699,7 +4539,7 @@ class TestResolutionFailures:
 
         assert "*Total: $3.00*" in report.splitlines()
         assert "Note: some session records could not be read" not in report
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 1; transcripts: 1;")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(1, 1, 0)
 
     def test_an_outside_root_drop_alone_sets_the_read_failure_floor_and_note_six_but_no_scan_gap(
         self, projects_dir, tmp_path, monkeypatch
@@ -4713,7 +4553,7 @@ class TestResolutionFailures:
 
         report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 0; transcripts: 0; read failures: at least 1 (")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 1)
         assert (
             "_Note: some session records could not be read and are left out, so these figures may understate the spend._"
             in report.splitlines()
@@ -4726,7 +4566,7 @@ class TestResolutionFailures:
 
         report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 0; transcripts: 0; read failures: at least 1 (")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 1)
         assert (
             "_Note: some session records could not be read and are left out, so these figures may understate the spend._"
             in report.splitlines()
@@ -5009,9 +4849,7 @@ class TestVariantSelection:
         report, notices = _run_report()
 
         assert report.splitlines()[2].startswith("No Claude Code usage was found")
-        assert _lines_for(notices, "SCOPE")[1] == (
-            "project directories: 0; transcripts: 0; read failures: at least 0 (subagent files are not counted in that floor)"
-        )
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 0)
 
     def test_a_projects_path_that_is_a_file_is_an_empty_scope(self, tmp_path):
         root = period_cost._projects_root()
@@ -5020,7 +4858,7 @@ class TestVariantSelection:
 
         _report, notices = _run_report()
 
-        assert _lines_for(notices, "SCOPE")[1].startswith("project directories: 0; transcripts: 0; read failures: at least 0")
+        assert _lines_for(notices, "SCOPE")[1] == _project_directories_line(0, 0, 0)
 
 
 class TestNoticesAtReportLevel:
@@ -5131,7 +4969,7 @@ class TestNoticesAtReportLevel:
             "acme/widgets: unlinked branches no-pr-yet ($1.00); default-branch, detached, and unbranched spend $2.00;"
             " leading default-branch spend from sessions whose successor directory did not resolve to this repository $1.00;"
             " unidentified reviews started 2026-09-01 ($3.00)",
-            "Repository not determined: unresolved directories 1 ($1.00); records with no recorded directory 2 ($3.00)",
+            f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 1 ($1.00); records with no recorded directory 2 ($3.00)",
         ]
 
     def test_a_directory_not_checked_before_the_deadline_prints_note_thirteen_and_its_breakdown_part(
@@ -5159,7 +4997,7 @@ class TestNoticesAtReportLevel:
             "directories not checked before the time limit: 2; records with no recorded directory: 0"
         )
         assert any(
-            line.startswith("Repository not determined: directories not checked before the time limit 2 (")
+            line.startswith(f"{_UNDETERMINED_REPOSITORY_GROUP}: directories not checked before the time limit 2 (")
             for line in _lines_for(notices, "OTHER BREAKDOWN")
         )
 
@@ -5187,14 +5025,14 @@ class TestNoticesAtReportLevel:
 
         report, notices = _run_report()
 
-        assert _parsed_rows(report)["Repository not determined"] == [
-            ("Other", "Work not linked to a repository", "", "$2.00", "")
+        assert _parsed_rows(report)[_UNDETERMINED_REPOSITORY_GROUP] == [
+            ("Other", _UNLINKED_WORK_LABEL, "", "$2.00", "")
         ]
         assert _parsed_rows(report)["acme/billing-api"][0][:4] == ("#30", "Billing feature x", "open", "$3.00")
         assert _lines_for(notices, "SCOPE")[2].endswith(
             "unresolved directories: 1; directories not checked before the time limit: 0; records with no recorded directory: 0"
         )
-        assert "Repository not determined: unresolved directories 1 ($2.00)" in _lines_for(notices, "OTHER BREAKDOWN")
+        assert f"{_UNDETERMINED_REPOSITORY_GROUP}: unresolved directories 1 ($2.00)" in _lines_for(notices, "OTHER BREAKDOWN")
         assert not any("time limit" in line for line in report.splitlines())
 
     def test_a_list_that_reaches_the_gh_limit_prints_note_eleven_and_the_limit_notice(self, tmp_path, projects_dir, monkeypatch):
@@ -5252,11 +5090,8 @@ class TestNoticesAtReportLevel:
         report, notices = _run_report()
 
         (line,) = _lines_for(notices, "COVERAGE WARNING")
-        assert line.startswith("no Claude Code records were found before 2026-09-15;")
-        assert (
-            "_Note: no Claude Code records were found before 2026-09-15; spend before that date, if any, is not included._"
-            in report.splitlines()
-        )
+        assert line == coverage_warning_text("2026-09-15")
+        assert coverage_note_text("2026-09-15") in report.splitlines()
 
     def test_a_row_that_rounds_to_nothing_is_omitted_from_the_rows_and_prints_note_ten(
         self, tmp_path, projects_dir, monkeypatch
@@ -5825,8 +5660,8 @@ class TestCommandWiring:
         _report, notices = self._run_command(capsys)
 
         assert _lines_for(notices, "SCOPE")[0] == (
-            "only the active account's projects directory is read, taken from CLAUDE_CONFIG_DIR; the declared-roots file is"
-            " not read"
+            "only the active account's projects directory and its transcript archive are read, taken from CLAUDE_CONFIG_DIR;"
+            " the declared-roots file is not read"
         )
 
     @pytest.mark.parametrize("config_dir_value", [None, ""], ids=["unset", "empty"])
@@ -5845,10 +5680,10 @@ class TestCommandWiring:
 
         scope_lines = _lines_for(notices, "SCOPE")
         assert scope_lines[0] == (
-            "only the active account's projects directory is read, taken from the default config directory; the"
-            " declared-roots file is not read"
+            "only the active account's projects directory and its transcript archive are read, taken from the default"
+            " config directory; the declared-roots file is not read"
         )
-        assert scope_lines[1].startswith("project directories: 3; transcripts: 3;")
+        assert scope_lines[1] == _project_directories_line(3, 3, 0)
         assert "*Total: $9.00*" in report
 
     @pytest.mark.parametrize(

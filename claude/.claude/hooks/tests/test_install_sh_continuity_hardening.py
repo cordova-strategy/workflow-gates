@@ -24,7 +24,7 @@ def _extract_hardening_block() -> str:
     """Return the ~/.claude / ~/.claude.json chmod block from install.sh.
 
     Strategy: extract only the hardening block and run it in isolation,
-    same approach as test_install_sh_timeout_warning.py — avoids stubbing
+    same approach as test_install_sh_timeout_binary_check.py — avoids stubbing
     all of install.sh's runtime dependencies (stow, claude, gh, jq, etc.)
     just to reach this block.
 

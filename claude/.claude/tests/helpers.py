@@ -679,6 +679,23 @@ def install_shell_exec_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subprocess, "run", guarded_run)
 
 
+# An absolute HOME whose branch-records archive root is absent, which no test creates. The transcript readers read
+# no archive under it, so a test of an unrelated behavior never meets this machine's real archive.
+ARCHIVE_FREE_HOME = "/nonexistent/archive-free-home"
+
+
+def isolate_transcript_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the transcript readers' archive lookups to `ARCHIVE_FREE_HOME` and empty their per-process state.
+
+    The kept archive results and the archived-generation registry are module dicts, so each test starts with fresh ones.
+    """
+    from transcript_analysis import archived_sessions, corpus, scope
+
+    monkeypatch.setattr(scope, "_archive_home", lambda: ARCHIVE_FREE_HOME)
+    monkeypatch.setattr(archived_sessions, "_KEPT_ARCHIVES", {})
+    monkeypatch.setattr(corpus, "_ARCHIVED_GENERATIONS", {})
+
+
 def run_hook(
     hook: Path,
     tool_input: dict,
@@ -1443,6 +1460,10 @@ READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate re
 MARKER_REFUSAL_EXIT_STATUS = 3
 # The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
 READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+# Starts the stderr line on which `pr-diff-against-base.sh --diff-file` prints the diff file's path.
+DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
+# Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
+DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
 
 
 def ready_for_review_run_record_name(session_id: str) -> str:

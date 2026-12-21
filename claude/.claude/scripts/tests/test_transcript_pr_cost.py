@@ -45,6 +45,7 @@ from ._pr_cost_helpers import (
     _ROUNDS_PER_PR_STEM,
     _SEEDED_MACHINE_IDENTITY,
     _UPGRADE_NOTICE_STEM,
+    _all_accounts_summary_line,
     _already_captured_line,
     _arrange_record_run,
     _arrange_round_run,
@@ -59,6 +60,7 @@ from ._pr_cost_helpers import (
     _ledger_rows,
     _make_mkstemp_create_0644,
     _merged_pr,
+    _not_opted_in_skip_line,
     _older_rule_row_of,
     _opt_in_pr_cost,
     _parse_pr_cost_export_row,
@@ -904,7 +906,7 @@ class TestPrCostRecordingConfigDirUnresolvable:
         assert not (acct_a / "pr-cost-ledger.tsv").exists()
         captured = capsys.readouterr()
         assert "account-1's config directory could not be resolved -- skipped" in captured.err
-        assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+        assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
 
 
 class TestPrCostRecordingKeyError:
@@ -1864,7 +1866,7 @@ class TestPrCostRecordDegradesOnBreakdownCheckFailure:
         assert first_account_rows[0]["model_breakdown"] is None
         assert second_account_rows[0]["model_breakdown"] is not None
         captured = capsys.readouterr()
-        assert "recorded 2 of 2 declared accounts" in captured.out
+        assert _all_accounts_summary_line(2, 2, 0, 0) in captured.out
         assert captured.err.strip().splitlines()[-1] == _count_line(1, "account-1 PR #1 (model_breakdown)")
 
     def test_forced_recapture_that_fails_its_check_appends_an_empty_cell_row_over_a_populated_one(
@@ -2306,7 +2308,7 @@ class TestPrCostOlderLedgerIsNotTouchedOutsideAConsentedWrite:
         pr_cost._pr_cost_report(_pr_cost_args(record=True, all_accounts=True), _NOW, roots)
 
         captured = capsys.readouterr()
-        assert "account-2 is not opted in" in captured.err
+        assert _not_opted_in_skip_line(2) in captured.err
         assert not_opted_in_ledger.read_bytes() == before_bytes
         assert list(not_opted_in_ledger.parent.glob(".pr-cost-ledger-*.tmp")) == []
         assert f"{_UPGRADE_NOTICE_STEM}account-2" not in captured.err
@@ -3574,7 +3576,7 @@ class TestReviewRoundsForceGuardIntegration:
 
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
-        assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+        assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
         assert _force_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_LESS_COMPLETE) in captured.err.splitlines()
         assert _COUNT_LINE_STEM not in captured.err
         assert refused_ledger.read_bytes() == before_bytes

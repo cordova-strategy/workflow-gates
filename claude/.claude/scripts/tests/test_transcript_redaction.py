@@ -3,12 +3,14 @@ import os
 import re
 import shutil
 import subprocess
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
 from helpers import write_prewarmed_stub
 from transcript_analysis import redaction, scope
 
+from ._transcript_archive_helpers import build_archive_home, link_projects_to, write_archive_file
 from .conftest import (
     OTHER_REPOSITORY_CANARY_SKILL,
     _asst,
@@ -570,6 +572,33 @@ class TestBuildRedactMapDirectUnit:
         assert redact_map == {
             "aaa-phantom": "private-project-1",
             "zzz-phantom": "private-project-2",
+        }
+
+    def test_two_roots_sharing_an_ordinal_number_the_union_of_their_archived_labels_once(
+        self, tmp_path, monkeypatch,
+    ):
+        """Two config dirs whose `projects` resolve to one directory are two roots of one account, each with its own
+        archive, so numbering root by root would give two projects one placeholder."""
+        first_config_dir = tmp_path / "first_config"
+        second_config_dir = tmp_path / "second_config"
+        (first_config_dir / "projects" / "-home-user-livrepo").mkdir(parents=True)
+        _write_jsonl(first_config_dir / "projects" / "-home-user-livrepo" / "s.jsonl", [_asst("claude-sonnet-4-6")])
+        link_projects_to(second_config_dir, first_config_dir)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_archive_file(home, first_config_dir, "-home-user-onerepo/s.jsonl", [_asst("claude-sonnet-4-6")])
+        write_archive_file(home, second_config_dir, "-home-user-tworepo/s.jsonl", [_asst("claude-sonnet-4-6")])
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(first_config_dir))
+        roots = scope._resolve_cost_roots(
+            Namespace(extra_config_dirs=[str(second_config_dir)], no_redact=False), "cost",
+        )
+        assert len(roots) == 2
+
+        redact_map = redaction._build_redact_map(roots)
+
+        assert redact_map == {
+            (1, "livrepo"): "account-1/private-project-1",
+            (1, "onerepo"): "account-1/private-project-2",
+            (1, "tworepo"): "account-1/private-project-3",
         }
 
 

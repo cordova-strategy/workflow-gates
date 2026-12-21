@@ -1,7 +1,4 @@
-"""Unit tests for _lib.sh's worktree-collision-guard functions:
-_lib_worktree_collision_guard, _lib_worktree_lock_pid,
-_lib_resolve_claude_pid, _lib_worktree_lock_is_mine, and
-_lib_registered_live_sid.
+"""Unit tests for _lib.sh's worktree-collision-guard functions.
 
 Hook-level (subprocess-of-a-hook) coverage of the same guard lives in
 test_require_worktree_for_git_writes.py's and
@@ -21,6 +18,7 @@ from helpers import HOOKS_DIR, init_git_repo_with_commit, isolated_git_env
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
+    _DIFFERENT_WORKTREE_HINT_TEXT,
     _GIT_WORKTREE_UNLOCK_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
@@ -28,6 +26,7 @@ from .conftest import (
     _evicted_lock_claim_name,
     _guard_lock_file_bytes,
     _guard_lock_reason,
+    _held_by_live_process_deny_text,
     _live_claude_session_deny_text,
     _lock_file_bytes,
     _locked_file_bytes,
@@ -193,6 +192,23 @@ def _run_lock_is_mine(
         capture_output=True,
         text=True,
         env=env,
+        check=False,
+    )
+
+
+def _run_lock_holds_guard_reason(wt_git_dir: Path, pid: int, *session_ids: str) -> subprocess.CompletedProcess:
+    """Run _lib_worktree_lock_holds_guard_reason under `set -eu`, exiting with its own
+    return code. Each row's empty-stderr assertion is what separates an
+    unbound-variable abort from `return 1`. `session_ids` is empty or one id,
+    so a row can omit the optional argument."""
+    return subprocess.run(
+        [
+            "bash", "-c",
+            f'set -eu; . "{LIB_SH}"; _lib_worktree_lock_holds_guard_reason "$@" && rc=0 || rc=$?; exit "$rc"',
+            "_lib_worktree_lock_holds_guard_reason", str(wt_git_dir), str(pid), *session_ids,
+        ],
+        capture_output=True,
+        text=True,
         check=False,
     )
 
@@ -683,7 +699,8 @@ exec "{real_git}" "$@"
         result = _run_collision_guard(wt_path, common_dir, isolated_home, extra_env=counting_env)
 
         assert result.returncode == 1
-        assert _live_claude_session_deny_text(live_pid) in result.stdout, result.stdout
+        assert _held_by_live_process_deny_text(live_pid) in result.stdout, result.stdout
+        assert _DIFFERENT_WORKTREE_HINT_TEXT in result.stdout, result.stdout
         assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
         assert _locked_file_bytes(wt_path) == _lock_file_bytes(harness_lock)
         claims = list(Path(_git_dir(wt_path)).glob(_evicted_lock_claim_name("*", "*")))
@@ -692,6 +709,32 @@ exec "{real_git}" "$@"
             "the wrapper's own counter must have observed both the "
             "self-lock-check read and the diagnostic reread"
         )
+
+    def test_live_lock_with_noncanonical_guard_bytes_defers_to_engineer_not_wait(
+        self, isolated_home, tmp_path, live_pid
+    ):
+        """git's porcelain trims the trailing space, so the lock parses as a guard
+        lock for a live foreign session. Its raw bytes are not what the guard
+        writes, so it is not the guard's own lock and gets no wait advice."""
+        repo = tmp_path / "noncanonical-live-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "noncanonical-live-worktree"
+        _add_worktree(repo, wt_path, "noncanonical-live")
+        common_dir = _git_common_dir(repo)
+        _seed_session(isolated_home, "noncanonical-live-my-session")
+        noncanonical_reason = f"{_guard_lock_reason(live_pid, 'noncanonical-live-their-session')} "
+        Path(_git_dir(wt_path), "locked").write_bytes(_lock_file_bytes(noncanonical_reason))
+        lock_before = _locked_file_bytes(wt_path)
+
+        result = _run_collision_guard(wt_path, common_dir, isolated_home)
+
+        assert result.returncode == 1
+        assert _held_by_live_process_deny_text(live_pid, "noncanonical-live-their-session") in result.stdout, result.stdout
+        assert _DIFFERENT_WORKTREE_HINT_TEXT in result.stdout, result.stdout
+        assert _live_claude_session_deny_text(live_pid) not in result.stdout, result.stdout
+        assert _locked_file_bytes(wt_path) == lock_before
+        claims = list(Path(_git_dir(wt_path)).glob(_evicted_lock_claim_name("*", "*")))
+        assert claims == [], f"a live-holder deny must create no claim file, found {claims}"
 
     def test_verification_reread_naming_own_pid_with_other_session_still_denies(self, isolated_home, tmp_path):
         """Acquire-verify confirms the caller's own just-written content, so
@@ -850,13 +893,13 @@ exec "{real_git}" "$@"
 
     def test_reclaim_reread_shows_live_foreign_lock_still_denies(self, isolated_home, tmp_path, live_pid):
         """A race that opens only after the guard's diagnosis read, unlike
-        the earlier races in this class, which land at or before it: the window
-        between _lib_worktree_collision_guard's own diagnosis read and
-        _lib_worktree_reclaim_dead_lock's merged raw-lock-file
-        read-compare-unlink, which re-reads and validates the lock's
-        content in the same subprocess that removes it. If the lock this caller diagnosed as dead is replaced
-        by a genuinely live lock in exactly that window, the reclaim must
-        refuse to remove it -- fail closed -- rather than evicting a lock
+        the earlier races in this class, which land at or before it: the
+        window between _lib_worktree_collision_guard's own diagnosis read and
+        _lib_worktree_reclaim_dead_lock's raw-lock-file read-compare-unlink,
+        which re-reads and validates the lock's content with no git call
+        before it removes it. If the lock this caller diagnosed as dead is
+        replaced by a genuinely live lock in exactly that window, the reclaim
+        must refuse to remove it -- fail closed -- rather than evicting a lock
         it never actually diagnosed. Forced
         deterministically via a `git` wrapper that swaps the pre-locked
         dead-pid lock for a live foreign one immediately after the guard's
@@ -870,12 +913,12 @@ exec "{real_git}" "$@"
         performing the swap and echoes it unchanged afterward, mirroring
         test_self_race_on_write_attempt_still_allows_via_diagnostic_reread's
         capture-then-mutate-then-echo pattern rather than the swap-then-exec
-        pattern the other count-2 wrappers use. The merged reclaim reads the
-        raw lock file directly rather than re-reading porcelain, so no third
-        porcelain call happens on this path at all: the merged read itself
-        is what catches the swap, and the guard denies without ever
-        reaching _lib_worktree_acquire_lock's own porcelain-confirmed
-        re-acquisition, so the total call count stays at 2."""
+        pattern the other count-2 wrappers use. The reclaim reads the raw
+        lock file directly rather than re-reading porcelain, so that read is
+        what catches the swap and no third porcelain call happens. The guard
+        denies without ever reaching _lib_worktree_acquire_lock's own
+        porcelain-confirmed re-acquisition, so the total call count stays
+        at 2."""
         repo = tmp_path / "reclaim-reread-repo"
         init_git_repo_with_commit(repo)
         wt_path = tmp_path / "reclaim-reread-worktree"
@@ -926,34 +969,32 @@ exec "{real_git}" "$@"
             "dead pid"
         )
         assert int(counter_file.read_text()) == 2, (
-            "the merged reclaim path makes exactly 2 porcelain calls "
-            "(self-lock check, diagnosis) on this scenario, since the "
-            "raw-file read-compare-unlink that replaces the old in-claim "
-            "porcelain reread catches the swap and denies before "
+            "the reclaim path makes exactly 2 porcelain calls "
+            "(self-lock check, diagnosis) on this scenario, since its "
+            "raw-file read catches the swap and denies before "
             "_lib_worktree_acquire_lock's own porcelain-confirmed "
             "re-acquisition is ever reached -- an unasserted off-by-one "
             "here could silently intercept the wrong call and pass for "
             "unrelated reasons"
         )
 
-    def test_reclaim_merged_read_compare_unlink_race_destroys_fresh_lock(self, isolated_home, tmp_path, live_pid):
+    def test_reclaim_race_between_compare_and_unlink_destroys_fresh_lock(self, isolated_home, tmp_path, live_pid):
         """A canary for the residual race docs/design-decisions.md §36
         discloses rather than closes: a manual unlock plus a third party's
         fresh acquisition landing inside _lib_worktree_reclaim_dead_lock's
-        own merged read-compare-unlink subprocess (_lib.sh's single `cat`-
-        then-`rm` call on the raw lock file) still gets evicted, since that
-        subprocess only compares against the content it read before the
-        swap, not the content actually on disk at unlink time. Forced
-        deterministically via an `rm` wrapper placed first on PATH that,
-        only when invoked as the exact `rm -f <wt_git_dir>/locked` call
-        inside that subprocess, first writes a fresh lock for a different
-        live pid (simulating the manual unlock plus fresh acquisition)
-        before delegating to the real `rm` -- which then deletes that fresh
-        lock unconditionally, since the compare against the stale content
-        already succeeded earlier in the same subprocess, before this
-        wrapper ever ran. See docs/design-decisions.md §36 for why no source
-        fix closes this window; this test only pins the already-disclosed
-        outcome, not a fix."""
+        own read-compare-unlink (the guard-reason compare, then `rm -f` on
+        the raw lock file) still gets evicted, since the compare only
+        covers the content read before the swap, not the content actually
+        on disk at unlink time. Forced deterministically via an `rm`
+        wrapper placed first on PATH. The wrapper acts only when invoked
+        as the exact `rm -f <wt_git_dir>/locked` call. On that call it
+        first writes a fresh lock for a different live pid (simulating the
+        manual unlock plus fresh acquisition), then delegates to the real
+        `rm`. The real `rm` deletes that fresh lock unconditionally, since
+        the compare against the stale content succeeded before the wrapper
+        ran. See docs/design-decisions.md §36 for why no source fix closes this
+        window; this test only pins the already-disclosed outcome, not a
+        fix."""
         repo = tmp_path / "reclaim-inner-race-repo"
         init_git_repo_with_commit(repo)
         wt_path = tmp_path / "reclaim-inner-race-worktree"
@@ -998,9 +1039,9 @@ exec "{real_rm}" "$@"
         reason = _worktree_lock_reason(wt_path)
         assert reason is not None
         assert f"pid {live_pid}" not in reason, (
-            "the fresh lock swapped in inside the merged read-compare-unlink "
-            "subprocess must survive if this residual race were closed -- it "
-            "does not survive today, which is what this canary pins"
+            "the fresh lock swapped in between the compare and the `rm -f` "
+            "must survive if this residual race were closed -- it does not "
+            "survive today, which is what this canary pins"
         )
         assert f"pid {os.getpid()}" in reason, (
             "the reclaimer must actually hijack the worktree for its own "
@@ -1312,8 +1353,7 @@ class TestCollisionGuardBranches:
 
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
-        assert str(foreign_pid) in result.stdout
-        assert "live" in result.stdout
+        assert _live_claude_session_deny_text(foreign_pid) in result.stdout, result.stdout
 
     def test_new_format_foreign_session_id_lock_denies_naming_pid(self, isolated_home, tmp_path, live_pid):
         """A different security invariant than the old-format case above:
@@ -1332,8 +1372,7 @@ class TestCollisionGuardBranches:
 
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
-        assert str(foreign_pid) in result.stdout
-        assert "live" in result.stdout
+        assert _live_claude_session_deny_text(foreign_pid) in result.stdout, result.stdout
 
     def test_foreign_dead_lock_auto_evicted_and_reclaimed(self, isolated_home, tmp_path):
         """A lock naming a pid that is no longer running is auto-evicted
@@ -1806,8 +1845,7 @@ class TestDeadLockReclaim:
     def test_dead_harness_lock_denies_deferring_to_engineer_and_stays_in_place(self, isolated_home, tmp_path):
         """The guard never removes a lock Claude Code wrote: the reclaim's
         compare finds the harness reason unequal to a guard reason, so the
-        lock stays byte-identical and the deny defers to the engineer. The
-        claim file the reclaim wrote first is the one residue."""
+        lock stays byte-identical and the deny defers to the engineer."""
         repo = tmp_path / "dead-harness-repo"
         init_git_repo_with_commit(repo)
         wt_path = tmp_path / "dead-harness-worktree"
@@ -1828,8 +1866,39 @@ class TestDeadLockReclaim:
         assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
         assert harness_reason not in result.stdout, result.stdout
         assert _locked_file_bytes(wt_path) == lock_before
+
+    def test_dead_guard_lock_with_trailing_space_denies_deferring_to_engineer_and_stays_in_place(
+        self, isolated_home, tmp_path
+    ):
+        """The reclaim compares the raw lock file through
+        `_lib_worktree_lock_holds_guard_reason`. Porcelain trims the trailing space, so the lock parses as a
+        dead guard lock, but its raw bytes are not the guard's reason. The
+        reclaim must leave it and the deny must defer, with no unlock advice.
+        The once-only eviction claim stays in place on every failure path by
+        design: see the header comment of `_lib_worktree_reclaim_dead_lock` in
+        `_lib.sh` and docs/design-decisions.md §36."""
+        repo = tmp_path / "dead-trailing-space-repo"
+        init_git_repo_with_commit(repo)
+        wt_path = tmp_path / "dead-trailing-space-worktree"
+        _add_worktree(repo, wt_path, "dead-trailing-space")
+        common_dir = _git_common_dir(repo)
+        _seed_session(isolated_home, "dead-trailing-space-my-session")
+        dead_pid = _dead_pid()
+        dead_session_id = "dead-trailing-space-their-session"
+        Path(_git_dir(wt_path), "locked").write_bytes(
+            _lock_file_bytes(f"{_guard_lock_reason(dead_pid, dead_session_id)} ")
+        )
+        lock_before = _locked_file_bytes(wt_path)
+
+        result = _run_collision_guard(wt_path, common_dir, isolated_home)
+
+        assert result.returncode == 1
+        assert _dead_holder_deny_text(dead_pid) in result.stdout, result.stdout
+        assert _DEFER_TO_ENGINEER_TEXT in result.stdout, result.stdout
+        assert not _names_unlock_outside_the_deferral(result.stdout, wt_path), result.stdout
+        assert _locked_file_bytes(wt_path) == lock_before
         claims = sorted(path.name for path in Path(_git_dir(wt_path)).glob(_evicted_lock_claim_name("*", "*")))
-        assert claims == [_evicted_lock_claim_name(dead_pid)]
+        assert claims == [_evicted_lock_claim_name(dead_pid, dead_session_id)]
 
     def test_dead_harness_lock_deny_from_below_root_names_root(self, isolated_home, tmp_path):
         """Both hooks can hand the guard a directory below the worktree root, and the
@@ -2531,3 +2600,84 @@ class TestRegisteredLiveSid:
         assert result.returncode == 0, result.stderr
         assert result.stdout == "unreaped-session"
         assert result.stderr == ""
+
+
+class TestWorktreeLockHoldsGuardReason:
+    """_lib_worktree_lock_holds_guard_reason compares the raw `locked` file with
+    the guard's reason. `$(cat)` strips trailing newlines, so the file's own
+    newline never counts, while a trailing space or carriage return does."""
+
+    _PID = 4242
+
+    @pytest.mark.parametrize(
+        ("lock_file_bytes", "session_ids", "expected_returncode"),
+        [
+            pytest.param(_guard_lock_file_bytes(_PID, "holder-session"), ("holder-session",), 0, id="canonical-with-session"),
+            pytest.param(_guard_lock_file_bytes(_PID), (), 0, id="canonical-without-session-argument-omitted"),
+            pytest.param(_guard_lock_file_bytes(_PID), ("",), 0, id="canonical-without-session-argument-empty"),
+            pytest.param(_guard_lock_file_bytes(_PID, "other-session"), ("holder-session",), 1, id="wrong-session-id"),
+            pytest.param(_guard_lock_file_bytes(_PID, "holder-session"), (), 1, id="session-in-lock-but-none-asked"),
+            pytest.param(
+                _lock_file_bytes(f"{_guard_lock_reason(_PID, 'holder-session')} "),
+                ("holder-session",),
+                1,
+                id="trailing-space",
+            ),
+            pytest.param(
+                f"{_guard_lock_reason(_PID, 'holder-session')}\r\n".encode(),
+                ("holder-session",),
+                1,
+                id="trailing-carriage-return",
+            ),
+            pytest.param(
+                _guard_lock_reason(_PID, "holder-session").encode(),
+                ("holder-session",),
+                0,
+                id="canonical-no-trailing-newline",
+            ),
+            pytest.param(
+                f"{_guard_lock_reason(_PID, 'holder-session')}\n\n\n".encode(),
+                ("holder-session",),
+                0,
+                id="canonical-several-trailing-newlines",
+            ),
+            pytest.param(_guard_lock_file_bytes(_PID + 1, "holder-session"), ("holder-session",), 1, id="other-pid"),
+            pytest.param(None, ("holder-session",), 1, id="absent-locked-file"),
+        ],
+    )
+    def test_lock_file_bytes_against_guard_reason(self, tmp_path, lock_file_bytes, session_ids, expected_returncode):
+        if lock_file_bytes is not None:
+            (tmp_path / "locked").write_bytes(lock_file_bytes)
+
+        result = _run_lock_holds_guard_reason(tmp_path, self._PID, *session_ids)
+
+        assert (result.returncode, result.stdout, result.stderr) == (expected_returncode, "", "")
+
+
+class TestNamesUnlockOutsideTheDeferral:
+    """Positive and negative controls for the helper every no-unlock-advice assertion relies on."""
+
+    @pytest.fixture
+    def control_repo(self, tmp_path):
+        repo = tmp_path / "control-repo"
+        init_git_repo_with_commit(repo)
+        return repo
+
+    def test_unlock_advice_beside_the_deferral_is_detected(self, tmp_path, control_repo):
+        wt_path = tmp_path / "unlock-named-worktree"
+        _add_worktree(control_repo, wt_path, "control-branch")
+
+        text = f"{_DEFER_TO_ENGINEER_TEXT} — or clear it with `{_GIT_WORKTREE_UNLOCK_TEXT} {wt_path}`"
+
+        assert _names_unlock_outside_the_deferral(text, wt_path)
+
+    def test_deferral_worktree_path_and_lock_file_path_alone_are_not_flagged(self, tmp_path, control_repo):
+        wt_path = tmp_path / "unlock-named-worktree"
+        _add_worktree(control_repo, wt_path, "control-branch")
+        lock_file = _worktree_lock_file(wt_path)
+        assert "unlock" in str(wt_path)
+        assert "unlock" in str(lock_file)
+
+        text = f"this worktree ({wt_path}) is locked (lock file: {lock_file}) — {_DEFER_TO_ENGINEER_TEXT}"
+
+        assert not _names_unlock_outside_the_deferral(text, wt_path)

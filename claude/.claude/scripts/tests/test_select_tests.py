@@ -790,8 +790,15 @@ _DOCS_NON_READING_TESTS: dict[str, tuple[str, ...]] = {
         "claude/.claude/tests/test_ci_path_filter.py",
         "claude/.claude/tests/test_code_file_size.py",
     ),
+    "imports the archive helpers' docs pointer text and asserts it against output, never opening the doc": (
+        "claude/.claude/scripts/tests/test_transcript_archived_sessions.py",
+        "claude/.claude/scripts/tests/test_transcript_cost_ledger_record_gates.py",
+        "claude/.claude/scripts/tests/test_transcript_pr_cost_archive.py",
+        "claude/.claude/scripts/tests/test_transcript_scope_archive.py",
+    ),
     "imports test_bash_floor.py's docs citation constants and asserts only their text": (
         "claude/.claude/hooks/tests/test_check_python_floor.py",
+        "claude/.claude/hooks/tests/test_deny_data_file_reads.py",
         "claude/.claude/hooks/tests/test_install_sh_bash_floor.py",
         "claude/.claude/hooks/tests/test_lib_gate_repo_root.py",
         "claude/.claude/hooks/tests/test_require_respond_pr.py",
@@ -2687,6 +2694,23 @@ class TestSelectPytestTargets:
         assert result.is_full_suite is False
         assert "claude/.claude/hooks/tests/test_review_ledger_script.py" in result.target_paths
 
+    @pytest.mark.parametrize(
+        "changed_path",
+        [
+            "claude/.claude/scripts/transcript_analysis/archived_sessions.py",
+            "claude/.claude/scripts/_branch_records.py",
+        ],
+        ids=["archived-sessions", "branch-records"],
+    )
+    def test_scope_import_chain_selects_the_skills_tests_importing_the_skill_evals_runner(self, changed_path):
+        """run_skill_evals imports transcript_analysis.scope, which imports archived_sessions, which imports
+        _branch_records. The test paths are hand-typed so a constant retyped to another existing file fails here."""
+        assert (_REPO_ROOT / changed_path).is_file()
+        result = _mod.select_pytest_targets([changed_path])
+        assert result.is_full_suite is False
+        assert "claude-skills/skills/tests/test_skills.py" in result.target_paths
+        assert "claude-skills/skills/tests/test_trigger_detector.py" in result.target_paths
+
     def test_transcript_analysis_package_module_change_selects_review_ledger_script_test(self):
         """TRANSCRIPT_ANALYSIS_PACKAGE_DIR's row covers the whole
         transcript_analysis/ package, not just author_outcome.py, so it
@@ -2734,9 +2758,11 @@ class TestSelectPytestTargets:
         [
             _mod.COMPACTION_CONTEXT_SCRIPT,
             "claude/.claude/scripts/transcript_analysis/user_input.py",
+            "claude/.claude/scripts/transcript_analysis/archived_sessions.py",
             _mod.CONFIG_DIR_MODULE,
+            "claude/.claude/scripts/_branch_records.py",
         ],
-        ids=["script", "package-module", "config-dir"],
+        ids=["script", "package-module", "archived-sessions", "config-dir", "branch-records"],
     )
     def test_compaction_context_import_closure_selects_the_session_state_hook_test(self, changed_path):
         """The test path is hand-typed so a constant retyped to another existing file fails here."""

@@ -1619,6 +1619,23 @@ class TestAuditLog:
         [entry] = sandbox.audit_entries()
         assert entry["decision"] == "m1a_not_trusted"
 
+    def test_over_cap_symlinked_audit_log_leaves_its_target_unemptied(self, sandbox, tmp_path):
+        """A link's target is never emptied, whatever its size."""
+        (sandbox.config_dir / ".claude.json").unlink()
+        sandbox.audit_log.parent.mkdir(parents=True)
+        target_dir = tmp_path / "log-target"
+        target_dir.mkdir()
+        target_log = target_dir / "audit.log"
+        original_target_text = "x" * (SIZE_CAP_BYTES + 1) + "\n"
+        target_log.write_text(original_target_text)
+        sandbox.audit_log.symlink_to(target_log)
+
+        sandbox.run()
+
+        target_text = target_log.read_text()
+        assert target_text.startswith(original_target_text)
+        assert json.loads(target_text.splitlines()[-1])["decision"] == "m1a_not_trusted"
+
 
 class TestRegistration:
     HOOK_COMMAND = "~/.claude/hooks/bootstrap-project-plugins.sh"

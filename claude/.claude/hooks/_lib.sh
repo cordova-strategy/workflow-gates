@@ -31,8 +31,7 @@ fi
 # Cites guard-settings-session-keys.sh's _lib_capped 5s precedent.
 # Probes timeout(1) then gtimeout(1) (Homebrew coreutils' g-prefixed name),
 # falling back to bare jq only when neither is on PATH (stock macOS with no
-# coreutils installed). install.sh warns about missing timeout at onboarding
-# time.
+# coreutils installed). install.sh exits when neither binary is on PATH.
 # Security implication: on a machine with neither binary, a stalled or
 # replaced jq binary can hold a gate hook open until the harness's own hook
 # timeout. See _lib_capped_for's header for whether that blocks the call, including the effect of `onFailure`.
@@ -129,10 +128,8 @@ _lib_capped() {
 _lib_capped_for() {
   local seconds="${1:?_lib_capped_for requires a seconds argument}"
   shift
-  if command -v timeout >/dev/null 2>&1; then
-    timeout -k 2 "$seconds" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then
-    gtimeout -k 2 "$seconds" "$@"
+  if _lib_resolve_timeout_binary; then
+    "$_LIB_TIMEOUT_BINARY" -k 2 "$seconds" "$@"
   else
     printf '_lib_capped_for: neither timeout nor gtimeout is on PATH -- running %s uncapped\n' "$1" >&2
     "$@"
@@ -4139,6 +4136,20 @@ _lib_worktree_guard_lock_reason() {
   printf 'claude-code pid %s%s' "$pid" "${session_id:+ session $session_id}"
 }
 
+# _lib_worktree_lock_holds_guard_reason WT_GIT_DIR PID [SESSION_ID]
+# Returns 0 when the raw `WT_GIT_DIR/locked` file still holds the reason the
+# guard writes for PID/SESSION_ID, 1 otherwise (including an unreadable or
+# absent file). The comparison happens after the raw file's trailing newlines
+# are stripped. Compares the raw file, because a lock with non-canonical bytes
+# can still parse as the guard's in porcelain output.
+# Return 1 is an ordinary outcome, so a caller under `set -e` calls this in a
+# conditional context.
+_lib_worktree_lock_holds_guard_reason() {
+  local wt_git_dir="$1" pid="$2" session_id="${3:-}" raw_lock
+  raw_lock=$(_lib_capped cat "$wt_git_dir/locked" 2>/dev/null) || raw_lock=""
+  [ "$raw_lock" = "$(_lib_worktree_guard_lock_reason "$pid" "$session_id")" ]
+}
+
 # _lib_worktree_reclaim_dead_lock WORKTREE_ROOT WT_GIT_DIR DEAD_PID DEAD_SESSION_ID MY_PID MY_SESSION_ID
 # Claims a once-only, per-lock-identity right to evict a worktree lock the
 # caller has already proven dead via `kill -0`, then evicts it and
@@ -4146,10 +4157,10 @@ _lib_worktree_guard_lock_reason() {
 # `WT_GIT_DIR/claude-evicted-lock-<DEAD_PID>-<DEAD_SESSION_ID or nosession>`
 # and is never removed -- see docs/design-decisions.md §36 for why a
 # release-free claim is the race-safe primitive here. Winning the claim
-# reads the raw lock file and unlinks it in the same subprocess only if its
-# content still matches the diagnosed-dead identity, closing the window a
-# separate reread-then-delete call pair would leave open between confirming
-# the lock's content and removing it.
+# reads the raw lock file and unlinks it only if its content still matches
+# the diagnosed-dead identity, with no git call between reading the lock and
+# removing it. That narrows, rather than closes, the window between
+# confirming the lock's content and removing it.
 # Prints nothing. Returns 0 only on a verified reclaim; every failure path
 # returns 1 with the claim file left in place.
 _lib_worktree_reclaim_dead_lock() {
@@ -4160,11 +4171,8 @@ _lib_worktree_reclaim_dead_lock() {
   # Double-quoting would open a shell-injection surface via $claim_path.
   _lib_capped bash -c 'set -o noclobber; printf "claimed by claude-code pid %s\n" "$1" > "$2"' _ "$my_pid" "$claim_path" 2>/dev/null || return 1
 
-  local expected_reason
-  expected_reason=$(_lib_worktree_guard_lock_reason "$dead_pid" "$dead_session_id")
-  # shellcheck disable=SC2016 # single-quoted on purpose: $1/$2 must resolve as the inner bash's own positional parameters, not expand in this shell before exec.
-  # Double-quoting would open a shell-injection surface via $expected_reason.
-  _lib_capped bash -c 'content=$(cat "$1" 2>/dev/null); [ "$content" = "$2" ] && rm -f "$1"' _ "$wt_git_dir/locked" "$expected_reason" 2>/dev/null || return 1
+  _lib_worktree_lock_holds_guard_reason "$wt_git_dir" "$dead_pid" "$dead_session_id" || return 1
+  _lib_capped rm -f "$wt_git_dir/locked" 2>/dev/null || return 1
 
   _lib_worktree_acquire_lock "$worktree_root" "$wt_git_dir" "$my_pid" "$my_session_id" && return 0
   return 1
@@ -4251,7 +4259,11 @@ _lib_worktree_lock_is_mine() {
 # claim-gated reclaim attempt (_lib_worktree_reclaim_dead_lock) before
 # falling back to a deny. That deny names `git worktree unlock` only while the
 # lock still holds the guard's reason for the holder diagnosed dead, and
-# otherwise defers to the engineer. This function still never
+# otherwise defers to the engineer. A live holder's deny says "wait for it to
+# finish, or work in a different worktree" only when the caller is not
+# session-keyed and the raw lock file holds the guard's own reason
+# after trailing newlines are stripped;
+# every other live holder defers to the engineer. This function still never
 # calls `git worktree unlock` itself (verified empirically to have no
 # ownership check) -- eviction removes the raw lock file directly, guarded
 # by an exclusive-create-only claim that is never released, which is what
@@ -4284,6 +4296,10 @@ _lib_worktree_lock_is_mine() {
 #   guarantee -- out of scope for this threat model.
 # - A claim burnt by an interrupted eviction permanently disables
 #   auto-eviction for that one lock identity in that one worktree.
+# - A lock file removed after the guard's porcelain reread but
+#   before the guard's raw read of it yields the defer-to-the-engineer
+#   advice instead of a retry hint, because an absent file reads the same as
+#   a file holding other bytes. That direction is safe.
 # - Claim files are not garbage-collected.
 # - If the harness kills the hook after the lock removal succeeds but before
 #   reacquisition is confirmed, the worktree can be left fully unlocked with
@@ -4294,8 +4310,8 @@ _lib_worktree_lock_is_mine() {
 #   constant across successful reclaims: it varies with
 #   `_lib_resolve_claude_pid`'s depth-dependent ancestor-PID-walk.
 # - Its fixed component is 6 ordinary-path calls (3 rev-parse + self-check
-#   porcelain + write + confirm-porcelain) plus a reclaim delta of exactly
-#   +4 -- about 1.67x, not triple.
+#   porcelain + write + confirm-porcelain) plus a reclaim delta of +5 --
+#   about 1.83x, not triple.
 # - A resumed session whose lock names its exited old PID takes the session_id
 #   match on every call, because nothing re-stamps the lock. An allowed call
 #   adds at most one extra capped `ps` in the steady state. It adds two when
@@ -4308,8 +4324,9 @@ _lib_worktree_lock_is_mine() {
 #   `_lib_capped_for`'s fallback runs every call uncapped (pre-existing
 #   gap).
 # - Narrows but does not eliminate the residual race described in
-#   docs/design-decisions.md §36 (a manual unlock racing this
-#   subprocess's own read-then-unlink).
+#   docs/design-decisions.md §36 (a manual unlock racing the window between
+#   `_lib_worktree_lock_holds_guard_reason`'s read of the lock file and the
+#   `rm -f` in `_lib_worktree_reclaim_dead_lock`).
 # - A caller that loses the eviction claim can read the lock before the winner
 #   removes it, and so gets the `git worktree unlock` advice. Followed after
 #   the winner re-acquires, that advice strips the winner's lock.
@@ -4461,7 +4478,7 @@ _lib_worktree_collision_guard() {
     return 1
   fi
 
-  local acquire_status raw_lock
+  local acquire_status
   _lib_worktree_acquire_lock "$worktree_root" "$wt_git_dir" "$my_pid" "$my_session_id" && acquire_status=0 || acquire_status=$?
   if [ "$acquire_status" -eq 0 ]; then
     return 0
@@ -4489,17 +4506,19 @@ _lib_worktree_collision_guard() {
       ;;
     0)
       if kill -0 "$locked_pid" 2>/dev/null; then
+        # Waiting helps only on the guard's own lock.
         if [ "$lock_keying" = "$_LIB_WORKTREE_LOCK_KEYING_SESSION" ]; then
           printf 'this worktree is held by a live process (pid %s%s) — %s' "$locked_pid" "${locked_session_id:+, session $locked_session_id}" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
+        elif ! _lib_worktree_lock_holds_guard_reason "$wt_git_dir" "$locked_pid" "$locked_session_id"; then
+          printf 'this worktree is held by a live process (pid %s%s) — work in a different worktree, or %s' "$locked_pid" "${locked_session_id:+, session $locked_session_id}" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
         else
           printf 'this worktree is already in use by a live Claude Code session (pid %s) — wait for it to finish, or work in a different worktree' "$locked_pid"
         fi
       elif _lib_worktree_reclaim_dead_lock "$worktree_root" "$wt_git_dir" "$locked_pid" "$locked_session_id" "$my_pid" "$my_session_id"; then
         return 0
       else
-        raw_lock=$(_lib_capped cat "$wt_git_dir/locked" 2>/dev/null) || raw_lock=""
         # Unlock advice only for the guard's own lock still naming the holder diagnosed dead, which the reclaim would have removed itself.
-        if [ "$raw_lock" = "$(_lib_worktree_guard_lock_reason "$locked_pid" "$locked_session_id")" ]; then
+        if _lib_worktree_lock_holds_guard_reason "$wt_git_dir" "$locked_pid" "$locked_session_id"; then
           # shellcheck disable=SC2016 # single-quoted on purpose: the backticks are literal markdown-style code formatting in the deny message, not command substitution.
           printf 'this worktree is locked by pid %s, which is no longer running, and could not be cleared automatically — clear it with `git worktree unlock %s` and retry' "$locked_pid" "$worktree_root"
         else
@@ -4540,16 +4559,28 @@ _lib_validate_plugin_id() (
   exit 0
 )
 
+# _lib_file_size FILE
+# Prints FILE's byte size, measured through a symlink: GNU stat, then BSD/macOS stat, then wc -c.
+# The caller guards with `[ -f ]`, because the `wc -c` fallback blocks on a FIFO or device. An empty result means the size is unknown.
+_lib_file_size() {
+  local target="$1" size
+  size=$(stat -L -c%s -- "$target" 2>/dev/null) \
+    || size=$(stat -L -f%z -- "$target" 2>/dev/null) \
+    || size=$(wc -c 2>/dev/null < "$target" | tr -d '[:space:]') || size=""
+  printf '%s' "$size"
+}
+
 # _lib_file_exceeds_size_cap FILE
 # Returns 0 when FILE's byte size is known and exceeds
 # _LIB_SIZE_THRESHOLD_BYTES, 1 otherwise (including when the size cannot be
 # determined). Prints nothing.
+# A symlink is never reported as over the cap, whatever its target. A caller that must judge the target uses _lib_file_size. The caller guards with `[ -f ]`, as for `_lib_file_size`.
 _lib_file_exceeds_size_cap() {
   local file_path="$1" file_size
-  file_size=$(stat -c%s -- "$file_path" 2>/dev/null) \
-    || file_size=$(stat -f%z -- "$file_path" 2>/dev/null) \
-    || file_size=$(wc -c < "$file_path" 2>/dev/null | tr -d '[:space:]') \
-    || file_size=""
+  if [ -L "$file_path" ]; then
+    return 1
+  fi
+  file_size=$(_lib_file_size "$file_path")
   [ -n "$file_size" ] && [ "$file_size" -gt "$_LIB_SIZE_THRESHOLD_BYTES" ] 2>/dev/null
 }
 
