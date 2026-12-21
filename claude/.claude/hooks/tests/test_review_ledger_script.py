@@ -35,6 +35,7 @@ from transcript_analysis import author_outcome as ao
 from ._review_ledger_helpers import (
     _ADDRESS_SOURCE,
     _DEFER_CRITERION,
+    _DEFER_CRITERION_NAMES,
     _DEFER_SOURCE,
     CURRENT_SCHEMA_VERSION,
     REVIEW_LEDGER_SCRIPT,
@@ -1695,7 +1696,7 @@ class TestReviewLedgerSettledAndDeferAppend:
         assert "stored engineer quote" not in result.stdout
         assert _ledger_rows(_ledger_path(isolated_home, git_repo))[0]["decided_by"] == "plan-architect"
 
-    def test_defer_rejection_names_both_flags_and_all_five_criteria(self, isolated_home, git_repo):
+    def test_defer_rejection_names_both_flags_and_every_criterion(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)
 
         result = _run(_append_args(disposition="DEFER"), cwd=git_repo, home=isolated_home)
@@ -1891,27 +1892,6 @@ class TestReviewLedgerSettledAndDeferAppend:
         assert not _ledger_path(isolated_home, git_repo).exists()
 
 
-def _slug(phrase: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", phrase.lower()).strip("-")
-
-
-def _skill_defer_criterion_names() -> list[str]:
-    """The five criteria of code-review/SKILL.md's closed DEFER list, each
-    named by the slug of its bold lead phrase up to the first comma. Empty
-    when the skill file is missing or its markers are gone, so a moved or
-    reworded skill fails the parity tests below instead of failing collection
-    of this whole file."""
-    skill_text = _code_review_skill_text()
-    try:
-        section = skill_text.split("**DEFER criteria (closed list).**")[1].split("**Invalid DEFER rationales.**")[0]
-    except IndexError:
-        return []
-    return [_slug(lead.split(",")[0]) for lead in re.findall(r"^\d\. \*\*(.+?)\*\*", section, re.MULTILINE)]
-
-
-_DEFER_CRITERION_NAMES = _skill_defer_criterion_names()
-
-
 class TestReviewLedgerEnumParity:
     """Drives the CLI rather than scanning the script's source, per
     test-conventions section 9."""
@@ -1920,8 +1900,8 @@ class TestReviewLedgerEnumParity:
         """Names the cause first: an unreadable skill file otherwise surfaces only as count mismatches below."""
         assert _code_review_skill_text(), f"{SKILLS_DIR / 'code-review' / 'SKILL.md'} is missing, unreadable, or empty"
 
-    def test_skill_md_lists_exactly_five_criteria(self):
-        assert len(_DEFER_CRITERION_NAMES) == 5
+    def test_skill_md_lists_exactly_six_criteria(self):
+        assert len(_DEFER_CRITERION_NAMES) == 6
 
     @pytest.mark.parametrize("criterion", _DEFER_CRITERION_NAMES)
     def test_each_skill_md_criterion_is_accepted(self, isolated_home, git_repo, criterion):
@@ -1930,6 +1910,7 @@ class TestReviewLedgerEnumParity:
         result = _run(_defer_args(defer_criterion=criterion), cwd=git_repo, home=isolated_home)
 
         assert result.returncode == 0, result.stderr
+        assert _ledger_rows(_ledger_path(isolated_home, git_repo))[0]["defer_criterion"] == criterion
 
     def test_a_criterion_outside_skill_md_is_rejected(self, isolated_home, git_repo):
         _seed_session(isolated_home, SID)

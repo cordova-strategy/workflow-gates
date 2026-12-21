@@ -60,12 +60,17 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "carries the numbered rows, each with its finding, disposition and rationale; "
     "this file's path, naming this section as the rules a row must meet; this "
     "round's findings-file paths; the diff artifact resolved as for "
-    "`comment-discipline-reviewer`; the plan file's path when one exists; and the "
+    "`comment-discipline-reviewer`; the plan file's path when one exists; the "
+    "`declared:` value the **Spawn decisions:** line reports; and the "
     "project layer's path when Step 0.5 loaded one. Take a verdict line only from "
     "the opening run: the consecutive verdict-shaped lines from the return's "
     "first line, none when that line is not one. A row with a verdict-shaped line "
     "outside the opening run has no verdict. Then, per row of its return: - "
-    "**`<n>. uphold`** keeps the row. - **`<n>. flip`.** Re-evaluate the row once "
+    "**`<n>. uphold`** keeps the row. When the return gives an upheld DEFER row a "
+    "criterion, log that row's `--defer-criterion` and `--rationale` from it. The "
+    "architect gives it as a `Row <n>:` line after the opening run of verdict "
+    "lines, and you read it only from there. "
+    "- **`<n>. flip`.** Re-evaluate the row once "
     "under the rules above and a loaded project layer's bar from DEFER, with the "
     "architect's argument in front of you, and concede, applying the flip, only "
     "when you then reach its result. Otherwise an ADDRESS row stays ADDRESS, and "
@@ -110,7 +115,12 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "`MODE=consult`. Open the return with one line per row, in row order, and "
     "start no other line the same way: - `<n>. uphold` - `<n>. flip: <the rule "
     "the row breaks>`. A flip of an ADDRESS also names the closed-list DEFER "
-    "criterion the finding meets. Then give each flip's argument, concrete "
+    "criterion the finding meets. Judge a DEFER row by its finding, not its "
+    "rationale's wording. When the finding meets a closed-list criterion but the "
+    "rationale names another criterion or an invalid reason, uphold, and after "
+    "the verdict lines give that row as `Row <n>:` with the criterion it meets "
+    "and what that criterion's rationale must quote. "
+    "Then give each flip's argument, concrete "
     "enough for the dispatching session to re-evaluate the row against, and "
     "name what you did not verify. End with no `Stance:` line, because only a "
     "consult return ends with one."
@@ -240,6 +250,18 @@ class TestCodeReviewDispositionChallengeRegionPin:
             assert f"`{verdict_head}" in mode_section, (
                 f"plan-architect.md's challenge section no longer opens a backticked token with {verdict_head!r}"
             )
+
+    def test_region_criterion_line_head_presence_in_agent_mode_section(self) -> None:
+        """Claims presence only: the `Row <n>:` token the region reads a criterion from
+        appears in the agent's challenge section, which is where the agent writes it."""
+        criterion_line_head = "`Row <n>:`"
+        assert criterion_line_head in self._region_text(), (
+            f"the region no longer reads an upheld row's criterion from a {criterion_line_head} line"
+        )
+        mode_section = _heading_section_text(_PLAN_ARCHITECT_PATH, f"## {self._region_mode_literal()}")
+        assert criterion_line_head in mode_section, (
+            f"plan-architect.md's challenge section no longer names a {criterion_line_head} line"
+        )
 
     def test_region_mode_literal_is_agent_mode_and_non_consult_row(self) -> None:
         mode_literal = self._region_mode_literal()

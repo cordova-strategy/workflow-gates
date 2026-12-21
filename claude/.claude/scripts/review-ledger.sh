@@ -92,7 +92,8 @@ Subcommands:
              DEFER requires --defer-criterion, one of:
              orthogonal-scope, coordinated-multi-pr-effort,
              gold-plating-beyond-declared-user-surface,
-             contract-pinned-at-another-layer, edge-case-below-current-scale.
+             contract-pinned-at-another-layer, edge-case-below-current-scale,
+             prose-the-reader-already-has.
              SETTLED requires --decided-by. engineer requires --engineer-quote
              (verbatim, at most 200 characters, never truncated). plan-architect
              takes no quote. --engineer-quote is accepted only there.
