@@ -2,7 +2,7 @@
 # hook-class: informational
 # Gate: ask before editing .claude/settings*.json.
 #
-# Case-folding applies before all three shapes. Matches:
+# Case-folding applies before all four shapes. Matches:
 # - a literal `.claude/settings*.json` substring
 # - that same shape after `_lib_realpath_m` alias normalization,
 #   closing gap (h) (see
@@ -14,6 +14,8 @@
 #   section.
 # - a settings file at the resolved config-dir root with no `.claude/`
 #   segment, closing gap (c) (same doc)
+# - a settings file in a directory holding a `settings.base.json`, so a session
+#   in one profile still asks on another profile's file
 #
 # Why: settings.json edits that touch permissions.allow are security-sensitive
 # and deserve a /review-permissions pass. A precise "does this edit touch
@@ -40,7 +42,25 @@ esac
 FILE_PATH=$(printf '%s\n' "$INPUT" | _lib_jq -r '.tool_input.file_path // empty' 2>/dev/null)
 [ -n "$FILE_PATH" ] || exit 0
 
+# Whether the harness expands a leading `~/` before the hook sees file_path is unverified. Bare `~` and `~user` stay unexpanded.
+case "$FILE_PATH" in
+  \~/*)
+    if [ -n "${HOME:-}" ]; then
+      FILE_PATH="$HOME/${FILE_PATH#\~/}"
+    fi
+    ;;
+esac
+
 FOLDED_RAW_PATH=$(printf '%s' "$FILE_PATH" | tr '[:upper:]' '[:lower:]')
+
+# Any non-zero status, a cap-fired timeout included, counts as no base file.
+# `-L` keeps a dangling stow link counting.
+_dir_holds_settings_base_file() {
+  local base_file="$1/settings.base.json"
+  _lib_capped test -f "$base_file" 2>/dev/null && return 0
+  _lib_capped test -L "$base_file" 2>/dev/null && return 0
+  return 1
+}
 
 MATCHED=0
 # Match .claude/settings*.json paths: settings.json, settings.local.json, etc.
@@ -62,6 +82,21 @@ if [ "$MATCHED" -eq 0 ]; then
       FOLDED_NORMALIZED_PATH=$(printf '%s' "$NORMALIZED_PATH" | tr '[:upper:]' '[:lower:]')
       if grep -qE '\.claude/settings[^/]*\.json$' <<< "$FOLDED_NORMALIZED_PATH"; then
         MATCHED=1
+      fi
+
+      # The base file is probed under the unfolded path, since a folded directory does not exist on a case-sensitive filesystem.
+      # The as-named and the resolved leaf and directory both count, since a symlinked leaf can resolve to a differently named file in a directory with no base file.
+      if [ "$MATCHED" -eq 0 ]; then
+        for FOLDED_LEAF_NAME in "${FOLDED_RAW_PATH##*/}" "${FOLDED_NORMALIZED_PATH##*/}"; do
+          case "$FOLDED_LEAF_NAME" in
+            settings*.json)
+              if _dir_holds_settings_base_file "${FILE_PATH%/*}" || _dir_holds_settings_base_file "${NORMALIZED_PATH%/*}"; then
+                MATCHED=1
+              fi
+              break
+              ;;
+          esac
+        done
       fi
 
       # gap (c): a config dir with no `.claude/` segment (e.g. a non-personal
@@ -97,4 +132,4 @@ fi
 
 [ "$MATCHED" -eq 1 ] || exit 0
 
-echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Edit to .claude/settings.json. If this changes permissions.allow, adds a bare tool name to permissions.deny, or changes permissions.defaultMode, run the /review-permissions skill first. Approve if unrelated (model, hooks, statusLine, enabledPlugins, etc)."}}'
+echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Edit to a Claude Code settings file. If this changes permissions.allow, adds a bare tool name to permissions.deny, changes permissions.defaultMode, or changes the overlay autoMode, run the /review-permissions skill first. Approve if unrelated (model, hooks, statusLine, enabledPlugins, etc)."}}'

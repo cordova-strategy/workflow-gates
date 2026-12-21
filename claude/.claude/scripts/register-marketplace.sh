@@ -63,7 +63,7 @@ marketplace_list_json="$(claude plugin marketplace list --json 2>/dev/null)"
 existing_marketplaces="$(echo "$marketplace_list_json" | jq -r '.[].name')"
 
 # This repo is itself a marketplace. A directory source needs an absolute
-# path, which is machine-specific and cannot live in the stowed settings.json
+# path, which is machine-specific and cannot live in the tracked settings.base.json
 # — so register it here from this checkout's location. Compares the
 # recorded .path (not just the name — .repo is github-source-only and is
 # what the extraKnownMarketplaces loop below already uses) in canonicalized

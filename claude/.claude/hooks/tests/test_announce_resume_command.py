@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    SETTINGS_BASE_JSON,
     SLASH_COMMAND_BARE,
     START_DIR_FROM_PAYLOAD,
     _make_git_exiting_with_status,
@@ -32,22 +33,21 @@ from helpers import (
 from ._lib_sh_helpers import TRANSCRIPT_UNREADABLE_CAUSE, TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-resume-command.sh"
-_SETTINGS_PATH = HOOKS_DIR.parent / "settings.json"
 
 
 def _registered_post_tool_use_event_name() -> str:
     """The hookEventName this hook's emission must claim, derived from
-    settings.json rather than hardcoded — mirrors
+    settings.base.json rather than hardcoded — mirrors
     test_consume_durable_continuity_file_on_read.py's helper of the same
     name, since a divergence here silently drops
     hookSpecificOutput.additionalContext the same way."""
-    settings = json.loads(_SETTINGS_PATH.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     for event_name, groups in settings["hooks"].items():
         for group in groups:
             for entry in group.get("hooks", []):
                 if entry.get("command", "").endswith(ANNOUNCE_HOOK.name):
                     return event_name
-    raise AssertionError(f"{ANNOUNCE_HOOK.name} not found in {_SETTINGS_PATH}")
+    raise AssertionError(f"{ANNOUNCE_HOOK.name} not found in {SETTINGS_BASE_JSON}")
 
 
 def _run_hook_raw(

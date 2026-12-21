@@ -125,7 +125,7 @@ jobs:
       # tests exercise actual direnv hook output, not a stub, so direnv
       # must be a real binary too.
       - name: Install stow and direnv
-        # Each "Run tests" step's `if:` below must stay this condition plus its own `matrix.slice` test, because conftest.py's require_direnv() hard-fail guarantee depends on it.
+        # Each "Run tests" step's `if:` below must stay this condition plus its own `matrix.slice` test, because the CI hard-fail guards (`helpers.require_real_binary`, which `require_direnv()` wraps) for the binaries this step installs depend on it.
         if: steps.detect.outputs.changed == 'true'
         run: |
           sudo apt-get update

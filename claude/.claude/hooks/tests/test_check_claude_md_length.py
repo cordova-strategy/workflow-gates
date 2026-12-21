@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    SETTINGS_BASE_JSON,
     assert_cap_engaged,
     bare_remote_with_default_branch,
     bash_input,
@@ -34,7 +35,6 @@ BYTE_LIMIT = 31872
 
 _GLOBAL_CLAUDE_MD_BYTE_LIMIT_RE = re.compile(r"^GLOBAL_CLAUDE_MD_BYTE_LIMIT=(\d+)", re.MULTILINE)
 
-SETTINGS_PATH = Path(__file__).resolve().parents[4] / "claude/.claude/settings.json"
 
 
 def make_lines(n: int, prefix: str = "line") -> str:
@@ -355,6 +355,7 @@ class TestCheckClaudeMdLength:
         )
         assert reason is not None
         assert f"AGENTS.md: {BYTE_LIMIT + 1} bytes (was" in reason
+        assert "lines (was" not in reason
 
     def test_byte_cap_deny_message_includes_both_byte_counts(
         self, isolated_home, tmp_path
@@ -917,7 +918,7 @@ class TestCheckClaudeMdLength:
         group whose matcher includes "Bash" — a PostToolUse entry or a non-Bash
         matcher would register the command string but disable the gate.
         """
-        settings = json.loads(SETTINGS_PATH.read_text())
+        settings = json.loads(SETTINGS_BASE_JSON.read_text())
         matcher_groups = settings.get("hooks", {}).get("PreToolUse", [])
         matches = [
             (group.get("matcher", ""), entry)

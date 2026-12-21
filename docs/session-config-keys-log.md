@@ -73,7 +73,7 @@ A covered session with no row is a recorder failure of one of two kinds:
 - The hook did not run: they hold none. Usual causes:
   - A `~/.claude/hooks` directory that leaves the hook unlinked.
   - A session started without the user-layer settings.
-  - The engineer having removed the hook's `settings.json` entry.
+  - The engineer having removed the hook's entry from `settings.base.json`, or from the rendered `settings.json` since its last render.
   - The harness killing the hook on a hung `<config-dir>` filesystem before it exits.
   - An IDE or desktop session, if those skip SessionStart.
   - A Claude Code release that stops firing SessionStart hooks.
@@ -110,7 +110,7 @@ To find the cause, the engineer runs these checks in the shell that launches Cla
 
 If every check holds, the engineer files an issue on the claude-config repository with the notice text and the Claude Code version, and with no session id, path or key value.
 
-The notice prints at every event until its cause is fixed. Until then, the engineer can quiet it only by removing the hook's entry from `claude/.claude/settings.json` in the claude-config checkout. `<config-dir>/settings.json` links to that file. Removing the entry changes a tracked file, so a later pull that touches the file can conflict with it. Removal stops every later row for each account whose `<config-dir>/settings.json` links to that file.
+The notice prints at every event until its cause is fixed. Until then, the engineer can quiet it only by removing the hook's entry from `claude/.claude/settings.base.json` in the claude-config checkout, the tracked file `<config-dir>/settings.json` is rendered from. The removal reaches `<config-dir>/settings.json` at the next render of that profile, which a new shell that reads an rc file with the render block installed, or a `render-settings.sh` run, performs. The `ensure-settings-render.sh` entry in [`docs/scripts.md`](scripts.md) lists the shells that never render. Removing the entry only from `<config-dir>/settings.json` does not last, because `settings.base.json` owns `hooks` and the next render reverts the edit. Removing the entry changes a tracked file, so a later pull that touches the file can conflict with it. Removal stops every later row for each account that renders from that checkout.
 
 To record the session that showed the notice, the engineer gives it a new event after the fix, because the hook writes a row for the session only at its next event:
 

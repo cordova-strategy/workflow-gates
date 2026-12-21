@@ -13,7 +13,8 @@
 #
 # Known gaps:
 # Steering is model behavior, not a guarantee.
-# There is no kill switch besides removing the registration.
+# There is no kill switch besides removing the settings.base.json registration.
+# The next render reverts a removal made only in the live settings.json.
 # Cursor has no counterpart.
 
 set -uo pipefail

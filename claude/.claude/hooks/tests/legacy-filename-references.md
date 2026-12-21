@@ -157,7 +157,7 @@ numbers.
 | `track-permission-prompts` | `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` | other file | the `Notification\|permission_prompt\|track-permission-prompts.sh` registration entry |
 | `track-permission-prompts` | `claude/.claude/scripts/reconcile-project-plugins.sh` | other file | the comment above `_audit_log` |
 | `track-permission-prompts` | `claude/.claude/scripts/tests/test_migrate_legacy_config.py` | pin | `TestDeleteConfirmationPrompt` |
-| `track-permission-prompts` | `claude/.claude/settings.json` | other file | the `permission_prompt` Notification hook command |
+| `track-permission-prompts` | `claude/.claude/settings.base.json` | other file | the `permission_prompt` Notification hook command |
 | `worktree-required` | `claude/.claude/hooks/_lib.sh` | mention | `_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION`, the header comment of `_lib_worktree_enforcement_active` |
 | `worktree-required` | `claude/.claude/hooks/_lib.sh` | other file | `_lib_worktree_enforcement_active`, `_lib_stray_marker_hint`, `_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION` |
 | `worktree-required` | `claude/.claude/hooks/require-worktree-for-file-writes.sh` | mention | the activation-marker list in the header comment, machine-level entry |

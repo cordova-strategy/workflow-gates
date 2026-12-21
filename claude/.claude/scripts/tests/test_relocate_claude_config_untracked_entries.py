@@ -81,6 +81,31 @@ def test_untracked_entry_list_failure_warns_and_still_links_the_tracked_entries(
     assert (home / ".claude" / "hooks").resolve() == (checkout.resolve() / _CLAUDE_PACKAGE / "hooks")
 
 
+def test_untracked_entry_list_failure_still_ignores_the_settings_render_names(tmp_path: Path) -> None:
+    """With no listing to name the strays, the seeded ignores keep a stray settings file from reaching a home that
+    holds a real rendered `settings.json`, which stow without --adopt would otherwise refuse as a conflict."""
+    home = tmp_path / "home"
+    checkout = _make_repo(tmp_path, "checkout")
+    _stow(checkout, home)
+    (home / ".claude" / "hooks").unlink()
+    rendered_settings = home / ".claude" / "settings.json"
+    rendered_settings.write_text('{"rendered": true}\n')
+    stray_names = ("settings.json", "settings.json.bak", "settings.overlay.json")
+    for stray_name in stray_names:
+        (checkout / _CLAUDE_PACKAGE / stray_name).write_text("stray in the checkout\n")
+    bin_dir, _, _ = _claude_shim(tmp_path)
+
+    result = _run_script("--repair", "--allow-outside-home", str(checkout), home=home, bin_dir=bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert _UNTRACKED_LISTING_WARNING_FRAGMENT in result.stderr
+    assert (home / ".claude" / "hooks").resolve() == (checkout.resolve() / _CLAUDE_PACKAGE / "hooks")
+    assert rendered_settings.read_text() == '{"rendered": true}\n'
+    assert not rendered_settings.is_symlink()
+    for stray_name in stray_names[1:]:
+        assert not os.path.lexists(home / ".claude" / stray_name), stray_name
+
+
 def test_unstow_ignores_only_untracked_entries_that_are_real_files(tmp_path: Path) -> None:
     """Stow 2.3.1 aborts an unstow at a real file where the package has an entry, so that entry is ignored.
     A link or a directory is not ignored, so the unstow still removes the package links at or under it."""

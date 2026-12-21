@@ -5,11 +5,11 @@ Skills in this repo fall into four invocation categories:
   `description` at session start and auto-loads the skill body when the
   description matches context. These skills MUST carry TRIGGER when: /
   DO NOT TRIGGER when: discipline so the harness fires at the right time.
-- name-only (skillOverrides: name-only in settings.json): description excluded
+- name-only (skillOverrides: name-only in settings.base.json): description excluded
   from the always-loaded listing budget; the model can still invoke by exact
   name when referenced in conversation. No TRIGGER discipline required (no
   description to match on). Also slash-invocable by the user. Controlled via
-  settings.json, not frontmatter — must NOT carry disable-model-invocation: true.
+  settings.base.json, not frontmatter — must NOT carry disable-model-invocation: true.
   Two bundled Claude Code skills (loop, simplify) use this mode with no repo
   SKILL.md — see BUILTIN_NAME_ONLY_SKILLS.
 - User-only commands (disable-model-invocation: true): description excluded from
@@ -65,7 +65,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT, SKILLS_DIR, markdown_table_rows
+from helpers import REPO_ROOT, SETTINGS_BASE_JSON, SKILLS_DIR, markdown_table_rows
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
 # shells out to the same module. pyproject.toml's [tool.pytest.ini_options]
@@ -152,18 +152,17 @@ def _specialist_skills() -> list[str]:
 
 
 def _settings_skill_overrides() -> dict[str, str]:
-    """Read skillOverrides from the stowed settings.json.
+    """Read skillOverrides from the stow-source settings.base.json.
 
     Returns the override map keyed by skill name. Skills absent from the map
     default to "on" (fully model-invokable with description in budget).
     """
-    settings_path = REPO_ROOT / "claude/.claude/settings.json"
-    settings = json.loads(settings_path.read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     return settings.get("skillOverrides", {})
 
 
 def _name_only_skills() -> list[str]:
-    """Skills with skillOverrides: name-only in settings.json.
+    """Skills with skillOverrides: name-only in settings.base.json.
 
     These skills are model-invokable by exact name but their descriptions are
     excluded from the always-loaded listing budget — the harness shows only the
@@ -405,7 +404,7 @@ class TestNameOnlySkillContracts:
         """
         computed = {n for n in _name_only_skills() if not _skill_file(n).exists()}
         assert computed == BUILTIN_NAME_ONLY_SKILLS, (
-            f"BUILTIN_NAME_ONLY_SKILLS is out of sync with settings.json. "
+            f"BUILTIN_NAME_ONLY_SKILLS is out of sync with settings.base.json. "
             f"In settings (no SKILL.md) but not in allowlist: {computed - BUILTIN_NAME_ONLY_SKILLS!r}. "
             f"In allowlist but not in settings or has a SKILL.md now: {BUILTIN_NAME_ONLY_SKILLS - computed!r}."
         )
@@ -860,7 +859,7 @@ def test_skill_overrides_documented_in_docs_skills_md() -> None:
     appear as a | `/<name>` | table row so its rationale is visible to contributors.
     """
     repo_root = REPO_ROOT
-    settings = json.loads((repo_root / "claude/.claude/settings.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     docs_text = (repo_root / "docs/skills.md").read_text()
     for skill_name, state in settings.get("skillOverrides", {}).items():
         if state == "on":
@@ -877,9 +876,9 @@ def test_resume_context_is_overridden_to_user_invocable_only() -> None:
     """One half of the barrier that keeps the model from invoking resume-context with an argument of its own."""
     overrides = _settings_skill_overrides()
 
-    assert "resume-context" in overrides, "settings.json skillOverrides has no resume-context entry"
+    assert "resume-context" in overrides, "settings.base.json skillOverrides has no resume-context entry"
     assert overrides["resume-context"] == "user-invocable-only", (
-        f"settings.json skillOverrides sets resume-context to {overrides['resume-context']!r}"
+        f"settings.base.json skillOverrides sets resume-context to {overrides['resume-context']!r}"
     )
 
 
@@ -898,7 +897,7 @@ def test_every_skill_override_value_is_a_documented_value() -> None:
         f"{values_table} lists {sorted(documented_values)}, not the four values Claude Code parses"
     )
     undocumented = sorted(set(_settings_skill_overrides().values()) - documented_values)
-    assert undocumented == [], f"settings.json skillOverrides uses values {values_table} does not list: {undocumented}"
+    assert undocumented == [], f"settings.base.json skillOverrides uses values {values_table} does not list: {undocumented}"
 
 
 # Destructive-forms-require-ask: the bare and absolute-path invocations of
@@ -925,8 +924,7 @@ _DRY_RUN_CLEANUP_FORMS = [
 def test_destructive_cleanup_forms_require_ask_not_allow() -> None:
     """Destructive cleanup invocations must be in permissions.ask, absent
     from permissions.allow. --dry-run siblings must stay in permissions.allow."""
-    repo_root = REPO_ROOT
-    settings = json.loads((repo_root / "claude/.claude/settings.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     permissions = settings.get("permissions", {})
     allow = permissions.get("allow", [])
     ask = permissions.get("ask", [])

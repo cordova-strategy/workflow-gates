@@ -256,7 +256,7 @@ REVIEW_PR_SKILL_MD = "claude-skills/skills/review-pr/SKILL.md"
 PERIOD_COST_REPORT_SKILL_MD = "claude-skills/skills/period-cost-report/SKILL.md"
 
 # test_doc_counts.py reads the SKILL.md frontmatter of every name-only skill
-# in settings.json. The path is built in a function body, so
+# in settings.base.json. The path is built in a function body, so
 # TestCrossDomainReadCompleteness cannot see it.
 DOC_COUNTS_TEST_PATH = "claude/.claude/hooks/tests/test_doc_counts.py"
 
@@ -457,6 +457,7 @@ SUBAGENT_DELEGATION_SKILL_MD = "claude-skills/skills/subagent-delegation/SKILL.m
 RESUME_CONTEXT_SKILL_MD = "claude-skills/skills/resume-context/SKILL.md"
 PLAN_IT_SKILL_MD = "claude-skills/skills/plan-it/SKILL.md"
 PLAN_SHAPE_TEST_PATH = "claude/.claude/scripts/tests/test_plan_shape.py"
+HOOKS_SHARED_LIB_SH = "claude/.claude/hooks/_lib.sh"
 AI_INSTRUCTION_AND_MEMORY_FILES_SKILL_MD = "claude-skills/skills/ai-instruction-and-memory-files/SKILL.md"
 SKILL_REVIEW_SKILL_MD = "plugins/skill-management/skills/skill-review/SKILL.md"
 BRIEF_SKILL_MD = "claude-skills/skills/brief/SKILL.md"
@@ -484,7 +485,7 @@ CONFIG_KEYS_PSV = "claude/.claude/hooks/config-keys.psv"
 
 # test_doc_counts.py (HOOKS_TESTS_DIR) and SKILLS_TESTS_DIR's test_skills.py and test_review_orchestrator_and_review_pr.py
 # read this file through paths built in function bodies, which TestCrossDomainReadCompleteness cannot see.
-CLAUDE_SETTINGS_JSON = "claude/.claude/settings.json"
+CLAUDE_SETTINGS_JSON = "claude/.claude/settings.base.json"
 
 PLANS_DIR = ".claude/plans"
 
@@ -551,6 +552,7 @@ DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/test_send_back_hook_design_record_citations.py",
     "claude/.claude/scripts/tests/test_branch_records_lib.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py",
+    "claude/.claude/scripts/tests/test_render_settings.py",
     "claude/.claude/scripts/tests/test_setup_branch_records_archive.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_archive_wiring.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_architecture_doc.py",
@@ -946,6 +948,12 @@ DOMAIN_RULES: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
 # this module, which imports transcript_analysis, so an import it adds can break
 # that test's _REVIEW_BENCH_SCRIPTS_DEPENDENCIES equality. Standalone for the
 # same reason as the row above.
+# MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST (the GLOBAL_CLAUDE_MD, CLAUDE_SETTINGS_JSON and HOOKS_SHARED_LIB_SH rows):
+# TestRepoPathsTheHarnessReadsFromGit asks `git ls-files` whether each of these
+# paths is tracked, from a function body TestCrossDomainReadCompleteness cannot
+# see. The HOOKS_SHARED_LIB_SH row names the one file under HOOKS_DIR that test asks
+# about, because selecting it for every HOOKS_DIR path would run the gate's
+# whole test file on every hook edit.
 CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ...] = (
     (_is_hooks_or_skills_change, (TRANSCRIPT_ANALYSIS_TEST_GLOB, TRANSCRIPT_DENIALS_TEST_PATH)),
     (lambda p: p in _REVIEW_BENCH_SCRIPTS_DEPENDENCIES, EVALS_TEST_TARGETS),
@@ -1047,8 +1055,15 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
     (lambda p: p == INSTALL_SH, (HOOKS_TESTS_DIR,)),
     (lambda p: p == INSTALL_DEV_SH, (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
     (lambda p: _is_under(p, ROOT_SCRIPTS_DIR), (HOOKS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
-    (lambda p: p == CLAUDE_SETTINGS_JSON, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR)),
-    (lambda p: p == GLOBAL_CLAUDE_MD, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR)),
+    (
+        lambda p: p == CLAUDE_SETTINGS_JSON,
+        (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, SCRIPTS_TESTS_DIR, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST),
+    ),
+    (
+        lambda p: p == GLOBAL_CLAUDE_MD,
+        (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR, MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST),
+    ),
+    (lambda p: p == HOOKS_SHARED_LIB_SH, (MEASURE_MAIN_SESSION_RULE_ADHERENCE_TEST,)),
     (lambda p: p == ROOT_CLAUDE_MD, (HOOKS_TESTS_DIR, SKILLS_TESTS_DIR)),
     (
         lambda p: _is_under(p, ROOT_RULES_DIR),

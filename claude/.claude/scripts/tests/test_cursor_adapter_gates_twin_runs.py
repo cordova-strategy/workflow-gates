@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR
+from helpers import CLAUDE_DIR, HOOKS_DIR, SETTINGS_BASE_JSON
 
 from ._cursor_gates_helpers import (
     ABSENT_TYPE,
@@ -167,7 +167,7 @@ class TestAgentKeyedTwinRuns:
         selected for them would be skipped for such a call."""
         translated = _translated_tools(sorted(SHIM_MODULE.UNATTRIBUTED_PASS_TOOLS))
         passed_names = _match_target_names(translated)
-        real_settings = CLAUDE_DIR / "settings.json"
+        real_settings = SETTINGS_BASE_JSON
         assert {registration.script for registration in _agent_keyed_registrations(real_settings)} == set(
             SHIM_MODULE.AGENT_KEYED_HOOK_SCRIPTS
         )

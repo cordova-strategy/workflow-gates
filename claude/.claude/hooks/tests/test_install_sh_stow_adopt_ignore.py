@@ -13,35 +13,30 @@ this script special-cased.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from helpers import (
+    CI_SHELL_TOOLS_INSTALL_STEP,
+    SCRIPTS_DIR,
+    require_real_binary,
+)
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
-_STOW = shutil.which("stow")
-
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
+from ._install_sh_blocks import (
+    STOW_ADOPT_IGNORE_END,
+    STOW_ADOPT_IGNORE_START,
+    extract_install_sh_block,
+    git_init_and_stage_without_commit,
+    run_extracted_install_blocks,
+)
 
 
 def _extract_stow_adopt_block() -> str:
     """Same marker-delimited extraction strategy as the other
     test_install_sh_*.py files -- syntax-matching the stow invocation would
     silently pick up an edited command line, or miss one, on reordering."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
-    assert "stow -v" in block, (
-        f"extracted block is missing the stow invocation; markers in {_INSTALL_SH} "
-        f"are probably misplaced. Got: {block!r}"
-    )
-    return block
+    return extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END, "stow -v")
 
 
 def _make_package(tmp_path: Path) -> Path:
@@ -87,38 +82,19 @@ def _make_package(tmp_path: Path) -> Path:
     claude_skills.mkdir(parents=True)
     (claude_skills / "content.md").write_text("# placeholder claude-skills content\n")
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True)
-    # `git add`, deliberately no `git commit`: `git ls-files` (default, no
-    # flags) reads the index, not HEAD, so staged-but-uncommitted is already
-    # "tracked" for stow_untracked_package_entries's purposes -- skipping
-    # the commit avoids needing a throwaway user.name/user.email here.
-    subprocess.run(
-        ["git", "add", "claude/.claude/skills", "claude/.claude/scripts"],
-        cwd=pkg_root,
-        check=True,
-    )
+    git_init_and_stage_without_commit(pkg_root, ["claude/.claude/skills", "claude/.claude/scripts"])
     return pkg_root
 
 
 def _run_stow_adopt_block(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
-    """The extracted block calls stow_untracked_package_entries, which
-    install.sh's own earlier (unextracted) sourcing line provides in
-    production -- source it here instead of repeating that line inside the
-    marked block itself, which confuses shellcheck's forward-reference
-    analysis for install.sh's other, unrelated calls to functions from the
-    same library."""
-    script = f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\nset -e\ncd "$1"\n' + _extract_stow_adopt_block()
-    return subprocess.run(
-        ["bash", "-c", script, "run_stow", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-    )
+    return run_extracted_install_blocks(_extract_stow_adopt_block(), pkg_root, home)
 
 
-@pytest.mark.skipif(_STOW is None, reason="stow binary not on PATH")
 class TestStowAdoptIgnorePattern:
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_SHELL_TOOLS_INSTALL_STEP)
+
     def test_stow_invocation_does_not_use_adopt(self, tmp_path: Path) -> None:
         """A source-scan tripwire, not behavioral proof: this only confirms
         the wiring (no --adopt flag on the actual invocation line, as
@@ -213,7 +189,7 @@ class TestStowAdoptIgnorePattern:
         sibling = pkg_root / "claude" / ".claude" / ".claudexjson"
         sibling.write_text("# tracked sibling differing only at the dot position\n")
         subprocess.run(
-            ["git", "add", "claude/.claude/.claudexjson"], cwd=pkg_root, check=True
+            ["git", "add", "claude/.claude/.claudexjson"], cwd=pkg_root, check=True, timeout=10
         )
         target_dotted = home / ".claude" / ".claude.json"
         target_dotted.parent.mkdir(parents=True)
@@ -233,6 +209,29 @@ class TestStowAdoptIgnorePattern:
             f"must still be symlinked normally, not swept in by an "
             f"under-escaped pattern; stow output: {result.stderr!r}"
         )
+
+    @pytest.mark.parametrize(
+        "stray_name", ["settings.json", "settings.json.Ab3dEf", "settings.overlay.json"]
+    )
+    def test_stray_profile_file_is_left_in_place_and_does_not_abort_stow(
+        self, tmp_path: Path, stray_name: str
+    ) -> None:
+        """A stray real claude/.claude/<stray_name>, such as a settings.json a
+        session recreated through a dangling symlink, is ignored by stow and
+        left in place."""
+        home = tmp_path / "home"
+        pkg_root = _make_package(tmp_path)
+        stray = pkg_root / "claude" / ".claude" / stray_name
+        stray.write_text('{"stray": true}')
+        (home / ".claude").mkdir(parents=True)
+
+        result = _run_stow_adopt_block(pkg_root, home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert stray.read_text() == '{"stray": true}', (
+            f"stow must neither remove nor adopt the stray file; stow output: {result.stderr!r}"
+        )
+        assert not (home / ".claude" / stray_name).exists()
 
     def test_ds_store_conflict_across_packages_is_ignored(self, tmp_path: Path) -> None:
         """The target already holds a real `.DS_Store` file, as Finder creates.
@@ -427,20 +426,8 @@ def _run_ignore_arg_construction_only(pkg_root: Path, home: Path, *, stub: str) 
     block = _extract_stow_adopt_block()
     stow_line_start = block.index("while IFS=$'\\t' read -r package_dir stow_target_rel")
     loop_only = block[:stow_line_start]
-    script = (
-        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-        "set -e\n"
-        f'cd "$1"\n'
-        + stub
-        + loop_only
-        + 'printf \'%s\\n\' "${stow_ignore_args[@]}"\n'
-    )
-    return subprocess.run(
-        ["bash", "-c", script, "run_ignore_construction", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
+    return run_extracted_install_blocks(
+        stub + loop_only + 'printf \'%s\\n\' "${stow_ignore_args[@]}"\n', pkg_root, home
     )
 
 

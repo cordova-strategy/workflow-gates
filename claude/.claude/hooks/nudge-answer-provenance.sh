@@ -5,8 +5,9 @@
 # own option descriptions.
 #
 # Reads only tool_name, so tool_response's shape is not load-bearing.
-# Never denies, keeps no state, and has no kill switch other than its
-# settings.json entry.
+# Never denies, keeps no state, and has no kill switch other than removing its
+# settings.base.json entry.
+# The next render reverts a removal made only in the live settings.json.
 # Filters tool_name itself.
 # Fires on every AskUserQuestion call with no per-session dedup; if
 # repetition proves noisy, add a fired-marker like

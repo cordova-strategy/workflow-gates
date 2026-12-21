@@ -15,11 +15,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, link_bash_into
+from helpers import HOOKS_DIR, SCRIPTS_DIR, SETTINGS_BASE_JSON, link_bash_into
 
 CONFIG_SH = HOOKS_DIR / "_config.sh"
 CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
-STOW_SOURCE_SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.json"
 
 # Each enforcement-critical key's fail-closed value, as _config.sh's
 # _config_enforcement_critical_safe_value returns it.
@@ -38,8 +37,8 @@ SKIP_UNDER_ROOT = pytest.mark.skipif(
 
 
 def stow_source_ask_rules() -> list[str]:
-    """The `permissions.ask` rules the stow source's settings.json declares."""
-    return json.loads(STOW_SOURCE_SETTINGS_PATH.read_text())["permissions"]["ask"]
+    """The `permissions.ask` rules the stow source's settings.base.json declares."""
+    return json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["ask"]
 
 
 def engineer_only_qualifier() -> str:

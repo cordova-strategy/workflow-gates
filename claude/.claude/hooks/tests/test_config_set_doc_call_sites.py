@@ -12,7 +12,7 @@ Four rules run over the corpus:
    `_config.sh`'s own functions in one bash subprocess. Doc-derived words reach it
    only as positional arguments, never as script text.
 2. Ask-matched: a permissive command of an enforcement-critical key equals the command
-   inside one `Bash(...)` entry of `permissions.ask` in claude/.claude/settings.json.
+   inside one `Bash(...)` entry of `permissions.ask` in claude/.claude/settings.base.json.
    This checks the command text only, and whether the harness matches a prefixed
    spelling against the `Bash(...)` ask entry is unverified. The literal may follow only:
    - the start of the line, after optional indentation
@@ -63,10 +63,9 @@ from functools import cache
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, REPO_ROOT
+from helpers import CLAUDE_DIR, REPO_ROOT, SETTINGS_BASE_JSON
 
 CONFIG_SH_PATH = CLAUDE_DIR / "hooks" / "_config.sh"
-SETTINGS_PATH = CLAUDE_DIR / "settings.json"
 
 SETTER_LITERAL = "~/.claude/scripts/config-set.sh"
 _SITE_PATTERN = re.compile(
@@ -219,7 +218,7 @@ def check_valid(sites: list[Site]) -> list[str]:
 
 
 def ask_commands() -> frozenset[str]:
-    entries = json.loads(SETTINGS_PATH.read_text())["permissions"]["ask"]
+    entries = json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["ask"]
     return frozenset(m.group(1) for entry in entries if (m := re.fullmatch(r"Bash\((.*)\)", entry)))
 
 
@@ -295,7 +294,7 @@ def corpus_sites() -> list[Site]:
 
 
 ASK_LISTED_PERMISSIVE_COMMAND = f"{SETTER_LITERAL} commit_stall_block false"
-# Stands in for settings.json's ask entries so the controls hold when that file changes.
+# Stands in for settings.base.json's ask entries so the controls hold when that file changes.
 ASKED_FIXTURE = frozenset({ASK_LISTED_PERMISSIVE_COMMAND})
 
 

@@ -524,8 +524,9 @@ _list_untracked_claude_paths() {
 build_claude_stow_ignores() {
   local checkout="$1" listed_path name known_name escaped_name listing_complete=false
   local -a listed_paths=()
-  STOW_IGNORE_ARGS=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$')
-  STOW_IGNORED_NAMES=(plans handoffs briefs)
+  STOW_IGNORE_ARGS=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$' --ignore='^\.claude/settings\.json$' --ignore='^\.claude/settings\.json\.[^/]*$' --ignore='^\.claude/settings\.overlay\.json$')
+  # The `settings.json.*` entry is a pattern, so no path equals it and the checks on this array's names skip it.
+  STOW_IGNORED_NAMES=(plans handoffs briefs settings.json 'settings.json.*' settings.overlay.json)
   mapfile -d '' -t listed_paths < <(_list_untracked_claude_paths "$(canonicalize_for_comparison "$checkout")")
   for listed_path in "${listed_paths[@]}"; do
     if [ "$listed_path" = ok ]; then listing_complete=true; continue; fi
@@ -708,6 +709,8 @@ _repoint_declared_link() {
 # Visit each name the checkout's package roots hold at position $1 under the
 # listed dir ("." is the dir itself). It never lists the account's own tree.
 # Past a root the checkout side is entered only through a real directory.
+# The walk does not consult the stow ignore list, so a dangling legacy `settings.json` link in a listed dir is
+# re-pointed at a gitignored `claude/.claude/settings.json` stray when the checkout holds one.
 _walk_declared_position() {
   local position="$1" account_dir="$dir_real"
   if [ "$position" != . ]; then
@@ -971,13 +974,19 @@ print_manual_steps() {
   cat <<'EOF'
 Not done by this command:
   - Config dirs not listed in ~/.claude/transcript-config-dirs, or listed there and reported above as not re-linked, keep their links into the old location.
-    A session under such an account loads none of this repo's settings, hooks or skills until its dir is re-linked.
+    A rendered settings.json is a regular file whose hook commands name ~/.claude/hooks, so such an account still loads its last-rendered settings and hook registrations.
+    Every other link into the old checkout dangles there, among them CLAUDE.md, agents, rules, scripts, hooks, skills and settings.base.json.
+    A hook that reads the account's own scripts link, such as activate-handoff-bypass.sh, cannot run what it needs until its dir is re-linked.
+    A profile whose settings.json is still a stow symlink dangles with those links and has no deny rules or hooks.
+    A re-link leaves that account's render undone, so run `CLAUDE_CONFIG_DIR=<dir> ~/.claude/scripts/render-settings.sh` after it.
     To have this command re-link one, list its absolute path in that file, or correct the line a warning above names, or make its dir reachable, then run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when this run passed it.
     Listing a dir there also adds it to the transcript tools' scan when it holds `projects/`.
     Listing a dir there also gives this command write access to its links, whether or not the transcript tools scan it, so list one only if you want that.
     This command did not touch a link reported above as left alone, so re-link or remove it yourself.
   - Any other account that registered this repo's marketplace, listed or not, still records it at the old location.
-    `CLAUDE_CONFIG_DIR=<dir> register-marketplace` re-points it once that account's `settings.json` resolves.
+    `CLAUDE_CONFIG_DIR=<dir> register-marketplace` re-points it.
+    It registers from that account's last render until the account is re-rendered.
+    It exits 0 with "nothing to register" when that account's `settings.json` does not resolve.
   - A linked worktree reported above as not repaired, or every one when the run said it repaired none, is not linked to the checkout.
     Run `git -C <new-path> worktree repair <path>` with its current path once it is reachable.
     A listed path may be a worktree that moved, or one on a volume that is not mounted, and still exists, so remove its record yourself only after you confirm its directory is gone.
