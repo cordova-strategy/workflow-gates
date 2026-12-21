@@ -19,7 +19,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 ### Changed
 
 - **The `durable-text` skill now says a feature doc owes its user only the choices they make and what each gets them in typical use, and `staff-product-engineer` step 7 now points at it.**
-  - The skill now says an edge-case result, such as what a missing file does, is not something a feature doc must state.
+  - The skill now says a result of a choice outside typical use, such as what a missing file does, is not something a feature doc must state.
   - The doc of a feature with no user-supplied choice, such as a hook, owes its user nothing under that sentence.
   - Step 7 no longer raises an omission for a result of a choice outside typical use.
   - The change is live on `git pull`.
