@@ -148,8 +148,10 @@ EVALS_CONFTEST = "evals/conftest.py"
 # _config_dir. TestSelectPytestTargets' ground-truth test derives this set
 # by walking the imports, so an added import that this set misses fails there.
 _REVIEW_BENCH_SCRIPTS_DEPENDENCIES: frozenset[str] = frozenset({
+    "claude/.claude/scripts/_branch_records.py",
     "claude/.claude/scripts/_config_dir.py",
     "claude/.claude/scripts/transcript_analysis/__init__.py",
+    "claude/.claude/scripts/transcript_analysis/archived_sessions.py",
     "claude/.claude/scripts/transcript_analysis/corpus.py",
     "claude/.claude/scripts/transcript_analysis/denials.py",
     "claude/.claude/scripts/transcript_analysis/orchestrator_spawns.py",
@@ -322,8 +324,13 @@ CONFIG_DIR_MODULE = "claude/.claude/scripts/_config_dir.py"
 # just those modules, so the predicate stays correct when their own imports change.
 TRANSCRIPT_ANALYSIS_PACKAGE_DIR = "claude/.claude/scripts/transcript_analysis"
 
-# Import dependency of HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,
-# via transcript_analysis.review_ledger, which author_outcome and ledger_dispositions import.
+# Import dependency of each test set and script set that lists it, by one of two routes:
+# - HOOKS_TESTS_IMPORTING_TRANSCRIPT_ANALYSIS and NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH reach it via
+#   transcript_analysis.review_ledger, which author_outcome and ledger_dispositions import.
+# - SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER, the compaction-context row and _REVIEW_BENCH_SCRIPTS_DEPENDENCIES
+#   reach it via scope -> archived_sessions -> _branch_records.
+# test_review_bench_scripts_dependencies_equal_transitive_first_party_imports checks the review-bench set against the
+# real import graph.
 BRANCH_RECORDS_MODULE = "claude/.claude/scripts/_branch_records.py"
 
 # Import dependency of HOOKS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR's test files.
@@ -387,7 +394,8 @@ SCRIPTS_TESTS_IMPORTING_SKILL_STRUCTURE_VALIDATOR: frozenset[str] = frozenset({
 })
 
 # SKILLS_TESTS_DIR test files that import run_skill_evals by name, which in
-# turn imports CONFIG_DIR_MODULE and TRANSCRIPT_ANALYSIS_PACKAGE_DIR's scope module.
+# turn imports CONFIG_DIR_MODULE and TRANSCRIPT_ANALYSIS_PACKAGE_DIR's scope module,
+# whose archived_sessions import reaches BRANCH_RECORDS_MODULE.
 SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER: frozenset[str] = frozenset({
     "claude-skills/skills/tests/test_skills.py",
     "claude-skills/skills/tests/test_trigger_detector.py",
@@ -544,6 +552,7 @@ DOCS_READING_TESTS: frozenset[str] = frozenset({
     "claude/.claude/scripts/tests/test_branch_records_lib.py",
     "claude/.claude/scripts/tests/test_cursor_adapter_gates_invariants.py",
     "claude/.claude/scripts/tests/test_setup_branch_records_archive.py",
+    "claude/.claude/scripts/tests/test_transcript_analysis_archive_wiring.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_architecture_doc.py",
     "claude/.claude/scripts/tests/test_transcript_analysis_correction_candidates_routing.py",
     "claude/.claude/scripts/tests/test_transcript_period_cost.py",
@@ -967,7 +976,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         )),
     ),
     (
-        lambda p: _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
+        lambda p: p == BRANCH_RECORDS_MODULE or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
         tuple(sorted(SKILLS_TESTS_IMPORTING_SKILL_EVALS_RUNNER)),
     ),
     (
@@ -980,7 +989,7 @@ CROSS_DOMAIN_EXCEPTIONS: tuple[tuple[Callable[[str], bool], tuple[str, ...]], ..
         (NUDGE_ERROR_MODE_ANALYSIS_TEST_PATH,),
     ),
     (
-        lambda p: p in (COMPACTION_CONTEXT_SCRIPT, CONFIG_DIR_MODULE)
+        lambda p: p in (COMPACTION_CONTEXT_SCRIPT, CONFIG_DIR_MODULE, BRANCH_RECORDS_MODULE)
         or _is_under(p, TRANSCRIPT_ANALYSIS_PACKAGE_DIR),
         (RESTORE_SESSION_STATE_ON_COMPACT_TEST_PATH, MEASURE_SKILL_REINJECTION_TEST),
     ),

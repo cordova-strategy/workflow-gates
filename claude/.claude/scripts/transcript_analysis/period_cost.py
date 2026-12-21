@@ -24,7 +24,18 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, NoReturn
 
-from transcript_analysis import corpus, cost, gh_cli, pr_cost_ledger, pricing, render, review_rounds, scope, session_pricing
+from transcript_analysis import (
+    archived_sessions,
+    corpus,
+    cost,
+    gh_cli,
+    pr_cost_ledger,
+    pricing,
+    render,
+    review_rounds,
+    scope,
+    session_pricing,
+)
 
 _SECONDS_PER_DAY = 86400
 
@@ -523,7 +534,7 @@ def _credit_target(totals: _StreamTotals, target: _Target, dollars: float, *, in
 
 
 def _accumulate_session(
-    totals: _StreamTotals, records: Sequence[dict], *, since_ts: float, until_epoch: float,
+    totals: _StreamTotals, records: Sequence[dict], *, since_ts: float, until_epoch: float, archived: bool,
 ) -> None:
     ctx = scope._session_branch_context(records)
     anchor_index = _session_anchor_index(records, ctx)
@@ -543,7 +554,7 @@ def _accumulate_session(
         if ts is None:
             totals.undated_turns += 1
             continue
-        if totals.earliest_ts is None or ts < totals.earliest_ts:
+        if not archived and (totals.earliest_ts is None or ts < totals.earliest_ts):
             totals.earliest_ts = ts
         in_period = since_ts <= ts < until_epoch
         if in_period:
@@ -575,12 +586,18 @@ def _period_stream_totals(
     sessions: Iterable[tuple[Path, list[dict]]], *, since_ts: float, until_epoch: float,
 ) -> _StreamTotals:
     """Price every assistant turn of every session and assign it to a review window, a PR-candidate branch key, or an
-    Other part. Pure over `sessions`: it calls no subprocess and reads nothing but the records."""
+    Other part. Pure over `sessions`: it calls no subprocess and reads nothing but the records and the kept archives.
+
+    An archived session is priced but never sets `earliest_ts`, so the coverage warning still dates the earliest live record.
+    """
     totals = _StreamTotals()
-    for _path, records in sessions:
+    for path, records in sessions:
         deduped = pricing.dedup_turns_by_request_id(records)
         totals.spawns += pricing._count_subagent_spawns(deduped)
-        _accumulate_session(totals, deduped, since_ts=since_ts, until_epoch=until_epoch)
+        _accumulate_session(
+            totals, deduped, since_ts=since_ts, until_epoch=until_epoch,
+            archived=archived_sessions.scanned_archive_for(path) is not None,
+        )
     pricing._warn_if_subagent_format_drift(totals.spawns, totals.sidechain_turns)
     keyed = (
         sum(totals.branch_dollars.values()) + sum(totals.review_dollars.values()) + sum(totals.default_dollars.values())
@@ -604,7 +621,7 @@ class _ScanTally:
     """What the transcript scan saw, for SCOPE and NO ACTIVITY. `dropped` counts transcripts left out for resolving
     outside the root or failing to resolve."""
 
-    project_directories: set[Path] = field(default_factory=set)
+    project_directories: set[str] = field(default_factory=set)
     transcripts: int = 0
     dropped: int = 0
 
@@ -612,8 +629,10 @@ class _ScanTally:
 def _contained_sessions(
     sessions: Iterable[tuple[Path, list[dict]]], projects_root: Path, tally: _ScanTally,
 ) -> Iterator[tuple[Path, list[dict]]]:
-    """Yield each session whose transcript resolves inside the root, once per resolved path. Subagent files are not
-    checked: they live under their parent session's directory."""
+    """Yield each session whose transcript resolves inside the root or under a kept archive, once per resolved path.
+    Subagent files are not checked: they live under their parent session's directory.
+
+    Project directories are counted by name, so a slug read both live and from the archive counts once."""
     try:
         resolved_root = projects_root.resolve()
     except (OSError, RuntimeError):
@@ -625,14 +644,14 @@ def _contained_sessions(
         except (OSError, RuntimeError):
             tally.dropped += 1
             continue
-        if not resolved.is_relative_to(resolved_root):
+        if not resolved.is_relative_to(resolved_root) and archived_sessions.scanned_archive_for(resolved) is None:
             tally.dropped += 1
             continue
         if resolved in seen:
             continue
         seen.add(resolved)
         tally.transcripts += 1
-        tally.project_directories.add(jsonl.parent)
+        tally.project_directories.add(jsonl.parent.name)
         yield jsonl, records
 
 
@@ -1334,8 +1353,8 @@ def _flag_notes(flags: _ReportFlags) -> list[str]:
     notes: list[str] = []
     if flags.coverage_date is not None:
         notes.append(
-            f"_Note: no Claude Code records were found before {flags.coverage_date}; spend before that date, if any,"
-            " is not included._"
+            f"_Note: no live Claude Code record was found before {flags.coverage_date}; before that date, only sessions"
+            " in the branch-records archive, if one is set up, are included._"
         )
     if flags.read_failures:
         notes.append(
@@ -1487,6 +1506,7 @@ class _NoticeFacts:
     unlinked_cents: Decimal
     total_cents: Decimal
     since_ts: float
+    until_epoch: float
     earliest_ts: float | None
     undated_turns: int
     invalid_usage_records: int
@@ -1499,9 +1519,18 @@ class _NoticeFacts:
     other_breakdowns: tuple[_OtherBreakdown, ...]
 
 
-def _coverage_gap_date(earliest_ts: float | None, since_ts: float) -> str | None:
-    """The earliest record's date when it is more than a day after the window start, else None."""
-    if earliest_ts is None or earliest_ts - since_ts <= cost._CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS:
+def _coverage_gap_date(
+    earliest_ts: float | None, since_ts: float, until_epoch: float, dated_usage_in_period: bool,
+) -> str | None:
+    """The earliest live record's date when it is more than a day after the window start, else None.
+
+    With no live dated record, the in-window usage came from the archive.
+    The date is then the exclusive window end, the day after `--until`, whatever the window's length.
+    With no live dated record and no dated usage in the period, the result is None.
+    """
+    if earliest_ts is None:
+        return render._fmt_date(until_epoch) if dated_usage_in_period else None
+    if earliest_ts - since_ts <= cost._CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS:
         return None
     return render._fmt_date(earliest_ts)
 
@@ -1562,8 +1591,8 @@ def _scope_notice_lines(facts: _NoticeFacts) -> list[str]:
     lines = [
         _notice(
             _NOTICE_SCOPE,
-            f"only the active account's projects directory is read, taken from {facts.account_source}; the declared-roots"
-            " file is not read",
+            "only the active account's projects directory and its transcript archive are read, taken from"
+            f" {facts.account_source}; the declared-roots file is not read",
         ),
         _notice(
             _NOTICE_SCOPE,
@@ -1662,11 +1691,12 @@ def _notice_lines(facts: _NoticeFacts) -> list[str]:
         "the report names the account's repositories, PRs, titles, and spend; share it privately, only with the owner of those"
         " repositories, and never commit it or paste it into a PR, issue, or public channel",
     ))
-    coverage_date = _coverage_gap_date(facts.earliest_ts, facts.since_ts)
+    coverage_date = _coverage_gap_date(facts.earliest_ts, facts.since_ts, facts.until_epoch, facts.dated_usage_in_period)
     if coverage_date is not None:
         lines.append(_notice(
             _NOTICE_COVERAGE_WARNING,
-            f"no Claude Code records were found before {coverage_date}; spend before that date, if any, is not included;"
+            f"no live Claude Code record was found before {coverage_date}; before that date, only sessions in the"
+            " branch-records archive, if one is set up, are included;"
             " either retention deleted older transcripts or the account was quiet",
         ))
     if not facts.table_shown and not facts.dated_usage_in_period:
@@ -1772,7 +1802,9 @@ def _period_cost_report(
     reportable_unpriced = pricing._reportable_unpriced_model_ids(totals.unpriced_tokens)
     stale_models = _stale_models(totals.priced_models, today)
     flags = _ReportFlags(
-        coverage_date=_coverage_gap_date(totals.earliest_ts, window.since_ts),
+        coverage_date=_coverage_gap_date(
+            totals.earliest_ts, window.since_ts, window.until_epoch, totals.dated_usage_in_period,
+        ),
         read_failures=read_failure_floor > 0,
         excluded_spend=bool(reportable_unpriced) or totals.undated_turns > 0 or totals.invalid_usage_records > 0,
         stale_date=min(due for _model, due in stale_models).isoformat() if stale_models else None,
@@ -1792,7 +1824,8 @@ def _period_cost_report(
         unresolved_directories=len(assembly.undetermined.unresolved_directory_dollars),
         not_checked_directories=len(assembly.undetermined.not_checked_directory_dollars),
         no_anchor_records=assembly.undetermined.no_anchor_records, unlinked_cents=unlinked_cents, total_cents=total_cents,
-        since_ts=window.since_ts, earliest_ts=totals.earliest_ts, undated_turns=totals.undated_turns,
+        since_ts=window.since_ts, until_epoch=window.until_epoch, earliest_ts=totals.earliest_ts,
+        undated_turns=totals.undated_turns,
         invalid_usage_records=totals.invalid_usage_records, unpriced_tokens=totals.unpriced_tokens,
         stale_models=tuple(stale_models),
         pricing_integrity=pricing._format_drift_detected(), fallback_notices=_fallback_notices(totals, resolution),

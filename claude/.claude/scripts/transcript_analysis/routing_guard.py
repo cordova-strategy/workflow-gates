@@ -43,6 +43,7 @@ from typing import NamedTuple, NoReturn
 
 import _config
 from transcript_analysis import (
+    archived_sessions,
     author_outcome,
     corpus,
     denials,
@@ -939,6 +940,8 @@ def _branch_key_states(
 def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
     """The slugs come from `git worktree list` in the cwd, so a cwd outside this checkout's worktrees would read
     that repo's transcripts.
+
+    An orphaned worktree's slug is taken from the live listing and from the account's transcript archive.
     """
     worktree_paths = scope._repo_worktree_paths(_COMMAND)
     if _CHECKOUT_ROOT not in {Path(path).resolve() for path in worktree_paths}:
@@ -948,10 +951,16 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
             1,
         )
     slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
+    (archive,) = scope.resolve_transcript_archives([root])
+    # Recording an unreadable root here is what refuses a root under an unsearchable parent.
+    # `_scan_sessions` lists the root again through `scope._iter_scoped_sessions` and records it a second time.
+    # The scan-gap counter is read only for truthiness, so that double count is harmless.
     on_root = scope._list_dir_recording_gaps(root, scan_gaps, scope._SCAN_GAP_ROOT)
-    scoped_slugs = scope._with_removed_worktree_slugs(slugs, (entry.name for entry in on_root))
+    listed_names = [*(entry.name for entry in on_root), *archive.slug_dirs]
+    scoped_slugs = scope._with_removed_worktree_slugs(slugs, listed_names)
     wanted = set(scoped_slugs)
-    return _CaptureScope(scoped_slugs, sum(1 for entry in on_root if entry.name in wanted))
+    # A slug held both live and archived counts twice, because `_scan_sessions` announces each directory separately.
+    return _CaptureScope(scoped_slugs, sum(1 for name in listed_names if name in wanted))
 
 
 def _main_thread_turns(records: list[dict]) -> list[tuple[int, str, int]]:
@@ -1569,7 +1578,7 @@ def _run_capture(args: argparse.Namespace) -> None:
     if scan_gaps:
         _refuse(
             f"{_COMMAND}: part of the scan root could not be read, so a capture could silently miss records;"
-            " restore read access and re-run. Nothing was published",
+            f" restore read access and re-run. Nothing was published. {archived_sessions.ARCHIVE_GAP_NOTE}",
             2,
         )
 

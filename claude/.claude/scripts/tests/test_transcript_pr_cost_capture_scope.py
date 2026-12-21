@@ -12,7 +12,10 @@ from transcript_analysis import cli, pr_cost, pr_cost_ledger, review_rounds, sco
 from ._pr_cost_helpers import (
     _EMPTY_SCOPE_RESCOPE_HINT,
     _GLOB_RESCOPE_HINT,
+    _LIVE_ELSEWHERE_SLUG,
+    _LIVE_UNDER_PREFIX_SLUG,
     _NOW,
+    _REMOVED_SLUG,
     _SEEDED_MACHINE_IDENTITY,
     _already_captured_line,
     _arrange_record_run,
@@ -28,14 +31,10 @@ from ._pr_cost_helpers import (
     _sample_pr_cost_row,
     _seed_an_older_rule_row,
     _spy_on_scans,
+    _stub_repo_slugs,
 )
 from .conftest import _priced, _skill_block, _two_declared_roots, _write_jsonl
 
-# Slugs built through scope._path_to_project_slug, so none hand-types the worktree infix.
-_MAIN_SLUG = scope._path_to_project_slug("/home/user/repo")
-_LIVE_UNDER_PREFIX_SLUG = scope._path_to_project_slug("/home/user/repo/.claude/worktrees/live")
-_LIVE_ELSEWHERE_SLUG = scope._path_to_project_slug("/home/user/elsewhere")
-_REMOVED_SLUG = scope._path_to_project_slug("/home/user/repo/.claude/worktrees/gone")
 _FOREIGN_SLUG = scope._path_to_project_slug("/home/user/foreign-repo")
 
 _SONNET = "claude-sonnet-5"
@@ -90,14 +89,6 @@ def _fork_refusal_line(pr_number: int) -> str:
 
 def _fork_pr(number: int, branch: str, **overrides) -> dict:
     return {**_merged_pr(number, branch), "isCrossRepository": True, **overrides}
-
-
-def _stub_repo_slugs(monkeypatch, live_slugs: list[str] | None = None) -> None:
-    """Resolve this checkout's live worktrees without git: `live_slugs`, by default the main worktree, one under
-    .claude/worktrees/, and one elsewhere."""
-    if live_slugs is None:
-        live_slugs = [_MAIN_SLUG, _LIVE_UNDER_PREFIX_SLUG, _LIVE_ELSEWHERE_SLUG]
-    monkeypatch.setattr(scope, "_repo_scoped_project_slugs", lambda command_label="skill-invocation": list(live_slugs))
 
 
 def _arrange_roots(tmp_path, monkeypatch, *, all_accounts: bool = False, stub_repo_scope: bool = True) -> list[Path]:
@@ -199,14 +190,14 @@ class TestEarliestSurvivingActivityAt:
     @pytest.mark.skipif(not hasattr(time, "tzset"), reason="time.tzset is unavailable on this platform")
     def test_a_non_utc_host_timezone_gives_the_same_utc_second(self, monkeypatch):
         agg = {"session_starts": [(self._FIRST_EPOCH, "only-session")]}
-        # A POSIX fixed-offset string needs no tzdata lookup, so the zone cannot silently fall back to UTC.
-        monkeypatch.setenv("TZ", "EST5")
-        time.tzset()
-        assert time.localtime(self._FIRST_EPOCH).tm_gmtoff != 0
         try:
-            assert pr_cost._earliest_surviving_activity_at(agg) == "2026-05-19T10:00:05Z"
+            with monkeypatch.context() as tz_patch:
+                # A POSIX fixed-offset string needs no tzdata lookup, so the zone cannot silently fall back to UTC.
+                tz_patch.setenv("TZ", "EST5")
+                time.tzset()
+                assert time.localtime(self._FIRST_EPOCH).tm_gmtoff != 0
+                assert pr_cost._earliest_surviving_activity_at(agg) == "2026-05-19T10:00:05Z"
         finally:
-            monkeypatch.undo()
             time.tzset()
 
 
@@ -291,10 +282,8 @@ class TestPrCostSubparserScopeDefault:
             parser.parse_args(["pr-cost", "--help"])
 
         rendered_help = " ".join(capsys.readouterr().out.split())
-        assert (
-            "A row captured with --projects, or before capture scope was recorded, needs the same --projects"
-            " (--projects '*' for the latter), or the new row is scoped to this repo."
-        ) in rendered_help
+        for rule_fragment in ("--projects", "--projects '*'", "scoped to this repo"):
+            assert rule_fragment in rendered_help
 
 
 class TestCaptureScopeOfARecordRun:

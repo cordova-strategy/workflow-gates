@@ -64,6 +64,7 @@ PRODUCTION_MODULES = (
     "reviewer_reads.py",
     "review_ledger.py",
     "skill_reinjection.py",
+    "archived_sessions.py",
     "orchestrator_spawns.py",
 )
 TEST_FILES = (
@@ -180,6 +181,13 @@ TEST_FILES = (
     "test_transcript_analysis_listing_scope.py",
     "test_transcript_subagents_format_drift.py",
     "test_review_ledger_lib.py",
+    "test_transcript_archived_sessions.py",
+    "test_transcript_scope_archive.py",
+    "test_transcript_pr_cost_archive.py",
+    "test_transcript_cost_archive.py",
+    "test_transcript_period_cost_archive.py",
+    "test_transcript_analysis_archive_wiring.py",
+    "test_transcript_analysis_pr_cost_block_corpus.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --

@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import archived_sessions, corpus, pricing, redaction, render, scope, session_pricing
 
 # Printed as both render paths' first content line (see _cost_report).
 # The full report prints this sentence directly. --summary wraps it in
@@ -768,6 +768,8 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # --since -- feeds the corpus-coverage warning after the loop below, so a
     # well-covered root can't mask a short one.
     root_earliest_ts: dict[int, float] = {}
+    # Root ordinals with an archived dated turn, for the account whose only dated turns are archived.
+    archived_dated_ordinals: set[int] = set()
     session_rows: list[dict] = []
     stale_models: set[str] = set()
     main_total = 0.0
@@ -808,6 +810,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             account_ordinal = redact_ordinals[resolved_scan_roots[root_position]]
         elif single_root_ordinal is not None:
             account_ordinal = single_root_ordinal
+        session_is_archived = archived_sessions.scanned_archive_for(jsonl) is not None
 
         # Only needed when --branches is active. Built from the session's full records,
         # before the --since window, so a window never changes which entry is first.
@@ -822,12 +825,16 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
                 continue
             # Parsed and credited to root_earliest_ts unconditionally -- not gated on since_ts,
             # and not gated on session_pricing._usage_is_invalid below -- so root_earliest_ts reflects the
-            # corpus's actual earliest turn even when that turn's own usage is rejected for pricing.
+            # live corpus's actual earliest turn even when that turn's own usage is rejected for pricing.
+            # An archived turn credits archived_dated_ordinals instead, so it never moves the earliest live turn.
             rec_ts = corpus._parse_ts(rec.get("timestamp"))
             if account_ordinal is not None and rec_ts is not None:
-                earliest_so_far = root_earliest_ts.get(account_ordinal)
-                if earliest_so_far is None or rec_ts < earliest_so_far:
-                    root_earliest_ts[account_ordinal] = rec_ts
+                if session_is_archived:
+                    archived_dated_ordinals.add(account_ordinal)
+                else:
+                    earliest_so_far = root_earliest_ts.get(account_ordinal)
+                    if earliest_so_far is None or rec_ts < earliest_so_far:
+                        root_earliest_ts[account_ordinal] = rec_ts
 
             if since_ts is not None and (rec_ts is None or rec_ts < since_ts):
                 continue
@@ -926,13 +933,20 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     pricing._warn_if_subagent_format_drift(total_spawns, total_sidechain_turns)
 
     if since_ts is not None:
-        for ordinal, earliest_ts in sorted(root_earliest_ts.items()):
-            if earliest_ts - since_ts > _CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS:
-                root_label = f"account-{ordinal}" if redact else str(root_by_ordinal[ordinal].parent)
+        for ordinal in sorted(root_earliest_ts.keys() | archived_dated_ordinals):
+            root_label = f"account-{ordinal}" if redact else str(root_by_ordinal[ordinal].parent)
+            earliest_ts = root_earliest_ts.get(ordinal)
+            if earliest_ts is None:
                 print(
-                    f"WARNING: cost: {root_label}: earliest turn found is {render._fmt_date(earliest_ts)},"
+                    f"WARNING: cost: {root_label}: no live turn found"
+                    " — only sessions in the branch-records archive, if one is set up, are counted."
+                )
+            elif earliest_ts - since_ts > _CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS:
+                earliest_date = render._fmt_date(earliest_ts)
+                print(
+                    f"WARNING: cost: {root_label}: earliest live turn found is {earliest_date},"
                     f" more than 1 day after the requested --since window start ({render._fmt_date(since_ts)})"
-                    " — this root's local corpus does not fully cover the requested window."
+                    f" — before {earliest_date}, only sessions in the branch-records archive, if one is set up, are counted."
                 )
 
     grand_total = sum(class_totals.values())

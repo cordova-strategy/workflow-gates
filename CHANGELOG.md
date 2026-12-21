@@ -18,6 +18,24 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The `transcript-analysis.py` commands, `period-cost` and `mine-rounds` now read the transcript copies in the branch-records archive.** A removed worktree's sessions stay countable after Claude Code's `cleanupPeriodDays` sweep deletes the originals. `routing-guard --capture` takes orphaned-worktree slugs from the archive too. See `docs/transcript-analysis.md` § "Archived transcripts" for which copy is read, each refusal's check and fix, and the limits.
+  - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions.
+  - `--this-repo` and `skill-invocation`'s default scope reach them only for a worktree re-created at its old path, and `/ready-for-review`'s PR cost block and skill-fidelity steps use those scopes.
+  - `pr-cost`'s default scope and its own `--this-repo` are the exception: they read archived sessions under the main checkout's `--claude-worktrees-` name prefix, so they reach a removed worktree's.
+  - Under a top-level `--config-dir`, `--this-repo` refuses with exit 1 when none of the repository's worktree slugs has a live project directory in that config dir, even when that config dir's archive holds one.
+  - The first `pr-cost --record` after updating can record merged PRs of any age whose sessions the archive holds, not only recent ones. A row recorded from a PR whose earlier sessions were swept before archiving undercounts with no marker (`docs/pr-cost.md` § "Upgrading an existing ledger").
+  - No archive call is time-capped, so a stalled archive volume blocks every command that reads the archive, those two steps included.
+  - `period-cost`'s scan counts against its run deadline. The scan is not itself time-bounded. A large archive can therefore leave more of its repository lookup cut off by the time limit. It can instead get the run killed with nothing written, as "The run deadline" and "Wall time" in `docs/transcript-analysis.md` § "period-cost" say.
+  - `sessions --paths` and `review-trace`'s `###` line can print a transcript name ending in a UTC stamp.
+  - When the config directory is an existing directory, HOME must now be an absolute path.
+  - Redacted project ordinals can renumber once.
+  - The coverage warnings date the earliest live record, and any archived spend before it is counted. `period-cost` now also warns for an account with no live dated record when an archived record falls in the period, and `cost --since` for one whose only dated turns are archived. `cost`'s warning now reads `earliest live turn found` or `no live turn found`.
+  - `cost-ledger`, `cost-trend` and `spend-over-threshold` can list a week older than the earliest live record that holds only archived sessions' spend and so can understate that week. `cost-ledger`'s read-mode heading says `scanned transcripts` in place of `live corpus`.
+  - `author-outcome` joins an archived session to the live ledger only, so one whose ledger file was swept, with a first round-open older than 30 days, leaves the headline and counts under the data-quality line that the Ledger-possibly-swept check in `docs/transcript-analysis.md` § "author-outcome" describes.
+  - Anything at the archive root path that lacks a readiness marker, such as an empty directory or a dangling link, now ends every reader before its report. `/ready-for-review`'s skill-fidelity step (`skill-fidelity-report.sh`) then exits 1. Its PR-cost block step (`pr-cost-section.sh`) then exits 3. A root path with nothing at it still reads as no archive, so while nothing is there every account under that HOME reads what it did before, apart from the HOME requirement.
+  - A link where an account directory or its `projects` belongs, or an account archive that cannot be read, ends any reader that scans that account before its report.
+  - The `review-round-cost --pooled` and `routing-guard --capture` scan-gap refusals point at the new doc section, because a gap can now sit in the archive.
+  - `pr-cost --all-accounts --record` instead skips each refusing account that is opted in to `pr_cost_recording` and exits 1 after its summary. An account that is not opted in, or whose ledger path is inside a git working tree, keeps its existing skip whatever its archive state.
 - **The `durable-text` skill now says a feature doc owes its user only the choices they make and what each gets them in typical use, and `staff-product-engineer` step 7 now points at it.**
   - The skill now says a result of a choice outside typical use, such as what a missing file does, is not something a feature doc must state.
   - The doc of a feature with no user-supplied choice, such as a hook, owes its user nothing under that sentence.

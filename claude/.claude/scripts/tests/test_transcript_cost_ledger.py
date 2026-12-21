@@ -91,8 +91,8 @@ class TestCostLedgerReadMode:
     def test_read_mode_lists_existing_rows_and_flags_unrecorded_live_week(
         self, fake_projects, cost_ledger_file, capsys
     ):
-        """Read mode prints an existing row, plus a live-corpus week with no
-        row for any machine, as a recording gap."""
+        """Read mode prints an existing row, plus a week of the scanned
+        transcripts, a live one here, with no row for any machine, as a recording gap."""
         existing = _cost_ledger_row(week="2026-W20", machine="m1")
         cost_ledger_file.write_text(
             cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(existing) + "\n"
@@ -104,7 +104,7 @@ class TestCostLedgerReadMode:
         out = capsys.readouterr().out
         assert "2026-W20" in out
         assert "m1" in out
-        assert "Weeks present in the live corpus with no ledger row yet:" in out
+        assert "Weeks present in the scanned transcripts with no ledger row yet:" in out
         assert "2026-W23" in out
 
     def test_read_mode_missing_ledger_file_refuses(self, fake_projects, tmp_path, monkeypatch):

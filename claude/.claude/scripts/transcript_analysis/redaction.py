@@ -17,7 +17,6 @@ from functools import lru_cache
 from pathlib import Path
 
 from transcript_analysis import scope
-from transcript_analysis.corpus import iter_sessions
 from transcript_analysis.render import _sanitize_table_cell
 
 
@@ -78,13 +77,14 @@ def _sorted_distinct_proj_labels(root: Path) -> list[str]:
     ordinal assignment — the per-root scan _build_redact_map shares across its
     single- and multi-root branches.
 
-    Scans via iter_sessions(root, "*"), ignoring any caller's own --projects
+    Scans via scope.iter_root_sessions(root, "*"), ignoring any caller's own --projects
     filter, so a project always binds to the same placeholder whether it was
     found by a narrowed cost run or a full audit-routing run — a narrower scan
     would let the same label mean two different projects across two published
-    outputs. iter_sessions (not a raw glob) is used because it already
+    outputs. The enumeration (not a raw glob) is used because it already
     excludes zero-record transcripts; a raw glob would not, and that
     difference would shift every subsequent private-project-N index.
+    It also reads the root's archived sessions, so a project only the archive holds gets a label.
 
     include_subagents=True so a project whose only priced content lives in a
     subagent transcript still gets a stable placeholder — cost's own session
@@ -92,7 +92,7 @@ def _sorted_distinct_proj_labels(root: Path) -> list[str]:
     miss on that project's session row.
     """
     labels: list[str] = []
-    for jsonl, _records in iter_sessions(root, "*", include_subagents=True):
+    for jsonl, _records in scope.iter_root_sessions(root, "*", True):
         label = _derive_proj_label(jsonl)
         if label not in labels:
             labels.append(label)
@@ -127,7 +127,9 @@ def _build_redact_map(roots: Sequence[Path] | None = None) -> dict[_RedactMapKey
     root's ordinal from scope._redaction_ordinals (resolved-path-sorted,
     stable across which profile is active) — never the config-dir path or
     its basename, which would leak the account/client identifier the
-    directory name encodes. <N> restarts at 1 within each account's own scan.
+    directory name encodes. <N> restarts at 1 within each account and runs
+    over the sorted union of the labels of every root sharing that ordinal,
+    because two such roots read different archives.
     Labels (and the corpus fingerprint derived from this map) are not
     comparable across two report runs built from different declared-roots
     files: a changed root set can renumber every ordinal. Two runs from the
@@ -152,11 +154,13 @@ def _build_redact_map(roots: Sequence[Path] | None = None) -> dict[_RedactMapKey
         return redact_map
 
     ordinals = scope._redaction_ordinals(roots)
+    labels_by_ordinal: dict[int, set[str]] = {}
     for root in roots:
-        ordinal = ordinals[root.resolve()]
+        labels_by_ordinal.setdefault(ordinals[root.resolve()], set()).update(_sorted_distinct_proj_labels(root))
+    for ordinal, ordinal_labels in labels_by_ordinal.items():
         account_label = f"account-{ordinal}"
         num_index = 1
-        for label in _sorted_distinct_proj_labels(root):
+        for label in sorted(ordinal_labels):
             key = (ordinal, label)
             if label == "claude-config":
                 redact_map[key] = label

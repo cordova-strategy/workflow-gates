@@ -28,6 +28,7 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_subagent_tree,
 )
 from ._routing_guard_helpers import _routing_deny_record
+from ._transcript_archive_helpers import ARCHIVE_GAP_NOTE
 from .conftest import (
     _agent_use,
     _priced,
@@ -39,6 +40,7 @@ from .conftest import (
     _user_msg,
     _write_jsonl,
     _write_subagent_dispatch,
+    archive_free_env,
 )
 from .test_transcript_cost_counts import _cost_counts_args
 
@@ -5066,6 +5068,7 @@ class TestCmdReviewRoundCostPooled:
         out, err = capsys.readouterr()
         assert out == ""
         assert review_rounds._POOLED_SCAN_GAP_REFUSAL in err
+        assert ARCHIVE_GAP_NOTE in err
         assert not any(c.isdigit() for c in err)
         assert str(sealed_jsonl) not in err
 
@@ -5377,11 +5380,11 @@ class TestCmdReviewRoundCostPooled:
             ])
         roots_file = tmp_path / "roots"
         roots_file.write_text(f"{acct_b}\n")
-        env = {
+        env = archive_free_env({
             **os.environ,
             "CLAUDE_CONFIG_DIR": str(acct_a),
             "TRANSCRIPT_CONFIG_DIRS_FILE": str(roots_file),
-        }
+        })
 
         def _run(hash_seed: int) -> subprocess.CompletedProcess:
             return subprocess.run(

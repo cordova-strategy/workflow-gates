@@ -8,6 +8,7 @@ from collections import Counter
 import pytest
 from transcript_analysis import corpus, scope
 
+from ._transcript_archive_helpers import removed_worktrees_scope_label
 from .conftest import _asst, _write_cost_root, _write_jsonl, _write_subagent_jsonl
 
 
@@ -840,9 +841,9 @@ class TestRemovedWorktreeSlugs:
             first_root / slug / "sess.jsonl" for slug in (*self._LIVE_SLUGS, self._REMOVED_SLUG)
         )
         assert live_slugs_after_first == self._LIVE_SLUGS
-        assert first_label == "this repo, removed worktrees included (4 project dirs found)"
+        assert first_label == removed_worktrees_scope_label(4)
         assert second_dir_names == {self._OTHER_REMOVED_SLUG}
-        assert second_label == "this repo, removed worktrees included (1 project dirs found)"
+        assert second_label == removed_worktrees_scope_label(1)
 
     def test_without_the_keyword_only_the_live_directories_are_read(self, tmp_path, monkeypatch):
         for slug in (*self._LIVE_SLUGS, self._REMOVED_SLUG):
@@ -891,7 +892,7 @@ class TestRemovedWorktreeSlugs:
             second_root / self._MAIN_SLUG / "sess.jsonl",
             second_root / self._REMOVED_SLUG / "sess.jsonl",
         }
-        assert label == "this repo, removed worktrees included (3 project dirs found)"
+        assert label == removed_worktrees_scope_label(3)
 
     @pytest.mark.parametrize(
         ("projects_glob", "expected_dir_names"),
@@ -937,7 +938,7 @@ class TestRemovedWorktreeSlugs:
         dir_names = self._scoped_dir_names(sessions)
 
         assert dir_names == {self._MAIN_SLUG, self._REMOVED_SLUG}
-        assert label == "this repo, removed worktrees included (2 project dirs found)"
+        assert label == removed_worktrees_scope_label(2)
         err = capsys.readouterr().err
         assert "cannot scan" in err
         assert "skipping" in err
@@ -965,4 +966,4 @@ class TestRemovedWorktreeSlugs:
         )
 
         assert list(sessions) == []
-        assert label == "this repo, removed worktrees included (0 project dirs found)"
+        assert label == removed_worktrees_scope_label(0)
