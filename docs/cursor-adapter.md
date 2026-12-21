@@ -17,6 +17,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
   - It refuses with nothing written in cases such as these:
     - A prerequisite fails. "Prerequisites" below says what each needs.
     - The shim's self-check fails.
+    - It does not run as the stowed adapter. The refusal names both paths and the stowed command to run with the same arguments.
     - `~/.cursor/hooks.json` does not parse, cannot be read, is not a JSON object, or has a `hooks` member that is not an object of event arrays.
     - Its top-level `version` is not 1 or is absent. The refusal names the version found, and the fix is to set `version` to 1 by hand.
     - An install already routes another config dir. The refusal says to run `uninstall` first.
@@ -40,7 +41,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
   - It keeps a foreign entry, one that holds an adapter path without being the adapter's own, and says so, because Cursor can still run the adapter through it. Delete that entry from `hooks.json` by hand.
   - A saved pre-install file that is not a JSON object whose `hooks` member is an object of arrays is not used. `uninstall` says so, rewrites `hooks.json` without the adapter's entries and goes on.
   - The shim supplies `uninstall`'s strict JSON parse, its error names and its comparison of the entries it removes with what `generate` emits now. When the shim does not load, `uninstall` falls back to a lenient JSON parse and to class names. When the shim or the comparison fails, it says so if `hooks.json` holds an adapter entry to compare. It goes on either way, so it still runs when the shim is missing or broken.
-- `check` re-tests the recorded wrapper, the recorded python3 floor, the python3 and bash floors on the hooks' `PATH`, and that `jq` and `sha256sum` resolve there. It does not re-test `git`, `ps` or `gh`. It runs the shim's self-check under the recorded python3, compares `~/.cursor/hooks.json` with what `generate` emits now, reports a hook script an entry runs that is missing or not executable, and exits nonzero on any finding. It prints each finding as a `finding:` line and `no findings` when there is none. It also reports a `~/.claude/settings.json` or `DIR/settings.json` that does not resolve to the checkout's, which `install` does not test. It removes each active-set entry whose recorded host process has exited, and each set directory left holding no entry, and prints one `note:` line with the counts when it removed any. It also prints a `note:` line for each set that still holds an entry whose host runs (the kept-entry note), for each set a temporary entry file keeps, and one for entries that name no host. A note never changes the exit status. When a kept-entry note appears while no subagent runs, Recovery's "A stale active-set entry" covers it.
+- `check` re-tests the recorded wrapper, the recorded python3 floor, the python3 and bash floors on the hooks' `PATH`, and that `jq` and `sha256sum` resolve there. It does not re-test `git`, `ps` or `gh`. It runs the shim's self-check under the recorded python3, compares `~/.cursor/hooks.json` with what `generate` emits now, reports a hook script an entry runs that is missing or not executable, and exits nonzero on any finding. It prints each finding as a `finding:` line and `no findings` when there is none. It also reports a `~/.claude/settings.json` or `DIR/settings.json` that does not resolve to the checkout's, which `install` does not test. It detects a record written from a non-stowed checkout only where the record's content differs from the running checkout's: the allowlist table, `tool-map.json` and `hooks.json`. It removes each active-set entry whose recorded host process has exited, and each set directory left holding no entry, and prints one `note:` line with the counts when it removed any. It also prints a `note:` line for each set that still holds an entry whose host runs (the kept-entry note), for each set a temporary entry file keeps, and one for entries that name no host. A note never changes the exit status. When a kept-entry note appears while no subagent runs, Recovery's "A stale active-set entry" covers it.
 - `status` reads the shim's log and its one rotated file, bounded to their last 4 MiB and 50,000 lines each, and reports fire counts per registration, shim faults by class and Python version with a count, and the same comparison. A value in the log outside the log grammar or the known registration labels prints as `other`. When the state directory is a link, it prints one line saying so and reads no log. `status` exits 1 when there is no usable install record or `hook-shim.py` does not load, and exits 0 when it prints findings from a readable log. It flags a Shell-selecting registration label that has no log line while other Shell calls logged. The flag counts the lines `status` read, which can reach back before the last install, so a registration added by a later `install` can be flagged until it fires. `status` prints one line per conversation whose active set holds an entry, with its entry count, and a line for a set it cannot read. From the attribution entries' log lines, `status` and `check` also print `flag:` lines for subagentStarts that published no entry, subagentStarts that carried no `parent_agent_id`, and subagentStops that could not remove an entry, and a count line of stops that removed an entry beside stops that found none. `status` alone prints the count of unattributed-subagent denies beside the count of subagentStarts that added an entry, when either count is nonzero. Each is a flag or a count, never a finding, so none changes `check`'s exit status.
 - `generate` prints the `hooks.json` it would emit and writes nothing. `generate --print-entry KEY --shim PATH` prints one registration's entries against a scratch shim.
 - `check --hook-env` is the sessionStart entry's command. It prints one JSON document with the report in `additional_context` and exits 0 whatever it finds. The report carries the tamper comparison and the tool findings `check` prints, as `note:` and `finding:` lines, and `no findings` when there is none.
@@ -83,6 +84,45 @@ Cursor's tool calls carry no agent type, so the adapter keeps an active set per 
 The adapter's own gates carry the tier their header's `# tier-threat-model:` line states, recorded here because the tier table in `docs/hooks.md` covers only the gates under `claude/.claude/hooks/` and `plugins/*/hooks/`:
 
 - `gate-agent-tools.sh`: `cooperative, untrusted-input`. An entry's type and id are payload values a subagentStart carried.
+- `gate-self-protection.sh`: `cooperative, untrusted-input`. The target of a Write or Delete is a payload value that fetched or repository content can steer.
+- `gate-credential-exposure.sh`: `cooperative, untrusted-input, irreversible`. It reads file content, commands and search targets that fetched or repository content can steer, and a bypass puts a secret in the model's context. It carries the tier of `deny-credential-bash-reads.sh` and `deny-credential-file-reads.sh`.
+
+`gate-credential-output.sh` is informational and carries no tier line.
+
+## Self-protection and credential exposure
+
+Three scripts run under the shim's `gate` mode. Each of the six entries has its own label in the log: `self-protection`, `credential-read`, `credential-shell`, `credential-grep`, `credential-mcp` and `credential-output`. A preToolUse entry's Cursor matcher is anchored to its script's tool names, so an `MCP:` tool named like `Write` meets none of them.
+
+- **Self-protection** (`gate-self-protection.sh`, a Write or Delete): the call is refused with the ask-in-chat deny, because Cursor does not enforce `ask` on those tools, when its target is at or inside one of these:
+  - `~/.cursor`, which holds `hooks.json`, `cursor-adapter/` with the install record, and the rest of Cursor's user-level files;
+  - the adapter's state directory;
+  - the adapter's script directory at `~/.claude/scripts/cursor-adapter/`, with `hook-shim.py`, `field-table.json` and `parity-exceptions.json`;
+  - the user-level hooks directory at `~/.claude/hooks/`, with `_lib.sh` and `_config.sh`, which every adapter gate sources;
+  - a workspace's `.cursor/hooks.json`, `.cursor/mcp.json` and `.cursor/sandbox.json` at any depth, which Cursor loads with no Shell call.
+
+  The gate also:
+  - Refuses a Delete of an ancestor of a protected path, such as `~/.cursor`, the routed config dir or `$HOME`.
+  - Decides "at or inside" by file identity, not spelling, so a link, a hard link or a case or Unicode spelling the volume treats as one file matches.
+  - Gives a target that is not absolute, or that cannot be resolved, a deny of its own that says how to retry.
+  - Denies a missing or unusable `protected_paths` with text that says to quit Cursor, re-run `install` and relaunch.
+  - Gives the same deny to every Write and Delete call when a listed path is missing from disk. For the state directory, re-run `install`. For the stowed files, restore the checkout or re-stow.
+
+  Its residuals:
+  - A Shell command can remove or rewrite any protected path, and no hook prompts for it. Cursor's run mode, under the run-mode precondition, is the only layer in front of a Shell route, as Claude Code's permission prompts are for the harness's own root. Under Auto-Review (with Sandbox) that layer is Auto-review's own approval and its sandbox, not a prompt. The vendor calls its allowlist and auto-run settings "Not a security boundary".
+  - In a workspace `.cursor` directory that holds no `hooks.json`, `mcp.json` or `sandbox.json` yet, a Write that creates one under a non-ASCII spelling the volume folds onto that name passes, because the name compare ignores ASCII case only.
+  - A Delete of a directory that holds a workspace `hooks.json`, `mcp.json` or `sandbox.json`, such as `.cursor` or a folder above it, is not refused.
+  - A hard link, which only a Shell call can make, from another directory to an unlisted file inside a protected directory, or to a workspace `hooks.json`, `mcp.json` or `sandbox.json`, matches only the file it links to.
+  - A Write or Delete of any file by checkout path, `hooks/tests/` included, takes the ask-in-chat deny when a stow link at `~/.claude/hooks`, `~/.claude/scripts` or `~/.claude/scripts/cursor-adapter` makes `~/.claude/hooks` or `~/.claude/scripts/cursor-adapter` the checkout's own directory. Make the change from a linked worktree, which passes.
+  - Under Auto-Review (with Sandbox), a Shell call that plants a hard link or symlink to a protected file in a directory the sandbox leaves writable and then writes through it. Whether the sandbox stops that write is untested.
+  - The store that holds Cursor's run mode, which nobody has located, so a write tool may change the mode or the import toggle for a later session with no deny.
+  - A workspace `.cursor/sandbox.json` that exists before the conversation, which wins over the adapter's file and loads with no Shell call, so no deny sees it.
+  - An MCP tool that writes files. No `Write|Delete` matcher selects it, and the same route passes the `Edit(//**/.claude/settings*.json)` ask. `beforeMCPExecution` honors `ask`, but no adapter entry registers on it.
+- **Credential exposure** (`gate-credential-exposure.sh`, before the call, fail-closed):
+  - `credential-read` refuses a read whose `content` holds a credential-shaped value. Its text says the file holds "a credential-shaped value" and quotes neither the path nor the match. Each pattern line of `credential-value-patterns.md` in the routed config dir, or in `~/.claude` when the routed dir has none, counts as such a value, so a pattern there also denies a Cursor read of any file it matches. Cursor denies the whole read where Claude Code redacts the output. Whether `cursor.content` holds the whole of a file larger than the 108000 bytes observed (the adapter plan's OD9 check results, C4) is unobserved, so the arm's coverage past that size is unverified.
+  - `credential-shell` refuses a command that prints the environment or a stored credential: an environment dump with no argument, `gh auth token`, `gh auth status` with a show-token flag, `git credential fill`, and a keychain read with `-w`. A tool named by path or in another letter case matches as its bare name does.
+  - `credential-grep` refuses a search that targets a credential path, a credential store's directory (`.aws`, `.docker`, `.kube` or `.config/gh`, at any depth), or `$HOME`, an ancestor of it or `$HOME/.config`. It judges each target the call names, and the workspace roots, or `$HOME` with none, when the call names no path.
+  - A fault denies with one fixed text that asks for one retry.
+- **Credential output** (`gate-credential-output.sh`, after the call, informational): `credential-mcp` returns an MCP tool's output with each credential-shaped value redacted, and `credential-output` adds a context line to a Shell or Grep output that still holds one, which tells the agent not to repeat, write or send the value. That is detection, not a control.
 
 ## Cursor CLI beside the adapter
 
@@ -238,6 +278,12 @@ Outcomes: `payload-over-cap`, `hook-output-cap` and `timeout`.
 
 These are limits by design, listed under Limitations. A retry on the same input repeats the deny. Make that Write or commit from your own terminal.
 
+### A credential-read deny on a file that holds no credential
+
+Outcome: `deny`, with the text "the file this call reads holds a credential-shaped value".
+
+Two sources can make a credential-shaped match: the built-in credential shapes, and the optional `credential-value-patterns.md` in the routed config dir, or in `~/.claude` when the routed dir has none. A file that holds a documented sample key or a test fixture is denied the same way. The way out is to inspect the file in your own terminal or edit it yourself. Edit or remove a pattern line that is too broad, then retry the read.
+
 ### A start-failed deny
 
 Outcome: `start-failed`.
@@ -376,7 +422,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - A call with no `parent_agent_id` meets no attribution deny, and a CLI main agent's calls are such calls if they carry none, as the IDE's never do.
   - A CLI subagent's Write and Shell calls carry no `parent_agent_id`, and no `subagentStart` fires, under `agent -p` and interactively. A CLI subagent therefore sits outside the agent-keyed bars. Its conversation id differs from its parent's on the same host process id. A CLI conversation and its writing subagent cannot both write in one worktree: whichever writes first holds the lock until the CLI exits, and the other takes the live-holder deny. This was observed on one CLI version.
   - The adapter treats a CLI subagent's calls as the main agent's, so none of the limits keyed on the calling agent applies to them: the allowlist table's tool limits, the reviewer tree-mutation deny, and the bars of `enforce-marker-script-shape` and `require-diff-size-prompt`. What that leaves unbarred for a CLI subagent, each of which Claude Code bars for a subagent of the matching type:
-    - `deny-plan-writer-off-plan-writes` does not block a CLI plan-writer subagent's Write, Edit or MultiEdit. Claude Code denies a plan-writer's Write and MultiEdit and confines its Edit to existing plan files directly under `.claude/plans/`. A CLI plan-writer subagent can write any path the adapter's other write gates allow, code that later runs included, such as the hook scripts under `~/.claude/hooks/`.
+    - `deny-plan-writer-off-plan-writes` does not block a CLI plan-writer subagent's Write, Edit or MultiEdit. Claude Code denies a plan-writer's Write and MultiEdit and confines its Edit to existing plan files directly under `.claude/plans/`. A CLI plan-writer subagent can write any path the adapter's other write gates allow, code that later runs included.
     - A CLI review-only, plan-writer or `code-writer` subagent can release a marker-gated gate by `marker.sh write` or `marker.sh activate`. Whether its `activate` opens its own gates or its parent's is unverified.
     - It can release one by a direct Write, Edit or MultiEdit of a path under `*-markers/*` or `.*-active.d/*`. Such a path names any session id, so it can write another session's active-bypass file.
     - It can release one by a Bash redirect or write utility to such a path, such as `tee`, `cp`, `mv`, `install`, `ln`, `link`, `dd of=` or `sed -i`, which can also name another session's active-bypass file.
@@ -437,8 +483,44 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - The decline keys on the payload's shape, so it applies with or without the adapter installed. Without it, `marker.sh` run from an agent Shell call has no identity, because the session id that gives one is exported only under the adapter.
   - Nothing prunes `sessions/`, so an entry from an earlier checkout stays until its process exits. The relaunch after `install` covers Cursor processes only, so a CLI process that outlives the install keeps its old entry resolving until it exits.
 - **`nudge-handoff-near-context-cap.sh --check`:** it reads `sessions/<pid>` through a walk of its own and finds no entry for a Cursor or CLI process, so under the adapter it prints `cannot-resolve`. That is a gap, not a deny.
-- **Credential redaction:** `redact-credential-values.sh` runs but redacts no tool output under Cursor, MCP output included. Cursor accepts a replacement tool output for `MCP:` tools only, and the hook's matcher selects no `MCP:` tool.
-- **Protections that do not run:** an entry that `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists as `pending-phase`, `unsupported` or `declined` is not carried through the adapter. That holds for a registration, a `permissions.deny` entry and an adapter gate. `gate-settings-permissions.sh` carries the `settings.json` `permissions.deny` Bash and Read entries, and Cursor does not enforce them until the phase the file names. `gate-credential-exposure.sh` is pending the same way. No adapter entry carries the `settings.json` `permissions.ask` entries yet, `Bash` or `Edit`, and `parity-exceptions.json` has no kind for them, so none of them asks through the adapter. A write to the `Edit` entry's paths meets `ask-review-permissions`' deny instead. The Limitations list of the `cursor-adapter/` entry in `docs/scripts.md` § "Script reference" names the shim's own limits, among them the subagent bars and the `stop` and `subagentStop` deny.
+- **Credential redaction:** `redact-credential-values.sh` runs but redacts no tool output under Cursor, because Cursor accepts a replacement tool output for `MCP:` tools only and the hook's matcher, which Claude Code's registration also uses, selects no MCP tool in either harness. A fault in the MCP arm of `gate-credential-output.sh` therefore loses no Claude Code behavior. The Credential output bullet of "Self-protection and credential exposure" is the adapter's own redaction, and its limits are the next entries.
+- **The credential scripts' postToolUse arms are informational:** a call whose output passed without the gate's verdict leaves MCP output unredacted, or Shell or Grep output with no detection context. The arms' bounds and log gaps:
+  - A `tool_output` that does not decode to a JSON object gets no replacement, because the arm has none to send.
+  - A replacement past the shim's 1,048,576-byte hook-output cap is dropped, so a `tool_output` over about 1 MiB with a credential-shaped value in it passes unredacted.
+  - The shim's `context` lines under the `credential-output` label can include MCP replacements, for an `MCP:` tool whose name holds `Shell` or `Grep`, because that entry's matcher is unanchored.
+  - Three cases where a credential shape can reach the agent leave no fault line in the shim's log:
+    - An install-record fault passes the output and writes no log line.
+    - An MCP replacement Cursor does not apply, which the shim logs as `context`. Whether Cursor applies the MCP replacement shape is not yet observed.
+    - A credential shape used as a JSON object key in an MCP result, which the shared redaction function leaves, as it does under Claude Code.
+- **The Grep arm of `credential-grep`:**
+  - Its reach: a glob that matches a credential name without spelling it, such as `*nv`, passes. So does a search that reaches a credential file only by recursing from a directory the arm's rule does not name, such as a project root that holds `.env`. Whether Cursor's Grep searches hidden and ignored files is not yet observed.
+  - Its over-reach:
+    - A Grep that names no path denies in a window with no folder, or whose root is `$HOME`, an ancestor of it or `$HOME/.config`, so open a project folder or name a path.
+    - The store-directory deny also stops a search of a repository directory named `.aws`, `.docker` or `.kube`, which you run in a terminal instead.
+    - A relative `path` is judged against every root, so it denies when it reaches the home, an ancestor of it or `$HOME/.config` from any root. Name an absolute path then.
+  - Its verdict is as the path resolves when the hook runs, not when Cursor's search runs, so a link created or repointed between the two is not judged again. This claims neither that Cursor runs two calls at once nor that its Grep follows a link.
+- **The Shell arm of `credential-shell`:**
+  - Its reach: each of these shapes passes, with only the detection arm's context after the call:
+    - A wrapper that `_lib_fragment_command_word` in `claude/.claude/hooks/_lib.sh` does not list, such as `bash -c` or `eval`.
+    - A lone `&` or a compound keyword in front of the tool.
+    - Shell indirection by variable.
+    - A listed wrapper's option that takes a separate value, such as `sudo -u`, `nice -n` or `env -u`.
+    - An environment-printing command other than `env` that names no variable, such as `printenv`, `export -p`, `declare -x` or a bare `set`.
+    - A credential-printing command outside the arm's list.
+    - The keychain spellings `find-generic-password -g` and `-ga` and `dump-keychain -d`.
+    - The command-substitution shapes `echo $(gh auth token) x`, `echo "$(gh auth token) x"` and `echo $(env) y`.
+    - A backslash-newline line continuation inside a trigger, such as `gh auth \` then `token` on the next line.
+    - A command whose command word, after any wrapper, is a redirection or absent, and whose `env` follows a `gh`, `git` or `security` word or a path ending in one, such as `2>&1 git submodule foreach env` and `uv run --project=/srv/git env`.
+  - Its over-reach: the Shell arm also denies these shapes, even when the command prints no credential. A task that needs one variable asks the engineer in chat.
+    - A command that holds `env` with no argument, such as `env | grep PATH`, `uv run env` and `command -v env`.
+    - A command whose command word, after any wrapper, is a redirection and which holds `env`, `gh auth token`, `git credential fill` or a keychain `-w` read, such as `env 2>&1 ls` and a commit-body line `> note: set the env var`.
+    - A `gh` command holding the words `auth` and `token` anywhere, or a `git` command holding `credential` and `fill`, quoted text included, such as `gh pr create --title "Fix auth token refresh"` and `git commit -m "note on git credential fill"`.
+- **The credential arms' case folds** ignore ASCII letter case only:
+  - A `/System/Volumes/Data` spelling of the home, of an ancestor of it or of its `.config` passes the Grep arm's `$HOME` check. So does a non-ASCII case or normalization variant of the home's path where the hook resolves paths with GNU coreutils' `realpath -m` or `grealpath -m`, which keep the spelling as given. A Mac reaches them when a directory on the hook's `PATH` holds either.
+  - A non-ASCII case variant of a tool name, such as `ſecurity` with U+017F, passes the Shell arm on a volume that resolves the spelling.
+  - A non-ASCII case variant of a credential store's directory or file name, such as `.awſ` with U+017F, passes the Grep arm's store-directory test on a volume that resolves the spelling and where `realpath` keeps it as given. A variant that names a file, such as `.awſ/credentials`, passes the path regex only where the host's `grep -i` does not fold the character. Claude Code's Read gate, `deny-credential-file-reads.sh`, which the adapter also runs on Cursor's Read, shares the regex.
+- **The size bound on a fail-closed gate entry that reads a Shell command or a beforeReadFile `content`:** a read whose `content` is large enough, or a command long enough or split into enough fragments, can take a deny in place of the gate's verdict, because such an entry denies a check that does not finish within its bounds. No size is named, because no run checks these entries' verdict or timing on a large command or `content`.
+- **Protections that do not run:** an entry that `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists as `pending-phase`, `unsupported` or `declined` is not carried through the adapter. That holds for a registration, a `permissions.deny` entry and an adapter gate. `gate-settings-permissions.sh` carries the `settings.json` `permissions.deny` Bash and Read entries, and Cursor does not enforce them until the phase the file names. No adapter entry carries the `settings.json` `permissions.ask` entries yet, `Bash` or `Edit`, and `parity-exceptions.json` has no kind for them, so none of them asks through the adapter. A write to the `Edit` entry's paths meets `ask-review-permissions`' deny instead. The Limitations list of the `cursor-adapter/` entry in `docs/scripts.md` § "Script reference" names the shim's own limits, among them the subagent bars and the `stop` and `subagentStop` deny.
 - **What the reports cannot see:**
   - `status` cannot tell a Cursor that stopped loading `hooks.json` from a Cursor you did not use.
   - The sessionStart check lives in the file it checks, so removing that file or that entry silences it.

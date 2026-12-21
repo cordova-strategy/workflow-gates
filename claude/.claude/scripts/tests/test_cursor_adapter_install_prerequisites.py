@@ -856,6 +856,15 @@ class TestInstallRefusesAnEntryThatCouldNotRun:
         for runtime_file in (adapter.stow_shim_path(), adapter.stow_adapter_path()):
             Path(runtime_file).parent.mkdir(parents=True, exist_ok=True)
             Path(runtime_file).write_text("")
+        gate_mode_scripts = (
+            adapter.SELF_PROTECTION_GATE_FILE_NAME,
+            adapter.CREDENTIAL_EXPOSURE_GATE_FILE_NAME,
+            adapter.CREDENTIAL_OUTPUT_GATE_FILE_NAME,
+        )
+        for script_name in gate_mode_scripts:
+            script = Path(adapter.stow_gate_path(script_name))
+            script.write_text("#!/bin/sh\n")
+            script.chmod(0o755)
         gate = Path(adapter.stow_agent_tools_gate_path())
 
         assert adapter.missing_prerequisites(emitted) == [(str(gate), "is missing")]

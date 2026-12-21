@@ -43,6 +43,11 @@ def all_entries(adapter: types.ModuleType) -> list:
     return adapter.generate_entries(python_path="/usr/bin/python3")
 
 
+def copy_with_key(item: object, registration_key: str, label: str) -> types.SimpleNamespace:
+    """An emitted entry's copy that a registration with `registration_key` and `label` would have produced."""
+    return types.SimpleNamespace(**{**vars(item), "registration_key": registration_key, "label": label})
+
+
 def shim_form_entries(adapter: types.ModuleType) -> list:
     return [item for item in all_entries(adapter) if adapter.parse_command(item.entry["command"]).form == "shim"]
 
@@ -265,8 +270,47 @@ class TestGeneratedEntries:
     def test_a_listed_registration_emits_nothing(self, adapter: types.ModuleType) -> None:
         listed = adapter.Registration("Notification", "permission_prompt", "x.sh", None, False)
         emitted = adapter.generate_entries(python_path="/p", registrations=[listed], listed_keys={listed.key})
-        labels = ["classify", "pin", "pin-check", ATTRIBUTE_START_LABEL, ATTRIBUTE_STOP_LABEL, "check"]
+        labels = [
+            "classify",
+            "pin",
+            "pin-check",
+            ATTRIBUTE_START_LABEL,
+            ATTRIBUTE_STOP_LABEL,
+            "check",
+            "self-protection",
+            "credential-read",
+            "credential-shell",
+            "credential-grep",
+            "credential-mcp",
+            "credential-output",
+        ]
         assert [item.label for item in emitted] == labels
+
+    def test_two_adapter_only_entries_with_one_label_fail_generation_and_distinct_labels_pass(
+        self, adapter: types.ModuleType
+    ) -> None:
+        shim = adapter.load_shim()
+        emitted = adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+        adapter.assert_generation_invariants(shim, emitted)
+        duplicate = [*emitted, emitted[-1]]
+        with pytest.raises(adapter.AdapterError, match="credential-output"):
+            adapter.assert_generation_invariants(shim, duplicate)
+
+    @pytest.mark.parametrize("content", [None, "{not json"], ids=["missing", "unparsable"])
+    def test_a_field_table_that_cannot_be_read_ends_generation_naming_the_file(
+        self, adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str | None
+    ) -> None:
+        monkeypatch.setattr(adapter.load_shim(), "shim_directory", lambda: str(tmp_path))
+        if content is not None:
+            (tmp_path / "field-table.json").write_text(content)
+        with pytest.raises(adapter.AdapterError, match=re.escape(f"{tmp_path}/field-table.json cannot be read as JSON")):
+            adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+
+    def test_registrations_may_share_a_label_with_each_other(self, adapter: types.ModuleType) -> None:
+        shim = adapter.load_shim()
+        emitted = adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+        keyed = [copy_with_key(emitted[0], "a|b|c.sh", "shared"), copy_with_key(emitted[0], "d|e|f.sh", "shared")]
+        adapter.assert_generation_invariants(shim, keyed)
 
     def test_every_settings_registration_is_emitted_or_listed_and_no_listed_one_is_emitted(
         self, adapter: types.ModuleType
