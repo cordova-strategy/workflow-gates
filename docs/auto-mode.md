@@ -23,10 +23,9 @@ repo adds on top, see the [README](../README.md#auto-mode).
   5, Opus 4.7+, or Fable 5 qualify. Auto mode also anchors the session to one
   model for its entire lifetime — there's no plan-mode-to-execution switch the
   way `opusplan` provides, so `opusplan` itself isn't a valid session model for
-  it. The `claude-auto` wrapper described below falls back to Sonnet, which
-  auto mode accepts on every provider. It is useful for starting auto mode on
-  a different model in one step or if you've set `opusplan` as your own
-  default.
+  it. The `claude-auto` wrapper described below is useful for starting auto
+  mode on a different model in one step or if you've set `opusplan` as your
+  own default.
 - **Claude Code:** a recent release — check `claude --version` against the
   [permission modes reference](https://code.claude.com/docs/en/permission-modes).
 
