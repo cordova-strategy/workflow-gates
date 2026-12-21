@@ -18,6 +18,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The `durable-text` skill now says a feature doc owes its user only the choices they make and what each gets them in typical use, and `staff-product-engineer` step 7 now points at it.**
+  - The skill now says a result of a choice outside typical use, such as what a missing file does, is not something a feature doc must state.
+  - The doc of a feature with no user-supplied choice, such as a hook, owes its user nothing under that sentence.
+  - Step 7 no longer raises an omission for a result of a choice outside typical use.
+  - The change is live on `git pull`.
 - **The rules for code comments and durable in-repo docs now live in a new name-only skill, `durable-text`, and `claude/.claude/CLAUDE.md` § "Durable text" keeps a one-line pointer.** Every shipped agent except `Explore`, `review-orchestrator` and `skill-fidelity-reviewer` preloads it through `skills:`, and `/code-review` Step 1.5 loads it by name. An agent of your own that writes or reviews comments or durable docs gets the rules only once `durable-text` is listed under `skills:` in its frontmatter. Leave `durable-text` enabled, since these agents get the rules only through it. Live on `git pull`. To confirm, run the `ls` check in `README.md` § "Updating after git pull" on `skills/durable-text/SKILL.md`.
 - **The armed `deny-data-file-reads.sh` now loads its classifier from a new `_data-file-lib.sh`, and an armed gate can deny every Read when a file it loads is unusable.**
   - It denies every Read with `could not source _data-file-lib.sh` when the library is unlinked on the unsupported legacy layout after `git pull`, which the user fixes from a separate terminal as `docs/hooks.md` § "Gate deadlock recovery" says, or when the checkout's copy is missing, empty or damaged on any layout, which the user restores from git in a separate terminal.
