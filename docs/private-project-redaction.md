@@ -401,7 +401,9 @@ Five things stay out of the artifact, whatever the ratio:
 
 ### Scrubbed fixtures derived from private material
 
-A test or eval fixture may carry a real finding from private material, scrubbed to the limits below. A scrubbed finding keeps the weight of the real example, and this section accepts the risk that costs: a free-text finding can leak through its meaning, and no check proves a scrub complete. `check_description_provenance` in `evals/review_bench/defects.py` documents the same limit for a phrase-reuse check. The controls below therefore rest on the owner reading each record, not on a tool.
+A test or eval fixture may carry a real finding from private material, scrubbed to the limits below. A scrubbed finding keeps the weight of the real example. This section accepts the risk that costs: a free-text finding can leak through its meaning, and no check proves a scrub complete.
+
+`check_description_provenance` in `evals/review_bench/defects.py` documents the same limit for a phrase-reuse check. The controls below therefore rest on the owner reading each record, not on a tool.
 
 A finding here means a reviewer's recorded finding on a diff. A log line, transcript snippet, or schema is not one.
 
@@ -410,7 +412,7 @@ Keep the unscrubbed findings and their labels in `~/.local/share/review-bench-da
 A fixture record may carry:
 
 - the label a person gave the finding, from the fixed label set the test defines;
-- a record ID, an opaque random string generated fresh;
+- a record ID, an opaque random string generated fresh and shorter than 32 characters;
 - a defect class, which is a reviewer lens name from `KNOWN_LENSES` in `evals/review_bench/defects.py`;
 - the finding's description and code excerpt, scrubbed as below.
 
@@ -451,7 +453,7 @@ Complete steps 1 to 4 before the first push of the set. Make no commit holding a
    - Ask whether the set together identifies the project, and whether the owner has authority to publish derived excerpts of that engagement's material.
    - A set draws on exactly one engagement. The owner confirms for that engagement that the set does not identify the project, and that no record accurately describes an exploitable security weakness in a private product, fixed or not.
    - Get an explicit in-session yes, as "The owner can authorize one figure, case by case" describes.
-   - The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Write the digest as four groups of 16 hex digits separated by spaces, in the yes, the PR body and the test, so the commit-time scan for long hex runs accepts it. Record IDs are shorter than 32 characters for the same reason.
+   - The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Write the digest as four groups of 16 hex digits separated by spaces, in the yes, the PR body and the test, so the commit-time scan for long hex runs accepts it.
    - Any change to any record, including an edit, a relabel, or an added record, is a fresh ask.
    - Cite the yes in the PR body by its timestamp and digest only. That text, and every other public text that mentions the set (commit message, branch name, PR title, plan file, test names and comments, docs, fixture paths), carries no name, domain, period, size or stack of the engagement.
    - The merge reviewer compares the digest quoted in the owner's yes, the one cited in the PR body, and the one the test pins.
@@ -460,7 +462,7 @@ Complete steps 1 to 4 before the first push of the set. Make no commit holding a
    - a field outside the carry list;
    - a label outside the test's label set;
    - a class outside `KNOWN_LENSES`;
-   - an ID outside the fresh-ID format;
+   - an ID that is not a string shorter than 32 characters;
    - a digest that differs from the approved one;
    - a fixture path under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`;
    - any file in the fixture directory outside the approved set.
