@@ -18,6 +18,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`claude-hook-review` 2.7.1 (patch, prose only) now says `install.sh` exits, not warns, when neither `timeout` nor `gtimeout` is on its PATH.** The plugin must update to 2.7.1 to carry the change.
 - **The `transcript-analysis.py` commands, `period-cost` and `mine-rounds` now read the transcript copies in the branch-records archive.** A removed worktree's sessions stay countable after Claude Code's `cleanupPeriodDays` sweep deletes the originals. `routing-guard --capture` takes orphaned-worktree slugs from the archive too. See `docs/transcript-analysis.md` § "Archived transcripts" for which copy is read, each refusal's check and fix, and the limits.
   - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions.
   - `--this-repo` and `skill-invocation`'s default scope reach them only for a worktree re-created at its old path, and `/ready-for-review`'s PR cost block and skill-fidelity steps use those scopes.
