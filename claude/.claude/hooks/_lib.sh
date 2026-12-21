@@ -4562,16 +4562,28 @@ _lib_validate_plugin_id() (
   exit 0
 )
 
+# _lib_file_size FILE
+# Prints FILE's byte size, measured through a symlink: GNU stat, then BSD/macOS stat, then wc -c.
+# The caller guards with `[ -f ]`, because the `wc -c` fallback blocks on a FIFO or device. An empty result means the size is unknown.
+_lib_file_size() {
+  local target="$1" size
+  size=$(stat -L -c%s -- "$target" 2>/dev/null) \
+    || size=$(stat -L -f%z -- "$target" 2>/dev/null) \
+    || size=$(wc -c 2>/dev/null < "$target" | tr -d '[:space:]') || size=""
+  printf '%s' "$size"
+}
+
 # _lib_file_exceeds_size_cap FILE
 # Returns 0 when FILE's byte size is known and exceeds
 # _LIB_SIZE_THRESHOLD_BYTES, 1 otherwise (including when the size cannot be
 # determined). Prints nothing.
+# A symlink is never reported as over the cap, whatever its target. A caller that must judge the target uses _lib_file_size. The caller guards with `[ -f ]`, as for `_lib_file_size`.
 _lib_file_exceeds_size_cap() {
   local file_path="$1" file_size
-  file_size=$(stat -c%s -- "$file_path" 2>/dev/null) \
-    || file_size=$(stat -f%z -- "$file_path" 2>/dev/null) \
-    || file_size=$(wc -c < "$file_path" 2>/dev/null | tr -d '[:space:]') \
-    || file_size=""
+  if [ -L "$file_path" ]; then
+    return 1
+  fi
+  file_size=$(_lib_file_size "$file_path")
   [ -n "$file_size" ] && [ "$file_size" -gt "$_LIB_SIZE_THRESHOLD_BYTES" ] 2>/dev/null
 }
 
