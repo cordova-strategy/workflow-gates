@@ -486,7 +486,7 @@ To customize response tone, formatting, and communication style, create `<config
 
 ### Machine-specific overrides
 
-Personal permission overrides belong in a repository's own `.claude/settings.local.json` (untracked, gitignored automatically) — Claude Code scopes this file to the repository root, not the user's home directory, so there is no single file that covers every repo on the machine at once. For a preference that should apply everywhere, use an environment variable exported from your shell profile instead — see the `ANTHROPIC_MODEL`/`CLAUDE_CODE_EFFORT_LEVEL` example in [Configuration files](#configuration-files) above. This does not apply to `disableArtifact`/`disableWorkflows`, which are a shared repo-wide default rather than a personal preference — see the next section for how to override those two specifically.
+Personal permission allow and deny rules belong in a repository's own `.claude/settings.local.json` (untracked, gitignored automatically) — Claude Code scopes this file to the repository root, not the user's home directory, so there is no single file that covers every repo on the machine at once. `<config-dir>/settings.overlay.json` is the machine-wide file for the settings it accepts; see [What to put in `settings.overlay.json`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson). An environment variable exported from your shell profile also applies everywhere — see the `ANTHROPIC_MODEL`/`CLAUDE_CODE_EFFORT_LEVEL` example in [Configuration files](#configuration-files) above. This does not apply to `disableArtifact`/`disableWorkflows`, which are a shared repo-wide default rather than a personal preference — see the next section for how to override those two specifically.
 
 ### Artifact and Workflow disabled by default
 
