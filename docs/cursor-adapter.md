@@ -91,7 +91,7 @@ The adapter's own gates carry the tier their header's `# tier-threat-model:` lin
 
 ## Self-protection and credential exposure
 
-Three scripts run under the shim's `gate` mode, which hands each the translated payload with two keys added: `cursor`, the payload as Cursor sent it, and `protected_paths`, the user-level paths the adapter guards. Each of the six entries has its own label in the log: `self-protection`, `credential-read`, `credential-shell`, `credential-grep`, `credential-mcp` and `credential-output`. A preToolUse entry's Cursor matcher is anchored to its script's tool names, so an `MCP:` tool named like `Write` meets none of them.
+Three scripts run under the shim's `gate` mode. Each of the six entries has its own label in the log: `self-protection`, `credential-read`, `credential-shell`, `credential-grep`, `credential-mcp` and `credential-output`. A preToolUse entry's Cursor matcher is anchored to its script's tool names, so an `MCP:` tool named like `Write` meets none of them.
 
 - **Self-protection** (`gate-self-protection.sh`, a Write or Delete): the call is refused with the ask-in-chat deny, because Cursor does not enforce `ask` on those tools, when its target is at or inside one of these:
   - `~/.cursor`, which holds `hooks.json`, `cursor-adapter/` with the install record, and the rest of Cursor's user-level files;
@@ -483,7 +483,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - The decline keys on the payload's shape, so it applies with or without the adapter installed. Without it, `marker.sh` run from an agent Shell call has no identity, because the session id that gives one is exported only under the adapter.
   - Nothing prunes `sessions/`, so an entry from an earlier checkout stays until its process exits. The relaunch after `install` covers Cursor processes only, so a CLI process that outlives the install keeps its old entry resolving until it exits.
 - **`nudge-handoff-near-context-cap.sh --check`:** it reads `sessions/<pid>` through a walk of its own and finds no entry for a Cursor or CLI process, so under the adapter it prints `cannot-resolve`. That is a gap, not a deny.
-- **Credential redaction:** `redact-credential-values.sh` runs but redacts no tool output under Cursor, because Cursor accepts a replacement tool output for `MCP:` tools only and the hook's matcher selects no `MCP:` tool. Claude Code's registration matches no MCP tool either, so a fault in the MCP arm of `gate-credential-output.sh` loses no Claude Code behavior. The Credential output bullet of "Self-protection and credential exposure" is the adapter's own redaction, and its limits are the next entries.
+- **Credential redaction:** `redact-credential-values.sh` runs but redacts no tool output under Cursor, because Cursor accepts a replacement tool output for `MCP:` tools only and the hook's matcher, which Claude Code's registration also uses, selects no MCP tool in either harness, so a fault in the MCP arm of `gate-credential-output.sh` loses no Claude Code behavior. The Credential output bullet of "Self-protection and credential exposure" is the adapter's own redaction, and its limits are the next entries.
 - **The credential scripts' postToolUse arms are informational:** a call whose output passed without the gate's verdict leaves MCP output unredacted, or Shell or Grep output with no detection context. The arms' bounds and log gaps:
   - A `tool_output` that does not decode to a JSON object gets no replacement, because the arm has none to send.
   - A replacement past the shim's 1,048,576-byte hook-output cap is dropped, so a `tool_output` over about 1 MiB with a credential-shaped value in it passes unredacted.
@@ -508,11 +508,12 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
     - An environment-printing command other than `env` that names no variable, such as `printenv`, `export -p`, `declare -x` or a bare `set`.
     - A credential-printing command outside the arm's list.
     - The keychain spellings `find-generic-password -g` and `-ga` and `dump-keychain -d`.
-    - The command-substitution shapes `echo $(gh auth token) x`, `echo "$(gh auth token) x"` and `echo $(env) y`, because the fragment splitter leaves a closing `)` on the last word.
-    - A backslash-newline line continuation inside a trigger, such as `gh auth \` then `token` on the next line, because the splitter does not join continuation lines.
-  - Its over-reach: the environment-dump trigger also denies these shapes, even when the command prints no credential. A task that needs one variable asks the engineer in chat.
+    - The command-substitution shapes `echo $(gh auth token) x`, `echo "$(gh auth token) x"` and `echo $(env) y`.
+    - A backslash-newline line continuation inside a trigger, such as `gh auth \` then `token` on the next line.
+    - A command whose command word, after any wrapper, is a redirection or absent, and whose `env` follows a `gh`, `git` or `security` word or a path ending in one, such as `2>&1 git submodule foreach env` and `uv run --project=/srv/git env`.
+  - Its over-reach: the Shell arm also denies these shapes, even when the command prints no credential. A task that needs one variable asks the engineer in chat.
     - A command that holds `env` with no argument, such as `env | grep PATH`, `uv run env` and `command -v env`.
-    - A command whose command word, after any wrapper, is a redirection and which holds `env`, such as `env 2>&1 ls` and a commit-body line `> note: set the env var`.
+    - A command whose command word, after any wrapper, is a redirection and which holds `env`, `gh auth token`, `git credential fill` or a keychain `-w` read, such as `env 2>&1 ls` and a commit-body line `> note: set the env var`.
 - **The credential arms' case folds** ignore ASCII letter case only:
   - A `/System/Volumes/Data` spelling of the home, of an ancestor of it or of its `.config` passes the Grep arm's `$HOME` check. So does a non-ASCII case or normalization variant of the home's path where the hook resolves paths with GNU coreutils' `realpath -m` or `grealpath -m`, which keep the spelling as given. A Mac reaches them when a directory on the hook's `PATH` holds either.
   - A non-ASCII case variant of a tool name, such as `ſecurity` with U+017F, passes the Shell arm on a volume that resolves the spelling.

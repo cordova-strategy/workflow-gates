@@ -17,14 +17,17 @@
 # Untrusted input: file content, a command and a search target are values that fetched or repository content can steer.
 #
 # Known gaps (what this model does NOT close):
-#   - A glob that matches a credential name without spelling it passes, and so does a search that reaches a credential file
-#     only by recursing from a directory none of the checks names.
-#   - A wrapper that `_lib_fragment_command_word` in `hooks/_lib.sh` does not list, shell indirection and a credential-printing
-#     command outside the Shell arm's list pass. So does a trigger split by a backslash-newline continuation, which the
-#     fragment splitter does not join.
+#   - A glob that matches a credential name without spelling it passes.
+#   - A search that reaches a credential file only by recursing from a directory none of the checks names passes.
+#   - A wrapper that `_lib_fragment_command_word` in `hooks/_lib.sh` does not list passes.
+#   - Shell indirection passes.
+#   - A credential-printing command outside the Shell arm's list passes.
+#   - A trigger split by a backslash-newline continuation passes, which the fragment splitter does not join.
 #   - An environment-printing command other than `env` that names no variable (`printenv`, `export -p`, `declare -x`, a bare
 #     `set`) passes.
 #   - The case folds ignore ASCII letter case only.
+#   - A command whose command word is a redirection or absent passes the environment dump when a `gh`, `git` or `security`
+#     word, or a path ending in one, comes before its `env`.
 # docs/cursor-adapter.md's Limitations section states each.
 #
 # Exit codes:
@@ -103,13 +106,18 @@ fragment_prints_credential() {
   command_word=$(_lib_fragment_command_word "$folded") || fault
   if [[ -z "$command_word" || "$command_word" =~ $redirection_word_regex ]]; then
     read -r -a folded_words <<< "$folded"
+    tool=""
     for word in "${folded_words[@]}"; do
-      [[ "${word##*/}" == "env" ]] && return 0
+      case "${word##*/}" in
+        env) return 0 ;;
+        gh | git | security) tool="${word##*/}"; break ;;
+      esac
     done
-    return 1
+    [[ -n "$tool" ]] || return 1
+  else
+    tool="${command_word##*/}"
   fi
   split_fragment_words "$fragment"
-  tool="${command_word##*/}"
   case "$tool" in
     gh)
       has_fragment_word auth || return 1
