@@ -18,6 +18,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The `durable-text` skill now says a feature doc owes its user only the choices they make and what each gets them in typical use, and `staff-product-engineer` step 7 now points at it.**
+  - The skill now says a result of a choice outside typical use, such as what a missing file does, is not something a feature doc must state.
+  - The doc of a feature with no user-supplied choice, such as a hook, owes its user nothing under that sentence.
+  - Step 7 no longer raises an omission for a result of a choice outside typical use.
+  - The change is live on `git pull`.
 - **The rules for code comments and durable in-repo docs now live in a new name-only skill, `durable-text`, and `claude/.claude/CLAUDE.md` § "Durable text" keeps a one-line pointer.** Every shipped agent except `Explore`, `review-orchestrator` and `skill-fidelity-reviewer` preloads it through `skills:`, and `/code-review` Step 1.5 loads it by name. An agent of your own that writes or reviews comments or durable docs gets the rules only once `durable-text` is listed under `skills:` in its frontmatter. Leave `durable-text` enabled, since these agents get the rules only through it. Live on `git pull`. To confirm, run the `ls` check in `README.md` § "Updating after git pull" on `skills/durable-text/SKILL.md`.
 - **`install.sh` now requires `timeout` or `gtimeout`, and the shell hooks, scripts and plugin libraries that cap a call find it through one shared lookup, `_lib_resolve_timeout_binary`.**
   - `install.sh` stops before changing anything when neither binary is on PATH, so a re-run on such a host is refused until one is installed. It used to warn and continue.
@@ -25,6 +30,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `consume-durable-continuity-file-on-read.sh` now accepts `gtimeout`, live on `git pull`. On a host with `timeout` or `gtimeout`, it also sends KILL 2 s after its TERM while its direct child is still running.
   - The `_lib_jq` of `lovable-cloud` 4.0.1, `npm-semver` 2.0.1, `plugin-semver` 2.1.1 and `skill-management` 6.0.1 accepts `gtimeout` only once the plugin updates to that version. `update-claude-config-plugins` offers each update (`docs/scripts.md`).
   - On a host whose Claude Code PATH has neither binary, the capped hook calls still run uncapped. `branch-divergence-status.sh` exits 1, `check-branch-divergence.sh` skips its fetch, and `reconcile-project-plugins.sh` skips reconciliation. `README.md` § "Requirements" has the detail.
+- **The armed `deny-data-file-reads.sh` now loads its classifier from a new `_data-file-lib.sh`, and an armed gate can deny every Read when a file it loads is unusable.**
+  - It denies every Read with `could not source _data-file-lib.sh` when the library is unlinked on the unsupported legacy layout after `git pull`, which the user fixes from a separate terminal as `docs/hooks.md` § "Gate deadlock recovery" says, or when the checkout's copy is missing, empty or damaged on any layout, which the user restores from git in a separate terminal.
+  - It denies every Read with `_lib.sh defines no _lib_file_size` when the checkout's `_lib.sh` lacks that function, which the user also restores from git in a separate terminal.
+  - The legacy layout is the one where `~/.claude/hooks` is a real directory of per-file links, so for a `$HOME` install `ls -ld ~/.claude/hooks` prints no `->`. Another config directory's check is `<config-dir>/hooks`. `docs/hooks.md` § "Gate deadlock recovery" gives both recoveries.
+  - An unarmed gate never loads the library.
+  - Under Claude Code a `data-file-read-guard.md` line starting `~/` matches nothing, because Claude Code expands `~` before hooks run. This replaces the header note on what is unverified about Read's own `~/` handling, which the earlier entry on `~/`-form Read paths names.
 - **The `pr-cost` ledger gains `review_rounds_absence`, `earliest_surviving_activity_at` and `capture_scope` columns, `pr-cost` defaults to a repo scope, and `--record` writes no row for a fork PR or a head branch no PR can own.**
   - **Ledger:** `capture_scope` holds `repo` or `glob`, the scope class of the run that wrote the row. `review_rounds_absence` holds why an empty `review_rounds` cell is empty. `earliest_surviving_activity_at` holds the earliest first valid-usage turn among the branch's surviving sessions. A row recorded earlier reads as empty in all three. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
   - **Migration:** the first `--record` that writes a row upgrades an existing ledger to the new header. Older checkouts refuse the upgraded file and there is no downgrade, so roll forward, as for the previous column. See `docs/pr-cost.md` § "Upgrading an existing ledger".

@@ -45,7 +45,8 @@
 #      must not exclude), else silent allow. A vendored or test-fixture
 #      manifest is not a dependency the human is choosing.
 #   5. on-disk pre-state size over _LIB_SIZE_THRESHOLD_BYTES -> degraded
-#      ask. Independent of step 6/7: the size check needs no python3.
+#      ask; a symlinked manifest is never reported as over the cap, so it
+#      is skipped. Independent of step 6/7: the size check needs no python3.
 #   6. interpreter sanity probe: python3 absent from PATH, or present but
 #      `python3 -c ''` exits nonzero (the Xcode Command Line Tools shim,
 #      which sits on PATH but fails until CLT is installed) -> silent
@@ -171,20 +172,9 @@ _emit_degraded_ask() {
 }
 
 # --- Step 5: on-disk pre-state size guard -------------------------------
-# Portable byte-count probe: GNU stat, then BSD/macOS stat, then wc -c.
-_file_size() {
-  local target="$1" size
-  size=$(stat -c%s -- "$target" 2>/dev/null) \
-    || size=$(stat -f%z -- "$target" 2>/dev/null) \
-    || size=$(wc -c < "$target" 2>/dev/null | tr -d '[:space:]')
-  printf '%s' "$size"
-}
-
-if [ -f "$FILE_PATH" ]; then
-  FILE_SIZE=$(_file_size "$FILE_PATH")
-  if [ -n "$FILE_SIZE" ] && [ "$FILE_SIZE" -gt "$_LIB_SIZE_THRESHOLD_BYTES" ] 2>/dev/null; then
-    _emit_degraded_ask "$FILE_PATH"
-  fi
+# A symlinked manifest is never reported as over the cap, so this step skips it.
+if [ -f "$FILE_PATH" ] && _lib_file_exceeds_size_cap "$FILE_PATH"; then
+  _emit_degraded_ask "$FILE_PATH"
 fi
 
 # --- Step 6: interpreter sanity probe -----------------------------------

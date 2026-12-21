@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
+from pathlib import Path
 
 import pytest
 from helpers import (
     HOOKS_DIR,
     bash_input,
+    build_isolated_hook,
     edit_input,
     read_input,
     real_binary_shim_env,
@@ -17,12 +20,15 @@ from helpers import (
     write_input,
 )
 
+from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
+from .test_data_file_lib import ARCHIVED_JSONL_COPY_PHRASE
+
 DENY_DATA_FILE_READS_HOOK = HOOKS_DIR / "deny-data-file-reads.sh"
 
-DATA_EXTENSIONS = [
-    "csv", "tsv", "parquet", "avro", "xlsx", "ndjson", "jsonl",
-    "dump", "bak", "sqlite", "db", "dta", "sav", "pkl",
-]
+# A path no rule denies, and a path only the Downloads/ rule denies.
+# A bootstrap deny that skips its `exit 0` prints a second JSON document on the second.
+BENIGN_READ_PATH = "/proj/notes.txt"
+DOWNLOADS_READ_PATH = "/home/dev/Downloads/notes.txt"
 
 # A `readlink` shim body that fails any `-f` call, standing in for a readlink without `-f`.
 FAILING_READLINK_BODY = (
@@ -67,27 +73,16 @@ class TestDenyDataFileReads:
     # Built-in rule: data-file extensions                                 #
     # ------------------------------------------------------------------ #
 
-    @pytest.mark.parametrize("ext", DATA_EXTENSIONS)
-    def test_data_extension_denied(self, isolated_home, read_guard, ext):
-        read_guard()
-        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(f"/tmp/export.{ext}")) == "deny"
-
-    @pytest.mark.parametrize("path", ["/tmp/session.jsonl.20260101T000000Z", "/tmp/schema.jsonl.md"])
-    def test_archived_jsonl_copy_denied(self, isolated_home, read_guard, path):
-        """The transcript archive (`docs/agent-branch-records.md` § "Transcript copies") stores a rewritten session
-        beside its archive copy as `<id>.jsonl.<stamp>`, a name that does not end in `.jsonl`
-        but still holds that session's records.
-
-        `schema.jsonl.md` is the documented, accepted over-match of `*.jsonl.<suffix>`: any suffix is denied.
-        """
-        read_guard()
-        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(path)) == "deny"
+    # The name matrix is tested directly in test_data_file_lib.py; one deny per classifier arm and one allow stay here.
 
     def test_archived_jsonl_copy_deny_names_the_matched_pattern_not_the_suffix(self, isolated_home, read_guard):
+        """The transcript archive (`docs/agent-branch-records.md` § "Transcript copies") stores a rewritten session
+        beside its archive copy as `<id>.jsonl.<stamp>`, a name that does not end in `.jsonl`
+        but still holds that session's records."""
         read_guard()
         reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input("/tmp/session.jsonl.20260101T000000Z"))
         assert reason is not None
-        assert "the name (it matches '*.jsonl.<suffix>', the shape of an archived '.jsonl' copy) is a data-file shape" in reason
+        assert f"the {ARCHIVED_JSONL_COPY_PHRASE} is a data-file shape" in reason
         assert "the '.20260101T000000Z' extension" not in reason
 
     def test_plain_extension_deny_names_the_extension(self, isolated_home, read_guard):
@@ -96,29 +91,71 @@ class TestDenyDataFileReads:
         assert reason is not None
         assert "the '.csv' extension is a data-file shape" in reason
 
-    @pytest.mark.parametrize("path", ["/proj/export.csv.1", "/proj/export.csv.gz", "/proj/export.CSV"])
-    def test_names_outside_the_extension_rules_allowed(self, isolated_home, read_guard, path):
-        """Pins the gap the hook's Known-gaps block records: only the
-        `.jsonl.<suffix>` archived-copy shape is matched, so a rotated,
-        compressed or uppercase-extension name is left to the other rules."""
+    def test_non_data_file_allowed(self, isolated_home, read_guard):
         read_guard()
-        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(path)) == "allow"
+        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input("/proj/src/main.py")) == "allow"
 
-    @pytest.mark.parametrize(
-        "path",
-        [
-            "/proj/src/main.py",
-            "/proj/README.md",
-            "/proj/config.json",
-            "/proj/notes.txt",
-            "/proj/jsonl-format.md",
-            "/proj/myjsonl.txt",
-            "/proj/export.jsonlines",
-        ],
-    )
-    def test_non_data_file_allowed(self, isolated_home, read_guard, path):
+    # ------------------------------------------------------------------ #
+    # Library bootstrap: _data-file-lib.sh and _lib.sh's _lib_file_size   #
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _isolated_hook_without_data_file_library(tmp_path: Path, library_state: str) -> Path:
+        """An isolated copy of the hook whose `_data-file-lib.sh` link is replaced, never written through.
+
+        `build_isolated_hook` links every helper to the checkout's own file, so opening the link for
+        writing would empty the tracked library. `library_state` is `removed` or `empty`.
+        """
+        isolated_hook = build_isolated_hook(tmp_path, DENY_DATA_FILE_READS_HOOK)
+        library_link = isolated_hook.parent / "_data-file-lib.sh"
+        library_link.unlink()
+        if library_state == "empty":
+            library_link.write_text("")
+        return isolated_hook
+
+    @staticmethod
+    def _replace_lib_with_shim_lacking_lib_file_size(isolated_hook: Path) -> None:
+        """Replace the isolated `_lib.sh` link with a file that loads the checkout's `_lib.sh`, then drops `_lib_file_size`."""
+        lib_shim = isolated_hook.parent / "_lib.sh"
+        lib_shim.unlink()
+        lib_shim.write_text(f". {shlex.quote(str(HOOKS_DIR / '_lib.sh'))}\nunset -f _lib_file_size\n")
+
+    @pytest.mark.parametrize("read_path", [BENIGN_READ_PATH, DOWNLOADS_READ_PATH], ids=["benign path", "Downloads path"])
+    @pytest.mark.parametrize("library_state", ["removed", "empty"])
+    def test_armed_gate_denies_every_read_when_the_data_file_library_is_unusable(
+        self, isolated_home, read_guard, tmp_path, library_state, read_path
+    ):
+        """A library that loads but defines nothing sources cleanly, so the `empty` case pins the
+        `declare -F` check, and the Downloads path pins the deny's own `exit 0`."""
         read_guard()
-        assert run_hook(DENY_DATA_FILE_READS_HOOK, read_input(path)) == "allow"
+        isolated_hook = self._isolated_hook_without_data_file_library(tmp_path, library_state)
+        reason = run_hook_reason(isolated_hook, read_input(read_path))
+        assert reason is not None
+        assert "could not source _data-file-lib.sh" in reason
+        assert str(isolated_hook.parent / "_data-file-lib.sh") in reason
+        assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in reason
+
+    def test_unarmed_gate_allows_without_the_data_file_library_or_lib_file_size(
+        self, isolated_home, tmp_path
+    ):
+        """Pins that both bootstrap checks sit below the arming check: an unarmed gate loads neither."""
+        isolated_hook = self._isolated_hook_without_data_file_library(tmp_path, "removed")
+        self._replace_lib_with_shim_lacking_lib_file_size(isolated_hook)
+        assert run_hook(isolated_hook, read_input("/tmp/export.csv")) == "allow"
+
+    @pytest.mark.parametrize("read_path", [BENIGN_READ_PATH, DOWNLOADS_READ_PATH], ids=["benign path", "Downloads path"])
+    def test_armed_gate_denies_every_read_when_lib_defines_no_lib_file_size(
+        self, isolated_home, read_guard, tmp_path, read_path
+    ):
+        """Without the check, a `_lib.sh` lacking the function leaves the size rule's input empty and the rule skipped."""
+        read_guard()
+        isolated_hook = build_isolated_hook(tmp_path, DENY_DATA_FILE_READS_HOOK)
+        self._replace_lib_with_shim_lacking_lib_file_size(isolated_hook)
+        reason = run_hook_reason(isolated_hook, read_input(read_path))
+        assert reason is not None
+        assert "_lib.sh defines no _lib_file_size" in reason
+        assert str(isolated_hook.parent / "_lib.sh") in reason
+        assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in reason
 
     # ------------------------------------------------------------------ #
     # Built-in rule: symlink resolving to a data-file extension           #
@@ -227,8 +264,7 @@ class TestDenyDataFileReads:
         link.symlink_to(target)
         reason = run_hook_reason(DENY_DATA_FILE_READS_HOOK, read_input(str(link)))
         assert reason is not None
-        assert f"the symlink resolves to '{target.resolve()}', whose name (it matches" in reason
-        assert "'*.jsonl.<suffix>', the shape of an archived '.jsonl' copy) is a data-file shape" in reason
+        assert f"the symlink resolves to '{target.resolve()}', whose {ARCHIVED_JSONL_COPY_PHRASE} is a data-file shape" in reason
 
     def test_unresolvable_existing_symlink_denied(self, isolated_home, read_guard, tmp_path):
         """A link that exists but whose `readlink -f` fails (a readlink without
