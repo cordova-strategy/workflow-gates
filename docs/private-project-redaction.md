@@ -433,14 +433,37 @@ The fixture set is a curated sample, not a measurement of the source:
 - Omit a cell that cannot reach its target, whole, instead of publishing it short.
 - Targets live only in the test, never in a plan or other text. A test's own fixed targets are the only counts the set may state. Any count presented as read from the source is a barred figure under "The owner can authorize one figure, case by case" and "Pooled review-ledger ratios".
 - Do not choose records in proportion to the source.
-- No public artifact states how many findings were dropped, why, or which cell fell short: not the fixture file, a commit message, a PR body, or the owner's ask. The test's cell list names only the cells the set holds. An absent cell is still observable against the closed label and class sets, which bounds the source weakly, and this section accepts that. Report drops to the owner in a separate in-session message.
+- No public artifact states how many findings were dropped, why, or which cell fell short, including the fixture file, a commit message and a PR body. The owner's ask does not state them either.
+- Report drops to the owner in a separate in-session message.
+- The test's cell list names only the cells the set holds. An absent cell is still observable against the closed label and class sets, which bounds the source weakly, and this section accepts that.
 
-Before the first push of the set, and with no commit holding any byte of the set before the owner's yes at step 3, because a push carries every earlier commit:
+Complete steps 1 to 4 before the first push of the set. Make no commit holding any byte of the set before the owner's yes at step 3. A push carries every earlier commit.
 
-1. Scan the fixture file directly. Fail a record on any identifier-shaped token, path, or hex or numeric run it shares with its source finding, unless the token is on a fixed common-word list of the text's natural language. Fix that list before reading the source, and never add a token to it for a record. A failure means re-scrub and re-run. Run the scan only after the blocklist file the commit-time hook reads for the committing account names the source project, which the owner adds because an agent must not edit it. Do not place a fixture under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`. The scan and its token lists are not committed. The scan is a best-effort aid, not a control, and it does not see a paraphrase or a synonym, so it does not replace step 2.
+1. Scan the fixture file directly.
+   - Fail a record on any identifier-shaped token, path, or hex or numeric run it shares with its source finding, unless the token is on a fixed common-word list of the text's natural language. Fix that list before reading the source, and never add a token to it for a record.
+   - A failure means re-scrub and re-run.
+   - Run the scan only after the blocklist file the commit-time hook reads for the committing account names the source project. The owner adds the name, because an agent must not edit that file.
+   - Do not place a fixture under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`.
+   - The scan and its token lists are not committed.
+   - The scan is a best-effort aid, not a control. It does not see a paraphrase or a synonym, so it does not replace step 2.
 2. The owner reads each scrubbed record alone and drops it on any doubt that someone who knows the private project would recognize it. An agent cannot make that call, because only the owner knows the project.
-3. Show the owner the whole set, every record in full with its label and class. Ask whether the set together identifies the project, and whether the owner has authority to publish derived excerpts of that engagement's material. A set draws on exactly one engagement. The owner confirms for that engagement that the set does not identify the project, and that no record accurately describes an exploitable security weakness in a private product, fixed or not. Get an explicit in-session yes, as "The owner can authorize one figure, case by case" describes. The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Any change to any record, including an edit, a relabel, or an added record, is a fresh ask. Cite the yes in the PR body by its timestamp and digest only. That text, and every other public text that mentions the set (commit message, branch name, PR title, plan file, test names and comments, docs, fixture paths), carries no name, domain, period, size or stack of the engagement. The merge reviewer compares the digest quoted in the owner's yes, the one cited in the PR body, and the one the test pins. For a fork contributor's own engagement, the contributor is the owner here, and the upstream owner is shown nothing.
-4. Commit a test that loads the set and rejects any field outside the carry list, a label outside the test's label set, a class outside `KNOWN_LENSES`, an ID outside the fresh-ID format, a digest that differs from the approved one, a fixture path under a hook-excluded path, and any file in the fixture directory outside the approved set.
+3. Show the owner the whole set as the raw file bytes the digest below covers, every record in full with its label and class.
+   - Ask whether the set together identifies the project, and whether the owner has authority to publish derived excerpts of that engagement's material.
+   - A set draws on exactly one engagement. The owner confirms for that engagement that the set does not identify the project, and that no record accurately describes an exploitable security weakness in a private product, fixed or not.
+   - Get an explicit in-session yes, as "The owner can authorize one figure, case by case" describes.
+   - The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Write the digest as four groups of 16 hex digits separated by spaces, in the yes, the PR body and the test, so the commit-time scan for long hex runs accepts it. Record IDs are shorter than 32 characters for the same reason.
+   - Any change to any record, including an edit, a relabel, or an added record, is a fresh ask.
+   - Cite the yes in the PR body by its timestamp and digest only. That text, and every other public text that mentions the set (commit message, branch name, PR title, plan file, test names and comments, docs, fixture paths), carries no name, domain, period, size or stack of the engagement.
+   - The merge reviewer compares the digest quoted in the owner's yes, the one cited in the PR body, and the one the test pins.
+   - For a fork contributor's own engagement, the contributor is the owner here, and the upstream owner is shown nothing.
+4. Commit a test that loads the set and rejects each of the following:
+   - a field outside the carry list;
+   - a label outside the test's label set;
+   - a class outside `KNOWN_LENSES`;
+   - an ID outside the fresh-ID format;
+   - a digest that differs from the approved one;
+   - a fixture path under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`;
+   - any file in the fixture directory outside the approved set.
 
 ### Account cardinality
 
