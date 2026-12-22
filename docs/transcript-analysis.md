@@ -863,11 +863,16 @@ After the header, a `--preview` prints the banner, the families line and the zer
 
 **Privacy.** There is no `--redact`. Text fields are raw.
 - The file holds raw message text, which may include credentials a person pasted or an agent echoed.
-- No skill in this repository reads the file. Reading it in a session copies its text into that session's transcript.
+- The `/correction-labels` skill is the one skill that reads the file, through the ranged Read of its read-only `Explore` labeler subagents and the `correction-labels` actions. Reading the file in a session copies its text into that session's transcript.
 - The data-file read guard is opt-in and off until armed, so an unarmed machine has no guard.
 - An armed guard covers the Read tool only. The command accepts any `--out` name, and the runbook ends it in `.jsonl`. For an `--out` name that has a suffix, the hidden temp file keeps that extension, so the data-file extension rule covers both names. An `--out` with another extension is covered only by size or a configured glob. The rules and the arming steps are in `docs/security-hardening.md` § "Arming the data-file read hook".
 - Grep, Bash and every other route are barred by instruction only. A Read denial is final: do not route around it.
-- In a session, only the runbook's file check and raw cross-check may open a `.jsonl` file, each printing counts and kind names only. No other command may.
+- In a session, only these may open a `.jsonl` file:
+  - the runbook's file check and raw cross-check, each printing counts and kind names only;
+  - an `Explore` labeler's ranged Read of the lines of one batch;
+  - the three `correction-labels` actions, which print raw reply and question text.
+
+  No other command may.
 - The engineer may run the extraction in their own terminal instead of a session.
 - The file is `0600`.
   - Runbook step 2 creates the folder `0700` only when it is absent.
@@ -877,7 +882,7 @@ After the header, a `--preview` prints the banner, the families line and the zer
 - Stderr names raw project directories, so it carries the repository's `DO NOT PUBLISH` banner. That banner is shared with other subcommands and names only project names and session IDs.
 - The scope record's `do_not_publish` is this subcommand's own notice, which says the file holds raw message text.
 - The file outlives the transcripts it came from, and deleting those transcripts does not delete it.
-- The engineer deletes each file once the classification pass, a model pass the engineer runs over the files, has consumed it, or once they decide no follow-up exists. A hidden temp file a killed run left is also the engineer's to delete (see "Run and exit codes"). Deleting the file does not recall a copy that a backup agent or sync client already took.
+- The engineer deletes each file once the classification pass, which is `/correction-labels`, a model pass the engineer runs over the files, has consumed it, or once they decide no follow-up exists. A hidden temp file a killed run left is also the engineer's to delete (see "Run and exit codes"). Deleting the file does not recall a copy that a backup agent or sync client already took.
 - The pass must read only the files the engineer names, never a folder listing, since a listing includes hidden entries.
 - This subcommand is not a publication instrument. See `docs/private-project-redaction.md` § "Publishing a tooling measurement" before quoting any figure from its files.
 
@@ -985,7 +990,7 @@ The command runs unchanged on another machine whose checkout has the `correction
   - The session hands over the step-3 previews first, runs the families confirmation on the pasted output, then hands over the step-4 commands.
   - The session resumes at step 5, where it does the post-run checks that step 4 names, the `ls` and the families compare.
 
-Extraction runs first because transcripts expire. No step moves a file off the machine that extracted it, so each file waits there for the one classification pass, which the engineer runs on a single machine and which covers every machine's file, or for the engineer's decision to delete it. The engineer moves a file to the classifying machine, and no step here does.
+Extraction runs first because transcripts expire. No step moves a file off the machine that extracted it, so each file waits there for the one classification pass, `/correction-labels`, or for the engineer's decision to delete it. The engineer runs that pass on a single machine, and it covers every machine's file. The engineer moves a file to the classifying machine, and no step here does. Each machine's copies need distinct names there, since the runbook names a file by repo and date only.
 
 **Before the session.** The checkout must have the `correction-candidates` subcommand, by one of two routes:
 - The engineer runs `git pull` on that machine's stowed checkout in a terminal outside Claude Code, since the worktree gate denies it inside a session.
@@ -1046,6 +1051,83 @@ Extraction runs first because transcripts expire. No step moves a file off the m
 - Any non-zero exit: stop and report the exit status and stderr verbatim. Edit no script, and widen no scope. An argparse `invalid choice: 'correction-candidates'` means the script that ran lacks the subcommand: the checkout was not updated, or the worktree route ran the stowed path instead of the worktree's.
 - A harness refusal of one of this runbook's own commands: stop and give the engineer the literal command to run in a terminal. For a preview or an extraction, the session continues on the terminal route and hands over step 1's `python3 --version`, then the refused command and the ones after it, never a preview already confirmed or an extraction that already ran. An extraction is still handed over only after the families confirmation in step 3. A refusal of any other command is final.
 - A zero-session warning: check that the checkout's directory name holds the repo name, and report it. The stop holds until a later engineer message says that repo name never existed on this machine, and silence or any other reply leaves it in force. Steps 4 to 6 then skip that name only, and the other name continues.
+
+---
+
+## correction-labels
+
+**Purpose.** Check the `correction-candidates` files the engineer names, plan their labelling by read-only `Explore` subagents, and report what the labelers returned: act counts, leads and a blind check. The `/correction-labels` skill drives it and is the only classification pass this repository ships. The command classifies nothing itself. The `Explore` labelers label by the skill's `Labeler rules` section, and the command validates the labels and counts them.
+
+**Actions.** `correction-labels <action> FILE... [--include-held]`, each FILE an absolute path. Every action takes the same file list and flags, rebuilds the same batch plan from them, and stores nothing.
+- `plan` lists the batches that still need a dispatch.
+- `report [--page K]` prints batch statuses, act counts and pages of leads.
+- `sample [--acts ACT,ACT,...]` prints a blind sample of judged units, or scores the engineer's acts against it.
+- `--include-held` accepts a file whose scope record lists failed relations. The skill passes it only after the engineer has explained each one.
+
+The top-level `--config-dir` is refused with exit 2, since the command reads the active config directory only.
+
+**What it reads.** The named files, and the active account's `<config-dir>/projects/*/*/subagents/` folders for `Explore` transcripts, found by the `agentType` in each `.meta.json`. It writes nothing.
+- It reads each transcript line by line up to its prompt, the first `user` record that `isMeta` does not mark true. It reads the rest only when exactly one line of that prompt equals a dispatch sentence of the current plan. A transcript that is missing, unreadable, holds no prompt or has an unparsable line before it counts as no match. A failure to parse the rest of a matched transcript is not caught, so the action exits 1.
+- A labeler's transcript holds its batch's raw lines and its labels. It outlives the candidate files until the harness removes it, and deleting the files does not delete it.
+- A return whose transcript the harness has removed reads as `missing`.
+- `subagent-mix` counts each labeler dispatch in its model-mix table's `Explore` row.
+- The labeler rules bar every call but a Read of the batch's file, a Read of the skill's `SKILL.md` and the harness's return call, which is `SubagentHandback`. The bar is by instruction only, since no allowlist narrows `Explore`. An armed read guard covers the Read tool alone, so it stops no Grep or Glob. The `barred_call` check runs after the fact: it stops the run once such a call has happened and does not prevent it.
+- No action prints a candidate line's `id`, `session_id` or `family`. The one printed value that embeds a session id and an agent id is a stop line's transcript path.
+- The session never Reads a labeler transcript, a stop line's included. Only the engineer opens it, in their own terminal.
+
+**File checks.** Each refusal exits 2 and prints the engineer's literal path with a fixed reason, never file content. The first check that fails prints:
+1. The path is absolute and names a regular file.
+2. No path is given twice. A line repeated across different files is not a refusal (see "Batches").
+3. The file lies in no git work tree. A path git cannot rule out is refused too.
+4. Neither place the data-file read hook arms from holds an entry named `data-file-read-guard.md`: the active config directory and `$HOME/.claude`. The refusal names the entry's path, and an unreadable entry counts. An armed guard denies the labeler's Read of a `.jsonl` file, so no action prints candidate text on such a machine.
+5. The file is ASCII, and every line is a JSON object.
+6. Line 1 is a `scope` record, every line's `schema_version` is 1, and every later `kind` is `prompt` or `question`.
+7. Each field the command reads has its documented type.
+8. A file whose `checks.failed_relations` is non-empty is held back unless `--include-held` is given.
+
+**Batches.** Lines 2 onward of each file, files in path order, form contiguous runs of at most 20 lines and 24,000 characters, newlines not counted.
+- A line whose full text appeared in an earlier file is a `duplicate`. It is dropped, since the runbook's two extractions per machine can write the same exchange to both files. The `id` is not the key, because it can repeat across families.
+- A line over 24,000 characters is over-long and joins no batch.
+- A dropped or over-long line ends a run. Plan and report count both kinds.
+- When a cap would end a run on a question line whose next line is a prompt, the run ends before that question instead, unless the question opens the run. File order is what links a reply to the question it answers.
+- A file's content key is the first 16 hex characters of the SHA-256 of its bytes.
+- A batch's dispatch sentence is `Label lines <first>-<last> of <file>. They hold <units> units. Key <content key>.` A prompt is one unit, and a question line is one unit per entry in its `questions`.
+
+**Returns and statuses.** A return belongs to the batch whose dispatch sentence is exactly one line of its transcript's prompt, with the prompt split on line feeds only. A prompt with two or more such lines, a repeated sentence included, belongs to no batch. A file changed after planning has another content key, so it reads as `missing`. The latest return, by its transcript's first timestamp, decides. A return is the transcript's last `SubagentHandback` message or assistant text. Each batch gets the first status that applies:
+- `barred_call`: some return's transcript holds a call other than a Read of the batch's file, a Read of a path ending in `correction-labels/SKILL.md` or a `SubagentHandback` call. The status is final, and its batch contributes no labels.
+- `read_failed`: some return's transcript holds an errored result of a Read call. The status is final, whatever the return says, and its batch contributes no labels.
+- `missing`: no return.
+- `complete`: the latest return labels every unit of the batch.
+- `incomplete`: it leaves a unit unlabelled. Plan lists such a batch for one retry, while it has one return, and never after its second.
+
+**Labels.** A return holds one JSON object per unit, one per line, with `line`, `unit`, `act`, `problems` and `quote`. One code fence that wraps the whole return is stripped, and other keys are ignored. Each line is validated alone, so a bad line costs only its own unit. A line labels nothing when:
+- it is not a JSON object, or `line` or `unit` is not an integer;
+- it names a `(line, unit)` pair outside the batch, or another line names the same pair;
+- `act` is not one of the seven acts or `cannot_judge`;
+- `problems` is not a list of distinct names from the problem list, is non-empty for `cannot_judge`, or holds `options_did_not_fit` on a prompt unit;
+- `problems` is non-empty and `quote` is not a string of 1 to 300 characters after whitespace collapse, or `problems` is empty and `quote` is neither absent, null nor empty.
+
+The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`, `decision` and `other`. The problems are `unclear`, `too_much`, `omitted`, `no_rationale`, `already_decided`, `wrong`, `options_did_not_fit` and `other`. The skill's `Labeler rules` section defines each.
+
+**Leads.** A labelled unit with a problem becomes a lead when its quote is a substring of a typed part of its own unit, both sides collapsed on whitespace. The typed parts are a prompt's `text`, and a question entry's `notes` and its `answer` when `answer_is_free_text` is true. A quote that matches nothing counts under `quote not found` and makes no lead. That includes a quote from agent text or another unit, and one spanning a value the credential redaction hook replaced. A prompt's `text` keeps any pasted wrapper, so a quote from pasted material passes as typed.
+
+**Output.** Every action's first stdout line is `DO NOT PUBLISH — this output holds raw message text, which may include credentials.` Decoded text prints only after `period_cost._flatten_untrusted_text`, which collapses whitespace and deletes control and format characters.
+- `plan` prints a totals line, then one JSON line per listed batch with `file`, `first_line`, `last_line`, `units`, `status` and `dispatch`. The totals line reads `batches: N (missing a, complete b, incomplete c, read_failed d, barred_call e); listed K of M; over-long lines X; duplicate lines Y`. M counts the batches that need a dispatch and K those printed.
+- `report` prints the same batches line without the `listed` clause, a `units:` line, an `acts:` line, `leads: T; quote not found: Q`, a `leads i-j of T` header (`leads 0 of T` when there is no lead), then one line per lead. Acts are counted over the labelled units other than `cannot_judge`, and no problem is counted. A lead line gives its file, line and unit, problems, quote and the engineer's whole reply, and a question lead adds the question text. A page holds up to 10 leads, and `--page K` selects a later one.
+- `sample` draws up to 20 judged units, the ones whose SHA-256 over content key, line and unit sorts lowest, so the draw ignores acts and argument order. It prints `sample: showing S of D drawn units from P judged units`, then the units numbered from 1 with their file, line, reply and any question text, and no act. With `--acts` it recomputes the same draw and prints `act agreement: k of N`, where N is the number of units shown. With no judged unit, N is 0 and every `--acts` list has the wrong length, so it exits 2.
+- Output budget: each action stops adding batch lines, leads or sample units once the next would take stdout past 25,000 bytes, so the output stays under the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead page ends at the budget, and page boundaries are computed from page 1 on that rule.
+
+**Exit codes.**
+- 0: the action finished and every batch is `complete`.
+- 2: a refusal, a missing action, a `--page` below 1 or past the last page, or an `--acts` list whose length is not N or that names something other than one of the seven acts.
+- 3: the action finished, but some batch is `missing` or `incomplete`, or sample found no judged unit.
+- 4: some batch is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch.
+
+An action that exits 4 prints, after the notice and ahead of every other item, one line per file and final status: `<status>: <path> | batches <n> | call: <tool> <path or pattern> | transcript: <path>`, where a `read_failed` line adds `| error: <first line of the errored result>` before the transcript. The call is the first barred call, or the Read whose result errored, in the earliest transcript among those batches. It names the call's file path or path when it has one, else its pattern. Each item from a transcript record is flattened and cut to 200 characters. The transcript path is flattened and not cut, since a cut path cannot be opened. These lines are not dispatch lines.
+- The engineer, not the command, judges from the line whether a denial caused it. A denial by the read guard, a permission rule, a declined permission prompt or a hook is the engineer's to resolve in their own terminal. A copy or rename is no way past a denial.
+- On a `barred_call` line, treat any credential the barred call returned as exposed in the transcript the line names, and rotate it. It may also sit in the dispatching session's transcript, since the labeler's whole return reaches that session as the Agent tool's result.
+- A `barred_call` line names only the earliest transcript among its `n` batches. The other labelers' transcripts for those batches, in the same `subagents` folder when one session dispatched them, may hold barred calls and credentials the same way. The session reads none of them.
+- A final status, `barred_call`, `read_failed` or an `incomplete` batch whose retry is spent, clears only under a new file name, since the path is in the dispatch sentence. The engineer renames the file within its folder once the cause no longer applies. A rename, unlike a copy, leaves no second raw-text file.
 
 ---
 

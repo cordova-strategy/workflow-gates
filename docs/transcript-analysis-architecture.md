@@ -770,6 +770,26 @@ functions of in-memory records, so tests drive it without files: `_prompt_verdic
 convention. The record schema and the typed-prompt rule live in `docs/transcript-analysis.md`.
 `_add_correction_candidates_subparser` is the one name `build_parser()` reaches bare.
 
+### `correction_labels.py`
+
+The correction-labels command: `cmd_correction_labels`, which checks the correction-candidates files it is given,
+splits their lines into batches for read-only `Explore` labelers, and runs one of three nested actions
+(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration. The parent
+parser binds `cmd_correction_labels`, which dispatches on the action and exits 2 when none is given. The command
+joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the active config directory for labeler
+transcripts and the read-guard entry.
+The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
+subagent transcript (`_find_labeler_returns`), which scans `.meta.json` files itself because
+`corpus._index_subagent_dispatches` keys on `toolUseId` and aborts on a file whose top level is not an object.
+A return belongs to the batch whose dispatch sentence is exactly one line of the transcript's prompt, so `_outcome_of`
+decides each batch's status from the returns for that sentence, and `_labels_of_return` validates labels per unit.
+`_scan_labeler_transcript` also walks the transcript's tool calls, for the `barred_call` and `read_failed` stop lines.
+Every action's output goes through `_count_fitting`, which holds stdout under the Bash tool's truncation threshold.
+Imports `corpus`, `correction_candidates`, `ledger_common`, `period_cost`, `render` and `reviewer_yield` by module
+(attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
+The label format and the statuses live in `docs/transcript-analysis.md`.
+`_add_correction_labels_subparser` is the one name `build_parser()` reaches bare.
+
 ### `skill_invocation.py`
 
 The skill-invocation command: `cmd_skill_invocation`, the per-skill tally of top-level, routed, and
@@ -1218,6 +1238,18 @@ The correction-candidates command's tests split at the extraction seam:
 
 `tests/_correction_candidates_helpers.py` holds the shared builders. It is a plain module, not a test file. The args
 builder lives in `tests/conftest.py`; see the helper module's docstring for why.
+
+The correction-labels command's tests split at the labeler-transcript seam:
+
+- `tests/test_transcript_correction_labels.py` covers the cases that need no labeler transcript: the file checks other
+  than the read guard, the work-tree check, the batch plan, plan's output budget and the bare subcommand.
+- `tests/test_transcript_correction_labels_returns.py` covers the cases that read a labeler transcript: the read guard,
+  returns and statuses, retry and stop, exit wiring, labels, the quote check, report, sample, and their output budgets.
+- `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,
+  its `Labeler rules` section included, with the module.
+
+`tests/_correction_labels_helpers.py` holds the builders both module test files share. It is a plain module, not a test
+file, and it builds on `_correction_candidates_helpers.py`.
 
 The session-signal command group splits at command seams, one test file per module:
 `tests/test_transcript_buckets.py`, `tests/test_transcript_fail_seq.py`,
