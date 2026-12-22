@@ -99,7 +99,7 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 - The default scope of `fail-seq`, `subagents`, `pr-link` and the other commands that read every declared account union all config dirs in `~/.claude/transcript-config-dirs`. `docs/transcript-analysis.md`'s "Corpus scope: the declared-roots file" section lists the narrowed commands, which read the active account unless `--this-repo` or `--all-accounts` widens them.
 - Redaction differs by subcommand. Treat a subcommand's output as unredacted unless `docs/transcript-analysis.md` documents its redaction.
 - `--branches` filters records by `gitBranch` string only, never by project dir or root — under a multi-root scope it pools same-named branches across every declared account into one tally, with no per-account signal.
-- The `N failed` count is a coarse proxy: it matches any `N failed` in tool output, including pre-existing failures and intentional baseline runs. Treat the sequence view as the primary read; the aggregate rate is corroborating.
+- The `N failed` count is a coarse proxy: it matches any `N failed` in tool output, including pre-existing failures and intentional baseline runs. A failing run redirected to a file reads as 0. Each Bash search of a log whose path names the test runner as a word counts as a run. Treat the sequence view as the primary read; the aggregate rate is corroborating.
 - Subagent (`isSidechain`) turns are excluded from `fail-seq` and `struggle` — reviewer, `Explore`, and `code-writer` agents are not the debugging surface these subcommands measure.
 - Durations from `duration` are wall-clock dominated by idle gaps. Look at `Active(min)`, not `Span(min)`.
 - `pr-link` requires `gh` and network access. `cost-ledger --record` writes to `$CLAUDE_CONFIG_DIR/cost-ledger.md` by default (override with `COST_LEDGER_PATH`) and requires `~/.claude/scripts/config-get.sh cost_ledger_recording` to exit 0 (see `docs/config-file.md`); `docs/transcript-analysis.md`'s opening lists name every subcommand that calls `gh` and every one that writes to disk.
@@ -138,9 +138,6 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 ```bash
 # Survey all branches in the active account (add --all-accounts for every declared account)
 python3 ~/.claude/scripts/transcript-analysis.py buckets
-
-# Check if a branch's debugging loop converged
-python3 ~/.claude/scripts/transcript-analysis.py fail-seq --branches feat-TICKET-101
 
 # Compare two branches side by side
 python3 ~/.claude/scripts/transcript-analysis.py fail-seq --branches feat-TICKET-101,feat-TICKET-202

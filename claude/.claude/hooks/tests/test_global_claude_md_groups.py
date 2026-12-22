@@ -96,6 +96,7 @@ _PLACEMENTS = [
     ("think-through-before-writing", "Think through your proposed approach", "core"),
     ("worktree-edit-write-targeting", "Edit and Write must also target the worktree path", "core"),
     ("script-first-bash-recipes", "**Script-first for multi-step Bash recipes;", "core"),
+    ("check-output-to-file", "**Send check output to a file, not into your context.**", "core"),
     # point-at-received-content sits in Agent Core; global-claude-md-agent-core-and-main-session-groups.md says why.
     ("point-at-received-content", "**Point only at content your reader received.**", "core"),
     ("dispatcher-receives-only-return", "a dispatcher receives only your return", "core"),

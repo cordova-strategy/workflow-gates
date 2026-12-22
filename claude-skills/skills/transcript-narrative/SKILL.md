@@ -77,7 +77,7 @@ python3 ~/.claude/scripts/transcript-analysis.py pr-link --branches <branch>
 python3 ~/.claude/scripts/transcript-analysis.py review-trace --this-repo
 ```
 
-For `fail-seq` interpretation: a spike followed by zeros is convergent (expected); oscillation with no sustained run of zeros is thrashing (flag for the lessons step). See `transcript-analysis` for the full reading guide.
+For `fail-seq` interpretation: a spike followed by zeros is convergent (expected); oscillation with no sustained run of zeros is thrashing (flag for the lessons step). Runs whose output went to a file skew these counts, so read `transcript-analysis/SKILL.md` § "Caveats" before calling a branch convergent or thrashing. See that skill for the full reading guide.
 
 ## Step 5 — Redact before sharing or persisting
 
