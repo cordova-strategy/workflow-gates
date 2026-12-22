@@ -178,7 +178,6 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - `--pool` files pass through whatever devices and services the route between machines uses.
 - The counting-runs file can be edited by any process running as the user, and it decides whose readouts are the study's result.
 - Escapes stay out of the readouts, because the ledger holds no round args, and the escape audit above remains their report.
-- Routing-guard's measurement and the Dogfood criteria above are unchanged.
 
 **Public artifacts:**
 - A public artifact names none of a run's look name, short-arm phrase or exit code. A figure or result of the study is stated publicly only as `docs/pr-cost.md` § "Redacted cross-account export" and `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case" allow. A readout counts as such a figure, because any published readout shows that each arm reached the first look's count.

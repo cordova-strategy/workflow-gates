@@ -2646,7 +2646,7 @@ The command takes no output path. After it computes the readouts, it publishes o
 - An unset, empty or relative `HOME` exits 2 with one fixed line, because a relative folder would sit under the working directory.
 - A run's last stderr line names the published file by its name alone, with the folder written as `~/.local/state/routing-study`, so that line does not hold the home path. A `--pool` refusal echoes the argument as the shell expanded it, so it holds the home path when the argument sits under it.
 
-A run with no `--pool` is a progress check while another machine holds opted-in accounts (see "Counting runs" below). Its short-arm phrase names the arm or arms still below the next look's count, so a copy need not follow every progress check.
+A run with no `--pool` is a progress check while another machine holds opted-in accounts (see "Counting runs" below).
 
 ### Sending a file to the pooling machine
 
@@ -2776,7 +2776,7 @@ Stderr carries an `account-<K>` notice for an opted-in account:
 
 It also carries a fixed notice in place of anything the config reader printed and, on exit 4, the error's `strerror` or the exception's type and innermost frame name alone. After the publish, its last line names the run file and tells the reader to read it outside any Claude Code session.
 
-The run file opens with the provenance line `# routing-study DO-NOT-PUBLISH revision=<n> origin=<host>/<repo>`, then a header of `logged` and the ledger's columns. `#` lines follow, holding every figure: the number of `--pool` files, the row count from this machine's accounts and from each `--pool` file in argument order, each arm's eligible count, the look read with its per-arm counts, means, ratios, bounds and readouts, the count per exclusion reason and the `size bucket below the floor` count. The rows come last: this run's current rows for the repository, each its logged label (`on`, `off` or `none`), a tab and the ledger row. The `earliest_surviving_activity_at`, `review_rounds_absence` and `supersedes` cells of each row are empty. Each is finer here than in `pr-cost-export`'s output (a time to the second against a date, an arbitrary key-shaped token against a closed code, a timestamp against a count), and the study reads none of them.
+The run file opens with the provenance line `# routing-study DO-NOT-PUBLISH revision=<n> origin=<host>/<repo>`, then a header of `logged` and the ledger's columns. `#` lines follow, holding every figure. The rows come last: this run's current rows for the repository, each its logged label (`on`, `off` or `none`), a tab and the ledger row. The `earliest_surviving_activity_at`, `review_rounds_absence` and `supersedes` cells of each row are empty. Each is finer here than in `pr-cost-export`'s output (a time to the second against a date, an arbitrary key-shaped token against a closed code, a timestamp against a count), and the study reads none of them.
 
 ### Handling
 
