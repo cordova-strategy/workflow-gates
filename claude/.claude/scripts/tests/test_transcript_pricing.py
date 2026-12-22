@@ -806,9 +806,8 @@ class TestRepriceTokenSplits:
 
 
 class TestClaude56Pricing:
-    """Opus 5.6 and Sonnet 5.6 rate arithmetic against the vendor-published figures
-    (platform.claude.com/docs/en/about-claude/pricing). These validate rate
-    arithmetic only, never the model-ID string."""
+    """Expected rates come from platform.claude.com/docs/en/about-claude/pricing.
+    The test cannot catch a wrong guess at the model-ID string Claude Code writes to `message.model`."""
 
     @pytest.mark.parametrize(
         ("model", "expected_rates"),
