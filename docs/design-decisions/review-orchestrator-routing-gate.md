@@ -94,14 +94,13 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 **Added 2026-12-05:** `transcript-analysis.py routing-study` reads whether routing `/code-review` rounds through `review-orchestrator` makes review rounds and whole-PR cost better, worse, no meaningful difference or can't tell yet. This entry is the study's rule. `docs/transcript-analysis.md` § "routing-study" states how to run, pool and read it.
 
 **Arms:**
-- The study reads this repository's pr-cost ledger rows under its current name only, because no row recorded under a former name holds a `review_rounds` cell under the current rule.
+- The study selects pr-cost ledger rows by this checkout's origin repository, under its current name only, because no row recorded under a former name holds a `review_rounds` cell under the current rule.
 - It pools every opted-in account on every machine as one corpus, with no machine adjustment.
 - Each PR's arm is the routing key's state in its own account's session config-keys log at its merge: the latest row of any session at or before `merged_at`, a tie going to the last row in the log reader's order.
 - That order groups rows by session, in order of each session's first appearance in the log, then in file order within each session, so it is not append order.
 
 **Exclusions:**
-- A PR drops as `none` when that log is absent or unusable, no row precedes the merge, the routing value is absent or `unreadable`, or the pilot value is `unreadable`.
-- A PR drops as `pilot` when `architect_disposition_challenge_pilot` reads on.
+- A PR drops as `none` when that log is absent or unusable, no row precedes the merge, or the routing value is absent or `unreadable`.
 - The exclusions of `ledger_rounds.select_ledger_prs` apply as in `review-cost-by-size`.
 - The study also drops a PR with no `code-review` round before merge.
 - It drops a PR whose `model_breakdown` cell is empty, `{}` or unpriceable, or whose `unpriced_turns` or `invalid_usage_records` is not 0.
@@ -151,14 +150,15 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - `_LOOK_PRS_PER_ARM`'s final count is the smallest multiple of 10 at or above (1.959964 + 1.281552)² × (CV_on² + CV_off²) / (ln 1.25)².
 - Each arm's CV is its sample standard deviation of rounds over its own mean, with every machine's PRs pooled.
 - 1.959964 and 1.281552 are the standard normal's 97.5th and 90th percentiles. The formula sizes equal arms at a true ratio of 1 for a 95% two-sided interval with approximately 90% power for its upper bound to fall at or below 1.25.
-- The first count is the same formula at a 1.5 margin, and the second a midpoint. Neither is sized for a readout the study reports.
+- The first count is the same formula at a 1.5 margin. The middle count was picked between the other two. Neither the first count nor the middle count is sized for a readout the study reports.
 
 **Threats to validity:**
 - The comparison assumes no drift over the study's span in rounds or cost per PR beyond what the size buckets explain.
 - Re-pricing at one rate table removes rate changes only, not changes in model mix or in tokens per turn.
 - The off arm can fill from PRs merged long before the on arm's. With the on arm later on average, a rising per-PR trend pushes a ratio toward worse and a falling one toward better.
 - On-arm PRs larger than the off arm's inside one bucket push both ratios toward worse, and smaller ones toward better.
-- A capture made after some of a PR's sessions aged out leaves both its measures short, and no field marks it.
+- A capture made after some of a PR's sessions aged out leaves both its measures short, and no field proves a capture is short.
+- `earliest_surviving_activity_at` bears on a short capture as a heuristic (`docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity"). It sits in each machine's own ledger and not in the run file, which blanks it, and the study does not read it.
 - A PR first recorded before the repository's move is a known source of such a capture, because its current capture skipped the re-record contract's reproduction check.
 - When such captures fall mostly in the off arm, as older PRs captured late do, both ratios move toward worse.
 - A PR on the wrong side of a routing change pulls both ratios toward 1, which favors no meaningful difference and can hide a better or worse readout.
@@ -169,6 +169,8 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - A kept bucket near the floor in the off arm, when that bucket carries much of the on arm's weight, leaves the interval covering less than its level, mostly by a lower bound set too high. That leans toward a false worse readout, mainly when the true ratio sits near 1.
 - The interval treats PRs as independent within one arm and bucket, so runs of related PRs inside one arm make it too narrow. A definite readout then comes more often than its level allows, in no fixed direction.
 - The cost readout's power is not sized, so it can read can't tell at the look where rounds stops the study.
+- A row whose `capture_scope` is `glob` or empty can hold another repository's session, joined by branch name. The study does not filter on `capture_scope`, so such a row's measures can carry that session, in no known direction. `capture_scope` is asserted, not authenticated. A `repo` row carries the residuals in `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
+- From each account's date of pulling the change that deleted the `architect_disposition_challenge_pilot` key, the disposition challenge runs on every qualifying round (`docs/design-decisions/architect-disposition-challenge-standing-rule.md`). PRs whose rounds ran after the pull are challenge-exposed on both arms, and the study cannot see it, in no known direction. PRs merged while an account's `architect_disposition_challenge_pilot` read `true` are in the arms unmarked, in no known direction.
 
 **Inputs:**
 - The readouts rest on unauthenticated inputs, as routing-guard's statuses do.
@@ -179,8 +181,8 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - Routing-guard's measurement and the Dogfood criteria above are unchanged.
 
 **Public artifacts:**
-- A public artifact names none of a run's look name, short-arm phrase or exit code. It states the study's result only once the owner clears the bound it implies.
-- With `_LOOK_PRS_PER_ARM`'s counts public, each of those three bounds each arm's eligible PR count.
+- A public artifact names none of a run's look name, short-arm phrase or exit code. A figure or result of the study is stated publicly only as `docs/pr-cost.md` § "Redacted cross-account export" and `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case" allow. A readout counts as such a figure, because any published readout shows that each arm reached the first look's count.
+- With `_LOOK_PRS_PER_ARM`'s counts public, each of a run's look name, short-arm phrase and exit code bounds each arm's eligible PR count.
 
 ## Withdrawal form
 

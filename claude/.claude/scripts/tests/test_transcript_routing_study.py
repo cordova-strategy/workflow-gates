@@ -10,7 +10,7 @@ import pytest
 from transcript_analysis import cli, pricing, routing_guard, routing_study
 
 from ._pr_cost_helpers import _priceable_round, _review_rounds_cell
-from ._routing_guard_helpers import _write_log
+from ._routing_guard_helpers import _log_row, _write_log
 from ._routing_study_helpers import (
     _BELOW_FLOOR_PREFIX,
     _BETTER,
@@ -23,6 +23,8 @@ from ._routing_study_helpers import (
     _NO_DIFFERENCE,
     _ORIGIN_HOST,
     _ORIGIN_REPO,
+    _RUN_FILE_BLANKED_CELLS,
+    _RUN_FILE_FILLED_CELLS,
     _RUN_FILE_HEADER_LINE,
     _STUDY_MODEL,
     _WORSE,
@@ -59,10 +61,9 @@ _EXCLUDED_NO_CODE_REVIEW = "no code-review round before merge"
 _EXCLUDED_COST_SHORT = "model_breakdown cell empty or unpriceable, or a turn left out of it"
 _EXCLUDED_NO_SIZE_BUCKET = "changed-line count in no size bucket"
 _EXCLUDED_NONE = "logged label none"
-_EXCLUDED_PILOT = "logged label pilot"
 _EXCLUSION_ORDER = (
     _EXCLUDED_NO_CELL, _EXCLUDED_MULTI_ROW, _EXCLUDED_JOIN_LOW, _EXCLUDED_RULE, _EXCLUDED_UNPRICEABLE_ROUND,
-    _EXCLUDED_NO_CODE_REVIEW, _EXCLUDED_COST_SHORT, _EXCLUDED_NO_SIZE_BUCKET, _EXCLUDED_NONE, _EXCLUDED_PILOT,
+    _EXCLUDED_NO_CODE_REVIEW, _EXCLUDED_COST_SHORT, _EXCLUDED_NO_SIZE_BUCKET, _EXCLUDED_NONE,
 )
 
 
@@ -173,36 +174,18 @@ class TestLoggedLabel:
 
         assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "none"
 
-    @pytest.mark.parametrize(("pilot", "expected"), [
-        ("true", "pilot"), ("false", "off"), (None, "off"), ("unreadable", "none"),
-    ], ids=["on", "false", "absent", "unreadable"])
-    def test_a_pilot_value_reading_on_makes_a_pr_pilot_and_one_unreadable_drops_it_as_none(
-        self, tmp_path, pilot, expected,
-    ):
-        log = self._log(tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="false", pilot=pilot))
+    @pytest.mark.parametrize("pilot", ["true", "unreadable"])
+    def test_another_keys_value_beside_routing_true_does_not_change_the_label(self, tmp_path, pilot):
+        """Session config-keys logs can hold `architect_disposition_challenge_pilot`.
 
-        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == expected
+        Those PRs stay in the arms unmarked: `docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood".
+        """
+        log = self._log(tmp_path, _log_row(
+            "s1", "2026-08-01T09:00:00Z",
+            keys={"review_orchestrator_routing": "true", "architect_disposition_challenge_pilot": pilot},
+        ))
 
-    def test_a_pilot_on_row_reads_pilot_even_when_routing_reads_on(self, tmp_path):
-        log = self._log(tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true", pilot="true"))
-
-        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "pilot"
-
-    @pytest.mark.parametrize("routing", ["true", "false"], ids=["routing-on", "routing-off"])
-    def test_an_unreadable_pilot_value_reads_none_whether_routing_reads_on_or_off(self, tmp_path, routing):
-        log = self._log(
-            tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing=routing, pilot="unreadable"),
-        )
-
-        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "none"
-
-    @pytest.mark.parametrize("routing", ["unreadable", None], ids=["unreadable", "absent"])
-    def test_a_routing_value_with_no_state_reads_none_even_when_the_pilot_is_on(self, tmp_path, routing):
-        log = self._log(
-            tmp_path, _study_log_row("s1", "2026-08-01T09:00:00Z", routing=routing, pilot="true"),
-        )
-
-        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "none"
+        assert routing_study._logged_label("2026-08-01T10:00:00Z", log) == "on"
 
     @pytest.mark.parametrize("status", [routing_guard._LogStatus.ABSENT, routing_guard._LogStatus.UNUSABLE])
     def test_an_absent_or_unusable_log_reads_none(self, status):
@@ -258,14 +241,38 @@ class TestExclusions:
         assert [pr.exclusion for pr in prs] == [_EXCLUDED_COST_SHORT]
         assert excluded == _exclusion_counts(**{_EXCLUDED_COST_SHORT: 1})
 
-    def test_none_and_pilot_prs_are_excluded_and_counted(self):
-        source = [("none", _kept_row(11)), ("pilot", _kept_row(12)), ("on", _kept_row(13))]
+    def test_none_prs_are_excluded_and_counted(self):
+        source = [("none", _kept_row(11)), ("on", _kept_row(13))]
 
         prs, excluded = routing_study._study_prs([source], _ORIGIN_HOST, _ORIGIN_REPO)
 
-        assert [(pr.number, pr.exclusion) for pr in prs] == [(11, _EXCLUDED_NONE), (12, _EXCLUDED_PILOT), (13, None)]
-        assert excluded == _exclusion_counts(**{_EXCLUDED_NONE: 1, _EXCLUDED_PILOT: 1})
+        assert [(pr.number, pr.exclusion) for pr in prs] == [(11, _EXCLUDED_NONE), (13, None)]
+        assert excluded == _exclusion_counts(**{_EXCLUDED_NONE: 1})
         assert list(excluded) == list(_EXCLUSION_ORDER)
+
+    def test_rows_of_every_capture_scope_get_the_same_label_exclusion_and_measures(self):
+        """`glob` and empty scopes can hold another repository's session by branch-name join, and the study keeps
+        such rows without a filter."""
+        capture_scopes = ("", "repo", "glob")
+        source = [("on", _kept_row(16 + offset, capture_scope=scope)) for offset, scope in enumerate(capture_scopes)]
+
+        prs, excluded = routing_study._study_prs([source], _ORIGIN_HOST, _ORIGIN_REPO)
+
+        assert [pr.number for pr in prs] == [16, 17, 18]
+        assert {(pr.exclusion, pr.label, pr.lines, pr.rounds, pr.cost) for pr in prs} == {
+            (None, "on", 10, 2, prs[0].cost),
+        }
+        assert excluded == _exclusion_counts()
+
+    def test_a_row_and_its_blanked_twin_yield_the_same_prs_exclusions_and_measures(self):
+        filled_row = _kept_row(19, **_RUN_FILE_FILLED_CELLS)
+        blanked_row = {**filled_row, **_RUN_FILE_BLANKED_CELLS}
+
+        filled_read = routing_study._study_prs([[("on", filled_row)]], _ORIGIN_HOST, _ORIGIN_REPO)
+        blanked_read = routing_study._study_prs([[("on", blanked_row)]], _ORIGIN_HOST, _ORIGIN_REPO)
+
+        assert blanked_read == filled_read
+        assert len(filled_read[0]) == 1
 
     def test_a_negative_changed_line_count_is_excluded_as_in_no_size_bucket(self):
         prs, excluded = routing_study._study_prs([[("on", _kept_row(15, lines=-5))]], _ORIGIN_HOST, _ORIGIN_REPO)
@@ -277,12 +284,11 @@ class TestExclusions:
         ("none", {"cell": _review_rounds_cell({"ready-for-review": [_priceable_round()]}), "model_breakdown": {}},
          _EXCLUDED_NO_CODE_REVIEW),
         ("none", {"model_breakdown": {}}, _EXCLUDED_COST_SHORT),
-        ("pilot", {"lines": -5}, _EXCLUDED_NO_SIZE_BUCKET),
         ("on", {"lines": -5, "model_breakdown": {}}, _EXCLUDED_COST_SHORT),
         ("none", {"lines": -5}, _EXCLUDED_NO_SIZE_BUCKET),
     ], ids=[
-        "no-code-review-over-cost-short", "cost-short-over-label-none", "no-size-bucket-over-label-pilot",
-        "cost-short-over-no-size-bucket", "no-size-bucket-over-label-none",
+        "no-code-review-over-cost-short", "cost-short-over-label-none", "cost-short-over-no-size-bucket",
+        "no-size-bucket-over-label-none",
     ])
     def test_the_first_matching_exclusion_is_the_one_counted(self, label, overrides, expected_reason):
         _, excluded = routing_study._study_prs([[(label, _kept_row(14, **overrides))]], _ORIGIN_HOST, _ORIGIN_REPO)
@@ -764,12 +770,40 @@ class TestPoolReader:
             _labelled_line("on", empty_cells_row),
             "",
             _labelled_line("none", _kept_row(43)),
-            _labelled_line("pilot", _kept_row(44)),
+            _labelled_line("off", _kept_row(44)),
         ))
 
         rows, err = self._read(capsys, path)
 
-        assert rows == [("on", empty_cells_row), ("none", _kept_row(43)), ("pilot", _kept_row(44))]
+        assert rows == [("on", empty_cells_row), ("none", _kept_row(43)), ("off", _kept_row(44))]
+        assert err == ""
+
+    def test_a_row_with_capture_scope_repo_round_trips_with_the_blanked_cells_empty(self, tmp_path, capsys):
+        row = _kept_row(45, capture_scope="repo", **_RUN_FILE_FILLED_CELLS)
+        sources = [[("on", row)]]
+        prs, excluded = routing_study._study_prs(sources, _ORIGIN_HOST, _ORIGIN_REPO)
+        path = tmp_path / "pool.tsv"
+        path.write_text(routing_study._run_file_text(
+            _provenance_line(), sources, prs, excluded, routing_study._read_look(prs, (1, 2, 3)), None,
+        ))
+
+        rows, err = self._read(capsys, path)
+
+        assert rows == [("on", {**row, **_RUN_FILE_BLANKED_CELLS})]
+        assert err == ""
+
+    def test_a_row_with_no_rounds_cell_an_absence_value_and_a_supersedes_pools_with_all_three_blanked(
+        self, tmp_path, capsys,
+    ):
+        row = _kept_row(46, cell=None, **_RUN_FILE_FILLED_CELLS)
+        path = tmp_path / "pool.tsv"
+        path.write_text(routing_study._run_file_text(
+            _provenance_line(), [[("on", row)]], [], {}, routing_study._read_look([], (1, 2, 3)), None,
+        ))
+
+        rows, err = self._read(capsys, path)
+
+        assert rows == [("on", {**row, **_RUN_FILE_BLANKED_CELLS})]
         assert err == ""
 
 

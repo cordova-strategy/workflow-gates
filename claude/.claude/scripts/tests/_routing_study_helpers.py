@@ -5,7 +5,8 @@ import pytest
 from transcript_analysis import pr_cost_ledger, review_rounds
 
 from ._pr_cost_helpers import (
-    _CURRENT_PR_COST_HEADER_LINE,
+    _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER,
+    _PRE_CAPTURE_SCOPE_HEADER_LINE,
     _REPRICED_ROUND_MODEL,
     _ledger_pr_row,
     _priceable_round,
@@ -21,8 +22,18 @@ _STUDY_MODEL = _REPRICED_ROUND_MODEL
 _CAPTURED_AT = "2026-09-01T00:00:00Z"
 
 _PROVENANCE_PREFIX = "# routing-study DO-NOT-PUBLISH"
+# The next column addition appends this line to `_FROZEN_PR_COST_HEADER_LINES` in `_pr_cost_helpers.py`.
+_CURRENT_PR_COST_HEADER_LINE = _PRE_CAPTURE_SCOPE_HEADER_LINE + _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER
 _RUN_FILE_HEADER_LINE = f"logged\t{_CURRENT_PR_COST_HEADER_LINE}"
 _BELOW_FLOOR_PREFIX = "# size bucket below the floor: "
+# The cells a run file writes empty, spelled out apart from the code that blanks them.
+_RUN_FILE_BLANKED_CELLS = {"review_rounds_absence": "", "earliest_surviving_activity_at": "", "supersedes": ""}
+# Filled values for the same three cells, as a ledger row carries them before a run file blanks them.
+_RUN_FILE_FILLED_CELLS = {
+    "review_rounds_absence": "pass-failed",
+    "earliest_surviving_activity_at": "2026-07-01T00:00:00Z",
+    "supersedes": "2026-08-01T00:00:00Z",
+}
 
 # docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study entry: "fewer than 20
 # PRs of either arm".
@@ -149,11 +160,9 @@ def _record_percentile_levels(monkeypatch: pytest.MonkeyPatch) -> list[float | N
     return levels
 
 
-def _study_log_row(session_id: str, logged_at: str, *, routing: str | None, pilot: str | None = "false") -> dict:
-    """A session config-keys log row. A None value leaves its key out of the row."""
+def _study_log_row(session_id: str, logged_at: str, *, routing: str | None) -> dict:
+    """A session config-keys log row. A None routing value leaves its key out of the row."""
     keys = {"round_consult_round2_pilot": "false", "architect_fix_plan_pilot": "false"}
     if routing is not None:
         keys["review_orchestrator_routing"] = routing
-    if pilot is not None:
-        keys["architect_disposition_challenge_pilot"] = pilot
     return _log_row(session_id, logged_at, keys=keys)

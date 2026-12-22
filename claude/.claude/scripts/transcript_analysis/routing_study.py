@@ -45,7 +45,7 @@ _STUDY_REVISION = 1
 # The final count follows the sizing recipe in the routing-study entry of
 # docs/design-decisions/review-orchestrator-routing-gate.md.
 # The first count is the same formula at a margin of 1.5.
-# The middle count is a midpoint.
+# The middle count was picked between the other two.
 _LOOK_PRS_PER_ARM: tuple[int, ...] = (90, 180, 280)
 # docs/design-decisions/review-orchestrator-routing-gate.md § "Dogfood", the routing-study entry: "shares of 0.1%,
 # 0.1% and 4.8% in look order".
@@ -62,16 +62,13 @@ _BOOTSTRAP_SEED = 0
 
 _LOOK_NAMES: tuple[str, ...] = ("first", "second", "final")
 
-# routing_guard names no constant for this key.
-_DISPOSITION_CHALLENGE_PILOT_KEY = "architect_disposition_challenge_pilot"
-_LABEL_KEYS: tuple[str, ...] = (routing_guard._ROUTING_KEY, _DISPOSITION_CHALLENGE_PILOT_KEY)
+_LABEL_KEYS: tuple[str, ...] = (routing_guard._ROUTING_KEY,)
 
 _ARM_ON = routing_guard._STATE_ON
 _ARM_OFF = routing_guard._STATE_OFF
 _ARMS: tuple[str, ...] = (_ARM_ON, _ARM_OFF)
 _LABEL_NONE = "none"
-_LABEL_PILOT = "pilot"
-_LOGGED_LABELS: tuple[str, ...] = (_ARM_ON, _ARM_OFF, _LABEL_NONE, _LABEL_PILOT)
+_LOGGED_LABELS: tuple[str, ...] = (_ARM_ON, _ARM_OFF, _LABEL_NONE)
 
 _CODE_REVIEW_SKILL = "code-review"
 _ROUNDS_MEASURE_SKILLS: tuple[str, ...] = (_CODE_REVIEW_SKILL, "ready-for-review")
@@ -80,10 +77,8 @@ _EXCLUDED_NO_CODE_REVIEW_ROUND = "no code-review round before merge"
 _EXCLUDED_COST_SHORT = "model_breakdown cell empty or unpriceable, or a turn left out of it"
 _EXCLUDED_NO_SIZE_BUCKET = "changed-line count in no size bucket"
 _EXCLUDED_LABEL_NONE = "logged label none"
-_EXCLUDED_LABEL_PILOT = "logged label pilot"
 _STUDY_EXCLUSION_REASONS: tuple[str, ...] = (
     _EXCLUDED_NO_CODE_REVIEW_ROUND, _EXCLUDED_COST_SHORT, _EXCLUDED_NO_SIZE_BUCKET, _EXCLUDED_LABEL_NONE,
-    _EXCLUDED_LABEL_PILOT,
 )
 _BUCKET_BELOW_FLOOR = "size bucket below the floor"
 
@@ -99,13 +94,18 @@ _SHORT_ARM_SUBJECTS: dict[tuple[str, ...], str] = {
 }
 
 _EXIT_DEFINITE = 0
+_EXIT_REFUSED = 2
 _EXIT_NOT_DEFINITE = 3
+_EXIT_FAILED = 4
 
 # Each run's file goes in this folder under $HOME. Messages that name the folder use this literal, not the home path.
 _STATE_FOLDER_LABEL = "~/.local/state/routing-study"
 _STATE_FOLDER_PARTS: tuple[str, ...] = (".local", "state", "routing-study")
 _RUN_FILE_TEMP_PREFIX = "routing-study-"
 _RUN_FILE_SUFFIX = ".tsv"
+# Each is finer here than in pr-cost-export's output (a time to the second against a date, an arbitrary key-shaped
+# token against a closed code, a timestamp against a count), and the study reads none of them.
+_RUN_FILE_BLANK_CELLS = {"earliest_surviving_activity_at": "", "review_rounds_absence": "", "supersedes": ""}
 
 _HOME_REFUSAL = (
     f"{_COMMAND}: HOME is unset, empty or not an absolute path, so the run file's folder ({_STATE_FOLDER_LABEL}) has no"
@@ -232,14 +232,7 @@ def _logged_label(merged_at: str, timeline: _LogTimeline) -> str:
         return _LABEL_NONE
     round_row = routing_guard._RoundRow(timeline.rows[rows_at_or_before - 1], None)
     routing_state = routing_guard._key_state_in_round_row(routing_guard._ROUTING_KEY, round_row).state
-    if routing_state is None:
-        return _LABEL_NONE
-    pilot_state = routing_guard._key_state_in_round_row(_DISPOSITION_CHALLENGE_PILOT_KEY, round_row)
-    if pilot_state.cause == routing_guard._CAUSE_UNREADABLE:
-        return _LABEL_NONE
-    if pilot_state.state == _ARM_ON:
-        return _LABEL_PILOT
-    return routing_state
+    return _LABEL_NONE if routing_state is None else routing_state
 
 
 # --- accounts -----------------------------------------------------------------
@@ -300,13 +293,14 @@ def _local_account_rows(account_roots: Sequence[Path], host: str, repo: str) -> 
             continue
         if outcome is not routing_guard._OptInOutcome.OPTED_IN:
             routing_guard._refuse(
-                f"{_COMMAND}: account-{ordinal}: the pr_cost_recording opt-in could not be read ({outcome.value})", 2,
+                f"{_COMMAND}: account-{ordinal}: the pr_cost_recording opt-in could not be read ({outcome.value})",
+                _EXIT_REFUSED,
             )
         account_rows.append(
             _AccountRows(ordinal, account_root.parent, _labelled_account_rows(account_root, ordinal, host, repo)),
         )
     if not account_rows:
-        routing_guard._refuse(_NO_ACCOUNT_OPTED_IN_MESSAGE, 2)
+        routing_guard._refuse(_NO_ACCOUNT_OPTED_IN_MESSAGE, _EXIT_REFUSED)
     return account_rows
 
 
@@ -360,12 +354,12 @@ def _read_pool_file(pool_arg: str, provenance_line: str) -> list[tuple[str, dict
     except (OSError, ValueError):
         data = None
     if data is None:
-        routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r} could not be read", 2)
+        routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r} could not be read", _EXIT_REFUSED)
     try:
         return _parse_pool_bytes(data, provenance_line)
     except _PoolRefusal as refusal:
         reason = refusal.reason
-    routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r}: {reason}", 2)
+    routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r}: {reason}", _EXIT_REFUSED)
 
 
 def _capture_key(row: Mapping) -> tuple[str, str, int, str, str]:
@@ -392,7 +386,7 @@ def _refuse_a_duplicate_corpus(
     if duplicated_index is None:
         return
     pool_arg = pool_args[duplicated_index - 1]
-    routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r}: {_DUPLICATE_CORPUS_REFUSAL}", 2)
+    routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r}: {_DUPLICATE_CORPUS_REFUSAL}", _EXIT_REFUSED)
 
 
 # --- exclusions and measures --------------------------------------------------
@@ -424,8 +418,6 @@ def _study_exclusion(ledger_pr: ledger_rounds.LedgerPr, row: Mapping, cost: floa
         return _EXCLUDED_NO_SIZE_BUCKET
     if label == _LABEL_NONE:
         return _EXCLUDED_LABEL_NONE
-    if label == _LABEL_PILOT:
-        return _EXCLUDED_LABEL_PILOT
     return None
 
 
@@ -694,7 +686,10 @@ def _run_file_text(
     lines.extend(f"# excluded, {reason}: {count}" for reason, count in excluded.items())
     if figures is not None:
         lines.append(f"# {_BUCKET_BELOW_FLOOR}: {figures.below_floor_count}")
-    lines.extend(f"{label}\t{pr_cost_ledger._format_pr_cost_ledger_row(row)}" for label, row in sources[0])
+    lines.extend(
+        f"{label}\t{pr_cost_ledger._format_pr_cost_ledger_row({**row, **_RUN_FILE_BLANK_CELLS})}"
+        for label, row in sources[0]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -705,7 +700,7 @@ def _state_folder() -> Path:
     """Read from HOME itself, because a relative value would put the folder under the working directory."""
     home = os.environ.get("HOME", "")
     if not home or not Path(home).is_absolute():
-        routing_guard._refuse(_HOME_REFUSAL, 2)
+        routing_guard._refuse(_HOME_REFUSAL, _EXIT_REFUSED)
     return Path(home).joinpath(*_STATE_FOLDER_PARTS)
 
 
@@ -735,17 +730,17 @@ def _publish_run_file(state_folder: Path, run_file_name: str, text: str) -> None
         state_folder / run_file_name, text, _RUN_FILE_TEMP_PREFIX, _RUN_FILE_SUFFIX,
     )
     if outcome is not ledger_common._PublishOutcome.CREATED:
-        routing_guard._refuse(_run_file_publish_refusal(run_file_name), 2)
+        routing_guard._refuse(_run_file_publish_refusal(run_file_name), _EXIT_REFUSED)
 
 
 def _run(args: argparse.Namespace) -> None:
     state_folder = _state_folder()
     # This refusal runs before the first ledger read, so the ledger-path reader's own exit 1 stays unreachable.
     if pr_cost_ledger.pr_cost_ledger_path_overridden():
-        routing_guard._refuse(_LEDGER_PATH_REFUSAL, 2)
+        routing_guard._refuse(_LEDGER_PATH_REFUSAL, _EXIT_REFUSED)
     origin = gh_cli._origin_identity_at(routing_guard._CHECKOUT_ROOT)
     if origin is None:
-        routing_guard._refuse(_ORIGIN_UNRESOLVED_MESSAGE, 2)
+        routing_guard._refuse(_ORIGIN_UNRESOLVED_MESSAGE, _EXIT_REFUSED)
     host, repo = origin
     provenance_line = _provenance_line(host, repo)
 
@@ -784,13 +779,13 @@ def cmd_routing_study(args: argparse.Namespace) -> None:
         _run(args)
     except OSError as exc:
         print(f"{_COMMAND}: I/O error: {exc.strerror or 'unknown error'}", file=sys.stderr)
-        sys.exit(4)
+        sys.exit(_EXIT_FAILED)
     except Exception as exc:
         print(
             f"{_UNEXPECTED_ERROR_MESSAGE} ({type(exc).__name__} in {routing_guard._innermost_frame_name(exc)})",
             file=sys.stderr,
         )
-        sys.exit(4)
+        sys.exit(_EXIT_FAILED)
 
 
 def _add_routing_study_subparser(subparsers: argparse._SubParsersAction) -> None:

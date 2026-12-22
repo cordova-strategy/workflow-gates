@@ -16,7 +16,12 @@ import _config
 import pytest
 from transcript_analysis import gh_cli, ledger_common, pr_cost_ledger, routing_guard, routing_study, scope
 
-from ._pr_cost_helpers import _opt_in_pr_cost, _write_account_ledger
+from ._pr_cost_helpers import (
+    _PRE_CAPTURE_SCOPE_HEADER_LINE,
+    _opt_in_pr_cost,
+    _pre_capture_scope_row_line,
+    _write_account_ledger,
+)
 from ._routing_guard_helpers import (
     _NOISY_CONFIG_MALFORMED_TOKEN,
     _NOISY_CONFIG_UNKNOWN_KEY,
@@ -33,12 +38,15 @@ from ._routing_study_helpers import (
     _NO_DIFFERENCE,
     _ORIGIN_HOST,
     _ORIGIN_REPO,
+    _RUN_FILE_BLANKED_CELLS,
+    _RUN_FILE_FILLED_CELLS,
     _RUN_FILE_HEADER_LINE,
     _WORSE_AND_NO_DIFFERENCE,
     _breakdown,
     _definite_line,
     _duplicate_corpus_refusal,
     _kept_row,
+    _labelled_line,
     _no_look_line,
     _pool_format_refusal,
     _pool_row_refusal,
@@ -171,6 +179,15 @@ def _run(capsys, *pool: Path) -> _Outcome:
     return outcome
 
 
+def _run_pooling_on_machine_b(tmp_path: Path, monkeypatch, capsys, pool_file: Path) -> _Outcome:
+    """A run on a second machine holding one off-arm PR, pooling `pool_file`."""
+    (account,) = _use_machine(tmp_path, monkeypatch, "machine-b", 1, label=_MACHINE_B_LABEL)
+    _opt_in_pr_cost(account)
+    _write_log(account, _study_log_row("sb", "2026-08-01T09:00:00Z", routing="false"))
+    _write_account_ledger(account, [_kept_row(406, machine="zqmb", merged_at="2026-08-02T12:00:00Z")])
+    return _run(capsys, pool_file)
+
+
 def _rows_by_pr(run_file: Path) -> dict[int, list[tuple[str, dict]]]:
     rows_by_pr: dict[int, list[tuple[str, dict]]] = {}
     for label, row in routing_study._read_pool_file(str(run_file), _provenance_line()):
@@ -263,6 +280,56 @@ class TestMainRun:
         assert outcome.err.splitlines() == [_run_file_line(_run_file_name(minted_label, 1))]
         assert _run_file_names(state_folder) == [_run_file_name(minted_label, 1)]
         assert not (not_opted_in / "machine-id").exists()
+
+    def test_the_run_file_blanks_the_three_cells_the_study_does_not_read_and_still_pools(
+        self, tmp_path, monkeypatch, capsys, state_folder,
+    ):
+        (account,) = _use_machine(tmp_path, monkeypatch, "machine-a", 1)
+        _opt_in_pr_cost(account)
+        _write_log(account, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true"))
+        filled_row = _kept_row(
+            403, machine="zqma", merged_at="2026-08-02T10:00:00Z", capture_scope="repo", **_RUN_FILE_FILLED_CELLS,
+        )
+        _write_account_ledger(account, [filled_row])
+        run_file = state_folder / _run_file_name(_MACHINE_A_LABEL, 1)
+
+        assert _run(capsys).code == 3
+
+        blanked_row = {**filled_row, **_RUN_FILE_BLANKED_CELLS}
+        assert run_file.read_text().splitlines()[-1] == _labelled_line("on", blanked_row)
+        pooled = _run_pooling_on_machine_b(tmp_path, monkeypatch, capsys, run_file)
+        assert pooled.code == 3
+        pooled_lines = (state_folder / _run_file_name(_MACHINE_B_LABEL, 1)).read_text().splitlines()
+        assert pooled_lines[2:5] == _source_lines(1, 1)
+
+    def test_a_ledger_still_under_the_pre_capture_scope_header_yields_its_prs_and_publishes_the_current_header(
+        self, tmp_path, monkeypatch, capsys, state_folder,
+    ):
+        """The run leaves the ledger file under its own header."""
+        (account,) = _use_machine(tmp_path, monkeypatch, "machine-a", 1)
+        _opt_in_pr_cost(account)
+        _write_log(account, _study_log_row("s1", "2026-08-01T09:00:00Z", routing="true"))
+        old_header_rows = [
+            _kept_row(404, machine="zqma", merged_at="2026-08-02T10:00:00Z"),
+            _kept_row(405, machine="zqma", merged_at="2026-08-02T11:00:00Z"),
+        ]
+        ledger_path = pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account)
+        ledger_path.write_text(
+            "\n".join([_PRE_CAPTURE_SCOPE_HEADER_LINE, *(_pre_capture_scope_row_line(**row) for row in old_header_rows)])
+            + "\n"
+        )
+        ledger_path.chmod(0o600)
+        run_file = state_folder / _run_file_name(_MACHINE_A_LABEL, 1)
+
+        assert _run(capsys).code == 3
+
+        assert run_file.read_text().splitlines()[:2] == [_provenance_line(), _RUN_FILE_HEADER_LINE]
+        assert ledger_path.read_text().splitlines()[0] == _PRE_CAPTURE_SCOPE_HEADER_LINE
+        assert set(_rows_by_pr(run_file)) == {404, 405}
+        pooled = _run_pooling_on_machine_b(tmp_path, monkeypatch, capsys, run_file)
+        assert pooled.code == 3
+        pooled_lines = (state_folder / _run_file_name(_MACHINE_B_LABEL, 1)).read_text().splitlines()
+        assert pooled_lines[2:5] == _source_lines(1, 2)
 
 
 class TestRoundTrip:

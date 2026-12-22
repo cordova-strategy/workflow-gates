@@ -45,10 +45,8 @@ _FROZEN_PR_COST_HEADER_LINES: tuple[str, ...] = (
     _PRE_HOST_HEADER_LINE, _PRE_MODEL_HEADER_LINE, _PRE_INVALID_USAGE_HEADER_LINE, _PRE_REVIEW_ROUNDS_HEADER_LINE,
     _PRE_CAPTURE_SCOPE_HEADER_LINE,
 )
-# The header the writer emits. The next column addition appends this line to _FROZEN_PR_COST_HEADER_LINES.
-_CURRENT_PR_COST_HEADER_LINE = (
-    _PRE_CAPTURE_SCOPE_HEADER_LINE + "\treview_rounds_absence\tearliest_surviving_activity_at\tcapture_scope"
-)
+# The columns the writer's header adds after the newest frozen header, spelled out as the writer emits them.
+_COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER = "\treview_rounds_absence\tearliest_surviving_activity_at\tcapture_scope"
 
 # Hand-written data rows under each frozen header. Cells are pairwise distinct within a row and from the other row's,
 # except the three bool cells, which can take only two values.
