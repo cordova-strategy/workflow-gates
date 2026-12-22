@@ -486,6 +486,12 @@ class TestPoolRefusals:
 
         self._assert_refused(_run(capsys, pool), _pool_row_refusal(str(pool)), state_folder)
 
+    def test_a_file_cut_at_a_row_boundary(self, opted_in_account, state_folder, copies_folder, capsys):
+        pool = copies_folder / "pool.tsv"
+        pool.write_text(_pool_text(_labelled_line("off", _kept_row(406, machine="zqmb")), declared_rows=2))
+
+        self._assert_refused(_run(capsys, pool), _pool_row_refusal(str(pool)), state_folder)
+
     def test_a_runs_own_file_passed_back(self, opted_in_account, state_folder, copies_folder, capsys):
         """The copy sits outside the state folder, because a refusal echoes the operator's own argument."""
         first = state_folder / _run_file_name(_MACHINE_A_LABEL, 1)

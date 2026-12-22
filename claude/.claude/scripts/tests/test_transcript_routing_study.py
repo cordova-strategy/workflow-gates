@@ -33,6 +33,7 @@ from ._routing_study_helpers import (
     _definite_line,
     _kept_row,
     _labelled_line,
+    _local_rows_line,
     _no_look_line,
     _pool_format_refusal,
     _pool_row_refusal,
@@ -761,6 +762,28 @@ class TestPoolReader:
         path.write_text(text)
 
         assert self._read(capsys, path) == (None, _pool_format_refusal(str(path)) + "\n")
+
+    @pytest.mark.parametrize("text", [
+        f"{_provenance_line()}\n{_RUN_FILE_HEADER_LINE}\n",
+        _pool_text(_local_rows_line(1), _labelled_line("on", _kept_row(40))),
+        _pool_text(_labelled_line("on", _kept_row(40)), declared_rows=0),
+        _pool_text(_labelled_line("on", _kept_row(40))).replace(_local_rows_line(1), _local_rows_line("01")),
+    ], ids=["header-only", "count-line-twice", "declared-fewer-than-held", "non-canonical-count"])
+    def test_a_row_count_line_missing_repeated_or_off_is_not_a_routing_study_row(self, tmp_path, capsys, text):
+        path = tmp_path / "pool.tsv"
+        path.write_text(text)
+
+        assert self._read(capsys, path) == (None, _pool_row_refusal(str(path)) + "\n")
+
+    @pytest.mark.parametrize("text, expected_rows", [
+        (_pool_text(), []),
+        (_pool_text(_labelled_line("on", _kept_row(40))), [("on", _kept_row(40))]),
+    ], ids=["no-rows-declared-0", "one-row-declared-1"])
+    def test_a_row_count_line_matching_the_rows_is_read(self, tmp_path, capsys, text, expected_rows):
+        path = tmp_path / "pool.tsv"
+        path.write_text(text)
+
+        assert self._read(capsys, path) == (expected_rows, "")
 
     def test_rows_read_back_whole_past_figure_and_blank_lines(self, tmp_path, capsys):
         empty_cells_row = _kept_row(42, cell=None, model_breakdown=None)

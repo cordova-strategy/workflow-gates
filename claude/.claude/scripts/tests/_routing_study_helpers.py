@@ -61,11 +61,15 @@ def _run_file_name(machine_label: str, number: int) -> str:
     return f"run-{machine_label}-{number}.tsv"
 
 
+def _local_rows_line(count: int | str) -> str:
+    return f"# rows from this machine's accounts: {count}"
+
+
 def _source_lines(local_row_count: int, *pool_row_counts: int) -> list[str]:
     """The run file's lines counting the `--pool` files and each source's rows, `pool_row_counts` in argument order."""
     return [
         f"# --pool files: {len(pool_row_counts)}",
-        f"# rows from this machine's accounts: {local_row_count}",
+        _local_rows_line(local_row_count),
         *(f"# rows from --pool file {number}: {count}" for number, count in enumerate(pool_row_counts, start=1)),
     ]
 
@@ -142,8 +146,13 @@ def _labelled_line(label: str, row: dict) -> str:
     return f"{label}\t{pr_cost_ledger._format_pr_cost_ledger_row(row)}"
 
 
-def _pool_text(*row_lines: str, provenance: str | None = None, header: str = _RUN_FILE_HEADER_LINE) -> str:
-    return "\n".join([provenance or _provenance_line(), header, *row_lines]) + "\n"
+def _pool_text(
+    *row_lines: str, provenance: str | None = None, header: str = _RUN_FILE_HEADER_LINE,
+    declared_rows: int | None = None,
+) -> str:
+    if declared_rows is None:
+        declared_rows = sum(1 for line in row_lines if line.strip() and not line.startswith("#"))
+    return "\n".join([provenance or _provenance_line(), header, *_source_lines(declared_rows), *row_lines]) + "\n"
 
 
 def _record_percentile_levels(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:

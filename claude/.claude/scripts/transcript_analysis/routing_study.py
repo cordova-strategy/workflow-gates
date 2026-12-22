@@ -127,8 +127,8 @@ _POOL_FORMAT_REFUSAL = (
 )
 # The provenance line and the header line.
 _POOL_PREAMBLE_LINE_COUNT = 2
-_POOL_ROW_REFUSAL = "not a routing-study row"
-_POOL_ROW_REFUSAL_FIX = "copy the file again"
+_LOCAL_ROWS_LINE_PREFIX = "# rows from this machine's accounts: "
+_POOL_ROW_REFUSAL = "not a routing-study row -- copy the file again"
 _DUPLICATE_CORPUS_REFUSAL = (
     "duplicate corpus -- a capture in it is also in another source: a --pool file passed twice, two runs' files from"
     " one machine, or a run's own file passed back; a ledger copied between machines; or a config dir synced between"
@@ -319,12 +319,12 @@ def _parse_pool_row(line: str, line_no: int) -> tuple[str, dict]:
     """A refusal names no line number, because one counts another machine's rows above it."""
     label, _, row_text = line.partition("\t")
     if label not in _LOGGED_LABELS:
-        raise _PoolRefusal(f"{_POOL_ROW_REFUSAL} -- {_POOL_ROW_REFUSAL_FIX}")
+        raise _PoolRefusal(_POOL_ROW_REFUSAL)
     try:
         return label, pr_cost_ledger._parse_pr_cost_ledger_row_cells(row_text.split("\t"), line_no)
     except pr_cost_ledger._PrCostLedgerParseError:
         pass
-    raise _PoolRefusal(f"{_POOL_ROW_REFUSAL} -- {_POOL_ROW_REFUSAL_FIX}")
+    raise _PoolRefusal(_POOL_ROW_REFUSAL)
 
 
 def _parse_pool_bytes(data: bytes, provenance_line: str) -> list[tuple[str, dict]]:
@@ -334,7 +334,7 @@ def _parse_pool_bytes(data: bytes, provenance_line: str) -> list[tuple[str, dict
     except UnicodeDecodeError:
         text = None
     if text is None:
-        raise _PoolRefusal(f"{_POOL_ROW_REFUSAL} -- {_POOL_ROW_REFUSAL_FIX}")
+        raise _PoolRefusal(_POOL_ROW_REFUSAL)
     lines = text.split("\n")
     if lines[:_POOL_PREAMBLE_LINE_COUNT] != [provenance_line, _run_file_header_line()]:
         raise _PoolRefusal(_POOL_FORMAT_REFUSAL)
@@ -343,6 +343,9 @@ def _parse_pool_bytes(data: bytes, provenance_line: str) -> list[tuple[str, dict
         if line.startswith("#") or not line.strip():
             continue
         labelled_rows.append(_parse_pool_row(line, line_no))
+    declared_counts = [line[len(_LOCAL_ROWS_LINE_PREFIX):] for line in lines if line.startswith(_LOCAL_ROWS_LINE_PREFIX)]
+    if declared_counts != [str(len(labelled_rows))]:
+        raise _PoolRefusal(_POOL_ROW_REFUSAL)
     return labelled_rows
 
 
@@ -668,7 +671,7 @@ def _source_lines(sources: Sequence[Sequence[tuple[str, dict]]]) -> list[str]:
     local_rows, *pool_sources = sources
     return [
         f"# --pool files: {len(pool_sources)}",
-        f"# rows from this machine's accounts: {len(local_rows)}",
+        f"{_LOCAL_ROWS_LINE_PREFIX}{len(local_rows)}",
         *(f"# rows from --pool file {number}: {len(source)}" for number, source in enumerate(pool_sources, start=1)),
     ]
 
@@ -705,7 +708,6 @@ def _state_folder() -> Path:
 
 
 def _next_run_file_name(machine_label: str, entry_names: Iterable[str]) -> str:
-    """Numbers compare as integers, and a name counts only when it matches the whole run-file pattern."""
     run_file_pattern = re.compile(f"run-{re.escape(machine_label)}-([0-9]+){re.escape(_RUN_FILE_SUFFIX)}")
     numbers = [int(match.group(1)) for name in entry_names if (match := run_file_pattern.fullmatch(name))]
     return f"run-{machine_label}-{max(numbers, default=0) + 1}{_RUN_FILE_SUFFIX}"
