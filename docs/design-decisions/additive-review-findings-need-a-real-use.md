@@ -2,7 +2,7 @@
 
 *2026-12-21.*
 
-A finding whose fix only adds test, check or doc coverage around code the diff does not show wrong is no longer ADDRESS for free. It needs a checklist item requiring the addition or a real use that reaches what the fix covers, and otherwise it is DEFER under criterion 3. `claude-skills/skills/code-review/SKILL.md` § "Finding disposition" states the rule, and its checklist item 13 narrows to the scope `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" carries, counted per control.
+A finding whose fix only adds test, check or doc coverage around code the diff does not show wrong is ADDRESS only when it names a checklist item requiring the addition or a real use that reaches what the fix covers, and otherwise it is DEFER under criterion 3. `claude-skills/skills/code-review/SKILL.md` § "Finding disposition" states the rule. Its checklist item 13 covers the controls that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" names, with one allow test and one deny test per control.
 
 ## Why
 
@@ -27,11 +27,11 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
 
 ## Known gaps
 
-- An injection or sanitizer defense that is neither access control nor a privilege boundary loses item 13's test override. Even its first deny test is DEFER unless the orchestrator counts the input it rejects as typical use, even under `input=untrusted`. For a Backend-domain diff, checklist item 29 still asks that the validation exist.
+- An injection or sanitizer defense that is neither access control nor a privilege boundary falls outside item 13's test override. Even its first deny test is DEFER unless the orchestrator counts the input it rejects as typical use, even under `input=untrusted`. For a Backend-domain diff, checklist item 29 still asks that the validation exist.
 - A reviewer can still phrase a coverage gap as a surviving mutant, and a lenient orchestrator can file it as showing something wrong.
 - A borderline typical-use ADDRESS stays ADDRESS unless the orchestrator concedes the disposition challenge's flip.
 - A change whose purpose is a rare-state or I/O-error path keeps that path's test only when the orchestrator counts the path's own trigger as typical use, since no checklist item asks for a test of new behavior in general.
-- Reviewers keep raising per-arm findings, and each now costs a DEFER row.
+- Reviewers keep raising per-arm findings, and each costs a DEFER row.
 - Unless the orchestrator reads a gate, hook or marker check as a control item 13 covers, a deny arm only a forged, stale or hand-written entry reaches is DEFER. Deleting that arm can then leave every test passing. The enforcement-invariant bar fires on a diff that opens a path once a review round notices it.
 
 ## Alternatives set aside
