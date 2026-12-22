@@ -42,7 +42,7 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
 - Keeping the ADDRESS default whole and only widening criterion 3: the burden would stay on DEFER.
 - Tightening reviewer charters or the Exclusions list: that changes what reviewers raise, not how a raised finding is dispositioned.
 - A DEFER criterion for a finding the branch's plan had cut, and a size cap on rows the disposition challenge upheld in a staged-diff round: the first keys on plan provenance, the second caps a count without asking what a finding shows.
-- Citing the producer of the covered state: decidable only for on-disk data an in-repo writer makes, and for external input provenance cannot tell one I/O error from another.
+- Citing the producer of the covered state in place of typical use: decidable only for on-disk data an in-repo writer makes, and for external input provenance cannot tell one I/O error from another.
 - An I/O-errors clause, in any wording: it admits a per-site injection test for every `OSError` arm, and an I/O error cannot be told from a rare state.
 - A closed list of real-use sources, or a clause per rare setup: it needs a new patch for every setup it misses, so it compounds as a defensive layer.
 - A sentence appended to criterion 3 naming the only way to reach the covered state: it relabels what the Finding disposition section already decides, and any example of such a way primes tests for it.
