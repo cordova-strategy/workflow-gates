@@ -2,7 +2,7 @@
 
 *2026-12-21.*
 
-A finding whose fix only adds test, check or doc coverage around code the diff does not show wrong is ADDRESS only when it names a checklist item requiring the addition or a real use that reaches what the fix covers, and otherwise it is DEFER under criterion 3. `claude-skills/skills/code-review/SKILL.md` § "Finding disposition" states the rule. Its checklist item 13 covers the controls that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" names, with one allow test and one deny test per control.
+`claude-skills/skills/code-review/SKILL.md` § "Finding disposition" states when a finding whose fix only adds test, check or doc coverage is ADDRESS and when it is DEFER. Its checklist item 13 covers the controls that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" names, with one allow test and one deny test per control.
 
 ## Why
 
