@@ -59,7 +59,7 @@ If the diff is purely backend, infrastructure, server-only types with no contrac
 1. Read every changed component and hook (or composable / reactive primitive) fully, including co-located tests. If a component changes branch behavior, check whether a test covers the new state.
 2. For state/cache changes, trace cache keys. Missing invalidation is the most common optimistic-mutation bug.
 3. For accessibility findings, cite the specific interactive element.
-4. Do not propose implementations. Name the interaction, the broken state, the required behavior.
+4. Do not propose implementations. Name the interaction, the broken state, the required behavior. For a finding about prose, name the clause that is false, missing or restating the code as the defect, not the text that should replace it. A fact the code or a test already shows is not missing from a comment or docstring.
 5. **Foundation question first.** Before scoring component abstractions, state management layers, or data-fetching patterns, answer: does the design require this class of abstraction at all, or does a simpler built-in or lighter library primitive make the whole pattern unnecessary? If yes, lead with **Foundation concern** before any per-finding output. The heavier abstraction is the finding, not the gaps within it.
 
 ## Scratch execution

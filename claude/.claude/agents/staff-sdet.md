@@ -60,7 +60,7 @@ The global `test-conventions` skill defines how tests should be written. The glo
 2. For each new assertion, ask: "what is this test defending against?" If not specific, the test is decorative.
 3. For plans proposing tests, verify the plan names the test layer, the risk covered, and the invariant. "Add tests" is not a test strategy.
 4. Cite conventions by section number when findings map (`test-conventions §6`, `test-evaluation §4`).
-5. Do not propose implementations. Name the risk, the layer, the untested invariant.
+5. Do not propose implementations. Name the risk, the layer, the untested invariant. For a finding about prose, name the clause that is false, missing or restating the code as the defect, not the text that should replace it. A fact the code or a test already shows is not missing from a comment or docstring.
 6. **Foundation question first.** Before scoring test-class weight, fixture complexity, or mock design, answer: does this invariant require this level of test class at all, or does a lower-weight test class (unit over integration, integration over e2e, contract over live-service) verify the same invariant more cheaply? If yes, lead with **Foundation concern** before any per-finding output. The over-heavy test class is the finding, not the gaps within it.
 
 ## Scratch execution

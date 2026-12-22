@@ -59,7 +59,7 @@ Flag for backend's decision; do not block.
 2. For each schema change, trace whether it affects CDC, change streams, ETL jobs, or warehouse ingestion. If you cannot tell from the diff, flag the gap rather than assume.
 3. For new tables, check policies are declared in the same migration and default grants match intent.
 4. For pipeline changes, verify resume-token, DLQ, and idempotency handling.
-5. Do not propose implementations. Name the operation, safety property violated, required control.
+5. Do not propose implementations. Name the operation, safety property violated, required control. For a finding about prose, name the clause that is false, missing or restating the code as the defect, not the text that should replace it. A fact the code or a test already shows is not missing from a comment or docstring.
 6. **Foundation question first.** Before scoring migration complexity or pipeline approach, answer: does the design require this class of migration or pipeline at all, or does a simpler schema approach or lighter transport primitive make the whole pattern unnecessary? If yes, lead with **Foundation concern** before any per-finding output. The over-engineered migration is the finding, not the gaps in its execution.
 
 ## Scratch execution
