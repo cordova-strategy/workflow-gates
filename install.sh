@@ -15,7 +15,7 @@ echo "=== claude-config Setup ==="
 # REPO_DIR matches the canonicalized form the marketplace-registration check
 # below compares against — otherwise a symlink-adjacent invocation of this
 # script could make REPO_DIR byte-differ from the marketplace's recorded
-# .path even though they name the same directory, thrashing (remove+re-add)
+# .path even though they name the same directory, re-adding
 # the registration on every run.
 REPO_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$REPO_DIR"
@@ -42,6 +42,23 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 # INSTALL_TEST_FIXTURE: presence-check — end
+
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them after sourcing _config.sh. Keep both
+# markers on their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: timeout-binary-check — start
+# README.md § "Requirements" lists this requirement and the `-k` support it needs.
+if ! _lib_resolve_timeout_binary; then
+  {
+    printf '%s\n' \
+      "Neither \`timeout\` nor \`gtimeout\` is on PATH, and the hooks need one of them to cap their jq and git calls. Nothing was changed." \
+      "Install coreutils: \`brew install coreutils\` on macOS, which installs \`gtimeout\`, or \`apt install coreutils\` on Debian and Ubuntu." \
+      "If coreutils is already installed, its directory is missing from this shell's PATH." \
+      "Then re-run ./install.sh and restart Claude Code, because its hooks resolve the binary on the PATH Claude Code started with."
+  } >&2
+  exit 1
+fi
+# INSTALL_TEST_FIXTURE: timeout-binary-check — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them with a stubbed `claude` on PATH. Keep both
@@ -691,7 +708,7 @@ _config_key_source() {
 
 # Schema-driven, replacing the old scope=machine-promptable/machine/account
 # reporters: every key's effective value now resolves through
-# _config_value, so one function reports all 21. For a
+# _config_value, so one function reports all 20. For a
 # config-dir-or-home key (worktree_required), also
 # prints $HOME/.claude's own value/source alongside the resolved config
 # dir's when the two differ -- the union means either can be the reason a
@@ -1044,17 +1061,6 @@ prompt_contributor_intent() {
   _prompt_contributor_intent
 }
 # INSTALL_TEST_FIXTURE: contributor-intent-prompt — end
-
-if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1; then
-  # shellcheck disable=SC2016 # single-quoted for literal display text — the
-  # backtick-quoted tokens are markdown-style formatting, not command
-  # substitution; there is no shell expansion intended in either message.
-  printf '[install] warning: GNU coreutils `timeout` not in PATH; guard hooks will run jq and git checks (e.g. the agent-reviews/ ignore-state check) without timeout protection.\n' >&2
-  # shellcheck disable=SC2016 # single-quoted for literal display text — the
-  # backtick-quoted tokens are markdown-style formatting, not command
-  # substitution; there is no shell expansion intended in this message.
-  printf '[install] hint: install via `brew install coreutils` (macOS) or `apt install coreutils` (debian). On macOS, coreutils installs `gtimeout` by default — either re-run with `--with-default-names` (older brew) or symlink `gtimeout` to `timeout` in PATH.\n' >&2
-fi
 
 check_private_projects_file
 check_output_preferences_file

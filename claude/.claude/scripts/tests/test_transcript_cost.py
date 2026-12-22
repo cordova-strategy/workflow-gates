@@ -11,8 +11,9 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from transcript_analysis import audit_routing, cost, pricing, redaction, render, scope
+from transcript_analysis import audit_routing, cost, pricing, redaction, scope
 
+from ._transcript_archive_helpers import cost_earliest_turn_warning
 from .conftest import (
     _EXCLUDED_SPEND_MARKER,
     _PRICING_INTEGRITY_MARKER,
@@ -1037,9 +1038,7 @@ class TestCostCorpusCoverageWarning:
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, ts=earliest_iso)])
         cost._cost_report(_cost_args(since="5d"), date(2026, 8, 2), roots=[fake_projects.parent])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-1: earliest turn found is" in out
-        assert render._fmt_date(earliest_ts) in out
-        assert render._fmt_date(since_ts) in out
+        assert cost_earliest_turn_warning("account-1", "2023-11-12", "2023-11-09") in out
 
     def test_warning_silent_when_root_fully_covers_window(self, fake_projects, monkeypatch, capsys):
         fixed_now = 1_700_000_000.0
@@ -1079,7 +1078,7 @@ class TestCostCorpusCoverageWarning:
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, ts=over_iso)])
         cost._cost_report(_cost_args(since="5d"), date(2026, 8, 2), roots=[fake_projects.parent])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-1: earliest turn found is" in out
+        assert cost_earliest_turn_warning("account-1", "2023-11-10", "2023-11-09") in out
 
     def test_two_root_case_names_short_root_not_masked_by_covered_root(self, tmp_path, monkeypatch, capsys):
         """acct-covered sorts before acct-short (resolved-path ordering), so
@@ -1096,7 +1095,7 @@ class TestCostCorpusCoverageWarning:
                                        [_priced("claude-sonnet-5", input=1_000, ts=short_iso)])
         cost._cost_report(_cost_args(since="5d"), date(2026, 8, 2), roots=[root_covered, root_short])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-2: earliest turn found is" in out
+        assert cost_earliest_turn_warning("account-2", "2023-11-12", "2023-11-09") in out
         assert "WARNING: cost: account-1:" not in out
 
 

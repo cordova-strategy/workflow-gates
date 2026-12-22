@@ -16,7 +16,9 @@ from transcript_analysis import (
     scope,
 )
 
-from .conftest import _cost_ledger_args, _priced, _write_jsonl
+from ._branch_records_helpers import snapshot_tree
+from ._transcript_archive_helpers import build_archive_home, refusal_line
+from .conftest import _cost_ledger_args, _cost_ledger_row, _priced, _write_jsonl
 
 
 class TestCostLedgerPublishSafety:
@@ -546,3 +548,28 @@ class TestCostLedgerSentinelGate:
         )
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 1
+
+    def test_record_refuses_on_an_unmarked_archive_root_before_any_write(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, tmp_path, monkeypatch, capsys,
+    ):
+        """The seeded machine identity leaves the run nothing to create before its scan, so a refusal leaves no
+        ledger write, lock file or directory behind."""
+        build_archive_home(tmp_path, monkeypatch, "empty")
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
+        ])
+        cost_ledger_file.write_text(
+            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(_cost_ledger_row()) + "\n"
+        )
+        ledger_bytes_before = cost_ledger_file.read_bytes()
+        tree_before = snapshot_tree(tmp_path)
+
+        with pytest.raises(SystemExit) as exc_info:
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+
+        captured = capsys.readouterr()
+        assert exc_info.value.code == 1
+        assert captured.out == ""
+        assert captured.err == refusal_line("unmounted") + "\n"
+        assert cost_ledger_file.read_bytes() == ledger_bytes_before
+        assert snapshot_tree(tmp_path) == tree_before

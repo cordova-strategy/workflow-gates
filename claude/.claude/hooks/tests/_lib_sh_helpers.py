@@ -6,24 +6,71 @@ import os
 import shutil
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
+    WORKTREE_STATE_TYPE_MEMBER,
     _make_git_recording_argv,
     _run_git,
     bare_remote_with_default_branch,
     isolated_git_config_env,
+    ready_for_review_run_record_name,
     reviewer_round_state_key,
     set_origin_head,
+    transcript_line,
+    write_prewarmed_stub,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
 _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
 # The skill-management plugin ships its own copy of _lib_capped_for, since plugin hooks cannot source the stowed _lib.sh.
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
+# transcript_analysis/denials.py files a deny whose reason holds this fragment under the `helper-proc` cause.
+FAILING_CLOSED_CAUSE_MARKER = "failing closed"
+# The failed status follows this text in _lib_gate_repo_root_status_or_deny's deny reason.
+REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working directory failed with status "
+# The clause of that deny reason that bounds an agent's retries.
+REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
+
+
+READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
+
+
+def rfr_active_marker(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return (home / ".claude" if config_dir is None else config_dir) / READY_FOR_REVIEW_ACTIVE_DIR_NAME / session_id
+
+
+def rfr_run_record(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
+    return rfr_active_marker(home, session_id, config_dir=config_dir).parent / ready_for_review_run_record_name(session_id)
+
+
+def seed_live_active_marker(home: Path, session_id: str) -> Path:
+    """Write an active marker holding this test process's own (live) PID."""
+    marker = rfr_active_marker(home, session_id)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(str(os.getpid()))
+    return marker
+
+
+def write_fake_gh_pr_exists(bin_dir: Path) -> Path:
+    """Create `bin_dir` holding a `gh` that reports an open PR (`pr view ...` prints 42) and exits 1 for any other call."""
+    bin_dir.mkdir()
+    return write_prewarmed_stub(
+        bin_dir / "gh",
+        '#!/bin/bash\n'
+        'case "$*" in *"pr view"*) echo 42 ;; *) exit 1 ;; esac\n',
+    )
+
+
+# The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
+TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX = "_lib_transcript_worktree_binding: "
+TRANSCRIPT_UNREADABLE_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}transcript unreadable"
+# The unescaped type member of a compact worktree-state record line, the text _lib_transcript_worktree_binding greps for.
+WORKTREE_STATE_TYPE_MEMBER_TEXT = transcript_line(WORKTREE_STATE_TYPE_MEMBER)[1:-1]
 
 
 # Fixed text of the eviction note and evicted hint a gate adds to its deny reason.
@@ -54,14 +101,34 @@ def active_bypass_marker_activate_command(skill_label: str) -> str:
     return f"marker.sh activate {skill_label}"
 
 
+def _active_bypass_marker_content(pid: int | str) -> str:
+    """The bytes `marker.sh activate` writes into an active-bypass marker for `pid`."""
+    return f"{pid}\n"
+
+
+def _write_active_bypass_marker_file(
+    config_dir: Path, marker_dir_name: str, session_id: str, content: str, *, age_seconds: int | None = None
+) -> Path:
+    """Write `<config_dir>/<marker_dir_name>/<session_id>` holding `content` and return its path.
+
+    The `age_seconds` stamp is floored, so the marker is never younger than `age_seconds`.
+    A whole-second stamp survives a copy by a `touch -r` of any timestamp precision.
+    """
+    marker_dir = config_dir / marker_dir_name
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker = marker_dir / session_id
+    marker.write_text(content)
+    if age_seconds is not None:
+        stamp = int(time.time()) - age_seconds
+        os.utime(marker, (stamp, stamp))
+    return marker
+
+
 def write_dead_pid_active_bypass_marker(home: Path, marker_dir_name: str, session_id: str) -> Path:
     """Seed `<home>/.claude/<marker_dir_name>/<session_id>` with a dead PID, which the liveness check evicts."""
-    marker = home / ".claude" / marker_dir_name / session_id
-    marker.parent.mkdir(parents=True, exist_ok=True)
     # Above Linux's and macOS's PID ceilings, so no live process can hold it.
     # A literal rather than conftest's _dead_pid, so scripts tests that import this module do not also load the hooks conftest.
-    marker.write_text("99999999")
-    return marker
+    return _write_active_bypass_marker_file(home / ".claude", marker_dir_name, session_id, "99999999")
 
 
 def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
@@ -194,6 +261,20 @@ def test_isolated_git_config_fixture_reaches_every_git_child(tmp_path: Path) -> 
 def _lines(prefix: str, count: int) -> str:
     """`count` distinct lines, so a deleted line never equals an added one."""
     return "".join(f"{prefix}-{i}\n" for i in range(count))
+
+
+# A code point that takes two UTF-8 bytes, so a fixture of these has more bytes than characters.
+TWO_BYTE_CHARACTER = "é"
+
+
+def character_lines(character_count: int, *, character: str = TWO_BYTE_CHARACTER) -> bytes:
+    """UTF-8 text of exactly `character_count` characters, newlines included, in 100-character lines.
+    Every character but the newlines is `character`, so a two-byte `character` makes the byte length exceed
+    the character length and a byte count over-reads."""
+    line_characters = 100
+    whole_lines, remainder = divmod(character_count, line_characters)
+    text = (character * (line_characters - 1) + "\n") * whole_lines + character * remainder
+    return text.encode()
 
 
 def _stage_file(repo: Path, relative_path: str, content: str | bytes) -> None:

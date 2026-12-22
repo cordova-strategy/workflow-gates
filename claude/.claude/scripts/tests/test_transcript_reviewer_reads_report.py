@@ -1,5 +1,6 @@
 """Tests for the reviewer-reads report: printed figures over a hand-computed fixture, the rate markers, and the
 reviewer-yield section's wiring."""
+import logging
 import os
 from collections import Counter
 
@@ -7,8 +8,22 @@ import pytest
 from transcript_analysis import ledger_dispositions, pricing, read_cost, reviewer_reads, reviewer_yield
 
 from ._read_cost_helpers import _TRACKED_AGENT_TYPE
+from ._review_round_corpus_helpers import (
+    _FINDINGS_FOUND_BUCKET,
+    _LEAK_CORPUS_COVERAGE_COUNTS,
+    _LEAK_CORPUS_META_READ_ERRORS,
+    _LEAK_CORPUS_REVIEWER_DISPATCHES,
+    _ZERO_FINDING_BUCKET,
+    _NestedReviewer,
+    _orchestrator_reviewer_round,
+    _orchestrator_spawn_record,
+    _texts_carrying_leak_sentinel,
+    _write_inline_reviewer,
+    _write_orchestrator_reviewer_leak_corpus,
+)
 from ._reviewer_reads_helpers import (
     _BEFORE_WINDOW,
+    _SESSION_ID,
     _SINCE_TS,
     _UNTIL_EPOCH,
     _WITHHELD,
@@ -79,13 +94,17 @@ def _fixture_yield_pass() -> reviewer_reads._YieldPass:
         rows={
             _TRACKED_AGENT_TYPE: Counter({
                 "dispatches": 11, "findings_found": 6, "zero_finding": 4, "unclassified": 1, "total_findings": 15,
-                ("findings-found", "cited"): 8, ("findings-found", "active"): 12, ("findings-found", "edited"): 3,
-                ("zero-finding", "cited"): 3, ("zero-finding", "active"): 4, ("zero-finding", "edited"): 1,
+                (_FINDINGS_FOUND_BUCKET, "cited"): 8, (_FINDINGS_FOUND_BUCKET, "active"): 12,
+                (_FINDINGS_FOUND_BUCKET, "edited"): 3,
+                (_ZERO_FINDING_BUCKET, "cited"): 3, (_ZERO_FINDING_BUCKET, "active"): 4,
+                (_ZERO_FINDING_BUCKET, "edited"): 1,
             }),
             "ciso-reviewer": Counter({"dispatches": 2, "zero_finding": 2}),
             _WITHHELD: Counter({"dispatches": 1, "unclassified": 1}),
         },
         skipped_input_total=2, meta_read_errors=1, transcript_read_errors=0,
+        orchestrator_transcripts_read=7, orchestrator_transcript_read_errors=3,
+        orchestrator_reviewer_dispatches_unresolved=4,
     )
 
 
@@ -203,19 +222,21 @@ class TestPrintedFigures:
             "  reviewed-file whole-file calls by file size: up_to_1000=0 1001_to_2000=0 over_2000=0 unknown=0",
             "  diff-handoff whole-file calls: 0",
             "",
-            "## Reviewer-yield: main-thread reviewer dispatches in the window"
+            "## Reviewer-yield: main-thread and review-orchestrator reviewer dispatches in the window"
             " (agent types this repo does not track are folded into one withheld row)",
             "(--until 2026-08-12 does not bound the cited, active and edited counts:"
             " their tool-result and edit indexes are bounded by --since alone.)",
-            "reviewer-yield pass: skipped_input_total=2 meta_read_errors=1 reviewer_transcript_read_errors=0",
+            "reviewer-yield pass: skipped_input_total=2 meta_read_errors=1 reviewer_transcript_read_errors=0"
+            " orchestrator_transcripts_read=7 orchestrator_transcript_read_errors=3"
+            " orchestrator_reviewer_dispatches_unresolved=4",
             "TOTAL: dispatches=14 findings_found=6 zero_finding=6 unclassified=2 findings=15",
-            "  findings-found: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
-            "  zero-finding: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
+            f"  {_FINDINGS_FOUND_BUCKET}: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
+            f"  {_ZERO_FINDING_BUCKET}: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
             "ciso-reviewer: dispatches=2 findings_found=0 zero_finding=2 unclassified=0 findings=0",
-            "  zero-finding: cited=0 active=0 edited=0 edited_rate no data (0/0)",
+            f"  {_ZERO_FINDING_BUCKET}: cited=0 active=0 edited=0 edited_rate no data (0/0)",
             "staff-backend-engineer: dispatches=11 findings_found=6 zero_finding=4 unclassified=1 findings=15",
-            "  findings-found: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
-            "  zero-finding: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
+            f"  {_FINDINGS_FOUND_BUCKET}: cited=8 active=12 edited=3 edited_rate 25.0% (3/12)",
+            f"  {_ZERO_FINDING_BUCKET}: cited=3 active=4 edited=1 edited_rate insufficient (1/4)",
             f"{_WITHHELD}: dispatches=1 findings_found=0 zero_finding=0 unclassified=1 findings=0",
             "",
             "## Review-ledger terminal disposition rows in the window"
@@ -457,15 +478,15 @@ class TestRateMarkers:
     def test_the_yield_edited_rate_at_zero_below_the_floor_and_at_it(self, active, expected_rate, capsys):
         yield_pass = reviewer_reads._YieldPass(
             rows={_TRACKED_AGENT_TYPE: Counter({
-                "dispatches": 1, "findings_found": 1, ("findings-found", "active"): active,
-                ("findings-found", "edited"): min(active, 1),
+                "dispatches": 1, "findings_found": 1, (_FINDINGS_FOUND_BUCKET, "active"): active,
+                (_FINDINGS_FOUND_BUCKET, "edited"): min(active, 1),
             })},
             skipped_input_total=0, meta_read_errors=0, transcript_read_errors=0,
         )
 
         reviewer_reads._print_yield(yield_pass, _UNTIL_EPOCH)
 
-        lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("  findings-found:")]
+        lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"  {_FINDINGS_FOUND_BUCKET}:")]
         assert lines[0].endswith(f"edited_rate {expected_rate}")
 
     @pytest.mark.parametrize(
@@ -531,13 +552,22 @@ class TestReviewerYieldSection:
                 "agg": {
                     "staff-LEAKSENTINEL-untracked": {
                         "dispatches": 2, "findings_found": 1, "zero_finding": 1, "unclassified": 0, "total_findings": 4,
+                        "orchestrated": 2,
                     },
                     "staff-LEAKSENTINEL-other": {
                         "dispatches": 1, "findings_found": 0, "zero_finding": 0, "unclassified": 1, "total_findings": 0,
+                        "orchestrated": 1,
                     },
                 },
-                "agg2": {("staff-LEAKSENTINEL-untracked", "findings-found"): {"cited": 1, "active": 1, "edited": 1}},
-                "meta_read_errors": 0, "transcript_read_errors": 0, "subagent_spawns": 0, "sidechain_turns": 0,
+                "agg2": {
+                    ("staff-LEAKSENTINEL-untracked", _FINDINGS_FOUND_BUCKET): {
+                        "cited": 1, "active": 1, "edited": 1,
+                        "orchestrated_cited": 6, "orchestrated_active": 7, "orchestrated_edited": 8,
+                    },
+                },
+                "meta_read_errors": 1, "transcript_read_errors": 2, "orchestrator_transcripts_read": 3,
+                "orchestrator_transcript_read_errors": 4, "orchestrator_reviewer_dispatches_unresolved": 5,
+                "subagent_spawns": 0, "sidechain_turns": 0,
             }
 
         monkeypatch.setattr(reviewer_yield, "compute_reviewer_yield_data", fake_yield_data)
@@ -545,8 +575,17 @@ class TestReviewerYieldSection:
         report = _report_text(args, fake_projects, capsys)
 
         assert received == {"since_ts": _SINCE_TS, "until_ts": _UNTIL_EPOCH, "sessions": 1}
-        assert f"{_WITHHELD}: dispatches=3 findings_found=1 zero_finding=1 unclassified=1 findings=4" in report
-        assert "  findings-found: cited=1 active=1 edited=1 edited_rate insufficient (1/1)" in report
+        assert _printed_line(report, f"{_WITHHELD}: dispatches=") == (
+            f"{_WITHHELD}: dispatches=3 findings_found=1 zero_finding=1 unclassified=1 findings=4"
+        )
+        assert report.splitlines().count(
+            f"  {_FINDINGS_FOUND_BUCKET}: cited=1 active=1 edited=1 edited_rate insufficient (1/1)"
+        ) == 2, "one under the withheld row and one under TOTAL"
+        assert _printed_line(report, "reviewer-yield pass:") == (
+            "reviewer-yield pass: skipped_input_total=0 meta_read_errors=1 reviewer_transcript_read_errors=2"
+            " orchestrator_transcripts_read=3 orchestrator_transcript_read_errors=4"
+            " orchestrator_reviewer_dispatches_unresolved=5"
+        )
         assert "LEAKSENTINEL" not in report
         assert (
             "(--until 2026-08-12 does not bound the cited, active and edited counts:"
@@ -568,6 +607,8 @@ class TestReviewerYieldSection:
         assert "unreadable_project_dirs=1 " in _printed_line(report, "skipped input:")
         assert _printed_line(report, "reviewer-yield pass:") == (
             "reviewer-yield pass: skipped_input_total=1 meta_read_errors=0 reviewer_transcript_read_errors=0"
+            " orchestrator_transcripts_read=0 orchestrator_transcript_read_errors=0"
+            " orchestrator_reviewer_dispatches_unresolved=0"
         )
 
     def test_a_dispatch_with_no_meta_sidecar_is_excluded_from_the_yield_section(
@@ -580,6 +621,73 @@ class TestReviewerYieldSection:
         report = _report_text(args, fake_projects, capsys)
 
         assert "TOTAL: dispatches=0 findings_found=0 zero_finding=0 unclassified=0 findings=0" in report
+
+    def test_the_pass_line_prints_each_orchestrator_counter_from_its_own_source(
+        self, fake_projects, stub_repo_tracked_agent_types, monkeypatch, capsys,
+    ):
+        """The four counters take pairwise distinct values: one reviewer transcript that cannot be read, two
+        orchestrator spawns with no sidecar, three readable orchestrator transcripts and four nested reviewers
+        with no sidecar on them."""
+        stub_repo_tracked_agent_types(_TRACKED_AGENT_TYPE)
+        args, _calls = _reviewer_reads_args(monkeypatch)
+        inline_records = _write_inline_reviewer(
+            fake_projects, _SESSION_ID, "d1", "**No testing concerns**", dispatch_ts="2026-08-11T09:00:00.000Z",
+            result_ts="2026-08-11T09:00:30.000Z",
+        )
+        (fake_projects / _SESSION_ID / "subagents" / "agent-d1.jsonl").unlink()
+        unresolved_reviewer_counts_by_round = {"o1": 2, "o2": 1, "o3": 1}
+        round_records: list[dict] = []
+        for round_number, (orchestrator_id, unresolved_count) in enumerate(unresolved_reviewer_counts_by_round.items()):
+            round_records += _orchestrator_reviewer_round(
+                fake_projects, _SESSION_ID, orchestrator_id,
+                spawn_ts=f"2026-08-11T10:{round_number}0:00.000Z", return_ts=f"2026-08-11T10:{round_number}5:00.000Z",
+                reviewers=[
+                    _NestedReviewer(
+                        f"{orchestrator_id}-unresolved-{position}", f"2026-08-11T10:{round_number}1:00.000Z",
+                        f"2026-08-11T10:{round_number}2:00.000Z", "unused", has_sidecar=False,
+                    )
+                    for position in range(unresolved_count)
+                ],
+            )
+        _write_jsonl(fake_projects / f"{_SESSION_ID}.jsonl", [
+            *inline_records, *round_records,
+            _orchestrator_spawn_record("u1", ts="2026-08-11T11:00:00.000Z"),
+            _orchestrator_spawn_record("u2", ts="2026-08-11T11:10:00.000Z"),
+        ])
+
+        report = _report_text(args, fake_projects, capsys)
+
+        assert _printed_line(report, "reviewer-yield pass:") == (
+            "reviewer-yield pass: skipped_input_total=0 meta_read_errors=0 reviewer_transcript_read_errors=1"
+            " orchestrator_transcripts_read=3 orchestrator_transcript_read_errors=2"
+            " orchestrator_reviewer_dispatches_unresolved=4"
+        )
+
+    def test_the_yield_section_over_an_orchestrated_leak_corpus_prints_no_sentinel(
+        self, fake_projects, stub_repo_tracked_agent_types, monkeypatch, capsys, caplog, recwarn,
+    ):
+        stub_repo_tracked_agent_types(_TRACKED_AGENT_TYPE)
+        args, _calls = _reviewer_reads_args(monkeypatch, since="2026-08-01", until="2026-08-01")
+        _write_orchestrator_reviewer_leak_corpus(fake_projects)
+        caplog.set_level(logging.DEBUG)
+
+        reviewer_reads._reviewer_reads_report(args, [fake_projects.parent])
+
+        captured = capsys.readouterr()
+        report = captured.out
+        assert _texts_carrying_leak_sentinel(captured.out + captured.err, caplog, recwarn) == []
+        # Positive control: the corpus's orchestrator rounds and reviewers reached the yield section.
+        orchestrators_read, orchestrators_unreadable, reviewers_unresolved = _LEAK_CORPUS_COVERAGE_COUNTS
+        yield_pass_line = _printed_line(report, "reviewer-yield pass:")
+        assert yield_pass_line.endswith(
+            f" orchestrator_transcripts_read={orchestrators_read}"
+            f" orchestrator_transcript_read_errors={orchestrators_unreadable}"
+            f" orchestrator_reviewer_dispatches_unresolved={reviewers_unresolved}"
+        )
+        # The malformed `.meta.json` the corpus plants, counted and excluded.
+        assert f" meta_read_errors={_LEAK_CORPUS_META_READ_ERRORS} " in yield_pass_line
+        withheld_prefix = f"{_WITHHELD}: dispatches={_LEAK_CORPUS_REVIEWER_DISPATCHES} "
+        assert _printed_line(report, f"{_WITHHELD}: dispatches=").startswith(withheld_prefix)
 
     def test_a_yield_pass_that_could_not_complete_prints_one_fixed_notice_and_no_rows(self, capsys):
         yield_pass = reviewer_reads._YieldPass(

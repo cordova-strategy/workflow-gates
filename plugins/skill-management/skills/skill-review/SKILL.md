@@ -76,7 +76,7 @@ After a `TRIGGER`-block change, run `scripts/venv-run.sh python3 evals/run_skill
 
 ## 4. Length and the behavior test
 
-Target under **200 lines per file** (diminishing returns past 300).
+A `SKILL.md` is at most **19,000 characters**, counting the whole file. Per the Claude Code skills docs, Claude Code keeps only the first 5,000 tokens of each invoked skill when it re-attaches skills after a compaction, and 19,000 sits a margin below that cut. Other files target **200 lines** (diminishing returns past 300).
 Skill bodies are advisory; hooks and structural tests are
 deterministic. When a rule can be encoded mechanically, prefer
 mechanical enforcement.
@@ -138,8 +138,9 @@ When the staged diff is (or includes) `plan-review/ROUTING.md`, items 1-4 do not
    action verbs, not vague context cues alone. A skill that triggers
    on "thinking about X" is too soft to fire reliably.
 4. **DO NOT TRIGGER coverage** — adjacent-skill surfaces are named explicitly; verify every domain-adjacent skill appears.
-5. **Length** — under the 200-line target. Flag anything that drifts
-   past 200 (and especially past 300) without a load-bearing reason.
+5. **Length** — the target in section 4. Flag a file that grows past it,
+   or grows while already over it, without a load-bearing reason; never
+   its standing size.
 6. **Behavior test per line** — every line should change Claude's
    behavior on at least one realistic input. Cut narrative,
    editorial meta-commentary, and incident retellings.
@@ -172,11 +173,11 @@ When the staged diff is (or includes) `plan-review/ROUTING.md`, items 1-4 do not
     verification command fails this audit even when the summary reads
     as equivalent.
 
-11a. **Consolidation-source coverage audit (new-skill authoring)** — for a newly-added `SKILL.md`, check whether the diff, its PR description, or a referenced plan states the skill was authored by generalizing from one or more named source files. If so, read each named source in full, including a source outside this repo (a sibling checkout, a downstream project's local skill copy) — see root CLAUDE.md's "Worktree/repo scope constrains writes, not reads" for why that's in scope. Then enumerate its top-level (`##`) sections. Each source section must either survive into the new skill, generalized per this file's own conventions (§6, §12), or be deliberately omitted with the omission stated in the diff, PR description, or plan. A section present in every named source with no surviving coverage and no stated omission is a finding — add it to item 11's table (Surviving line = "none", Behavior-preserving = N).
+11a. **Consolidation-source coverage audit (new-skill authoring)** — for a newly-added `SKILL.md`, check whether the diff, its PR description, or a referenced plan states the skill was authored by generalizing from one or more named source files. If so, read each named source in full, including a source outside this repo (a sibling checkout, a downstream project's local skill copy) — see `~/.claude/CLAUDE.md` "Worktree/repo scope constrains writes, not reads" for why that's in scope. Then enumerate its top-level (`##`) sections. Each source section must either survive into the new skill, generalized per this file's own conventions (§6, §12), or be deliberately omitted with the omission stated in the diff, PR description, or plan. A section present in every named source with no surviving coverage and no stated omission is a finding — add it to item 11's table (Surviving line = "none", Behavior-preserving = N).
     Unlike item 11, this checks for a section missing from an external source, not from the diff's own prior version. If no consolidation claim is stated anywhere in scope, note that this item is undecidable from available evidence rather than silently skipping it.
 
 12. **Platform-genericness (enumerate-then-justify)** — before declaring the review complete, extract every hit in four classes from the sections the diff touches, not only its changed lines; do not rely on noticing during read-through: (a) a tool-invocation verb prescribed as a mandatory review-instruction step; (b) a vendor/product name anchoring a rule's category rather than illustrating the generic capability alongside it; (c) a source-material bias anchor — a named team's or org's practice cited as the reason a rule holds, not the rule's own rationale; (d) a borrowed interface shape — a rule whose nouns presuppose one system's call chain, record layout, or addressing scheme, with no vendor token present to give it away; read the rule against a codebase with a different interface and ask whether it still parses.
-    Justify each hit inline as deliberate/illustrative, or move it to a `<skill>-<project>` layer; extraction is mandatory, the verdict per hit stays judgment. Record a hit on a line the diff did not change as a note for the PR reviewer: it is not an N row and does not hold the marker write. (Repo-specific; see CLAUDE.md "Global skill bodies stay platform-agnostic" and "abstract first.")
+    Justify each hit inline as deliberate/illustrative, or move it to a `<skill>-<project>` layer; extraction is mandatory, the verdict per hit stays judgment. Record a hit on a line the diff did not change as a note for the PR reviewer: it is not an N row and does not hold the marker write. (Repo-specific; see `.claude/rules/skill-and-agent-self-review.md` "Global skill bodies stay platform-agnostic" and "abstract first.")
 
 ## Step — Record review completion
 

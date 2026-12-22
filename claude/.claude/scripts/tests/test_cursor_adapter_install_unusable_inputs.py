@@ -32,7 +32,9 @@ from ._cursor_install_helpers import (
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
+    ADAPTER_DIR,
     IS_ROOT,
+    load_adapter,
     wrapper_name,
     write_sh_script,
 )
@@ -643,3 +645,114 @@ class TestRecordTheShimRefuses:
         assert f"{world.tmp_path / 'broken'}" in result.err
         assert "tool-map.json is not a tool map the shim accepts" in result.err
         assert world.snapshot() == before
+
+
+# --- the stow-path guard ---
+
+
+class TestStowPathGuard:
+    """`install` refuses, with nothing written, unless it runs as the stowed adapter. These rows run under the `world`
+    fixture, whose real self-check reaches the guard, because `fast_world`'s self-check stub does not carry to a reloaded
+    copy."""
+
+    def _copy_with_neighbours(self, world: World, file_name: str = "hook-shim.py", content: str | None = None) -> Path:
+        """A reloaded copy of the adapter, with the `settings.json` and `agents/` its registrations and agents resolve
+        beside its scripts directory. It returns the copy's adapter directory."""
+        own_bytes = (ADAPTER_DIR / file_name).read_text() if content is None else content
+        load_adapter_copy_with(world, file_name, own_bytes)
+        claude_copy = world.tmp_path / "broken" / "claude" / ".claude"
+        shutil.copy(CLAUDE_DIR / "settings.json", claude_copy / "settings.json")
+        shutil.copytree(CLAUDE_DIR / "agents", claude_copy / "agents")
+        return claude_copy / "scripts" / "cursor-adapter"
+
+    def _stowed_command(self, world: World) -> str:
+        return f"python3 {world.home / '.claude' / 'scripts' / 'cursor-adapter' / 'cursor-adapter.py'} install"
+
+    def _assert_refused_with_nothing_written(self, world: World, before: dict, copy_dir: Path | None) -> None:
+        result = world.install()
+        assert result.status == 1
+        assert result.out == ""
+        assert world.snapshot() == before
+        stowed = world.home / ".claude" / "scripts" / "cursor-adapter" / "cursor-adapter.py"
+        assert str(stowed) in result.err
+        assert self._stowed_command(world) in result.err
+        if copy_dir is not None:
+            assert str(copy_dir.resolve() / "cursor-adapter.py") in result.err
+
+    def test_an_install_run_from_a_copy_while_the_stow_path_resolves_to_the_checkout_refuses(self, world: World) -> None:
+        copy_dir = self._copy_with_neighbours(world)
+        before = world.snapshot()
+
+        self._assert_refused_with_nothing_written(world, before, copy_dir)
+
+    def test_a_copy_whose_tool_map_and_agent_tools_line_differ_refuses_and_writes_no_record(self, world: World) -> None:
+        tool_map = json.loads((ADAPTER_DIR / "tool-map.json").read_text())
+        tool_map["tools"]["Extra"] = {"claude": "Extra", "translation": "passthrough"}
+        copy_dir = self._copy_with_neighbours(world, "tool-map.json", json.dumps(tool_map))
+        agent = next((copy_dir.parents[1] / "agents").glob("*.md"))
+        agent.write_text(re.sub(r"^tools: .*$", "tools: Read", agent.read_text(), count=1, flags=re.MULTILINE))
+        before = world.snapshot()
+
+        self._assert_refused_with_nothing_written(world, before, copy_dir)
+        assert not (world.record_dir / "install.json").exists()
+
+    def test_a_copy_whose_adapter_file_is_a_hard_link_to_the_stowed_file_refuses_because_paths_decide_and_inodes_do_not(
+        self, world: World
+    ) -> None:
+        copy_dir = self._copy_with_neighbours(world)
+        linked = copy_dir / "cursor-adapter.py"
+        linked.unlink()
+        os.link(ADAPTER_DIR / "cursor-adapter.py", linked)
+        before = world.snapshot()
+
+        self._assert_refused_with_nothing_written(world, before, copy_dir)
+
+    def test_a_stow_whose_adapter_links_to_the_checkout_while_its_shim_is_a_copy_elsewhere_refuses(
+        self, world: World
+    ) -> None:
+        stow_scripts = world.tmp_path / "other-stow" / "scripts"
+        stow_dir = stow_scripts / "cursor-adapter"
+        stow_dir.mkdir(parents=True)
+        for path in ADAPTER_DIR.iterdir():
+            if path.name in ("hook-shim.py", "__pycache__"):
+                continue
+            (stow_dir / path.name).symlink_to(path)
+        shutil.copy2(ADAPTER_DIR / "hook-shim.py", stow_dir / "hook-shim.py")
+        scripts_link = world.home / ".claude" / "scripts"
+        scripts_link.unlink()
+        scripts_link.symlink_to(stow_scripts)
+        before = world.snapshot()
+
+        result = world.install()
+
+        assert result.status == 1
+        assert result.out == ""
+        assert str(ADAPTER_DIR / "hook-shim.py") in result.err
+        assert world.snapshot() == before
+
+    def test_an_install_run_through_a_case_variant_of_the_checkouts_path_refuses(self, world: World) -> None:
+        variant = Path(str(ADAPTER_DIR / "cursor-adapter.py").upper())
+        if not variant.exists() or not variant.samefile(ADAPTER_DIR / "cursor-adapter.py"):
+            pytest.skip("the volume is case-sensitive, so a case variant names no file")
+        world.adapter = load_adapter(variant, "cursor_adapter_case_variant")
+        before = world.snapshot()
+
+        result = world.install()
+
+        assert result.status == 1
+        assert result.out == ""
+        assert world.snapshot() == before
+
+    def test_a_dangling_stow_link_refuses_through_the_guard_function(self, world: World) -> None:
+        scripts_link = world.home / ".claude" / "scripts"
+        scripts_link.unlink()
+        scripts_link.symlink_to(world.tmp_path / "nowhere")
+
+        with pytest.raises(world.adapter.AdapterError, match="refuses to run"):
+            world.adapter.refuse_unstowed_adapter()
+
+    def test_the_same_install_run_from_the_stowed_adapter_passes(self, world: World) -> None:
+        result = world.install()
+
+        assert result.status == 0, result.err
+        assert (world.record_dir / "install.json").exists()

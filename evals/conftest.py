@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from helpers import isolate_transcript_archive
 
 # The signals `run_review_bench.main()` and `measure_subagent_model_resolution.main()` install handlers for.
 _TERMINATION_SIGNALS = (signal.SIGHUP, signal.SIGTERM)
@@ -61,6 +62,12 @@ def isolate_git_from_the_hosts_global_config(monkeypatch: pytest.MonkeyPatch):
     overrides this."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture(autouse=True)
+def isolate_transcript_archive_from_the_host(monkeypatch: pytest.MonkeyPatch):
+    """Keeps a test that enumerates transcripts, such as `mine_review_rounds`' scope iterator, off the host's archive."""
+    isolate_transcript_archive(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

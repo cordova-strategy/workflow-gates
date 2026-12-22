@@ -13,7 +13,6 @@ from transcript_analysis import (
     commit_gate,
     context_composition,
     context_distribution,
-    corpus,
     correction_candidates,
     cost,
     cost_ledger,
@@ -438,17 +437,17 @@ class TestRootsThreadingSpy:
 
     def test_single_root_skill_invocation_glob_call_passes_a_bare_path_not_a_list(self, fake_projects, monkeypatch):
         """At one root, cmd_skill_invocation's --projects branch calls
-        iter_sessions(roots[0], ...) directly (a single Path, not a list), so
-        iter_sessions' documented flat-sort-over-full-paths ordering governs a
-        single-root run."""
+        scope.iter_root_sessions(roots[0], ...) (a single Path, not a list), so
+        iter_sessions' documented flat-sort-over-full-paths ordering governs the
+        live sessions of a single-root run."""
         calls: list[Path] = []
-        real_iter_sessions = corpus.iter_sessions
+        real_iter_root_sessions = scope.iter_root_sessions
 
-        def spy_iter_sessions(projects_dir, *a, **k):
-            calls.append(projects_dir)
-            return real_iter_sessions(projects_dir, *a, **k)
+        def spy_iter_root_sessions(root, *a, **k):
+            calls.append(root)
+            return real_iter_root_sessions(root, *a, **k)
 
-        monkeypatch.setattr(corpus, "iter_sessions", spy_iter_sessions)
+        monkeypatch.setattr(scope, "iter_root_sessions", spy_iter_root_sessions)
 
         skill_invocation.cmd_skill_invocation(_skill_inv_args())  # projects="*", single root (fake_projects' PROJECTS_DIR)
 

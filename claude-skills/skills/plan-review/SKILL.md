@@ -99,7 +99,7 @@ Markers of over-elaboration:
 
 3. **Are foundation-correctness tripwires clean?** These fire on observable plan text, not on judgment calls. If any fire, stop — output "Foundation concern: [one sentence]" + "Lighter alternative: [one sentence pointing to source]" as the primary output; do not spawn specialists until the foundation question is resolved.
 
-   - **Over-powered primitive.** Plan uses a mechanism heavier, more invasive, or wider-scope than the task needs. Required: **at least two** lighter primitives named from the source documentation, each with a one-sentence justification for why it fails — the same threshold `plan-it` Step 5 sets for the author, so a one-alternative plan fails here rather than passing review while violating the authoring rule. If fewer than two are enumerated, the foundation is the finding, not the hardening on top of it.
+   - **Over-powered primitive.** Plan uses a mechanism heavier, more invasive, or wider-scope than the task needs. Required: **at least two** lighter primitives named from the source documentation, each with a one-sentence reason it fails. If a lighter primitive's rejection cites rows but none of them tagged `[verified` or `[engineer-verified`, the foundation is the finding, not the hardening on top of it. A rejection citing no row does not fire. Fewer than two named still fires.
    - **Compounding layers.** Plan stacks multiple layers (validation, retry, fallback, defense, schema-drift handling, etc.), each closing a gap the prior layer's existence created. Required: ask "what foundational change dissolves these?" before scoring any layer individually.
    - **Self-referential findings.** Plan cites its own prior findings ("addresses the gap from the previous draft," "closes the issue raised in the prior pass"). Required: treat each self-reference as evidence the foundation generates problems faster than patches close them.
    - **Misordered observe-then-mutate steps.** Plan caveats a step's output as possibly-stale or adds a re-check because a *later* step in the same plan changes the state that output reads. Required: re-sequence — move the observing step (check / read / capture / query) after the last step that mutates the state it reads — do not caveat a self-inflicted staleness.
@@ -259,7 +259,12 @@ Read `${CLAUDE_SKILL_DIR}/ROUTING.md` with the Read tool before any spawn decisi
 
 Start with which domains were detected, Step 4's `declared:` value, and which plan sections/phases were reviewed. Then list spawned specialists with owned item IDs from ROUTING.md's Item ownership table (e.g., `staff-data-engineer: D1, D4; ciso-reviewer: S1, S3–S5, D4 co-ownership`); if none, write "No specialists spawned — generalist review only."
 
-**Every finding a spawned reviewer returns must appear in the rendered output.** Before writing the verdict, cross-check the assembled findings list against what each spawned reviewer actually returned — its findings file when one was written, its inline return otherwise — a finding present there and omitted from the final output is a defect in this step, not a judgment call. A finding folded into another under Reconciliation's dedup rule (ROUTING.md) counts as present only if both reviewers are attributed at the merged entry.
+**Every finding a spawned reviewer returns must appear in the rendered output.** Before writing the verdict, cross-check the assembled findings list against what each spawned reviewer actually returned — its findings file when one was written, its inline return otherwise — a finding present there and omitted from the final output is a defect in this step, not a judgment call. A finding folded into another under Reconciliation's dedup rule (ROUTING.md) or the **Same-decision findings.** rule below counts as present only if every reviewer whose finding the entry folds in is attributed there.
+
+**Same-decision findings.** Render findings at different plan sites as one entry when the only thing that resolves each is the engineer's answer to one question. Merge on the question asked, never on a shared site or wording alone.
+- The entry states the question once.
+- It names every checklist item and plan site the folded findings name, and attributes every reviewer.
+- A finding that also needs a fix of its own stays a separate entry.
 
 For each finding, state:
 1. **Which checklist item** (ID and name, e.g., "B3 — Breaking intermediate states")

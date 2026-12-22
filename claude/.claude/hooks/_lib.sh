@@ -31,8 +31,7 @@ fi
 # Cites guard-settings-session-keys.sh's _lib_capped 5s precedent.
 # Probes timeout(1) then gtimeout(1) (Homebrew coreutils' g-prefixed name),
 # falling back to bare jq only when neither is on PATH (stock macOS with no
-# coreutils installed). install.sh warns about missing timeout at onboarding
-# time.
+# coreutils installed). install.sh exits when neither binary is on PATH.
 # Security implication: on a machine with neither binary, a stalled or
 # replaced jq binary can hold a gate hook open until the harness's own hook
 # timeout. See _lib_capped_for's header for whether that blocks the call, including the effect of `onFailure`.
@@ -129,10 +128,8 @@ _lib_capped() {
 _lib_capped_for() {
   local seconds="${1:?_lib_capped_for requires a seconds argument}"
   shift
-  if command -v timeout >/dev/null 2>&1; then
-    timeout -k 2 "$seconds" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then
-    gtimeout -k 2 "$seconds" "$@"
+  if _lib_resolve_timeout_binary; then
+    "$_LIB_TIMEOUT_BINARY" -k 2 "$seconds" "$@"
   else
     printf '_lib_capped_for: neither timeout nor gtimeout is on PATH -- running %s uncapped\n' "$1" >&2
     "$@"
@@ -613,6 +610,35 @@ _lib_repo_root() {
   root=$(_lib_capped git rev-parse --show-toplevel 2>/dev/null | tr -d '\n')
   [ -n "$root" ] || return 1
   printf '%s' "$root"
+}
+
+# _lib_gate_repo_root_status_or_deny STATUS
+# STATUS is the exit status of a gate's git rev-parse --show-toplevel lookup.
+# Returns 0 when STATUS is 0, or 128, git's status outside any work tree.
+# 128 is also git's status for other fatal errors, such as a dubious-ownership refusal or a directory that does not exist.
+# Any other STATUS, a fired cap included, calls the caller-defined emit_deny and exits 0.
+# Call it in the hook's own shell, never in a command substitution or pipeline, so the exit reaches the hook.
+_lib_gate_repo_root_status_or_deny() {
+  case "${1-}" in 0|128) return 0 ;; esac
+  emit_deny "the repo-root lookup for the session's working directory failed with status ${1-}, so the gate is failing closed. You may retry once. If the retry also fails, stop and report this deny to the user. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository."
+  exit 0
+}
+
+# Returns 0 only when git reports no repository at or above the process cwd, apart from the exceptions below, and nonzero otherwise.
+# The other outcomes include a repository found, a `safe.directory` or ownership refusal, a corrupt or dangling `.git` file, a bad GIT_DIR, git missing (127), and a cap kill.
+# Git reports no repository, and this returns 0, in a few cases with a repository nearby: a corrupt or unreadable `.git` directory git skips and a cwd on a nested mount inside a repository.
+# It probes the process cwd only, with no `-C`.
+# Call it in a conditional context, because a bare call under `set -e` aborts at the `$(...)` assignment.
+# The verdict needs both exit status 128 and git's own `fatal: not a git repository (or any` line, because 128 is git's status for every fatal error. The line anchor keeps a path that git echoes mid-line into another fatal message from matching.
+# A directory name holding a newline followed by that text still matches, because the anchor holds at every line start of git's stderr and git echoes the path into its other fatal messages.
+# The matched fatal text opens both wordings git uses: "(or any of the parent directories)" and "(or any parent up to mount point ...)".
+# `LC_ALL=C` keeps git from translating the text.
+_lib_git_reports_no_repository() {
+  local discovery_stderr discovery_status
+  discovery_stderr=$(_lib_capped env LC_ALL=C git rev-parse --git-dir 2>&1 >/dev/null)
+  discovery_status=$?
+  [ "$discovery_status" -eq 128 ] || return 1
+  grep -q '^fatal: not a git repository (or any' <<< "$discovery_stderr"
 }
 
 # Main-tree root: dirname of --git-common-dir, which points at the shared .git
@@ -1267,9 +1293,9 @@ _lib_cumulative_review_value() {
 
 # _lib_cumulative_diff_hash REPO_ROOT PR_DIFF_SCRIPT
 # Hashes PR_DIFF_SCRIPT's (pr-diff-against-base.sh's) stdout for REPO_ROOT --
-# the completion-marker value for the `cumulative-review` kind. Only `status`
-# calls this helper; `write cumulative-review` hashes a recorded subject via
-# _lib_cumulative_review_value instead (design-decisions.md §50).
+# the completion-marker value for the `cumulative-review` kind. marker.sh's
+# `status` and `resume` call this helper; `write cumulative-review` hashes a
+# recorded subject via _lib_cumulative_review_value (design-decisions.md §50).
 #
 # Two-outcome contract, matching _lib_active_plan_hash:
 #   - exit 0, non-empty stdout: the _lib_cumulative_review_value of the diff.
@@ -3111,16 +3137,42 @@ _lib_command_invokes_tool_subcmd() {
 # bloat is not. Extracted out of _lib_staged_length_gate's loop body so this
 # boundary is reachable without a real git repo. NEW, OLD, and LIMIT are
 # plain integers regardless of whether the caller derived them from a line
-# count or a byte count — both dimensions in _lib_staged_length_gate below
-# call this same predicate.
+# count, a byte count or a character count — every dimension in
+# _lib_staged_length_gate below calls this same predicate.
 # Current behavior on a non-integer or empty LIMIT: `[ "$new" -gt "$limit" ]`
 # exits 2 with "integer expression expected" stderr noise, which every
 # caller's `if _lib_length_ratchet_exceeded ...; then deny; fi` treats the
-# same as "not exceeded" -- i.e. this fails open. Pre-existing property
-# inherited from the inline code before extraction, not a new defect.
+# same as "not exceeded" -- i.e. this fails open.
 _lib_length_ratchet_exceeded() {
   local new="$1" old="$2" limit="$3"
   [ "$new" -gt "$limit" ] && [ "$new" -gt "$old" ]
+}
+
+# The word a limit_for prints after its number to cap characters instead of lines.
+_LIB_LENGTH_UNIT_CHARACTERS="characters"
+
+# _lib_blob_length REPO_ROOT OBJECT UNIT
+# Print the length of the git object OBJECT (`:path` or `<rev>:path`) in UNIT:
+# $_LIB_LENGTH_UNIT_CHARACTERS counts characters, anything else counts lines.
+# A missing object counts 0 in both units.
+# A read that fails or times out counts only what it wrote before it stopped.
+# A missing or failing counter (awk for lines, tr or wc for characters)
+# undercounts, which lets a growing over-limit file through.
+# The read pipes into the counter instead of being captured, so trailing
+# newlines and NUL bytes reach it.
+# The character branch counts UTF-8 code points by deleting continuation
+# bytes under LC_ALL=C, so it needs no UTF-8 locale. A stray continuation byte
+# counts zero, and a code point outside the Basic Multilingual Plane counts
+# one where UTF-16 counts two.
+_lib_blob_length() {
+  local repo_root="$1" object="$2" unit="$3" count
+  count=$(_lib_capped git -C "$repo_root" show "$object" 2>/dev/null | if [ "$unit" = "$_LIB_LENGTH_UNIT_CHARACTERS" ]; then
+    LC_ALL=C tr -d '\200-\277' | wc -c
+  else
+    awk 'END{print NR}'
+  fi)
+  # wc -c pads its count on BSD, and a missing counter leaves it empty.
+  echo $(( count ))
 }
 
 # _lib_staged_length_gate REPO_ROOT PATTERN OVER_LIMIT_MESSAGE [BYTE_LIMIT]
@@ -3138,20 +3190,20 @@ _lib_length_ratchet_exceeded() {
 # an ambient-cwd call here would let a session whose shell drifted to a
 # different working tree of the same repo compare against the wrong tree.
 #
-# BYTE_LIMIT is optional and opt-in. When set, the byte check derives
-# counts via `git cat-file -s` rather than reusing the `git show` reads
-# captured for the line-count check — bash command substitution silently
-# drops embedded NUL bytes, which would undercount `wc -c` over that
-# captured content. check-skill-length.sh's call site omits it (3-arg
-# form, unchanged behavior). check-claude-md-length.sh passes it. Both
-# dimensions accumulate into the same $messages/$fail pair below,
-# producing one combined emit_deny call at the bottom rather than two.
+# BYTE_LIMIT is optional and opt-in. check-skill-length.sh's call site omits
+# it. check-claude-md-length.sh passes it.
+# The length dimensions (lines or characters, and bytes) accumulate into the
+# same $messages/$fail pair below, producing one combined emit_deny call at
+# the bottom rather than two.
 #
 # Callback-by-convention, the same shape _lib_parse_tool_input_or_deny
 # already establishes: CALLER MUST define `emit_deny` (as every gate hook
 # does, per that function's own contract comment) and `limit_for` (a
-# function mapping a repo-root-relative staged path to its line-count
-# limit) before calling this.
+# function mapping a repo-root-relative staged path to its limit) before
+# calling this.
+# limit_for prints either a bare number, which caps lines, or a number, one
+# space and $_LIB_LENGTH_UNIT_CHARACTERS, which caps characters. Any other
+# output denies the whole run as an internal error.
 #
 # Also relies on the caller having already:
 # - populated $COMMAND and $TOOL_NAME via _lib_parse_tool_input_or_deny
@@ -3178,20 +3230,23 @@ _lib_length_ratchet_exceeded() {
 # deny-pii-in-commits.sh, which fails closed on the same class of timeout
 # because an unscanned commit there is an unscanned leak vector.
 #
-# The "HEAD:$f" show call is the one exception: its timeout yields old=0,
-# which can flip a shrinking-but-still-over-limit file to a false deny (see
-# test_check_skill_length.py's HEAD-timeout characterization test).
+# A timeout on a read that measures old (the show read, or the cat-file -s
+# read when BYTE_LIMIT is set) undercounts old, which can flip a
+# shrinking-but-still-over-limit file to a false deny.
+# test_check_skill_length.py's HEAD-timeout test pins the show read's case.
 #
 # The rev-parse, diff, and both show calls' cap-engagement characterization
 # tests live in test_check_skill_length.py, valid for both callers because
-# these capped calls are caller-invariant. The two cat-file -s calls (one
-# per revision, feeding the byte-count check) are covered by
-# test_byte_cap_cat_file_git_timeout_engages_cap in
+# these capped calls are caller-invariant.
+# Both units read a revision through the same capped show call, so those
+# tests cover both units.
+# The two cat-file -s calls (one per revision, feeding the byte-count check)
+# are covered by test_byte_cap_cat_file_git_timeout_engages_cap in
 # test_check_claude_md_length.py.
 #
-# `old` (the previously committed version, for both the line-count and
-# byte-count checks) is measured against _lib_gate_diff_base's resolved
-# base, not the literal HEAD, resolved once above the loop below rather than
+# `old` (the previously committed version, for the line, character and byte
+# checks) is measured against _lib_gate_diff_base's resolved base, not the
+# literal HEAD, resolved once above the loop below rather than
 # per staged file -- a per-file resolution would spawn state detection and a
 # full merge-tree --write-tree once per staged file for a value identical on
 # every iteration. This is a delta comparison (new > limit && new > old),
@@ -3207,8 +3262,7 @@ _lib_length_ratchet_exceeded() {
 _lib_staged_length_gate() {
   local repo_root="$1" pattern="$2" over_limit_message="$3" byte_limit="${4:-}"
 
-  # Fail closed if a caller forgot to define limit_for, rather than letting
-  # `limit=$(limit_for "$f")` silently yield empty and skip the length check.
+  # Name a missing limit_for as the cause, and deny even when no staged file matches.
   if ! declare -f limit_for >/dev/null 2>&1; then
     emit_deny "internal error — limit_for is not defined. This is a caller-contract violation, not a policy violation; report it."
     return 0
@@ -3226,24 +3280,25 @@ _lib_staged_length_gate() {
   # shellcheck disable=SC2034 # base_status is captured for a future log line, not consumed today -- see the comment above.
   base_status=$?
 
-  local fail=0 messages="" f new old limit new_content old_content
+  local fail=0 messages="" f new old limit unit limit_output
+  local limit_output_regex="^([0-9]+)( ${_LIB_LENGTH_UNIT_CHARACTERS})?$"
   while IFS= read -r f; do
-    # The trailing 'x' sentinel, stripped back off via "${var%x}", preserves
-    # trailing blank lines that command substitution would otherwise strip,
-    # so the line count below doesn't undercount a file ending in blank
-    # lines. Byte counts do NOT go through this captured content — they use
-    # the separate `git cat-file -s` calls below, precisely to avoid this
-    # same command substitution's NUL-byte-dropping behavior (see the
-    # BYTE_LIMIT comment on _lib_staged_length_gate's header above).
-    new_content=$(_lib_capped git -C "$repo_root" show ":$f" 2>/dev/null; printf x)
-    new_content="${new_content%x}"
-    old_content=$(_lib_capped git -C "$repo_root" show "${base:-HEAD}:$f" 2>/dev/null; printf x)
-    old_content="${old_content%x}"
-    new=$(printf '%s' "$new_content" | awk 'END{print NR}')
-    old=$(printf '%s' "$old_content" | awk 'END{print NR}')
-    limit=$(limit_for "$f")
+    limit_output=$(limit_for "$f")
+    # A match assigns both limit and unit, so nothing carries over from the
+    # previous file. Without one, a non-integer limit would fail open in
+    # _lib_length_ratchet_exceeded, so the run denies instead.
+    if [[ "$limit_output" =~ $limit_output_regex ]]; then
+      limit="${BASH_REMATCH[1]}"
+      unit="lines"
+      [ -n "${BASH_REMATCH[2]:-}" ] && unit="$_LIB_LENGTH_UNIT_CHARACTERS"
+    else
+      emit_deny "internal error — limit_for returned an unrecognized limit for $f. This is a caller-contract violation, not a policy violation; report it."
+      return 0
+    fi
+    new=$(_lib_blob_length "$repo_root" ":$f" "$unit")
+    old=$(_lib_blob_length "$repo_root" "${base:-HEAD}:$f" "$unit")
     if _lib_length_ratchet_exceeded "$new" "$old" "$limit"; then
-      messages="${messages}  $f: $new lines (was $old, limit $limit)\n"
+      messages="${messages}  $f: $new $unit (was $old, limit $limit)\n"
       fail=1
     fi
     if [ -n "$byte_limit" ]; then
@@ -3261,7 +3316,7 @@ _lib_staged_length_gate() {
 
   if [ "$fail" -eq 1 ]; then
     local reason
-    reason=$(printf '%s Reduce to the limit before committing:\n%b' "$over_limit_message" "$messages")
+    reason=$(printf '%s Bring each listed count back to its "was" figure or its limit, whichever is larger, before committing:\n%b' "$over_limit_message" "$messages")
     emit_deny "$reason"
   fi
   return 0
@@ -3443,14 +3498,52 @@ _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS=2
 # Idle minutes after which an active-bypass marker is evicted, also stated in the eviction note.
 _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 
+# _lib_active_bypass_marker_stored_pid_in_window MARKER_PATH
+# - Prints the PID MARKER_PATH stores, with no trailing newline, and returns 0
+#   iff that PID is a positive decimal without leading zeros and the marker is
+#   inside its _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. Prints
+#   nothing and returns 1 otherwise.
+# - The digit grammar `^[1-9][0-9]*$` matches marker-clear-stale.py's
+#   `pid_alive`. This helper deletes all whitespace first, while the sweep
+#   trims only the ends.
+# - Never runs `kill -0`, because capture-session-id.sh's resume repoint calls
+#   it on a marker whose stored PID belongs to the pre-resume process.
+# - Never evicts and never touches the marker. Eviction stays with
+#   _lib_active_bypass_marker_live, and the window refresh with its touch
+#   wrapper.
+# - Session-id validation is each caller's, since this takes a built path.
+# Return 1 is an ordinary outcome, so a caller under `set -e` calls this in a
+# conditional context.
+#
+# Usage: if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker"); then ...; fi
+_lib_active_bypass_marker_stored_pid_in_window() {
+  [ "$#" -eq 1 ] || return 1
+  local marker="$1" stored_pid
+  # `|| true` keeps this line's status irrelevant to a caller's shell options.
+  # The pipeline reports failure under `pipefail` when `cat` loses a race with
+  # the marker's removal even though `tr` succeeds on empty stdin; a `set -e`
+  # caller would then abort mid-check rather than fall through to the grammar
+  # rejection below. No caller sets `-e` today — this keeps that from mattering.
+  stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]' 2>/dev/null) || true
+  # PID 0 names the caller's process group, so a caller's `kill -0 0` always succeeds.
+  [[ "$stored_pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
+  # This is not a hard age cap: the touch-on-use wrapper below slides this
+  # same idle window forward on every gating call that finds the marker live.
+  [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ] || return 1
+  printf '%s' "$stored_pid"
+}
+
 # _lib_active_bypass_marker_live MARKER_DIR_NAME SESSION_ID
 # - Returns 0 iff MARKER_DIR_NAME/SESSION_ID, under the directory
 #   _lib_config_dir resolves, holds a PID that `kill -0` succeeds on, within
-#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. On a marker that
-#   exists but is not live (a PID `kill -0` fails on, an unreadable PID, or an
-#   aged-out mtime), runs the eviction branch and returns
-#   _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a session that never cleaned
-#   up can't wedge a gate open indefinitely. Returns 1 otherwise.
+#   the _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES idle window. "Holds a PID" means
+#   the grammar _lib_active_bypass_marker_stored_pid_in_window's header states.
+#   On a marker that exists but is not live (a PID `kill -0` fails on, an
+#   unreadable PID, a zero or zero-padded PID, or an aged-out mtime), runs the
+#   eviction branch and returns _LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS, so a
+#   session that never cleaned up can't wedge a gate open indefinitely.
+#   Returns 1 otherwise.
 #   The eviction branch's rm is attempted, not verified, so the marker file
 #   can remain after that status.
 #   docs/hooks.md's "Gate deadlock recovery" section covers how
@@ -3476,8 +3569,6 @@ _LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES=60
 # See docs/hooks.md's "Gate deadlock recovery" section for the tree-switching
 # gap this leaves open and why the idle window matches
 # session-marker-dashboard.sh's own staleness threshold.
-# marker.sh's _status_report_active_bypass repeats this function's PID read
-# and `^[0-9]+$` grammar, so they must change together.
 #
 # Usage: if _lib_active_bypass_marker_live ".respond-pr-active.d" "$SESSION_ID"; then exit 0; fi
 _lib_active_bypass_marker_live() {
@@ -3502,21 +3593,11 @@ _lib_active_bypass_marker_live() {
   local marker="$config_dir/$marker_dir_name/$session_id"
   [ -f "$marker" ] || return 1
   local stored_pid
-  # `|| true` keeps this line's status irrelevant to a caller's shell options.
-  # The pipeline reports failure under `pipefail` when `cat` loses a race with
-  # the marker's removal even though `tr` succeeds on empty stdin; a `set -e`
-  # caller would then abort mid-gate-check rather than fall through to the
-  # eviction below. No caller sets `-e` today — this keeps that from mattering.
-  stored_pid=$(_lib_capped cat "$marker" 2>/dev/null | _lib_capped tr -d '[:space:]') || true
-  # `find -mmin` mirrors require-routing-read.sh's own freshness idiom.
-  # This is not a hard age cap: the touch-on-use wrapper below slides this
-  # same idle window forward on every gating call that finds the marker live.
-  if [[ "$stored_pid" =~ ^[0-9]+$ ]] && kill -0 "$stored_pid" 2>/dev/null \
-    && [ -n "$(_lib_capped find "$marker" -mmin "-$_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES" 2>/dev/null)" ]; then
+  if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker") && kill -0 "$stored_pid" 2>/dev/null; then
     return 0
   fi
   # Two races also reach this branch, so the evicted status can misname its cause:
-  # - a check between `marker.sh activate`'s truncate and its write;
+  # - a check between the truncate and the write of `marker.sh activate` or `resume`;
   # - a check after a concurrent `deactivate` or `clear-stale` removed the file once `[ -f ]` passed.
   # Stdout goes to /dev/null so this call holds no captured pipe of a capped `$(...)` caller, per _lib_capped_for's Bound bullets.
   _lib_capped rm -f "$marker" >/dev/null 2>&1 || true
@@ -4012,6 +4093,12 @@ _lib_worktree_lock_absent() {
   [ ! -e "$worktree_git_dir/locked" ]
 }
 
+# _lib_worktree_fresh_lock_note SUBJECT WORKTREE_ROOT
+# The note's unlock command works only when WORKTREE_ROOT is the worktree's root, because `git worktree unlock` refuses a directory below it.
+_lib_worktree_fresh_lock_note() {
+  printf "%s re-acquired the worktree lock for %s, since worktree discipline allows only one live session per linked worktree at a time. If this was unintended, run 'git worktree unlock %s' again." "$1" "$2" "$2"
+}
+
 # _lib_worktree_acquire_lock WORKTREE_ROOT WT_GIT_DIR MY_PID MY_SESSION_ID
 # Attempts the O_EXCL lock-file create in WT_GIT_DIR and, on success,
 # re-reads porcelain to confirm the write landed as the caller's own lock.
@@ -4024,10 +4111,11 @@ _lib_worktree_lock_absent() {
 # message -- message ownership stays with the caller, not this function).
 _lib_worktree_acquire_lock() {
   local worktree_root="$1" wt_git_dir="$2" my_pid="$3" my_session_id="$4"
-  local porcelain lock_output locked_pid locked_session_id state
-  # shellcheck disable=SC2016 # single-quoted on purpose: $1/$2/$3 must resolve as the inner bash's own positional parameters, not expand in this shell before exec.
+  local porcelain lock_output locked_pid locked_session_id state lock_reason
+  lock_reason=$(_lib_worktree_guard_lock_reason "$my_pid" "$my_session_id")
+  # shellcheck disable=SC2016 # single-quoted on purpose: $1/$2 must resolve as the inner bash's own positional parameters, not expand in this shell before exec.
   # Double-quoting would open a shell-injection surface via $wt_git_dir.
-  _lib_capped bash -c 'set -o noclobber; printf "claude-code pid %s session %s\n" "$1" "$2" > "$3/locked"' _ "$my_pid" "$my_session_id" "$wt_git_dir" 2>/dev/null || return 1
+  _lib_capped bash -c 'set -o noclobber; printf "%s\n" "$1" > "$2/locked"' _ "$lock_reason" "$wt_git_dir" 2>/dev/null || return 1
 
   porcelain=$(_lib_capped git -C "$worktree_root" worktree list --porcelain 2>/dev/null) || return 2
   lock_output=$(_lib_worktree_lock_pid "$worktree_root" "$porcelain") && state=0 || state=$?
@@ -4048,6 +4136,20 @@ _lib_worktree_guard_lock_reason() {
   printf 'claude-code pid %s%s' "$pid" "${session_id:+ session $session_id}"
 }
 
+# _lib_worktree_lock_holds_guard_reason WT_GIT_DIR PID [SESSION_ID]
+# Returns 0 when the raw `WT_GIT_DIR/locked` file still holds the reason the
+# guard writes for PID/SESSION_ID, 1 otherwise (including an unreadable or
+# absent file). The comparison happens after the raw file's trailing newlines
+# are stripped. Compares the raw file, because a lock with non-canonical bytes
+# can still parse as the guard's in porcelain output.
+# Return 1 is an ordinary outcome, so a caller under `set -e` calls this in a
+# conditional context.
+_lib_worktree_lock_holds_guard_reason() {
+  local wt_git_dir="$1" pid="$2" session_id="${3:-}" raw_lock
+  raw_lock=$(_lib_capped cat "$wt_git_dir/locked" 2>/dev/null) || raw_lock=""
+  [ "$raw_lock" = "$(_lib_worktree_guard_lock_reason "$pid" "$session_id")" ]
+}
+
 # _lib_worktree_reclaim_dead_lock WORKTREE_ROOT WT_GIT_DIR DEAD_PID DEAD_SESSION_ID MY_PID MY_SESSION_ID
 # Claims a once-only, per-lock-identity right to evict a worktree lock the
 # caller has already proven dead via `kill -0`, then evicts it and
@@ -4055,10 +4157,10 @@ _lib_worktree_guard_lock_reason() {
 # `WT_GIT_DIR/claude-evicted-lock-<DEAD_PID>-<DEAD_SESSION_ID or nosession>`
 # and is never removed -- see docs/design-decisions.md §36 for why a
 # release-free claim is the race-safe primitive here. Winning the claim
-# reads the raw lock file and unlinks it in the same subprocess only if its
-# content still matches the diagnosed-dead identity, closing the window a
-# separate reread-then-delete call pair would leave open between confirming
-# the lock's content and removing it.
+# reads the raw lock file and unlinks it only if its content still matches
+# the diagnosed-dead identity, with no git call between reading the lock and
+# removing it. That narrows, rather than closes, the window between
+# confirming the lock's content and removing it.
 # Prints nothing. Returns 0 only on a verified reclaim; every failure path
 # returns 1 with the claim file left in place.
 _lib_worktree_reclaim_dead_lock() {
@@ -4069,11 +4171,8 @@ _lib_worktree_reclaim_dead_lock() {
   # Double-quoting would open a shell-injection surface via $claim_path.
   _lib_capped bash -c 'set -o noclobber; printf "claimed by claude-code pid %s\n" "$1" > "$2"' _ "$my_pid" "$claim_path" 2>/dev/null || return 1
 
-  local expected_reason
-  expected_reason=$(_lib_worktree_guard_lock_reason "$dead_pid" "$dead_session_id")
-  # shellcheck disable=SC2016 # single-quoted on purpose: $1/$2 must resolve as the inner bash's own positional parameters, not expand in this shell before exec.
-  # Double-quoting would open a shell-injection surface via $expected_reason.
-  _lib_capped bash -c 'content=$(cat "$1" 2>/dev/null); [ "$content" = "$2" ] && rm -f "$1"' _ "$wt_git_dir/locked" "$expected_reason" 2>/dev/null || return 1
+  _lib_worktree_lock_holds_guard_reason "$wt_git_dir" "$dead_pid" "$dead_session_id" || return 1
+  _lib_capped rm -f "$wt_git_dir/locked" 2>/dev/null || return 1
 
   _lib_worktree_acquire_lock "$worktree_root" "$wt_git_dir" "$my_pid" "$my_session_id" && return 0
   return 1
@@ -4085,9 +4184,11 @@ _lib_worktree_reclaim_dead_lock() {
 _LIB_WORKTREE_LOCK_KEYING_SESSION="session-keyed"
 
 # The instruction that ends every worktree-lock deny that defers to the engineer.
-# No hook blocks `git worktree unlock` except for review-only agents, so this is advice.
-# The permission prompt, which varies with permission mode, is the only other layer.
-_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER="ask the engineer in chat, and do not unlock it yourself"
+# It names the lock file as well as the unlock, because an agent may not read an edit or removal of `<git-dir>/locked` as unlocking.
+# It is advice, which no worktree hook enforces.
+# deny-reviewer-tree-mutation.sh and deny-plan-writer-off-plan-writes.sh block some forms of what it forbids, for their own agents only.
+# For every other agent, the permission prompt, which varies with permission mode, is the only other layer.
+_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER="ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself"
 
 # _lib_worktree_lock_is_mine LOCKED_PID LOCKED_SESSION_ID MY_PID MY_SESSION_ID [KEYING]
 # Returns 0 when a parsed worktree lock belongs to the caller and 1 otherwise.
@@ -4158,7 +4259,11 @@ _lib_worktree_lock_is_mine() {
 # claim-gated reclaim attempt (_lib_worktree_reclaim_dead_lock) before
 # falling back to a deny. That deny names `git worktree unlock` only while the
 # lock still holds the guard's reason for the holder diagnosed dead, and
-# otherwise defers to the engineer. This function still never
+# otherwise defers to the engineer. A live holder's deny says "wait for it to
+# finish, or work in a different worktree" only when the caller is not
+# session-keyed and the raw lock file holds the guard's own reason
+# after trailing newlines are stripped;
+# every other live holder defers to the engineer. This function still never
 # calls `git worktree unlock` itself (verified empirically to have no
 # ownership check) -- eviction removes the raw lock file directly, guarded
 # by an exclusive-create-only claim that is never released, which is what
@@ -4184,13 +4289,17 @@ _lib_worktree_lock_is_mine() {
 #   defers to the engineer, because the rewritten lock no longer holds the
 #   reason diagnosed dead.
 # - A write killed mid-write (the 5s `_lib_capped` timeout) can leave a
-#   truncated `locked` file that `_lib_worktree_lock_pid` cannot parse,
-#   misdiagnosed as a foreign manual lock instead of our own timed-out write.
+#   truncated `locked` file that `_lib_worktree_lock_pid` cannot parse. The
+#   guard then defers to the engineer instead of recognizing its own write.
 # - O_EXCL/`noclobber` exclusivity is not guaranteed atomic on older
 #   NFS-mounted git-dirs, which would silently defeat this function's core
 #   guarantee -- out of scope for this threat model.
 # - A claim burnt by an interrupted eviction permanently disables
 #   auto-eviction for that one lock identity in that one worktree.
+# - A lock file removed after the guard's porcelain reread but
+#   before the guard's raw read of it yields the defer-to-the-engineer
+#   advice instead of a retry hint, because an absent file reads the same as
+#   a file holding other bytes. That direction is safe.
 # - Claim files are not garbage-collected.
 # - If the harness kills the hook after the lock removal succeeds but before
 #   reacquisition is confirmed, the worktree can be left fully unlocked with
@@ -4201,8 +4310,8 @@ _lib_worktree_lock_is_mine() {
 #   constant across successful reclaims: it varies with
 #   `_lib_resolve_claude_pid`'s depth-dependent ancestor-PID-walk.
 # - Its fixed component is 6 ordinary-path calls (3 rev-parse + self-check
-#   porcelain + write + confirm-porcelain) plus a reclaim delta of exactly
-#   +4 -- about 1.67x, not triple.
+#   porcelain + write + confirm-porcelain) plus a reclaim delta of +5 --
+#   about 1.83x, not triple.
 # - A resumed session whose lock names its exited old PID takes the session_id
 #   match on every call, because nothing re-stamps the lock. An allowed call
 #   adds at most one extra capped `ps` in the steady state. It adds two when
@@ -4215,8 +4324,9 @@ _lib_worktree_lock_is_mine() {
 #   `_lib_capped_for`'s fallback runs every call uncapped (pre-existing
 #   gap).
 # - Narrows but does not eliminate the residual race described in
-#   docs/design-decisions.md §36 (a manual unlock racing this
-#   subprocess's own read-then-unlink).
+#   docs/design-decisions.md §36 (a manual unlock racing the window between
+#   `_lib_worktree_lock_holds_guard_reason`'s read of the lock file and the
+#   `rm -f` in `_lib_worktree_reclaim_dead_lock`).
 # - A caller that loses the eviction claim can read the lock before the winner
 #   removes it, and so gets the `git worktree unlock` advice. Followed after
 #   the winner re-acquires, that advice strips the winner's lock.
@@ -4266,8 +4376,11 @@ _lib_worktree_lock_is_mine() {
 # - Harness lock: `_lib_worktree_lock_pid` reads only the `claude agent` shape
 #   its header names. A reason of any other shape Claude Code writes, such as
 #   kind `session` or one a later release adds, gets the deny for a lock reason
-#   the guard cannot parse, which names `git worktree unlock`. So does a reason
-#   git quotes in its porcelain, by default one holding a non-ASCII byte.
+#   the guard cannot parse, which defers to the engineer. So does a reason
+#   git quotes in its porcelain, by default one holding a non-ASCII byte. A
+#   subagent cannot act on the deferral to the engineer, so every write by
+#   an isolated subagent into that worktree denies until the engineer unlocks
+#   the worktree or the parser is updated.
 # - Two live Claude Code processes in different PID namespaces that share one
 #   worktree directory and hold the same PID each treat the other's lock as
 #   their own. The guard assumes one PID namespace per worktree.
@@ -4365,7 +4478,7 @@ _lib_worktree_collision_guard() {
     return 1
   fi
 
-  local acquire_status raw_lock
+  local acquire_status
   _lib_worktree_acquire_lock "$worktree_root" "$wt_git_dir" "$my_pid" "$my_session_id" && acquire_status=0 || acquire_status=$?
   if [ "$acquire_status" -eq 0 ]; then
     return 0
@@ -4389,22 +4502,23 @@ _lib_worktree_collision_guard() {
       printf 'this worktree was locked at the moment of the write attempt but is already clear again — retry'
       ;;
     2)
-      # shellcheck disable=SC2016 # single-quoted on purpose: the backticks are literal markdown-style code formatting in the deny message, not command substitution.
-      printf 'this worktree is locked, but the lock reason does not name a process — if this was set deliberately for another purpose, resolve manually; otherwise run `git worktree unlock %s`' "$worktree_root"
+      printf 'this worktree (%s) is locked with no reason this check can read, so whoever locked it may still be working there (lock file for the engineer to inspect: %s) — %s' "$worktree_root" "$wt_git_dir/locked" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
       ;;
     0)
       if kill -0 "$locked_pid" 2>/dev/null; then
+        # Waiting helps only on the guard's own lock.
         if [ "$lock_keying" = "$_LIB_WORKTREE_LOCK_KEYING_SESSION" ]; then
           printf 'this worktree is held by a live process (pid %s%s) — %s' "$locked_pid" "${locked_session_id:+, session $locked_session_id}" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
+        elif ! _lib_worktree_lock_holds_guard_reason "$wt_git_dir" "$locked_pid" "$locked_session_id"; then
+          printf 'this worktree is held by a live process (pid %s%s) — work in a different worktree, or %s' "$locked_pid" "${locked_session_id:+, session $locked_session_id}" "$_LIB_WORKTREE_LOCK_DEFER_TO_ENGINEER"
         else
           printf 'this worktree is already in use by a live Claude Code session (pid %s) — wait for it to finish, or work in a different worktree' "$locked_pid"
         fi
       elif _lib_worktree_reclaim_dead_lock "$worktree_root" "$wt_git_dir" "$locked_pid" "$locked_session_id" "$my_pid" "$my_session_id"; then
         return 0
       else
-        raw_lock=$(_lib_capped cat "$wt_git_dir/locked" 2>/dev/null) || raw_lock=""
         # Unlock advice only for the guard's own lock still naming the holder diagnosed dead, which the reclaim would have removed itself.
-        if [ "$raw_lock" = "$(_lib_worktree_guard_lock_reason "$locked_pid" "$locked_session_id")" ]; then
+        if _lib_worktree_lock_holds_guard_reason "$wt_git_dir" "$locked_pid" "$locked_session_id"; then
           # shellcheck disable=SC2016 # single-quoted on purpose: the backticks are literal markdown-style code formatting in the deny message, not command substitution.
           printf 'this worktree is locked by pid %s, which is no longer running, and could not be cleared automatically — clear it with `git worktree unlock %s` and retry' "$locked_pid" "$worktree_root"
         else
@@ -4445,16 +4559,28 @@ _lib_validate_plugin_id() (
   exit 0
 )
 
+# _lib_file_size FILE
+# Prints FILE's byte size, measured through a symlink: GNU stat, then BSD/macOS stat, then wc -c.
+# The caller guards with `[ -f ]`, because the `wc -c` fallback blocks on a FIFO or device. An empty result means the size is unknown.
+_lib_file_size() {
+  local target="$1" size
+  size=$(stat -L -c%s -- "$target" 2>/dev/null) \
+    || size=$(stat -L -f%z -- "$target" 2>/dev/null) \
+    || size=$(wc -c 2>/dev/null < "$target" | tr -d '[:space:]') || size=""
+  printf '%s' "$size"
+}
+
 # _lib_file_exceeds_size_cap FILE
 # Returns 0 when FILE's byte size is known and exceeds
 # _LIB_SIZE_THRESHOLD_BYTES, 1 otherwise (including when the size cannot be
 # determined). Prints nothing.
+# A symlink is never reported as over the cap, whatever its target. A caller that must judge the target uses _lib_file_size. The caller guards with `[ -f ]`, as for `_lib_file_size`.
 _lib_file_exceeds_size_cap() {
   local file_path="$1" file_size
-  file_size=$(stat -c%s -- "$file_path" 2>/dev/null) \
-    || file_size=$(stat -f%z -- "$file_path" 2>/dev/null) \
-    || file_size=$(wc -c < "$file_path" 2>/dev/null | tr -d '[:space:]') \
-    || file_size=""
+  if [ -L "$file_path" ]; then
+    return 1
+  fi
+  file_size=$(_lib_file_size "$file_path")
   [ -n "$file_size" ] && [ "$file_size" -gt "$_LIB_SIZE_THRESHOLD_BYTES" ] 2>/dev/null
 }
 
@@ -5192,9 +5318,9 @@ _lib_is_review_only_agent() {
   _lib_list_contains "$agent_type" "${_LIB_REVIEW_ONLY_AGENTS[@]}"
 }
 
-# Plan-writer agents: identities that may edit plan files and nothing else.
-# Sourced by deny-plan-writer-off-plan-writes.sh. Closed enumeration, same
-# discipline as _LIB_REVIEW_ONLY_AGENTS above.
+# Plan-writer agents: identities that may hold a path-confined Edit plus Bash under
+# deny-reviewer-tree-mutation.sh's Bash checks. Used by that hook (Bash only),
+# deny-plan-writer-off-plan-writes.sh and _LIB_NO_GATE_RELEASE_AGENTS. Closed list.
 _LIB_PLAN_WRITER_AGENTS=(
   plan-architect
 )
@@ -5214,8 +5340,8 @@ _lib_is_plan_writer_agent() {
 
 # Agent identities that may never release a review gate — every review-only
 # persona above, every plan-writer agent, plus the code-writer implementer.
-# Sourced by enforce-marker-script-shape.sh to deny `marker.sh write` and
-# `marker.sh activate` from these callers.
+# Sourced by enforce-marker-script-shape.sh and require-diff-size-prompt.sh;
+# each call site names what it denies these callers.
 #
 # The boundary rests on two different grounds, and conflating them misleads
 # whoever adds the next entry:
@@ -5591,8 +5717,8 @@ _LIB_APPEND_LOCK_RETRIES=5
 # Shared lock-acquisition/dead-holder-eviction/retry logic behind
 # _lib_append_line_locked and _lib_append_json_line_locked below.
 # Acquires via the same noclobber idiom as _lib_worktree_collision_guard.
-# Evicts a dead lock holder via the same PID-liveness check as
-# _lib_active_bypass_marker_live.
+# Treats the holder as dead, and evicts the lock, when the lock file's content
+# is all digits and `kill -0` on it fails.
 # Sets a bare `trap ... EXIT` to release the lock, which per this repo's
 # shell-script-conventions rule silently clobbers any other EXIT trap
 # already registered in the calling process -- a future caller sharing
@@ -6041,6 +6167,88 @@ _lib_linked_worktree_root() {
   root=$(_lib_capped git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 1
   _lib_passes_path_char_allowlist "$root" || return 1
   printf '%s' "$root"
+}
+
+# _lib_transcript_worktree_binding TRANSCRIPT
+# Prints the worktree of the session's active EnterWorktree binding, read from the last top-level
+# `worktree-state` record in the Claude Code transcript TRANSCRIPT. Three outcomes:
+#   - exit 0, path printed: that record's worktreeSession is an object whose worktreePath is a
+#     single-line absolute path, holding no JSON-escaped U+0000, that passes _lib_passes_path_char_allowlist.
+#   - exit 0, empty stdout: no line of TRANSCRIPT holds the worktree-state type text, or the last
+#     top-level worktree-state record's worktreeSession is null.
+#   - exit 1, empty stdout, and one stderr line naming the cause, with no path in it:
+#     - `_lib_transcript_worktree_binding: transcript unreadable`: TRANSCRIPT is empty, or not a
+#       readable, non-empty regular file.
+#     - `_lib_transcript_worktree_binding: transcript read failed (status N)`: grep exits with any
+#       status but 0 or 1, a fired cap's 124, 137 or 143 included.
+#     - `_lib_transcript_worktree_binding: record parse failed (status N)`: jq exits non-zero.
+#     - `_lib_transcript_worktree_binding: no top-level worktree-state record parsed`: a line holds the
+#       worktree-state type text, but none parses as a top-level worktree-state record.
+#     - `_lib_transcript_worktree_binding: last worktree-state record reshaped`: the last record lacks
+#       the worktreeSession key, holds a non-null value that is not an object, or names no usable
+#       worktreePath.
+# Raw NUL bytes in a matching line are removed before the line is parsed, so a raw NUL inside worktreePath drops out of the printed path rather than taking the reshaped exit 1.
+# Callers capture it as `if path=$(...); then ...; else ...; fi`, which is safe under
+# `set -euo pipefail`.
+# Claude Code does not document the worktree-state record format.
+_lib_transcript_worktree_binding() {
+  local transcript="${1-}" matching_lines parsed grep_status=0 jq_status=0 binding_path
+  if [ -z "$transcript" ] \
+    || ! _lib_capped test -f "$transcript" 2>/dev/null \
+    || ! _lib_capped test -r "$transcript" 2>/dev/null \
+    || ! _lib_capped test -s "$transcript" 2>/dev/null; then
+    printf '_lib_transcript_worktree_binding: transcript unreadable\n' >&2
+    return 1
+  fi
+  # The group's `2>/dev/null` also silences bash's own notes on the capture, such as an ignored NUL byte or a killed child.
+  { matching_lines=$(_lib_capped grep -a -F -e '"type":"worktree-state"' -- "$transcript" 2>/dev/null); } 2>/dev/null \
+    || grep_status=$?
+  case "$grep_status" in
+    0) ;;
+    1) return 0 ;;
+    *)
+      printf '_lib_transcript_worktree_binding: transcript read failed (status %s)\n' "$grep_status" >&2
+      return 1
+      ;;
+  esac
+  # The capture above has already removed raw NUL bytes, so a line holding them parses as the line without them.
+  # Each matching line parses on its own, so a torn or non-JSON line is skipped rather than failing the whole read.
+  # The records are collected into an array, because last/1 on an empty stream yields null on jq 1.7.1 and no output on 1.8.0 (older versions unchecked).
+  # A grep hit that parses as no top-level record reads as drift or a forged line, not as no binding.
+  { parsed=$(printf '%s\n' "$matching_lines" | _lib_jq -n -R -r '
+      [inputs | fromjson? | select(type == "object") | select(.type == "worktree-state")]
+      | if length == 0 then "unparsed"
+        else last
+          | if has("worktreeSession") | not then "reshaped"
+            elif .worktreeSession == null then empty
+            elif (.worktreeSession | type) == "object"
+              and (.worktreeSession.worktreePath | type) == "string"
+              and (.worktreeSession.worktreePath | startswith("/"))
+              and (.worktreeSession.worktreePath | contains("\n") | not)
+              and (.worktreeSession.worktreePath | explode | all(. != 0))
+            then "bound:" + .worktreeSession.worktreePath
+            else "reshaped" end
+        end' 2>/dev/null); } 2>/dev/null || jq_status=$?
+  if [ "$jq_status" -ne 0 ]; then
+    printf '_lib_transcript_worktree_binding: record parse failed (status %s)\n' "$jq_status" >&2
+    return 1
+  fi
+  case "$parsed" in
+    "") return 0 ;;
+    unparsed)
+      printf '_lib_transcript_worktree_binding: no top-level worktree-state record parsed\n' >&2
+      return 1
+      ;;
+    bound:/*)
+      binding_path="${parsed#bound:}"
+      if _lib_passes_path_char_allowlist "$binding_path"; then
+        printf '%s' "$binding_path"
+        return 0
+      fi
+      ;;
+  esac
+  printf '_lib_transcript_worktree_binding: last worktree-state record reshaped\n' >&2
+  return 1
 }
 
 # _lib_continuity_file_resume_cwd FILE

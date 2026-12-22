@@ -65,6 +65,8 @@ PRODUCTION_MODULES = (
     "reviewer_reads.py",
     "review_ledger.py",
     "skill_reinjection.py",
+    "archived_sessions.py",
+    "orchestrator_spawns.py",
 )
 TEST_FILES = (
     "test_transcript_cost_ledger.py",
@@ -96,6 +98,8 @@ TEST_FILES = (
     "test_transcript_pr_cost_read_mode.py",
     "test_transcript_pr_cost_export_accounts.py",
     "test_transcript_pr_cost_ledger.py",
+    "test_transcript_pr_cost_ledger_capture_scope.py",
+    "test_transcript_pr_cost_capture_scope.py",
     "test_transcript_read_scope.py",
     "test_transcript_review_trace.py",
     "test_transcript_review_trace_deny_summary.py",
@@ -136,6 +140,7 @@ TEST_FILES = (
     "test_transcript_ledger_common.py",
     "test_transcript_pr_cost_gh.py",
     "test_transcript_pr_cost_export.py",
+    "test_transcript_pr_cost_export_capture_scope.py",
     "test_transcript_cache_rebuild.py",
     "test_transcript_review_cost_by_size.py",
     "test_transcript_review_cost_by_size_aggregates.py",
@@ -164,8 +169,12 @@ TEST_FILES = (
     "test_transcript_reviewer_reads_denied_calls.py",
     "test_transcript_scope_active_account.py",
     "test_transcript_scope_no_redact.py",
+    "test_transcript_scope_repo_scope.py",
     "test_transcript_reviewer_yield_redaction.py",
+    "test_transcript_reviewer_yield_orchestrator.py",
+    "test_transcript_reviewer_yield_orchestrator_coverage.py",
     "test_transcript_skill_reinjection.py",
+    "test_transcript_orchestrator_spawns.py",
     "test_transcript_corpus.py",
     "test_transcript_routing_guard_capture.py",
     "test_transcript_routing_guard_compute.py",
@@ -175,6 +184,13 @@ TEST_FILES = (
     "test_transcript_analysis_listing_scope.py",
     "test_transcript_subagents_format_drift.py",
     "test_review_ledger_lib.py",
+    "test_transcript_archived_sessions.py",
+    "test_transcript_scope_archive.py",
+    "test_transcript_pr_cost_archive.py",
+    "test_transcript_cost_archive.py",
+    "test_transcript_period_cost_archive.py",
+    "test_transcript_analysis_archive_wiring.py",
+    "test_transcript_analysis_pr_cost_block_corpus.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --

@@ -757,7 +757,7 @@ class TestNoGateReleaseRosterSync:
 
     plan-architect is a roster member through `_LIB_PLAN_WRITER_AGENTS`, so the
     roster-wide tests above cover it. Its exact-tools pin below is a second,
-    narrower guard: it keeps `Write` and `Bash` out of an agent that holds `Edit`.
+    narrower guard: it keeps `Write` out of an agent that holds `Edit`.
     """
 
     def test_roster_members_have_agent_files_or_are_named_builtins(self):
@@ -827,20 +827,22 @@ class TestNoGateReleaseRosterSync:
             "own stated design (see Explore.md's body)."
         )
 
-    def test_plan_architect_tools_are_exactly_read_grep_glob_edit(self):
+    def test_plan_architect_tools_are_exactly_read_grep_glob_bash_edit(self):
         """Edit is the only write tool: deny-plan-writer-off-plan-writes.sh confines it.
 
-        Write would reproduce the plan's Context. Bash would bypass every Edit-path gate.
+        Bash runs under deny-reviewer-tree-mutation.sh's Bash checks.
+        Write would reproduce the plan's Context.
         Skill, Agent and Task stay excluded so it cannot delegate a gate release.
         """
         assert _declared_tool_names(AGENTS_DIR / "plan-architect.md") == {
             "Read",
             "Grep",
             "Glob",
+            "Bash",
             "Edit",
         }, (
             "plan-architect.md's tools: line changed. It must stay exactly "
-            "Read, Grep, Glob, Edit — no Write and no Bash — per the agent's "
+            "Read, Grep, Glob, Bash, Edit — no Write — per the agent's "
             "own stated design (see plan-architect.md's body)."
         )
 
@@ -1072,13 +1074,15 @@ class TestEditWithoutBashAgentsAreWriteScopeConfined:
                 )
 
 
-class TestPlanWriterAgentsHoldOnlyPlanEditingTools:
+class TestPlanWriterAgentsHoldOnlyPlanEditingAndGatedBashTools:
     """deny-plan-writer-off-plan-writes.sh denies a registry member's Write and
-    MultiEdit outright and never sees Bash or Task. The permitted set therefore
+    MultiEdit outright and never sees Bash or Task. The reviewer gate's Bash arm
+    sees a registry member's Bash, pinned by TestPlanWriterBash in
+    test_deny_reviewer_tree_mutation_plan_writer.py. The permitted set therefore
     excludes dead grants and unseen writes, so the registry claims no
     confinement it does not provide."""
 
-    PERMITTED_PLAN_WRITER_TOOLS = {"Read", "Grep", "Glob", "Edit"}
+    PERMITTED_PLAN_WRITER_TOOLS = {"Read", "Grep", "Glob", "Bash", "Edit"}
 
     def test_every_plan_writer_declares_only_permitted_tools(self):
         plan_writers = plan_writer_agents()
@@ -1092,6 +1096,54 @@ class TestPlanWriterAgentsHoldOnlyPlanEditingTools:
                 f"{sorted(extra_tools)}, which deny-plan-writer-off-plan-writes.sh "
                 "either denies outright or never sees. Drop the tools or remove the agent from the registry."
             )
+
+    # Bash rules no hook fully enforces, so a plan-writer's text is the only control over the shapes they cover.
+    PLAN_WRITER_BASH_RULE_SENTENCES = (
+        "Run each command bare, with no redirect or output flag.",
+        "Run no project test or lint command.",
+        "Treat a hook denial as final, and report the claim the denied command would have settled as unverified, "
+        "naming the command.",
+        "Run a program only when an explicit argument fixes every path it writes inside that directory.",
+        "Never run a program that reaches the network, reads credentials or the environment, signals another "
+        "process, or runs unbounded.",
+    )
+
+    # The scratch directory is named for its agent, so each Bash-holding plan-writer is keyed to its own sentence.
+    PLAN_WRITER_SCRATCH_DIRECTORY_SENTENCES = {
+        "plan-architect": (
+            "Keep any scratch file inside one fresh directory you create with "
+            "`mktemp -d /tmp/plan-architect.XXXXXX`, spell its path out literally, and give each file a new name."
+        ),
+    }
+
+    def test_every_bash_holding_plan_writer_carries_the_bash_rules(self):
+        """The reviewer gate does not inspect the writes of a program a plan-writer runs, so the prose is
+        their only control. A sentence that survives only in a later mode section does not count."""
+        agent_paths = {path.stem: path for path in TestAgentFrontmatter._AGENT_AND_PLUGIN_FILES}
+        bash_holders = [
+            agent_name
+            for agent_name in plan_writer_agents()
+            if _agent_holds_bash(agent_paths[agent_name])
+        ]
+        assert bash_holders, "no plan-writer holds Bash, so this test would pass vacuously"
+        shared_sentences = (
+            _SCRATCH_RULE_SENTENCES["never-create-a-link"],
+            SCRATCH_LINK_SENTENCE,
+            *self.PLAN_WRITER_BASH_RULE_SENTENCES,
+        )
+        for agent_name in bash_holders:
+            assert agent_name in self.PLAN_WRITER_SCRATCH_DIRECTORY_SENTENCES, (
+                f"{agent_name} holds Bash but has no entry in PLAN_WRITER_SCRATCH_DIRECTORY_SENTENCES. "
+                "Add its own scratch-directory sentence there."
+            )
+            opening_text = agent_paths[agent_name].read_text().split("\n## ", 1)[0]
+            normalized_opening_text = " ".join(opening_text.split())
+            for sentence in (*shared_sentences, self.PLAN_WRITER_SCRATCH_DIRECTORY_SENTENCES[agent_name]):
+                normalized_sentence = " ".join(sentence.split())
+                assert normalized_sentence in normalized_opening_text, (
+                    f"{agent_name} holds Bash but its opening text, before the first `## ` heading, "
+                    f"is missing a Bash-rule sentence verbatim:\n{normalized_sentence!r}"
+                )
 
 
 # Pinned so a future edit to ciso-reviewer.md can't silently drop any of
@@ -1162,6 +1214,17 @@ SCRATCH_NO_RETRY_SENTENCE = (
 )
 
 SCRATCH_READ_TOOL_SENTENCE = "Use Read, Grep, or Glob for a read the hook misjudges."
+
+
+def assert_deny_reason_names_sanctioned_alternative(reason: str | None) -> None:
+    assert reason is not None
+    assert SCRATCH_LINK_SENTENCE in reason, "denial reason lost the link-hazard sentence"
+    assert SCRATCH_NEW_NAME_SENTENCE in reason, "denial reason lost the new-name sentence"
+    assert SCRATCH_NO_RETRY_SENTENCE in reason, "denial reason lost the no-retry sentence"
+    assert SCRATCH_READ_TOOL_SENTENCE in reason, "denial reason lost the read-tool sentence"
+    assert "agent-reviews" in reason, "denial reason lost the findings-file path"
+    assert "copy the file" not in reason, "denial reason sanctions a /tmp copy"
+
 
 # Pinned so a future edit that simplifies the exemption list back to bare
 # `git status` across all eight personas fails CI.

@@ -7,7 +7,7 @@ the `code-review` round that judged its diff recorded a must-fix
 docs/transcript-analysis.md's author-outcome section for the full failure
 definition and every bucket/counter this module reports.
 
-Imports corpus, pricing, render, review_ledger, review_rounds, and scope by module
+Imports corpus, orchestrator_spawns, pricing, render, review_ledger, review_rounds, and scope by module
 (attribute access, not by name). This matches review_rounds.py's own
 cross-module discipline (see scope.py's own top-of-file comment for why).
 
@@ -19,9 +19,9 @@ fallback signal. Only the disposition/authoring-agent values move to the ledger.
 Round-open positions and dispatch completion come from the main thread. A
 main-thread review-orchestrator dispatch runs its round in its own transcript,
 so for each such round-open this module also reads that one transcript, through
-corpus._index_subagent_dispatches' toolUseId join: for its clean-marker write
-and for the nested dispatches of the `--agent` type, which attribute to the
-round that opens after the orchestrator's spawn.
+orchestrator_spawns (which joins by corpus._index_subagent_dispatches' toolUseId):
+for its clean-marker write and for the nested dispatches of the `--agent` type,
+which attribute to the round that opens after the orchestrator's spawn.
 
 OUTPUT INVARIANT: no string read from transcript content or from a ledger
 row's free-text fields reaches output, except the one opaque `requestId` that
@@ -40,8 +40,8 @@ The fields extracted from a main-thread record or an orchestrator transcript are
   record's text (matched for a slash-command tag), plus the `isMeta` and
   `isCompactSummary` flags and the user text that render._is_fresh_user_prompt
   reads through review_rounds.detect_round_windows;
-- from each subagent sidecar, through corpus._index_subagent_dispatches,
-  `toolUseId` and `model`.
+- from each subagent sidecar, through corpus._index_subagent_dispatches (called by
+  orchestrator_spawns), `toolUseId` and `model`.
 
 The fields extracted from a ledger row are `session_id`, `round`,
 `event_time`, `disposition` and `authoring_agent`. The row's `finding`,
@@ -62,7 +62,7 @@ from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, pricing, render, review_ledger, review_rounds, scope
+from transcript_analysis import corpus, orchestrator_spawns, pricing, render, review_ledger, review_rounds, scope
 
 # review-ledger.sh's `append code-review` gate and marker.sh's `write code-review`
 # gate happen to share this literal by coincidence, not as a shared enum.
@@ -195,7 +195,7 @@ def _records_have_clean_marker_write(
 
 def _round_has_marker_write(
     records: list[dict], open_idx: int, span_end: int,
-    orchestrator_spawns: Sequence[_OrchestratorSpawn] = (),
+    spawns: Sequence[_OrchestratorSpawn] = (),
     *, succeeded_tool_use_ids: Collection[str] | None = None,
 ) -> bool:
     """True iff this round's own outcome span [open_idx, span_end) holds a
@@ -216,7 +216,7 @@ def _round_has_marker_write(
     confirmed_only = succeeded_tool_use_ids is not None
     return any(
         spawn.has_confirmed_marker_write if confirmed_only else spawn.has_clean_marker_write
-        for spawn in orchestrator_spawns
+        for spawn in spawns
         if open_idx <= spawn.spawn_idx < span_end
     )
 
@@ -506,47 +506,42 @@ def _orchestrator_spawns(
     round-open record, in record order, each read from that spawn's own
     transcript. A spawn whose transcript cannot be read yields no entry.
 
-    Two independent conditions admit a block: review_rounds.spawn_round_skill
-    maps it to code-review, and its record's index is a round-open in
-    code_review_rounds. The index gate is the only sidechain filter, because
-    _round_open_skill never opens a round on a sidechain record. It also keeps
-    a record that opened another skill's round (plan-review) out, so its
-    transcript is never scanned into the preceding round. Two spawn blocks in
-    one record give two entries sharing one spawn_idx.
+    Two independent conditions admit a block: the block maps to code-review,
+    and its record's index is a round-open in code_review_rounds.
+    review_rounds.spawn_round_skill maps a block inside
+    orchestrator_spawns.iter_spawn_transcripts, and this function keeps only
+    items whose round_skill is code-review.
 
-    The session's dispatch index is built at most once, and only when a spawn
-    exists. A spawn whose transcript yields no records is counted under
+    The index gate is the only sidechain filter, because _round_open_skill
+    never opens a round on a sidechain record. It also keeps a record that
+    opened another skill's round (plan-review) out, so its transcript is never
+    scanned into the preceding round. Two spawn blocks in one record give two
+    entries sharing one spawn_idx.
+
+    orchestrator_spawns.iter_spawn_transcripts finds and parses each
+    transcript, and builds the session's dispatch index at most once. A spawn
+    whose transcript yields no records is counted under
     _DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE, whatever --since says. So is a
-    spawn block whose `id` is absent or not a str, which cannot be joined to
+    spawn block whose `id` is absent, not a str, or empty, which cannot be joined to
     a sidecar.
     """
-    round_open_indices = {open_idx for open_idx, _span_end in code_review_rounds}
-    dispatch_index: dict[str, tuple[Path, str | None]] | None = None
+    round_open_indices = [open_idx for open_idx, _span_end in code_review_rounds]
     spawns: list[_OrchestratorSpawn] = []
-    for spawn_idx in sorted(round_open_indices):
-        rec = records[spawn_idx]
-        if rec.get("type") != "assistant":
+    for spawn in orchestrator_spawns.iter_spawn_transcripts(jsonl, records, round_open_indices):
+        if spawn.round_skill != _CODE_REVIEW_SKILL:
             continue
-        for block in (rec.get("message") or {}).get("content") or []:
-            if review_rounds.spawn_round_skill(block) != _CODE_REVIEW_SKILL:
-                continue
-            if dispatch_index is None:
-                dispatch_index, _meta_read_errors = corpus._index_subagent_dispatches(jsonl)
-            tool_use_id = block.get("id")
-            entry = dispatch_index.get(tool_use_id) if isinstance(tool_use_id, str) else None
-            raw_transcript = corpus._parse_jsonl_records(entry[0]) if entry is not None else None
-            if not raw_transcript:
-                data_quality[_DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE] += 1
-                continue
-            transcript_records = pricing.dedup_turns_by_request_id(raw_transcript)
-            spawns.append(_OrchestratorSpawn(
-                spawn_idx,
-                _records_have_clean_marker_write(transcript_records),
-                _records_have_clean_marker_write(
-                    transcript_records, _succeeded_tool_use_ids(transcript_records, skip_sidechain=False),
-                ),
-                _nested_dispatches_of_transcript(transcript_records, spawn_idx, agent_type, data_quality),
-            ))
+        if spawn.records is None:
+            data_quality[_DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE] += 1
+            continue
+        transcript_records = pricing.dedup_turns_by_request_id(spawn.records)
+        spawns.append(_OrchestratorSpawn(
+            spawn.spawn_idx,
+            _records_have_clean_marker_write(transcript_records),
+            _records_have_clean_marker_write(
+                transcript_records, _succeeded_tool_use_ids(transcript_records, skip_sidechain=False),
+            ),
+            _nested_dispatches_of_transcript(transcript_records, spawn.spawn_idx, agent_type, data_quality),
+        ))
     return spawns
 
 
@@ -597,7 +592,7 @@ def compute_author_outcomes(
         records = pricing.dedup_turns_by_request_id(raw_records)
         tool_result_index = _build_tool_result_index_map(records)
         code_review_rounds = _code_review_rounds(records)
-        orchestrator_spawns = _orchestrator_spawns(jsonl, records, code_review_rounds, agent_type, data_quality)
+        spawns = _orchestrator_spawns(jsonl, records, code_review_rounds, agent_type, data_quality)
         # Resolved once per session and reused for the round-number-mismatch
         # check, the possibly-swept check, and every round's own
         # classification below, instead of re-reading per lookup.
@@ -631,7 +626,7 @@ def compute_author_outcomes(
                 classification, matching_ledger_rows = None, []
             else:
                 round_rows = round_blocks[round_index] if round_index < len(round_blocks) else []
-                has_marker_write = _round_has_marker_write(records, open_idx, span_end, orchestrator_spawns)
+                has_marker_write = _round_has_marker_write(records, open_idx, span_end, spawns)
                 classification, matching_ledger_rows = _classify_round(
                     round_rows, has_marker_write, data_quality,
                 )
@@ -650,7 +645,7 @@ def compute_author_outcomes(
             (corpus._parse_ts(records[dispatch_idx].get("timestamp")), tool_result_index.get(tool_use_id))
             for tool_use_id, dispatch_idx in _agent_dispatch_tool_use_ids(records, agent_type, data_quality)
         ]
-        for spawn in orchestrator_spawns:
+        for spawn in spawns:
             dispatches.extend(spawn.nested_dispatches)
 
         for ts, completion_idx in dispatches:

@@ -273,9 +273,10 @@ once per sample because priming is shared. The priming prompt **forbids delegati
 context, not the parent's, defeating the warm-up purpose.
 
 **Session cleanup.** Session files are stored externally at `<config-dir>/projects/<hash>/` (`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`)
-where `<hash>` is the dispatch project's absolute path with `/` replaced by `-`. The
+where `<hash>` is the dispatch project's directory name, defined in `docs/transcript-analysis.md` § "Terms". The
 harness cleans this directory in its `finally` block for both warm and cold runs (cold
 runs also accumulate session files that `shutil.rmtree` on the tempdir does not reach).
+On macOS, `run_skill_evals.py`'s cleanup may leave its store, because its temp path runs through the `/var` symlink.
 
 **What behavioral-dispatch actually measures.** Native delegation propensity
 under a warmed context window, not skill-body efficacy — the model never
@@ -711,6 +712,55 @@ leaves the following:
 Tests: `evals/test_measure_main_session_rule_adherence.py` and
 `evals/test_main_session_rule_adherence_fixtures.py`, scripted launcher and
 recorded or synthetic streams, no live sessions.
+
+## Skill re-injection eval
+
+`measure_skill_reinjection.py` is a separate, hand-run instrument — not a skill
+eval. One headless `claude -p` session invokes two generated skills, then
+`/compact`. The script prints the length of each skill copy Claude Code
+re-attached after that compaction, and whether it cut that copy. It prints
+measurements, never a pass or fail. Its design is in
+[`.claude/plans/skill-char-cap.md`](../.claude/plans/skill-char-cap.md).
+This file's "Why local only — never CI" section applies: the run is one paid
+session.
+
+```bash
+scripts/venv-run.sh python3 evals/measure_skill_reinjection.py \
+  --budget-cap-usd <usd> --timeout-s <seconds> --json /tmp/skill-reinjection.json
+```
+
+Set both caps above the observed values under "Runtime cost" below. Both are
+required and have no default. Spend can pass the `--max-budget-usd` cap that
+`--budget-cap-usd` sets.
+
+The exit code is 0 whenever the script finishes without raising, even after a
+timeout or a failed session. Read `timed_out`, `exit_status` and each result's
+`subtype` in the report.
+
+`--timeout-s` bounds the `claude -p` session, not the script. `--help` prints
+how much longer the script can run, plus the analysis, so set any outer time
+limit above that. The outer limit must send SIGTERM: the script routes it into
+`KeyboardInterrupt`, which kills the child. SIGKILL cannot be routed, so it
+strands the child and the temporary project directory.
+
+The script never deletes the session's transcript store. It prints the store's
+path, and you delete that directory by hand once you have read the run. Check
+that it holds no other session before you delete it. The `--json` report holds
+that path and the run's stderr, so point it outside the repository.
+
+The run passes no `--model`, so the child uses the default model the CLI
+resolves, and the report's `model` field names it.
+
+Runtime cost: one run on 2026-12-05 (Claude Code 2.1.337, `claude-sonnet-5-5`)
+took 10.3 s and reported a final `total_cost_usd` of 0.1415. That figure
+belongs to `claude-sonnet-5-5` and does not carry over to another model.
+`total_cost_usd` is the nominal dollar unit described under "Costs are nominal
+dollars" in the "Main session rule adherence gate" section above, so under
+subscription auth it is a unit of account, not a charge. Whether the figure
+covers the `/compact` turn is unverified.
+
+Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
+synthetic transcripts, no live sessions.
 
 ## Review bench
 

@@ -14,6 +14,20 @@
 # committed and unmodified (historical), pass through silently — the
 # uncommitted-plan check is the built-in filter.
 #
+# A repo-root lookup that fails with any status but git's 128 denies every
+# gated call, ahead of the plan-file exemption above and the active marker
+# below (see `_lib_gate_repo_root_status_or_deny` in `_lib.sh`).
+#
+# Known gaps:
+# - For a Write, Edit or MultiEdit, the gate checks only the plans of the
+#   session cwd's work tree, and only when the write's path lies under that
+#   tree or cannot be resolved.
+# - The gate checks nothing when git answers the repo-root lookup with 128, as
+#   it does from a folder above several repositories, inside `.git`, in a bare
+#   repository and when the session cwd was removed or cannot be entered.
+# - The unreadable-plan deny does not escape the plan file's path in the shell
+#   commands it suggests.
+#
 # Two-marker pattern:
 # - Active marker (~/.claude/.plan-review-active.d/<session_id>):
 #   content = Claude session PID. Written by /plan-review at step 0;
@@ -39,7 +53,7 @@
 #   parallel sessions from overwriting each other's markers. The read below
 #   globs across it, because the stored hash — not the filename — is what
 #   proves the review covered this state. Reading the session key as an
-#   authorization predicate denies a resumed session (new session_id) a review
+#   authorization predicate denies a forked or fresh session (new session_id) a review
 #   it already completed.
 #
 # Defense-in-depth: the hook filters its own input by tool name; do not
@@ -93,6 +107,8 @@ TARGET_PATH="$FILE_PATH"
 
 # Not in a git repo — can't check for plan files or key the marker.
 REPO_ROOT=$(_lib_capped git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)
+REPO_ROOT_STATUS=$?
+_lib_gate_repo_root_status_or_deny "$REPO_ROOT_STATUS"
 if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi

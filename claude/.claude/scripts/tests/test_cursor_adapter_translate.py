@@ -15,6 +15,8 @@ from types import SimpleNamespace
 import pytest
 from helpers import CLAUDE_DIR, HOOKS_DIR, is_helper_library, run_hook, run_hook_reason
 
+from ._cursor_gates_helpers import DELETE_CASES
+
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in test_diff_size_ack.py.
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402
@@ -1355,17 +1357,6 @@ class TestParityExceptions:
 
 # --- Delete and Write translation ---
 
-DELETE_CASES = {
-    "space": "dir with space/file name.txt",
-    "single-quote": "it's/a file.txt",
-    "double-quote": 'say "hi"/file.txt',
-    "command-substitution": "$(touch pwned)/file.txt",
-    "backtick": "`touch pwned`/file.txt",
-    "newline": "line\nbreak/file.txt",
-    "leading-dash": "-rf",
-    "glob": "*?[a-z]/file*.txt",
-    "non-ascii": "d\u00e9j\u00e0/\u30d5\u30a1\u30a4\u30eb.txt",
-}
 DELETE_CASE_IDS = list(DELETE_CASES)
 # The nine quoting classes the Delete cases cover, each as a test on a path.
 # Written apart from DELETE_CASES so a dropped case fails.

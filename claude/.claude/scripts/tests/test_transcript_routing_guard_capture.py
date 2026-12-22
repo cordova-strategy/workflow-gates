@@ -15,6 +15,7 @@ import textwrap
 import threading
 import weakref
 from argparse import Namespace
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -38,6 +39,7 @@ from ._review_round_corpus_helpers import (
 from ._review_round_helpers import _SONNET, _marker_write_use
 from ._routing_guard_helpers import (
     _BANNER_PROVENANCE_SENTENCE,
+    _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL,
     _JQ_ABSENT,
     _JQ_ABSENT_SKIP_REASON,
     _LOG_FILE_NAME,
@@ -72,6 +74,14 @@ from ._routing_guard_helpers import (
     _strings_the_output_must_not_name,
     _write_log,
     _write_noisy_config_state_file,
+)
+from ._transcript_archive_helpers import (
+    ARCHIVE_GAP_NOTE,
+    BANNER_PREFIX,
+    build_archive_home,
+    refusal_line,
+    spy_on_parsed_reads,
+    write_archive_file,
 )
 from .conftest import (
     _agent_use,
@@ -2392,6 +2402,47 @@ class TestScope:
         assert "note line 1: captured" in outcome.out
         assert "note line 2: missing (no-records)" in outcome.out
 
+    def test_an_orphaned_worktree_slug_only_the_archive_holds_is_captured_and_a_wanted_slug_counts_per_directory(
+        self, world, capsys, monkeypatch, tmp_path,
+    ):
+        home = build_archive_home(tmp_path, monkeypatch)
+        orphan_slug = world.main_slug + _WORKTREE_INFIX + "removed-worktree"
+        for slug, branch, session_id in (
+            (orphan_slug, "branch-orphan", "sess-o"), (world.main_slug + "-fork", "branch-fork", "sess-f"),
+            (world.main_slug, _BRANCH, "sess-archived-main"),
+        ):
+            write_archive_file(
+                home, world.config_dir, f"{slug}/{session_id}.jsonl",
+                [{"sessionId": session_id, **rec} for rec in _clean_loop(branch, tag=session_id)],
+            )
+            _append_log_rows(world.config_dir, _log_row(session_id, **_KEYS_OFF))
+        _write_session(world, _clean_loop(_BRANCH, tag="m"), session_id="sess-live-main", log=_KEYS_OFF)
+        _write_note(world, _note_line(world.config_dir, "branch-orphan"), _note_line(world.config_dir, "branch-fork"))
+
+        capture_scope = routing_guard._capture_scope(world.projects, Counter())
+        outcome = _run(capsys, world)
+
+        assert capture_scope.slugs == [world.main_slug, orphan_slug]
+        assert capture_scope.project_dir_count == 3
+        assert outcome.code == 3
+        assert "note line 1: captured" in outcome.out
+        assert "note line 2: missing (no-records)" in outcome.out
+
+    def test_an_unmarked_archive_root_refuses_after_the_banner_and_before_any_session_is_read(
+        self, world, capsys, monkeypatch, tmp_path,
+    ):
+        build_archive_home(tmp_path, monkeypatch, "empty")
+        _write_session(world, _clean_loop(), log=_KEYS_OFF)
+        _write_note(world, _note_line(world.config_dir, _BRANCH))
+        parsed_reads = spy_on_parsed_reads(monkeypatch)
+
+        outcome = _run(capsys, world)
+
+        assert outcome.code == 1
+        assert outcome.out.startswith(BANNER_PREFIX)
+        assert outcome.err == refusal_line("unmounted") + "\n"
+        assert parsed_reads == []
+
     def test_a_cwd_outside_any_repo_gets_scopes_own_exit_1(self, world, capsys, monkeypatch, tmp_path):
         nowhere = tmp_path / "nowhere"
         nowhere.mkdir()
@@ -2417,10 +2468,31 @@ class TestScope:
         outcome = _run(capsys, world)
 
         assert outcome.code == 1
+        assert _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL in outcome.err
         assert not any(path.endswith(".jsonl") for path in spies.opened_paths())
         assert _published_files(world) == []
         combined = outcome.out + outcome.err
         for identifying_text in (str(world.repo), str(other_checkout), world.main_slug, "other-checkout"):
+            assert identifying_text not in combined
+
+    def test_a_run_from_a_sibling_checkout_sharing_the_slug_exits_1_reads_no_session_and_names_neither_path(
+        self, world, capsys, monkeypatch,
+    ):
+        sibling_checkout = Path(f"{world.repo.parent}_{world.repo.name}")
+        assert scope._path_to_project_slug(str(sibling_checkout)) == world.main_slug
+        monkeypatch.setattr(routing_guard, "_CHECKOUT_ROOT", sibling_checkout)
+        _write_session(world, _clean_loop())
+        _write_note(world, _note_line(world.config_dir, _BRANCH))
+        spies = _install_path_spies(monkeypatch)
+
+        outcome = _run(capsys, world)
+
+        assert outcome.code == 1
+        assert _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL in outcome.err
+        assert not any(path.endswith(".jsonl") for path in spies.opened_paths())
+        assert _published_files(world) == []
+        combined = outcome.out + outcome.err
+        for identifying_text in (str(world.repo), str(sibling_checkout), world.main_slug):
             assert identifying_text not in combined
 
     def test_a_run_from_a_linked_worktree_of_the_checkout_passes_the_check(self, world, capsys, monkeypatch):
@@ -2447,6 +2519,7 @@ class TestScope:
 
         assert outcome.code == 2
         assert "Nothing was published" in outcome.err
+        assert ARCHIVE_GAP_NOTE in outcome.err
         assert _published_files(world) == []
         assert str(world.projects) not in outcome.err
 

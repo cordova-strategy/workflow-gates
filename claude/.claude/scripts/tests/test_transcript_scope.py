@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from helpers import SLUG_PAIRS
 from transcript_analysis import buckets, corpus, cost, scope, skill_invocation
 
 from .conftest import (
@@ -437,19 +438,28 @@ class TestResolveProjectScope:
 class TestPathToProjectSlug:
     """The slug transform and its known, accepted lossiness."""
 
-    def test_main_repo_path(self):
-        assert scope._path_to_project_slug("/home/<user>/repo") == "-home-<user>-repo"
+    @pytest.mark.parametrize(
+        ("path", "expected_name"),
+        [
+            *SLUG_PAIRS,
+            ("/w/repo/.claude/worktrees/b", "-w-repo--claude-worktrees-b"),
+        ],
+    )
+    def test_each_probed_character_other_than_an_ascii_letter_or_digit_becomes_a_dash(self, path, expected_name):
+        assert scope._path_to_project_slug(path) == expected_name
 
-    def test_worktree_path(self):
-        assert (scope._path_to_project_slug("/home/<user>/repo/.claude/worktrees/b")
-                == "-home-<user>-repo--claude-worktrees-b")
-
-    def test_known_slug_collision_is_accepted(self):
-        """`/` and `.` both map to `-`, so distinct paths can collapse to one slug.
-        This is Claude Code's own dir-naming scheme, not ours to change; the repo
-        scoping accepts this residual (see _repo_scoped_project_slugs). Pinned so a
-        later refactor cannot silently assume injectivity."""
-        assert scope._path_to_project_slug("/home/<user>/a/b") == scope._path_to_project_slug("/home/<user>/a.b")
+    @pytest.mark.parametrize(
+        ("path", "colliding_path"),
+        [
+            ("/w/my_app", "/w/my-app"),
+            ("/w/my app", "/w/my-app"),
+        ],
+    )
+    def test_known_slug_collision_is_accepted(self, path, colliding_path):
+        """The rule maps a character other than an ASCII letter or digit to `-`, so distinct paths can collapse to one slug.
+        This is Claude Code's own dir-naming scheme, not ours to change; the repo scoping accepts this residual
+        (see _repo_scoped_project_slugs). Pinned so a later refactor cannot silently assume injectivity."""
+        assert scope._path_to_project_slug(path) == scope._path_to_project_slug(colliding_path)
 
 
 class TestThisRepoUnionsAcrossRoots:
@@ -508,11 +518,39 @@ class TestThisRepoUnionsAcrossRoots:
         assert branches_seen == {"from-root-a", "from-root-b"}
         assert "foreign-branch" not in branches_seen
 
+    def test_slug_match_excludes_a_sibling_directory_whose_name_extends_the_slug(self, tmp_path):
+        """The name match is equality: a slug plus a suffix, or a strict prefix of the slug, is a different project."""
+        root = tmp_path / "acct"
+        exact_dir = root / "-r-main"
+        near_miss_sibling = root / "-r-main-fork"
+        parent_path_sibling = root / "-r"
+        for project_dir in (exact_dir, near_miss_sibling, parent_path_sibling):
+            project_dir.mkdir(parents=True)
+        _write_jsonl(exact_dir / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-exact-dir")])
+        _write_jsonl(near_miss_sibling / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-near-miss-sibling")])
+        _write_jsonl(parent_path_sibling / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-parent-path-dir")])
+        sessions = list(scope._iter_scoped_sessions(["-r-main"], False, roots=[root]))
+        branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
+        assert branches_seen == {"from-exact-dir"}
+
+    def test_slug_is_matched_as_a_literal_name_not_a_glob(self, tmp_path):
+        """A slug holding `*` selects only that exact name: the iterator's literal-name contract for caller-supplied slugs."""
+        root = tmp_path / "acct"
+        literal_dir = root / "-r*-main"
+        glob_sibling = root / "-rX-main"
+        literal_dir.mkdir(parents=True)
+        glob_sibling.mkdir(parents=True)
+        _write_jsonl(literal_dir / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-literal-dir")])
+        _write_jsonl(glob_sibling / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-glob-sibling")])
+        sessions = list(scope._iter_scoped_sessions(["-r*-main"], False, roots=[root]))
+        branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
+        assert branches_seen == {"from-literal-dir"}
+
     def test_this_repo_slug_collision_admits_foreign_project_with_identical_slug(
         self, tmp_path, monkeypatch
     ):
-        """Pins a known, accepted residual risk: the slug mapping [/.]→- is
-        not injective, so /a/b.c and /a/b/c collide, not a bug to fix here.
+        """Pins a known, accepted residual risk: the slug mapping of every character other than an
+        ASCII letter or digit to `-` is not injective, so /a/b_c and /a/b/c collide, not a bug to fix here.
         _iter_scoped_sessions matches by basename equality alone, so it
         cannot distinguish this repo's own project dir from a foreign
         account's unrelated project dir that happens to collide onto the
@@ -520,7 +558,7 @@ class TestThisRepoUnionsAcrossRoots:
         slug derivation that silently alters this posture, in either
         direction, must fail this test."""
         this_repo_slug = scope._path_to_project_slug("/a/b/c")
-        foreign_path_slug = scope._path_to_project_slug("/a/b.c")
+        foreign_path_slug = scope._path_to_project_slug("/a/b_c")
         assert this_repo_slug == foreign_path_slug == "-a-b-c"  # the collision this test pins
 
         root_a = tmp_path / "acct-a"

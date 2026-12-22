@@ -62,11 +62,15 @@ from ._cursor_payloads import (
     make_linked_worktree,
     worktree_lock_text,
 )
+from ._review_ledger_helpers import _append_args
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
+    _GIT_WORKTREE_UNLOCK_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
+    _evicted_lock_claim_name,
+    _held_by_live_process_deny_text,
     _locked_file_bytes,
     _seed_session,
 )
@@ -77,7 +81,6 @@ from .test_lib_worktree_collision_guard import (
     _install_failing_ps,
     _run_lock_is_mine,
 )
-from .test_review_ledger_script import _append_args
 
 SNAPSHOT_HOOKS_DIR_ENV = "IDENTITY_SNAPSHOT_HOOKS_DIR"
 
@@ -1313,7 +1316,7 @@ def _assert_live_holder_deny_text(
     assert "cursor" not in text.lower()
     assert "claude" not in text.lower()
     assert _DEFER_TO_ENGINEER_TEXT in text
-    assert "git worktree unlock" not in text
+    assert _GIT_WORKTREE_UNLOCK_TEXT not in text
 
 
 def _guard(scene: Scene, worktree: Path, common_dir: str, payload: dict, *, claudecode: bool = False):
@@ -1422,7 +1425,7 @@ class TestSessionKeyedGuard:
         worktree, common_dir = make_linked_worktree(tmp_path)
         dead_pid = _dead_pid()
         _hold_lock(worktree, dead_pid, PARENT_CONVERSATION_ID)
-        Path(_git_dir(worktree), f"claude-evicted-lock-{dead_pid}-{PARENT_CONVERSATION_ID}").write_text("spent\n")
+        Path(_git_dir(worktree), _evicted_lock_claim_name(dead_pid, PARENT_CONVERSATION_ID)).write_text("spent\n")
 
         result = _guard(scene, worktree, common_dir, _cursor_payload(CONVERSATION_ID))
 
@@ -1431,18 +1434,20 @@ class TestSessionKeyedGuard:
         assert worktree_lock_text(worktree) == f"claude-code pid {dead_pid} session {PARENT_CONVERSATION_ID}"
 
     @pytest.mark.parametrize(
-        ("lock_text", "named_holder"),
+        ("lock_text", "named_session_id"),
         [
             pytest.param(
                 lambda pid: f"claude-code pid {pid} session {GUARD_LOCK_HOLDER_SESSION}",
-                lambda pid: f"pid {pid}, session {GUARD_LOCK_HOLDER_SESSION}",
+                GUARD_LOCK_HOLDER_SESSION,
                 id="guard-lock-with-session",
             ),
-            pytest.param(lambda pid: f"claude-code pid {pid}", lambda pid: f"pid {pid}", id="guard-lock-without-session"),
-            pytest.param(_build_harness_lock_reason, lambda pid: f"pid {pid}", id="harness-lock"),
+            pytest.param(lambda pid: f"claude-code pid {pid}", None, id="guard-lock-without-session"),
+            pytest.param(_build_harness_lock_reason, None, id="harness-lock"),
         ],
     )
-    def test_a_live_holder_is_named_in_a_deferring_deny_to_a_session_keyed_caller(self, tmp_path, lock_text, named_holder):
+    def test_a_live_holder_is_named_in_a_deferring_deny_to_a_session_keyed_caller(
+        self, tmp_path, lock_text, named_session_id
+    ):
         """A harness lock records no session, so the deny names the pid alone, as for an old-format guard lock."""
         scene = make_scene(tmp_path, ("Cursor",))
         worktree, common_dir = make_linked_worktree(tmp_path)
@@ -1452,7 +1457,8 @@ class TestSessionKeyedGuard:
 
         result = _guard(scene, worktree, common_dir, _cursor_payload(CONVERSATION_ID))
 
-        expected = f"this worktree is held by a live process ({named_holder(holder_pid)}) — {_DEFER_TO_ENGINEER_TEXT}"
+        holder_text = _held_by_live_process_deny_text(holder_pid, named_session_id)
+        expected = f"this worktree is {holder_text} — {_DEFER_TO_ENGINEER_TEXT}"
         assert (result.returncode, result.stdout) == (1, expected)
         assert _locked_file_bytes(worktree) == lock_before
 
@@ -1559,7 +1565,7 @@ class TestWorktreeGatesRunWhole:
 
         assert result.returncode == 0, result
         deny_reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-        assert f"held by a live process (pid {scene.tree.nearest_pid})" in deny_reason
+        assert _held_by_live_process_deny_text(scene.tree.nearest_pid) in deny_reason
         assert _DEFER_TO_ENGINEER_TEXT in deny_reason
         assert _locked_file_bytes(worktree) == lock_before
 

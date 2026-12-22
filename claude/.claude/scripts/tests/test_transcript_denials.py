@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, bash_input, build_path_without, run_hook_reason, skill_input
+from helpers import HOOKS_DIR, SKILL_CHARACTER_CAP, bash_input, build_path_without, init_git_repo, run_hook_reason, skill_input
 from transcript_analysis import (
     denials,
 )
@@ -447,27 +447,27 @@ class TestDenialHookLabelEnumerationRealHooks:
         assert denials._denial_hook_label("", message) == "CLAUDE.md length"
 
     def test_skill_md_over_limit_produces_enumerated_label(self, tmp_path):
-        """check-skill-length.sh's real 'grew past their per-skill limit' deny
-        path, mirroring test_check_skill_length.py's own git-repo fixture
-        pattern."""
+        """check-skill-length.sh's real 'grew past their limit' deny path,
+        mirroring test_check_skill_length.py's own git-repo fixture pattern.
+        The reason carries no cause marker, so it classifies behavioral."""
         repo = tmp_path / "repo"
         skill_dir = repo / "claude-skills" / "skills" / "my-skill"
         skill_dir.mkdir(parents=True)
-        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
-        subprocess.run(["git", "config", "user.name", "test"], cwd=repo, check=True)
+        init_git_repo(repo)
         skill_md = skill_dir / "SKILL.md"
         skill_path = "claude-skills/skills/my-skill/SKILL.md"
-        skill_md.write_text("\n".join(f"line {i}" for i in range(190)) + "\n")
+        skill_md.write_text("x" * (SKILL_CHARACTER_CAP - 11) + "\n")  # 10 characters under the cap, newline included
         subprocess.run(["git", "add", skill_path], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
-        skill_md.write_text("\n".join(f"line {i}" for i in range(201)) + "\n")
+        skill_md.write_text("x" * SKILL_CHARACTER_CAP + "\n")  # one character past the cap, newline included
         subprocess.run(["git", "add", skill_path], cwd=repo, check=True)
         message = run_hook_reason(
             HOOKS_DIR / "check-skill-length.sh", bash_input("git commit -m foo"), cwd=repo,
         )
         assert message is not None
+        assert f"{SKILL_CHARACTER_CAP + 1} characters" in message
         assert denials._denial_hook_label("", message) == "skill length"
+        assert denials._denial_cause_kind(message) == "behavioral"
 
     def test_claude_md_commit_detection_fail_closed_produces_enumerated_label(self, tmp_path):
         """check-claude-md-length.sh's commit-detection fail-closed path (sed
@@ -725,7 +725,11 @@ class TestDenyGateLabelConformance:
         shape a copy-paste-from-history edit would produce — must be flagged
         by clause (e)."""
         original = (HOOKS_DIR / "check-skill-length.sh").read_text()
-        original_message = "one or more SKILL.md files grew past their per-skill limit."
+        original_message = (
+            "one or more skill files grew past their limit. A SKILL.md is counted in characters over the whole file,"
+            " frontmatter included, and its cap sits a margin below the length at which Claude Code cuts a skill it"
+            " re-attaches after a compaction, so a skill past the cap can lose its later steps."
+        )
         mutated = original.replace(
             f'"{original_message}"',
             f'"Blocked by skill length gate: {original_message}"',

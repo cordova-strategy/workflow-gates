@@ -2,15 +2,18 @@
 so a fixture that comes to depend on the shim fails here first."""
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
-from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, redaction, scope
+from helpers import ARCHIVE_FREE_HOME
+from transcript_analysis import archived_sessions, corpus, cost_ledger, ledger_common, pr_cost_ledger, redaction, scope
 
 from .conftest import (
     OTHER_REPOSITORY_CANARY_SKILL,
     _pin_transcript_corpus_lookups,
     _table_cols,
     _this_repo_args,
+    archive_free_env,
     init_repository_tracking,
     init_repository_tracking_canary_skill,
 )
@@ -46,6 +49,43 @@ class TestAutouseIsolationAppliesTheCorpusPin:
     def test_ledger_paths_are_unset_in_the_test_body(self):
         assert "PR_COST_LEDGER_PATH" not in os.environ
         assert "COST_LEDGER_PATH" not in os.environ
+
+
+class TestAutouseIsolationPinsTheTranscriptArchive:
+    """The class-scoped fixture fills one kept archive and one registry entry before the function-scoped autouse
+    fixture runs, so only that fixture's own call can leave the test body with both empty."""
+
+    @pytest.fixture(scope="class", autouse=True)
+    def _archive_state_filled_before_autouse_isolation(self):
+        kept_archive = archived_sessions.RootArchive(archived_sessions.ArchiveOutcome.NONE, Path("/zz-config"), Path("/zz-root"))
+        with pytest.MonkeyPatch.context() as class_scoped_monkeypatch:
+            class_scoped_monkeypatch.setitem(archived_sessions._KEPT_ARCHIVES, Path("/zz-config"), kept_archive)
+            class_scoped_monkeypatch.setitem(corpus._ARCHIVED_GENERATIONS, Path("/zz-plain"), Path("/zz-generation"))
+            yield
+
+    def test_both_are_empty_and_the_archive_home_is_archive_free_in_the_test_body(self):
+        assert archived_sessions._KEPT_ARCHIVES == {}
+        assert corpus._ARCHIVED_GENERATIONS == {}
+        assert scope._archive_home() == ARCHIVE_FREE_HOME
+
+
+@pytest.mark.parametrize("form", ["no-home", "inherited-home", "default-form", "home-the-caller-chose"])
+def test_archive_free_env_replaces_an_absent_or_inherited_home_and_keeps_a_chosen_one(monkeypatch, form):
+    monkeypatch.setenv("HOME", "/zz-inherited-home")
+    passed = {
+        "no-home": {"PATH": "/zz-bin"},
+        "inherited-home": {"PATH": "/zz-bin", "HOME": "/zz-inherited-home"},
+        "default-form": None,
+        "home-the-caller-chose": {"PATH": "/zz-bin", "HOME": "/zz-chosen-home"},
+    }[form]
+    snapshot = None if passed is None else dict(passed)
+
+    result = archive_free_env() if passed is None else archive_free_env(passed)
+
+    assert result["HOME"] == ("/zz-chosen-home" if form == "home-the-caller-chose" else ARCHIVE_FREE_HOME)
+    assert result is not passed
+    assert passed == snapshot
+    assert os.environ["HOME"] == "/zz-inherited-home"
 
 
 def test_fake_projects_patches_every_config_dir_binding_without_a_shim(fake_projects, tmp_path):

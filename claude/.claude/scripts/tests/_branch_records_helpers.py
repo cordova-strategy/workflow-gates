@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, real_binary_shim_env, write_prewarmed_stub
+from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, project_slug, real_binary_shim_env, write_prewarmed_stub
 
 from .conftest import (
     _INHERITED_GIT_VARIABLES,
@@ -150,12 +150,14 @@ def build_archive_env(
     create_sentinel: bool = True,
     root_symlink_target: Path | None = None,
     create_symlink_target: bool = True,
+    root_ancestor_is_file: bool = False,
     home_name: str = "archive_home",
 ) -> dict[str, str]:
     """An environment whose HOME and CLAUDE_CONFIG_DIR sit under `tmp_path`.
 
     `root_symlink_target` holds the sentinel instead of the root.
     `create_symlink_target=False` leaves the root dangling, so no sentinel can exist.
+    `root_ancestor_is_file=True` makes the top directory of the root's relative path a regular file.
     """
     home = tmp_path / home_name
     resolved_config_dir = config_dir if config_dir is not None else tmp_path / "archive_config"
@@ -172,6 +174,9 @@ def build_archive_env(
     env["HOME"] = str(home)
     env["CLAUDE_CONFIG_DIR"] = str(resolved_config_dir)
     root = archive_root(env)
+    if root_ancestor_is_file:
+        assert not create_root, "a root cannot exist beneath a regular file"
+        (home / ARCHIVE_ROOT_RELATIVE_PATH.parts[0]).write_text("")
     if create_root:
         root_resolves = root_symlink_target is None or create_symlink_target
         if root_symlink_target is None:
@@ -644,8 +649,9 @@ def real_form_arguments(folder: Path, named: bool, mount_point_of: Callable[[Pat
 
 
 def snapshot_tree(root: Path) -> dict[str, tuple]:
-    """The no-write oracle for a refusal or a `--check`: equal snapshots before and after mean nothing changed.
+    """Equal snapshots mean no entry was added, removed or changed in kind, mode, link target or content.
 
+    An entry created and then removed, or rewritten with the same bytes, leaves the snapshots equal.
     An absent `root` gives an empty snapshot.
     """
     entries: dict[str, tuple] = {}
@@ -713,11 +719,6 @@ def assert_no_group_or_other_permission_bits(directory: Path, *, must_exist: boo
             continue
         mode = stat.S_IMODE(info.st_mode)
         assert mode & 0o077 == 0, f"{path} has mode {oct(mode)}"
-
-
-def project_slug(worktree: str | Path) -> str:
-    """The directory name Claude Code gives a session started in `worktree`."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
 
 
 def seed_transcripts(config_dir: Path, worktree: str | Path, files: dict[str, bytes]) -> Path:

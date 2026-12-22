@@ -134,7 +134,7 @@ For transcript copies:
 With the key on, each cleanup script copies a worktree's session transcripts into the archive before it removes the worktree. No original is deleted.
 
 - Layout and content: `<account directory>/projects/<slug>/`, where `<slug>` is the worktree path that `git worktree list --porcelain` prints, with every character other than an ASCII letter or digit written as `-`.
-  - A path with a non-ASCII character is not confirmed to match the slug Claude Code uses, so its sessions can be missed with no message.
+  - A path with `é` matched the slug Claude Code uses in a UTF-8 locale, where bash writes one `-` per character. The C locale writes one `-` per byte, so the copy misses that path's sessions with no message. A character outside the Basic Multilingual Plane is not confirmed to match.
   - The copy holds every regular file under `<config dir>/projects/<slug>/` except that directory's own `memory/` and every `tool-results/` directory: each `<id>.jsonl`, each subagent transcript under `<id>/subagents/` and each `.meta.json`.
   - These files hold prompts, replies, the tool output a transcript records and anything pasted. They persist regardless of `cleanupPeriodDays`.
   - Tool output over the harness's inline limit is saved to a file under `tool-results/`, which the copy omits. Depending on the tool, a transcript records all or nearly all of it, or only part, and the `cleanupPeriodDays` sweep may delete the part it lacks.
@@ -169,7 +169,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
   - A transcript whose move takes over 5 seconds fails at every run, and the cap kill leaves a truncated file at the archive name, so the repair above never completes.
   - One exit: keep `projects/` on the account directory's volume, as linking the whole archive root in Setup does, so the move is a rename.
   - "Verified" means the staging copy read back equal to the original before the move, not durable on disk.
-- No script restores from or backfills the archive, and no `transcript-analysis.py` command reads the location.
+- No script restores from or backfills the archive. The `transcript-analysis.py` commands read the copies (`docs/transcript-analysis.md` § "Archived transcripts").
 
 ## Ledger copies
 
@@ -196,7 +196,7 @@ With the key on, the retention sweep copies each stale regular `review-narrative
 - `append` sweeps at a fixed 30 days, and `clear-stale` sweeps at Claude Code's `cleanupPeriodDays` setting, floored at 30. When the setting is above 30, `clear-stale` lists only files older than that window. To list the files `append` is keeping, run `find <config-dir>/review-narrative-ledger -name '*.jsonl' -mtime +30`.
 - `--dry-run` copies nothing and prints no stderr line. It previews the archive state and the files due, not whether each copy will succeed.
 - A copy holds every field of each ledger row, including the finding text, the rationale and the engineer's verbatim decision quote, for every repo on the account. A copy has no 30-day deletion bound. Once the sweep removes a source, the archive holds the only copy, and only a hand removal clears it.
-- To stop ledger copies, set `agent_branch_records` to false. There is no ledger-only or transcript-only switch, and the same key stops worktree snapshots and transcript copies. Copies already made stay until removed by hand. With the key false, the next sweep deletes every due ledger file with no copy, including files kept because the archive was unavailable, so fix the archive instead if those rows matter.
+- To stop ledger copies, set `agent_branch_records` to false. There is no ledger-only or transcript-only switch, and the same key stops worktree snapshots and transcript copies. Copies already made stay until removed by hand, and the `transcript-analysis.py` commands keep reading the transcript copies already made. With the key false, the next sweep deletes every due ledger file with no copy, including files kept because the archive was unavailable, so fix the archive instead if those rows matter.
 - See "Fail direction" for how the key is read.
 
 ## Known limits

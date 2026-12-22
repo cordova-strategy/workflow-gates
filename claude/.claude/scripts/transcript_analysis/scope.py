@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -34,6 +34,7 @@ from _config_dir import (
     declared_roots_file_state,
     declared_transcript_roots,
 )
+from transcript_analysis import archived_sessions, corpus
 from transcript_analysis.corpus import (
     _parse_ts,
     _projects_glob_steps_to_parent,
@@ -83,14 +84,15 @@ def _projects_dir() -> Path:
 
 
 def _path_to_project_slug(path: str) -> str:
-    """Map an absolute path to Claude Code's project-directory slug.
+    """The name Claude Code gives the project directory of a session started in `path`.
 
-    Claude Code names each project dir under ~/.claude/projects/ by taking the
-    session's cwd and replacing every '/' and '.' with '-'. Verified against real
-    dirs: /home/<user>/repo -> -home-<user>-repo;
-    /home/<user>/repo/.claude/worktrees/b -> -home-<user>-repo--claude-worktrees-b.
+    `_branch-records-lib.sh` writes the same rule for an ASCII path, and for a non-ASCII path in a UTF-8 locale.
+    `test_transcript_scope.py` and the transcript-archive tests pin this function and that writer to one set of shared names.
+    The `--projects` fallback recipe in the "Scoping to this repo" section of `docs/transcript-analysis.md`
+    computes the rule a third time, and no test pins it.
+    Claude Code shortens a name past 200 characters with a suffix this function does not compute.
     """
-    return re.sub(r"[/.]", "-", path)
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
 def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[str]:
@@ -99,19 +101,25 @@ def _repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[
     This is the minimization control for any caller (`command_label`) that must
     scope a transcript read to this repo, since transcripts under
     ~/.claude/projects/ span every project on the machine. Scoping the read to
-    this repository — by *identity*, via `git worktree list`, matched as exact dir
-    names — keeps other projects' own sessions out of the read. It bounds
+    this repository — via `git worktree list`, matched as exact dir names — keeps
+    other projects' sessions out of the read. The match is on the directory name,
+    not on the repository: a checkout whose path maps to the same name as one of
+    this repo's worktrees is read as this repo's (see the "Other clones of this
+    repo" bullet under "What `--this-repo` does not cover" in
+    `docs/transcript-analysis.md`). It bounds
     projects, not accounts: a caller that reads every declared account still
     pools them, so its output is local-only. A subagent file
     under an in-repo session is read regardless of the repo the subagent worked
     in, so scoping alone does not bound skill names under `--include-subagents`.
     The scope is deliberately not a path glob: a `<slug>*`-style match scopes by where a dir
     sits in the path string, which a foreign repo cloned under this repo's
-    worktrees/, a sibling `<repo>-fork`, or a lossy-slug collision all defeat. A
+    worktrees/ or a sibling `<repo>-fork` defeats. A
     session started in a repo *subdirectory* is a known exception this exactness
     does not cover: its project dir is slugged from that subdirectory path and
     is string-unequal to every worktree-root slug, so it is silently excluded —
     the documented prefix-glob fallback covers that case instead.
+    A caller that passes include_removed_worktrees to _resolve_project_scope adds a name-prefix match on
+    top of this list through _with_removed_worktree_slugs.
 
     Fails closed (SystemExit) rather than returning a machine-wide scope whenever
     the environment is not a recognizable git worktree of this repo — a silent
@@ -207,6 +215,20 @@ def _repo_worktree_paths(command_label: str) -> list[str]:
         sys.exit(1)
 
     return worktree_paths
+
+
+# The slug segment Claude Code produces for a path's `/.claude/worktrees/` component.
+_WORKTREE_SLUG_INFIX = "--claude-worktrees-"
+
+
+def _with_removed_worktree_slugs(live_slugs: Sequence[str], project_dir_names: Iterable[str]) -> list[str]:
+    """This checkout's worktree slugs plus every name under its main worktree's .claude/worktrees/ slug prefix,
+    so a removed worktree's sessions stay in scope. A foreign checkout under that directory matches too, and so
+    does a path whose slug collides with the prefix.
+    """
+    removed_prefix = live_slugs[0] + _WORKTREE_SLUG_INFIX
+    removed_slugs = [name for name in project_dir_names if name.startswith(removed_prefix) and name != removed_prefix]
+    return list(dict.fromkeys([*live_slugs, *removed_slugs]))
 
 
 def _path_stripped_scan_error(exc: OSError) -> OSError:
@@ -377,64 +399,101 @@ def _iter_project_dir_sessions(
                 yield jsonl, records
 
 
+def _archive_home() -> str:
+    """The HOME the archive lookups use. An unset HOME reads as empty, as the writer's `${HOME:-}` does."""
+    return os.environ.get("HOME", "")
+
+
+def resolve_transcript_archives(roots: Sequence[Path]) -> list[archived_sessions.RootArchive]:
+    """Each root's transcript archive, exiting with a refusal before any session is read when one cannot be used."""
+    return archived_sessions.resolve_root_archives(roots, _archive_home())
+
+
+def classify_transcript_archives(roots: Sequence[Path]) -> list[archived_sessions.RootArchive]:
+    """`resolve_transcript_archives` without the exit, for a caller that handles a refusing archive itself."""
+    return archived_sessions.classify_root_archives(roots, _archive_home())
+
+
 def _iter_scoped_sessions(
     slugs: list[str], include_subagents: bool, roots: Sequence[Path] | None = None,
     *, scan_gaps: Counter[str] | None = None,
-):
+) -> Iterator[tuple[Path, list[dict]]]:
     """Yield sessions from an explicit set of exact project-dir slugs.
+
+    A plain function, not a generator, so a refusing transcript archive exits
+    here, before the caller reads a session or prints a `scanning root` line.
 
     Matching is by identity, not location: enumerate the directory names under
     each root in `roots` (default: PROJECTS_DIR alone, so every caller other
     than cost's --config-dir is unaffected) and keep only those whose name is
     string-equal to one of the scoped slugs. This deliberately does NOT route
-    the slug through Path.glob — a slug containing a glob metacharacter (a
-    `*`/`?`/`[` in the machine's home or username path) would otherwise be
-    interpreted as a wildcard and could widen the match beyond this repo's own
-    worktrees. Visiting each directory at most once (by resolved real path,
+    the slug through Path.glob, so a name is never read as a wildcard.
+    Visiting each directory at most once (by resolved real path,
     spanning every root — covers a root nested inside another, not just two
     identical roots) also makes double-counting impossible.
-
-    A root that raises OSError while being listed (an unreadable directory,
-    not merely a missing one — `root.is_dir()` above only requires the
-    *parent* to be searchable) is reported to stderr and skipped, not
-    propagated: this function has no `redact` parameter of its own (unlike
-    cost's per-root diagnostic), so the reported detail always omits the raw
-    path — an OSError's `strerror` (e.g. "Permission denied"), never
-    `str(exc)`, which embeds the offending path.
     """
     if roots is None:
         roots = (_projects_dir(),)
+    return _scoped_sessions(slugs, include_subagents, roots, resolve_transcript_archives(roots), scan_gaps)
+
+
+def _scoped_sessions(
+    slugs: list[str], include_subagents: bool, roots: Sequence[Path],
+    archives: Sequence[archived_sessions.RootArchive], scan_gaps: Counter[str] | None,
+) -> Iterator[tuple[Path, list[dict]]]:
     wanted = set(slugs)
     visited_dirs: set[Path] = set()
+    yielded_by_root: dict[Path, set[tuple[str, str]]] = {}
     multi_root = len(roots) > 1
     # Ordinal, not scan-order index: the same physical root must read as the
     # same account-N here as in every other multi-root diagnostic in this
     # file (_cost_report's per-root summary, --by-project's account column).
     ordinals = _redaction_ordinals(roots) if multi_root else {}
-    for root in roots:
+    for root, archive in zip(roots, archives, strict=True):
+        resolved_root = root.resolve()
         if multi_root:
             # No path in this line: neither function knows whether its caller
             # is a --redact context (cost's own per-root diagnostic handles
             # that separately) -- an unconditional raw config-dir path here
             # would leak account/client identity a redacted run must not print.
-            print(f"scanning root {ordinals[root.resolve()]}/{len(roots)}...", file=sys.stderr)
-        if not root.is_dir():
-            continue
-        try:
-            candidates = [p for p in sorted(root.iterdir()) if p.name in wanted]
-        except OSError as exc:
-            if scan_gaps is not None:
-                scan_gaps[_SCAN_GAP_ROOT] += 1
-            root_label = f"account-{ordinals[root.resolve()]}" if multi_root else "the scope root"
-            print(
-                f"_iter_scoped_sessions: cannot scan {root_label}"
-                f" ({exc.strerror or 'permission denied'}) — skipping",
-                file=sys.stderr,
-            )
-            continue
-        yield from _iter_project_dir_sessions(
-            _dedup_new_project_dirs(candidates, visited_dirs, scan_gaps=scan_gaps), include_subagents, scan_gaps,
+            print(f"scanning root {ordinals[resolved_root]}/{len(roots)}...", file=sys.stderr)
+        root_label = f"account-{ordinals[resolved_root]}" if multi_root else "the scope root"
+        yield from _live_then_archived_sessions(
+            _iter_exact_name_sessions(root, wanted, include_subagents, visited_dirs, scan_gaps, root_label),
+            root, archive, _slug_selector(wanted), include_subagents,
+            yielded_by_root.setdefault(resolved_root, set()), scan_gaps,
         )
+
+
+def _iter_exact_name_sessions(
+    root: Path, wanted: set[str], include_subagents: bool, visited_dirs: set[Path],
+    scan_gaps: Counter[str] | None, root_label: str,
+) -> Iterator[tuple[Path, list[dict]]]:
+    """A root that raises OSError while being listed is reported to stderr and skipped, not propagated.
+
+    That is an unreadable directory, not merely a missing one: `root.is_dir()` below only requires the *parent*
+    to be searchable.
+    This function has no `redact` parameter of its own, unlike cost's per-root diagnostic, so the reported detail
+    always omits the raw path.
+    The detail is an OSError's `strerror` (e.g. "Permission denied"), never `str(exc)`, which embeds the
+    offending path.
+    """
+    if not root.is_dir():
+        return
+    try:
+        candidates = [p for p in sorted(root.iterdir()) if p.name in wanted]
+    except OSError as exc:
+        if scan_gaps is not None:
+            scan_gaps[_SCAN_GAP_ROOT] += 1
+        print(
+            f"_iter_scoped_sessions: cannot scan {root_label}"
+            f" ({exc.strerror or 'permission denied'}) — skipping",
+            file=sys.stderr,
+        )
+        return
+    yield from _iter_project_dir_sessions(
+        _dedup_new_project_dirs(candidates, visited_dirs, scan_gaps=scan_gaps), include_subagents, scan_gaps,
+    )
 
 
 def _iter_glob_scoped_sessions(
@@ -444,9 +503,7 @@ def _iter_glob_scoped_sessions(
     """Chain iter_sessions' glob match across more than one root.
 
     Used when len(roots) > 1 (cost's --config-dir), and by period-cost with a
-    single root for its scan-gap counter; every other single-root caller keeps
-    calling iter_sessions directly so its documented flat-sort-over-
-    full-paths ordering guarantee is untouched. Dedups
+    single root for its scan-gap counter. Dedups
     matched project directories by resolved real path, spanning all roots —
     covers a --config-dir root nested inside another root's tree, not just
     two roots that resolve to the same directory (already deduped earlier at
@@ -454,25 +511,126 @@ def _iter_glob_scoped_sessions(
 
     projects_glob must name one directory level; see _single_level_projects_glob's
     docstring for why, and which callers enforce it before calling here.
+
+    Same contract as `_iter_scoped_sessions`: a plain function, so a refusing archive exits before any read.
     """
+    return _glob_scoped_sessions(
+        roots, projects_glob, include_subagents, resolve_transcript_archives(roots), scan_gaps,
+    )
+
+
+def _glob_scoped_sessions(
+    roots: Sequence[Path], projects_glob: str, include_subagents: bool,
+    archives: Sequence[archived_sessions.RootArchive], scan_gaps: Counter[str] | None,
+) -> Iterator[tuple[Path, list[dict]]]:
     visited_dirs: set[Path] = set()
+    yielded_by_root: dict[Path, set[tuple[str, str]]] = {}
     multi_root = len(roots) > 1
     # Ordinal, not scan-order index: the same physical root must read as the
     # same account-N here as in every other multi-root diagnostic in this
     # file (_cost_report's per-root summary, --by-project's account column).
     ordinals = _redaction_ordinals(roots) if multi_root else {}
-    for root in roots:
+    for root, archive in zip(roots, archives, strict=True):
+        resolved_root = root.resolve()
         if multi_root:
             # No path in this line: neither function knows whether its caller
             # is a --redact context (cost's own per-root diagnostic handles
             # that separately) -- an unconditional raw config-dir path here
             # would leak account/client identity a redacted run must not print.
-            print(f"scanning root {ordinals[root.resolve()]}/{len(roots)}...", file=sys.stderr)
+            print(f"scanning root {ordinals[resolved_root]}/{len(roots)}...", file=sys.stderr)
         entries = _list_dir_recording_gaps(root, scan_gaps, _SCAN_GAP_ROOT)
         candidates = [p for p in entries if fnmatch.fnmatchcase(p.name, projects_glob)]
-        yield from _iter_project_dir_sessions(
+        live_sessions = _iter_project_dir_sessions(
             _dedup_new_project_dirs(candidates, visited_dirs, scan_gaps=scan_gaps), include_subagents, scan_gaps,
         )
+        yield from _live_then_archived_sessions(
+            live_sessions, root, archive, _slug_selector(projects_glob=projects_glob), include_subagents,
+            yielded_by_root.setdefault(resolved_root, set()), scan_gaps,
+        )
+
+
+def iter_root_sessions(
+    root: Path, projects_glob: str, include_subagents: bool,
+) -> Iterator[tuple[Path, list[dict]]]:
+    """`corpus.iter_sessions` over one root, then that root's archived sessions that match `projects_glob`.
+
+    The one enumeration of a single root outside the multi-root iterators, so the archive is resolved here too.
+    Live sessions keep `iter_sessions`' flat sort over full paths.
+    """
+    (archive,) = resolve_transcript_archives([root])
+    live_sessions = iter_sessions(root, projects_glob, include_subagents=include_subagents)
+    return _live_then_archived_sessions(
+        live_sessions, root, archive, _slug_selector(projects_glob=projects_glob), include_subagents, set(), None,
+    )
+
+
+def _slug_selector(slugs: Iterable[str] | None = None, projects_glob: str = "*") -> Callable[[str], bool]:
+    """Exact names when `slugs` is given, else `projects_glob`; the archive merge and the per-root count share it."""
+    return set(slugs).__contains__ if slugs is not None else lambda slug: fnmatch.fnmatchcase(slug, projects_glob)
+
+
+def _live_session_key(jsonl: Path, root: Path) -> tuple[str, str]:
+    """The (project directory, session id) pair that stops an archived copy from repeating a live session."""
+    return jsonl.parent.relative_to(root).as_posix(), jsonl.stem
+
+
+def _live_then_archived_sessions(
+    live_sessions: Iterable[tuple[Path, list[dict]]], root: Path, archive: archived_sessions.RootArchive,
+    slug_selected: Callable[[str], bool], include_subagents: bool, yielded: set[tuple[str, str]],
+    scan_gaps: Counter[str] | None,
+) -> Iterator[tuple[Path, list[dict]]]:
+    """One root's live sessions, then its archived ones the run has not yielded under the same project directory and id.
+
+    `yielded` holds the (project directory, session id) pairs of every root with this root's resolved path,
+    because a root whose `projects` resolves to an earlier root's reads none of that root's live directories.
+    """
+    for jsonl, records in live_sessions:
+        yielded.add(_live_session_key(jsonl, root))
+        yield jsonl, records
+    yield from _iter_archived_root_sessions(archive, slug_selected, include_subagents, yielded, scan_gaps)
+
+
+def _unyielded_archived_sessions(
+    slug: str, archived: dict[str, archived_sessions.SessionEntry], yielded: set[tuple[str, str]],
+) -> dict[str, archived_sessions.SessionEntry]:
+    return {session_id: entry for session_id, entry in archived.items() if (slug, session_id) not in yielded}
+
+
+def _iter_archived_root_sessions(
+    archive: archived_sessions.RootArchive, slug_selected: Callable[[str], bool], include_subagents: bool,
+    yielded: set[tuple[str, str]], scan_gaps: Counter[str] | None,
+) -> Iterator[tuple[Path, list[dict]]]:
+    """Yield an archive's sessions at their plain paths, by slug and then id, each read from its newest generation.
+
+    Every kept session's generations are registered with `corpus` before its read, so a later read of a plain path
+    opens the same bytes. A yielded session joins `yielded`, so a later root of the same resolved path skips it.
+    """
+    if archive.outcome is not archived_sessions.ArchiveOutcome.PRESENT:
+        return
+    for slug, slug_dir in archive.slug_dirs.items():
+        if not slug_selected(slug):
+            continue
+        archived = archived_sessions.archived_sessions_in(slug_dir)
+        if archived is None:
+            if scan_gaps is not None:
+                scan_gaps[_SCAN_GAP_PROJECT_DIR] += 1
+            continue
+        for session_id, entry in sorted(_unyielded_archived_sessions(slug, archived, yielded).items()):
+            if entry is archived_sessions.GAP:
+                if scan_gaps is not None:
+                    scan_gaps[_SCAN_GAP_SESSION_FILE] += 1
+                continue
+            for plain_path, generation in entry.generations.items():
+                corpus._register_archived_generation(plain_path, generation)
+            groups = _read_session_file_partitioned(entry.plain_path, include_subagents)
+            if not groups:
+                if scan_gaps is not None and _failed_transcript_read_is_gap(entry.main_generation):
+                    scan_gaps[_SCAN_GAP_SESSION_FILE] += 1
+                continue
+            records = [rec for group in groups for rec in group]
+            if records:
+                yielded.add((slug, session_id))
+                yield entry.plain_path, records
 
 
 def _narrows_to_active_account(args: argparse.Namespace) -> bool:
@@ -550,15 +708,24 @@ def resolve_scan_roots(parsed: argparse.Namespace, *, active_account_only: bool 
     return roots
 
 
-def _add_project_scope_args(parser: argparse.ArgumentParser, *, this_repo_help: str | None = None) -> None:
+def _add_project_scope_args(
+    parser: argparse.ArgumentParser, *, this_repo_help: str | None = None,
+    repo_scope_default: bool = False, projects_help: str | None = None,
+) -> None:
     """Add the shared --projects/--this-repo scope flags to a subparser.
 
     The flags are mutually exclusive. _resolve_project_scope routes --this-repo through
     _repo_scoped_project_slugs(), an identity-based minimization control. --projects defaults to the
-    glob "*", which matches every project directory under each scanned root.
+    glob "*", which matches every project directory under each scanned root, unless repo_scope_default is set.
+
+    A caller that sets repo_scope_default must set args.this_repo before resolving.
+    With repo_scope_default set, args.projects is None when no flag is given.
+    _resolve_project_scope reads None as the glob "*", so skipping that step scans every project directory.
     """
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--projects", default="*", metavar="GLOB")
+    group.add_argument(
+        "--projects", default=None if repo_scope_default else "*", metavar="GLOB", help=projects_help,
+    )
     group.add_argument(
         "--this-repo", action="store_true",
         help=this_repo_help or "Scope to this repo's own worktrees only (see docs/transcript-analysis.md).",
@@ -594,6 +761,7 @@ def _resolve_project_scope(
     roots: Sequence[Path] | None = None,
     *,
     scan_gaps: Counter[str] | None = None,
+    include_removed_worktrees: bool = False,
 ) -> tuple[Iterator[tuple[Path, list[dict]]], str]:
     """Resolve --projects/--this-repo into a fresh session iterator and a scope label.
 
@@ -652,6 +820,15 @@ def _resolve_project_scope(
     cannot record gaps, so it raises ValueError rather than ignore the
     counter. See _iter_project_dir_sessions's own docstring for the
     subagent-level drops this counter cannot see even off that branch.
+
+    `include_removed_worktrees` widens the --this-repo arm per root with
+    _with_removed_worktree_slugs over each root's live directory names and its
+    transcript archive's slug names, so a removed worktree's sessions stay in
+    scope even when only the archive holds them; the cached
+    `args._this_repo_slugs` keeps the live list. It has no effect on the glob
+    arm. Under an explicit top-level --config-dir the zero-match refusal above
+    still tests the live slugs only, so a root holding only removed-worktree
+    directories exits 1 before the widening.
     """
     if roots is None:
         roots = (_projects_dir(),)
@@ -665,11 +842,29 @@ def _resolve_project_scope(
             print(
                 f"{subcommand}: --this-repo matched zero project directories under "
                 f"--config-dir {config_dir_arg} (checked {len(slugs)} candidate worktree "
-                "slug(s)) — refusing to report an empty scope silently; confirm "
-                "--config-dir points at the account these sessions actually live in.",
+                "slug(s)) — refusing to report an empty scope silently. Only live project directories "
+                "were checked. The refusal stands even when this account's transcript archive holds the "
+                f"slug; {archived_sessions.DOC_POINTER}",
                 file=sys.stderr,
             )
             sys.exit(1)
+        if include_removed_worktrees:
+            # Resolved here, once, so a refusing archive exits before any read and the slug list and the reads agree.
+            archives = resolve_transcript_archives(roots)
+            # No scan_gaps here: _scoped_sessions lists each root again and reports an unreadable one itself.
+            root_listings = [_list_dir_recording_gaps(root, None, _SCAN_GAP_ROOT) for root in roots]
+            listed_names = [
+                *(entry.name for listing in root_listings for entry in listing),
+                *(name for archive in archives for name in archive.slug_dirs),
+            ]
+            scoped_slugs = _with_removed_worktree_slugs(slugs, listed_names)
+            wanted = set(scoped_slugs)
+            # A slug held both live and archived counts twice: the live and archived directories are two project dirs.
+            found_dir_count = sum(1 for name in listed_names if name in wanted)
+            return (
+                _scoped_sessions(scoped_slugs, include_subagents, roots, archives, scan_gaps),
+                f"this repo, removed worktrees included ({found_dir_count} project dirs found)",
+            )
         return (
             _iter_scoped_sessions(slugs, include_subagents, roots=roots, scan_gaps=scan_gaps),
             f"this repo ({len(slugs)} project dirs)",
@@ -688,7 +883,7 @@ def _resolve_project_scope(
         # the one-level restriction below is not needed, and must not apply,
         # here. iter_sessions itself yields nothing for a '..' component in
         # `glob`, so it cannot walk out of the scan root.
-        return iter_sessions(roots[0], glob, include_subagents=include_subagents), glob
+        return iter_root_sessions(roots[0], glob, include_subagents), glob
     # Runtime-only, multi-root-only check; see _single_level_projects_glob's
     # own docstring for why.
     try:
@@ -884,7 +1079,7 @@ def _resolve_cost_roots(args: argparse.Namespace, subcommand: str = "cost") -> l
 
 
 def _scan_root_transcripts(root: Path, projects_glob: str, slugs: Sequence[str] | None = None) -> tuple[int, int]:
-    """Count transcripts found vs. unreadable directly under one cost scan root.
+    """Count transcripts found vs. unreadable directly under one cost scan root and in that root's archive.
 
     A dedicated readability probe (open, discard) rather than routing through
     read_session_file, which swallows OSError into an empty record list
@@ -933,24 +1128,57 @@ def _scan_root_transcripts(root: Path, projects_glob: str, slugs: Sequence[str] 
         for jsonl in proj_dir.glob("*.jsonl")
     ]
     skipped = 0
+    opened_live_sessions: set[tuple[str, str]] = set()
     for jsonl in jsonl_paths:
         try:
             with open(jsonl):
                 pass
         except OSError:
             skipped += 1
-    return len(jsonl_paths), skipped
+        else:
+            opened_live_sessions.add(_live_session_key(jsonl, root))
+    archived_scanned, archived_skipped = _count_archived_transcripts(root, projects_glob, slugs, opened_live_sessions)
+    return len(jsonl_paths) + archived_scanned, skipped + archived_skipped
+
+
+def _count_archived_transcripts(
+    root: Path, projects_glob: str, slugs: Sequence[str] | None, opened_live_sessions: set[tuple[str, str]],
+) -> tuple[int, int]:
+    """(scanned, skipped) over the root's archived sessions that match the scan and no opened live file shadows.
+
+    The probe opens each session's newest main generation, and a session mapped to GAP counts as skipped.
+    """
+    (archive,) = classify_transcript_archives([root])
+    if archive.outcome is not archived_sessions.ArchiveOutcome.PRESENT:
+        return 0, 0
+    slug_selected = _slug_selector(slugs, projects_glob)
+    scanned = skipped = 0
+    for slug, slug_dir in archive.slug_dirs.items():
+        archived = archived_sessions.archived_sessions_in(slug_dir) if slug_selected(slug) else None
+        if archived is None:
+            continue
+        for entry in _unyielded_archived_sessions(slug, archived, opened_live_sessions).values():
+            scanned += 1
+            if entry is archived_sessions.GAP:
+                skipped += 1
+                continue
+            try:
+                with open(entry.main_generation):
+                    pass
+            except OSError:
+                skipped += 1
+    return scanned, skipped
 
 
 def _root_index_for_path(jsonl: Path, resolved_roots: Sequence[Path]) -> int:
-    """Return the 0-based index of the root under which jsonl was found.
+    """Return the 0-based index of the root under which jsonl was found, or of the root whose kept archive holds it.
 
     `resolved_roots` must already be resolved (real, symlink-free) paths —
     callers resolve the roots list once, outside cost's per-session loop,
     since this runs once per session and re-resolving every root on every
     call would be a per-element filesystem stat inside that loop.
     `jsonl` is always a file path, so a root can only ever be one of its
-    ancestors, never equal to it — `resolved.parents` alone covers every case.
+    ancestors, never equal to it.
 
     Returns the FIRST matching root by list order when one declared root is a
     genuine filesystem descendant of another (not just a symlink alias back
@@ -966,6 +1194,9 @@ def _root_index_for_path(jsonl: Path, resolved_roots: Sequence[Path]) -> int:
     for idx, resolved_root in enumerate(resolved_roots):
         if resolved_root in resolved.parents:
             return idx
+    archive = archived_sessions.scanned_archive_for(resolved)
+    if archive is not None and archive.root_resolved in resolved_roots:
+        return list(resolved_roots).index(archive.root_resolved)
     # Deliberately omits the raw jsonl path: main() has no top-level exception
     # handler, so this message would otherwise reach stderr uncaught — the
     # same reasoning and fix already applied to the redact-map-miss assertion
@@ -1101,6 +1332,11 @@ def _names_no_pr_branch(branch: str) -> bool:
     """True for a gitBranch no PR can be opened from: a detached checkout or
     a harness `worktree-agent-*` isolation branch."""
     return branch == _DETACHED_HEAD_BRANCH or branch.startswith(_WORKTREE_AGENT_BRANCH_PREFIX)
+
+
+def _branch_never_joins_a_pr(branch: str) -> bool:
+    """True for a head branch name that no branch-to-PR join may use."""
+    return branch in _DEFAULT_BRANCH_CANDIDATES or _names_no_pr_branch(branch)
 
 
 def _pre_branch_run(branch_index: Sequence[tuple[float, str]]) -> _PreBranchRun | None:

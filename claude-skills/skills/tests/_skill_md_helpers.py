@@ -631,6 +631,9 @@ _PLAN_ARCHITECT_BLOCKING_MARK = "blocking"
 _PLAN_ARCHITECT_APPROVED_MARK = "approved"
 _PLAN_ARCHITECT_MARKS = (_PLAN_ARCHITECT_BLOCKING_MARK, _PLAN_ARCHITECT_APPROVED_MARK)
 
+# The ledger-row ending plan-it tells a plan author to write and plan-review's ROUTING.md triggers on.
+_SUPERSEDED_ROW_MARKER = " — superseded by row<N>: "
+
 
 _MALFORMED_YAML_SKILL = "---\ndescription: bad: colon: here\n---\nbody\n"
 _UNCLOSED_BLOCK_SKILL = "---\nname: unclosed\ndescription: never closed\n\nBody text.\n"

@@ -197,10 +197,9 @@ request." Useful for the mechanics of opening a PR, not for what belongs in
 one.
 
 **Conventional Commits (`https://www.conventionalcommits.org/`):** governs
-commit-message format, not PR body content, and this repo already derives
-its PR title grammar (`<TICKET-ID>: <slug>`) from the branch name in
-`/ready-for-review` step 1, so adopting it would conflict rather than fill a
-gap.
+commit-message format, not PR body content, and this repo already sets
+its PR title grammar (`<TICKET-ID>: <summary>`) in `/ready-for-review`
+step 8, so adopting it would conflict rather than fill a gap.
 
 **Section-template survey, sources set aside as element-level grounding:**
 
