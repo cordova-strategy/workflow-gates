@@ -23,8 +23,7 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
   - `ciso-reviewer` and `staff-sdet` still raise the missing site's test as a finding, which is DEFER unless the orchestrator counts the call that site's guard rejects as typical use.
   - The enforcement-invariant bar fires on a later diff that deletes a site's guard only when a review round notices the deletion.
   - Checklist item 28 asks for auth on every new endpoint, so it catches only a new site shipped without a guard. It loads only for a Backend-domain diff.
-- The branch behind this record declared `input=untrusted`, which put a planted entry inside its declared surface.
-- The real-use rule still DEFERs a coverage addition only a planted entry reaches, beyond item 13's unit.
+- Even under a declaration such as `input=untrusted`, which puts a planted entry inside the declared surface, the real-use rule still DEFERs a coverage addition only a planted entry reaches, beyond item 13's unit.
 
 ## Known gaps
 
@@ -48,7 +47,7 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
 - A closed list of real-use sources, or a clause per rare setup: each revision patched the last one's wording to fit a replayed row, a compounding defensive layer.
 - A sentence appended to criterion 3 naming the only way to reach the covered state: it relabels what the Finding disposition section already decides, and its "a second writer" example primes concurrency tests.
 - Keeping input validation in item 13: every parse filter on untrusted data would become a control owed tests.
-- Repointing the stale `docs/design-decisions.md` §16 citation: it costs characters, and a skill-body doc back-reference is misplaced, so the edit deletes the citation.
+- A `docs/design-decisions.md` §16 citation after "ADDRESS is the default": the rule reads without it, so the sentence carries none.
 
 ## Sources
 

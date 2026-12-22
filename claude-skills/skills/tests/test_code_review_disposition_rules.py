@@ -381,9 +381,6 @@ class TestCodeReviewDeferInvariantRegionPin:
 
 _ADDITIVE_FINDINGS_DECISION_RECORD = "docs/design-decisions/additive-review-findings-need-a-real-use.md"
 
-# The three sentences of the Finding disposition section that make a coverage-only
-# ADDRESS need a named checklist item or a real use, and send every other
-# coverage-only finding to criterion 3.
 _PINNED_ADDITIVE_COVERAGE_SENTENCES = (
     "A finding that shows no shipped code, test or text wrong and whose fix only "
     "adds a test, check or doc coverage the diff did not remove is ADDRESS only "
@@ -395,8 +392,6 @@ _PINNED_ADDITIVE_COVERAGE_SENTENCES = (
     "no real use reaches what the fix covers in place of criterion 3's declared-field rationale.",
 )
 
-# Checklist item 13's question: it cites the test-conventions scope and counts one
-# allow test and one deny test per control.
 _PINNED_SECURITY_CONTROL_TEST_UNIT_QUESTION = (
     "Does each control that `test-conventions/SKILL.md` § "
     '"Security controls require both allow and deny paths" covers have one allow '
@@ -408,11 +403,6 @@ class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
     """Pin the rule that keeps an additive-coverage finding from being ADDRESS
     for free, so a later trim of code-review/SKILL.md fails a test instead of
     dropping the rule unexplained.
-
-    - The Finding disposition section keeps the three sentences that require a
-      named checklist item or a real use, and that send the rest to criterion 3.
-    - Checklist item 13 keeps its `test-conventions` citation and its per-control
-      unit.
 
     On failure, read the decision record before editing a pin.
     """
