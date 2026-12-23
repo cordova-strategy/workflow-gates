@@ -1,5 +1,6 @@
-"""How the correction-labels command cuts candidate lines into batches: `_capped_runs` and `_plan_batches` over in-memory
-lines. The same plan, seen through `plan`'s output, is in test_transcript_correction_labels.py."""
+"""How the correction-labels command cuts candidate lines into batches, and derives each line's units: `_capped_runs`,
+`_plan_batches` and `_units_of_line` over in-memory lines. The same plan, seen through `plan`'s output, is in
+test_transcript_correction_labels.py."""
 import pytest
 from transcript_analysis import correction_labels
 
@@ -92,6 +93,21 @@ class TestCappedRuns:
         lines = [prompt_line(2, 10), question_line(3, length=_MOST_CHARACTERS - 10), prompt_line(4, _MOST_CHARACTERS // 2)]
 
         assert numbers_of(correction_labels._capped_runs(lines)) == [[2], [3], [4]]
+
+
+class TestUnitsOfLine:
+    def test_a_question_entry_with_no_answer_or_notes_is_one_unit_with_an_empty_reply_and_its_question_kept(self):
+        record = {
+            "kind": "question",
+            "questions": [{"question": "Which?", "answer": None, "answer_is_free_text": None, "notes": None}],
+        }
+        line = correction_labels._CandidateLine(3, "q" * 10, record)
+
+        units = correction_labels._units_of_line(candidate_file("/x/a.jsonl", [line]), line)
+
+        assert [(unit.line, unit.index, unit.reply_text, unit.typed_parts, unit.question_text) for unit in units] == [
+            (3, 0, "", (), "Which?")
+        ]
 
 
 class TestPlanBatches:

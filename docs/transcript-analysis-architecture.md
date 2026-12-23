@@ -153,8 +153,9 @@ its frozen result dataclasses `SessionSpend` and `SessionPricingResult`, and `Se
 Each field's meaning is in its dataclass's docstring. It reads each session with
 `corpus._read_session_file_partitioned`, deduplicates it and collects its drift-canary inputs with
 `pricing._dedup_session` (the step `cost.py`'s report loop also calls), checks usage with its own
-strict token-field validator, and prices each turn with `pricing._price_turn`. It imports only
-`corpus` and `pricing` from the package, by module (attribute access), plus the standard library.
+strict token-field validator, built on `input_checks.is_non_negative_integer`, and prices each turn with
+`pricing._price_turn`. It imports only `corpus`, `input_checks` and `pricing` from the package, by module (attribute
+access), plus the standard library.
 It reads each path in `session_paths` as given and derives `<stem>/subagents` from it, so a `sessions --paths` line
 ending in a UTC stamp has no such directory and its subagent spend is silently left out.
 
@@ -805,9 +806,6 @@ access), and `config_dir` from `_config_dir`.
 The checks the subcommands share when they validate untrusted input: `refuse`, which prints a message to stderr as
 given and exits (2 unless the caller says otherwise), and the not-bool integer tests `is_integer` and
 `is_non_negative_integer`. A caller keeps its own message prefix. It imports nothing from the package.
-`correction_labels`, `correction_labels_returns`, `period_cost`, `routing_guard`, `read_cost`, `friction_count` and
-`author_outcome` use it. `session_pricing` keeps its own copy of the token-count check, since its import set is part of
-its stability promise.
 
 ### `skill_invocation.py`
 

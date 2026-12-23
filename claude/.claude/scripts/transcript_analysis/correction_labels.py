@@ -275,6 +275,7 @@ def _parse_object_line(literal_path: str, number: int, text: str) -> dict:
 
 def _read_candidate_file(literal_path: str, *, include_held: bool) -> _CandidateFile:
     """The file's content key and lines, exiting 2 on the first check it fails."""
+    # A candidate file is read whole with no size cap, since it is far smaller than memory.
     try:
         data = Path(literal_path).read_bytes()
     except OSError:
@@ -572,12 +573,6 @@ def _is_dispatchable(outcome: _BatchOutcome) -> bool:
 
 
 def _run_plan(args: argparse.Namespace) -> None:
-    """Print the notice, any stop lines, an unreadable-files line when one applies, a totals line and one JSON line per
-    batch that needs a dispatch.
-
-    Exits 0 when every planned batch is complete, 3 when some is missing or incomplete, and 4 when some is barred_call
-    or read_failed, in which case no batch is listed.
-    """
     classification = _classify_batches(args)
     batch_plan, outcomes = classification.batch_plan, classification.outcomes
     statuses = [outcome.status for outcome in outcomes]
@@ -659,7 +654,6 @@ def _lead_pages(lead_lines: Sequence[str], fixed_bytes: int) -> list[range]:
 
 
 def _run_report(args: argparse.Namespace) -> None:
-    """Print the notice, any stop lines, the counts and one page of leads."""
     if args.page < 1:
         _refuse("--page must be 1 or more")
     classification = _classify_batches(args)
@@ -722,12 +716,7 @@ def _scored_acts(acts_argument: str, shown_count: int) -> list[str]:
 
 
 def _run_sample(args: argparse.Namespace) -> None:
-    """Print up to `_SAMPLE_UNITS` judged units without their labels, or with `--acts` print the agreement with the
-    engineer's acts.
-
-    The sort key depends only on content keys, lines and units, so the draw holds across argument orders and act
-    values only while the set of judged units is unchanged.
-    """
+    """The draw holds across argument orders and act values only while the set of judged units is unchanged."""
     classification = _classify_batches(args)
     outcomes = classification.outcomes
     statuses = [outcome.status for outcome in outcomes]
@@ -765,7 +754,6 @@ _ACTIONS: dict[str, Callable[[argparse.Namespace], None]] = {
 
 
 def cmd_correction_labels(args: argparse.Namespace) -> None:
-    """Run the action the nested subparser chose, or exit 2 when none was given."""
     action = _ACTIONS.get(args.action)
     if action is None:
         _refuse(f"pass one action: {', '.join(_ACTIONS)}")

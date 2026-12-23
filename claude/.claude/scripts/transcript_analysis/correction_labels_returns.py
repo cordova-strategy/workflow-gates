@@ -231,7 +231,6 @@ def _list_directory(directory: Path) -> list[Path]:
 
 
 def _list_meta_paths() -> list[Path]:
-    """Every `<config-dir>/projects/*/*/subagents/*.meta.json`, sorted."""
     suffix = ".meta.json"
     meta_paths = []
     for project_dir in _list_directory(config_dir() / "projects"):
@@ -253,6 +252,9 @@ def find_labeler_returns(batch_file_paths_by_sentence: Mapping[str, str]) -> Lab
     to the scan's `unreadable_file_count`, as does an `Explore` transcript that cannot be read or whose prompt cannot be
     read from its lines before it. A meta that parses to something other than a labeler's, and a transcript with no
     prompt, count for nothing.
+
+    The caller must have resolved the scan root first, since `config_dir()` raises `ValueError` and this function does
+    not catch it.
     """
     returns_by_sentence: dict[str, list[LabelerReturn]] = {}
     unreadable_file_count = 0
@@ -272,7 +274,6 @@ def find_labeler_returns(batch_file_paths_by_sentence: Mapping[str, str]) -> Lab
 
 
 def _return_lines(return_text: str) -> list[str]:
-    """The non-blank lines of a return, each stripped."""
     return [line.strip() for line in return_text.split("\n") if line.strip()]
 
 

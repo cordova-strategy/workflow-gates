@@ -335,6 +335,16 @@ def question_records(question: str, *, tool_use_id: str, minute: int) -> list[di
     ]
 
 
+def declined_question_records(question: str, *, tool_use_id: str, minute: int) -> list[dict]:
+    """A question the engineer declined, which the extractor emits unanswered with no answer, free-text flag or notes."""
+    return [
+        candidates_helpers.ask_record([candidates_helpers.question_spec(question)], tool_use_id=tool_use_id, minute=minute),
+        candidates_helpers.ask_answer_record(
+            tool_use_id=tool_use_id, tool_use_result="declined", timestamp=candidates_helpers.ts(minute + 1),
+        ),
+    ]
+
+
 def file_lines(path: Path) -> list[str]:
     return path.read_text(encoding="ascii").splitlines()
 

@@ -91,7 +91,7 @@ The other eight carry TRIGGER blocks and may fire via description match on older
 | `/measure-check-output` | Two-half procedure to ground a harness-truncation or check-suite-size figure: re-probe the Bash-tool truncation threshold, then measure a project's own documented check commands against it |
 | `/review-loop-cost-audit` | Decompose why a branch's review loop cost what it did, by where the dollars concentrated and what triggered each expensive round: corpus-wide sweep ranks candidates, single-branch deep audit reports shares, causes, and cheaper levers |
 | `/period-cost-report` | One account's per-PR and per-review spend for a UTC date range as Slack mrkdwn, for the one project owner the account works for; checks the notices and confirms repositories, channel, and account before the engineer pastes |
-| `/correction-labels` | Labels the exchanges `correction-candidates` extracted, across every machine's files in one pass: act counts, pages of leads that point at a problem in an agent's message, and a small blind check; an armed data-file read guard stops it |
+| `/correction-labels` | Labels the exchanges `correction-candidates` extracted, across every machine's files in one pass: act counts, pages of leads that point at a problem in an agent's message, and a small blind check |
 | `/repo-relocation` | Ordered per-machine checklist for relocating the live claude-config checkout: checks before and after each step, optional archive setup, peer-clone import, hand-over of the plain-terminal move, and after-move account checks |
 | `/error-handling` | Canonical error-handling standard: code namespace, RFC 9457–derived envelope, developer-only message fields, call-site anti-patterns |
 | `/test-conventions` | Test authoring conventions: pyramid shape, fixture design, naming, regression-test intent; reached by name from code-review and by Read from reviewer agents |
@@ -122,7 +122,7 @@ Source: [Claude Code settings — skillOverrides](https://code.claude.com/docs/e
 |---|---|
 | `/resume-context` | Load a pending handoff or brief into the current session when it belongs to this worktree; otherwise prints the shell `resume-context` command |
 
-`correction-labels` stays `name-only` rather than `user-invocable-only`, because the model should find it by name when the engineer asks to label candidate files, as it finds the other transcript-tool workflows. `user-invocable-only` is the precedent for a skill the model must never start, and `resume-context` has that reason. Invoking `correction-labels` grants the model no permission it lacks, since the labelers' read-only tool set and the data-file read guard bind the same way however the skill started. The skill's own text sets the run-start condition: a run starts only from an engineer request that names the candidate files.
+`correction-labels` stays `name-only` rather than `user-invocable-only`, because the model should find it by name when the engineer asks to label candidate files, as it finds the other transcript-tool workflows. `user-invocable-only` is the precedent for a skill the model must never start, and `resume-context` has that reason.
 
 Note: `skillOverrides` does not apply to plugin skills — plugin visibility is managed via the `/plugin` command and `enabledPlugins` in settings.json.
 

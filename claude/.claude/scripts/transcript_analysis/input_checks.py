@@ -19,5 +19,4 @@ def is_integer(value: object) -> TypeGuard[int]:
 
 
 def is_non_negative_integer(value: object) -> TypeGuard[int]:
-    """True for an `is_integer` value that is at least zero."""
     return is_integer(value) and value >= 0

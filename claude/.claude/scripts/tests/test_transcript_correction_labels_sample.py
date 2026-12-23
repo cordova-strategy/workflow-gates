@@ -11,6 +11,7 @@ from ._correction_labels_helpers import (
     MOST_BATCH_CHARACTERS,
     SAMPLE_PREFIX,
     SEVEN_ACTS,
+    declined_question_records,
     label_batch,
     label_line,
     label_prompt_file,
@@ -162,15 +163,20 @@ class TestSampleDraw:
         assert sum(len(entries) for entries in shown_entries_by_line.values()) == 20
         assert any(sorted(entries) != list(range(len(entries))) for entries in shown_entries_by_line.values())
 
+    @pytest.mark.parametrize(
+        ("records_of_question", "reply"),
+        [(question_records, "Yes"), (declined_question_records, "")],
+        ids=["answered", "declined-with-an-empty-reply"],
+    )
     def test_a_question_unit_prints_its_question_text_beside_its_reply_and_nothing_else(
-        self, monkeypatch, capsys, make_candidate_file,
+        self, monkeypatch, capsys, make_candidate_file, records_of_question, reply,
     ):
-        path = make_candidate_file("a.jsonl", question_records("Which?", tool_use_id="toolu_q1", minute=1))
+        path = make_candidate_file("a.jsonl", records_of_question("Which?", tool_use_id="toolu_q1", minute=1))
         label_whole_file(path, label_line(2, 0, "decision"))
 
         _status, stdout, _stderr = run_action(monkeypatch, capsys, "sample", path)
 
-        assert sample_unit_lines(stdout) == [f'1. {path} line 2 | reply: "Yes" | question: "Which?"']
+        assert sample_unit_lines(stdout) == [f'1. {path} line 2 | reply: "{reply}" | question: "Which?"']
 
     def test_a_unit_labelled_with_problems_and_a_quote_prints_neither(self, monkeypatch, capsys, make_candidate_file):
         path = make_candidate_file("a.jsonl", [prompt("alpha beta gamma", 1, uuid="u1")])

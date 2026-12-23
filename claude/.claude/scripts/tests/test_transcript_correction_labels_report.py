@@ -17,6 +17,7 @@ from ._correction_labels_helpers import (
     SAMPLE_PREFIX,
     UNITS_PREFIX,
     batches_text,
+    declined_question_records,
     dropped_lines_text,
     label_batch,
     label_line,
@@ -136,6 +137,19 @@ class TestReport:
         lines = stdout.splitlines()
         assert "acts: correction 0, redirect 0, delegate 0, question 0, new_information 0, decision 2, other 0" in lines
         assert units_line(3, 0, cannot_judge=1) in lines
+
+    def test_a_declined_question_is_a_labelled_unit_with_an_empty_reply_that_makes_no_lead(
+        self, monkeypatch, capsys, make_candidate_file,
+    ):
+        question_text = "Which?"
+        path = make_candidate_file("a.jsonl", declined_question_records(question_text, tool_use_id="toolu_q1", minute=1))
+        label_whole_file(path, label_line(2, 0, problems=("wrong",), quote=question_text))
+
+        status, stdout, _stderr = run_action(monkeypatch, capsys, "report", path)
+
+        assert status == 0
+        assert units_line(1, 0) in stdout.splitlines()
+        assert leads_line(0, 1) in stdout.splitlines()
 
     def test_the_counts_name_batches_by_status_and_the_lines_dropped_from_batches(
         self, monkeypatch, capsys, make_candidate_file,
