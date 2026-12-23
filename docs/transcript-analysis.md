@@ -1500,10 +1500,10 @@ Net $ restricted to clearing dispatches: 6.09
 
 The `main` row's `W5m`/`X` are genuinely zero in this corpus: every main-thread cache write observed here landed on the 1-hour tier already, never the 5-minute tier — consistent with the vendor's own statement that subagents, not the main conversation, get the 5-minute tier by default on a subscription (`.claude/plans/subagent-idle-gap-cache-rebuild-split.md`, or the vendor's prompt-caching doc directly).
 
-Excess $ figures throughout this report are list-price estimates against
-`claude-sonnet-5` rates — what the excess would cost at the vendor's posted
-per-token rate, not the operator's actual (possibly discounted or contracted)
-bill.
+Excess $ figures throughout this report are list-price estimates that price
+each call at its own model's rates — what the excess would cost at the vendor's
+posted per-token rate, not the operator's actual (possibly discounted or
+contracted) bill.
 
 **Cause classification.** `session start` is a transcript's first call (no prior cache to have hit, never bucketed as idle). `idle 5m-1h` and `idle >1h` are TTL-expiry rebuilds — the only two causes that feed the concurrency split and priced excess below. `model switch` and `unexplained` are large writes inside the 5-minute TTL window that aren't gap-driven. `excluded (timestamp anomaly)` covers a missing or out-of-order timestamp pair (clock skew), kept as its own row rather than silently folded into an idle bucket.
 
