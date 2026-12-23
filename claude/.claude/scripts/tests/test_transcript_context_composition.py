@@ -163,6 +163,7 @@ class TestRefusalGate:
         out = capsys.readouterr().out
         assert "REFUSED" not in out
         assert "user_text" in out
+        assert "Cache reads are weighted at the default multiplier (0.1) for every model" in out
 
     def test_at_or_above_threshold_refuses(self, capsys):
         """Instability computed as exactly the threshold (0.5) still refuses -- the comparison
