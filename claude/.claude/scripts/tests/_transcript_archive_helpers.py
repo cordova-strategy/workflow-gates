@@ -24,7 +24,7 @@ from ._branch_records_helpers import (
     archive_root,
     build_archive_env,
 )
-from .conftest import _write_jsonl
+from .conftest import _write_jsonl, _write_session
 
 FIRST_MTIME_NS = TRANSCRIPT_MTIME_SECONDS * 1_000_000_000
 SECOND_MTIME_NS = SECOND_MTIME * 1_000_000_000
@@ -194,8 +194,7 @@ def link_projects_to(config_dir: Path, other_config_dir: Path) -> None:
 
 def write_live_session(config_dir: Path, slug: str, session_id: str, records: Sequence[dict]) -> Path:
     path = config_dir / "projects" / slug / f"{session_id}.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write_jsonl(path, records)
+    _write_session(path, records)
     return path
 
 

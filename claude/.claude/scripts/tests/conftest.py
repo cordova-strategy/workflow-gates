@@ -54,12 +54,20 @@ from transcript_analysis.corpus import SUBAGENT_SUBDIR
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import clear_adapter_environment  # noqa: E402
 
+from ._ancestor_session_helpers import PARENT_SLUG, WORKTREE_PATH  # noqa: E402
+
 
 def _write_jsonl(path: Path, records: list[dict]) -> None:
     """Write records as one-JSON-object-per-line, transcript-analysis.py's on-disk shape -- shared
     here (with _asst/_user_msg) so test_transcript_context_composition.py doesn't re-derive its own,
     possibly-drifting copy of the requestId run-merge shape _dedup_turns_by_request_id relies on."""
     path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+
+def _write_session(path: Path, records: Sequence[dict]) -> None:
+    """Write a transcript, creating its project directory first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_jsonl(path, records)
 
 
 # ---------------------------------------------------------------------------
@@ -1327,9 +1335,24 @@ def _extract_grand_total(out: str) -> float:
     return float(match.group(1).replace(",", ""))
 
 
+def _extract_md_grand_total(out: str) -> float:
+    """Read --summary's bolded grand-total row ('| **total** | **X.XX** | | |')
+    from the markdown token-class table."""
+    match = re.search(r"^\|\s*\*\*total\*\*\s*\|\s*\*\*([\d,]+\.\d\d)\*\*\s*\|", out, re.MULTILINE)
+    assert match is not None, "markdown grand total row not found in output"
+    return float(match.group(1).replace(",", ""))
+
+
 _EXCLUDED_SPEND_MARKER = "EXCLUDED SPEND"
 _PRICING_INTEGRITY_MARKER = "PRICING INTEGRITY"
 _UNPRICED_TOKENS_MARKER = "Unpriced tokens (unknown model IDs):"
+_NO_TRANSCRIPTS_MARKER = "no transcripts found"
+_PROJ_LABEL_PREFIX = "private-project-"
+
+
+def _scan_counts(scanned: int) -> str:
+    """The scan-summary text of a root that had no unreadable transcript."""
+    return f"scanned {scanned} transcripts, 0 skipped (unreadable)"
 
 
 def _extract_unpriced_total(out: str) -> int:
@@ -1654,6 +1677,19 @@ def _worktree_porcelain(*paths: str) -> str:
     return "\n".join(f"worktree {p}\nHEAD 0000\nbranch refs/heads/x\n" for p in paths)
 
 
+def _stub_worktree_paths(monkeypatch, worktree_paths: Sequence[str]) -> list[str]:
+    """Make `scope._repo_worktree_paths` return `worktree_paths` without asking git, whose fail-closed guards need
+    a real checkout. Returns the list each call's command label is appended to."""
+    command_labels: list[str] = []
+
+    def worktree_paths_stub(command_label: str) -> list[str]:
+        command_labels.append(command_label)
+        return list(worktree_paths)
+
+    monkeypatch.setattr(scope, "_repo_worktree_paths", worktree_paths_stub)
+    return command_labels
+
+
 def _exit_plan_mode(tool_id: str = "epm1") -> dict:
     return {"type": "tool_use", "id": tool_id, "name": "ExitPlanMode", "input": {}}
 
@@ -1700,6 +1736,14 @@ def fake_projects(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger_common, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(pr_cost_ledger, "config_dir", lambda: tmp_path)
     return proj
+
+
+@pytest.fixture()
+def ancestor_project_dir(fake_projects, monkeypatch) -> Path:
+    """Make `WORKTREE_PATH` this repo's one worktree and return the project directory, not yet created, of
+    sessions started in its parent."""
+    _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
+    return fake_projects.parent / PARENT_SLUG
 
 
 @pytest.fixture()
