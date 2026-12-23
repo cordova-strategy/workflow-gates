@@ -1,8 +1,6 @@
 """Helpers shared across the claude-skills/skills/tests test files.
 
 Keep this basename unique across every unpackaged test tree and pythonpath entry.
-The select-tests completeness scan parses only test_*.py, so a path constant
-added here needs its own selection test.
 """
 from __future__ import annotations
 

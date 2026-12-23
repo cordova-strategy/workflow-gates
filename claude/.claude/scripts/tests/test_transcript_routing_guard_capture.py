@@ -3,7 +3,6 @@ import argparse
 import errno
 import gc
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -109,9 +108,7 @@ _DIGIT_SCAN_EXEMPT_PREFIXES = ("routing-guard: git-tracked check",)
 _CAPTURED_FILE_MODE = 0o600
 _CAPTURES_DIR_MODE = 0o700
 _WORKTREE_INFIX = "--claude-worktrees-"
-# Module-level so test_select_tests.py's TestCrossDomainReadCompleteness sees this read.
 _TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
-# Module-level for the same reason.
 _SESSION_CONFIG_KEYS_LOG_DOC = REPO_ROOT / "docs" / "session-config-keys-log.md"
 
 
@@ -5373,36 +5370,7 @@ def _routing_guard_section_citation_headings() -> set[str]:
     return {match["heading"] for text in texts for match in _ROUTING_GUARD_CITATION_RE.finditer(text)}
 
 
-def _select_tests_module():
-    script = Path(__file__).parent.parent / "select-tests.py"
-    spec = importlib.util.spec_from_file_location("select_tests", script)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 class TestMessageCitations:
-    def test_every_doc_a_section_citation_selects_this_module(self):
-        """Scope: docs cited as `<path> § "<heading>"` plus the banner's doc; other citation forms are not read."""
-        select_tests = _select_tests_module()
-        this_module_path = str(Path(__file__).resolve().relative_to(REPO_ROOT))
-        banner_match = _BANNER_CITATION_RE.search(routing_guard._DO_NOT_PUBLISH_BANNER)
-        assert banner_match
-        cited_doc_paths = {doc_path for doc_path, _heading in _message_citations()} | {banner_match["doc_path"]}
-
-        not_selecting_this_module = {
-            doc_path: selection.target_paths
-            for doc_path in sorted(cited_doc_paths)
-            for selection in [select_tests.select_pytest_targets([doc_path])]
-            if not selection.is_full_suite and not any(
-                select_tests._is_under(this_module_path, target)
-                or this_module_path in select_tests._expand_target(target, repo_root=REPO_ROOT)
-                for target in selection.target_paths
-            )
-        }
-        assert _message_citations()
-        assert not_selecting_this_module == {}
-
     def test_the_lost_event_next_step_cites_the_notice_section_of_the_log_doc(self):
         assert ("docs/session-config-keys-log.md", "Notice") in _message_citations()
 

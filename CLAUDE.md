@@ -5,13 +5,12 @@ This repository is **public**: every commit, branch name, commit message, PR bod
 ## Commands
 
 ```bash
-scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py             # tests for the domains your changes touch
-scripts/venv-run.sh pytest claude/.claude/ claude-skills/ plugins/ evals/      # full test suite
+scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py             # tests picked by name for changed files, plus importers of changed tests and test helpers
 scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  # lint (Python)
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # lint (shell)
 ```
 
-Run `select-tests.py`, not the full suite, `/ready-for-review` included: CI runs the full suite on every pull request. `select-tests.py` widens to the full suite itself when a diff needs it. Run the full suite by hand only when a plan's Verification step or `/pr-description`'s accuracy check needs a whole-repo claim. A path `select-tests.py` cannot map is a bug in its rule table, not a licence to widen the run by hand.
+Run `select-tests.py`, not the full suite, `/ready-for-review` included. CI's `tests` check covers the full suite on every pull request, so cite that check for a whole-repo claim. A path that `select-tests.py` prints as left to CI is not a reason to widen the run by hand.
 
 ## Working in this repo
 

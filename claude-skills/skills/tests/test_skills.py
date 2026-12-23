@@ -33,7 +33,7 @@ Contracts enforced:
 (b) Every registered command skill carries disable-model-invocation: true.
 (c) Every name-only skill does NOT carry disable-model-invocation: true.
 
-Run with: pytest claude/.claude/
+Run with: scripts/venv-run.sh pytest claude-skills/skills/tests/test_skills.py
 """
 from __future__ import annotations
 

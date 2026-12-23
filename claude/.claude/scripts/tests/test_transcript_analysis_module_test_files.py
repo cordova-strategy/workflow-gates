@@ -1,19 +1,34 @@
-"""Pins that every transcript_analysis module has a test file named for it, or a MODULES_TESTED_ELSEWHERE entry naming the
-file that tests it. The match is by file name only and does not show that the file covers the module. Also pins that
-test_transcript_analysis.py, the catch-all named for the tool as a whole, does not exist."""
+"""Pins that every transcript_analysis module has a test file named for it, a MODULES_TESTED_ELSEWHERE entry naming the
+file that tests it, or a TEST_OVERRIDES entry in _named_tests.py that names a test file. The match is by file name only
+and does not show that the file covers the module. Also pins that test_transcript_analysis.py, the catch-all named for
+the tool as a whole, does not exist."""
 from __future__ import annotations
 
+from collections.abc import Collection
+from pathlib import PurePosixPath
+
 import pytest
+from _named_tests import PACKAGE_TEST_PREFIXES, TEST_OVERRIDES, owning_module
 from helpers import REPO_ROOT
 
-PACKAGE_DIR = REPO_ROOT / "claude" / ".claude" / "scripts" / "transcript_analysis"
+PACKAGE_RELPATH = "claude/.claude/scripts/transcript_analysis"
+PACKAGE_DIR = REPO_ROOT / PACKAGE_RELPATH
 TESTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts" / "tests"
 
 # Modules whose tests live in a file named for something else, mapped to that file.
-MODULES_TESTED_ELSEWHERE = {
-    "author_outcome": "test_author_outcome.py",
-    "cache_rebuild_rules": "test_transcript_cache_rebuild_ttl_rules.py",
-}
+MODULES_TESTED_ELSEWHERE = {"author_outcome": "test_author_outcome.py"}
+
+
+def _modules_with_test_override(overrides: dict[str, tuple[str, ...]]) -> frozenset[str]:
+    return frozenset(
+        PurePosixPath(source).stem
+        for source, patterns in overrides.items()
+        if patterns and str(PurePosixPath(source).parent) == PACKAGE_RELPATH
+    )
+
+
+# Modules whose tests _named_tests.py lists itself. test_named_tests.py checks that the listed files exist.
+MODULES_WITH_TEST_OVERRIDE = _modules_with_test_override(TEST_OVERRIDES)
 
 CATCH_ALL_TEST_FILE_NAME = "test_transcript_analysis.py"
 
@@ -31,12 +46,7 @@ def _test_file_names() -> list[str]:
 
 
 def _owning_module(test_stem: str, module_names: list[str]) -> str | None:
-    matching_modules = [
-        module
-        for module in module_names
-        if test_stem == f"test_transcript_{module}" or test_stem.startswith(f"test_transcript_{module}_")
-    ]
-    return max(matching_modules, key=len, default=None)
+    return owning_module(test_stem, module_names, prefix=PACKAGE_TEST_PREFIXES[PACKAGE_RELPATH])
 
 
 def _owned_modules(test_stems: list[str], module_names: list[str]) -> set[str]:
@@ -44,13 +54,15 @@ def _owned_modules(test_stems: list[str], module_names: list[str]) -> set[str]:
     return {owner for owner in owners if owner is not None}
 
 
-def _unnamed_module_violations(module_names: list[str], test_stems: list[str], entries: dict[str, str]) -> list[str]:
+def _unnamed_module_violations(
+    module_names: list[str], test_stems: list[str], modules_covered_elsewhere: Collection[str],
+) -> list[str]:
     owned = _owned_modules(test_stems, module_names)
     return [
         f"transcript_analysis/{module}.py has no test file named test_transcript_{module}[_<seam>].py and no "
         f"MODULES_TESTED_ELSEWHERE entry -- add a test file named for it, or map the module to the file that tests it"
         for module in module_names
-        if module not in owned and module not in entries
+        if module not in owned and module not in modules_covered_elsewhere
     ]
 
 
@@ -83,7 +95,9 @@ def _catch_all_violations(test_file_names: list[str]) -> list[str]:
 
 
 def test_every_package_module_has_a_named_test_file_or_an_entry():
-    violations = _unnamed_module_violations(_package_module_names(), _transcript_test_stems(), MODULES_TESTED_ELSEWHERE)
+    violations = _unnamed_module_violations(
+        _package_module_names(), _transcript_test_stems(), {*MODULES_TESTED_ELSEWHERE, *MODULES_WITH_TEST_OVERRIDE},
+    )
     assert violations == []
 
 
@@ -113,6 +127,12 @@ def test_package_directory_is_not_empty():
     module_names = _package_module_names()
     assert module_names, f"no modules found under {PACKAGE_DIR} -- PACKAGE_DIR is likely wrong"
     assert _owned_modules(_transcript_test_stems(), module_names), f"no test file under {TESTS_DIR} is named for a module"
+
+
+def test_an_override_naming_no_test_file_does_not_count():
+    overrides = {f"{PACKAGE_RELPATH}/alpha.py": (), f"{PACKAGE_RELPATH}/beta.py": ("test_beta_elsewhere.py",)}
+
+    assert _modules_with_test_override(overrides) == {"beta"}
 
 
 def test_module_with_no_test_file_and_no_entry_is_reported():

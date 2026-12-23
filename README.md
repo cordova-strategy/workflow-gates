@@ -521,7 +521,7 @@ Pytest suite covering hooks (allow, deny, and ask paths) and skill description c
 
 ```bash
 ./install-dev.sh   # from the main checkout's root: creates .venv, installs requirements-dev.txt, offers the pyright-lsp plugin (contributor only)
-scripts/venv-run.sh pytest claude/.claude/ claude-skills/ plugins/ evals/
+scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py  # tests for your changes; CI runs the full suite
 scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  # Python
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # shell
 ```
@@ -547,7 +547,7 @@ The suite runs under `pytest-xdist` (`-n auto`) by default; pass `-n0` to run se
 
 Test trees under `claude/.claude/` that carry their own `conftest.py` are Python packages, so each tree's conftest resolves to a distinct module name. [`.claude/rules/test-tree-packaging.md`](./.claude/rules/test-tree-packaging.md) states what a new tree must add; [`claude/.claude/tests/test_pytest_collection_config.py`](./claude/.claude/tests/test_pytest_collection_config.py) enforces it.
 
-`-n auto` resolves to the machine's logical CPU count. `select-tests.py` sizes `PYTEST_XDIST_AUTO_NUM_WORKERS` itself from the current 1-minute load average, never exceeding what `-n auto` would have picked. A run starting on an already-busy machine takes only the idle headroom instead of a full machine's worth. Check its stderr line for the count it picked. Running `scripts/venv-run.sh pytest claude/.claude/ claude-skills/ plugins/ evals/` directly has no such sizing; cap it manually:
+`-n auto` resolves to the machine's logical CPU count. `select-tests.py` sizes `PYTEST_XDIST_AUTO_NUM_WORKERS` itself from the current 1-minute load average and the number of files it hands to pytest, never exceeding what `-n auto` would have picked. A run starting on an already-busy machine takes only the idle headroom, and a small run starts no more workers than it has files, with a floor of two on a machine with two or more CPUs. Check its stderr line for the count it picked. A direct `scripts/venv-run.sh pytest <file>` run has no such sizing; cap it manually:
 
 - Set `PYTEST_XDIST_AUTO_NUM_WORKERS=<N>` in the environment.
   - Checks ahead of xdist's own core-count detection.
@@ -557,15 +557,24 @@ Test trees under `claude/.claude/` that carry their own `conftest.py` are Python
 - When running several suites at once, size it as logical cores divided by the number of concurrent runs you expect (e.g. a 16-core machine expecting four concurrent runs → `-n 4`). Check xdist's startup banner to confirm a run picked up the value.
 - Agents' Bash-tool subprocesses inherit the environment `claude` had at launch rather than reading the shell live, so export it before starting that session — setting it afterward in a running session's terminal won't reach that session's test runs.
 
-CI runs the same pin set on every PR and main push via `.github/workflows/tests.yml`. It runs pytest in two passes, each a matrix leg of one `test-slice` job: a parallel pass for everything not marked `timing`, and a serial pass for the `timing` tests, which flake under sibling-worker load. The required `tests` job passes only when every leg succeeds. To reproduce the serial pass locally, add `-m timing -n0` to the pytest command above.
+CI runs the same pin set on every PR and main push via `.github/workflows/tests.yml`. It runs pytest in two passes, each a matrix leg of one `test-slice` job: a parallel pass for everything not marked `timing`, and a serial pass for the `timing` tests, which flake under sibling-worker load. The required `tests` job passes only when every leg succeeds. To reproduce a serial-pass failure locally, run `scripts/venv-run.sh pytest <file> -m timing -n0`.
 
-For a faster local dev loop, `select-tests.py` runs pytest against just the test domains implicated by what you changed, instead of the whole suite. It computes the changed-file set as the merge-base diff against `origin/main` unioned with your dirty working tree. It then maps each changed path to its test domain. Any change it can't map with confidence fails open to running the full suite:
+For the local dev loop, `select-tests.py` runs only the test files picked by name and by import, and leaves the rest of the suite to CI. It computes the changed-file set as the merge-base diff against `origin/main` unioned with your dirty working tree:
 
 ```bash
 scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 ```
 
-This is the required local command for agents, including in `/ready-for-review`. CI still runs the whole suite on every PR and main push — a deliberate choice, see [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md).
+- A changed source file selects the test files named for it, such as `test_marker.py` and `test_marker_<seam>.py` for `marker.sh`. `_named_tests.py` lists the files whose tests carry another name, such as the CI workflow and `settings.json`. It lists no `evals/` module, so an `evals/` module whose tests carry another name selects none of them and is left to CI.
+- A changed test file selects itself. A changed test file or helper module also selects the tests that import it. A change to `conftest.py` or `helpers.py` selects none of its importers.
+- The code-file-size and ticket-reference checks run whenever anything changed.
+- A run takes at most `MAX_SELECTED_TEST_FILES` selected files, besides those two checks. Over that, edited test files are kept first, then the tests a narrower change selected. The rest are left to CI, and the last line says how many ran.
+- When the selector cannot read git, it runs the two checks and any files you named, then exits non-zero.
+- The selector never falls back to the full suite. Among your arguments it refuses a directory, a `.py` path that names no file, and more than `MAX_SELECTED_TEST_FILES` files. It does not inspect an `@file`, `--pyargs` or `PYTEST_ADDOPTS`, which can still widen a run.
+- On an empty diff, it runs only the `.py` files you name.
+- It prints as `left to CI` each changed path for which it runs no test, or not all of the tests it selected. A test that reads a file without being selected for it is not reported.
+
+This is the required local command for agents, including in `/ready-for-review`. CI's `tests` check covers the whole suite on every PR and main push — see [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
 
 `select-tests.py` splits a run into two pytest passes, as CI does:
 
@@ -573,7 +582,7 @@ This is the required local command for agents, including in `/ready-for-review`.
 - The serial pass leaves out tests marked `saturates_cpu`, each of which starts one busy process per CPU core. CI's serial step runs them.
   - A split run never runs them, so `-m saturates_cpu` selects nothing in a split run.
   - To run them locally, pass `-n 0 -m saturates_cpu`, which runs one unsplit pass, or run `scripts/venv-run.sh pytest <file> -m timing -n0`. `-n 1 -m saturates_cpu` runs nothing, because the test skips itself inside an xdist worker.
-  - A plain `-n 0` run of a selection that includes `claude/.claude/scripts/tests` runs that test.
+  - A plain `-n 0` run of a selection that includes `test_cursor_adapter_shim_hook_run.py` runs its `saturates_cpu` test.
 - The serial pass collects the whole selection and filters it with `-m`.
 - Whether a selection holds `timing` tests is read from file text, so the mark must sit in the file pytest collects the test from. `test_pytest_collection_config.py` fails CI when it does not.
 - With `--collect-only`/`--co`, a split run prints each pass's share, and the two shares together omit `saturates_cpu` tests. Add `-n 0` for one complete listing.
@@ -582,7 +591,7 @@ This is the required local command for agents, including in `/ready-for-review`.
 - It runs one unsplit pass instead when:
   - your `-n` is 1 or less, since one worker has no sibling workers for the serial pass to protect;
   - `PYTEST_XDIST_AUTO_NUM_WORKERS` is 1 or less, and your `-n`, if any, is `auto` or `logical`;
-    - When it is unset and the 1-minute load average is readable, `select-tests.py` sizes it from the CPU count and load, so a one-CPU machine runs one pass too.
+    - When it is unset, `select-tests.py` sizes it from the CPU count, the file count and the load average when readable, so a one-CPU machine runs one pass too.
   - an argument starts with `@`;
   - an argument is a bare `--`;
   - neither a selected file nor a path you pass contains `mark.timing`.
@@ -596,7 +605,7 @@ This is the required local command for agents, including in `/ready-for-review`.
 - The serial pass removes only this run's own sibling-worker load, not load from other processes on the machine.
 - The interpreter that runs it must be able to import pytest.
 
-Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log every `select-tests.py` invocation's selection outcome to `<config-dir>/.test-selection-log.jsonl`, one JSON line per invocation. Each line always records the selection reason. For a full-suite fallback, it also records which changed path triggered it. When that invocation computed a load-aware worker count, it also records the worker count and the 1-minute load average. This makes fallback-to-full-suite frequency measurable instead of a stderr line that scrolls away. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern. Its invocation frequency is structurally higher than that log's, since it appends on every `select-tests.py` run rather than only on an interactive permission dialog.
+Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log every `select-tests.py` invocation that gets past argument checking to `<config-dir>/.test-selection-log.jsonl`. The first JSON line, written before pytest starts, records a run id, the selection reason, the selected test-file count, the number of pytest targets and the paths left to CI. When the invocation computed a load-aware worker count, it also records that count and the 1-minute load average. When pytest ran, a second line records the same run id and the run's duration. A run killed during pytest leaves only the first line. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern. Its invocation frequency is structurally higher than that log's, since it appends on every `select-tests.py` run rather than only on an interactive permission dialog.
 
 ## Acknowledgments
 

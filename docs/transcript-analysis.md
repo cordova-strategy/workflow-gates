@@ -2562,7 +2562,6 @@ Records stay as history, and the retirement adds its own, as `docs/design-decisi
   - It leaves `<config-dir>/machine-id` alone. `docs/pr-cost.md` § "Machine identity" says deleting it mints a new identity, under which every existing row reads as belonging to a different machine.
 - Delete `routing_guard.py` and every other site the verification `git grep` below finds, except the kept sites it lists.
 - Keep the `pr_cost_recording` key, which `pr-cost --record` also reads. Remove only the routing-guard sentences about it in `docs/pr-cost.md` and `config-keys.psv`.
-- Remove `ROUTING_GUARD_CAPTURE_TEST_PATH` in `select-tests.py`, and remove every `DOCS_READING_TESTS` entry whose file the retirement deletes.
 - At retirement time, not before, edit the paragraph in `docs/design-decisions/review-orchestrator-routing-gate.md` that begins "`transcript-analysis.py routing-guard --capture`" and cites this section. Replace it with the retirement record, so the record does not point at a removed section.
 - Keep the shared helpers: the `ledger_common` publish core, the `pr-cost-export` use of it and the review-round fixtures in `_review_round_helpers.py`.
 - Remove the token-sink plumbing in `review_rounds.py`. The public round dict's keys must stay as they are; `TestComputeReviewRoundCostsRoundKeys` guards them.

@@ -11,7 +11,7 @@ instead of all-match implementation), which would silently reintroduce
 fail-open skipping on a real mixed diff while every pattern-level assertion
 stays green.
 
-Run with: pytest claude/.claude/
+Run with: scripts/venv-run.sh pytest claude/.claude/tests/test_ci_path_filter.py
 """
 
 from __future__ import annotations
@@ -295,8 +295,8 @@ class TestParallelPassCollectsTheLint:
     - A skip marker on the lint test itself is not caught, since skipped items still collect.
     - A PYTEST_ADDOPTS set in the workflow's `env:` blocks is judged only when this test runs in
       CI, since the probe inherits its own process env rather than reading those blocks.
-    - A collection hook added to evals/conftest.py is judged only by CI's full suite, since
-      select-tests.py selects only the tests under evals/ for that edit.
+    - A collection hook added to a conftest.py is judged only by CI's full suite, since
+      select-tests.py selects no test for that edit.
     """
 
     def test_parallel_invocation_collects_the_repo_lint(self):
