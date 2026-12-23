@@ -779,16 +779,35 @@ parser binds `cmd_correction_labels`, which dispatches on the action and exits 2
 joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the active config directory for labeler
 transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
-subagent transcript (`_find_labeler_returns`), which scans `.meta.json` files itself because
-`corpus._index_subagent_dispatches` keys on `toolUseId` and aborts on a file whose top level is not an object.
-A return belongs to the batch whose dispatch sentence is exactly one line of the transcript's prompt, so `_outcome_of`
-decides each batch's status from the returns for that sentence, and `_labels_of_return` validates labels per unit.
-`_scan_labeler_transcript` also walks the transcript's tool calls, for the `barred_call` and `read_failed` stop lines.
+subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
+from the returns for that batch's dispatch sentence.
 Every action's output goes through `_count_fitting`, which holds stdout under the Bash tool's truncation threshold.
-Imports `corpus`, `correction_candidates`, `ledger_common`, `period_cost`, `render` and `reviewer_yield` by module
+Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
 The label format and the statuses live in `docs/transcript-analysis.md`.
 `_add_correction_labels_subparser` is the one name `build_parser()` reaches bare.
+
+### `correction_labels_returns.py`
+
+What the correction-labels command reads from the labelers' own transcripts: `find_labeler_returns`, which scans the
+active config directory's `.meta.json` files itself because `corpus._index_subagent_dispatches` keys on `toolUseId`
+and aborts on a file whose top level is not an object. A return belongs to the batch whose dispatch sentence is exactly
+one line of the transcript's prompt. `_scan_labeler_transcript` also walks the matched transcript's tool calls, for the
+`barred_call` and `read_failed` stop lines, and `labels_of_return` and `parse_label` validate labels per unit. The
+module also holds the act and problem vocabularies, the `Label`, `StopCall` and `LabelerReturn` records and
+`LabelerScan`. Its module docstring states which failures the scan counts, which stop the action and which raise. It
+does not import `correction_labels`, so the batch plan reaches it through a mapping of dispatch sentences to batch file
+paths. Imports `corpus`, `correction_candidates`, `input_checks`, `render` and `reviewer_yield` by module (attribute
+access), and `config_dir` from `_config_dir`.
+
+### `input_checks.py`
+
+The checks the subcommands share when they validate untrusted input: `refuse`, which prints a message to stderr as
+given and exits (2 unless the caller says otherwise), and the not-bool integer tests `is_integer` and
+`is_non_negative_integer`. A caller keeps its own message prefix. It imports nothing from the package.
+`correction_labels`, `correction_labels_returns`, `period_cost`, `routing_guard`, `read_cost`, `friction_count` and
+`author_outcome` use it. `session_pricing` keeps its own copy of the token-count check, since its import set is part of
+its stability promise.
 
 ### `skill_invocation.py`
 
@@ -1239,17 +1258,28 @@ The correction-candidates command's tests split at the extraction seam:
 `tests/_correction_candidates_helpers.py` holds the shared builders. It is a plain module, not a test file. The args
 builder lives in `tests/conftest.py`; see the helper module's docstring for why.
 
-The correction-labels command's tests split at the labeler-transcript seam:
+The correction-labels command's tests split at the labeler-transcript seam and below it:
 
-- `tests/test_transcript_correction_labels.py` covers the cases that need no labeler transcript: the file checks other
-  than the read guard, the work-tree check, the batch plan, plan's output budget and the bare subcommand.
-- `tests/test_transcript_correction_labels_returns.py` covers the cases that read a labeler transcript: the read guard,
-  returns and statuses, retry and stop, exit wiring, labels, the quote check, report, sample, and their output budgets.
+- `tests/test_transcript_correction_labels.py` covers the code of `correction_labels.py` that sits above a batch's
+  status: the file checks, the read guard, the work-tree check, the `plan` output, plan's output budget, the bare
+  subcommand, retry, the stop lines and exit-status wiring.
+- `tests/test_transcript_correction_labels_batching.py` covers `_capped_runs` and `_plan_batches` over in-memory lines.
+- `tests/test_transcript_correction_labels_paging.py` covers `_count_fitting`, `_lead_pages` and a `report` run's
+  lead pages under a small budget.
+- `tests/test_transcript_correction_labels_report.py` covers the `report` action: act counts, the quote check behind
+  each lead, lead pages and printed text.
+- `tests/test_transcript_correction_labels_sample.py` covers the `sample` action: the draw, scoring and its budget.
+- `tests/test_transcript_correction_labels_returns.py` covers the cases that read a labeler transcript, through the
+  command: which transcript answers which batch, the tool-call and Read-error stops, unreadable subagent files, the
+  folder listing and the labels a return gives.
+- `tests/test_transcript_correction_labels_returns_labels.py` covers the validation of label lines over in-memory
+  returns.
 - `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,
   its `Labeler rules` section included, with the module.
 
-`tests/_correction_labels_helpers.py` holds the builders both module test files share. It is a plain module, not a test
-file, and it builds on `_correction_candidates_helpers.py`.
+`tests/_correction_labels_helpers.py` holds the builders these test files share. It is a plain module, not a test
+file, and it builds on `_correction_candidates_helpers.py`. `tests/test_transcript_input_checks.py` covers
+`input_checks.py`.
 
 The session-signal command group splits at command seams, one test file per module:
 `tests/test_transcript_buckets.py`, `tests/test_transcript_fail_seq.py`,

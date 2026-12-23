@@ -122,6 +122,8 @@ Source: [Claude Code settings — skillOverrides](https://code.claude.com/docs/e
 |---|---|
 | `/resume-context` | Load a pending handoff or brief into the current session when it belongs to this worktree; otherwise prints the shell `resume-context` command |
 
+`correction-labels` stays `name-only` rather than `user-invocable-only`, because the model should find it by name when the engineer asks to label candidate files, as it finds the other transcript-tool workflows. `user-invocable-only` is the precedent for a skill the model must never start, and `resume-context` has that reason. Invoking `correction-labels` grants the model no permission it lacks, since the labelers' read-only tool set and the data-file read guard bind the same way however the skill started. The skill's own text sets the run-start condition: a run starts only from an engineer request that names the candidate files.
+
 Note: `skillOverrides` does not apply to plugin skills — plugin visibility is managed via the `/plugin` command and `enabledPlugins` in settings.json.
 
 For a plugin skill that never needs model-initiated invocation, `disable-model-invocation: true` in its own `SKILL.md` frontmatter is a real fix instead. Unlike `skillOverrides`, it is read directly from the file, so it applies to plugin skills too. `issue-triage` uses this: it is human-invoked only via `/issue-triage`, so its description is fully excluded from the listing budget. `skill-review` can't take the same fix, because `/code-review` and the `require-skill-review` hook dispatch it by name — `disable-model-invocation: true` would block that dispatch too, which is why it keeps the minimized, always-counted description described above instead.

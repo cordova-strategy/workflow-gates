@@ -8,10 +8,10 @@ import json
 import re
 import shlex
 
-from helpers import SKILLS_DIR
-from transcript_analysis import cli, correction_labels
+from helpers import REPO_ROOT, SKILLS_DIR
+from transcript_analysis import cli, correction_labels, correction_labels_returns
 
-from ._correction_labels_helpers import dispatch_sentence
+from ._correction_labels_helpers import STOP_LINE_COVERAGE
 
 SKILL_TEXT = (SKILLS_DIR / "correction-labels" / "SKILL.md").read_text()
 
@@ -68,14 +68,49 @@ def test_the_acts_list_names_exactly_the_modules_acts_once_each():
     names = listed_names("Acts")
 
     assert len(names) == len(set(names))
-    assert set(names) == set(correction_labels.ACTS)
+    assert set(names) == set(correction_labels_returns.ACTS)
 
 
 def test_the_problems_list_names_exactly_the_modules_problems_once_each():
     names = listed_names("Problems")
 
     assert len(names) == len(set(names))
-    assert set(names) == set(correction_labels.PROBLEMS)
+    assert set(names) == set(correction_labels_returns.PROBLEMS)
+
+
+def test_the_quote_rule_states_the_modules_quote_length_cap():
+    assert f"at most {correction_labels_returns.MAX_QUOTE_CHARS} characters" in rules_section("Quote")
+
+
+def docs_section() -> str:
+    """The text of docs/transcript-analysis.md under `## correction-labels`, up to the next `## ` heading or the end."""
+    docs_text = (REPO_ROOT / "docs" / "transcript-analysis.md").read_text()
+    sections = re.findall(r"^## correction-labels\n(.*?)(?=^## |\Z)", docs_text, re.DOTALL | re.MULTILINE)
+    assert len(sections) == 1, f"docs/transcript-analysis.md needs one `## correction-labels` section, found {len(sections)}"
+    return sections[0]
+
+
+def test_the_stop_line_notice_covers_the_labelers_text_and_paths_in_the_module_the_docs_and_the_skill():
+    assert STOP_LINE_COVERAGE in correction_labels._STOP_LINE_NOTICE
+    assert STOP_LINE_COVERAGE in docs_section()
+    assert STOP_LINE_COVERAGE in SKILL_TEXT
+    assert "holds no message text" not in docs_section()
+
+
+def test_the_docs_state_the_modules_batch_page_sample_and_quote_numbers():
+    section = docs_section()
+
+    stated_numbers = [
+        f"{correction_labels.MAX_BATCH_LINES} lines (`MAX_BATCH_LINES`)",
+        f"{correction_labels.MAX_BATCH_CHARS:,} characters (`MAX_BATCH_CHARS`)",
+        f"A line over {correction_labels.MAX_BATCH_CHARS:,} characters",
+        f"up to {correction_labels._LEADS_PER_PAGE} leads",
+        f"draws up to {correction_labels._SAMPLE_UNITS} judged units",
+        f"1 to {correction_labels_returns.MAX_QUOTE_CHARS} characters",
+        f"past {correction_labels._OUTPUT_BUDGET_BYTES:,} bytes",
+    ]
+    for stated_number in stated_numbers:
+        assert stated_number in section, stated_number
 
 
 def test_every_example_line_passes_the_per_unit_validator():
@@ -83,11 +118,11 @@ def test_every_example_line_passes_the_per_unit_validator():
 
     assert lines
     for line in lines:
-        assert correction_labels._parse_label(json.loads(line), _EXAMPLE_UNIT_KINDS) is not None, line
+        assert correction_labels_returns.parse_label(json.loads(line), _EXAMPLE_UNIT_KINDS) is not None, line
 
 
 def test_the_examples_cover_a_prompt_problem_with_a_quote_a_question_a_cannot_judge_and_a_unit_with_no_problem():
-    labels = [correction_labels._parse_label(json.loads(line), _EXAMPLE_UNIT_KINDS) for line in example_lines()]
+    labels = [correction_labels_returns.parse_label(json.loads(line), _EXAMPLE_UNIT_KINDS) for line in example_lines()]
 
     prompt_unit_with_problem_and_quote = [
         label for label in labels if _EXAMPLE_UNIT_KINDS[(label.line, label.unit)] == "prompt" and label.problems and label.quote
@@ -130,7 +165,8 @@ def test_the_labeler_rules_name_grep_and_glob_as_barred():
 
 
 def test_the_input_rule_holds_the_dispatch_sentence_form_the_modules_batches_carry():
-    sentence_form = dispatch_sentence("<first>", "<last>", "<file>", "<units>", "<content key>")
+    placeholder_file = correction_labels._CandidateFile("<file>", "<content key>", ())
+    sentence_form = correction_labels._Batch(placeholder_file, "<first>", "<last>", "<units>").dispatch_sentence
 
     assert sentence_form in rules_section("Input")
 

@@ -1,12 +1,19 @@
 """Builders and fixtures shared by the test_transcript_correction_labels*.py files.
 
-The wording below, the notice line, the totals line's fragments, the dispatch sentence and the labeler's agent type,
-tool names and prompt, is spelled out because the labeler, the harness and the engineer's terminal carry it in from
-outside the process.
+These literals are spelled out, not imported from the module:
+- the notice line and the stop-line notice;
+- the totals line's fragments and the unreadable-files line;
+- the dispatch sentence;
+- the labeler's agent type, tool names and prompt;
+- the batch caps and the lead page size, which the engineer's plan promises;
+- the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, leads and `sample` lines.
+
+The labeler, the harness and the engineer's terminal carry them in from outside the process.
 """
 import hashlib
 import json
 from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,7 +24,28 @@ from . import _correction_candidates_helpers as candidates_helpers
 from .conftest import _asst, _read_result, _user_msg, _write_subagent_dispatch
 
 NOTICE = "DO NOT PUBLISH — this output holds raw message text, which may include credentials."
+STOP_LINE_COVERAGE = "text and paths the labeler chose"
+STOP_LINE_NOTICE = (
+    f"DO NOT PUBLISH: this line may carry {STOP_LINE_COVERAGE},"
+    " and the transcript path names the project and this machine's folders."
+)
+# The most lines and characters a batch holds, newlines not counted.
+MOST_BATCH_LINES = 20
+MOST_BATCH_CHARACTERS = 24_000
+MOST_LEADS_PER_PAGE = 10
+REFUSAL_PREFIX = "correction-labels: "
+BATCHES_PREFIX = "batches: "
+UNITS_PREFIX = "units: "
+ACTS_PREFIX = "acts: "
+LEADS_PREFIX = "leads"
+SAMPLE_PREFIX = "sample: "
+UNREADABLE_FILES_PREFIX = "unreadable subagent files"
 LABELER_AGENT_TYPE = "Explore"
+ACTIONS = ("plan", "report", "sample")
+SEVEN_ACTS = ("correction", "redirect", "delegate", "question", "new_information", "decision", "other")
+# The first timestamp `write_labeler_transcript` gives a return unless told otherwise. A later return is built from it.
+DEFAULT_TIMESTAMP = "2026-05-20T10:00:00.000Z"
+_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%f"
 SKILL_PATH = "/installed/skills/correction-labels/SKILL.md"
 _POINTER_LINE = f"Read {SKILL_PATH} and follow its Labeler rules."
 _RULE_LINE = (
@@ -27,15 +55,25 @@ _RULE_LINE = (
 )
 _LABELER_MODEL = "claude-sonnet-4-6"
 _ABSENT = object()
+# A valid JSON array that `recursion_on_nested_line` makes `json.loads` reject with `RecursionError`, as the interpreter
+# does for a line nested past its limit. Real nesting depth is no trigger: Python 3.14 parses 100,000 levels.
+NESTED_LINE = "[" * 50 + "]" * 50
 
 
 class ExtraCall(NamedTuple):
-    """A tool call a labeler makes beyond its two Reads, with the result its call gets."""
+    """A tool call a labeler makes beyond its two Reads, with the result its call gets and the type of its block."""
 
     name: str
     tool_input: dict
     result_text: str = "result text"
     is_error: bool = False
+    block_type: str = "tool_use"
+
+
+def later_timestamp(hours: int = 1) -> str:
+    """`DEFAULT_TIMESTAMP` moved on by `hours`, in the same format."""
+    moved = datetime.strptime(DEFAULT_TIMESTAMP.removesuffix("Z"), _TIMESTAMP_FORMAT) + timedelta(hours=hours)
+    return moved.strftime(_TIMESTAMP_FORMAT)[:-3] + "Z"
 
 
 def dispatch_sentence(first_line: int, last_line: int, literal_path: Path | str, units: int, content_key: str) -> str:
@@ -43,7 +81,8 @@ def dispatch_sentence(first_line: int, last_line: int, literal_path: Path | str,
 
 
 def labeler_prompt(sentence: str) -> str:
-    """The skill's three-line prompt. Passing the bare sentence as the prompt is the one-line variant."""
+    """A three-line prompt around `sentence`. The pointer and rule lines are stand-ins that `_sentence_of_prompt` matching
+    ignores, so only the sentence line matters. Passing the bare sentence as the prompt is the one-line variant."""
     return "\n".join([_POINTER_LINE, _RULE_LINE, sentence])
 
 
@@ -63,14 +102,11 @@ def label_line(
     act: str = "decision",
     problems: tuple[str, ...] = (),
     quote: object = _ABSENT,
-    *,
-    raw: dict | None = None,
 ) -> str:
-    """One label line of a labeler's return. `quote` is left off while it is absent, and `raw` replaces any key."""
+    """One label line of a labeler's return. `quote` is left off while it is absent."""
     label: dict = {"line": line, "unit": unit, "act": act, "problems": list(problems)}
     if quote is not _ABSENT:
         label["quote"] = quote
-    label.update(raw or {})
     return json.dumps(label)
 
 
@@ -90,8 +126,8 @@ def write_candidate_file(monkeypatch, capsys, project_dir: Path, out: Path, reco
     return out
 
 
-def _tool_use_block(call_id: str, name: str, tool_input: dict) -> dict:
-    return {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
+def _tool_use_block(call_id: str, name: str, tool_input: dict, block_type: str = "tool_use") -> dict:
+    return {"type": block_type, "id": call_id, "name": name, "input": tool_input}
 
 
 def _call_records(agent_id: str, tag: str, calls: Sequence[ExtraCall]) -> list[dict]:
@@ -99,7 +135,7 @@ def _call_records(agent_id: str, tag: str, calls: Sequence[ExtraCall]) -> list[d
     records = []
     for number, call in enumerate(calls):
         call_id = f"{agent_id}-{tag}{number}"
-        records.append(_asst(_LABELER_MODEL, content=[_tool_use_block(call_id, call.name, call.tool_input)]))
+        records.append(_asst(_LABELER_MODEL, content=[_tool_use_block(call_id, call.name, call.tool_input, call.block_type)]))
         records.append(_read_result(call_id, call.result_text, is_error=call.is_error))
     return records
 
@@ -120,7 +156,7 @@ def write_labeler_transcript(
     agent_id: str = "agent-a1",
     session: str = "sess-1",
     project: str = "proj-a",
-    timestamp: str = "2026-05-20T10:00:00.000Z",
+    timestamp: str = DEFAULT_TIMESTAMP,
     agent_type: str = LABELER_AGENT_TYPE,
 ) -> Path:
     """Write a labeler's subagent transcript and its `.meta.json` under the active config directory, returning the transcript.
@@ -152,7 +188,7 @@ def write_labeler_transcript(
     if return_message is not None:
         return_blocks.append(_tool_use_block(f"{agent_id}-return", "SubagentHandback", {"message": return_message}))
     for number, call in enumerate(calls_in_return_record):
-        return_blocks.append(_tool_use_block(f"{agent_id}-late{number}", call.name, call.tool_input))
+        return_blocks.append(_tool_use_block(f"{agent_id}-late{number}", call.name, call.tool_input, call.block_type))
     if return_blocks:
         records.append(_asst(_LABELER_MODEL, ts=timestamp, content=return_blocks))
     if return_message is not None:
@@ -209,13 +245,13 @@ def run_action(monkeypatch, capsys, action: str, *files: Path, flags: tuple[str,
     return run_labels(monkeypatch, capsys, action, *(str(each) for each in files), *flags)
 
 
-def status_counts(
-    *, missing: int = 0, complete: int = 0, incomplete: int = 0, read_failed: int = 0, barred_call: int = 0,
+def batches_text(
+    count: int, *, missing: int = 0, complete: int = 0, incomplete: int = 0, read_failed: int = 0, barred_call: int = 0,
 ) -> str:
-    """The parenthesised per-status counts of the totals line's `batches:` fragment."""
+    """The start of the totals line: `count` batches and the per-status counts."""
     return (
-        f"(missing {missing}, complete {complete}, incomplete {incomplete}, read_failed {read_failed},"
-        f" barred_call {barred_call})"
+        f"{BATCHES_PREFIX}{count} (missing {missing}, complete {complete}, incomplete {incomplete},"
+        f" read_failed {read_failed}, barred_call {barred_call})"
     )
 
 
@@ -227,6 +263,38 @@ def dropped_lines_text(overlong: int = 0, duplicate: int = 0) -> str:
     return f"over-long lines {overlong}; duplicate lines {duplicate}"
 
 
+def unreadable_files_text(count: int) -> str:
+    return (
+        f"{UNREADABLE_FILES_PREFIX}: {count}"
+        " (a .meta.json of any agent type or an Explore transcript;"
+        " each batch's status comes from the returns the scan can read, and is missing when there are none)"
+    )
+
+
+def stop_line(
+    status: str, file: Path | str, call: str, transcript: Path | str, *, batches: int = 1, error: str | None = None,
+) -> str:
+    """The stop line of a final status: the call is `<tool> <path or pattern>`, and a `read_failed` line adds `error`."""
+    fields = [f"{status}: {file}", f"batches {batches}", f"call: {call}"]
+    if error is not None:
+        fields.append(f"error: {error}")
+    fields += [f"transcript: {transcript}", STOP_LINE_NOTICE]
+    return " | ".join(fields)
+
+
+def units_line(labelled: int, unlabelled: int, *, cannot_judge: int = 0) -> str:
+    return f"units: labelled {labelled} (of which cannot_judge {cannot_judge}); unlabelled {unlabelled}"
+
+
+def leads_line(total: int, quote_not_found: int) -> str:
+    return f"leads: {total}; quote not found: {quote_not_found}"
+
+
+def page_header(span: str, total: int) -> str:
+    """The header of a lead page, `span` being `<first>-<last>` or `0` when there is no lead."""
+    return f"leads {span} of {total}"
+
+
 def output_bytes(*lines: str) -> int:
     """The bytes the harness counts for printed `lines`, each followed by a newline."""
     return sum(len(f"{line}\n".encode()) for line in lines)
@@ -234,6 +302,20 @@ def output_bytes(*lines: str) -> int:
 
 def lead_lines(stdout: str) -> list[str]:
     return [line for line in stdout.splitlines() if " | problems: " in line]
+
+
+def lead_locations(stdout: str) -> list[str]:
+    """Each lead's leading `<file> line <n> unit <i>` field."""
+    return [line.split(" | ", 1)[0] for line in lead_lines(stdout)]
+
+
+def sample_unit_lines(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if line.split(". ", 1)[0].isdigit()]
+
+
+def shown_line_numbers(stdout: str) -> list[int]:
+    """The candidate-file line number of each unit sample shows, in the order it shows them."""
+    return [int(line.split(" | ", 1)[0].split(" line ", 1)[1]) for line in sample_unit_lines(stdout)]
 
 
 def prompt_records(count: int, *, first_minute: int = 1, text_prefix: str = "ask") -> list[dict]:
@@ -264,6 +346,15 @@ def parse_plan(stdout: str) -> tuple[str, list[dict]]:
     return totals, [json.loads(batch_line) for batch_line in batch_lines]
 
 
+def label_prompt_file(path: Path, act_of_line: Callable[[int], str] = lambda _line: "decision", **kwargs) -> None:
+    """Label every line of a file of prompts, one transcript per batch of `MOST_BATCH_LINES` lines."""
+    last_line = len(file_lines(path))
+    for first_line in range(2, last_line + 1, MOST_BATCH_LINES):
+        batch_last = min(first_line + MOST_BATCH_LINES - 1, last_line)
+        labels = "\n".join(label_line(number, 0, act_of_line(number)) for number in range(first_line, batch_last + 1))
+        label_batch(path, first_line, batch_last, labels, **kwargs)
+
+
 @pytest.fixture()
 def make_candidate_file(monkeypatch, capsys, fake_projects, out_dir) -> Callable[..., Path]:
     """A builder for a candidate file in `out_dir`, written by the real extractor."""
@@ -272,6 +363,32 @@ def make_candidate_file(monkeypatch, capsys, fake_projects, out_dir) -> Callable
         return write_candidate_file(monkeypatch, capsys, fake_projects, out_dir / name, records, session=session)
 
     return make
+
+
+@pytest.fixture()
+def make_leads_file(make_candidate_file) -> Callable[[int, str], Path]:
+    """A builder for a file of `lead_count` prompts, each labelled with `problem` and a quote of its own typed words."""
+
+    def make(lead_count: int, problem: str) -> Path:
+        path = make_candidate_file("a.jsonl", prompt_records(lead_count))
+        labels = (label_line(number, 0, problems=(problem,), quote=f"ask {number - 1}") for number in range(2, lead_count + 2))
+        label_whole_file(path, *labels)
+        return path
+
+    return make
+
+
+@pytest.fixture()
+def recursion_on_nested_line(monkeypatch) -> None:
+    """Makes `json.loads` raise `RecursionError` for a text that is `NESTED_LINE` once stripped, and parse any other."""
+    parse_json = json.loads
+
+    def loads_or_recurse(text, *args, **kwargs):
+        if isinstance(text, str) and text.strip() == NESTED_LINE:
+            raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+        return parse_json(text, *args, **kwargs)
+
+    monkeypatch.setattr(json, "loads", loads_or_recurse)
 
 
 @pytest.fixture(autouse=True)

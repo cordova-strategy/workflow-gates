@@ -62,7 +62,16 @@ from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, orchestrator_spawns, pricing, render, review_ledger, review_rounds, scope
+from transcript_analysis import (
+    corpus,
+    input_checks,
+    orchestrator_spawns,
+    pricing,
+    render,
+    review_ledger,
+    review_rounds,
+    scope,
+)
 
 # review-ledger.sh's `append code-review` gate and marker.sh's `write code-review`
 # gate happen to share this literal by coincidence, not as a shared enum.
@@ -257,7 +266,7 @@ def _round_blocks(row_entries: list[tuple[int, dict]]) -> list[list[dict]]:
     """
     keyed_entries = [
         (file_index, row) for file_index, row in row_entries
-        if isinstance(row.get("round"), int) and not isinstance(row.get("round"), bool)
+        if input_checks.is_integer(row.get("round"))
         and row.get("disposition") not in (_DISPOSITION_CONSULT, _DISPOSITION_STOP)
     ]
     return [

@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from transcript_analysis import denials, fail_seq, render, struggle
+from transcript_analysis import denials, fail_seq, input_checks, render, struggle
 
 # All three friction signals are weighted equally (1) in the composite —
 # stated explicitly here rather than left implicit in the addition below.
@@ -163,13 +163,6 @@ def _friction_signals(records: list[dict]) -> dict[str, int]:
 _FRICTION_CHECKPOINT_SIGNAL_KEYS = ("denials", "failed_test_runs", "struggle_turns")
 
 
-def _is_valid_checkpoint_int(value: object) -> bool:
-    """True if `value` is a non-negative int — explicitly excluding bool,
-    which subclasses int in Python (`isinstance(True, int)` is True), so an
-    unvalidated check would silently accept `{"offset": true}` as offset 1."""
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def _read_friction_checkpoint(checkpoint_path: Path, transcript_path: Path) -> tuple[int, dict[str, int]]:
     """Read a friction-count checkpoint: (byte_offset, running per-signal totals).
 
@@ -191,12 +184,12 @@ def _read_friction_checkpoint(checkpoint_path: Path, transcript_path: Path) -> t
         return 0, dict(zero_totals)
     offset = data.get("offset")
     totals = data.get("totals")
-    if not _is_valid_checkpoint_int(offset) or not isinstance(totals, dict):
+    if not input_checks.is_non_negative_integer(offset) or not isinstance(totals, dict):
         return 0, dict(zero_totals)
     running_totals: dict[str, int] = {}
     for key in _FRICTION_CHECKPOINT_SIGNAL_KEYS:
         value = totals.get(key)
-        if not _is_valid_checkpoint_int(value):
+        if not input_checks.is_non_negative_integer(value):
             return 0, dict(zero_totals)
         running_totals[key] = value
     try:
