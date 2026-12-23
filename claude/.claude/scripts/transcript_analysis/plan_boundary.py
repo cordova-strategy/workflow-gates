@@ -278,6 +278,7 @@ def _plan_boundary_report(args: argparse.Namespace, today: date, roots: Sequence
     print(f"{'A: continue on Opus':<24} {corpus_arm_a_dollars:>14,.2f}")
     print(f"{'B: switch to Sonnet':<24} {corpus_arm_b_dollars:>14,.2f}")
     print(f"{'C: fresh Sonnet handoff':<24} {corpus_arm_c_dollars:>14,.2f}")
+    print(f"Arm B prices at {_PLAN_BOUNDARY_SONNET_MODEL} rates.")
 
     print("\n## Work-inflation breakeven\n")
     print(

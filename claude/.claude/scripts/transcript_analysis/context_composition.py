@@ -441,6 +441,11 @@ def _print_context_composition_report(stats: dict, since_label: str) -> None:
     if not total_weighted:
         print("No priced turns in scope.")
         return
+    print(
+        f"Cache reads are weighted at the default multiplier ({pricing._CACHE_READ_MULTIPLIER:g}) for every model;"
+        " per-model cache-read exceptions are not applied, so cache-read replay is overstated for models with a"
+        " lower rate."
+    )
     print(f"{'Category':<32} {'Token-turns':>16} {'Share':>8} {'Items':>10}")
     for category, value in sorted(weighted.items(), key=lambda kv: -kv[1]):
         count = stats["item_counts"].get(category, 0)

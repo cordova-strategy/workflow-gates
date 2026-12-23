@@ -419,6 +419,7 @@ class TestPlanBoundaryReport:
         assert _extract_arm_dollars(out, "A: continue on Opus") == pytest.approx(expected_arm_a, abs=0.005)
         assert _extract_arm_dollars(out, "B: switch to Sonnet") == pytest.approx(expected_arm_b, abs=0.005)
         assert _extract_arm_dollars(out, "C: fresh Sonnet handoff") == pytest.approx(expected_arm_c, abs=0.005)
+        assert "Arm B prices at claude-sonnet-5 rates." in out
 
     def test_boundary_as_final_turn_is_excluded_without_dividing_by_zero(self, fake_projects, capsys):
         session = [
