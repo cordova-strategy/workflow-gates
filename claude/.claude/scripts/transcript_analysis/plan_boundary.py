@@ -131,14 +131,13 @@ def _plan_boundary_report(args: argparse.Namespace, today: date, roots: Sequence
         print(scope._DO_NOT_PUBLISH_BANNER)
         print(scope._DO_NOT_PUBLISH_BANNER, file=sys.stderr)
 
-    # Arms B and C reprice every post-boundary turn at
-    # _PLAN_BOUNDARY_SONNET_MODEL's rates; checked once here, before scanning
-    # any session, so an unpriced model fails the whole report up front
-    # instead of crashing mid-scan on an arbitrary turn.
+    # Arm B prices at _PLAN_BOUNDARY_SONNET_MODEL's rates; checked once here,
+    # before scanning any session, so an unpriced model fails the whole report
+    # up front instead of crashing mid-scan on an arbitrary turn.
     if pricing._model_rates(_PLAN_BOUNDARY_SONNET_MODEL) is None:
         print(
-            f"plan-boundary: {_PLAN_BOUNDARY_SONNET_MODEL} has no _MODEL_BASE_INPUT_RATES entry --"
-            " arms B and C cannot be priced",
+            f"plan-boundary: {_PLAN_BOUNDARY_SONNET_MODEL} has no _MODEL_BASE_INPUT_RATES entry,"
+            " or has a _LONG_PROMPT_TIERS entry -- arm B cannot be priced",
             file=sys.stderr,
         )
         sys.exit(1)
