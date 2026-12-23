@@ -1500,7 +1500,7 @@ Net $ restricted to clearing dispatches: 6.09
 
 The `main` row's `W5m`/`X` are genuinely zero in this corpus: every main-thread cache write observed here landed on the 1-hour tier already, never the 5-minute tier — consistent with the vendor's own statement that subagents, not the main conversation, get the 5-minute tier by default on a subscription (`.claude/plans/subagent-idle-gap-cache-rebuild-split.md`, or the vendor's prompt-caching doc directly).
 
-Each call is priced at the vendor's posted per-token rates for its own model.
+Each priced call uses the vendor's posted per-token rates for its own model.
 The Excess $ figures throughout this report are therefore list-price estimates,
 not the operator's actual bill, which may be discounted or contracted.
 
