@@ -14,7 +14,7 @@ from ._transcript_archive_helpers import (
     write_archive_file,
     write_live_session,
 )
-from .conftest import _cost_args, _priced
+from .conftest import _PROJ_LABEL_PREFIX, _cost_args, _priced
 
 _FIXED_NOW = 1_700_000_000.0
 _SINCE_TS = _FIXED_NOW - 5 * 86400
@@ -76,7 +76,7 @@ class TestCostLabelsAnArchivedOnlyProject:
         )
 
         captured = capsys.readouterr()
-        assert "account-1/private-project-2" in captured.out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}2" in captured.out
         assert_output_names_no_archive_location(
             captured.out + captured.err, tmp_path, first_config_dir, second_config_dir,
         )

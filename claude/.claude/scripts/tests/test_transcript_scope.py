@@ -12,10 +12,13 @@ from helpers import SLUG_PAIRS
 from transcript_analysis import buckets, corpus, cost, scope, skill_invocation
 
 from .conftest import (
+    _NO_TRANSCRIPTS_MARKER,
+    _PROJ_LABEL_PREFIX,
     _asst,
     _cost_args,
     _option_help,
     _priced,
+    _scan_counts,
     _two_declared_roots,
     _worktree_porcelain,
     _write_cost_root,
@@ -760,8 +763,8 @@ class TestSingleLevelProjectsGlob:
 
         cost.cmd_cost(_cost_args(projects="../../secret-account/projects/-home-secret-repo"))
         out = capsys.readouterr().out
-        assert "cost: account-1: scanned 0 transcripts, 0 skipped (unreadable)" in out
-        assert "WARNING: cost: account-1: no transcripts found for this scope" in out
+        assert f"cost: account-1: {_scan_counts(0)}" in out
+        assert f"WARNING: cost: account-1: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
 
     def test_skill_invocation_multi_root_rejects_a_multi_segment_projects_value_at_runtime(
         self, tmp_path, monkeypatch, capsys,
@@ -903,18 +906,12 @@ class TestRedactionOrdinalStability:
         root_zulu = _write_cost_root(tmp_path, "acct-zulu", "-home-user-repo-zulu", "sess-zulu",
                                       [_priced("claude-sonnet-5", input=1_000_000)])
 
-        cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root_alpha, root_zulu])
-        out_alpha_active = capsys.readouterr().out
-
-        cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root_zulu, root_alpha])
-        out_zulu_active = capsys.readouterr().out
-
-        # root_alpha resolves alphabetically first, so it holds account-1 in both
-        # runs regardless of which one was scanned first (which is active).
-        assert "account-1/private-project-1" in out_alpha_active
-        assert "account-2/private-project-1" in out_alpha_active
-        assert "account-1/private-project-1" in out_zulu_active
-        assert "account-2/private-project-1" in out_zulu_active
+        for scan_order in ([root_alpha, root_zulu], [root_zulu, root_alpha]):
+            cost._cost_report(_cost_args(), date(2026, 8, 2), roots=scan_order)
+            out = capsys.readouterr().out
+            # root_alpha resolves alphabetically first, so it holds account-1 whichever root is scanned first.
+            assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+            assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
 
 
 class TestResolvedScopeHeaderDirectUnit:

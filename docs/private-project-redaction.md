@@ -95,9 +95,11 @@ provenance" rule states the bar this section gates.
 
 A measurement of this repo's own tooling in use is publishable when it
 is computed over this repository's own corpus on a single
-`CLAUDE_CONFIG_DIR` account. That corpus holds no private-engagement
-record, so a figure drawn from it carries no engagement's fingerprint
-to redact.
+`CLAUDE_CONFIG_DIR` account. Work on this repository holds no
+private-engagement record, so a figure drawn from it carries no
+engagement's fingerprint to redact. A command that selects that work by
+directory path does not see which repository each turn worked on, so
+it can admit another repository's work.
 
 Scope it with a command that *refuses* a wider corpus, and cite that
 command beside the figure. Avoiding a wider corpus by choosing flags
@@ -107,7 +109,10 @@ re-run and check.
 - `transcript-analysis.py cost --this-repo --summary` is the worked
   case. `--summary` requires `--this-repo`, refuses every other scope
   flag, resolves to the active config dir alone, and exits 2 if more
-  than one root is ever in scope.
+  than one root is ever in scope. It also reads sessions filed above
+  the repository. Its figures can include another repository's context
+  and work, as the `cwd` limits in the `pr-cost-section.sh`
+  pre-clearance below describe.
 - `pr-cost --record` refuses differently, to the same effect. It
   unions every declared root, then exits 2 rather than write or report
   a blended total when more than one resolves. `--all-accounts` opts
@@ -202,7 +207,21 @@ so there is nothing for a reviewer to approve per PR — the review
 question is answered once, here, rather than re-litigated on every
 merge. The dollar block's `Scope:` caption echoes the branch name the
 wrapper passes; the `--branches` echo note in `docs/transcript-analysis.md`
-lists what that echo can carry. The pre-clearance
+lists what that echo can carry.
+
+The dollar block can also print either of two fixed lines, and neither
+names a branch or a count:
+
+- `NO PRICED TURNS`, when it prices no turn and the `--branches` filter
+  left turns out.
+  It tells a reader that the scanned sessions hold turns outside the filter.
+  It also says that a zero review-round or subagent-spawn count does not
+  show that none ran.
+- `TURNS ON NO BRANCH`, when a session counted in its totals also has turns
+  tagged `HEAD` that the filter left out.
+  It tells a reader that such a session exists.
+
+The pre-clearance
 covers the wrapper path only, and a change to what the block prints
 reopens this bar. A diff that widens either call's scope, or weakens a
 refusal a publication instrument depends on, is a P1 finding.
@@ -224,21 +243,63 @@ unreadable" cell when that prints, count every live session file under those
 slugs and every archived session that no opened live copy shadows, with no
 branch or age filter.
 The block's other figures count only records attributed to the PR's branch.
+Sessions filed under those slugs, live or archived, are read whole, with no
+`cwd` test.
+Their records count even when `cwd` is outside every one of these
+worktrees, a dispatched subagent's included.
+A session started above the repository is assumed to be filed under a
+worktree's slug while it is inside that worktree (see
+`docs/transcript-analysis.md` § "Terms"), so it too is read whole.
+
+Both calls also read the active account's live project directories named for
+an ancestor directory of those worktrees, which hold the sessions filed
+above the repository.
+This pre-clearance covers them.
+The calls parse every transcript there, but count a record, main thread or
+subagent, only when its `cwd` is at or under one of those worktrees.
+The `cost` call's files-scanned cell adds each session there that keeps at
+least one record.
+The `cwd` test reads a record's directory, not the repository the record
+worked on, so it does not exclude:
+
+- A session that works across several repositories carries context from one
+  into the next, so this repository's token counts and dollars can include
+  context loaded from another.
+- Work on another repository done while `cwd` stays inside one of those
+  worktrees counts in full: its turns, tokens, dollars, review rounds and
+  subagent spawns.
+  That covers work reached by absolute path, by `git -C`, or through a
+  dispatched subagent.
+- Another repository checked out inside one of those worktrees counts,
+  because the test is by path.
+- Another repository's checkout counts if it occupied a listed worktree
+  path before this worktree did.
+  So does one that reuses a deleted worktree's path while
+  `git worktree list` still lists it.
+
 `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
 pins the sessions the two calls parse, so a change that lets either call
 parse another slug's or another account's sessions, live or archived,
 fails that test.
+It also pins that an ancestor directory's sessions count only their in-repo
+records.
 Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
 above says.
-The test does not pin the files-scanned count, because the probe behind it
-opens files without parsing them.
+The test does not pin the files-scanned count for the worktree slugs, because
+the probe behind that count opens files without parsing them.
 
-Within that scope nothing further is withheld. A total, a rate, a
-median, a share, a pool size, a per-day series, a before/after split
-at any pivot — all publishable. This repository's own commit and PR
-history is already public, so neither a calendar axis nor a volume
-count over it discloses anything the repository does not already
-disclose, and the dollars are the owner's own spend on public work.
+Within that scope nothing further is withheld, with one exception. The
+permission in this section does not cover a per-day series, a `--since`
+window figure or a before/after split from `cost` or `cost-counts`,
+because those two commands also read sessions filed above the
+repository, which can span several repositories. A calendar figure from
+`reviewer-reads` or `skill-reinjection` stays covered, with the path
+limits their bullets above state. Otherwise a total, a rate, a median,
+a share, a pool size, a per-day series and a before/after split at any
+pivot are all publishable. This repository's own commit and PR history
+is already public, so neither a calendar axis nor a volume count over
+its own work discloses anything the repository does not already
+disclose, and the dollars are the owner's own spend.
 
 Doubt about whether a given repository or account genuinely carries no
 private-engagement record goes to the owner. Doubt is never a reason

@@ -41,6 +41,7 @@ from transcript_analysis.corpus import (
     _read_session_file_partitioned,
     iter_sessions,
 )
+from transcript_analysis.cwd_scope import AncestorCwdScope, ancestor_cwd_scope
 
 
 def __getattr__(name: str) -> Path:
@@ -366,10 +367,16 @@ def _failed_transcript_read_is_gap(jsonl: Path) -> bool:
 
 def _iter_project_dir_sessions(
     project_dirs: Iterable[Path], include_subagents: bool, scan_gaps: Counter[str] | None,
+    record_filter: Callable[[dict], bool] | None = None,
 ) -> Iterator[tuple[Path, list[dict]]]:
-    """Shared inner generator for both multi-root iterators
-    (_iter_scoped_sessions, _iter_glob_scoped_sessions): lists each project
+    """Shared by both multi-root iterators (_iter_scoped_sessions, _iter_glob_scoped_sessions) and
+    _scan_root_transcripts' ancestor count: lists each project
     directory, reads every *.jsonl entry, and yields non-empty results.
+
+    `record_filter`, when given, keeps only the records it accepts, main and subagent files alike,
+    before the session's records are yielded. A session left with no record is not yielded.
+    With a `record_filter`, a session whose read raises ValueError or RecursionError is skipped whole:
+    the filtered directories can hold other repos' sessions, which must not abort this repo's run.
 
     Calls corpus._read_session_file_partitioned directly instead of
     corpus.read_session_file, to tell an unreadable main file from a readable
@@ -389,12 +396,17 @@ def _iter_project_dir_sessions(
             # symlink to another in-root transcript is read twice.
             if not fnmatch.fnmatchcase(jsonl.name, "*.jsonl"):
                 continue
-            groups = _read_session_file_partitioned(jsonl, include_subagents)
+            try:
+                groups = _read_session_file_partitioned(jsonl, include_subagents)
+            except (ValueError, RecursionError):
+                if record_filter is None:
+                    raise
+                continue
             if not groups:
                 if scan_gaps is not None and _failed_transcript_read_is_gap(jsonl):
                     scan_gaps[_SCAN_GAP_SESSION_FILE] += 1
                 continue
-            records = [rec for group in groups for rec in group]
+            records = [rec for group in groups for rec in group if record_filter is None or record_filter(rec)]
             if records:
                 yield jsonl, records
 
@@ -416,7 +428,7 @@ def classify_transcript_archives(roots: Sequence[Path]) -> list[archived_session
 
 def _iter_scoped_sessions(
     slugs: list[str], include_subagents: bool, roots: Sequence[Path] | None = None,
-    *, scan_gaps: Counter[str] | None = None,
+    *, scan_gaps: Counter[str] | None = None, ancestor_scope: AncestorCwdScope | None = None,
 ) -> Iterator[tuple[Path, list[dict]]]:
     """Yield sessions from an explicit set of exact project-dir slugs.
 
@@ -428,18 +440,27 @@ def _iter_scoped_sessions(
     than cost's --config-dir is unaffected) and keep only those whose name is
     string-equal to one of the scoped slugs. This deliberately does NOT route
     the slug through Path.glob, so a name is never read as a wildcard.
-    Visiting each directory at most once (by resolved real path,
-    spanning every root — covers a root nested inside another, not just two
-    identical roots) also makes double-counting impossible.
+
+    `ancestor_scope`, when given, adds a second arm after each root's exact-slug directories: the live
+    directories whose name equals one of its slugs and no scoped slug. Those are read record by record,
+    keeping only the records its filter accepts. A name in both sets reads unfiltered as an exact slug.
+    The arm does not read the transcript archive, whose writer copies only a worktree's own slug.
+
+    Each directory is read at most once (by resolved real path, spanning every root — covers a root nested inside
+    another, not just two identical roots). A session live under one directory name and archived under another is
+    still yielded twice.
     """
     if roots is None:
         roots = (_projects_dir(),)
-    return _scoped_sessions(slugs, include_subagents, roots, resolve_transcript_archives(roots), scan_gaps)
+    return _scoped_sessions(
+        slugs, include_subagents, roots, resolve_transcript_archives(roots), scan_gaps, ancestor_scope,
+    )
 
 
 def _scoped_sessions(
     slugs: list[str], include_subagents: bool, roots: Sequence[Path],
     archives: Sequence[archived_sessions.RootArchive], scan_gaps: Counter[str] | None,
+    ancestor_scope: AncestorCwdScope | None,
 ) -> Iterator[tuple[Path, list[dict]]]:
     wanted = set(slugs)
     visited_dirs: set[Path] = set()
@@ -459,7 +480,9 @@ def _scoped_sessions(
             print(f"scanning root {ordinals[resolved_root]}/{len(roots)}...", file=sys.stderr)
         root_label = f"account-{ordinals[resolved_root]}" if multi_root else "the scope root"
         yield from _live_then_archived_sessions(
-            _iter_exact_name_sessions(root, wanted, include_subagents, visited_dirs, scan_gaps, root_label),
+            _iter_exact_name_sessions(
+                root, wanted, include_subagents, visited_dirs, scan_gaps, root_label, ancestor_scope,
+            ),
             root, archive, _slug_selector(wanted), include_subagents,
             yielded_by_root.setdefault(resolved_root, set()), scan_gaps,
         )
@@ -467,7 +490,7 @@ def _scoped_sessions(
 
 def _iter_exact_name_sessions(
     root: Path, wanted: set[str], include_subagents: bool, visited_dirs: set[Path],
-    scan_gaps: Counter[str] | None, root_label: str,
+    scan_gaps: Counter[str] | None, root_label: str, ancestor_scope: AncestorCwdScope | None,
 ) -> Iterator[tuple[Path, list[dict]]]:
     """A root that raises OSError while being listed is reported to stderr and skipped, not propagated.
 
@@ -481,7 +504,7 @@ def _iter_exact_name_sessions(
     if not root.is_dir():
         return
     try:
-        candidates = [p for p in sorted(root.iterdir()) if p.name in wanted]
+        entries = sorted(root.iterdir())
     except OSError as exc:
         if scan_gaps is not None:
             scan_gaps[_SCAN_GAP_ROOT] += 1
@@ -491,9 +514,20 @@ def _iter_exact_name_sessions(
             file=sys.stderr,
         )
         return
+    candidates = [p for p in entries if p.name in wanted]
     yield from _iter_project_dir_sessions(
         _dedup_new_project_dirs(candidates, visited_dirs, scan_gaps=scan_gaps), include_subagents, scan_gaps,
     )
+    if ancestor_scope is not None:
+        ancestor_names = ancestor_scope.filtered_names(wanted)
+        ancestor_candidates = [p for p in entries if p.name in ancestor_names]
+        # Throwaway counter for a caller that keeps none: an ancestor entry need not hold anything of this repo's,
+        # so one that cannot be stat'd is skipped instead of raising.
+        stat_gaps = scan_gaps if scan_gaps is not None else Counter()
+        yield from _iter_project_dir_sessions(
+            _dedup_new_project_dirs(ancestor_candidates, visited_dirs, scan_gaps=stat_gaps),
+            include_subagents, scan_gaps, ancestor_scope.record_in_repo,
+        )
 
 
 def _iter_glob_scoped_sessions(
@@ -762,6 +796,7 @@ def _resolve_project_scope(
     *,
     scan_gaps: Counter[str] | None = None,
     include_removed_worktrees: bool = False,
+    include_ancestor_sessions: bool = False,
 ) -> tuple[Iterator[tuple[Path, list[dict]]], str]:
     """Resolve --projects/--this-repo into a fresh session iterator and a scope label.
 
@@ -829,22 +864,35 @@ def _resolve_project_scope(
     arm. Under an explicit top-level --config-dir the zero-match refusal above
     still tests the live slugs only, so a root holding only removed-worktree
     directories exits 1 before the widening.
+
+    `include_ancestor_sessions` adds the --this-repo arm for sessions filed above a worktree
+    (see cwd_scope.py). Only cost and cost-counts pass it, so every other caller misses such a session.
+    Its scope is built from the same worktree listing as the slugs and cached on
+    `args._this_repo_ancestor_scope`, which cost's transcript-file count reads. A caller that pre-seeds
+    `args._this_repo_slugs` without that scope therefore gets no ancestor arm. The zero-match refusal above
+    does not check ancestor directories. The flag has no effect on the glob arm.
     """
     if roots is None:
         roots = (_projects_dir(),)
     if args.this_repo:
         slugs = getattr(args, "_this_repo_slugs", None)
         if slugs is None:
-            slugs = _repo_scoped_project_slugs(subcommand)
+            if include_ancestor_sessions:
+                worktree_paths = _repo_worktree_paths(subcommand)
+                slugs = [_path_to_project_slug(path) for path in worktree_paths]
+                args._this_repo_ancestor_scope = ancestor_cwd_scope(worktree_paths, _path_to_project_slug)
+            else:
+                slugs = _repo_scoped_project_slugs(subcommand)
             args._this_repo_slugs = slugs
+        ancestor_scope = getattr(args, "_this_repo_ancestor_scope", None) if include_ancestor_sessions else None
         config_dir_arg = getattr(args, "config_dir", None)
         if config_dir_arg and not any((root / slug).is_dir() for root in roots for slug in slugs):
             print(
                 f"{subcommand}: --this-repo matched zero project directories under "
                 f"--config-dir {config_dir_arg} (checked {len(slugs)} candidate worktree "
-                "slug(s)) — refusing to report an empty scope silently. Only live project directories "
-                "were checked. The refusal stands even when this account's transcript archive holds the "
-                f"slug; {archived_sessions.DOC_POINTER}",
+                "slug(s)) — refusing to report an empty scope silently. Only the worktrees' own live project "
+                "directories were checked, not those of ancestor directories. The refusal stands even when this "
+                f"account's transcript archive holds the slug; {archived_sessions.DOC_POINTER}",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -862,11 +910,13 @@ def _resolve_project_scope(
             # A slug held both live and archived counts twice: the live and archived directories are two project dirs.
             found_dir_count = sum(1 for name in listed_names if name in wanted)
             return (
-                _scoped_sessions(scoped_slugs, include_subagents, roots, archives, scan_gaps),
+                _scoped_sessions(scoped_slugs, include_subagents, roots, archives, scan_gaps, ancestor_scope),
                 f"this repo, removed worktrees included ({found_dir_count} project dirs found)",
             )
         return (
-            _iter_scoped_sessions(slugs, include_subagents, roots=roots, scan_gaps=scan_gaps),
+            _iter_scoped_sessions(
+                slugs, include_subagents, roots=roots, scan_gaps=scan_gaps, ancestor_scope=ancestor_scope,
+            ),
             f"this repo ({len(slugs)} project dirs)",
         )
     glob = getattr(args, "projects", None) or "*"
@@ -1078,7 +1128,10 @@ def _resolve_cost_roots(args: argparse.Namespace, subcommand: str = "cost") -> l
     return [d / "projects" for d in config_dirs]
 
 
-def _scan_root_transcripts(root: Path, projects_glob: str, slugs: Sequence[str] | None = None) -> tuple[int, int]:
+def _scan_root_transcripts(
+    root: Path, projects_glob: str, slugs: Sequence[str] | None = None,
+    ancestor_scope: AncestorCwdScope | None = None,
+) -> tuple[int, int]:
     """Count transcripts found vs. unreadable directly under one cost scan root and in that root's archive.
 
     A dedicated readability probe (open, discard) rather than routing through
@@ -1111,6 +1164,11 @@ def _scan_root_transcripts(root: Path, projects_glob: str, slugs: Sequence[str] 
 
     A `projects_glob` with a `..` component counts nothing (0, 0) when
     `slugs` is None, mirroring iter_sessions' own check in corpus.py.
+
+    `ancestor_scope`, when given, adds each transcript under one of its project dirs that has a record
+    (main or subagent) its filter accepts. It reads those files, so a foreign session sharing the
+    directory is not counted. An unreadable transcript there cannot be attributed to this repo and
+    counts in neither number.
     """
     if not os.access(root, os.R_OK | os.X_OK):
         raise PermissionError(errno.EACCES, "Permission denied", str(root))
@@ -1138,7 +1196,15 @@ def _scan_root_transcripts(root: Path, projects_glob: str, slugs: Sequence[str] 
         else:
             opened_live_sessions.add(_live_session_key(jsonl, root))
     archived_scanned, archived_skipped = _count_archived_transcripts(root, projects_glob, slugs, opened_live_sessions)
-    return len(jsonl_paths) + archived_scanned, skipped + archived_skipped
+    ancestor_scanned = 0
+    if ancestor_scope is not None:
+        ancestor_names = sorted(ancestor_scope.filtered_names(slugs or ()))
+        ancestor_dirs = _dedup_new_project_dirs((root / name for name in ancestor_names), visited_dirs, scan_gaps=Counter())
+        # A repo-scoped cost block parses these files in cost's report, again here, and again in cost-counts.
+        # Acceptable at current scale: Claude Code's cleanupPeriodDays sweep bounds the live corpus.
+        ancestor_sessions = _iter_project_dir_sessions(ancestor_dirs, True, None, ancestor_scope.record_in_repo)
+        ancestor_scanned = sum(1 for _session in ancestor_sessions)
+    return len(jsonl_paths) + archived_scanned + ancestor_scanned, skipped + archived_skipped
 
 
 def _count_archived_transcripts(
