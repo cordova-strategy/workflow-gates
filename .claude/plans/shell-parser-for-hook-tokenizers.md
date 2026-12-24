@@ -487,11 +487,16 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - `README.md:134` widens from a change that raises the bash or Claude Code floor to any change that raises a floor or adds a required tool. A new `shfmt` bullet in § "Requirements" opens with the floor, as "**`shfmt` version:** shfmt 3.14.0 or newer", the shape the git bullet has and the floor case reads (Verification 6). It then states the install routes, that the hooks which parse commands deny without it, and that `check-hook-dependencies.sh` warns at session start, as the Python bullet at :116 says for python3. It names no gate and cites the recovery entry, so PR 2 leaves `README.md` alone.
        - The bullet is the one home of each route's detail, the prerequisites and PATH placement included (Design item 6). The recovery entry and the CHANGELOG point to it.
        - The bullet also gives the zsh note, both directions row 106 records: the hooks parse commands as bash, so a zsh-only command denies, and a command zsh reads differently can be judged on words zsh never runs. It cites the decision file for the rest (rows 106, 141).
-       - The `timeout` bullet at :115 gains one sentence (row 111): without `timeout` or `gtimeout`, a hung shfmt or python3 stalls each command a hook parses for the harness's 600-second hook timeout, and `check-hook-dependencies.sh` warns at session start.
+       - The `timeout` bullet at :115 gains one sentence (row 111): without `timeout` or `gtimeout`, a hung shfmt or python3 stalls each command a hook parses until the harness's hook timeout, 600 seconds by default, and `check-hook-dependencies.sh` warns at session start.
      - The CHANGELOG entry follows the bash-floor entry, the one whose lead says macOS system bash 3.2 is no longer supported (`CHANGELOG.md:804-816` at this revision): a bold lead, behavior bullets, then a `**Migration:**` bullet.
        - Its behavior bullets, one fact each:
          - The zsh note, as the README bullet states it.
-         - The cap-tool warning and the 600-second stall, as the README's `timeout` sentence states them.
+         - The cap-tool warning and the stall, as the README's `timeout` sentence states them.
+         - `deny-private-project-refs.sh`'s registration sets a 60-second timeout (row 184). Its effects, one per sub-item, then its authoring rule:
+           - On Claude Code 2.1.295 or later, a fire that passes it blocks the command, where the 600-second default applied before. This gate's own longest stall falls from 600 to 60 seconds.
+           - On an older Claude Code, below the README's floor, such a fire may be allowed instead. The bullet says that is unverified.
+           - Under Cursor, once the adapter's `install` is re-run, the gate's deadline rises from 10 to 60 seconds. So its longest stall rises from 10 to 60 seconds too.
+           - Authoring rule: the bullet carries no plan row cite.
          - A command the gates parse denies when it holds any carriage return, a CRLF line ending, one in quotes and one in a heredoc body included. Removing it, or moving the text that holds it to a file, is the way through. The bullet cites `docs/hooks.md` § "Gate deadlock recovery" and carries no plan row cite.
          - A command the gates parse denies when shfmt rejects it, even where bash accepts it, such as a heredoc terminator followed directly by the `)` that closes its command substitution, as in a `$(cat <<'EOF'` message whose last line is `EOF)`. For that example, the way through is to close the substitution on the line after the terminator.
            - Authoring rule: the bullet cites `docs/hooks.md` § "Gate deadlock recovery" for other such text and carries no plan row cite (staff-product-engineer R4 of PR 1b's plan-review after code-review round 2).
@@ -515,7 +520,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
            - `git rebase --continue`, and the merge, cherry-pick and revert forms. So a consumer finishes an operation in progress before pulling, or finishes it from a terminal.
          - It names the session-start notice, which reports the cause at the next start.
          - No test ties the entry's floor to the current one, because the entry records its date's floor.
-       - One more migration step: a Cursor user re-runs the adapter's `install` and relaunches Cursor, because PR 1b changes `RECORDED_TOOLS` and the entry timeout.
+       - One more migration step: a Cursor user re-runs the adapter's `install` and relaunches Cursor, because PR 1b changes `RECORDED_TOOLS`, the report entry's timeout and `deny-private-project-refs`'s deadline (row 184).
      - `docs/hooks.md` § "Gate deadlock recovery" replaces the python3 paragraph at :592, which covers only the splitter, with an entry for the parse path, described next.
    - **The recovery entry** is the one home of the parse path's diagnosis (row 77). The SessionStart notice, the Cursor report's shfmt finding and every parse-failure deny cite it. Its text carries no plan row cite, as the CHANGELOG bullets carry none, so the row cites in the items below are this plan's alone (staff-platform-engineer round 12 R7). Every item that says to install shfmt, the release binary included, points to `README.md` § "Requirements" for the route, its prerequisites and the PATH placement, and restates none of them. Per status, the entry gives the diagnostic a human runs in a separate terminal, from the shell that launches Claude Code, and the fix:
      - 6, shfmt missing: `command -v shfmt`. Install shfmt at the floor, re-run `./install.sh`, and restart Claude Code.
@@ -535,7 +540,6 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
        - It passes otherwise: shfmt rejects some text bash accepts, and nothing needs repair. Rewrite the construct, move the content to a file, or run the command from a terminal outside Claude Code. Its examples, one per item, each with its source:
          - `echo $((cat) )` [verified: staff-platform-engineer PR 1b plan-review round 9 R1, local shfmt].
          - A heredoc terminator followed directly by the `)` that closes its command substitution, as in a `$(cat <<'EOF'` message whose last line is `EOF)`. Its rewrite closes the substitution on the line after the terminator, the form Verification 10's `git commit -m` payload uses [verified: the session's check after PR 1b code-review round 2, four spellings, bash accepting each and local shfmt rejecting each; CI's pinned 3.14.0 not run].
-         - A long `&&` chain. Its rewrite splits the chain across Bash calls and runs each later call only when the earlier result allows it, success for `&&`, because the split drops the check the operator made. Dispatch 5 writes this example only when Verification 8's chain ladder ends on shfmt's exit 1.
      - 4 on a command that plainly runs a gated command: run the status-5 diagnostic. Its outcomes:
        - A tree of only `{"Type":"File"}`: fix or remove the shfmt wrapper. shfmt read no input, as from a wrapper that does not forward standard input [verified: staff-platform-engineer PR 1b plan-review round 9 R4, local shfmt].
        - Any other tree: rewrite the command without the cut residual's shapes (Design item 10).
@@ -543,11 +547,11 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - 124, 137 or 143, a cap kill: time `printf 'echo a\n' | shfmt -ln bash --to-json` from that shell. The hooks cap the parse at 5 seconds, and the Cursor report caps it at half of the adapter's probe bound, 1 second. Its outcomes:
        - The run does not finish within the cap: a hung shim or binary. Fix the shim, or install the release binary at the floor, then restart Claude Code.
        - The run finishes, and the finding came once from a session start or the Cursor report and did not repeat: a slow first start, such as the first run after boot or a security scan of a new binary, can pass the cap once. Nothing needs fixing.
-       - The run finishes, and the denied command is a long `&&` chain: a long chain makes a tree whose parse can run past the cap. Split the chain across Bash calls, and run each later call only when the earlier result allows it, success for `&&`, because the split drops the check the operator made. Dispatch 5 writes this outcome only when Verification 8's chain ladder ends on a cap kill (staff-platform-engineer R3 of PR 1b's plan-review after code-review round 2).
        - The run finishes, and denies keep coming on ordinary commands: run the status-2 diagnostic, which tests python3 and the module.
        - The denied command is near the byte cap: it can run past the cap on a loaded machine. Move its content to a file in an earlier Bash call and pass it with the flag (row 102).
+       - The denied command is a long `&&` chain: a few thousand operators, well under the byte cap, can run either stage past the cap on a loaded machine. Split the chain across Bash calls, and run each later call only when the one before it succeeded, because the split drops the check the `&&` made (row 185). The outcome names `&&` chains alone, because no pipe or `elif` chain was timed (row 178).
 
-       A hang ends in this named deny only with `timeout` or `gtimeout` on PATH. Without either, the harness ends it at its 600-second hook timeout, with a deny that names no cause (row 111).
+       A hang ends in this named deny only with `timeout` or `gtimeout` on PATH. Without either, the harness ends it at its hook timeout, 600 seconds by default, with a deny that names no cause (row 111).
      - 127, python3 or awk missing or not runnable: `command -v python3` and `command -v awk`. The fix for python3 is the one `docs/hooks.md` § "Python version" gives.
      - 2, the module or the extraction step's awk faulted: the status-5 diagnostic piped into the hooks directory's `shell-syntax-tree.py words` under `python3 -I -S`, then `echo $?`. A nonzero exit is a module fault, so pull a claude-config fix. Exit 0 points at awk.
      - Any other status comes from python3, its cap wrapper, or the extraction step's awk and its here-string: run the status-2 diagnostic, and if it passes, check that awk runs and that `TMPDIR` is writable (`docs/hooks.md:590`).
@@ -710,14 +714,21 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
         - The file carries no count of how often agents write such commands.
       - A fifth accepted residual, a machine with neither `timeout` nor `gtimeout` on PATH (row 111):
         - A hung shfmt or python3 then stalls each command a gate parses for the harness's default hook timeout, 600 seconds (`docs/hooks.md:580`).
+        - `deny-private-project-refs.sh` stalls for its registration's 60 seconds instead (row 184).
+        - That is one gate's stall. It is the only gate that parses `gh issue` and `gh api` commands. The PII gate also parses `git commit`, the backticks gate also parses `gh pr create` and `gh pr edit`, and both keep the default.
+        - Whether the harness waits for the slowest of a command's gates is [unverified].
         - The deny that follows is the harness's, which names no cause.
         - `check-hook-dependencies.sh` names the missing cap tool at each session start.
-      - A sixth accepted residual, memory on nested input and long operator chains (rows 115, 117):
+      - A sixth accepted residual, memory on nested input and long operator chains (rows 115, 180):
         - A few KB of nested input can make shfmt emit about 100 MB of JSON (row 66), which python3 reads whole.
-        - A long `&&` chain deepens the tree too, so Verification 8 measures a ladder of chains before Dispatch 5.
-        - Only time is capped, and no byte bound limits the JSON.
+        - That half stands only while Verification 8's nested case keeps each stage's peak within 512 MiB (row 115). The case runs before Dispatch 5, whose prompt carries its outcome (Critical files). What the decision file says, one outcome per item:
+          - Within the bound: a nested command near 6 KB kept each stage within 512 MiB on one machine, and no direct bound acts on a deeper one's memory.
+          - Past the bound: what the engineer answers. Dispatch 5 does not start before that answer.
+        - A long chain of `&&`, pipes or `elif` branches deepens the tree too. A few KB of `&&` can take shfmt alone past 1 GiB, and pipes and `elif` give JSON of about the same size as `&&`. A `;` list stays small. Row 178 holds the figures.
+        - No bound acts on the JSON or on either stage's memory directly. The 5 s cap bounds them only indirectly, and only with `timeout` or `gtimeout` on PATH (row 111). Rows 178 and 180 give what the ceiling grows with and the number of gates that parse at once.
         - A parse that fails or that the cap kills denies. A parse that finishes is scanned as usual, so such a command can pay the memory cost and still be allowed. The cost is availability, not a bypass (staff-platform-engineer R4 and staff-backend-engineer R1 of PR 1b's plan-review after code-review round 2).
-        - The residual stands only if Verification 8's nested case and its chain ladder stay within that step's bounds. A figure past them puts a byte bound to the engineer instead.
+        - The chains' cost stands on the shape: a cooperative agent does not write a chain that long. That basis does not cover a steered agent. The acceptance is the session's, and PR 1b's body asks the engineer to confirm it (row 180).
+        - The chains' reversal lever is a count of operators in the command text, taken before shfmt runs (row 180).
       - A seventh accepted residual, brace-built flags (Out of scope):
         - The gates' words carry a brace word as written, not the words bash's brace expansion builds from it.
         - So the real-bash comparison, which leaves braces out, does not prove the words equal what bash passes.
@@ -754,6 +765,14 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
           - A flag and path in a scalar variable expanded unquoted, such as `opts="--body-file P"` then `$opts`. It pre-dates the change (row 160).
         - Reading them would mean emulating bash's expansion and field splitting, which would also read prose such as `msg="fix the -F flag"` as a flag.
         - The class covers the three redaction gates only (row 163). The decision file gives it its own heading, and each redaction gate's Known-gaps line cites it.
+      - A twelfth accepted residual, the time `deny-private-project-refs.sh` takes on a command near the byte cap that chains the surfaces it gates (rows 178, 181, 184). One fact per item:
+        - On one machine, such a command that chains all four surfaces took up to about 14 s, and some fires under heavy load denied (row 178).
+        - The gate's registration sets a 60 s `timeout`, so a fire that long can finish under Claude Code and under a Cursor install that carries the key. A fire past 60 s blocks under both (row 184).
+        - The way through a deny is to run each gated command in its own Bash call.
+        - It stands on the shape: a cooperative agent does not write a near-cap command that chains all four.
+        - The reversal lever is parsing once per fire (Out of scope). How much of the fire it would save is not known (row 178). Adopting it needs a gate-level case where the shared parse fails after the fire has passed an earlier surface.
+        - `deny-pii-in-commits.sh` and `deny-escaped-backticks-in-pr-body.sh` keep Cursor's 10 s default, and no fire of either on a near-cap or many-fragment command was timed (row 184).
+        - The PII gate forks for each fragment of every Bash command, so a command of many lines may pass that deadline [unverified]. That cost pre-dates the change.
       - The reconsideration triggers, one per item, each a point at which the parser foundation is weighed again rather than given one more guard (staff-platform-engineer round 11 R8):
         - A divergence between shfmt's tree and bash, found after merge, on an axis no existing guard covers.
         - The vendor exposing a parsed form of the Bash command to hooks (Given 1).
@@ -818,7 +837,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
       - Line 12's cap line covers the shared check's caps, and says the hook warns when neither cap tool resolves.
       - Line 14's budget line says the hook starts jq, python3 twice and shfmt twice, and still fires only at startup and resume.
       - It cites `docs/hooks.md` § "Gate deadlock recovery" for the shfmt conditions beside the § "Python version" citation, and lists no repair steps.
-    - It prints nothing in the cases its header lists today, for either check: a bash below the floor, a missing or hung `jq`, and a harness cancel at the timeout. In each, a gate that parses still denies with a reason of its own, so the failure is not silent. The exception is a hung tool on a machine with neither cap tool: each gated command then stalls for 600 seconds, and the harness's deny names no cause (Design item 10).
+    - It prints nothing in the cases its header lists today, for either check: a bash below the floor, a missing or hung `jq`, and a harness cancel at the timeout. In each, a gate that parses still denies with a reason of its own, so the failure is not silent. The exception is a hung tool on a machine with neither cap tool: each gated command then stalls until the harness's hook timeout, 600 seconds by default, and the harness's deny names no cause (Design item 10).
     - PR 2 does not change it. The probe holds every type the child-position matrix lists as holding a command and every `KNOWN_BINARY_OPERATORS` entry, and a PR 1b test pins both (Design item 12).
 12. **The shared shfmt check in `claude/.claude/hooks/_lib.sh` (PR 1b).** The SessionStart hook (Design item 11) and the Cursor adapter's report (Design item 8) both call it, so the shfmt check has one implementation (rows 80, 96).
     - `_lib_shell_parse_probe PARSE_CAP` runs `_lib_shell_parse` once on a fixed probe command with the `words` projection and PARSE_CAP as its cap, and compares the output with the expected words. It returns 0 on a match and `_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS` (9) on a mismatch. Otherwise it returns `_lib_shell_parse`'s status, with 3 turned into 8, because the probe is valid bash and holds no carriage return (row 59). Clause 8 covers every cause of that status (Design item 1), so the SessionStart notice never names a command-text cause (staff-sdet round 10 R8).
@@ -2118,15 +2137,27 @@ Row 114 [assumption]: the zsh miss rests on row 106's acceptance, not on
   — anchors: row106
 
 Row 115 [assumption]: the memory cost of nested input and of long
-  operator chains stays an accepted residual, recorded in the decision
-  file, only while Verification 8's one nested case and its chain ladder
-  stay within that step's bounds: no stage's peak over 512 MiB, and no
-  ladder JSON over 256 MiB. A figure past them puts a byte bound to the
-  engineer (row 117). One fact per item:
-  - The cases and the bounds are the session's proposal, not an engineer
-    answer [unverified].
-  - The chain ladder widens row 117's one-case option description, so
-    the condition is stricter than the one that answer was given on. It
+  operator chains is an accepted residual, recorded in the decision file,
+  and the two halves rest on different grounds. One fact per item:
+  - Nested input is accepted only while Verification 8's nested case
+    keeps each stage's peak within 512 MiB. A figure past that stops the
+    session, which asks the engineer (row 117). The bound's rationale
+    treats a peak past 1 GiB as large for one hook process (Verification
+    8).
+  - The nested case has not run [unverified: the session's statement]. It
+    runs before Dispatch 5 (Critical files), so PR 1b's body records it.
+    Row 117's restated option names PR 1a's body, which does not hold it.
+  - Long chains are accepted past both of the ladder's bounds, 512 MiB
+    for a stage's peak and 256 MiB for a JSON, which the ladder went over
+    (row 178). The ground is the shape, not the size. Row 180 gives it,
+    who confirms it and the lever that reverses it.
+  - This revision reopens this row and row 117 for chains alone. Row
+    117's option had a byte bound decided only if the measured number is
+    large, and the session accepts the chains' number with no bound
+    [unverified: the session's acceptance].
+  - Verification 8's cases and bounds are the session's proposal, not an
+    engineer answer [unverified].
+  - The chain ladder widens row 117's one-case option description. It
     follows reviewers' runs on PR 1b's code (Verification 8), and
     staff-platform-engineer R6 of PR 1b's plan-review after code-review
     round 2 asked this row to carry it [unverified: the runs are
@@ -3723,6 +3754,305 @@ Row 176 [assumption]: Design item 2's unexpanded-path deny text departs
 Row 177 [assumption]: the `docs/private-project-redaction.md` edit row 170
   adds lands in Dispatch 5. The placement is the session's, and row 170's
   answer does not state it [unverified] — anchors: row170
+
+Row 178 [assumption]: Verification 8's chain ladder and per-fire timing
+  gave the figures below. This row is the figures' one home. The
+  session's runs and the reviewer's runs each used one macOS machine and
+  a local shfmt that prints no version. One group per item:
+  - The ladder, `:` joined by `&&`, each stage under a 5 s cap, one rung
+    per item [verified: the session's scratch measurement, one machine,
+    one run per rung]:
+    - 500 operators, 1,501 bytes, JSON 27,367,394 bytes. shfmt peaked at
+      about 121 MiB in 0.58 s and the module at about 67 MiB in 0.24 s,
+      both exit 0.
+    - 1,000 operators, 3,001 bytes, JSON 107,743,894 bytes. shfmt peaked
+      at about 407 MiB in 1.01 s and the module at about 223 MiB in
+      0.52 s, both exit 0.
+    - 2,000 operators, 6,001 bytes, JSON 427,496,894 bytes. shfmt peaked
+      at about 1.27 GiB in 3.57 s, exit 0. The module stage did not run,
+      because the JSON was over 256 MiB.
+    - 4,000 operators and up: not run in the ladder, which stopped on the
+      2,000-operator rung's peak and JSON size.
+  - The 2,000-operator chain through both stages as one pipeline, each
+    under `gtimeout -k 2 5` as the gates run it, one set of runs per item:
+    - The session's five runs [verified: the session's scratch
+      measurement, one machine, heavy load]. Three finished with both
+      stages at 0, in 4.45 to 4.64 s. In one, the module was cap-killed
+      (124, 5.18 s). In one, both stages were (124, 5.34 s).
+    - A reviewer's five runs [verified: a reviewer's scratch run, one
+      machine]. Four finished, with the module's wall time at 78 to 94
+      percent of the cap. In one, the module was cap-killed (124,
+      5.05 s).
+  - The same reviewer's peaks, one size per item [verified: a reviewer's
+    scratch run, one machine]:
+    - 2,000 operators: shfmt at 1.26 to 1.66 GiB over five runs, and the
+      module at about 835 MiB.
+    - 4,000 operators, 12,001 bytes: shfmt at 3.05 GiB when the cap
+      killed it (124, 5.16 s).
+  - No run above met a shfmt exit 1, and none used a chain of 8,000
+    operators or more.
+  - Each peak is one stage's, so a command's total can be higher, one
+    reason per item:
+    - The two stages run as one pipeline [verified: _lib.sh:2626-2628,
+      read in this revision].
+    - Claude Code runs matching hooks in parallel [unverified:
+      .claude/plans/hook-bootstrap-cost.md:7 quotes the hooks reference's
+      "All matching hooks run in parallel". The session confirms the line
+      on its page before Dispatch 5].
+    - Up to three gates in one `Bash` group parse one command [verified:
+      claude/.claude/settings.json:341, :361, :368, :411, read in this
+      revision]. Both commit gates parse a `git commit`, and
+      `deny-escaped-backticks-in-pr-body.sh` parses a `gh pr create` or
+      `gh pr edit`.
+  - The JSON's size by shape, 500 of each [verified: the session's scratch
+    measurement, one machine, one run]:
+    - `&&`: 27.4 MB, 98% of it indentation.
+    - Pipes: 27.4 MB.
+    - `elif`: 24.3 MB.
+    - `;`: 0.57 MB.
+    - Nested `$( )`: not measured.
+  - A bound on shfmt's output would not limit shfmt's memory. One fact per
+    item:
+    - At 500 operators, shfmt peaked at about 127 MiB with a reader that
+      closed after one byte, and at about 120 MiB with a full reader
+      [verified: the session's scratch measurement, one machine, one
+      run].
+    - At 2,000 operators, shfmt peaked at about 1.26 GiB with such a
+      reader in two runs, with status 141, as with a full reader
+      [verified: a reviewer's scratch run, one machine].
+    - Such a bound would limit the module stage alone, whose peak is at
+      least twice the JSON's size at each size measured.
+  - One fire of `deny-private-project-refs.sh` on a command that chains
+    `git commit`, `gh pr create`, `gh issue create` and `gh api`, with
+    four logged shfmt calls. Each size follows a rule: the command as
+    written, half the byte cap, and just under the cap. One size per item
+    [verified: the session's scratch measurement, one machine, heavy
+    load]:
+    - 339 bytes: 1.35 to 1.61 s over three runs, and 1.5 to 2.6 s in later
+      runs, where shfmt took 0.02 to 0.1 s per call.
+    - 32,768 bytes: 3.02 to 7.74 s over six runs, all allowed and all
+      under the 8 s stop rule.
+    - 65,534 bytes, one set of runs per item, then the denies' cause:
+      - The first three runs took 12.27 to 13.96 s, past the 8 s stop
+        rule.
+      - Two of five later runs, at lower load, took about 5.2 to 5.6 s.
+        The next group gives their parts.
+      - The other three later runs denied after 6.6 to 14.3 s.
+      - A cap kill is the likely cause of those three denies, but the deny
+        reason was not captured [unverified].
+  - Where a near-cap fire's time goes. One fact per item:
+    - In the two fires at lower load, shfmt took about 0.4 s per call, 1.6
+      to 1.9 s per fire, and the rest of each fire took 3.6 to 3.7 s
+      [verified: the session's scratch measurement, one machine].
+    - Each stage run alone on that command: the module took 3.37 s on the
+      20.7 MB JSON, and shfmt took 1.06 s [verified: the session's scratch
+      measurement, one machine].
+    - So the module is the larger of the two stages, and both stages of
+      the four parses account for most of a fire at lower load
+      [unverified: inferred from the two items above].
+    - The module's own time inside a fire was not measured.
+  — anchors: row66, row102, row171
+
+Row 179 [assumption]: the engineer answered the session's question about
+  shfmt's memory cost with the label [engineer-verified: "Count
+  transcripts first, then decide (Recommended)"]. One fact per item:
+  - The question was whether PR 1b should bound shfmt's output in bytes or
+    accept the memory cost, in the session's wording [unverified:
+    relayed].
+  - The label accepts no cost, chooses no bound and does not say who
+    decides after the count. The session decided (row 180), and PR 1b's
+    body asks the engineer to confirm [unverified: the session's reading].
+  — anchors: row115, row117
+
+Row 180 [assumption]: PR 1b accepts the memory cost of long `&&`, pipe and
+  `elif` chains and adds no bound [unverified: the session's acceptance,
+  not an engineer answer. PR 1b's body asks the engineer to confirm it].
+  One fact per item:
+  - The basis is the shape: a cooperative agent does not write a chain
+    that long [unverified]. The session applied row 135's rule to guard
+    only shapes agents emit.
+  - For `&&`, a scan of agents' Bash calls pointed toward this acceptance
+    [unverified: direction only]. Pipes and `elif` rest on the shape
+    alone.
+  - The basis does not cover a steered agent, which can write the shape.
+    Its chain costs memory until the cap ends the parse. A parse that
+    finishes is scanned, so the cost is not a bypass (Design item 10).
+  - The 5 s cap bounds the memory only indirectly, and only with a cap
+    tool on PATH (row 111). The ceiling grows with the machine's speed and
+    with the number of gates that parse at once, and one input's peak
+    varies between runs. Row 178 holds one machine's figures.
+  - One lever reverses the acceptance, a count of operators in the command
+    text, taken before shfmt runs. The levers weighed are the session's
+    list, not an exhaustive one. One fact per item:
+    - A bound on shfmt's output would not limit shfmt's memory (row 178).
+    - A lower byte cap would have to sit below about 6 KB, the size of the
+      rung that went over the bounds. It would then deny ordinary gated
+      commands whose heredoc message or body runs to several KB
+      [unverified].
+    - A memory limit on the two stages was not considered.
+    - A count reads the raw text, so an `&&` in quoted text or a heredoc
+      body counts too, and an ordinary command can deny for its prose.
+  — anchors: row135, row178, row179
+
+Row 181 [assumption]: the engineer answered the session's question about a
+  confirmation run and the parse cost with the typed words
+  [engineer-verified: "Yes and yes"]. One fact per item:
+  - The question was "Do you want me to run that confirmation and then
+    accept and document the cost, with no parse-once change?", in the
+    session's wording [unverified: relayed].
+  - The engineer had first typed [engineer-verified: "Are you basing this
+    on actual emitted bash commands by agents or is this hypothetical"], a
+    question that settles nothing by itself.
+  - The session reads the answer as agreeing to the confirmation run, to
+    accepting and documenting the cost, and to no parse-once change
+    [unverified: the session's reading].
+  - Row 178's runs at half the byte cap stand as that confirmation run
+    [unverified: the session's reading].
+  - The answer does not cover row 182's Cursor deny [unverified: the
+    session's reading]. Row 183's answer does.
+  — anchors: row171, row178
+
+Row 182 [assumption]: the cost row 181 covers left a Cursor-only deny, and
+  row 184's key replaces the session's earlier acceptance of it. One fact
+  per item:
+  - Cursor denies a gate that passes its entry's deadline, 10 s by
+    default, and a retry repeats the deny. Claude Code's default is 600 s
+    [verified: docs/cursor-adapter.md:313, read in this revision]. Some of
+    row 178's near-cap fires passed 10 s.
+  - `.claude/rules/cursor-adapter-parity.md` has such a deny raised to the
+    engineer before it ships [verified: that file, read in this revision].
+    The session raised it (row 183).
+  - The time that remains is accepted on the shape alone: a cooperative
+    agent does not write a near-cap command that chains all four gated
+    surfaces [unverified].
+  — anchors: row178, row181
+
+Row 183 [assumption]: the engineer answered the session's question about
+  row 182's Cursor-only deny with the label
+  [engineer-verified: "Give the gate a registration timeout now"]. One
+  fact per item:
+  - The question was how PR 1b should handle that deny. It named
+    `deny-private-project-refs.sh`, a near-cap command that chains all
+    four surfaces, Cursor's 10 s deadline and Claude Code's 600 s, in the
+    session's wording [unverified: relayed].
+  - Its other options were "Document the difference (Recommended)" and
+    "Parse once per fire instead" [unverified: relayed].
+  - The chosen option's text, the session's wording, said the key lowers
+    Claude Code's limit from 600 s to the key's value for every stow
+    consumer [unverified: relayed]. The relay does not show that it said a
+    fire past the limit blocks.
+  - The quote covers the choice of that option for that question. Which
+    registration gets the key, its value and the doc text are the
+    session's proposals (row 184) [unverified].
+  — anchors: row182
+
+Row 184 [mechanism]: `deny-private-project-refs.sh`'s one registration in
+  `claude/.claude/settings.json` gains `"timeout": 60` — anchors: row178,
+  row183 — the placement and the value are the session's proposal
+  [unverified: no engineer answer names either, and PR 1b's body asks the
+  engineer to confirm both]. One group per item:
+  - Placement, one fact per item:
+    - The question named this gate alone, and the gate has one
+      registration, with no `timeout` today [verified:
+      claude/.claude/settings.json:339-344, read in this revision].
+    - It is the only redaction gate that can parse more than once per
+      fire. The other two parse once per registration [verified:
+      deny-pii-in-commits.sh:490, deny-escaped-backticks-in-pr-body.sh:99,
+      read in this revision].
+    - The other two keep the defaults, and no fire of either on a near-cap
+      or many-fragment command was timed [unverified]. PR 1b's body asks
+      the engineer whether they need the key.
+    - One near-cap parse took about 2.35 s on one machine (row 102), under
+      Cursor's 10 s. Row 178 timed each stage alone on a different load,
+      so its larger figures do not compare with that one.
+    - `deny-pii-in-commits.sh` also forks for each fragment of every Bash
+      command, before it parses [verified: deny-pii-in-commits.sh:279-290,
+      _lib.sh:5085-5097, claude/.claude/settings.json:411, read in this
+      revision]. This Cursor deadline case pre-dates the change, and this
+      plan leaves it uncovered.
+    - A reviewer timed those forks at about 31 ms per fragment under heavy
+      load, which reaches Cursor's 10 s at about 320 fragments
+      [unverified: one reviewer's measurement on one machine, a magnitude
+      only].
+    - The adapter refuses one script's registrations that differ in
+      `timeout`, so a later key on `deny-escaped-backticks-in-pr-body.sh`
+      goes on both of its registrations alike [verified:
+      claude/.claude/scripts/cursor-adapter/cursor_adapter/hooks_json.py:113-117,
+      read in this revision].
+  - The floor, one fact per item:
+    - The parses take at most 22 s: three at 5 s and a fourth at 7 s, the
+      cap plus its 2 s kill grace [verified:
+      deny-private-project-refs.sh:647-652, :697-702, :742-747, :788-793,
+      _lib.sh:129-135, read in this revision].
+    - Only one parse can reach 7 s, because a parse whose stage passes the
+      cap denies and ends the fire.
+    - Four parses at 7 s, 28 s, is a looser bound and is set aside.
+    - The bound holds only with `timeout` or `gtimeout` on PATH (row 111).
+    - The rest of the fire has no bound of its own. The uncapped staged
+      diff and the loop over the command's fragments are parts of it
+      [verified: deny-private-project-refs.sh:621-622, :416, read in this
+      revision].
+    - The longest fire measured took 14.3 s (row 178).
+  - The value, one fact per item:
+    - 60 s is the most the adapter takes, not a measured need. That
+      ceiling is the adapter's own choice, not a Cursor limit [verified:
+      claude/.claude/scripts/cursor-adapter/hook-shim.py:44-45,
+      claude/.claude/scripts/cursor-adapter/cursor_adapter/hooks_json.py:363-365,
+      read in this revision].
+    - It covers the parses' worst and leaves 38 s for the rest of the
+      fire. 30 s, the lower value considered, leaves 8 s.
+    - That the rest of a fire fits in 38 s is [unverified]. Neither the
+      staged diff nor the fragment loop was timed at a large size.
+    - Too low a value denies a slow machine's honest command under both
+      harnesses. Too high a value only lengthens a wedged gate's stall. So
+      the higher value is the safer error.
+  - The effect under Claude Code, for every stow consumer, one fact per
+    item:
+    - On 2.1.295 or later, a gate that passes its timeout blocks the call
+      [verified: docs/hooks.md:519, :580]. So a fire slower than 60 s
+      turns from a pass into a deny.
+    - This gate's own longest stall falls from 600 s to 60 s. Another gate
+      that parses the same command keeps its default (Design item 10's
+      fifth residual).
+    - Below that version, which `README.md:121` sets as the floor, a
+      timed-out gate may allow the call, at 60 s in place of 600 s
+      [unverified].
+  - The effect under Cursor, one fact per item:
+    - The adapter takes the entry's deadline from the key, 10 s without
+      one [verified: the adapter's hooks_json.py:363 and hook-shim.py:41,
+      at the paths above]. So the gate's longest stall rises from 10 s to
+      60 s.
+    - The generated entry's own `timeout` becomes 65 s, the 60 s plus the
+      shim's grace, drain and margin [verified: the adapter's
+      hook-shim.py:229-235].
+    - Cursor's hooks page, the source Dispatch 4's precondition reads for
+      row 98, lists `timeout` as "number | platform default | Execution
+      timeout in seconds" and states no maximum [verified: the session's
+      fetch on 2026-12-24 of
+      https://docs.grok.com/build/agents-window/hooks, where
+      https://cursor.com/docs/hooks redirects].
+    - That Cursor honors a 65 s entry stays [unverified], because a page
+      that states no maximum does not show it.
+    - An existing install keeps the 10 s deadline until `install` is
+      re-run, and `check` reports the entry as differing until then (Design
+      item 8). PR 1b already asks a Cursor user for that re-run (Design
+      item 9).
+  - `test_hook_alignment.py` pins the key at exactly 60, because
+    `docs/hooks.md` and `docs/cursor-adapter.md` state the number
+    (Verification 6).
+
+Row 185 [assumption]: the recovery entry's cap-kill item gains a chain
+  outcome, and its status-3 item gains no chain example [unverified: the
+  session's decision]. One fact per item:
+  - The cap-kill outcome rests on runs: a 6,001-byte chain, under a tenth
+    of the byte cap, was cap-killed in some of them (row 178). No other
+    outcome of that item fits a chain that short.
+  - A status-3 example would rest on one reviewer's relayed run near the
+    byte cap (Verification 8). No run in row 178 met a shfmt exit 1, and
+    none reached 8,000 operators.
+  - The status-3 item's last outcome already gives the way through for any
+    valid text shfmt rejects (Design item 9).
+  — anchors: row102, row178, row180
 ```
 
 ## Critical files
@@ -3732,8 +4062,15 @@ There are seven `code-writer` dispatches. Dispatch 1 builds PR 1a, Dispatches 2-
 This plan file ships in PR 1a, so its lines count toward PR 1a's review surface, though the `Projected diff:` line leaves them out. Each session step's outcome lands in its PR's body, not in this file, so `require-plan-review.sh` does not re-fire before Dispatch 1.
 - Each of these stays `[unverified]` here, and the named PR's body records how it settled, one PR per item:
   - PR 1a: row 26, row 40, row 57, row 67, row 86, row 113's `[unverified]` items, row 118's `[unverified]` items and row 132's precondition.
-  - PR 1b: row 15's vendor lines, row 59's SIGPIPE item, row 98 and row 101.
+  - PR 1b: row 15's vendor lines, row 59's SIGPIPE item, row 98, row 101, row 178's parallel-hooks line, row 180's acceptance and row 184's placement and value. The last two stay open when the PR is handed off, because only the engineer's confirmation settles them.
 - These items stay unsettled by any step, one group per item (comment-discipline-reviewer round 13 R1):
+  - Row 178's `[unverified]` items on why the near-cap fires under heavier load denied and on the parses' share of a fire.
+  - Row 184's other `[unverified]` items, one per sub-item:
+    - Claude Code below 2.1.295.
+    - The other two gates' near-cap and many-fragment fires, and the PII gate's per-fragment cost.
+    - Whether the rest of a fire fits in 38 s.
+    - Whether Cursor honors a 65 s entry timeout.
+  - Whether the harness waits for the slowest of a command's gates (Design item 10's fifth residual).
   - Row 15's other `[unverified]` part, what the vendor pages do not state.
   - The `[unverified]` items of rows 121, 122, 125 and 126, which row 128 superseded and which stay as evidence only.
   - The option descriptions of rows 128 and 131, which are the session's.
@@ -3783,7 +4120,7 @@ What a PR body holds (row 133, staff-platform-engineer round 14 R2), one rule pe
     - PR 1a's settlements above.
     - Its first CI run's outcomes, and the parallel leg's wall time as the baseline.
     - The file-size fix's answer, "Raise ceilings, mark split pending (Recommended)", with the question's wording and option descriptions as the session's, and the follow-up it leaves, the helper move and the contract-file split (row 137, Out of scope).
-    - Verification 8's memory measurement.
+    - Verification 8's memory measurement. Not met, because the case did not run, so PR 1b's body carries it (row 115).
     - Its size answer.
   - PR 1b:
     - The `words` comparison, one obligation per item (Verification 1). PR 1a's body does not carry it, because the marked rows never reached the engineer (PR 1a's session steps).
@@ -3819,7 +4156,25 @@ What a PR body holds (row 133, staff-platform-engineer round 14 R2), one rule pe
     - The engineer's bash 3.2 note, with the below-floor statement and the answers quoted beside it (above).
     - Row 124's selection, with the session's inference.
     - Its first CI run's parallel-leg wall time, beside PR 1a's.
-    - Verification 8's timings and its chain ladder's record, its generator included.
+    - Verification 8's nested-case figures, which PR 1a's body owed (row 115).
+    - Verification 8's timings, and row 178's measurements, one obligation per item:
+      - The chain ladder: its generator, each rung's record and why it stopped.
+      - The later runs as row 178 holds them, cap kills included: pipeline runs at 2,000 operators by the session and by a reviewer, and a reviewer's shfmt-only run at 4,000 operators.
+      - That no chain of 8,000 operators or more was run.
+      - The probe of a bound on shfmt's output, and its result.
+      - Every per-fire time at the three sizes, the 8 s stop rule and the size at which it fired.
+    - The engineer's answers "Count transcripts first, then decide (Recommended)" and "Yes and yes", each beside its question's wording as the session's (rows 179, 181).
+    - The chains' memory acceptance, labeled the session's and not an engineer answer, with a request that the engineer confirm it before merging. Beside the request, one obligation per item (row 180):
+      - The largest peak measured, how it varied between runs, and that the ceiling grows with the machine's speed and with the gates that parse at once.
+      - That the basis is the shape a cooperative agent writes, so it does not cover a steered agent. The three gates' tier lines omit `untrusted-input`.
+      - The reversal lever.
+    - The Cursor-only deny and its answer, one obligation per item (rows 182 to 184):
+      - It quotes "Give the gate a registration timeout now" beside the question's wording as the session's, and says "Yes and yes" does not cover this deny.
+      - It states the registration, the 60 s value and the reasons for each, labeled the session's. It says 60 s is the adapter's maximum, and that no fire with a large staged diff was timed.
+      - It states the effect on every Claude Code consumer: on 2.1.295 or later, a fire past 60 s blocks, and this gate's longest stall falls from 600 s to 60 s. It also says a Cursor user re-runs `install`.
+      - It requests that the engineer confirm the 60 s value and that Claude Code effect before merging.
+      - It says `deny-pii-in-commits.sh` and `deny-escaped-backticks-in-pr-body.sh` keep Cursor's 10 s default untimed on large commands, and that the PII gate's per-fragment cost pre-dates the change. It asks the engineer whether either gate needs the key.
+    - The basis of the chain and per-fire time acceptances, stated on the shape alone, with no figure and no description of a scan beyond the quoted label (the wording rule below).
     - Verification 10 and 11's outcomes.
     - The file-size fix's answer for PR 1b and PR 2, in the engineer's words, with the question's wording as the session's (rows 137, 140).
     - Its size answer.
@@ -4078,10 +4433,14 @@ Session steps, one per item:
   - The re-sync comes at each dispatch's end, because each dispatch ends with `select-tests.py`, which selects the size check for any changed `.py` or `.sh` path (`select-tests.py:1105-1116`). A re-sync left to the PR's end leaves each earlier dispatch red.
 - PR 1b's first commit past 400 changed lines meets `require-diff-size-prompt.sh` for its own branch, and the session asks as PR 1a's size step says, with PR 1b's projected size. The question also states that 656 of those lines are whole-file deletions, `split-command-words.py`'s 171 and `test_split_command_words.py`'s 485 (`Projected diff:`, row 134).
 - Before Dispatch 4, settle row 98 from Cursor's hooks documentation, by the outcomes Dispatch 4's precondition gives.
-- Before Dispatch 5, confirm row 101's quoted lines and row 15's two vendor lines on their pages, and record them in PR 1b's body.
+- Before Dispatch 5, confirm row 101's quoted lines, row 15's two vendor lines and row 178's parallel-hooks line on their pages, and record them in PR 1b's body.
 - At PR 1b's first CI run, record the parallel leg's wall time beside PR 1a's, and confirm the 30-minute job cap at `tests.yml:34-43` against it or re-derive it in a fix-up commit. This is the PR whose gate suites start running shfmt and python3 for each command that reaches a parse, where the base ran `xargs -n1` (staff-platform-engineer round 15 R2).
-- Before Dispatch 5, the session runs Verification 8's chain ladder, and Dispatch 5's prompt carries its outcome, because Dispatch 5 writes the recovery entry's chain text and the sixth residual, which depend on it (staff-platform-engineer R2 of PR 1b's plan-review after code-review round 2). The ladder needs only shfmt, a cap tool and PR 1a's module.
-- After the ladder and before Dispatch 5, the session times Verification 8's worst chained command and applies that step's own stop rule.
+- Before Dispatch 5, the session runs Verification 8's nested-input case (row 115). One rule per item:
+  - Dispatch 5's prompt carries the figures and the outcome they meet, which Design item 10's sixth residual turns into the decision file's text.
+  - A peak past the case's bound stops the session.
+- Verification 8's other two measurements for Dispatch 5 have already run, and each met its stop rule. The rows that hold the outcomes, one measurement per item:
+  - The chain ladder: rows 178 to 180, and row 185 for the recovery entry's chain text.
+  - The worst chained command's fire times: rows 178 and 181 to 184.
 - Before PR 1b opens, the session runs Verification 8's other PR 1b timings, some of which need Dispatch 5's hook. PR 1b's body records them and the ladder (staff-platform-engineer code-review round 1 on PR 1b).
 - Once PR 1b's code is ready and before it merges, the session runs Verification 1's comparison, its script review first. After the review clears the script, the session names the script's tools to the engineer and asks them to connect it with an agent on their Linux machine (row 154).
 
@@ -4090,7 +4449,7 @@ Session steps, one per item:
 - A doc states what its reader must do or know.
 - Who found a shape and which builds showed it stay in this plan file.
 - The engineer's answers go in PR 1b's body as its obligation list names them (row 133).
-- No transcript-scan result and no description of a transcript corpus goes into PR 1b's body or PR comments, a code comment, a commit message or the decision file. A reason that rests on what agents write stands on the shape alone, as a construction a cooperative agent does not write.
+- No transcript-scan result and no description of a transcript corpus goes into PR 1a's or PR 1b's body or PR comments, a code comment, a commit message or the decision file. A reason that rests on what agents write stands on the shape alone, as a construction a cooperative agent does not write. In this plan file, which ships publicly too, a scan statement gives only the direction it pointed, with no figure and no size or count that bounds the corpus. A size this file or PR 1b's body publishes is one a rule chose, not a scan.
 - Kept whole, one group per item:
   - The whole recovery entry as Design item 9 gives it, from the per-status diagnostics and fixes through the module-not-linked item, the PATH and shim statement, the ways out and the rollback sentence.
   - The CHANGELOG migration note.
@@ -4277,7 +4636,9 @@ Session steps, one per item:
     - A step says what a bump does to consumers, because the pin is the floor. The bump's CHANGELOG migration note says which of these holds, one per item:
       - Always: with an older shfmt, `install.sh` fails and the SessionStart check reports a build below the floor.
       - When the tables above change: a command whose tree the older build writes in the old shape also denies until the consumer upgrades.
-- `claude/.claude/settings.json:216`: the registration's command path. Its group, matcher and timeout stay.
+- `claude/.claude/settings.json`, one edit per item:
+  - `:216`: the registration's command path. Its group, matcher and timeout stay.
+  - `:341`: `deny-private-project-refs.sh`'s registration gains `"timeout": 60` (rows 183, 184). Its `onFailure` stays, and no other gate's registration changes.
 - `claude/.claude/scripts/cursor-adapter/parity-exceptions.json:18`: the `declined` entry re-keyed to `SessionStart|startup|resume|check-hook-dependencies.sh`, and its detail extended to the shared shfmt check (row 93).
 - `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix.py:1374`: the declined set names `check-hook-dependencies.sh`.
 - `claude/.claude/scripts/cursor-adapter/cursor_adapter/core.py`: the comment at :21 names `check-hook-dependencies.sh`. Dispatch 4 already rewrote :23.
@@ -4286,6 +4647,8 @@ Session steps, one per item:
 - `claude/.claude/hooks/tests/test_hook_alignment.py`:
   - A test that every `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` § citation in a hook header names a heading `heading_texts` finds in that file, so a deleted or retyped heading fails CI. It covers PR 2's worktree-gate line with no edit.
   - The renamed hook, only if its registration or header checks need it listed.
+  - A test of `deny-private-project-refs.sh`'s registration timeout, beside the two range pins at `:265` and `:310` and in their form, but with an exact value (Verification 6, row 184).
+- `claude/.claude/hooks/tests/test_shell_syntax_tree_words.py`: one parametrized case for a 500-operator `&&` chain, a 500-operator pipe chain and a 500-branch `elif` chain (Verification 6).
 - Header Known-gaps only, apart from the one bullet the last item names: `claude/.claude/hooks/deny-escaped-backticks-in-pr-body.sh`, `claude/.claude/hooks/deny-pii-in-commits.sh` and `claude/.claude/hooks/deny-private-project-refs.sh`. One group per item (comment-discipline-reviewer R2 of PR 1b's plan-review after code-review round 2):
   - Each header gains seven residual lines, the zsh, cut-residual, placeholder-decoy, prefilter, quoted-text, run-time-argument and dropped-key lines. Each of the seven cites its residual's heading in the decision file this dispatch creates (Design item 10, rows 123, 128).
   - The cut-residual line names the flush-comment class. It is one line under the cooperative tier, worded as Design item 10's Known-gaps items say.
@@ -4305,6 +4668,7 @@ Session steps, one per item:
   - The line at :134.
   - A `shfmt` bullet in § "Requirements", which says the same hook warns at session start and gives the zsh note (Design item 9).
 - `docs/hooks.md`:
+  - § "Gate hooks": the `deny-private-project-refs.sh` entry at :140 records its registration's `"timeout": 60`, as the entries at :203 and :228 record theirs (row 184). It says a fire past it blocks, and that a Claude Code below the README's floor may allow it instead, which is unverified.
   - § "Utility hooks": the bullet at :204, one edit per item:
     - It is renamed `check-hook-dependencies.sh` and covers both checks.
     - It gives the order, what the probe cannot catch, and that the silent cases and hazards listed in § "Python version" apply to both checks.
@@ -4321,8 +4685,17 @@ Session steps, one per item:
     - A hook that parses through `_lib_shell_parse` denies on any parse failure with a reason naming the cause.
     - § "Gate deadlock recovery" gives the recovery.
     - Each other stowed hook that runs python3 directly keeps the header duty.
-  - § "Gate deadlock recovery": replace the :592 paragraph with PR 1b's part of the recovery entry (Design item 9). Its chain outcome and chain example follow the outcome of Verification 8's chain ladder, which this dispatch's prompt carries.
-- `docs/cursor-adapter.md` § "Limitations": the report bullet at :302-303 names `check-hook-dependencies` for both mentions, and its lead covers python3 and shfmt.
+  - § "Gate deadlock recovery": the sentence at :580 on a wedged gate says the gate blocks at its registration's `timeout`, or at the 600 s default where it sets none. It points to `deny-private-project-refs.sh`'s entry for that gate's value (row 184).
+  - § "Gate deadlock recovery": replace the :592 paragraph with PR 1b's part of the recovery entry (Design item 9). Its cap-kill item holds the one outcome on long `&&` chains (row 185).
+- `docs/cursor-adapter.md` § "Limitations", one edit per item:
+  - The report bullet at :302-303 names `check-hook-dependencies` for both mentions, and its lead covers python3 and shfmt.
+  - The deadline bullet at :313 names a second known case beside `require-diff-size-prompt`, because an install made before the key keeps the old deadline (row 184). It says these, one per item:
+    - In an install made before this release, `deny-private-project-refs` has the 10 s deadline. It can pass it on a command of tens of KB that chains all four surfaces it gates, `git commit`, `gh pr`, `gh issue` and a mutating `gh api`.
+    - The fix is to re-run the adapter's `install` and relaunch Cursor. The adapter then sets that gate's deadline to 60 s, so a wedged fire of it can stall for 60 s where it stalled for 10. The doc gives the 60 s as the adapter's setting, and says that Cursor honoring an entry that long is unverified.
+    - Until then, the way out is to run each gated command in its own Bash call.
+    - The bullet's existing way out, the reader's own terminal, stays for `require-diff-size-prompt`.
+    - It gives no cause for that gate's run time, because row 178 infers one and does not measure it.
+    - `deny-pii-in-commits` and `deny-escaped-backticks-in-pr-body` keep the 10 s deadline, and neither was timed on a large command. The first does work for each line and chained command of every Bash call, so a very long command may pass its deadline. The way out for that case is the reader's own terminal.
 - `docs/memory-audit-nudge.md`: the flag-order bullet at :137-142 cites the deleted splitter's docstring. State that the parser finds `--body-file` in any position.
 - `CHANGELOG.md`: an `[Unreleased]` entry with the behavior bullets and migration note Design item 9 lists. It says `check-python-floor.sh` is now `check-hook-dependencies.sh` and also checks shfmt.
 - Create `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md`.
@@ -4432,7 +4805,7 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
 - `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` and `docs/design-decisions/command-text-gates-accept-quoted-text-over-deny.md`: PR 2's widening (Design item 10).
 - Reuse: `_lib_shell_parse` and `_lib_shell_parse_failure_clause` from PR 1b, the stub-shfmt writer from Dispatch 1, and the `build_path_without` and `write_prewarmed_stub` helpers.
 
-Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 about 2,900, about 9,700 in all (row 72). Row 134's answer was given at about 2,400, 4,100 and 2,850. The plan as first committed on this branch projected PR 1 at about 4,800 and PR 2 at about 2,750. The differential tables are scratch output and add no lines. Each bucket is named by its deliverable, and the dispatch it cites lists what it holds (comment-discipline-reviewer round 12 R5).
+Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,400 and PR 2 about 2,900, about 9,800 in all (row 72). Row 134's answer was given at about 2,400, 4,100 and 2,850. The plan as first committed on this branch projected PR 1 at about 4,800 and PR 2 at about 2,750. The differential tables are scratch output and add no lines. Each bucket is named by its deliverable, and the dispatch it cites lists what it holds (comment-discipline-reviewer round 12 R5).
 - This plan file, one fact per item:
   - Per the plan-it rule, the count leaves out this plan file.
   - The plan file ships in PR 1a, so its lines add to PR 1a's review surface, as the size step states.
@@ -4455,6 +4828,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
   - PR 1a's review fix-ups (Dispatches 2, 3 and 5), about 40.
   - PR 1b's code-review round 1 (Dispatches 2 and 5), about 250: row 157's widening and its cases, the two new tail sentences, row 161's deny wording and its cases, and the run-time argument residual's records.
   - PR 1b's plan-review after Dispatch 3 (Dispatch 5), about 150: the no-gate-caller tripwire, the `--continue` and template-name cases, the sentence pins removed from `test_shfmt_floor.py`, status 9's clause, and the install route text.
+  - PR 1b's plan-review on the parse's cost (Dispatch 5), about 60: the registration timeout and its pin, the long-chain case, and the doc text on both.
 - PR 2's parts, one per item:
   - Deleting `parse-git-command.py`, 356 lines.
   - The `git-records` projection and its tests (Dispatch 6), about 1,000, with row 157's array and `for`-list segments.
@@ -4547,7 +4921,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
    - Dispatches 1 and 2 edit `claude/.claude/tests/helpers.py`, and Dispatch 4 edits `select-tests.py` itself, both in `GLOBAL_TRIGGER_PATHS` (`select-tests.py:562-566`, `:1102`). So every dispatch-end run and every `/ready-for-review` run in PR 1a and PR 1b is the full suite, and that run is then the documented one.
    - PR 2's dispatches edit no path in that set, so PR 2's runs select by domain.
 5. In each PR, lint with `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/` and `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`.
-6. PR 1a's and PR 1b's suites must contain these cases, and they must pass. The two module groups and the "Install and CI" group's pin-step cases land in PR 1a, apart from row 157's word-position table, word-field test and per-kind conservation cases, and every other case lands in PR 1b.
+6. PR 1a's and PR 1b's suites must contain these cases, and they must pass. The two module groups and the "Install and CI" group's pin-step cases land in PR 1a, apart from row 157's word-position table, word-field test and per-kind conservation cases and the long-chain case, and every other case lands in PR 1b.
    - **Module, with real shfmt behind `require_shfmt()`:**
      - Each of the nine residual shapes projects to the words bash sees.
      - Each attached form keeps its prefix and yields a path holding the placeholder, which its extractor hands to the caller's deny. The forms are `--body-file=`, `--template=`, `-F=`, `-T=`, `--file=`, `--input=`, and `-f`, `-F`, `--field` and `--raw-field` with `key=@`. Each is crossed with a parameter, a command substitution, an arithmetic expansion, `$'...'`, and double quotes holding an expansion.
@@ -4568,6 +4942,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
        - The run-time argument residual's examples (Design item 10), and a quoted prose value in a plain assignment and in a declaration. Each is labeled as pinning that residual's miss, so closing it flips a named row.
      - The word-field test: the `NODE_FIELDS` fields of kind `Word` or `Word[]` equal the fields the module's kind table reads plus a named exclusion list, with no overlap, each exclusion with a one-line reason. A new word field or a stale exclusion fails it. A projection that stops reading a listed field fails the word-position table instead. A new `typed` field that can hold a `Word`, as `LetClause.Exprs` can, falls outside the test.
      - The realistic smoke set, as staged (`test_shell_syntax_tree_words.py:395-401`), exits 0 through `words`: `gh pr create --title t --body "$(cat <<'EOF'` with a multi-line body, `git commit -F - <<'EOF'`, an `&&` chain, a `for` loop and a `[[ ]]` guard. The gates still deny the commit's `-` as a pseudo-file, which the gate cases pin.
+     - The long-chain case, over a 500-operator `&&` chain, a 500-operator pipe chain and a 500-branch `elif` chain, each with a `git commit` with `-F` and a path as its last command. Each exits 0, and `words` holds that flag and path in one command. It guards the claim that a parse that finishes is scanned at depth (rows 178, 180).
      - Row 132's shapes and the fixture list's agreement cases each match real bash under the precondition's rules, compared live through the guarded real-bash helper, so CI holds them to its own bash and shfmt (Dispatch 1's amendment).
      - The cut-residual pins, over the runners file's fixture list's member entries, one case per member entry. Each exits 0 and shows its entry's stated outcome in `words`, one outcome per item:
        - HIDDEN: `-F` and `/dirty.md` are absent. A flush-comment entry whose visible part is a command, array entries aside, and the ANSI-C and locale delimiter entries, also hold their head words in one command: `git`, `commit` and `-m` for the flush entries, `cat` for the delimiter entries (Dispatch 1's amendment, staff-sdet plan-review round 21 R3).
@@ -4746,6 +5121,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
        - One boundary case enters through a gate's JSON payload.
      - The python3-absent cases now deny single-line commands too, without the file workaround.
      - Every `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` § citation in a hook header names a heading in that file, and a retyped heading fails the test (Dispatch 5).
+     - Exactly one PreToolUse entry in `claude/.claude/settings.json` ends in `deny-private-project-refs.sh`, and its `timeout` is the integer 60, so a dropped or changed key fails it (Dispatch 5, row 184). The pin is exact because `docs/hooks.md` and `docs/cursor-adapter.md` state the number, and its failure message names both files.
    - **Shared shfmt check, `test_lib_shfmt_dependency_cause.py`:**
      - Behind `require_shfmt()`, with real python3, the probe passes, and `_lib_shfmt_dependency_cause` prints nothing and returns 0.
      - Behind `require_shfmt()`, with real python3, `_lib_shell_parse_probe 5` returns 0.
@@ -4938,14 +5314,14 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
 
    In PR 1b, a time for the 64 KiB command through `_lib_command_words` at or past the 5 s cap contradicts row 102's 2.35 s, so the session stops as Critical files says.
 
-   In PR 1a, also measure one nested-input case's peak memory, as a scratch measurement, not a committed test (rows 115, 117). It needs only shfmt and the module.
+   In PR 1b, before Dispatch 5, also measure one nested-input case's peak memory, as a scratch measurement, not a committed test (rows 115, 117). PR 1a's steps called for it, and PR 1a's body does not record it. It needs only shfmt and the module.
    - Input: row 66's shape, 1,200 nested `{ }` groups around `true`, 6,004 bytes. Write it into a `mktemp -d` directory with `python3 -c "import sys; sys.stdout.write('{ ' * 1200 + 'true' + '; }' * 1200)"` redirected to a file.
    - Commands: run each stage on its own, so each figure belongs to one process, under `/usr/bin/time -l` on macOS or `/usr/bin/time -v` on Linux.
      - `shfmt -ln bash --to-json`, the argv `_LIB_SHFMT_ARGV` holds, reads the input file and writes its JSON to a second scratch file.
      - `python3 -I -S claude/.claude/hooks/shell-syntax-tree.py words` reads that JSON on stdin. That is the module's whole interface (Design item 2). A usage line on its stderr means the stage measured bad usage, not the parse, so the figure is void and the session runs the stage again.
      - Each run's maximum resident set size line gives that stage's peak. Take the line's unit, bytes or kilobytes, from that machine's `man 1 time`.
-   - PR 1a's body states the input's and the JSON's byte counts, each stage's peak resident memory, wall time and exit status, and the machine's OS, as a one-machine measurement. It also states whether either peak passed the threshold below.
-   - Threshold: a peak over 512 MiB in either stage contradicts row 115. The session then stops, as Critical files describes, and asks the engineer whether to bound shfmt's output in bytes.
+   - PR 1b's body states the input's and the JSON's byte counts, each stage's peak resident memory, wall time and exit status, and the machine's OS, as a one-machine measurement. It also states whether either peak passed the threshold below.
+   - Threshold: on a peak over 512 MiB in either stage, the session stops, as Critical files describes, and asks the engineer whether to limit the command text before shfmt runs. A bound on shfmt's output would not limit shfmt's memory (row 178).
      - The figure is the session's proposal, because no vendor or repo figure bounds a hook's memory.
      - The session's rationale: row 66 has this case finishing in about 2.1 s, under half the 5 s parse cap, so a deeper command inside the byte cap can run more than twice as long before the cap ends it. If memory grows with run time as the JSON does, a 512 MiB peak here puts that command past 1 GiB, which the session judges large for one hook process on a stow consumer's machine.
 
@@ -4954,7 +5330,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
    - Later reviewers' runs saw the JSON grow with the square of the chain's length, to about 108 MB at 1,000 operators, where both stages exited 0 [unverified: staff-backend-engineer R1 and staff-platform-engineer R1 of PR 1b's plan-review after code-review round 2, local shfmt, uncapped].
 
    So every run is bounded in time and size, and the ladder searches for no shortest failing or longest accepted chain, because such a search repeats runs that can write gigabytes on a memory-constrained machine (staff-platform-engineer R1, same review). One rule per item:
-   - Input: the densest chain, `:` joined by `&&` with no blanks, so N operators take 3N+1 bytes. Write each rung's chain into a `mktemp -d` directory with `python3 -c "import sys; sys.stdout.write(':' + '&&:' * int(sys.argv[1]))" N` redirected to a file (staff-sdet R1, same review).
+   - Input: the densest `&&` chain, `:` joined by `&&` with no blanks, so N operators take 3N+1 bytes. Write each rung's chain into a `mktemp -d` directory with `python3 -c "import sys; sys.stdout.write(':' + '&&:' * int(sys.argv[1]))" N` redirected to a file (staff-sdet R1, same review).
    - Rungs, in ascending order: 500, 1,000, 2,000, 4,000, 8,000, 16,000 and 21,845 operators. The last is the longest such chain within the 65,536-byte cap.
    - Each stage runs on its own, as the nested case's do, with `/usr/bin/time` outside `timeout 5`, or `gtimeout 5` where only that exists. The 5 s is the parse's own cap. With neither cap tool on PATH, the session records the ladder as not run and stops, as Critical files says.
    - The module stage runs only when shfmt exited 0 and its JSON is at most 256 MiB. The module holds the JSON's bytes and its decoded text at once (`shell-syntax-tree.py:477`), so a larger JSON puts its peak past 512 MiB without the run.
@@ -4963,30 +5339,37 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
    - Each rung's record gives its operators and bytes, the JSON's bytes, and each stage's exit status, peak resident memory and wall time. The record also gives the `shfmt --version` line, or says the build prints none, and the machine's OS (staff-platform-engineer R5, same review).
 
    One consequence per outcome, keyed by the last rung's figures, and every outcome that rung meets applies:
-   - A peak over 512 MiB, or a JSON over 256 MiB, contradicts row 115. The session stops, as Critical files describes, and asks the engineer whether to bound shfmt's output in bytes, as for the nested case.
-   - A cap kill of either stage, status 124, 137 or 143, or two wall times that sum past 5 s: the recovery entry's cap-kill item gains its chain outcome (Design item 9). The sum counts, because the gates' parse shares one cap across both stages (Design item 1).
-   - A shfmt exit 1: the recovery entry's status-3 item gains its chain example, because `_lib_shell_parse` maps that exit alone to 3 (Design item 1).
+   - A peak over 512 MiB, or a JSON over 256 MiB: the session stops, as Critical files describes, and asks the engineer how to treat the cost.
+   - A cap kill of either stage, status 124, 137 or 143, or two wall times that sum past 5 s: the recovery entry's cap-kill item gains a chain outcome. The sum counts, because the gates' parse shares one cap across both stages (Design item 1).
+   - A shfmt exit 1: the recovery entry's status-3 item gains a chain example, because `_lib_shell_parse` maps that exit alone to 3 (Design item 1).
    - Any other nonzero exit of either stage: a valid command faults the parse path in a way no recovery item covers, so the session stops as Critical files says.
-   - Every rung finishing with both stages at 0 and within every bound: the residual stands for chains, and the recovery entry gains no chain text.
+   - Every rung finishing with both stages at 0 and within every bound: the recovery entry gains no chain text.
 
-   PR 1b's body states the generator and each rung's record, as a one-machine measurement.
+   Outcomes to date, one per item:
+   - The ladder's last rung met the first outcome (row 178). Rows 179 and 180 give the answer and the acceptance that followed.
+   - Later runs of that rung through both stages as one pipeline met the second outcome, a cap kill (row 178). So the recovery entry's cap-kill item gains a chain outcome (row 185).
+   - No run met the shfmt exit 1 outcome, so the status-3 item gains no chain example (row 185).
+
+   PR 1b's body states the generator, each rung's record and the later runs, as one-machine measurements.
 
    After the ladder and before Dispatch 5, time one fire of `deny-private-project-refs.sh` on the worst chained command, as a scratch measurement, not a committed test. The gate parses the whole command once per surface it gates, so a command that chains all four costs four parses in sequence, each under its own 5 s cap. One rule per item:
    - Command: a `git commit -F <file>`, a `gh pr create --title t --body-file <file>`, a `gh issue create --title t --body-file <file>` and a `gh api <endpoint> -f body=x`, joined by `&&`. Each file sits at a literal path outside `$HOME` and holds clean text, so no content deny ends the fire early.
    - Repository: a scratch one that holds `.claude/private-projects-optin`, because the gate exits before any parse in a repository it does not cover. It has a staged change, without which the commit's parse never runs.
    - An untimed run comes first, with a wrapper `shfmt` that logs each call and runs the real one. Four logged calls show that the fire reaches all four parses.
-   - Sizes: the command as written, and the same command after a `:` command of two-byte words that brings the whole to just under the 65,536-byte cap, the flat shape row 102 timed.
+   - Sizes, each chosen by rule: the command as written, and the same command after a `:` command of two-byte words that brings the whole to half the 65,536-byte cap, and to just under the cap. The padding is the flat shape row 102 timed.
    - Each run hands the payload to the branch's own script by path, as Verification 10 does. The gate reads the command and never runs it.
-   - Each run's record gives the command's bytes, the fire's wall time and its outcome. A deny on content voids the time, and the session fixes the input and runs it again. A cap-kill deny is a result, and the session records it.
-   - Runs: three timed fires per size, after the untimed one. The stop rule reads the slowest.
-   - Stop rule, this step's own, because no ledger row bounds a four-parse fire: when the slowest fire at either size takes 8 s or more, the session stops before Dispatch 5 and asks the engineer whether the gate should parse once per fire.
+   - Each run's record gives the command's bytes, the fire's wall time and its outcome.
+   - A deny on content voids the time, and the session fixes the input and runs it again.
+   - A cap-kill deny is a result, and the session records it.
+   - Runs: at least three timed fires per size, after the untimed one. The stop rule reads the slowest.
+   - Stop rule: when the slowest fire at any size takes 8 s or more, the session stops before Dispatch 5 and asks the engineer whether the gate should parse once per fire. The rule is this step's own, because no ledger row bounded a four-parse fire when it was set.
    - A slowest fire under 8 s changes nothing in the plan.
    - Rationale for the 8 s, one fact per item:
      - Under Cursor, a gate that passes its entry's deadline denies, and a retry repeats the deny (`docs/cursor-adapter.md` § "Limitations").
      - That deadline is 10 s by default, and it covers the adapter's own work as well as the gate's.
      - The 2 s margin is the session's proposal, because one machine's figure does not bound a slower one.
      - Under Claude Code the default timeout is 600 s, so the same command would pass there.
-   - Expected result: row 102's 2.35 s for one near-cap parse puts four at about 9.4 s, so the padded size may meet the stop rule. The structural worst is four parses at the 5 s cap, 20 s.
+   - Outcomes to date: the stop rule fired at the near-cap size alone (row 178). Rows 181 to 184 give the answers and what follows from them.
 9. Before PR 1a, look up `mvdan.cc/sh/v3` in a CVE database such as OSV. Record the dependency rationale in PR 1a's description, which PR 1b's body cites, per `claude/.claude/CLAUDE.md` § "Engineering Judgment" ("New third-party dependencies"): vulnerability history, maintenance health, pinning strategy, and why shfmt over the alternatives.
 10. Run the branch's own hook scripts by path, not the stowed ones, because a session runs the hooks its `~/.claude/hooks` link resolves to, and that checkout changes only on `git pull` (row 48). Each run feeds a PreToolUse or SessionStart JSON payload on stdin, once with real shfmt on PATH and once with shfmt off it. Record the outcomes in that PR's body.
     - PR 1b: each redaction gate with a `git commit -F <path>` and a `gh pr create --body-file <path>` payload, each file at a literal path outside `$HOME` holding clean text, and each allows with real shfmt on PATH.
@@ -5031,7 +5414,8 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 abou
 - **A scheduled job that tests newer shfmt releases.** No job tests a release newer than CI's floor pin, so nothing warns of upstream drift before it reaches a consumer. The strict check then denies a tree with a renamed, retyped or new node or key, and the SessionStart probe names it at the next session start when it touches a construct the probe holds (row 61). A release that drops a key a valid command can omit makes no deny, the limit Design item 10 states. The engineer selected "Cut it (Recommended)" and wrote "Hold on this seems very overengineered" about adding a drift job (row 60).
 - **Mentions of the retired scripts and the old hook name in dated records.** Past `CHANGELOG.md` entries, `docs/case-studies/worktree-enforcement.md`, `docs/reports/2026-08-22-discovery-audit/findings.md` and the dated `docs/design-decisions/git-native-commit-hooks-declined.md` keep them, because each records what held when it was written. For `check-python-floor.sh`, that is the one `CHANGELOG.md` entry that names it and the earlier plans `.claude/plans/cursor-adapter.md`, `.claude/plans/hooks-doc-python-floor-list.md` and `.claude/plans/python-floor-3-14.md`.
 - **An evaluator spawn budget separate from the wrapper's cap.** The prefilter limits spawns to commands that hold both `git` and `diff`, and the first diff ends the scan. A cap kill already logs `allowed-evaluator-exit=124` (`send-back-skipped-self-review.sh:78-82`). A hung shfmt therefore ends the whole evaluator run, not R5 alone.
-- **Bounding shfmt's output or python3's memory for deeply nested input or a long operator chain.** A parse that fails or that the cap kills denies, and a parse that finishes is scanned as usual, so the cost is availability, not a bypass. `_lib_capped` bounds the time where a cap tool exists. Verification 8 measures one nested case's peak memory, and before Dispatch 5 a ladder of `&&` chains, and a figure past that step's bounds puts a byte bound to the engineer (row 117). Within them, Design item 10 records the cost as an accepted residual (rows 66, 115).
+- **Bounding the parse's memory for deeply nested input or a long `&&`, pipe or `elif` chain.** A parse that fails or that the cap kills denies, and a parse that finishes is scanned as usual, so the cost is availability, not a bypass. `_lib_capped` bounds the time where a cap tool exists. Design item 10's sixth residual records the cost (rows 66, 115). For nested input, this entry stands only while Verification 8's nested case stays within 512 MiB (row 115). For chains, the acceptance is the session's, PR 1b's body asks the engineer to confirm it, and the reversal lever is a count of operators in the command text (row 180).
+- **Parsing once per fire in `deny-private-project-refs.sh`.** The gate parses the whole command once per surface it gates, so a command that chains all four pays for four parses (row 178). The engineer chose a registration timeout over it for the Cursor-only deny (row 183), and row 181's question had proposed no parse-once change. It stays the twelfth residual's reversal lever (Design item 10).
 - **Denying a parse when neither `timeout` nor `gtimeout` is on PATH.** `_lib_capped_for` runs every hook's capped calls uncapped then (`_lib.sh:136-138`), and requiring a cap tool for this one parse path would set it apart from every other capped call. The engineer chose a SessionStart warning instead (row 111). Design item 11 and row 82 state their bounds as holding only with a cap tool.
 - **A shfmt check in `install-dev.sh`, or skipping the redaction gates' existing tests without shfmt.** `install.sh` holds the check, and `CLAUDE.md` § "Commands" lists it as first-time setup. Those gate tests fail without shfmt because the gates deny without it. Dispatch 1's report-header line names the cause on a run that names a path under `claude/.claude/hooks`, and a full-suite run shows it through the module tests' skip text.
 - **Decoding `$'...'` and `$"..."` words.** They stay placeholders.
