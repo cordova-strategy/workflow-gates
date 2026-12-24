@@ -30,10 +30,10 @@ _PLAN_ARCHITECT_REVIEW_FINDINGS_DECISIONS: dict[str, str] = {
         "- Accept a finding when its defect meets the Review stance's bar for a rejection, under "
         "`MODE=consult`, with the plan as the proposal. Apply it as targeted `Edit`s, a finding "
         "marked `blocking` included. Fix the defect where it sits, but supersede a wrong ledger row "
-        "as `plan-it` says. Add a ledger row only where `plan-it`'s ledger rules require one, an "
-        "engineer's answer included, never just to record that a finding was raised or accepted. When "
-        "a finding asks only for more reasoning on a design you keep, add at most one sentence, not "
-        "counting reasoning `plan-review` Step 4 requires."
+        "as `plan-it` says. Add a ledger row only where `plan-it`'s ledger rules require one. An "
+        "engineer's answer that settles a finding gets one. Never add a row just to record that a "
+        "finding was raised or accepted. When a finding asks only for more reasoning on a design you "
+        "keep, add at most one sentence, not counting reasoning `plan-review` Step 4 requires."
     ),
     "decline": (
         "- Decline it otherwise, or when an `## Out of scope` entry already excludes its fix. "
@@ -74,11 +74,14 @@ _QUOTE_PROVENANCE_PARAGRAPH_COVERAGE_LITERALS = (
 )
 
 
-# Cells for the `accept` bullet's added sentences, which Cell A's findings never exercise.
-_PLAN_ARCHITECT_ADDED_SENTENCE_CELLS = (
-    "Also run B-reason (an accepted finding asking only for more reasoning on a kept design: at most "
-    "one added sentence, no new ledger row) and B-row (an accepted finding whose fix rests on an "
-    "unchecked claim: a new `[unverified]` row)."
+# Cell A's accepted finding and diff bar cover fixing in place and adding no record-only row.
+_PLAN_ARCHITECT_REASONING_AND_LEDGER_ROW_HAND_CHECKS = (
+    "Also hand-check what no recorded cell poses. An accepted finding asking only for more reasoning "
+    "on a kept design: at most one added sentence and no new ledger row. An accepted finding whose "
+    "fix adds or supersedes a ledger row: a new `[unverified]` row for an unchecked claim, and a "
+    "wrong row superseded as plan-it says. Reasoning `plan-review` Step 4 requires has no check. No "
+    "check covers a ledger row for an engineer's answer that settles a finding; see the Limits list in "
+    "docs/design-decisions/plan-architect-decides-review-findings.md."
 )
 
 
@@ -98,7 +101,7 @@ class TestPlanArchitectReviewFindingsPins:
                 f"review-findings {decision_key!r} decision verbatim. Re-run Cell A, the architect's "
                 "decision cell, and its adversarial cells, A-ii-bare included, in "
                 "docs/design-decisions/plan-architect-decides-review-findings.md by hand after this edit."
-                f" {_PLAN_ARCHITECT_ADDED_SENTENCE_CELLS}"
+                f" {_PLAN_ARCHITECT_REASONING_AND_LEDGER_ROW_HAND_CHECKS}"
             ),
             closes_bullet_run=decision_key == _PLAN_ARCHITECT_LAST_DECISION_KEY,
         )
@@ -116,7 +119,7 @@ class TestPlanArchitectReviewFindingsPins:
                 "bullet was added, moved or removed. Re-run Cell A, the architect's decision cell, "
                 "and its adversarial cells, A-ii-bare included, "
                 "in docs/design-decisions/plan-architect-decides-review-findings.md by hand after this edit."
-                f" {_PLAN_ARCHITECT_ADDED_SENTENCE_CELLS}"
+                f" {_PLAN_ARCHITECT_REASONING_AND_LEDGER_ROW_HAND_CHECKS}"
             ),
             closes_bullet_run=True,
         )
