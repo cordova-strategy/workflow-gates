@@ -2,7 +2,7 @@
 
 *2026-09-10.*
 
-**Superseded in part by [local-test-selection-is-name-and-import-only.md](local-test-selection-is-name-and-import-only.md) (2026-12-23):** `helpers.py` stays unsplit, but `select-tests.py` has no `GLOBAL_TRIGGER_PATHS` or full-suite fallback, and a `helpers.py` edit selects none of its importers.
+**Superseded in part by [local-test-selection-is-name-and-import-only.md](local-test-selection-is-name-and-import-only.md) (2026-12-23):** `helpers.py` stays unsplit. `select-tests.py` has no `GLOBAL_TRIGGER_PATHS` or full-suite fallback. A `helpers.py` edit selects none of its importers.
 
 Splitting `claude/.claude/tests/helpers.py` into small/medium/large modules, following Google's Test Sizes framing, was considered in `.claude/plans/test-suite-boundary-and-selective-ci.md` and rejected. See `ci-stays-an-unconditional-full-suite-backstop.md` for the companion decision this one was weighed alongside.
 

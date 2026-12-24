@@ -565,7 +565,7 @@ For the local dev loop, `select-tests.py` runs only part of the suite and leaves
 scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 ```
 
-- A changed source file selects the test files named for it, such as `test_marker.py` and `test_marker_<seam>.py` for `marker.sh`. `_named_tests.py` lists the files whose tests carry another name, such as the CI workflow and `settings.json`. It lists no `evals/` module, so an `evals/` module whose tests carry another name selects none of them and is left to CI.
+- A changed source file selects the test files named for it, such as `test_marker.py` and `test_marker_<seam>.py` for `marker.sh`. `_named_tests.py` adds tests for some files whose tests carry another name, such as the CI workflow and `settings.json`. It lists no `evals/` module, so an `evals/` module whose tests carry another name selects none of them and is left to CI.
 - A changed test file selects itself. A changed test file or helper module also selects the tests that import it. A change to `conftest.py` or `helpers.py` selects none of its importers.
 - The code-file-size and ticket-reference checks run whenever anything changed.
 - A run takes at most `MAX_SELECTED_TEST_FILES` selected files, besides those two checks. Over that, edited test files are kept first, then the tests a narrower change selected. The rest are left to CI, and the last line says how many ran.
@@ -595,7 +595,7 @@ This is the required local command for agents, including in `/ready-for-review`.
   - an argument starts with `@`;
   - an argument is a bare `--`;
   - neither a selected file nor a path you pass contains `mark.timing`.
-- Your arguments reach both passes, and the serial pass's `-n0` overrides your `-n`.
+- Your arguments reach both passes, and the serial pass's `-n0` overrides your `-n`. A path or node id that names a selected file is dropped, so that the whole file runs.
 - A `-m` you pass combines as `(<expr>) and not timing` and `(<expr>) and timing and not saturates_cpu`. A `-m` inside a flag cluster such as `-vm`, or in `PYTEST_ADDOPTS`, is not recognized, and each pass's own `-m` overrides it.
 - It does not read `PYTEST_ADDOPTS` or `--pdb` when it decides whether to split.
 - It exits with the first non-zero code, the parallel pass's first. A pass that collected no tests, exit 5, defers to the other unless both did.
@@ -605,7 +605,7 @@ This is the required local command for agents, including in `/ready-for-review`.
 - The serial pass removes only this run's own sibling-worker load, not load from other processes on the machine.
 - The interpreter that runs it must be able to import pytest.
 
-Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of each `select-tests.py` invocation that gets past argument checking to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern. Its invocation frequency is structurally higher than that log's, since it appends on every `select-tests.py` run rather than only on an interactive permission dialog.
+Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of each `select-tests.py` invocation that gets past argument checking to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern. Its invocation frequency is structurally higher than that log's, since it appends on each `select-tests.py` run that gets past argument checking rather than only on an interactive permission dialog.
 
 ## Acknowledgments
 

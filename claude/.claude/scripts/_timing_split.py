@@ -87,8 +87,7 @@ def _match_option(args: Sequence[str], index: int, flag: str) -> _OptionOccurren
 def _find_option_occurrences(args: Sequence[str], flags: Iterable[str]) -> list[_OptionOccurrence]:
     """Finds every occurrence of a value-taking option, in token order, with its token span and value.
 
-    The arguments must hold no bare `--`: plan_passes returns an unsplit plan for such arguments before reading any
-    option, and path_arguments passes only what precedes the `--`.
+    The arguments must hold no bare `--`.
     A bare flag takes the next token only when it exists and does not start with `-`; otherwise the flag is not
     an occurrence, and pytest decides what it does. That is a usage error, except that pytest takes a
     negative-number-shaped next token as the value.
@@ -140,8 +139,9 @@ def one_or_fewer_workers_reason(caller_args: list[str], *, auto_num_workers: str
     return None
 
 
-def path_arguments(caller_args: Sequence[str]) -> list[str]:
-    """The path part of each caller argument that pytest may read as a path, whether or not that path exists.
+def indexed_path_arguments(caller_args: Sequence[str]) -> list[tuple[int, str]]:
+    """The index and path part of each caller argument that pytest may read as a path, whether or not that path
+    exists.
 
     The separate value of an option this module does not list counts as one.
     """
@@ -154,18 +154,22 @@ def path_arguments(caller_args: Sequence[str]) -> list[str]:
         for occurrence in _find_option_occurrences(before_separator, value_flags)
         for index in range(occurrence.start, occurrence.end)
     }
-    positionals = [
-        arg for index, arg in enumerate(before_separator)
+    positional_indexes = [
+        index for index, arg in enumerate(before_separator)
         if index not in option_value_indexes and not arg.startswith("-")
     ]
     # pytest cuts an argument at its first `[` before splitting it on `::`.
     # An empty path stays in, because pytest reads it as the invocation directory.
     # An argument starting with `::` is left out, because pytest rejects it as a usage error.
     return [
-        arg.partition("[")[0].split(_NODE_ID_SEPARATOR, 1)[0]
-        for arg in [*positionals, *args[separator_index + 1:]]
-        if not arg.startswith(("@", _NODE_ID_SEPARATOR))
+        (index, args[index].partition("[")[0].split(_NODE_ID_SEPARATOR, 1)[0])
+        for index in [*positional_indexes, *range(separator_index + 1, len(args))]
+        if not args[index].startswith(("@", _NODE_ID_SEPARATOR))
     ]
+
+
+def path_arguments(caller_args: Sequence[str]) -> list[str]:
+    return [path for _index, path in indexed_path_arguments(caller_args)]
 
 
 def caller_paths(caller_args: Sequence[str], repo_root: Path) -> list[str]:

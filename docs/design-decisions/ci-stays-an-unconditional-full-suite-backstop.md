@@ -2,7 +2,7 @@
 
 *2026-09-10.*
 
-**Superseded in part by [local-test-selection-is-name-and-import-only.md](local-test-selection-is-name-and-import-only.md) (2026-12-23):** CI stays unconditional, but `select-tests.py` no longer over-runs into the full suite, its skip-set need not stay a subset of CI's, and CLAUDE.md no longer carries the full-suite exception cited below.
+**Superseded in part by [local-test-selection-is-name-and-import-only.md](local-test-selection-is-name-and-import-only.md) (2026-12-23):** CI stays unconditional. `select-tests.py` no longer over-runs into the full suite. Its skip-set need not stay a subset of CI's. CLAUDE.md no longer carries the full-suite exception cited below.
 
 Three options were weighed for CI's test-execution strategy in `.claude/plans/test-suite-boundary-and-selective-ci.md`: keep CI running the full suite unconditionally (the status quo), make CI selective by routing `.github/workflows/tests.yml` through `select-tests.py`'s own rule table or an equivalent path filter, or a hybrid that runs a fast selective pre-check alongside the existing full gate. The first was kept; the other two were rejected on primary-source grounds, not on cost. A related decision, `full-suite-pytest-drift-traced-to.md`, forecloses a narrower version of the same idea — mechanically checking whether an agent's chosen verification command matches the selective default — on the grounds that CLAUDE.md's full-suite exception is a condition on intent, not a machine-readable predicate. The same foreclosure underlies why a hand-authored path table cannot safely hold CI's gating position either: neither a human nor a machine can cheaply tell, from the diff alone, whether the table's selection was actually sufficient.
 

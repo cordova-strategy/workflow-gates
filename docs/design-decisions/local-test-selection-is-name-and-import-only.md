@@ -4,7 +4,7 @@
 
 `claude/.claude/scripts/select-tests.py` runs only part of the suite and leaves the rest to CI. The selector never falls back to the full suite. `claude/.claude/scripts/_named_tests.py` picks the test files:
 
-- a changed test file, and the tests that import a changed test or helper module;
+- a changed test file, and the tests that import a changed test or helper module other than `conftest.py` or `helpers.py`;
 - the tests named for each changed source file;
 - the entries of an override table, for files whose tests carry another name. These include gate arming markers, plugin hook registrations, the Cursor adapter's JSON tables, agent files, and the skills whose tool grant a test pins.
 
@@ -16,7 +16,7 @@ When the selection cannot be computed, the run takes the two checks and any file
 
 Among the caller's arguments, a directory, a `.py` path that names no file, and more than `MAX_SELECTED_TEST_FILES` files are refused. Nothing else in the caller's input is bounded: an `@file`, `--pyargs` and `PYTEST_ADDOPTS` are not inspected.
 
-This supersedes the invariant that `select-tests.py`'s empty-target set must stay a subset of CI's `SKIP_REGEX` set, set out in `.claude/plans/select-tests-fallback-audit.md`. A path that no name, import or override leads from now runs only the two checks locally, whether or not CI skips it.
+This supersedes the invariant that the set of paths for which `select-tests.py` runs no test must stay a subset of CI's `SKIP_REGEX` set, set out in `.claude/plans/select-tests-fallback-audit.md`. A path that no name, import or override leads from now runs only the two checks locally, whether or not CI skips it.
 
 ## Why
 
@@ -29,7 +29,7 @@ The selector it replaces mapped source trees to whole test directories, and ran 
 - An override entry need not list every test that reads its file. CI runs the others, and the path is not printed as `left to CI` on their account.
 - The override table holds no `evals/` entry, and the completeness check in `test_named_tests.py` does not scan `evals/`. An `evals/` module whose tests carry another name selects none of them.
 - CI runs on Linux only. Until a scheduled macOS CI job is added later, a macOS-only bug in shared gate code, such as `_lib.sh`, can let a gate allow what it should deny. A change to such code selects the tests named for it, not the tests of the gates built on it.
-- `permissions.ask` in this repository prompts only for the two full-suite spellings it names. Other roots or orders, a single directory, `pytest` with only options, and a direct `.venv/bin/pytest` or `python3 -m pytest` are not matched.
+- `permissions.ask` in this repository prompts for `scripts/venv-run.sh pytest` with no argument, and for one whose first argument is `claude/.claude/` followed by anything else. A command with another first argument, `pytest` with only options, and a direct `.venv/bin/pytest` or `python3 -m pytest` are not matched.
 - Concurrent local runs are not capped or serialized. Each run sizes its workers from the load average and its file count, and a lock would delay runs without making any of them smaller.
 
 ## Revisit

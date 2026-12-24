@@ -713,7 +713,7 @@ class TestMainPassPlanning:
                 "a caller argument starts with @", 0, id="argument-file",
             ),
             pytest.param(
-                ["--", _SOURCE_TEST], None, (_MARKED_FILE_STUB,),
+                ["--", "notes.txt"], None, (_MARKED_FILE_STUB,),
                 "a caller argument is --", 0, id="bare-double-dash",
             ),
             pytest.param(

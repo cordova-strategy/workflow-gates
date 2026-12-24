@@ -22,7 +22,7 @@ _DELIBERATE_OMISSIONS: dict[str, tuple[str, ...]] = {
     "claude/.claude/scripts/cursor-adapter/cursor_adapter/install.py": (
         "claude/.claude/hooks/tests/test_install_sh_*.py",
     ),
-    # test_lib* are the hooks library's tests, which a plugin's own _lib.sh shares its name with.
+    # The hooks library's test_lib* files match a plugin's own _lib.sh by name.
     "plugins/lovable-cloud/hooks/_lib.sh": ("claude/.claude/hooks/tests/test_lib*.py",),
     "plugins/npm-semver/hooks/_lib.sh": ("claude/.claude/hooks/tests/test_lib*.py",),
     "plugins/plugin-semver/hooks/_lib.sh": ("claude/.claude/hooks/tests/test_lib*.py",),

@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from _timing_split import TEST_FILE_PATTERNS
 
-# A module in one of these packages also owns test files that carry the package's name before the module's.
+# A module in one of these packages also owns test files that carry the package's test prefix before the module's name.
 PACKAGE_TEST_PREFIXES = {
     "claude/.claude/scripts/transcript_analysis": "test_transcript_",
     "evals/review_bench": "test_review_bench_",
@@ -69,7 +69,7 @@ _CURSOR_TABLE_TESTS = (
 # Its cases that run each floor-check copy under a bash below the floor skip in CI, which has no such bash.
 _BASH_FLOOR_TEST = f"{_HOOKS_TESTS}/test_bash_floor.py"
 
-# Files whose tests their file name does not lead to, mapped to test-file patterns.
+# Files whose name does not lead to all of their tests, or leads to another file's tests, mapped to test-file patterns.
 # An entry replaces the name match. A test that reads the source and is not listed is left to CI.
 # For settings.json that includes most tests of hook registrations.
 # An empty entry says that no test file is the source's own.
@@ -257,7 +257,7 @@ def longest_name_match(test_stem: str, names: Iterable[str]) -> str | None:
 
 
 def owning_module(test_stem: str, module_names: Iterable[str], *, prefix: str) -> str | None:
-    """The module a test file named `<prefix><module>[_<seam>]` belongs to, or None."""
+    """The module a test file named `<prefix><module>[_<seam>]` belongs to."""
     matched_name = longest_name_match(test_stem, [f"{prefix}{module}" for module in module_names])
     return None if matched_name is None else matched_name.removeprefix(prefix)
 
@@ -286,7 +286,6 @@ def matching_test_files(patterns: Iterable[str], repo_files: Iterable[str]) -> s
 
 
 def _imported_module_basenames(source_text: str) -> set[str]:
-    """The last dotted segment of every module and imported name in the import statements."""
     basenames: set[str] = set()
     for node in ast.walk(ast.parse(source_text)):
         if isinstance(node, ast.Import):
@@ -331,7 +330,7 @@ def _tests_importing(module_stem: str, imports_by_path: Mapping[str, set[str]]) 
 def tests_for_changed_paths(
     changed_paths: Iterable[str], repo_files: Iterable[str], *, repo_root: Path,
 ) -> dict[str, set[str]]:
-    """Maps each changed path to the test files it selects. repo_files lists only files that exist."""
+    """repo_files lists only files that exist."""
     changed_paths = list(changed_paths)
     repo_files = list(repo_files)
     test_files = {path for path in repo_files if is_test_file(path)}

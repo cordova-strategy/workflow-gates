@@ -1,5 +1,5 @@
-"""select-tests.py's handling of the caller's pytest arguments: what it refuses, what it passes through, and what runs
-when the arguments name files and nothing is selected.
+"""select-tests.py's handling of the caller's pytest arguments: what it refuses or drops, what it passes through, and
+what runs when the arguments name files and nothing is selected.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from ._select_tests_helpers import (
     _CEILING,
     _CHECKS,
     _EMPTY_DIFF_MESSAGE,
+    _SIZE_CHECK,
     _SOURCE,
     _SOURCE_TARGETS,
     _SOURCE_TEST,
@@ -106,14 +107,13 @@ class TestPassedThroughArguments:
         "passthrough",
         [
             pytest.param(["-k", "claude"], id="option-value"),
-            pytest.param([f"{_SOURCE_TEST}::test_a"], id="test-node-id"),
+            pytest.param(["--deselect", f"{_SOURCE_TEST}::test_a"], id="deselect-in-a-selected-file"),
             pytest.param(["--ignore=claude/.claude/scripts"], id="joined-option"),
             pytest.param(["--ignore", "claude/.claude/scripts"], id="ignore"),
             pytest.param(["--ignore-glob", "claude"], id="ignore-glob"),
             pytest.param(["--rootdir", "."], id="rootdir"),
             pytest.param(["--confcutdir", "claude"], id="confcutdir"),
             pytest.param(["--basetemp", "claude"], id="basetemp"),
-            pytest.param(["--", _SOURCE_TEST], id="file-after-a-bare-double-dash"),
             pytest.param(["@claude"], id="argument-file-token"),
         ],
     )
@@ -125,6 +125,68 @@ class TestPassedThroughArguments:
 
         assert exit_code == ExitCode.OK
         assert argvs == [[*_SOURCE_TARGETS, *passthrough]]
+
+
+class TestArgumentsInASelectedFile:
+    @pytest.mark.parametrize(
+        ("passthrough", "remaining", "dropped"),
+        [
+            pytest.param([f"{_SOURCE_TEST}::test_a"], [], f"{_SOURCE_TEST}::test_a", id="test-node-id"),
+            pytest.param([_SOURCE_TEST], [], _SOURCE_TEST, id="bare-repeat"),
+            pytest.param(
+                ["-k", "x", f"{_SOURCE_TEST}::test_a[y]"], ["-k", "x"], f"{_SOURCE_TEST}::test_a[y]",
+                id="parameterized-node-id-after-an-option",
+            ),
+            pytest.param(["--", _SOURCE_TEST], [], _SOURCE_TEST, id="file-after-a-bare-double-dash"),
+            pytest.param(
+                ["--", _SOURCE_TEST, "notes.txt"], ["--", "notes.txt"], _SOURCE_TEST,
+                id="file-and-another-argument-after-a-bare-double-dash",
+            ),
+        ],
+    )
+    def test_the_argument_is_dropped_and_stderr_says_the_whole_file_runs(
+        self, monkeypatch, tmp_path, capsys, passthrough, remaining, dropped,
+    ):
+        argvs = _stub_main(monkeypatch, tmp_path)
+        _patch_timing_scan(monkeypatch, marked_files=())
+
+        exit_code = _mod.main(passthrough)
+
+        assert exit_code == ExitCode.OK
+        assert argvs == [[*_SOURCE_TARGETS, *remaining]]
+        assert (
+            f"select-tests: dropping {dropped!r}, since its file is selected and the whole file runs"
+            in capsys.readouterr().err
+        )
+
+    @pytest.mark.parametrize(
+        "passthrough",
+        [
+            pytest.param([f"{_SOURCE_TEST}::test_one"], id="test-node-id"),
+            pytest.param(["--", _SOURCE_TEST], id="file-after-a-bare-double-dash"),
+        ],
+    )
+    def test_real_pytest_collects_every_test_of_the_selected_file(self, monkeypatch, tmp_path, capfd, passthrough):
+        run_real_pytest = _mod.run_pytest
+        _stub_main(
+            monkeypatch,
+            tmp_path,
+            files={
+                _SOURCE: "",
+                _SOURCE_TEST: "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n",
+                **dict.fromkeys(_CHECKS, ""),
+            },
+        )
+        monkeypatch.setattr(_mod, "run_pytest", run_real_pytest)
+        monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+        _patch_timing_scan(monkeypatch, marked_files=())
+
+        exit_code = _mod.main(["--collect-only", "-q", *passthrough])
+
+        assert exit_code == ExitCode.OK
+        collected = capfd.readouterr().out.splitlines()
+        assert f"{_SOURCE_TEST}::test_one" in collected
+        assert f"{_SOURCE_TEST}::test_two" in collected
 
 
 class TestEmptyDiffWithNamedFiles:
@@ -190,6 +252,16 @@ class TestGitUnavailableWithNamedFiles:
             "select-tests: the selection could not be computed, so no test was selected for your changes; "
             f"exiting {expected_exit_code}"
         )
+
+    def test_a_node_id_in_a_repository_check_is_dropped(self, monkeypatch, tmp_path):
+        argvs = _stub_main(monkeypatch, tmp_path)
+        _write_tree(tmp_path, {_SIZE_CHECK: ""})
+        monkeypatch.setattr(_mod, "compute_changed_paths", _raise_git_unavailable)
+        _patch_timing_scan(monkeypatch, marked_files=())
+
+        _mod.main([f"{_SIZE_CHECK}::test_a"])
+
+        assert argvs == [[*_CHECKS]]
 
 
 class TestWorkerBoundForNamedFiles:

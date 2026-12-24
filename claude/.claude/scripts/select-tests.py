@@ -2,7 +2,8 @@
 """select-tests.py — runs the part of the test suite the changed files lead to, plus two repository-wide checks.
 
 The selector never falls back to the full suite, which is CI's job. An @file, --pyargs or PYTEST_ADDOPTS is not
-inspected and can widen a run. See docs/design-decisions/local-test-selection-is-name-and-import-only.md.
+inspected. Each can widen a run, and a node id in an @file or PYTEST_ADDOPTS can narrow a selected file. See
+docs/design-decisions/local-test-selection-is-name-and-import-only.md.
 
 Usage: select-tests.py [pytest args...]
 """
@@ -26,6 +27,7 @@ from _timing_split import (
     XDIST_WORKER_ENV_VAR,
     PassPlan,
     PytestPass,
+    indexed_path_arguments,
     merge_pass_exit_codes,
     path_arguments,
     plan_passes,
@@ -223,9 +225,7 @@ class WorkerSizingResult(NamedTuple):
 
 
 def pytest_subprocess_env(base_env: dict[str, str], *, file_count: int, getloadavg) -> WorkerSizingResult:
-    """Injects XDIST_WORKER_ENV_VAR into base_env and reports which outcome occurred.
-
-    getloadavg has no default, since Python binds a default once at
+    """getloadavg has no default, since Python binds a default once at
     def-time -- a default of os.getloadavg would capture the pre-monkeypatch
     function and defeat tests that patch os.getloadavg after import.
     """
@@ -301,7 +301,7 @@ _LOGGED_PATHS_CAP = 20
 
 
 def _append_log_line(fields: dict) -> None:
-    """Appends one JSON line, stamped with logged_at, to <config-dir>/.test-selection-log.jsonl, gated by the
+    """Appends one JSON line to <config-dir>/.test-selection-log.jsonl, gated by the
     off-by-default test_selection_tracking config key.
 
     Best-effort: swallows a log-append OSError, a config_dir() resolution
@@ -358,7 +358,6 @@ def _print_worker_sizing(size_result: WorkerSizingResult) -> None:
 
 
 def _caller_path_refusal(named_paths: list[str], *, repo_root: Path) -> str | None:
-    """Why the paths the caller named are refused, or None."""
     for named_path in named_paths:
         if os.path.isdir(named_path):
             return (
@@ -375,6 +374,26 @@ def _caller_path_refusal(named_paths: list[str], *, repo_root: Path) -> str | No
     if named_file_count > MAX_SELECTED_TEST_FILES:
         return f"{named_file_count} files named, over the ceiling of {MAX_SELECTED_TEST_FILES}; name fewer"
     return None
+
+
+def _drop_target_arguments(caller_args: list[str], target_paths: list[str], *, repo_root: Path) -> list[str]:
+    """A caller's node id would narrow its target file, because pytest can collect only that node of a file it is also
+    given whole."""
+    target_files = {os.path.normpath(os.path.join(repo_root, path)) for path in target_paths}
+    dropped_indexes = {
+        index for index, path in indexed_path_arguments(caller_args)
+        if os.path.normpath(os.path.join(repo_root, path)) in target_files
+    }
+    for index in sorted(dropped_indexes):
+        print(
+            f"select-tests: dropping {caller_args[index]!r}, since its file is selected and the whole file runs",
+            file=sys.stderr,
+        )
+    kept_args = [argument for index, argument in enumerate(caller_args) if index not in dropped_indexes]
+    # pytest rejects a trailing `--` that follows an option.
+    if dropped_indexes and kept_args[-1:] == ["--"]:
+        kept_args.pop()
+    return kept_args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -417,13 +436,14 @@ def main(argv: list[str] | None = None) -> int:
 
     running = target_paths or [os.path.relpath(path, repo_root) for path in named_python_files]
     print(f"select-tests: running {', '.join(running)}", file=sys.stderr)
+    pytest_passthrough = _drop_target_arguments(passthrough_args, target_paths, repo_root=repo_root)
     handed_files = {os.path.normpath(os.path.join(repo_root, path)) for path in target_paths} | named_files
     size_result = pytest_subprocess_env(dict(os.environ), file_count=len(handed_files), getloadavg=os.getloadavg)
     _print_worker_sizing(size_result)
     pass_plan = plan_passes(
-        passthrough_args,
+        pytest_passthrough,
         auto_num_workers=size_result.env.get(XDIST_WORKER_ENV_VAR),
-        scan_selection=lambda: scan_timing_marks(target_paths, passthrough_args, repo_root=repo_root),
+        scan_selection=lambda: scan_timing_marks(target_paths, pytest_passthrough, repo_root=repo_root),
     )
     record_selection(selection, size_result, run_id=run_id)
     started_at = time.monotonic()
