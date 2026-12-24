@@ -5,6 +5,8 @@ import contextlib
 import os
 import stat
 
+from ._root_count_helpers import CONFIG_DIRS_LABEL
+
 
 def refusal_without_this_repo(command_label: str) -> str:
     return f"{command_label}: requires --this-repo and refuses any --projects scope -- see docs/transcript-analysis.md\n"
@@ -18,7 +20,7 @@ def scope_header(command_label: str, scope_label: str) -> str:
     title = command_label.upper().replace("-", " ")
     return (
         f"{title} SOURCES ({scope_label}; reads one account (the active account), the working directory's repository"
-        " only; ~/.claude/transcript-config-dirs not consulted)"
+        f" only; {CONFIG_DIRS_LABEL} not consulted)"
     )
 
 
