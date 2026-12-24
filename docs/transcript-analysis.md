@@ -1024,7 +1024,7 @@ Extraction runs first because transcripts expire. No step moves a file off the m
      - The totals pair with the `scanning root` lines by print order, and the number on such a line is not a position.
      - On the terminal route, equal counts do not show that both commands read the same roots, because the engineer's terminal may run under another account's settings.
    - These are not a stop:
-     - A total of 0, which is not a question either: the command read everything under that name in that root and found no such call, or the root has no `projects` folder.
+     - A total of 0, which is not a question either. The usual causes are that the root holds no such call under that name, or has no `projects` folder.
      - A `declared root <N> unreadable` line on stderr with exit 0.
    - When every total is 0 and the preview's families line is not empty, compare the glob typed here with the preview's, because a glob that matches nothing also prints 0. If the globs differ, correct the glob and run the check again. If they match, the 0 stands and the run goes on.
    - The sum is compared with nothing until step 5, because a preview prints no count.
