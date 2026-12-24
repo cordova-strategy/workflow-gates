@@ -5,7 +5,7 @@ import argparse
 import pytest
 from transcript_analysis import scope
 
-from ._account_scope_helpers import ACTIVE_ACCOUNT_CLAUSE
+from ._root_count_helpers import ACTIVE_ACCOUNT_CLAUSE, ROOT_NOTE_NO_DECLARED_FILE, ROOT_NOTE_UNREADABLE
 from .conftest import _two_declared_roots
 
 
@@ -66,16 +66,16 @@ class TestRootCountDescActiveAccountOnly:
 
     def test_absent_roots_file_wording_is_unchanged_under_the_keyword(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "does-not-exist"))
-        assert scope._root_count_desc([tmp_path / "acct-a" / "projects"], active_account_only=True) == (
-            "1 root (no ~/.claude/transcript-config-dirs declared)"
-        )
+        assert scope._root_count_desc(
+            [tmp_path / "acct-a" / "projects"], active_account_only=True,
+        ) == ROOT_NOTE_NO_DECLARED_FILE
 
     def test_unreadable_roots_file_wording_is_unchanged_under_the_keyword(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "roots"))
         monkeypatch.setattr(scope, "declared_roots_file_state", lambda: "unreadable")
-        assert scope._root_count_desc([tmp_path / "acct-a" / "projects"], active_account_only=True) == (
-            "1 root (~/.claude/transcript-config-dirs present but unreadable)"
-        )
+        assert scope._root_count_desc(
+            [tmp_path / "acct-a" / "projects"], active_account_only=True,
+        ) == ROOT_NOTE_UNREADABLE
 
     def test_present_roots_file_contributing_nothing_keeps_the_old_clause_only_when_not_narrowed(
         self, tmp_path, monkeypatch,
