@@ -35,6 +35,7 @@ from helpers import (
 
 from ._lib_sh_helpers import _LIB_SH, _run_lib_call
 from ._shell_parse_expectations import (
+    CAP_KILL_STATUSES,
     CLEAN_COMMAND_TREE,
     CLEAN_COMMAND_TREE_WORDS,
     DRAIN_STDIN,
@@ -96,8 +97,6 @@ _SINGLE_LINE_BODY_COMMAND = "gh pr create --body-file /x"
 _MULTILINE_BODY_COMMAND = 'gh pr create --title "a\nb" --body-file /x'
 
 _EXTRACTORS = ["_lib_gh_body_source_paths", "_lib_git_commit_message_source_paths"]
-
-_CAP_KILL_STATUSES = (124, 137, 143)
 
 
 def _run_lib_script_on_command(
@@ -513,7 +512,7 @@ def test_the_parse_statuses_are_pairwise_distinct_and_clear_of_the_statuses_the_
     } <= statuses.keys()
     assert len(set(statuses.values())) == len(statuses), statuses
     # The module's own 2 and 5, shfmt's rejection mapped to 3, and the cap-kill statuses.
-    assert not set(statuses.values()) & {2, 3, 5, *_CAP_KILL_STATUSES}, statuses
+    assert not set(statuses.values()) & {2, 3, 5, *CAP_KILL_STATUSES}, statuses
 
 
 # --- Pipe statuses, under the gates' shell options ------------------------
@@ -897,7 +896,7 @@ _CLAUSES_BY_STATUS = {
     8: PARSE_STEP_FAILED_CLAUSE,
     9: PROBE_MISMATCH_CLAUSE,
     127: NO_PYTHON3_OR_AWK_CLAUSE,
-    **{status: cap_kill_clause(status) for status in _CAP_KILL_STATUSES},
+    **{status: cap_kill_clause(status) for status in CAP_KILL_STATUSES},
     **{status: unlisted_status_clause(status) for status in (1, 126, 139)},
 }
 
@@ -932,7 +931,7 @@ def test_failure_clause_names_the_unlinked_module_whatever_the_status(status: in
     assert _failure_clause(status, lib_copy) == NOT_LINKED_CLAUSE
 
 
-_TOOL_FAULT_STATUSES = (*_CAP_KILL_STATUSES, 2, 5, 6, 8, 9, 127, 1, 126, 139)
+_TOOL_FAULT_STATUSES = (*CAP_KILL_STATUSES, 2, 5, 6, 8, 9, 127, 1, 126, 139)
 
 # Each row is a status and the tail it takes with and without the file workaround.
 _TAILS_BY_STATUS = {
@@ -1132,7 +1131,7 @@ def test_a_hung_shfmt_is_capped_and_returns_the_killed_status(
     with assert_cap_engaged(stub_dir, production_cap=production_cap, command="shfmt"):
         result = _run_capped_parse_call(call_prefix, tmp_path, path)
 
-    assert result.returncode in _CAP_KILL_STATUSES, result.stderr
+    assert result.returncode in CAP_KILL_STATUSES, result.stderr
     assert result.stdout == ""
 
 
@@ -1160,5 +1159,5 @@ def test_a_hung_python3_is_capped_and_returns_the_killed_status(
     with assert_cap_engaged(stub_dir, production_cap=production_cap, command="python3"):
         result = _run_capped_parse_call(call_prefix, tmp_path, path)
 
-    assert result.returncode in _CAP_KILL_STATUSES, result.stderr
+    assert result.returncode in CAP_KILL_STATUSES, result.stderr
     assert result.stdout == ""

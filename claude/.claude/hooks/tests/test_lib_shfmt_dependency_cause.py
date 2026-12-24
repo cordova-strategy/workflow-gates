@@ -25,6 +25,7 @@ from helpers import (
 from ._lib_sh_helpers import _LIB_SH
 from ._shell_parse_expectations import (
     BELOW_FLOOR_CLAUSE,
+    CAP_KILL_STATUSES,
     CLEAN_COMMAND_TREE,
     INVALID_BASH_CLAUSE,
     NO_PYTHON3_OR_AWK_CLAUSE,
@@ -55,7 +56,6 @@ _PROBE_MISMATCH_STATUS = 9
 _BELOW_FLOOR_STATUS = 10
 _NO_PYTHON3_STATUS = 127
 _MODULE_NOT_LINKED_STATUS = 2
-_CAP_KILL_STATUSES = (124, 137, 143)
 
 # Every cause text a status class can print, so a case can show a line holds the text for its own status and no other.
 _PROBE_CLAUSES = {
@@ -467,7 +467,7 @@ def test_a_shfmt_that_hangs_on_the_parse_returns_a_cap_kill_status_with_its_clau
     with assert_cap_engaged(tmp_path / "stubs", production_cap=parse_cap, command="shfmt"):
         cause = _run_cause(tmp_path, path, caps=(parse_cap, version_cap))
 
-    assert cause.returncode in _CAP_KILL_STATUSES, cause.stderr
+    assert cause.returncode in CAP_KILL_STATUSES, cause.stderr
     assert cause.stdout == f"{cap_kill_clause(cause.returncode)}\n"
     assert [call.argv for call in stub.calls()] == [production_shfmt_argv()[1:]]
 

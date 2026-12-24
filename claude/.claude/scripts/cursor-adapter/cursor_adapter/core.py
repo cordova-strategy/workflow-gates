@@ -20,6 +20,9 @@ BASH_FLOOR = (5, 2)
 # A project choice: how long one version or floor probe may run. The same bound ends every probe in every entry point.
 # It equals the 2-second probe cap in claude/.claude/hooks/check-python-floor.sh.
 PROBE_BOUND_SECONDS = 2
+# The exit statuses a capped child ends with when its cap or a signal kills it. `_lib_status_consistent_with_cap_kill` in
+# claude/.claude/hooks/_lib.sh holds the same set.
+CAP_KILL_STATUSES = (124, 137, 143)
 # A project choice: the sessionStart entry's worst case, which is the shim's 2-second stdin read (MIN_DEADLINE_SECONDS in
 # hook-shim.py), four probes at PROBE_BOUND_SECONDS, HOST_WALK_BOUND_SECONDS and 1 second of headroom.
 CHECK_ENTRY_TIMEOUT_SECONDS = 12
@@ -272,6 +275,7 @@ AGENT_RESTRAINT_SENTENCE = (
     "The engineer, not the agent, acts on the findings below. An agent runs no command a finding names "
     "and reports the findings in chat."
 )
+FIRST_RUN_SLOW_CLAUSE = "A first run after an install or a boot can be slow"
 # The single retry is a project choice.
 RERUN_WRAPPER_SENTENCE = (
     "Re-run the command once. If the same outcome repeats, replace that file or put another GNU build first on PATH, "

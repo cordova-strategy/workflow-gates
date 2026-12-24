@@ -14,6 +14,7 @@ from .core import (
     BASH_FLOOR,
     CONFIG_DIR_PATTERN,
     FILE_FIX_SENTENCE,
+    FIRST_RUN_SLOW_CLAUSE,
     LOAD_FAILURES,
     OPTIONAL_TOOLS,
     PATH_FIX_SENTENCE,
@@ -117,20 +118,22 @@ def shfmt_check_status(bash_path, hooks_directory, *, environment):
     return run_probe(bash_path, arguments, environment=environment)
 
 
+def first_run_advice(command_name):
+    return f"{FIRST_RUN_SLOW_CLAUSE}, and re-running `{command_name}` is the first step."
+
+
 def stall_text(path, command_name):
     return (
-        f"{path} did not answer within {PROBE_BOUND_SECONDS} s. A first run after an install or a boot can be slow, "
-        f"and re-running `{command_name}` is the first step. If the stall repeats, run {path} from your own terminal "
-        "to see what holds it."
+        f"{path} did not answer within {PROBE_BOUND_SECONDS} s. {first_run_advice(command_name)} If the stall repeats, "
+        f"run {path} from your own terminal to see what holds it."
     )
 
 
 def shfmt_stall_text(shfmt_path, command_name):
     shown_path = escape_text(shfmt_path)
     return (
-        f"The shfmt check of {shown_path} did not answer within {PROBE_BOUND_SECONDS} s. A first run after an install or a "
-        f"boot can be slow, and re-running `{command_name}` is the first step. If the stall repeats, run {shown_path} "
-        "from your own terminal to see what holds it."
+        f"The shfmt check of {shown_path} did not answer within {PROBE_BOUND_SECONDS} s. {first_run_advice(command_name)} "
+        f"If the stall repeats, run {shown_path} from your own terminal to see what holds it."
     )
 
 
@@ -344,7 +347,7 @@ def run_self_check(python_path, wrapper):
         # The single retry is a project choice, as for RERUN_WRAPPER_SENTENCE.
         raise AdapterError(
             f"The self-check at {adapter} under {python_path} gave no result within {bound_seconds} s "
-            f"({type(error).__name__}). A first run after an install or a boot can be slow. Re-run the command once. "
+            f"({type(error).__name__}). {FIRST_RUN_SLOW_CLAUSE}. Re-run the command once. "
             f"If it times out again, run `{repeat_command}` from a terminal to see what holds it."
         ) from error
     except OSError as error:

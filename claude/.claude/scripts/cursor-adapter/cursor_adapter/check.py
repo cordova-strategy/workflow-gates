@@ -14,6 +14,7 @@ from .core import (
     AGENT_RESTORE_SENTENCE,
     AGENT_RESTRAINT_SENTENCE,
     BASH_FLOOR,
+    CAP_KILL_STATUSES,
     CAUSE_LINE_MAX_CHARS,
     CURSOR_VERSION_CHANGED_LINE,
     CURSOR_VERSION_OTHER,
@@ -78,6 +79,7 @@ from .sandbox import grant_pending, promoted_sandbox_record, recorded_while_pend
 from .tools import (
     bash_floor_status,
     find_tool,
+    first_run_advice,
     floor_text,
     format_version,
     python_floor_status,
@@ -354,7 +356,7 @@ def shfmt_check_findings(bash_path, shfmt_path, environment, command_name):
     """The shfmt finding lines from the hooks' shared shfmt check, run under the hooks' bash. Empty when it passes.
 
     The check's cause line is the finding, led by the path of the shfmt it judged. A check that exits nonzero with no line gets
-    a fixed line naming its status."""
+    a fixed line naming its status. A cap-kill status adds the first-run advice, since a slow cold parse can pass the cap once."""
     hooks_directory = os.path.dirname(stow_hook_path("_lib.sh"))
     try:
         status, line = shfmt_check_status(bash_path, hooks_directory, environment=environment)
@@ -365,7 +367,8 @@ def shfmt_check_findings(bash_path, shfmt_path, environment, command_name):
     if status == 0 and not line:
         return []
     cause = bounded_text(line, CAUSE_LINE_MAX_CHARS) or f"The shfmt check exited with status {status} and printed no cause line"
-    return [f"The `shfmt` the hooks run, at {escape_text(shfmt_path)}: {cause}. {SHFMT_RECOVERY_SENTENCE}"]
+    first_run_sentence = f" {first_run_advice(command_name)}" if status in CAP_KILL_STATUSES else ""
+    return [f"The `shfmt` the hooks run, at {escape_text(shfmt_path)}: {cause}.{first_run_sentence} {SHFMT_RECOVERY_SENTENCE}"]
 
 
 def tool_findings(record, command_name):

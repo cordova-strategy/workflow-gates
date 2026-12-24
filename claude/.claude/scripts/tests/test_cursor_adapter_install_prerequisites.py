@@ -38,6 +38,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
 world = install_helpers.world
 fast_world = install_helpers.fast_world
+fast_world_real_shfmt_check = install_helpers.fast_world_real_shfmt_check
 
 
 # --- prerequisites and the contract ---
@@ -533,9 +534,9 @@ class TestProbeBound:
         assert not world.hooks_path.exists()
 
     def test_the_session_start_checks_worst_case_probe_time_stays_under_its_entry_timeout_with_headroom(
-        self, fast_world: World, monkeypatch: pytest.MonkeyPatch
+        self, fast_world_real_shfmt_check: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        world = fast_world
+        world = fast_world_real_shfmt_check
         world.install()
         calls = self._recording_run(world, monkeypatch, lambda argv: False)
         run_surface(world, HOOK_ENV_SURFACE)
@@ -610,9 +611,9 @@ class TestProbeBound:
 
     @pytest.mark.parametrize("surface", SURFACES)
     def test_a_report_starts_only_its_own_probes_each_with_null_stdin_the_bound_the_cursor_directory_and_an_environment(
-        self, fast_world: World, monkeypatch: pytest.MonkeyPatch, surface: str
+        self, fast_world_real_shfmt_check: World, monkeypatch: pytest.MonkeyPatch, surface: str
     ) -> None:
-        world = fast_world
+        world = fast_world_real_shfmt_check
         world.install()
         calls = self._recording_run(world, monkeypatch, lambda argv: False)
 

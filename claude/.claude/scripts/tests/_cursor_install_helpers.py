@@ -2,7 +2,7 @@
 
 Every test runs the adapter under a temporary home and PATH, in-process, with the tools a world links into its own bin
 directory. Real processes start only for the probes, the self-check and the sessionStart entry, and tests that do not concern the
-self-check stub it."""
+self-check or the shfmt check stub them."""
 
 from __future__ import annotations
 
@@ -121,15 +121,28 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         yield World(tmp_path, home, config_dir, bin_dir, load_adapter())
 
 
-@pytest.fixture
-def fast_world(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
-    """A world whose self-check is a stand-in that passes, for tests about the files `install` writes."""
-
+def stub_passing_self_check(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     def passing_self_check(python_path, wrapper):
         interpreter = dict.fromkeys(world.adapter.SELF_CHECK_INTERPRETER_KEYS, 1)
         return world.adapter.SelfCheckResult({**interpreter, "executable": python_path}, [])
 
     monkeypatch.setattr(world.adapter, "run_self_check", passing_self_check)
+
+
+@pytest.fixture
+def fast_world_real_shfmt_check(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    """A world whose self-check is a stand-in that passes and whose reports still run the hooks' shfmt check, for tests about
+    that check."""
+    stub_passing_self_check(world, monkeypatch)
+    return world
+
+
+@pytest.fixture
+def fast_world(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    """A world whose self-check and shfmt check are stand-ins that pass, for tests about the files `install` writes and the
+    report lines that do not concern shfmt."""
+    stub_passing_self_check(world, monkeypatch)
+    monkeypatch.setattr(world.adapter, "shfmt_check_status", lambda bash_path, hooks_directory, **keywords: (0, ""))
     return world
 
 

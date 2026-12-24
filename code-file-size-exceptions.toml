@@ -143,7 +143,7 @@ seam = "Test families by concern: class headers (`TestHookClassHeader`), gate be
 issue = 1532
 
 ["claude/.claude/hooks/tests/test_lib_command_words.py"]
-ceiling = 1164
+ceiling = 1163
 verdict = "split pending"
 seam = "Test families by concern: words and extractors under real shfmt (`test_a_path_beside_a_misreadable_shape_reaches_the_extractor`, `test_command_words_returns_each_cut_residual_members_stated_words`), stub-driven parse statuses, input checks and caps (`test_a_failing_shfmt_maps_to_its_parse_status`, `test_a_hung_python3_is_capped_and_returns_the_killed_status`), and the module path with its clauses, tails and deny reasons (`test_failure_clause_wording_by_status`, `test_deny_tail_by_status_under_both_workaround_values`)"
 

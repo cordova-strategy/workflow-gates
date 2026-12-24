@@ -53,6 +53,10 @@ BELOW_FLOOR_CLAUSE = (
 )
 
 
+# The exit statuses a capped child ends with when its cap or a signal kills it. Spelled out here, not read from _lib.sh.
+CAP_KILL_STATUSES = (124, 137, 143)
+
+
 def cap_kill_clause(status: int) -> str:
     return f"shfmt or python3 was killed (exit {status}) by the parse cap or a signal"
 
