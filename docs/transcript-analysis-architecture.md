@@ -580,9 +580,9 @@ The period-cost command shares four pieces of this module:
 
 The pr-cost ledger's on-disk format: column schema, status and join-confidence enums, path
 resolution, canonical parser and formatter, append-only upsert, crash-safe write, and the
-`--record` lock. Imports `ledger_common` by module, for `_ledger_path_is_git_tracked` and the
-machine-identity primitives its own writers call before recording. Binds `config_dir` by name from
-`_config_dir`, the same pattern `ledger_common.py` uses, for its own `_pr_cost_ledger_path`.
+`--record` lock. Imports `input_checks` and `ledger_common` by module. `input_checks` supplies the not-bool
+integer test, and `ledger_common` supplies `_ledger_path_is_git_tracked` and the machine-identity primitives its
+own writers call before recording. Binds `config_dir` by name from `_config_dir`, the same pattern `ledger_common.py` uses, for its own `_pr_cost_ledger_path`.
 `pr_cost_ledger_path_overridden` is the predicate the commands outside `pr_cost_ledger.py` call.
 It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_LEDGER_PATH` counts as set.
 `_pr_cost_ledger_path_or_exit` is the one exit for a relative override, and
@@ -593,7 +593,7 @@ It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_
 The pr-cost command family: `cmd_pr_cost` and every helper used only by it — the branch-to-merged-PR
 join, per-PR gh enrichment, mechanical review-surface proxies, and the read/`--record` report. Every
 stdout/stderr path routes branch and repo values through `redaction._assign_root_scoped_redact_label`,
-never raw. Imports `archived_sessions`, `corpus`, `cost`, `gh_cli`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
+never raw. Imports `archived_sessions`, `corpus`, `cost`, `gh_cli`, `input_checks`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
 `redaction`, `render`, `review_rounds`, and `scope` all by module. The `cost` import reaches `cost.py`'s own
 `_compute_pr_cost_branch_totals` and `_new_pr_cost_agg` — the pr-cost command group depending on the
 cost command group, not the reverse. `_add_pr_cost_subparser` is the one name `build_parser()` reaches bare.
@@ -803,7 +803,7 @@ access), and `config_dir` from `_config_dir`.
 
 ### `input_checks.py`
 
-The checks the subcommands share when they validate untrusted input: `refuse`, which prints a message to stderr as
+The checks several subcommands share when they validate untrusted input: `refuse`, which prints a message to stderr as
 given and exits (2 unless the caller says otherwise), and the not-bool integer tests `is_integer` and
 `is_non_negative_integer`. A caller keeps its own message prefix. It imports nothing from the package.
 

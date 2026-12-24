@@ -1,7 +1,7 @@
 """The pr-cost ledger's on-disk format: column schema, status, join-confidence and capture-scope enums, path resolution,
 canonical parser and formatter, append-only upsert, kernel-crash-safe write, and the --record lock.
 
-Imports ledger_common by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why."""
+Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why."""
 from __future__ import annotations
 
 import contextlib
@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from _config_dir import config_dir
-from transcript_analysis import ledger_common
+from transcript_analysis import input_checks, ledger_common
 
 # Exact column order of pre-model_breakdown ledgers; never edit, and never revert to code that lacks it.
 _PR_COST_LEDGER_PRE_MODEL_COLUMNS: tuple[str, ...] = (
@@ -333,7 +333,7 @@ _REVIEW_ROUNDS_DECODE_RULES: tuple[str, ...] = (
 
 
 def _is_leaf_integer(value: object) -> bool:
-    return not isinstance(value, bool) and isinstance(value, int) and 0 <= value <= _MODEL_BREAKDOWN_LEAF_VALUE_MAX
+    return input_checks.is_integer(value) and 0 <= value <= _MODEL_BREAKDOWN_LEAF_VALUE_MAX
 
 
 def _review_round_token_object_violation(token_object: object) -> str | None:

@@ -5,7 +5,7 @@ These literals are spelled out, not imported from the module:
 - the totals line's fragments and the unreadable-files line;
 - the dispatch sentence;
 - the labeler's agent type, tool names and prompt;
-- the batch caps and the lead page size, which the engineer's plan promises;
+- the batch caps and the lead page size, which `docs/transcript-analysis.md` § "correction-labels" documents;
 - the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, leads and `sample` lines.
 
 The labeler, the harness and the engineer's terminal carry them in from outside the process.
@@ -55,8 +55,8 @@ _RULE_LINE = (
 )
 _LABELER_MODEL = "claude-sonnet-4-6"
 _ABSENT = object()
-# A valid JSON array that `recursion_on_nested_line` makes `json.loads` reject with `RecursionError`, as the interpreter
-# does for a line nested past its limit. Real nesting depth is no trigger: Python 3.14 parses 100,000 levels.
+# A valid JSON array that `recursion_on_nested_line` makes `json.loads` reject with `RecursionError`. Injected, because the
+# depth at which `json.loads` raises depends on the interpreter.
 NESTED_LINE = "[" * 50 + "]" * 50
 
 

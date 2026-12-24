@@ -2,8 +2,8 @@
 hook denials, failed test runs, and struggle-phrase user turns, its --checkpoint
 incremental scan, and its subparser registration.
 
-Imports denials, fail_seq, render, and struggle by module (attribute access, not by
-name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module (attribute access, not by name) -- see
+scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 

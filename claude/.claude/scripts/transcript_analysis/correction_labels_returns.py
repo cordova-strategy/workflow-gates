@@ -128,7 +128,7 @@ def _is_allowed_call(block: dict, batch_file_path: str) -> bool:
         return True
     read_path = _input_text(block, "file_path")
     return block.get("name") == _READ_TOOL_NAME and (
-        read_path == batch_file_path or Path(read_path).parts[-2:] == _RULES_FILE_PARTS
+        read_path == batch_file_path or Path(read_path).parts[-len(_RULES_FILE_PARTS) :] == _RULES_FILE_PARTS
     )
 
 

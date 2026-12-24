@@ -1,4 +1,4 @@
-"""Checks shared by the subcommands that validate untrusted input: the refusal exit and the not-bool integer tests."""
+"""Checks shared by several subcommands that validate untrusted input: the refusal exit and the not-bool integer tests."""
 from __future__ import annotations
 
 import sys

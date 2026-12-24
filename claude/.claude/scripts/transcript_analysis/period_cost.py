@@ -1,8 +1,8 @@
 """The period-cost command: cmd_period_cost and every helper used only by it -- per-PR and per-review Claude Code
 spend for an inclusive UTC date range across every repository the active account worked in, as Slack mrkdwn.
 
-Imports corpus, cost, gh_cli, pr_cost_ledger, pricing, render, review_rounds, and scope by module
-(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file
+comment for why.
 """
 from __future__ import annotations
 

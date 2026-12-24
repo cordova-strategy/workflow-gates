@@ -196,6 +196,32 @@ class TestFileChecks:
 
         assert_refused(result, str(path), "line 2 has a text that is not a string")
 
+    def test_a_scope_record_without_failed_relations_is_refused(self, monkeypatch, capsys, make_candidate_file):
+        path = make_candidate_file("a.jsonl", prompt_records(1))
+        rewrite_line(path, 1, lambda record: record["checks"].pop("failed_relations"))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 1 has a checks.failed_relations that is not a list of strings")
+
+    def test_a_question_line_whose_questions_is_not_a_list_of_objects_is_refused(
+        self, monkeypatch, capsys, make_candidate_file,
+    ):
+        path = make_candidate_file("a.jsonl", question_session())
+        rewrite_line(path, 3, lambda record: record.update(questions="Which one?"))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 3 has a questions field that is not a list of objects")
+
+    def test_a_question_entry_with_a_wrongly_typed_question_is_refused(self, monkeypatch, capsys, make_candidate_file):
+        path = make_candidate_file("a.jsonl", question_session())
+        rewrite_line(path, 3, lambda record: record["questions"][0].update(question=7))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 3 has a questions[0].question of the wrong type")
+
     def test_a_file_that_passes_every_check_is_planned(self, monkeypatch, capsys, make_candidate_file):
         path = make_candidate_file("a.jsonl", question_session())
 

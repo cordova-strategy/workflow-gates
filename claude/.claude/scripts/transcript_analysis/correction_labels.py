@@ -53,6 +53,8 @@ MAX_BATCH_LINES = 20
 # That holds if each token covers at least one character of the ASCII file, a tokenizer bound that is unverified.
 MAX_BATCH_CHARS = 24_000
 _CONTENT_KEY_CHARS = 16
+# Line 1 of a candidate file is the scope record, so the lines to label start at line 2.
+_FIRST_DATA_LINE = 2
 # The Bash tool returns only the first 2,000 bytes of an output over 30,000 bytes (see
 # `claude-skills/skills/subagent-delegation/REFERENCES.md`), so each action stays under that.
 # Stop lines count toward this budget but are never cut, so a run with dozens of stopped files can pass that limit.
@@ -89,7 +91,6 @@ class _CandidateLine:
 
     @property
     def units(self) -> int:
-        """A prompt is one unit and a question line is one unit per entry in its `questions`."""
         if self.kind == correction_candidates.KIND_PROMPT:
             return 1
         return len(self.record["questions"])
@@ -121,7 +122,7 @@ class _Batch:
     @property
     def lines(self) -> tuple[_CandidateLine, ...]:
         """Every kept line of the batch, since a dropped or over-long line ends a run and so never lies inside one."""
-        return self.file.lines[self.first_line - 2 : self.last_line - 1]
+        return self.file.lines[self.first_line - _FIRST_DATA_LINE : self.last_line - _FIRST_DATA_LINE + 1]
 
 
 @dataclass(frozen=True)
@@ -301,7 +302,7 @@ def _read_candidate_file(literal_path: str, *, include_held: bool) -> _Candidate
         content_key=hashlib.sha256(data).hexdigest()[:_CONTENT_KEY_CHARS],
         lines=tuple(
             _CandidateLine(number=number, text=line_texts[number - 1], record=record)
-            for number, record in enumerate(records[1:], start=2)
+            for number, record in enumerate(records[_FIRST_DATA_LINE - 1 :], start=_FIRST_DATA_LINE)
         ),
     )
 
@@ -400,7 +401,6 @@ def _plan_batches(files: Sequence[_CandidateFile]) -> _BatchPlan:
 
 
 def _display_text(text: str) -> str:
-    """Decoded text safe to print: flattened by the shared neutralizer, with any lone surrogate replaced."""
     return period_cost._flatten_untrusted_text(text).encode("utf-8", errors="replace").decode("utf-8")
 
 
@@ -490,10 +490,7 @@ def _count_fitting(lines: Sequence[str], used_bytes: int) -> int:
 
 
 def _exit_status(statuses: Sequence[str]) -> int:
-    """4 when any batch is barred_call or read_failed, 3 when any is missing or incomplete, else 0.
-
-    0 means every planned batch is complete. Over-long and duplicate lines join no batch, so they never move it.
-    """
+    """Over-long and duplicate lines join no batch, so they never move it."""
     if any(status in _STOP_STATUSES for status in statuses):
         return _EXIT_STOPPED
     return 0 if all(status == STATUS_COMPLETE for status in statuses) else _EXIT_UNFINISHED

@@ -7,9 +7,7 @@ the `code-review` round that judged its diff recorded a must-fix
 docs/transcript-analysis.md's author-outcome section for the full failure
 definition and every bucket/counter this module reports.
 
-Imports corpus, orchestrator_spawns, pricing, render, review_ledger, review_rounds, and scope by module
-(attribute access, not by name). This matches review_rounds.py's own
-cross-module discipline (see scope.py's own top-of-file comment for why).
+Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 
 Classifies each round from its review-narrative-ledger rows. review_ledger reads those rows,
 attributes them to sessions and indexes them per config-dir root. The transcript is still the
