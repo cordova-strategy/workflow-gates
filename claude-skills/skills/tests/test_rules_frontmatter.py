@@ -153,10 +153,9 @@ _PINNED_RULE_LIST_CASES = [
 # The edges select-tests.py declares into the skills tests.
 _CITING_MARKDOWN_ROOTS = (SKILLS_DIR, _AGENTS_DIR, _STOWED_RULES_DIR)
 _CITING_MARKDOWN_FILES = (_GLOBAL_CLAUDE_MD,)
-# Takes everything up to whitespace or closing punctuation, so a malformed
-# spelling reaches the resolve check whole instead of going unmatched. The
-# lookbehind keeps `claude/` a whole leading path segment, so a path nested
-# under another directory's `claude/` is not a stowed-rule citation.
+# A malformed spelling must reach the resolve check whole instead of going
+# unmatched. The lookbehind keeps `claude/` a whole leading path segment, so a
+# path nested under another directory's `claude/` is not a stowed-rule citation.
 _STOWED_RULE_CITATION = re.compile(r"(?:~/|(?<![\w./-])claude/)\.claude/rules/([^\s`'\"(),]*)")
 _STOWED_RULE_FILE_NAMES = frozenset(f.name for f in _STOWED_RULES_DIR.iterdir() if f.is_file())
 
