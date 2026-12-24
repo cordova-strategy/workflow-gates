@@ -20,6 +20,7 @@ import pytest
 import run_review_bench
 from review_bench import adjudicate, analysis, arms, defects, fixture_repo, runner
 from review_bench.defects import ConfirmedDefect
+from review_bench_test_helpers import expected_usage_fields, usage_fields
 from test_review_bench_mining import (
     ENGINEER_GIT_SETUPS,
     SOURCE_REPO_DIFF_SETTINGS,
@@ -3285,3 +3286,74 @@ class TestRunDefectJudgesEnvironmentChecks:
         for ctx in contexts:
             assert ctx.changed_relpaths == ("changed_file.py",)
             assert ctx.fix_commit_relpaths == ("fix_only.py",)
+
+
+class TestRunDefectJudgesCleanUp:
+    """Each judge runs through the caller's launch, write-ahead recorded first, and leaves nothing behind."""
+
+    def test_both_judges_launch_recorded_and_delete_their_directory_and_session_store(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        defect = _build_two_commit_source_repo(tmp_path / "source")
+        run_store = runner.RunStore(tmp_path / "judge-run-store")
+        fixture_dirs: list[Path] = []
+        session_stores: dict[str, Path] = {}
+        launches: list[tuple[str, bool]] = []
+        looked_up_roots: list[Path] = []
+
+        def leave_a_nested_file(directory: Path) -> None:
+            # Nested, so only a recursive delete removes the directory.
+            (directory / "nested").mkdir(parents=True, exist_ok=True)
+            (directory / "nested" / "leftover.txt").write_text("leftover")
+
+        def fake_temp_dir(prefix: str) -> Path:
+            fixture_dirs.append(tmp_path / f"judge-dir-{len(fixture_dirs)}")
+            leave_a_nested_file(fixture_dirs[-1])
+            return fixture_dirs[-1]
+
+        def session_store_dir_for(projects_root: Path, session_id: str) -> Path | None:
+            looked_up_roots.append(projects_root)
+            return session_stores.get(session_id)
+
+        def launch(cmd, cwd, timeout_s):
+            session_id = cmd[cmd.index("--session-id") + 1]
+            is_write_ahead_recorded = session_id in {entry.session_id for entry in run_store.pending_entries()}
+            launches.append((cmd[cmd.index("--agent") + 1], is_write_ahead_recorded))
+            # Every attempt of one judge runs in one directory, so they share one store.
+            session_stores[session_id] = tmp_path / "stores" / cwd.name
+            leave_a_nested_file(session_stores[session_id])
+            return SUCCESS_STREAM_LINES, False
+
+        monkeypatch.setattr(runner, "read_environment_record", lambda: runner.EnvironmentRecord("v1", "sha1"))
+        monkeypatch.setattr(runner, "config_dir", lambda: tmp_path / "config")
+        monkeypatch.setattr(runner, "SESSION_FLUSH_TIMEOUT_S", 0.0)
+        monkeypatch.setattr(runner, "session_store_dir_for", session_store_dir_for)
+        monkeypatch.setattr(runner.msmr, "_resolved_temp_project_dir", fake_temp_dir)
+        # The default launcher starts a real judge session.
+        monkeypatch.setattr(
+            runner.msmr, "_run_claude_to_completion", lambda *a, **k: pytest.fail("the caller's launch was not used"),
+        )
+        for install in ("install_recall_judge_fixture", "install_precision_judge_fixture"):
+            monkeypatch.setattr(adjudicate, install, lambda *a, **k: adjudicate.JudgeInput(text="", order=("r1",)))
+        # In production a judge's store sits beside other projects' session stores.
+        bystander_store = tmp_path / "stores" / "another-projects-store"
+        bystander_store.mkdir(parents=True)
+
+        records = adjudicate.run_defect_judges(
+            defect, [], source_repo=tmp_path / "source", campaign_id="c1", seed=0, live_checkout_roots=(),
+            run_store=run_store, launch=launch,
+        )
+
+        # No transcript is written, so each judge is retried.
+        assert launches == (
+            [("bench-judge-recall", True)] * runner.ATTEMPTS_PER_RUN
+            + [("bench-judge-precision", True)] * runner.ATTEMPTS_PER_RUN
+        )
+        assert len(fixture_dirs) == 2
+        assert not any(directory.exists() for directory in fixture_dirs)
+        assert len(set(session_stores.values())) == 2
+        assert not any(store.exists() for store in session_stores.values())
+        assert bystander_store.exists()
+        assert looked_up_roots == [tmp_path / "config" / "projects"] * 2
+        # A judge dispatches no reviewer, so its record carries neither usage nor a missing cause.
+        assert [usage_fields(record) for record in records] == [expected_usage_fields()] * 2

@@ -29,6 +29,13 @@ import run_review_bench
 import run_skill_evals
 from review_bench import identifiers, runner
 from review_bench.defects import ConfirmedDefect
+from review_bench_test_helpers import (
+    API_ERROR_RECORD_FIELDS,
+    expected_usage_fields,
+    subagent_transcript_path,
+    token_usage,
+    usage_fields,
+)
 from test_review_bench_cli import _STUBBED_ENVIRONMENT, _frozen_files
 from test_review_bench_mining import _commit, _git, _init_repo, _write
 
@@ -532,13 +539,6 @@ class TestSidecarMissingCheck:
 
 
 JUDGE_DECLARED_TOOLS = frozenset({"Read"})
-
-# API-error record shapes, by which of `isApiErrorMessage` and the synthetic model a record carries.
-API_ERROR_RECORD_FIELDS = [
-    pytest.param({"model": msmr.SYNTHETIC_MODEL_ID, "isApiErrorMessage": True}, id="synthetic-and-flagged"),
-    pytest.param({"model": msmr.SYNTHETIC_MODEL_ID}, id="synthetic-model-only"),
-    pytest.param({"isApiErrorMessage": True}, id="flagged-only"),
-]
 
 _ABSENT_EFFORT = object()
 
@@ -1588,6 +1588,7 @@ class TestBlockedPromptThroughExecuteRun:
         assert record.missing_reason == runner.MISSING_REASON_BLOCKED_PROMPT
         assert "synthetic block reason" in record.missing_detail
         assert flush_waits == []
+        assert usage_fields(record) == expected_usage_fields(missing_cause="no-session-transcript")
 
     def test_the_final_blocked_record_keeps_the_hooks_reason_through_retry_into_the_systemic_failure_message(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -1887,6 +1888,50 @@ class TestExecuteRunOkRecord:
         assert (record.cli_version, record.ambient_config_commit) == ("v1", "sha1")
         assert record.total_cost_usd == pytest.approx(0.5)
         assert record.attempts == 1
+
+
+def _give_reviewer_usage(scenario: Path, usage: dict) -> None:
+    """Makes the scenario's one reviewer turn a usable API call that spent `usage`."""
+    subagent_jsonl = subagent_transcript_path(scenario / "session-1.jsonl", "agent-1.jsonl")
+    records = [json.loads(line) for line in subagent_jsonl.read_text().splitlines()]
+    for record in records:
+        if record["type"] == "assistant":
+            record["requestId"] = "req_1"
+            record["message"]["usage"] = usage
+    subagent_jsonl.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+
+class TestExecuteRunReviewerUsage:
+    """A run's record carries its reviewer's usage whether or not the run passes its checks."""
+
+    @pytest.mark.parametrize(
+        ("timed_out", "status", "missing_reason"),
+        [
+            pytest.param(False, runner.STATUS_OK, None, id="ok run"),
+            pytest.param(True, runner.STATUS_MISSING, runner.MISSING_REASON_TIMEOUT, id="timed-out run"),
+        ],
+    )
+    def test_the_record_carries_the_reviewers_turns_and_tokens(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timed_out: bool, status: str, missing_reason: str | None,
+    ) -> None:
+        scenario = _load_scenario(tmp_path, "normal-success")
+        _patch_inner_prompt_to_match_build_review_prompt(scenario)
+        _give_reviewer_usage(
+            scenario,
+            token_usage(input_tokens=11, output_tokens=12, cache_read=13, cache_write_5m=14, cache_write_1h=15),
+        )
+        monkeypatch.setattr(
+            runner, "find_session_jsonl_by_id", lambda projects_root, session_id: scenario / "session-1.jsonl",
+        )
+        monkeypatch.setattr(runner, "SESSION_FLUSH_POLL_INTERVAL_S", 0.01)
+
+        record = runner.execute_run(
+            _flush_run_context(scenario), arm="current-rule", run_index=0, session_id="session-a",
+            launch=lambda cmd, cwd, timeout_s: (SUCCESS_STREAM_LINES, timed_out),
+        )
+
+        assert (record.status, record.missing_reason) == (status, missing_reason)
+        assert usage_fields(record) == expected_usage_fields(1, 11, 12, 13, 14, 15)
 
 
 class TestFixCommitPathsReachTheLeakCheck:
@@ -4096,6 +4141,39 @@ class TestCombineAttemptRecords:
         assert combined.input_tokens == 100  # an attempt with no figure adds nothing, it does not null the sum
         assert combined.output_tokens is None  # no attempt reported it
 
+    def _combined_usage(self, first: dict, second: dict) -> dict:
+        attempt = self._attempt(findings_text="x", out_of_session_paths=(), total_cost_usd=None, input_tokens=None)
+        records = [dataclasses.replace(attempt, **usage) for usage in (first, second)]
+        return usage_fields(runner.combine_attempt_records(records))
+
+    def test_sums_the_reviewer_usage_of_both_attempts(self) -> None:
+        combined = self._combined_usage(
+            expected_usage_fields(1, 10, 20, 30, 40, 50), expected_usage_fields(2, 1, 2, 3, 4, 5),
+        )
+
+        assert combined == expected_usage_fields(3, 11, 22, 33, 44, 55)
+
+    def test_a_zero_count_in_one_attempt_keeps_the_sum(self) -> None:
+        combined = self._combined_usage(
+            expected_usage_fields(1, 10, 20, 30, 40, 0), expected_usage_fields(1, 1, 2, 3, 4, 5),
+        )
+
+        assert combined == expected_usage_fields(2, 11, 22, 33, 44, 5)
+
+    @pytest.mark.parametrize("lacking_attempt", [0, 1], ids=["first lacks usage", "second lacks usage"])
+    def test_one_attempt_with_no_reviewer_usage_leaves_no_partial_total(self, lacking_attempt: int) -> None:
+        usages = [expected_usage_fields(1, 10, 20, 30, 40, 50), expected_usage_fields(1, 10, 20, 30, 40, 50)]
+        usages[lacking_attempt] = expected_usage_fields(missing_cause="no-turns")
+
+        assert self._combined_usage(*usages) == expected_usage_fields(missing_cause="no-turns")
+
+    def test_two_attempts_with_no_reviewer_usage_keep_the_first_cause(self) -> None:
+        combined = self._combined_usage(
+            expected_usage_fields(missing_cause="malformed-line"), expected_usage_fields(missing_cause="no-turns"),
+        )
+
+        assert combined == expected_usage_fields(missing_cause="malformed-line")
+
 
 class TestRunRecordJsonlRoundTrip:
     def test_append_then_read_back(self, tmp_path: Path) -> None:
@@ -4522,7 +4600,7 @@ class TestRunRecordJsonlRoundTrip:
 
         assert record.over_read_cap is False
 
-    def test_read_run_records_accepts_a_record_written_before_cost_attempts_and_missing_detail_existed(
+    def test_read_run_records_accepts_a_record_written_before_the_optional_fields_existed(
         self, tmp_path: Path,
     ) -> None:
         legacy = {
@@ -4543,6 +4621,7 @@ class TestRunRecordJsonlRoundTrip:
         assert record.input_tokens is None
         assert record.attempts == 1
         assert record.missing_detail is None
+        assert usage_fields(record) == expected_usage_fields()
 
 
 class TestApplyFaultInjection:

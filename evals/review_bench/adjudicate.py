@@ -702,6 +702,18 @@ def run_judge_with_retry(
     return JudgeRunAttempt(record=runner.combine_attempt_records(attempt_records), session_id=session_id)
 
 
+def run_judge_and_clean_up(ctx: JudgeRunContext, *, launch, run_store: runner.RunStore | None) -> runner.RunRecord:
+    """Run a judge with its retry, delete its session store and fixture directory, and return its record.
+    `ctx.fixture_dir` must be a directory the caller made for this judge run."""
+    attempt = run_judge_with_retry(ctx, launch=launch, run_store=run_store)
+    store_dir = runner.session_store_dir_for(runner.config_dir() / "projects", attempt.session_id)
+    if store_dir is not None and store_dir.exists():
+        shutil.rmtree(store_dir, ignore_errors=True)
+    if ctx.fixture_dir.exists():
+        shutil.rmtree(ctx.fixture_dir, ignore_errors=True)
+    return attempt.record
+
+
 def run_defect_judges(
     defect: ConfirmedDefect, records: Sequence[runner.RunRecord], *, source_repo: Path, campaign_id: str,
     seed: int, live_checkout_roots: tuple[Path, ...], run_store: runner.RunStore | None = None, launch=None,
@@ -733,7 +745,6 @@ def run_defect_judges(
     changed_relpaths = changed_relpaths_for(source_repo, defect)
     fix_commit_relpaths = tuple(fixture_repo.fix_commit_paths(source_repo, defect))
     findings_by_id = _completed_findings_by_id(records)
-    projects_root = runner.config_dir() / "projects"
 
     if existing_recall_record is not None:
         recall_record = existing_recall_record
@@ -752,14 +763,7 @@ def run_defect_judges(
             expected_ids=recall_input.order, normalized_findings_by_id=findings_by_id,
             fix_commit_relpaths=fix_commit_relpaths,
         )
-        recall_attempt = run_judge_with_retry(recall_ctx, launch=launch, run_store=run_store)
-        recall_record = recall_attempt.record
-
-        store_dir = runner.session_store_dir_for(projects_root, recall_attempt.session_id)
-        if store_dir is not None and store_dir.exists():
-            shutil.rmtree(store_dir, ignore_errors=True)
-        if recall_dir.exists():
-            shutil.rmtree(recall_dir, ignore_errors=True)
+        recall_record = run_judge_and_clean_up(recall_ctx, launch=launch, run_store=run_store)
 
         environment_reference.require_match(
             runner.read_environment_record(), where=f"{defect.id}'s recall judge run end",
@@ -783,14 +787,7 @@ def run_defect_judges(
         expected_ids=precision_input.order, normalized_findings_by_id=findings_by_id,
         fix_commit_relpaths=fix_commit_relpaths,
     )
-    precision_attempt = run_judge_with_retry(precision_ctx, launch=launch, run_store=run_store)
-    precision_record = precision_attempt.record
-
-    store_dir = runner.session_store_dir_for(projects_root, precision_attempt.session_id)
-    if store_dir is not None and store_dir.exists():
-        shutil.rmtree(store_dir, ignore_errors=True)
-    if precision_dir.exists():
-        shutil.rmtree(precision_dir, ignore_errors=True)
+    precision_record = run_judge_and_clean_up(precision_ctx, launch=launch, run_store=run_store)
 
     environment_reference.require_match(
         runner.read_environment_record(), where=f"{defect.id}'s judge block end",

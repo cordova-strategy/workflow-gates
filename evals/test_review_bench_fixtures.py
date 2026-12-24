@@ -1733,6 +1733,65 @@ class TestRenderArmAgentAgainstRealProductionAgentFiles:
         ) == self._frontmatter_lines_other_than_name_model_tools(production_frontmatter)
 
 
+class TestRenderBenchAgent:
+    @pytest.mark.parametrize("agent_name", ["staff-product-engineer", "staff-data-engineer"])
+    def test_a_real_agent_outside_the_lens_set_renders_with_the_bench_tools_and_its_own_body(
+        self, agent_name: str,
+    ) -> None:
+        production_text = (arms.AGENTS_DIR / f"{agent_name}.md").read_text(encoding="utf-8")
+
+        frontmatter, body = arms._split_frontmatter(arms.render_bench_agent(agent_name, production_text))
+
+        assert yaml.safe_load(frontmatter)["tools"] == "Read, Grep, Glob"
+        assert body == arms._split_frontmatter(production_text)[1]
+
+    @pytest.mark.parametrize(
+        ("frontmatter_lines", "refusal"),
+        [
+            pytest.param("tools: Read, Glob\n", r"is missing \['Grep'\]", id="tools lack Grep"),
+            # The last tools line already reads as the bench's, so only the key check can refuse these two.
+            pytest.param(
+                "tools: Read, Grep, Glob, Bash\ntools: Read, Grep, Glob\n", r"repeats the key\(s\) \['tools'\]",
+                id="two tools lines",
+            ),
+            pytest.param(
+                "tools : Read, Grep, Glob, Bash\ntools: Read, Grep, Glob\n", r"repeats the key\(s\) \['tools'\]",
+                id="spaced tools key ahead of the tools line",
+            ),
+            pytest.param(
+                "tools: Read, Grep, Glob\neffort: low\neffort: high\n", r"repeats the key\(s\) \['effort'\]",
+                id="repeated key the read-back does not compare",
+            ),
+            pytest.param("tools: Read, Grep, Glob\nhooks: {}\n", r"disallowed key\(s\) \['hooks'\]", id="hooks key"),
+            pytest.param(
+                "tools: Read, Grep, Glob\nunheard-of-key: 1\n", r"disallowed key\(s\) \['unheard-of-key'\]",
+                id="invented key",
+            ),
+            # The key's text is an allowed one, but loading the block merges `hooks` into the top level.
+            pytest.param(
+                "tools: Read, Grep, Glob\n!!merge effort: {hooks: {}}\n",
+                r"not a string scalar, tagged \['tag:yaml\.org,2002:merge'\]", id="merge-tagged allowed key",
+            ),
+            # The key is a mapping that carries the string tag, and it loads as `hooks`.
+            pytest.param(
+                "tools: Read, Grep, Glob\n? !!str {=: hooks}\n: {}\n",
+                r"not a string scalar, tagged \['tag:yaml\.org,2002:str'\]", id="string-tagged mapping key",
+            ),
+        ],
+    )
+    def test_refuses_the_frontmatter_with_its_own_message(self, frontmatter_lines: str, refusal: str) -> None:
+        production_text = f"---\nname: any-agent\nmodel: sonnet\n{frontmatter_lines}---\nBody.\n"
+
+        with pytest.raises(arms.ArmSnapshotError, match=refusal):
+            arms.render_bench_agent("any-agent", production_text)
+
+    def test_refuses_a_closing_fence_followed_by_text_on_its_line(self) -> None:
+        production_text = "---\nname: any-agent\ntools: Read, Grep, Glob\n--- trailing\nBody.\n"
+
+        with pytest.raises(arms.ArmSnapshotError, match="closing --- is not alone on its line"):
+            arms.render_bench_agent("any-agent", production_text)
+
+
 class TestSnapshotArmAndInstallArm:
     def test_snapshot_arm_renders_every_requested_lens(self, tmp_path: Path) -> None:
         agents_dir = tmp_path / "agents"
