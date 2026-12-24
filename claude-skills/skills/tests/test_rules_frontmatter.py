@@ -34,8 +34,9 @@ Any of those ships a rule that either loads unconditionally by accident or
 breaks Claude Code's frontmatter parsing outright. It drops the rule's
 guidance across every one of the user's repos with no visible error.
 
-Separately, every `~/.claude/rules/<name>` citation in a skill, agent, stowed
-rule or the global CLAUDE.md must name a file in the stowed rules dir.
+Separately, every `~/.claude/rules/<name>` or repo-relative
+`claude/.claude/rules/<name>` citation in a skill, agent, stowed rule or the
+global CLAUDE.md must name a file in the stowed rules dir.
 
 Repo-root resolution for project-rule prefixes is a working assumption
 (unverified against a primary source for `paths:` itself; verified only for
@@ -52,15 +53,15 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
-
-# pyproject.toml's pythonpath also puts claude/.claude/tests on the import
-# path, where this shared test helper lives.
 from _skill_md_helpers import (
     _AGENTS_DIR,
     _GLOBAL_CLAUDE_MD,
     _ROUTING_MD_PATH,
     _plan_review_comment_discipline_spawn_text,
 )
+
+# pyproject.toml's pythonpath puts claude/.claude/tests on the import path,
+# where this shared test helper lives.
 from helpers import REPO_ROOT, SKILLS_DIR
 from validate_skill_structure import parse_frontmatter
 
@@ -153,8 +154,10 @@ _PINNED_RULE_LIST_CASES = [
 _CITING_MARKDOWN_ROOTS = (SKILLS_DIR, _AGENTS_DIR, _STOWED_RULES_DIR)
 _CITING_MARKDOWN_FILES = (_GLOBAL_CLAUDE_MD,)
 # Takes everything up to whitespace or closing punctuation, so a malformed
-# spelling reaches the resolve check whole instead of going unmatched.
-_STOWED_RULE_CITATION = re.compile(r"~/\.claude/rules/([^\s`'\"(),]*)")
+# spelling reaches the resolve check whole instead of going unmatched. The
+# lookbehind keeps `claude/` a whole leading path segment, so a path nested
+# under another directory's `claude/` is not a stowed-rule citation.
+_STOWED_RULE_CITATION = re.compile(r"(?:~/|(?<![\w./-])claude/)\.claude/rules/([^\s`'\"(),]*)")
 _STOWED_RULE_FILE_NAMES = frozenset(f.name for f in _STOWED_RULES_DIR.iterdir() if f.is_file())
 
 # `{` is included even though `glob.has_magic()` doesn't treat it as magic.
@@ -198,16 +201,11 @@ def _matches_paths_glob(candidate_path: str, pattern: str) -> bool:
 
 
 def _stowed_rule_citation_tokens(text: str) -> list[str]:
-    """Return each `~/.claude/rules/<token>` in text, minus trailing sentence punctuation.
-
-    A bare `~/.claude/rules/` directory mention yields no token.
-    """
     tokens = (token.rstrip(".;:!?") for token in _STOWED_RULE_CITATION.findall(text))
     return [token for token in tokens if token]
 
 
 def _dangling_stowed_rule_citations(text: str, valid_file_names: frozenset[str]) -> list[str]:
-    """Return each `~/.claude/rules/<token>` in text whose token names no file in valid_file_names."""
     return [
         token
         for token in _stowed_rule_citation_tokens(text)
@@ -543,6 +541,19 @@ class TestStowedRuleCitations:
         assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == [
             "approved-plans"
         ]
+
+    def test_resolving_repo_relative_name_is_not_dangling(self):
+        text = "see `claude/.claude/rules/approved-plans.md` for"
+        assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == []
+
+    def test_misspelled_repo_relative_name_is_dangling_whole(self):
+        text = "see `claude/.claude/rules/approved_plans.md` for"
+        assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == [
+            "approved_plans.md"
+        ]
+
+    def test_project_scope_citation_yields_no_token(self):
+        assert _stowed_rule_citation_tokens("see `.claude/rules/plan-files.md` for") == []
 
 
 class TestRuleFrontmatterViolations:
