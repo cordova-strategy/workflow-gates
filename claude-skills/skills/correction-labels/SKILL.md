@@ -96,7 +96,7 @@ At the end, and at any stop, list the candidate files for the engineer to delete
 
 Every action uses these. Branch on the code alone. An action that prints output may print an `unreadable subagent files: N` line after the notice and any stop lines, which Step 2's missing-batch bullet explains.
 
-- 0 or 3: show the output, and the flow goes on. Exit 3 means some batch is `missing` or `incomplete`.
+- 0 or 3: show the output, and the flow goes on. Exit 3 means some batch is `missing` or `incomplete`, or `sample` found no judged unit.
 - 4: a stop. Show the `barred_call` and `read_failed` lines the action printed first, and make no copy, rename or retry. Each reads `<status>: <file> | batches <n> | call: <tool> <path or pattern> | transcript: <path> | <do-not-publish notice>`, and a `read_failed` line adds `error: <first line>` before the transcript. The line may carry text and paths the labeler chose, and the transcript path names the project and this machine's folders, so the line stays in the session like every other printed value. Never Read the transcript a line names or any other labeler's transcript.
   - Tell the engineer that the cause each line shows is theirs to resolve in their own terminal, and that a copy or rename is no way past a denial.
   - Tell them that a final status clears only under a new file name. They rename the file within its folder once the cause no longer applies, and a rename, unlike a copy, leaves no second raw-text file.

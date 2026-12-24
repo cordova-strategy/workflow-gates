@@ -160,8 +160,6 @@ class _BatchOutcome:
 
 @dataclass(frozen=True)
 class _Classification:
-    """The batch plan, each batch's outcome and how many subagent files the return scan could not read."""
-
     batch_plan: _BatchPlan
     outcomes: list[_BatchOutcome]
     unreadable_file_count: int
@@ -244,11 +242,7 @@ def _question_fields_defect(record: dict) -> str | None:
 
 
 def _record_defect(record: dict, *, is_first_line: bool) -> str | None:
-    """A fixed reason this line breaks the candidate-file schema, or None.
-
-    Line 1 must be the scope record and every later line a prompt or question. Each line must carry the known
-    schema version, and each field this command reads must have its documented type.
-    """
+    """A fixed reason this line breaks the candidate-file schema, or None."""
     if is_first_line and record.get("kind") != correction_candidates.KIND_SCOPE:
         return "is not a scope record"
     schema_version = record.get("schema_version")
@@ -275,7 +269,6 @@ def _parse_object_line(literal_path: str, number: int, text: str) -> dict:
 
 
 def _read_candidate_file(literal_path: str, *, include_held: bool) -> _CandidateFile:
-    """The file's content key and lines, exiting 2 on the first check it fails."""
     # A candidate file is read whole with no size cap, since it is far smaller than memory.
     try:
         data = Path(literal_path).read_bytes()
@@ -513,7 +506,6 @@ def _totals_line(
 
 
 def _unreadable_file_lines(unreadable_file_count: int) -> list[str]:
-    """One line when the return scan left a subagent file unread, else none."""
     if not unreadable_file_count:
         return []
     return [
