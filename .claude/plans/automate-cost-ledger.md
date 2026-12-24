@@ -116,7 +116,7 @@ One dispatch to `code-writer`, verified with `scripts/venv-run.sh python3 claude
 - `_arrange_record_run`, `_run_record`, `_merged_pr` and the `call_log` parameter of `_fake_pr_cost_subprocess_run`, for the tests. A first `--record` run creates each captured row, so the tests need no copy of `_seed_captured`.
 - `_sample_pr_cost_row`, whose default machine is not the test run's own, for the other machine's row in test 9.
 
-If the finished diff would reach 400 changed lines, stop and ask the engineer before committing, because row 27 is their limit. At commit `b62cf353` the diff measures 379 changed lines, so another 21 would reach 400. The count comes from `git diff --numstat --merge-base origin/main` and leaves out `.claude/plans/`.
+If the finished diff would reach 400 changed lines, stop and ask the engineer before committing, because row 27 is their limit. The diff measures 379 changed lines, so another 21 would reach 400. The count comes from `git diff --numstat --merge-base origin/main` and leaves out `.claude/plans/`.
 
 The 379 lines are:
 
