@@ -150,7 +150,7 @@ Evaluate the code against each item. Only flag items where there is a concrete i
 
 ### Security
 
-13. **Test adequacy for security controls** — For code enforcing security invariants (access control, input validation, privilege boundaries), are there tests for both allow and deny paths? This overrides the general "add tests" exclusion — untested security controls are indistinguishable from absent ones. Check: for each boundary, is the unauthorized caller rejected AND the authorized caller accepted?
+13. **Test adequacy for security controls** — Does each control that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" covers have one allow test and one deny test, however many arms or sites enforce it? This overrides the general "add tests" exclusion — untested security controls are indistinguishable from absent ones.
 
 ### Scope discipline
 
@@ -228,7 +228,7 @@ Apply when changed files match `.lovable/**`. Invoke the `lovable-cloud-knowledg
 
 - Issues that a linter, typechecker, or compiler would catch (imports, type errors, formatting)
 - Stylistic nitpicks in unchanged code (naming conventions, whitespace, comment style)
-- Generic improvement suggestions ("add tests," "add docs," "improve error messages") not tied to a specific finding from the checklist above, **except** for security controls (see item 13)
+- Generic improvement suggestions ("add tests," "add docs," "improve error messages") not tied to a specific finding from the checklist above
 
 ## Output format
 
@@ -352,7 +352,7 @@ If implementation-wrong-shape, replace the surface and re-run Step 1. If correla
 
 ## Finding disposition
 
-After Reconciliation, before producing the recommendation, walk every reviewer-spawned finding, plus any break the orchestrator's own pass noticed that the enforcement-invariant rule below covers, and tag it ADDRESS or DEFER. ADDRESS is the default for in-diff, tested code (see `docs/design-decisions.md` §16 for rationale) and needs no rationale; DEFER requires a named criterion from the closed list below.
+After Reconciliation, before producing the recommendation, walk every reviewer-spawned finding, plus any break the orchestrator's own pass noticed that the enforcement-invariant rule below covers, and tag it ADDRESS or DEFER. ADDRESS is the default for in-diff, tested code. A finding that shows no shipped code, test or text wrong and whose fix only adds a test, check or doc coverage the diff did not remove is ADDRESS only when its rationale names a checklist item above requiring the addition at the item's unit, or a real use reaching what it covers. A real use is typical use of the change's code path or of the writer of the data it reads. Otherwise the finding is DEFER under criterion 3, and its rationale says why no real use reaches what the fix covers in place of criterion 3's declared-field rationale.
 
 Format: inline `ADDRESS:` / `DEFER (<criterion>):` tags when there are ≤2 findings, each ending with the finding's lanes; a four-column table — Finding | Lane | Disposition | Rationale — when there are 3+. A Lane value is the full roster `<agent-name>` of the findings file the finding came from, or of the reviewer that returned it inline. Separate the lanes with commas when several raised the finding. Never write a Lane value as an abbreviation (`sdet`), a round-suffixed name (`ciso R1`) or a consult label (`plan-architect consult`). `skill-tool` marks a Skill-tool review's finding, `unrostered-agent` marks a finding a spawned reviewer agent outside the roster raised, and `orchestrator` marks any finding no reviewer agent or Skill-tool review raised. A finding several lanes raised stays one table row. The orchestrator's recommendation that follows can still propose grouping fixes into this PR vs follow-ups, but every finding has been seen, tagged, and either addressed or justified against the closed list.
 
@@ -410,13 +410,13 @@ A finding with no explicit per-finding verdict from the consult (failed dispatch
 - **"Informational only" / "FYI"** — reviewer severity labels are triage signals, not dispositions. The orchestrator runs its own test against the five criteria above. A reviewer's "FYI: X is stale" produces orchestrator disposition ADDRESS unless one of the criteria genuinely applies.
 - **"No correctness impact"** — stale comments, misleading names, and outdated docs cost future readers (often future agent sessions priming on the comment to build context). Mechanical fixes are ADDRESS.
 - **"General skill guidance, not PR scope"** — narrowing the PR boundary to dismiss a finding is scope-shrinking, not disposition. If the guidance has a durable home (header comment, migration note, runbook line in the file), ADDRESS it there.
-- **"Pre-existing gap"** — pre-existing is a fact about the gap's age, not a disposition. A pre-existing gap that closes a correctness or security-invariant hole is ADDRESS; pre-existing alone is not a criterion.
-- **"Small" / "quick" / "cosmetic" / "non-blocking" / "advisory"** — implementation size and merge-blocking severity are not disposition axes. A reviewer's advisory or a one-line cosmetic fix in already-touched, already-tested code is ADDRESS; "it doesn't block merge" is a severity label, not a DEFER criterion.
+- **"Pre-existing gap"** — pre-existing is a fact about the gap's age, not a disposition. A pre-existing gap that closes a correctness or security-invariant hole is ADDRESS.
+- **"Small" / "quick" / "cosmetic" / "non-blocking" / "advisory"** — implementation size and merge-blocking severity are not disposition axes.
 <!-- DISPOSITION_RULE:code-review-defer-invariant start -->
 - **"Enforcement invariant weakened, but disclosed"** — a finding that the diff opens a path around an enforcement invariant (a gate, hook, permission check, required-approval, or marker guarantee some mechanism currently makes unbypassable) is never DEFER-eligible, regardless of which criterion above seems to match. Disposition is ADDRESS (fix the hole) or a blocking stop-and-ask to the human, whose keep is logged with `--enforcement-invariant` and without `--carry-forward`: it is asked again on every re-raise, never carried, and never DEFERred. Approval of a diff or PR does not function as informed consent for an invariant-break buried in the body. The bar applies to an invariant break a round notices anywhere in the PR, not only inside the diff that round enumerates (the staged diff in a staged round, the PR against its base in the cumulative pass). Checklist item 14's informational-only route does not apply to such a break.
 <!-- DISPOSITION_RULE:code-review-defer-invariant end -->
 
-If you find yourself tagging 3+ findings DEFER in a single review, re-read the criteria — the default is ADDRESS, and a heavy DEFER list is usually a sign the criteria are being stretched.
+If you find yourself tagging 3+ findings DEFER in a single review, re-read the criteria.
 
 <!-- DISPOSITION_RULE:code-review-disposition-challenge start -->
 **Once dispositions are tagged, outside a `/review-pr` pass, this rule applies when any ADDRESS or DEFER is the orchestrator's own decision.** A `/review-pr` pass is one run under that skill's standing override to report findings and change nothing. This rule runs after the contradiction route's carries and settled-site stops, and the round's heavier-mechanism consults and any `code-writer` dispatch wait for its result.

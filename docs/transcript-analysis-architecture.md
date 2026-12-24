@@ -93,6 +93,12 @@ The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry
 `scanned_archive_for` answers which kept archive holds a path, for account attribution, the ledger lookup and
 `period_cost.py`'s and `cost.py`'s coverage exclusions.
 
+### `cwd_scope.py`
+
+The `--this-repo` arm for sessions filed above this repo's worktrees. `ancestor_cwd_scope` returns the project-dir
+names of the ancestor directories and the per-record `cwd` containment filter. It imports no other package module,
+and `scope.py` passes it the slug rule.
+
 ### `redaction.py`
 
 Project-label pseudonymization: the redact map (`_build_redact_map`), the corpus fingerprint,

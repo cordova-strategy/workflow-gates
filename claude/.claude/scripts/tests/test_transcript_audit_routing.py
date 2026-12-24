@@ -10,6 +10,7 @@ from transcript_analysis import (
 
 from ._audit_routing_helpers import _extract_corpus_class_tokens
 from .conftest import (
+    _PROJ_LABEL_PREFIX,
     _agent_use,
     _asst,
     _audit_routing_args,
@@ -133,7 +134,7 @@ class TestAuditRouting:
         # The default project name should NOT appear verbatim (redacted)
         # (the derived label for -home-user-testrepo is 'user/testrepo' or 'testrepo')
         # We just verify that private-project labels appear in the output
-        assert "private-project-" in out
+        assert _PROJ_LABEL_PREFIX in out
 
     def test_redact_flag_keeps_raw_project_label_and_session_id_out_of_stdout(self, fake_projects, capsys):
         """--redact leaves neither the raw project-dir label nor the raw session-id stem in stdout."""
@@ -146,7 +147,7 @@ class TestAuditRouting:
         out = capsys.readouterr().out
         assert "zxqvproj" not in out
         assert "rawsid-9c3e7" not in out
-        assert "private-project-" in out
+        assert _PROJ_LABEL_PREFIX in out
         assert "session-1" in out
 
     def test_since_filter_excludes_out_of_window_turns(self, fake_projects, capsys):
@@ -382,8 +383,8 @@ class TestAuditRoutingMultiRootRedaction:
         audit_routing.cmd_audit_routing(args)
         out = capsys.readouterr().out
         assert redaction._REDACT_MAP_MISS_TOKEN not in out
-        assert "account-1/private-project-1" in out
-        assert "account-2/private-project-1" in out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+        assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
         assert "-home-user-repo" not in out
 
     def test_redact_over_declared_roots_builds_its_map_per_widening_route(
@@ -409,9 +410,9 @@ class TestAuditRoutingMultiRootRedaction:
         default_out = capsys.readouterr().out
 
         assert map_build_roots == [[roots[0]]]
-        assert "private-project-1" in default_out
+        assert f"{_PROJ_LABEL_PREFIX}1" in default_out
         assert "account-1/" not in default_out
-        assert "private-project-2" not in default_out
+        assert f"{_PROJ_LABEL_PREFIX}2" not in default_out
 
         this_repo_args = _audit_routing_args(redact=True, this_repo=True)
         this_repo_args._this_repo_slugs = ["-home-user-repo"]
@@ -419,8 +420,8 @@ class TestAuditRoutingMultiRootRedaction:
         this_repo_out = capsys.readouterr().out
 
         assert map_build_roots[-1] == roots
-        assert "account-1/private-project-1" in this_repo_out
-        assert "account-2/private-project-1" in this_repo_out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}1" in this_repo_out
+        assert f"account-2/{_PROJ_LABEL_PREFIX}1" in this_repo_out
 
 
 class TestAuditRoutingAbsoluteProjects:
