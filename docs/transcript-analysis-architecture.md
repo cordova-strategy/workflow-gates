@@ -1014,8 +1014,7 @@ and window in `tests/test_transcript_reviewer_yield_orchestrator_coverage.py`. T
 `tests/test_transcript_reviewer_yield.py`. `TestNoRedactFamilyRefusalThroughMain` and
 `TestProjectsFlagHasNoArgparseType` live in `tests/test_transcript_cli.py` because each walks every
 subparser `build_parser()` registers. `TestSkillFilesQuoteRootCountDescLiteral` lives
-in `tests/test_transcript_analysis_multi_root_scope.py`, which `select-tests.py` selects as a `SKILL.md`
-reader. `pricing.py`'s
+in `tests/test_transcript_analysis_multi_root_scope.py`. `pricing.py`'s
 shared per-session step, staleness rule, and canary return values, and
 `cost.py`'s accumulation of that step's counts, also have direct tests in
 `tests/test_transcript_pricing_session_helpers.py`. `pricing.py`'s prompt-length tier tests live in `tests/test_transcript_pricing_prompt_tiers.py`. `session_pricing.py`'s tests, including the pins

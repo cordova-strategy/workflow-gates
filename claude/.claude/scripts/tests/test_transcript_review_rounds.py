@@ -48,7 +48,6 @@ from .test_transcript_cost_counts import _cost_counts_args
 # receives it never prints the stale-rate line whatever the live clock reads.
 _PRE_EXPIRY_TODAY = date(2000, 1, 1)
 
-# Module-level so test_select_tests.py's TestCrossDomainReadCompleteness sees these reads.
 _TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
 _AGENTS_DIR = REPO_ROOT / "claude" / ".claude" / "agents"

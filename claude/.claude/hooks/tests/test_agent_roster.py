@@ -31,7 +31,6 @@ from validate_skill_structure import FrontmatterError, parse_frontmatter
 
 AGENTS_DIR = CLAUDE_DIR / "agents"
 
-# The module-level Path chain keeps TestCrossDomainReadCompleteness able to resolve this read.
 CODE_REVIEW_SKILL_MD = SKILLS_DIR / "code-review" / "SKILL.md"
 ITEM_OWNERSHIP_TABLE_HEADER = "| Item | Primary owner | Co-owners |"
 

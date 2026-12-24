@@ -10,24 +10,24 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import BASH_PATH, HOOKS_DIR, REPO_ROOT, completed_process_output
+from helpers import BASH_PATH, REPO_ROOT, completed_process_output
 
+from ._bash_floor_copies import CONFIG_SH as _CONFIG_SH
+from ._bash_floor_copies import PLUGIN_LIBS
 from .conftest import (
     _build_path_with_stub_dir_ahead_of_cap_free_mirror,
     _build_path_without_cap_binaries,
     _write_recording_timeout_stub,
     requires_jq,
 )
-from .test_bash_floor import _PLUGIN_LIBS
 from .test_lib_skill_management_plugin_lib import _declared_function_body
 
-_CONFIG_SH = HOOKS_DIR / "_config.sh"
 _RESOLVER_NAME = "_lib_resolve_timeout_binary"
 
 # Bounds a hung local bash run; no vendor value applies.
 _BASH_RUN_TIMEOUT_SECONDS = 10
 
-_PLUGIN_LIB_PARAMS = [pytest.param(path, id=path.parent.parent.name) for path in _PLUGIN_LIBS]
+_PLUGIN_LIB_PARAMS = [pytest.param(path, id=path.parent.parent.name) for path in PLUGIN_LIBS]
 
 
 def _run_lib_jq_emitting_one(plugin_lib: Path, path: str, home: Path) -> subprocess.CompletedProcess:
