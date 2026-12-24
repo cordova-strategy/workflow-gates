@@ -85,10 +85,10 @@ Run checks (tests, lint, typecheck, build), including runs scoped to a single te
   then typecheck), or chain them with `&&` when they share a working
   directory. Give each check in a chain its own redirect and its own file.
 - **Set an explicit working directory** before running — always run from an
-  absolute path you've anchored with `cd`. Make that `cd` its own Bash call
-  when the check is redirected, because a permission mode that prompts can
-  hold a call that combines the two. A command with no redirect may use
-  `Bash(cd ... && ...)`.
+  absolute path you've anchored with `cd`.
+  - For a redirected check, make that `cd` its own Bash call, because a
+    permission mode that prompts can hold a call that combines the two.
+  - A command with no redirect may use `Bash(cd ... && ...)`.
 - **Setup and state-mutating commands run inline too** (db resets, migrations,
   container start/stop, seed scripts, package installs). There is no charter
   boundary that requires splitting setup from checks.
