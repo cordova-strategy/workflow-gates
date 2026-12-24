@@ -404,7 +404,9 @@ A finding with no explicit per-finding verdict from the consult (failed dispatch
    - No code, test, finding or ledger row shows it occurred, and the only path to it is one the reviewer constructed.
    - No ordinary caller, reader or editor hits it.
 6. **Prose the reader already has, with the lines quoted** — the finding asks a text to state content its reader already has, so every fix that would resolve it breaks CLAUDE.md's "Cut every sentence that adds no information" rule or `durable-text`'s "Don't restate the code" bullet. A loaded project layer's route wins. All of these hold:
-   - The rationale quotes, with `file:line`, lines that already give that content and that the reader has read before acting: lines in the same block, or the code a comment or docstring annotates. Text a program prints qualifies only through lines in that same printed text. A reader of only those lines would write the requested text.
+   - The rationale quotes, with `file:line`, lines that already give that content and that the reader has read before acting: lines in the same block, or the code a comment or docstring annotates.
+     - Text a program prints qualifies only through lines in that same printed text.
+     - A reader of only those lines would write the requested text.
    - The rationale names which rule every such fix would break.
    - Every fix that would resolve it only adds or restates prose, never a split, reorder, deletion, dedupe or non-prose edit.
    - No line the finding concerns is false, stale, ambiguous, points to the wrong place or misleads a reader who follows it as written, whether or not the finding says so.
@@ -412,7 +414,7 @@ A finding with no explicit per-finding verdict from the consult (failed dispatch
 
 **Invalid DEFER rationales.** These look like dispositions but aren't — do not use them:
 
-- **"Informational only" / "FYI"** — reviewer severity labels are triage signals, not dispositions. The orchestrator runs its own test against the six criteria above. A reviewer's "FYI: X is stale" produces orchestrator disposition ADDRESS unless one of the criteria genuinely applies.
+- **"Informational only" / "FYI"** — reviewer severity labels are triage signals, not dispositions. A reviewer's "FYI: X is stale" produces orchestrator disposition ADDRESS unless one of the six criteria above genuinely applies.
 - **"No correctness impact"** — stale comments, misleading names, and outdated docs cost future readers (often future agent sessions priming on the comment to build context). Mechanical fixes are ADDRESS.
 - **"General skill guidance, not PR scope"** — narrowing the PR boundary to dismiss a finding is scope-shrinking, not disposition. If the guidance has a durable home (header comment, migration note, runbook line in the file), ADDRESS it there.
 - **"Pre-existing gap"** — pre-existing is a fact about the gap's age, not a disposition. A pre-existing gap that closes a correctness or security-invariant hole is ADDRESS.

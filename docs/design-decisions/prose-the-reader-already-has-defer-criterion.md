@@ -24,6 +24,6 @@ A hand-marked sample of past findings, read privately by the owner, showed revie
 
 ## Check before relying on it
 
-The challenge step is the backstop against a lenient reading of "the reader already has it". The ledger checks only the criterion's name. A replay of past challenge prompts under the closed list without criterion 6 and under the closed list with it is the test, with these stops set before the run: stop if the list with criterion 6 defers any finding the owner wants fixed, and stop if the list without criterion 6 defers about as many rows as the list with it.
+The challenge step is the backstop against a lenient reading of "the reader already has it". The ledger checks only the criterion's name. The test is a replay of past challenge prompts under the closed list without criterion 6 and under the closed list with it. Stop if the list with criterion 6 defers any finding the owner wants fixed. Stop if the list without criterion 6 defers about as many rows as the list with it. Both stops are set before the run.
 
 The replay's outputs follow `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact".
