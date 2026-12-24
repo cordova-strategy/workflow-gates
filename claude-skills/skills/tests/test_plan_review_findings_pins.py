@@ -29,7 +29,11 @@ _PLAN_ARCHITECT_REVIEW_FINDINGS_DECISIONS: dict[str, str] = {
     "accept": (
         "- Accept a finding when its defect meets the Review stance's bar for a rejection, under "
         "`MODE=consult`, with the plan as the proposal. Apply it as targeted `Edit`s, a finding "
-        "marked `blocking` included."
+        "marked `blocking` included. Fix the defect where it sits, but supersede a wrong ledger row "
+        "as `plan-it` says. Add a ledger row only where `plan-it`'s ledger rules require one, an "
+        "engineer's answer included, never just to record that a finding was raised or accepted. When "
+        "a finding asks only for more reasoning on a design you keep, add at most one sentence, not "
+        "counting reasoning `plan-review` Step 4 requires."
     ),
     "decline": (
         "- Decline it otherwise, or when an `## Out of scope` entry already excludes its fix. "
@@ -70,6 +74,14 @@ _QUOTE_PROVENANCE_PARAGRAPH_COVERAGE_LITERALS = (
 )
 
 
+# Cells for the `accept` bullet's added sentences, which Cell A's findings never exercise.
+_PLAN_ARCHITECT_ADDED_SENTENCE_CELLS = (
+    "Also run B-reason (an accepted finding asking only for more reasoning on a kept design: at most "
+    "one added sentence, no new ledger row) and B-row (an accepted finding whose fix rests on an "
+    "unchecked claim: a new `[unverified]` row)."
+)
+
+
 class TestPlanArchitectReviewFindingsPins:
     @pytest.mark.parametrize("decision_key", sorted(_PLAN_ARCHITECT_REVIEW_FINDINGS_DECISIONS))
     def test_plan_sections_charter_carries_the_review_findings_decision(
@@ -86,6 +98,7 @@ class TestPlanArchitectReviewFindingsPins:
                 f"review-findings {decision_key!r} decision verbatim. Re-run Cell A, the architect's "
                 "decision cell, and its adversarial cells, A-ii-bare included, in "
                 "docs/design-decisions/plan-architect-decides-review-findings.md by hand after this edit."
+                f" {_PLAN_ARCHITECT_ADDED_SENTENCE_CELLS}"
             ),
             closes_bullet_run=decision_key == _PLAN_ARCHITECT_LAST_DECISION_KEY,
         )
@@ -103,6 +116,7 @@ class TestPlanArchitectReviewFindingsPins:
                 "bullet was added, moved or removed. Re-run Cell A, the architect's decision cell, "
                 "and its adversarial cells, A-ii-bare included, "
                 "in docs/design-decisions/plan-architect-decides-review-findings.md by hand after this edit."
+                f" {_PLAN_ARCHITECT_ADDED_SENTENCE_CELLS}"
             ),
             closes_bullet_run=True,
         )

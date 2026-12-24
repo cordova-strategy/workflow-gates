@@ -159,7 +159,7 @@ B12. **Dependency risk** — Does the plan add, upgrade, or remove dependencies?
 
 B13. **Ambiguous instructions** — Could an implementer misinterpret the plan and produce the wrong result? Look for instructions that describe the wrong file, wrong pattern, or make claims about code structure that don't match reality.
 
-B14. **Missing decision rationale** — Are design choices explained? "Use approach X" without explaining why X over Y leaves the implementer unable to make judgment calls at edge cases.
+B14. **Missing decision rationale** — Are design choices explained? "Use approach X" with no why leaves the implementer guessing at edge cases. Step 4 aside, one sentence is enough.
 
 B15. **Effort section reality** — If the plan has an "Estimated Effort" section, does it describe **review surface** (file count, domain complexity, risk concentration) rather than **implementation hours**? Hour-based estimates anchored in human coding speed mislead when Claude writes the code. Flag any effort section citing hours/days; rewrite in review-surface terms.
 
