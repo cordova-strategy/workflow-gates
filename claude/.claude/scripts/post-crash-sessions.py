@@ -15,6 +15,8 @@ stdout/stderr. Five evidence sources are cross-referenced per session id:
   C. The transcript corpus (<config-dir>/projects/*/*.jsonl and
      */*/subagents/*.jsonl) — resolves whether a session id has any
      transcript at all, and supplies its cwd/gitBranch/last-activity.
+     With --details it also supplies the session's name, Remote Control id,
+     branches and last work time (_post_crash_transcript.py).
   D. capture-session-id.sh's <config-dir>/sessions/<pid> bare lookup files —
      a session_id/pid mapping written at every SessionStart/SubagentStart
      and never swept on a clean exit. Admitted as evidence only when the
@@ -27,7 +29,10 @@ stdout/stderr. Five evidence sources are cross-referenced per session id:
      per-pid record written when Claude Code's SessionEnd hook fires,
      meaning that process shut down gracefully. No crash window is applied
      at read time. Instead, the match rule that consults it does its own
-     mtime ordering against the dead entry it's explaining.
+     mtime ordering against the dead entry it's explaining. With --details,
+     the newest prompt_input_exit record under a session's own id also dates
+     its last exit at the prompt, as a reported fact that changes no
+     classification.
 
 A dead pid's weight as crash evidence tracks whether its source deletes the
 entry on a clean exit:
@@ -81,19 +86,22 @@ import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from _config_dir import TRANSCRIPT_CONFIG_DIRS_LABEL, config_dir, declared_roots_file_state, declared_roots_matching
+from _post_crash_transcript import (
+    ConversationFacts,
+    TranscriptFiles,
+    TranscriptInfo,
+    _safe_mtime,
+    _sanitize_for_terminal,
+    _scan_transcripts,
+    read_conversation_facts,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-
-# The first cwd-bearing record in a real transcript sits at index 2-4 (line 1
-# is always {mode, sessionId, type}); 12 is a generous bound past that with a
-# safety margin, not a measured worst case. Records past this bound are never
-# read: exhaustion means the session's cwd is unknown, not license to keep
-# scanning for it.
-_MAX_TRANSCRIPT_RECORDS = 12
 
 # ps -o lstart= has whole-second resolution and the registry's own procStart
 # capture can round independently, so exact equality is too strict.
@@ -112,7 +120,7 @@ _PROC_STAT_STARTTIME_INDEX = 19
 # not guarantee the sweep completes within it on every machine.
 _FIND_SWEEP_TIMEOUT_SECONDS = 60.0
 
-# sysctl/ps are short-lived local commands querying local process state; this
+# sysctl, ps and last are short-lived local commands reading local state; this
 # is a hang-detection backstop, not a measured value.
 _SUBPROCESS_TIMEOUT_SECONDS = 5.0
 
@@ -144,11 +152,13 @@ _VALIDATED_REGISTRY_VERSIONS = frozenset({"2.1.221"})
 _MS_EPOCH_MIN = 946684800000
 _MS_EPOCH_MAX = 4102444800000
 
-# Matches this toolkit's SUBAGENT_SUBDIR (transcript-analysis.py) by value,
-# not by import — this script is deliberately standalone (see docs/scripts.md).
-_SUBAGENT_SUBDIR = "subagents"
-
 _LSTART_FORMAT = "%a %b %d %H:%M:%S %Y"
+
+# A reboot or shutdown line of macOS `last reboot`, which prints no year.
+_LAST_LINE = re.compile(r"(reboot|shutdown)\s+time\s+(\w{3})\s+(\w{3}\s+\d{1,2}\s+\d{2}:\d{2})\s*")
+
+# From 1901 to 2099 every date, February 29 included, falls on each weekday at least once in any 28 years.
+_WEEKDAY_CYCLE_YEARS = 28
 
 _FIND_ROOT_ENV_VAR = "POST_CRASH_SESSIONS_FIND_ROOT"
 
@@ -182,6 +192,9 @@ JSON_SCHEMA_VERSION = 1
 # record-session-end.sh bullet), so it must not count as exculpatory evidence
 # in _graceful_end_record.
 _INCONCLUSIVE_REASON = "other"
+
+# The SessionEnd reason that /exit records.
+_PROMPT_EXIT_REASON = "prompt_input_exit"
 
 
 # ---------------------------------------------------------------------------
@@ -247,19 +260,10 @@ class SessionEndRecord:
     config_dir: Path
 
 
-@dataclass
-class TranscriptInfo:
-    session_id: str
-    cwd: str | None
-    git_branch: str | None
-    first_seen_ts: float | None
-    last_activity: float | None
-    has_main: bool
-    subagent_count: int
-    path: Path
-    # The config dir this transcript was found under -- None only when a
-    # test constructs an entry directly without one.
-    config_dir: Path | None = None
+class Boot(NamedTuple):
+    booted_at: float
+    # Whether a shutdown was recorded since the previous boot. None for the oldest boot, which has none before it.
+    shutdown_recorded: bool | None
 
 
 @dataclass
@@ -279,6 +283,9 @@ class SessionRow:
     # Filled by build_report, not _classify_session -- the classifier's verdict
     # does not depend on it.
     evidence_sources: tuple[str, ...] = ()
+    # Both filled by build_report only when details are requested.
+    facts: ConversationFacts | None = None
+    last_exit_at: float | None = None
 
 
 @dataclass
@@ -296,6 +303,9 @@ class Report:
     config_dirs: list[Path]
     any_sessions_dir_found: bool
     any_session_end_dir_found: bool
+    details: bool = False
+    # None when details were not requested, or the restart history is unavailable.
+    boot_history: list[Boot] | None = None
 
 
 def _parse_ascii_digits(value) -> int | None:
@@ -349,6 +359,64 @@ def _boot_time(*, system: str | None = None, darwin_fn=_boot_time_darwin, linux_
     return None
 
 
+def _utc_c_locale_env() -> dict[str, str]:
+    """The environment that makes ps and last print UTC times with English month and day names."""
+    env = dict(os.environ)
+    env["TZ"] = "UTC"
+    env["LC_ALL"] = "C"
+    return env
+
+
+def _parse_last_time(weekday: str, month_day_time: str, now: float) -> float | None:
+    """Epoch seconds of a `last` timestamp: the latest year, not after now, in which the date falls on weekday."""
+    latest = datetime.fromtimestamp(now, tz=UTC)
+    for year in range(latest.year, latest.year - _WEEKDAY_CYCLE_YEARS - 1, -1):
+        try:
+            candidate = datetime.strptime(f"{year} {month_day_time}", "%Y %b %d %H:%M").replace(tzinfo=UTC)
+        except ValueError:
+            continue  # February 29 outside a leap year, or an unrecognized month.
+        if candidate <= latest and candidate.strftime("%a") == weekday:
+            return candidate.timestamp()
+    return None
+
+
+def _boot_history(now: float, *, system: str | None = None, run=subprocess.run) -> list[Boot] | None:
+    """Boots listed by `last reboot`, newest first. None off macOS, or when the command fails or times out."""
+    if (platform.system() if system is None else system) != "Darwin":
+        return None
+    try:
+        result = run(
+            ["last", "reboot"], capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+            env=_utc_c_locale_env(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    boots: list[Boot] = []
+    # False after a reboot line that could not be dated, whose shutdown line must not pass to a newer boot.
+    last_reboot_line_dated = False
+    for line in result.stdout.splitlines():
+        match = _LAST_LINE.fullmatch(line)
+        if match is None:
+            if line.startswith("reboot"):
+                last_reboot_line_dated = False
+            continue
+        kind, weekday, month_day_time = match.groups()
+        if kind == "shutdown":
+            # The listing is newest first, so a shutdown line belongs to the boot listed above it.
+            if last_reboot_line_dated:
+                boots[-1] = boots[-1]._replace(shutdown_recorded=True)
+            continue
+        booted_at = _parse_last_time(weekday, month_day_time, now)
+        last_reboot_line_dated = booted_at is not None
+        if last_reboot_line_dated:
+            boots.append(Boot(booted_at, False))
+    if boots:
+        boots[-1] = boots[-1]._replace(shutdown_recorded=None)
+    return boots
+
+
 # ---------------------------------------------------------------------------
 # Portability seams: process liveness
 # ---------------------------------------------------------------------------
@@ -363,13 +431,10 @@ def _ps_lstart(pid: int, *, run=subprocess.run) -> str | None:
     Empty stdout means dead, never the return code: macOS and Linux disagree
     on ps's exit status for an invalid/absent pid.
     """
-    env = dict(os.environ)
-    env["TZ"] = "UTC"
-    env["LC_ALL"] = "C"
     try:
         result = run(
             ["ps", "-p", str(pid), "-o", "lstart="],
-            capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS, env=env,
+            capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS, env=_utc_c_locale_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -389,13 +454,10 @@ def _ps_lstart_batch(pids: list[int], *, run=subprocess.run) -> dict[int, str]:
     """
     if not pids:
         return {}
-    env = dict(os.environ)
-    env["TZ"] = "UTC"
-    env["LC_ALL"] = "C"
     try:
         result = run(
             ["ps", "-p", ",".join(str(p) for p in pids), "-o", "pid=,lstart="],
-            capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS, env=env,
+            capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT_SECONDS, env=_utc_c_locale_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return {}
@@ -562,53 +624,6 @@ def _coerce_pid(value) -> int | None:
     return _parse_ascii_digits(value)
 
 
-def _sanitize_for_terminal(value) -> str | None:
-    """Strip control/escape bytes before a value can ever reach rendered
-    output. cwd, gitBranch, and sessionId are read from local state, but
-    gitBranch and cwd both trace back to strings someone else could choose
-    (a branch name, a directory name) — an unstripped ESC byte would let a
-    crafted one inject terminal escape sequences (OSC title-set, clipboard
-    writes, output hiding) at render time, the same reasoning
-    statusline-command.sh's account-info block already applies to
-    ~/.claude.json fields. A non-string value (schema drift, or a hostile
-    field of the wrong JSON type) degrades to None rather than raising."""
-    if not isinstance(value, str):
-        return None
-    return "".join(ch for ch in value if ord(ch) >= 0x20 and ch != "\x7f")
-
-
-def _safe_mtime(path: Path) -> float | None:
-    """path.stat() can fail on a real, narrow TOCTOU window — a prior read of
-    path succeeded, then it became unreadable before stat(). None means
-    unknown, never a substitute timestamp: a stat failure silently coerced to
-    epoch 0 would sort as older than everything and, if ever compared against
-    boot_time, would misclassify an unknown-age entry as pre-boot evidence."""
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return None
-
-
-def _max_optional_float(a: float | None, b: float | None) -> float | None:
-    """max() that treats None as unknown rather than negative infinity — an
-    unknown value never wins, but two unknowns stay unknown instead of
-    collapsing to a value that would render as a bogus epoch timestamp."""
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return max(a, b)
-
-
-def _parse_iso_ts(raw: str | None) -> float | None:
-    if not raw:
-        return None
-    try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
-    except (ValueError, TypeError):
-        return None
-
-
 def _fmt_ts(ts: float | None) -> str:
     if ts is None:
         return "unknown"
@@ -667,7 +682,7 @@ def _read_registry(config_dirs: list[Path]) -> tuple[list[RegistryEntry], list[P
                 continue
             try:
                 data = json.loads(path.read_text())
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 unparsed += 1
                 continue
             if not isinstance(data, dict):
@@ -703,7 +718,7 @@ def _read_lock(path: Path) -> LockEntry | None:
     sessionId and an integer (or ASCII-digit string) pid."""
     try:
         data = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -776,108 +791,6 @@ def _find_scheduled_task_locks(
     elapsed = time.monotonic() - started
     paths = [Path(line) for line in result.stdout.splitlines() if line]
     return paths, False, elapsed
-
-
-# ---------------------------------------------------------------------------
-# Source C — transcript corpus
-# ---------------------------------------------------------------------------
-
-def _read_transcript_head(jsonl: Path, max_records: int) -> tuple[bool, str | None, str | None, str | None]:
-    """Read up to max_records records looking for the first cwd-bearing one.
-
-    Extracts only cwd, gitBranch, and timestamp — sessionId is taken from the
-    filename stem (this toolkit's existing convention: transcript-analysis.py
-    treats jsonl.stem as the canonical session id throughout). message,
-    content, and toolUseResult are never bound to a variable.
-
-    Returns (any_record_parsed, cwd, git_branch, timestamp).
-    """
-    try:
-        if jsonl.stat().st_size == 0:
-            return False, None, None, None
-    except OSError:
-        return False, None, None, None
-    any_parsed = False
-    cwd: str | None = None
-    git_branch: str | None = None
-    timestamp: str | None = None
-    try:
-        with open(jsonl) as fh:
-            for _ in range(max_records):
-                raw = fh.readline()
-                if not raw:
-                    break
-                try:
-                    rec = json.loads(raw)
-                except ValueError:
-                    continue
-                any_parsed = True
-                if isinstance(rec, dict) and "cwd" in rec:
-                    cwd = _sanitize_for_terminal(rec.get("cwd"))
-                    git_branch = _sanitize_for_terminal(rec.get("gitBranch"))
-                    timestamp = rec.get("timestamp")
-                    break
-    except (OSError, ValueError):
-        return any_parsed, cwd, git_branch, timestamp
-    return any_parsed, cwd, git_branch, timestamp
-
-
-def _scan_transcripts(
-    config_dirs: list[Path], *, max_records: int = _MAX_TRANSCRIPT_RECORDS
-) -> tuple[dict[str, TranscriptInfo], set[str]]:
-    """One bounded pass over the transcript corpus across every config dir.
-
-    Returns (transcripts keyed by session id, every cwd value discovered —
-    including from subagent files, which is what lets the cwd-harvest half
-    of source B reach a nested worktree lock the depth-limited find misses).
-    """
-    transcripts: dict[str, TranscriptInfo] = {}
-    cwds: set[str] = set()
-
-    for cdir in config_dirs:
-        projects_dir = cdir / "projects"
-        if not projects_dir.is_dir():
-            continue
-
-        for jsonl in sorted(projects_dir.glob("*/*.jsonl")):
-            has_record, cwd, git_branch, ts_raw = _read_transcript_head(jsonl, max_records)
-            if cwd:
-                cwds.add(cwd)
-            if not has_record:
-                continue
-            # jsonl.stem is a filename, not a validated field — POSIX permits raw
-            # ESC/BEL bytes there, so it is sanitized like every other untrusted
-            # session id before being used as this session's key and identity.
-            session_id = _sanitize_for_terminal(jsonl.stem)
-            transcripts[session_id] = TranscriptInfo(
-                session_id=session_id, cwd=cwd, git_branch=git_branch,
-                first_seen_ts=_parse_iso_ts(ts_raw), last_activity=_safe_mtime(jsonl),
-                has_main=True, subagent_count=0, path=jsonl, config_dir=cdir,
-            )
-
-        for sub_jsonl in sorted(projects_dir.glob(f"*/*/{_SUBAGENT_SUBDIR}/*.jsonl")):
-            has_record, cwd, _git_branch, _ts_raw = _read_transcript_head(sub_jsonl, max_records)
-            if cwd:
-                cwds.add(cwd)
-            if not has_record:
-                continue
-            # Sanitized the same way as the main-loop session id above, so a
-            # session with both a main transcript and subagent transcripts
-            # keys to the same dict entry instead of splitting into two.
-            parent_session_id = _sanitize_for_terminal(sub_jsonl.parents[1].name)
-            sub_mtime = _safe_mtime(sub_jsonl)
-            info = transcripts.get(parent_session_id)
-            if info is None:
-                info = TranscriptInfo(
-                    session_id=parent_session_id, cwd=None, git_branch=None,
-                    first_seen_ts=None, last_activity=None,
-                    has_main=False, subagent_count=0, path=sub_jsonl, config_dir=cdir,
-                )
-                transcripts[parent_session_id] = info
-            info.subagent_count += 1
-            info.last_activity = _max_optional_float(info.last_activity, sub_mtime)
-
-    return transcripts, cwds
 
 
 # ---------------------------------------------------------------------------
@@ -961,7 +874,7 @@ def _read_session_end_records(
                 continue
             try:
                 data = json.loads(path.read_text())
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 continue
             if not isinstance(data, dict):
                 continue
@@ -980,6 +893,19 @@ def _read_session_end_records(
                 reason=_sanitize_for_terminal(data.get("reason")), mtime=mtime, path=path, config_dir=cdir,
             )
     return records, any_dir_found
+
+
+def _last_prompt_exit_times(
+    records: dict[tuple[Path, int], SessionEndRecord],
+) -> dict[tuple[Path, str], float]:
+    """Newest prompt-exit record time per (resolved config dir, session id)."""
+    times: dict[tuple[Path, str], float] = {}
+    for (record_config_dir, _pid), record in records.items():
+        if record.reason != _PROMPT_EXIT_REASON:
+            continue
+        key = (record_config_dir, record.session_id)
+        times[key] = max(record.mtime, times.get(key, record.mtime))
+    return times
 
 
 def _graceful_end_record(
@@ -1491,20 +1417,49 @@ def _evidence_sources(
     return tuple(sorted(name for name, is_present in present if is_present))
 
 
+def _with_details(
+    row: SessionRow,
+    files: TranscriptFiles,
+    transcript: TranscriptInfo | None,
+    last_exit_times: dict[tuple[Path, str], float],
+) -> SessionRow:
+    row_config_dir = None if row.config_dir is None else row.config_dir.resolve()
+    main_transcripts, subagent_transcripts, left_out = files.under(row_config_dir)
+    # A live session is never resumed, so its subagent transcripts are not worth reading.
+    if row.classification == CLASS_LIVE_PROCESS:
+        subagent_transcripts = []
+    # A symlink can put the row's own transcript under another config dir too, which then may hold the exit record.
+    exit_config_dirs = set() if row_config_dir is None else {row_config_dir}
+    if transcript is not None:
+        own_file = transcript.path.resolve()
+        exit_config_dirs.update(file.config_dir for file in files.mains if file.path.resolve() == own_file)
+    exit_keys = ((cdir, row.session_id) for cdir in exit_config_dirs)
+    last_exit_at = max((last_exit_times[key] for key in exit_keys if key in last_exit_times), default=None)
+    # A row's transcript-derived cwd and git_branch come from this one, so its pairs lead branches.
+    facts = read_conversation_facts(
+        main_transcripts, subagent_transcripts, first_branches_from=None if transcript is None else transcript.path,
+    )
+    if left_out:
+        facts = replace(facts, branches=None)
+    return replace(row, facts=facts, last_exit_at=last_exit_at)
+
+
 def build_report(
     *,
     config_dirs: list[Path],
     find_root: Path,
     ps_lstart=_ps_lstart,
     boot_time_fn=_boot_time,
+    boot_history_fn=_boot_history,
     proc_starttime_ticks_fn=_proc_starttime_ticks,
     near_boot_window_seconds: float = _CRASH_EVIDENCE_WINDOW_SECONDS,
     now: float | None = None,
+    details: bool = False,
 ) -> Report:
     boot_time = boot_time_fn()
 
     registry_entries, legacy_bare_pid_paths, unparsed_registry, any_sessions_dir_found = _read_registry(config_dirs)
-    transcripts, harvested_cwds = _scan_transcripts(config_dirs)
+    transcripts, harvested_cwds, transcript_files = _scan_transcripts(config_dirs)
 
     lock_candidate_paths: set[Path] = set(_cwd_harvest_lock_paths(harvested_cwds))
     find_paths, find_timed_out, find_elapsed = _find_scheduled_task_locks(find_root)
@@ -1576,6 +1531,15 @@ def build_report(
         ))
         for row in classified_rows
     ]
+    if details:
+        last_exit_times = _last_prompt_exit_times(session_end_records)
+        rows = [
+            _with_details(
+                row, transcript_files.get(row.session_id, TranscriptFiles()), transcripts.get(row.session_id),
+                last_exit_times,
+            )
+            for row in rows
+        ]
 
     # A dead-pid legacy file admitted as Source D evidence (in-window) must
     # never also appear in the deletion list -- deleting it would destroy the
@@ -1601,7 +1565,8 @@ def build_report(
         find_timed_out=find_timed_out, find_elapsed_seconds=find_elapsed,
         version_drift=version_drift, pid_mismatches=pid_mismatches,
         config_dirs=config_dirs, any_sessions_dir_found=any_sessions_dir_found,
-        any_session_end_dir_found=any_session_end_dir_found,
+        any_session_end_dir_found=any_session_end_dir_found, details=details,
+        boot_history=boot_history_fn(now) if details and now is not None else None,
     )
 
 
@@ -1871,6 +1836,17 @@ def _refuse_reasons(report: Report) -> list[str]:
     return sorted(reasons)
 
 
+def _detail_fields(facts: ConversationFacts, last_exit_at: float | None) -> dict:
+    """The sessions[] fields --details adds."""
+    return {
+        "name": facts.name,
+        "remote_control_id": facts.remote_control_id,
+        "branches": None if facts.branches is None else [branch._asdict() for branch in facts.branches],
+        "last_worked_at": facts.last_worked_at,
+        "last_exit_at": last_exit_at,
+    }
+
+
 def render_json(report: Report, *, crash_window_seconds: float, now: float) -> str:
     """Machine-readable report. Unlike render_report, this discloses raw
     config_dir and cwd values, so the output is not publish-safe and cannot
@@ -1887,6 +1863,7 @@ def render_json(report: Report, *, crash_window_seconds: float, now: float) -> s
             "git_branch": row.git_branch,
             "last_activity": row.last_activity,
             "detail": row.detail,
+            **({} if row.facts is None else _detail_fields(row.facts, row.last_exit_at)),
         }
         for row in report.rows
     ]
@@ -1905,6 +1882,10 @@ def render_json(report: Report, *, crash_window_seconds: float, now: float) -> s
         "config_dirs": [str(d.resolve()) for d in report.config_dirs],
         "sessions": sessions,
     }
+    if report.details:
+        document["boot_history"] = (
+            None if report.boot_history is None else [boot._asdict() for boot in report.boot_history]
+        )
     return json.dumps(document, indent=2, allow_nan=False)
 
 
@@ -1966,6 +1947,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "and cannot be combined with --redact. Contract: docs/scripts.md, '--json contract'."
         ),
     )
+    parser.add_argument(
+        "--details", action="store_true",
+        help=(
+            "With --json, also report each session's name (its title), Remote Control id, branches, last work time and "
+            "last exit at the prompt, plus the restart history on macOS. This reads whole transcripts. Requires --json."
+        ),
+    )
     return parser
 
 
@@ -1974,6 +1962,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.json_output and args.redact:
         parser.error("--json and --redact are mutually exclusive: JSON output carries raw paths and session ids")
+    if args.details and not args.json_output:
+        parser.error("--details requires --json: the text report does not show these fields")
 
     try:
         default_config_dir = config_dir()
@@ -2033,6 +2023,7 @@ def main(argv: list[str] | None = None) -> int:
     now = time.time()
     report = build_report(
         config_dirs=config_dirs, find_root=find_root, near_boot_window_seconds=near_boot_window_seconds, now=now,
+        details=args.details,
     )
     if args.json_output:
         print(render_json(report, crash_window_seconds=near_boot_window_seconds, now=now))
