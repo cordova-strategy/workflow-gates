@@ -88,6 +88,8 @@ Run checks (tests, lint, typecheck, build), including runs scoped to a single te
   absolute path you've anchored with `cd`.
   - For a redirected check, make that `cd` its own Bash call, because a
     permission mode that prompts can hold a call that combines the two.
+  - Where a `cd` does not carry over to the next call, put the `cd` and the
+    redirected check in one call instead.
   - A command with no redirect may use `Bash(cd ... && ...)`.
 - **Setup and state-mutating commands run inline too** (db resets, migrations,
   container start/stop, seed scripts, package installs). There is no charter
