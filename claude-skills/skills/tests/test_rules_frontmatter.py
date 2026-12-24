@@ -34,6 +34,9 @@ Any of those ships a rule that either loads unconditionally by accident or
 breaks Claude Code's frontmatter parsing outright. It drops the rule's
 guidance across every one of the user's repos with no visible error.
 
+Separately, every `~/.claude/rules/<name>` citation in a skill, agent, stowed
+rule or the global CLAUDE.md must name a file in the stowed rules dir.
+
 Repo-root resolution for project-rule prefixes is a working assumption
 (unverified against a primary source for `paths:` itself; verified only for
 the adjacent `claudeMdExcludes` setting).
@@ -44,6 +47,7 @@ from __future__ import annotations
 
 import fnmatch
 import itertools
+import re
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -51,7 +55,13 @@ import yaml
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where this shared test helper lives.
-from helpers import REPO_ROOT
+from _skill_md_helpers import (
+    _AGENTS_DIR,
+    _GLOBAL_CLAUDE_MD,
+    _ROUTING_MD_PATH,
+    _plan_review_comment_discipline_spawn_text,
+)
+from helpers import REPO_ROOT, SKILLS_DIR
 from validate_skill_structure import parse_frontmatter
 
 _REPO_ROOT = REPO_ROOT
@@ -60,6 +70,7 @@ _STOWED_RULES_DIR = _REPO_ROOT / "claude" / ".claude" / "rules"
 _CLAUDE_MD_CONVENTIONS_RULE = _STOWED_RULES_DIR / "claude-md-conventions.md"
 _HOOK_CONVENTIONS_RULE = _PROJECT_RULES_DIR / "hook-conventions.md"
 _PLAN_FILES_RULE = _PROJECT_RULES_DIR / "plan-files.md"
+_APPROVED_PLANS_RULE = _STOWED_RULES_DIR / "approved-plans.md"
 # One representative path per instruction-file location shape this rule's
 # `paths` list targets: bare root, one directory down, root `.claude/`, and
 # a nested `.claude/` — plus CLAUDE.local.md, which has no `.claude/` form.
@@ -104,6 +115,12 @@ _HOOK_CONVENTIONS_EXPECTED_PATHS = [
 ]
 _PLAN_FILES_CANDIDATE_PATHS = [".claude/plans/example-plan.md"]
 _PLAN_FILES_EXPECTED_PATHS = [".claude/plans/**"]
+_APPROVED_PLANS_CANDIDATE_PATHS = [
+    ".claude/plans/example-plan.md",
+    "sub/.claude/plans/example-plan.md",
+    ".claude/worktrees/x/.claude/plans/example-plan.md",
+]
+_APPROVED_PLANS_EXPECTED_PATHS = ["**/.claude/plans/**"]
 
 # (rule file, representative candidate paths, expected `paths` list). A
 # missing rule file fails these tests rather than skipping them, so a
@@ -116,6 +133,11 @@ _PINNED_RULES = [
         _HOOK_CONVENTIONS_EXPECTED_PATHS,
     ),
     (_PLAN_FILES_RULE, _PLAN_FILES_CANDIDATE_PATHS, _PLAN_FILES_EXPECTED_PATHS),
+    (
+        _APPROVED_PLANS_RULE,
+        _APPROVED_PLANS_CANDIDATE_PATHS,
+        _APPROVED_PLANS_EXPECTED_PATHS,
+    ),
 ]
 _PINNED_RULE_CANDIDATE_CASES = [
     pytest.param(rule_file, candidate_path, id=f"{rule_file.name}:{candidate_path}")
@@ -126,6 +148,14 @@ _PINNED_RULE_LIST_CASES = [
     pytest.param(rule_file, expected_paths, id=rule_file.name)
     for rule_file, _candidates, expected_paths in _PINNED_RULES
 ]
+
+# The edges select-tests.py declares into the skills tests.
+_CITING_MARKDOWN_ROOTS = (SKILLS_DIR, _AGENTS_DIR, _STOWED_RULES_DIR)
+_CITING_MARKDOWN_FILES = (_GLOBAL_CLAUDE_MD,)
+# Takes everything up to whitespace or closing punctuation, so a malformed
+# spelling reaches the resolve check whole instead of going unmatched.
+_STOWED_RULE_CITATION = re.compile(r"~/\.claude/rules/([^\s`'\"(),]*)")
+_STOWED_RULE_FILE_NAMES = frozenset(f.name for f in _STOWED_RULES_DIR.iterdir() if f.is_file())
 
 # `{` is included even though `glob.has_magic()` doesn't treat it as magic.
 # Claude Code's `paths:` dialect supports brace expansion (see
@@ -165,6 +195,37 @@ def _matches_paths_glob(candidate_path: str, pattern: str) -> bool:
     if pattern.startswith("**/"):
         forms.append(pattern.removeprefix("**/"))
     return any(fnmatch.fnmatch(candidate_path, form) for form in forms)
+
+
+def _stowed_rule_citation_tokens(text: str) -> list[str]:
+    """Return each `~/.claude/rules/<token>` in text, minus trailing sentence punctuation.
+
+    A bare `~/.claude/rules/` directory mention yields no token.
+    """
+    tokens = (token.rstrip(".;:!?") for token in _STOWED_RULE_CITATION.findall(text))
+    return [token for token in tokens if token]
+
+
+def _dangling_stowed_rule_citations(text: str, valid_file_names: frozenset[str]) -> list[str]:
+    """Return each `~/.claude/rules/<token>` in text whose token names no file in valid_file_names."""
+    return [
+        token
+        for token in _stowed_rule_citation_tokens(text)
+        if token not in valid_file_names
+    ]
+
+
+def _citing_markdown_files() -> list[Path]:
+    return sorted(
+        {
+            *_CITING_MARKDOWN_FILES,
+            *(
+                markdown_file
+                for citing_root in _CITING_MARKDOWN_ROOTS
+                for markdown_file in citing_root.rglob("*.md")
+            ),
+        }
+    )
 
 
 def _discover_rule_files() -> list[tuple[Path, bool]]:
@@ -398,6 +459,22 @@ def test_pinned_rule_paths_list_is_unchanged(rule_file: Path, expected_paths: li
     )
 
 
+def test_every_stowed_rule_citation_names_a_file_in_the_stowed_rules_dir():
+    dangling = sorted(
+        f"{markdown_file.relative_to(_REPO_ROOT)} cites {token}"
+        for markdown_file in _citing_markdown_files()
+        for token in set(
+            _dangling_stowed_rule_citations(markdown_file.read_text(), _STOWED_RULE_FILE_NAMES)
+        )
+    )
+    assert not dangling, f"citations naming no file in {_STOWED_RULES_DIR.relative_to(_REPO_ROOT)}: {dangling}"
+
+
+def test_plan_review_routing_cites_the_approved_plans_rule():
+    spawn_bullet_text = _plan_review_comment_discipline_spawn_text(_ROUTING_MD_PATH)
+    assert _APPROVED_PLANS_RULE.name in _stowed_rule_citation_tokens(spawn_bullet_text)
+
+
 class TestMatchesPathsGlob:
     """Unit tests for `_matches_paths_glob()`, independent of any rule file's
     actual `paths` list — the parametrized test above only ever exercises
@@ -427,6 +504,45 @@ class TestMatchesPathsGlob:
         """
         assert not _matches_paths_glob("CLAUDE.md", "**/")
         assert not _matches_paths_glob("sub/CLAUDE.md", "**/")
+
+
+class TestStowedRuleCitations:
+    """Controls that call `_stowed_rule_citation_tokens()` and
+    `_dangling_stowed_rule_citations()` with seeded text, and for the latter a
+    seeded name set, not the live rules directory.
+    """
+
+    _SEEDED_FILE_NAMES = frozenset({"approved-plans.md"})
+
+    def test_trailing_sentence_punctuation_is_stripped(self):
+        assert _stowed_rule_citation_tokens("See ~/.claude/rules/approved-plans.md.") == [
+            "approved-plans.md"
+        ]
+
+    def test_bare_directory_mention_yields_no_token(self):
+        assert _stowed_rule_citation_tokens("Rules live under `~/.claude/rules/` and apply") == []
+
+    def test_resolving_name_is_not_dangling(self):
+        text = "governed by `~/.claude/rules/approved-plans.md` then"
+        assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == []
+
+    def test_underscore_name_is_dangling_whole(self):
+        text = "`~/.claude/rules/approved_plans.md`"
+        assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == [
+            "approved_plans.md"
+        ]
+
+    def test_name_with_bak_appended_is_dangling_whole(self):
+        text = "(~/.claude/rules/approved-plans.md.bak)"
+        assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == [
+            "approved-plans.md.bak"
+        ]
+
+    def test_name_without_md_extension_is_dangling_whole(self):
+        text = '"~/.claude/rules/approved-plans", then'
+        assert _dangling_stowed_rule_citations(text, self._SEEDED_FILE_NAMES) == [
+            "approved-plans"
+        ]
 
 
 class TestRuleFrontmatterViolations:

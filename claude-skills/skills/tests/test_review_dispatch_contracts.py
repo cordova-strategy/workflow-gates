@@ -13,6 +13,7 @@ from _skill_md_helpers import (
     _CODE_REVIEW_RIPPLE_HEADING,
     _CODE_REVIEW_SKILL_PATH,
     _PLAN_IT_STEP5_HEADING,
+    _PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR,
     _PLAN_REVIEW_SKILL_PATH,
     _ROUTING_MD_PATH,
     _ROUTING_ROLES_HEADING,
@@ -22,6 +23,7 @@ from _skill_md_helpers import (
     _all_skill_md_paths,
     _assert_pinned_clause_right_bounded,
     _heading_section_text,
+    _plan_review_comment_discipline_spawn_text,
     _raw_heading_section_text,
     _scope_exempt_change_type_row_text,
     _skill_body,
@@ -44,12 +46,12 @@ from validate_skill_structure import parse_frontmatter
 
 
 def test_plan_review_hands_comment_discipline_reviewer_a_plan_path() -> None:
-    """The dispatcher and the agent name the same input token, and the spawn keeps its `/review-pr` skip.
+    """The dispatcher and the agent name the same input token, and the spawn keeps both its skips.
 
     Its `plan_path:` checks overlap `test_prompt_contract_site_matches_agent_contract`.
-    It stays for the spawn-condition literals: the Step 5 condition and the `/review-pr` skip.
+    It stays for the spawn-condition literals: the Step 5 condition and both skips.
     """
-    routing_roles_text = _heading_section_text(_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING)
+    spawn_bullet_text = _plan_review_comment_discipline_spawn_text(_ROUTING_MD_PATH)
     agent_input_contract_text = _heading_section_text(
         _AGENTS_DIR / "comment-discipline-reviewer.md", "## Input contract"
     )
@@ -57,9 +59,10 @@ def test_plan_review_hands_comment_discipline_reviewer_a_plan_path() -> None:
         "`plan_path:`",
         "on every round that reaches Step 5 with a plan file",
         "Skip it under `/review-pr`'s standing override",
+        "Also skip it when a commit on this branch includes the plan file",
     ):
-        assert literal in routing_roles_text, (
-            f"{_ROUTING_MD_PATH}: Reviewer roles no longer carries {literal!r}"
+        assert literal in spawn_bullet_text, (
+            f"{_ROUTING_MD_PATH}: the comment-discipline-reviewer spawn bullet no longer carries {literal!r}"
         )
     assert "`plan_path:`" in agent_input_contract_text, (
         "comment-discipline-reviewer.md: Input contract no longer names `plan_path:`"
@@ -73,36 +76,6 @@ class _PromptContractDispatchSite(NamedTuple):
     sent_tokens: frozenset[str]
     exclusion_sentence: str
     forbidden_phrases: tuple[str, ...]
-
-
-_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR = "- Always spawn `comment-discipline-reviewer`"
-
-
-def _plan_review_comment_discipline_spawn_text(routing_md_path: Path) -> str:
-    """The comment-discipline-reviewer spawn bullet and its indented continuation paragraph in ROUTING.md.
-
-    An unindented continuation line ends the window, so a sentence added there
-    falls outside it.
-    """
-    lines = routing_md_path.read_text().splitlines()
-    start_index = next(
-        (
-            index
-            for index, line in enumerate(lines)
-            if line.startswith(_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR)
-        ),
-        None,
-    )
-    assert start_index is not None, (
-        f"{routing_md_path}: no line starts with "
-        f"{_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR!r}"
-    )
-    end_index = start_index + 1
-    while end_index < len(lines) and (
-        not lines[end_index].strip() or lines[end_index].startswith(" ")
-    ):
-        end_index += 1
-    return "\n".join(lines[start_index:end_index]).rstrip()
 
 
 class TestPlanReviewCommentDisciplineSpawnText:

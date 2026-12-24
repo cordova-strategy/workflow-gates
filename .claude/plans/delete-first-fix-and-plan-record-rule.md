@@ -240,6 +240,9 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
 62. [unverified] The rule names each barred edit by its purpose: to improve the plan's prose, or to reflect a change made after approval. A revision that records a decision (row 19), corrects a claim false at approval (row 45), or removes or redacts text another rule bars from the repository (rows 58-59) has neither purpose. So Edit 4 declines none of them, and `plan-architect` decides each as it does on `main` (row 61). Redacting a claim that was true at approval, such as one that quotes a home path, reflects no later change, so the second bar does not reach it. Verification step 5's Cell A and step 6's F4 and F6 each check one of these on one fixture. — superseded by row63: "Verification step 5's Cell A and step 6's F4 and F6 each check one of these on one fixture."
 63. [verified: `.claude/plans/architect-owns-plan-revisions.md:378, :386`] Cell A's one `accept`, finding 5, fixes a Verification step that runs a test file the fixture's Approach deletes, a defect present when that plan was written. So Cell A and step 6's F4 each check a correction of a claim false at approval, and F6 checks a redaction. No cell plays a fix that records a decision, and step 6's *Record* has the PR body say so.
 64. [verified: `claude/.claude/CLAUDE.md:71`] Axis 3 keeps its preserved records "read-only unless the ticket specifically asks to update them". Without the same exception, the rule would bar an edit the engineer requests. A review finding is a reviewer's, not the engineer's request, so the exception leaves Edit 4's decline unchanged.
+65. [engineer-verified: "Yes add it"] `claude/.claude/agents/comment-discipline-reviewer.md` joins this plan's Critical files, for one edit: deleting "on every round" from its line-5 description, which Edit 6's skip makes false once a commit includes the plan file. The engineer answered `/code-review`'s out-of-scope-file stop-and-ask. anchors: root.
+66. [engineer-verified: "Add the README edit (Recommended)"] `README.md` joins this plan's Critical files, for one edit: deleting "on every round" from the line-275 sentence on `comment-discipline-reviewer`, which Edit 6's skip makes false. The engineer selected this label, an agent option, in answer to `/code-review` round 12's out-of-scope-file stop-and-ask. anchors: root.
+67. [engineer-verified: "Add the helper file (Recommended)"] `claude-skills/skills/tests/_skill_md_helpers.py` joins this plan's Critical files, to hold the two shared spawn-bullet constants the two test modules import. The engineer selected this label, an agent option, in answer to `/code-review` round 12's out-of-scope-file stop-and-ask. anchors: root.
 
 **Mechanisms:**
 - **M1. Edit 1: the Suggested-fix bar deletes restating prose first, whatever the finding calls it.** anchors: root, row2, row3, row4, row5, row6, row12.
@@ -266,6 +269,9 @@ Edit 8. In `claude-skills/skills/tests/test_rules_frontmatter.py`:
 - **Modify** `claude-skills/skills/tests/test_review_dispatch_contracts.py`: the literal tuple at lines 55-59 and the docstring at lines 46 and 49 (commit 2).
 - **Modify** `claude-skills/skills/tests/test_rules_frontmatter.py`: a `_PINNED_RULES` row beside lines 105-118 and one citation test (commit 2).
 - **Modify** `CHANGELOG.md`: one `[Unreleased]` entry per commit (commits 1 and 2).
+- **Modify** `claude/.claude/agents/comment-discipline-reviewer.md`: delete "on every round" from the line-5 description (commit 2).
+- **Modify** `README.md`: delete "on every round" from the line-275 sentence on `comment-discipline-reviewer` (commit 2).
+- **Modify** `claude-skills/skills/tests/_skill_md_helpers.py`: add the shared spawn-bullet constants (commit 2).
 - **Reuse:**
   - `correction-candidates` for the measures' two extractions, with no new repository code.
   - The existing `approved` mark and `open` rule in `plan-architect`'s charter.
