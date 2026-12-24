@@ -6,10 +6,8 @@ import re
 import pytest
 from _skill_md_helpers import (
     _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR,
-    _CODE_REVIEW_DEFER_CRITERIA_HEADING,
     _CODE_REVIEW_DEFER_INVARIANT_ANCHOR,
     _CODE_REVIEW_HEAVIER_MECHANISM_RULE_OPENING,
-    _CODE_REVIEW_INVALID_DEFER_HEADING,
     _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR,
     _CODE_REVIEW_RIPPLE_HEADING,
     _CODE_REVIEW_STEP_0_1_HEADING,
@@ -24,7 +22,12 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import CONSULT_CLASSIFICATION_TABLE, REPO_ROOT
+from helpers import (
+    CODE_REVIEW_DEFER_CRITERIA_HEADING,
+    CODE_REVIEW_INVALID_DEFER_HEADING,
+    CONSULT_CLASSIFICATION_TABLE,
+    REPO_ROOT,
+)
 
 _CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR = "DISPOSITION_RULE:code-review-disposition-challenge"
 _CODE_REVIEW_REVIEW_NARRATIVE_LEDGER_HEADING = "## Review-narrative ledger"
@@ -37,8 +40,9 @@ _DISPOSITION_CHALLENGE_RECORD_PATH = (
 _PLAN_ARCHITECT_MODE_SELECTION_HEADING = "## Mode selection"
 
 # The whole disposition-challenge region, pinned by exact equality so any edit to it is a
-# visible change to this constant. The mid-sentence "- " tokens are SKILL.md's list markers
-# for the region's verdict and outcome bullets after whitespace collapse, not typos.
+# visible change to this constant. The mid-sentence "- " tokens are SKILL.md's list markers,
+# nested ones included, after whitespace collapse, not typos. The pin is blind to nesting
+# depth, so a dedented sub-bullet passes it.
 _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "**Once dispositions are tagged, outside a `/review-pr` pass, this rule "
     "applies when any ADDRESS or DEFER is the orchestrator's own decision.** "
@@ -57,15 +61,21 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "the unbarred rows from 1, and with none dispatch nothing. Dispatch "
     '`plan-architect` once, with an explicit `model: "opus"`, and with a prompt '
     "whose first line is exactly `MODE=challenge` and nothing else. The prompt "
-    "carries the numbered rows, each with its finding, disposition and rationale; "
-    "this file's path, naming this section as the rules a row must meet; this "
-    "round's findings-file paths; the diff artifact resolved as for "
-    "`comment-discipline-reviewer`; the plan file's path when one exists; and the "
-    "project layer's path when Step 0.5 loaded one. Take a verdict line only from "
+    "carries: - Numbered rows, each with its finding, disposition and "
+    "rationale. - This file's path, naming this section as the rules a row must "
+    "meet. - This round's findings-file paths. - Diff artifact resolved as "
+    "for `comment-discipline-reviewer`. - Plan file's path when one exists. "
+    "- `declared:` value the **Spawn decisions:** line reports. - "
+    "Project layer's path when Step 0.5 loaded one. Take a verdict line only from "
     "the opening run: the consecutive verdict-shaped lines from the return's "
     "first line, none when that line is not one. A row with a verdict-shaped line "
     "outside the opening run has no verdict. Then, per row of its return: - "
-    "**`<n>. uphold`** keeps the row. - **`<n>. flip`.** Re-evaluate the row once "
+    "**`<n>. uphold`** keeps the row. When a `Row <n>:` line after the opening "
+    "run gives an upheld DEFER row a criterion, re-check the finding against it, "
+    "reading it only from there. - Holds: log the row's `--defer-criterion` "
+    "and `--rationale` from that line. - Fails: the row has no verdict. - A "
+    "loaded project layer's route wins over the architect's criterion. "
+    "- **`<n>. flip`.** Re-evaluate the row once "
     "under the rules above and a loaded project layer's bar from DEFER, with the "
     "architect's argument in front of you, and concede, applying the flip, only "
     "when you then reach its result. Otherwise an ADDRESS row stays ADDRESS, and "
@@ -74,8 +84,8 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "exactly one such line**, and every row when the dispatch failed or its "
     "return ends in a `Stance:` line, which only a consult writes, has no "
     "verdict. Such an ADDRESS row stays ADDRESS, and such DEFER rows are one "
-    "blocking stop-and-ask, relaying the return verbatim. Nothing re-dispatches, "
-    "and a row the human does not decide keeps its disposition. Before the human "
+    "blocking stop-and-ask, relaying the return verbatim. "
+    "Nothing re-dispatches, and a row the human does not decide keeps its disposition. Before the human "
     "answers a stop here, give the "
     "contradiction route's notice once. Log a row the human decides at such a "
     "stop ADDRESS when it is to be fixed, and otherwise as the contradiction "
@@ -86,7 +96,7 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "the `--rationale` of each "
     "barred and each numbered row with `challenge:<outcome>:<scope>`. `<outcome>` "
     "is `barred` on a barred row, and on a numbered row is: - `upheld` on a row "
-    "the architect upheld. - `conceded` on a flip you conceded. - "
+    "whose uphold stands. - `conceded` on a flip you conceded. - "
     "`disputed-orchestrator` on an ADDRESS row whose flip you did not concede. - "
     "`escalated-architect` when the human, at a flip's stop, chose the flip. - "
     "`escalated-orchestrator` when the human, at a flip's stop, chose the row's "
@@ -110,7 +120,15 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "`MODE=consult`. Open the return with one line per row, in row order, and "
     "start no other line the same way: - `<n>. uphold` - `<n>. flip: <the rule "
     "the row breaks>`. A flip of an ADDRESS also names the closed-list DEFER "
-    "criterion the finding meets. Then give each flip's argument, concrete "
+    "criterion the finding meets. Judge a DEFER row by its finding, not its "
+    "rationale's wording. - When the finding meets a closed-list criterion but "
+    "the rationale names another criterion or an invalid reason, uphold. - Put a "
+    "`Row <n>:` line for a row upheld that way after the verdict lines. It names the "
+    "criterion the finding meets and what that criterion's rationale must "
+    "quote. - Flip, never uphold by relabelling, a finding that the "
+    "enforcement-invariant rule or a loaded project layer bars from DEFER, "
+    "because it meets no criterion. "
+    "Then give each flip's argument, concrete "
     "enough for the dispatching session to re-evaluate the row against, and "
     "name what you did not verify. End with no `Stance:` line, because only a "
     "consult return ends with one."
@@ -190,8 +208,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
             "mandatory **Fix route:** line",
             _CODE_REVIEW_DIFF_ARTIFACT_LEAD,
             _CODE_REVIEW_PROJECT_LAYER_HEADING,
-            _CODE_REVIEW_DEFER_CRITERIA_HEADING,
-            _CODE_REVIEW_INVALID_DEFER_HEADING,
+            CODE_REVIEW_DEFER_CRITERIA_HEADING,
+            CODE_REVIEW_INVALID_DEFER_HEADING,
         ):
             assert skill_phrase in skill_text, (
                 f"{skill_md_path}: the disposition-challenge region cites {skill_phrase!r}, "
@@ -240,6 +258,17 @@ class TestCodeReviewDispositionChallengeRegionPin:
             assert f"`{verdict_head}" in mode_section, (
                 f"plan-architect.md's challenge section no longer opens a backticked token with {verdict_head!r}"
             )
+
+    def test_region_criterion_line_head_presence_in_agent_mode_section(self) -> None:
+        """Claims presence only: the `Row <n>:` token is the handoff from the agent to the skill."""
+        criterion_line_head = "`Row <n>:`"
+        assert criterion_line_head in self._region_text(), (
+            f"the region no longer reads an upheld row's criterion from a {criterion_line_head} line"
+        )
+        mode_section = _heading_section_text(_PLAN_ARCHITECT_PATH, f"## {self._region_mode_literal()}")
+        assert criterion_line_head in mode_section, (
+            f"plan-architect.md's challenge section no longer names a {criterion_line_head} line"
+        )
 
     def test_region_mode_literal_is_agent_mode_and_non_consult_row(self) -> None:
         mode_literal = self._region_mode_literal()

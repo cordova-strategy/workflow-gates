@@ -3,7 +3,8 @@ the argv builders, and the runners.
 
 The texts are spelled out, not derived from the script, so a change to its wording, value set or schema version
 fails the tests until this module follows it.
-This module holds no test class and parses no skill file at import.
+This module holds no test class. The one exception to "spelled out" is `_DEFER_CRITERION_NAMES`, which it derives from
+code-review/SKILL.md at import, so the skill file is the single list the tests compare the script against.
 """
 from __future__ import annotations
 
@@ -15,7 +16,13 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from helpers import CLAUDE_DIR, SCRIPTS_DIR, SKILLS_DIR
+from helpers import (
+    CLAUDE_DIR,
+    CODE_REVIEW_DEFER_CRITERIA_HEADING,
+    CODE_REVIEW_INVALID_DEFER_HEADING,
+    SCRIPTS_DIR,
+    SKILLS_DIR,
+)
 
 from .conftest import _review_ledger_path, _seed_session
 
@@ -228,6 +235,27 @@ def _code_review_skill_text() -> str:
         return (SKILLS_DIR / "code-review" / "SKILL.md").read_text()
     except OSError:
         return ""
+
+
+def _slug(phrase: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", phrase.lower()).strip("-")
+
+
+def _skill_defer_criterion_names() -> list[str]:
+    """The criteria of code-review/SKILL.md's closed DEFER list, each
+    named by the slug of its bold lead phrase up to the first comma. Empty
+    when the skill file is missing or its markers are gone, so a moved or
+    reworded skill fails the parity tests that use it instead of failing
+    collection of every test file that imports this module."""
+    skill_text = _code_review_skill_text()
+    try:
+        section = skill_text.split(CODE_REVIEW_DEFER_CRITERIA_HEADING)[1].split(CODE_REVIEW_INVALID_DEFER_HEADING)[0]
+    except IndexError:
+        return []
+    return [_slug(lead.split(",")[0]) for lead in re.findall(r"^\d\. \*\*(.+?)\*\*", section, re.MULTILINE)]
+
+
+_DEFER_CRITERION_NAMES = _skill_defer_criterion_names()
 
 
 _LIB_APPEND_JSON_LINE_LOCKED_DEFINITION_RE = re.compile(

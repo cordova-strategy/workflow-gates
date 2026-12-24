@@ -38,6 +38,10 @@ SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 # The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
 SKILL_CHARACTER_CAP = 19000
 
+# The code-review/SKILL.md headings that bound its closed DEFER list, spelled out here for every test tree that reads that list.
+CODE_REVIEW_DEFER_CRITERIA_HEADING = "**DEFER criteria (closed list).**"
+CODE_REVIEW_INVALID_DEFER_HEADING = "**Invalid DEFER rationales.**"
+
 # Placeholder envelope: one element per line, as the harness emits it.
 # The multi-line text crosses the DOTALL span of `transcript_analysis.render._TASK_NOTIFICATION_RE`.
 TASK_NOTIFICATION_TEXT = (

@@ -263,6 +263,15 @@ the same way:
 - `<n>. flip: <the rule the row breaks>`. A flip of an ADDRESS also names the
   closed-list DEFER criterion the finding meets.
 
+Judge a DEFER row by its finding, not its rationale's wording.
+
+- When the finding meets a closed-list criterion but the rationale names another
+  criterion or an invalid reason, uphold.
+- Put a `Row <n>:` line for a row upheld that way after the verdict lines. It names the
+  criterion the finding meets and what that criterion's rationale must quote.
+- Flip, never uphold by relabelling, a finding that the enforcement-invariant
+  rule or a loaded project layer bars from DEFER, because it meets no criterion.
+
 Then give each flip's argument, concrete enough for the dispatching session to
 re-evaluate the row against, and name what you did not verify. End with no
 `Stance:` line, because only a consult return ends with one.

@@ -10,13 +10,14 @@
 _REVIEW_LEDGER_DELIM_START='<!-- code-review:deferred:start -->'
 _REVIEW_LEDGER_DELIM_END='<!-- code-review:deferred:end -->'
 
-# The five DEFER criteria, named after the closed list in code-review/SKILL.md.
+# The six DEFER criteria, named after the closed list in code-review/SKILL.md.
 _REVIEW_LEDGER_DEFER_CRITERIA=(
   orthogonal-scope
   coordinated-multi-pr-effort
   gold-plating-beyond-declared-user-surface
   contract-pinned-at-another-layer
   edge-case-below-current-scale
+  prose-the-reader-already-has
 )
 
 # The three round-cap consult verdicts, named after the verdict words in code-review/SKILL.md's round-cap section.

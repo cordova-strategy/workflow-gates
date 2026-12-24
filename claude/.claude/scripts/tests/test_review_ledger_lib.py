@@ -40,6 +40,7 @@ from transcript_analysis import author_outcome, ledger_dispositions
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._review_ledger_helpers import (  # noqa: E402
+    _DEFER_CRITERION_NAMES,
     CURRENT_SCHEMA_VERSION,
     ROUND_CAP_VERDICT_LISTING,
     ROUND_CAP_VERDICTS,
@@ -260,15 +261,13 @@ class TestValidateFlagsRejects:
         assert _DISPOSITION_LIST_MESSAGE in result.stderr
 
     @pytest.mark.parametrize("source", ["", "n/a"])
-    def test_a_defer_source_rejection_names_both_flags_and_all_five_criteria(self, source):
+    def test_a_defer_source_rejection_names_both_flags_and_every_criterion(self, source):
         result = _validate("DEFER", criterion=_CRITERION, source=source)
 
         assert result.returncode == 1
         assert "--source" in result.stderr and "--defer-criterion" in result.stderr
-        for criterion in (
-            "orthogonal-scope", "coordinated-multi-pr-effort", "gold-plating-beyond-declared-user-surface",
-            "contract-pinned-at-another-layer", "edge-case-below-current-scale",
-        ):
+        assert _DEFER_CRITERION_NAMES, "code-review/SKILL.md yielded no DEFER criteria, so the loop below would assert nothing"
+        for criterion in _DEFER_CRITERION_NAMES:
             assert criterion in result.stderr
 
 
