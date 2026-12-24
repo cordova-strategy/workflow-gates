@@ -117,6 +117,7 @@
     "simplify": "name-only",
     "review-pr": "name-only",
     "period-cost-report": "name-only",
+    "correction-labels": "name-only",
     "resume-context": "user-invocable-only",
     "repo-relocation": "name-only",
     "durable-text": "name-only",

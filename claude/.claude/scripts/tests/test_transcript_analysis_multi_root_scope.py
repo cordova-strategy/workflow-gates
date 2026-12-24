@@ -39,7 +39,6 @@ from transcript_analysis import (
 )
 
 from ._account_scope_helpers import (
-    ACTIVE_ACCOUNT_CLAUSE,
     ACTIVE_ROOT_SENTINEL,
     DECLARED_ROOT_SENTINEL,
     _sessions_args,
@@ -50,6 +49,7 @@ from ._audit_routing_helpers import _audit_routing_samples_args, _audit_routing_
 from ._cache_rebuild_helpers import _cache_rebuild_args
 from ._commit_gate_helpers import _gate_args
 from ._handoff_nudge_helpers import _rearm_backtest_args, _spend_over_threshold_args
+from ._root_count_helpers import ACTIVE_ACCOUNT_CLAUSE, ROOT_NOTE_NO_DECLARED_FILE
 from ._skill_helpers import _judgment_pair_args, _skill_inv_args, _skill_pair_args
 from ._subagent_helpers import _subagents_args
 from ._turn_shape_helpers import _turn_shape_args
@@ -150,7 +150,7 @@ class TestAllSubcommandsSingleRootHeader:
     per-root stderr progress line prints at one root (that line is gated on
     len(roots) > 1)."""
 
-    _HEADER_SUFFIX = "1 root (no ~/.claude/transcript-config-dirs declared))"
+    _HEADER_SUFFIX = f"{ROOT_NOTE_NO_DECLARED_FILE})"
 
     @pytest.mark.parametrize(
         "subcommand,header_name,cmd_func,args_factory",

@@ -21,7 +21,6 @@ from transcript_analysis import (
 )
 
 from ._account_scope_helpers import (
-    ACTIVE_ACCOUNT_CLAUSE,
     ACTIVE_ROOT_SENTINEL,
     DECLARED_ROOT_SENTINEL,
     NAMED_ACCOUNT_SENTINEL,
@@ -38,6 +37,7 @@ from ._handoff_nudge_helpers import (
     _handoff_signal_response_args,
     _write_signal_with_excerpt_session,
 )
+from ._root_count_helpers import ACTIVE_ACCOUNT_CLAUSE
 from ._session_signal_helpers import _branch_args
 from ._skill_helpers import _judgment_pair_args, _skill_inv_args
 from ._turn_shape_helpers import _turn_shape_holdout_samples_args, _turn_shape_samples_args

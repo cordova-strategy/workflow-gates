@@ -28,6 +28,7 @@ from ._pr_cost_helpers import (
     _spy_on_scans,
     _write_ledger_row_on_lock_acquire,
 )
+from ._pr_cost_record_helpers import _gh_pr_view_calls, _too_recently_merged_line
 from .conftest import _priced, _two_declared_roots, _write_jsonl
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
@@ -180,7 +181,7 @@ class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
         gh_pr_list_calls = [c for c in call_log if c[:3] == ["gh", "pr", "list"]]
-        gh_pr_view_calls = [c for c in call_log if c[:3] == ["gh", "pr", "view"]]
+        gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert len(gh_pr_list_calls) == 1
         assert len(gh_pr_view_calls) == 2
         for cmd in [*gh_pr_list_calls, *gh_pr_view_calls]:
@@ -227,7 +228,7 @@ class TestPrCostGheHostQualifiesGhRepoCalls:
         assert ["gh", "auth", "status", "--hostname", "acme-corp.ghe.com"] in call_log
 
         gh_pr_list_calls = [c for c in call_log if c[:3] == ["gh", "pr", "list"]]
-        gh_pr_view_calls = [c for c in call_log if c[:3] == ["gh", "pr", "view"]]
+        gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert len(gh_pr_list_calls) == 1
         assert len(gh_pr_view_calls) == 1
         for cmd in [*gh_pr_list_calls, *gh_pr_view_calls]:
@@ -800,8 +801,7 @@ class TestPrCostAllAccounts:
 
         assert not (acct_a / "pr-cost-ledger.tsv").exists()
         captured = capsys.readouterr()
-        assert "merged too recently" in captured.err
-        assert "skipped" in captured.err
+        assert _too_recently_merged_line(9, refused=False) in captured.err.splitlines()
         assert _all_accounts_summary_line(0, 2, 1, 1) in captured.out
 
     def test_all_accounts_on_a_single_declared_account_machine_is_a_no_op(

@@ -46,6 +46,7 @@ Widen only for a question that needs accounts beyond the active one, not as a ro
 | Where did a human push back on an AI review's output? | `judgment-pair` |
 | What prompts did I write, and where did I redirect Claude? | `user-input` |
 | Which replies corrected an agent, or which questions could I not answer? (yields a raw file, not an answer) | `correction-candidates`, only per the Caveats bullet's runbook |
+| What did I do in reply to agents, and which replies point at a problem in an agent's message? | `/correction-labels`, over the files `correction-candidates` wrote |
 | Is Opus spend doing Sonnet-tier code-read/write in parent sessions? | `audit-routing --since 35d --redact` |
 | Which lever costs the most in actual dollars — cache read/write, output, or input? | `cost --since 30d` |
 | How much does idle-gap prompt-cache TTL-expiry rebuild cost, and is it concurrent-session switching or real breaks? | `cache-rebuild --since 30d` |
@@ -96,7 +97,6 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 ## Caveats
 
 - The default scope of `fail-seq`, `subagents`, `pr-link` and the other commands that read every declared account union all config dirs in `~/.claude/transcript-config-dirs`. `docs/transcript-analysis.md`'s "Corpus scope: the declared-roots file" section lists the narrowed commands, which read the active account unless `--this-repo` or `--all-accounts` widens them.
-- Most subcommands print the resolved-scope header, even at one root or zero matches; `cost --summary` prints its own `Scope:` line instead — see "Scope confirmation" above.
 - Redaction differs by subcommand. Treat a subcommand's output as unredacted unless `docs/transcript-analysis.md` documents its redaction.
 - `--branches` filters records by `gitBranch` string only, never by project dir or root — under a multi-root scope it pools same-named branches across every declared account into one tally, with no per-account signal.
 - The `N failed` count is a coarse proxy: it matches any `N failed` in tool output, including pre-existing failures and intentional baseline runs. Treat the sequence view as the primary read; the aggregate rate is corroborating.
@@ -108,7 +108,7 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 - `judgment-pair` captures what the human said immediately after a review output. Tool-result turns, `isMeta` injections, `isCompactSummary` records, and task notifications between the review and the user reply are automatically skipped. Use `--out` to save output to a file for offline curation.
 - `--corrections-only` and `struggle` false-flag forwarded `<task-notification>` subagent-summary text as human corrections (see GH-752) — verify a flagged turn is inside an actual human message before treating it as one.
 - `correction-candidates` writes raw text to a file and classifies nothing. Run it only by following every step of `docs/transcript-analysis.md` § "Running on each machine" in order. A general go-ahead waives none.
-  - Never put the file's contents, or those of a hidden `.correction-candidates-*` temp file, in a session by Read, Grep, Bash or script beyond the runbook's own checks. An unarmed guard is no permission; a denial is final.
+  - Never put the file's contents, or those of a hidden `.correction-candidates-*` temp file, in a session by Read, Grep, Bash or script beyond the runbook's own checks and `/correction-labels`'s steps. An unarmed guard is no permission; a denial is final.
   - Keep everything the runbook's step 6 reports in the session, the header included: never put any of it in a commit, PR, issue, comment or handoff file.
 - `user-input` prints raw prompt text verbatim regardless of `--redact`, because no `--redact` implementation in this file scrubs message content. Review output before pasting it anywhere public.
 - `audit-routing --redact` remaps project names and session IDs to anonymized labels. That makes labels safe, not figures or the scope header (root count, raw `--projects` value); `docs/private-project-redaction.md` § "Publishing a tooling measurement" governs which figures reach a public issue.

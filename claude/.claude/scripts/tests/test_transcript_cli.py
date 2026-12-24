@@ -155,7 +155,7 @@ class TestConfigDirFlag:
 
 _REFUSING_SUBCOMMANDS_WITHOUT_THEIR_OWN_CONFIG_DIR_FLAG = (
     "cost-counts", "period-cost", "review-cost-by-size", "read-cost", "reviewer-reads",
-    "skill-reinjection", "routing-study",
+    "skill-reinjection", "routing-study", "correction-labels",
 )
 _SUBCOMMANDS_WITH_THEIR_OWN_CONFIG_DIR_FLAG = tuple(
     name for name in scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR
@@ -356,6 +356,7 @@ _SUBCOMMANDS_LACKING_A_SCOPE_FLAG = {
     "friction-count": {"--projects", "--this-repo"},
     "routing-guard": {"--projects", "--this-repo"},
     "routing-study": {"--projects", "--this-repo"},
+    "correction-labels": {"--projects", "--this-repo"},
 }
 
 
