@@ -862,7 +862,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     )
 
     if force and target_pr is None:
-        print("pr-cost: --force requires --pr (a correction targets exactly one PR)", file=sys.stderr)
+        print("pr-cost: --force requires --pr (with --record, --pr N selects PR N's head branch)", file=sys.stderr)
         sys.exit(1)
     # Precedes the format check below, because --record's machine identity
     # is generated, never operator-supplied. Firing first avoids giving a
@@ -1158,8 +1158,9 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 corpus_host=corpus_host, pinned_repo=pinned_repo, machine_identity=machine_identity, force=force,
                 window_days=window_days, now=now, exit_on_skip=target_pr is not None and not all_accounts,
             )
-            # A sole joinable PR is the one the branch resolves to, and the ok status skips the least, so this skips
-            # no PR that the call could make recordable.
+            # This skips no PR that the `gh pr view` call could make recordable.
+            # A sole joinable PR is always the one the branch resolves to.
+            # Passing the ok status skips no more than any other status would.
             if len(joinable_matches) == 1 and skip_unrecordable(joinable_matches[0], pr_cost_ledger._PR_COST_STATUS_OK):
                 continue
 
@@ -1429,7 +1430,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
     )
     p_pr_cost.add_argument(
         "--pr", type=int, metavar="N",
-        help="Target exactly one PR number instead of every branch with local corpus activity.",
+        help="With --record, select PR N's head branch instead of every branch with local corpus activity. Read mode ignores it.",
     )
     p_pr_cost.add_argument(
         "--machine-label", metavar="LABEL",

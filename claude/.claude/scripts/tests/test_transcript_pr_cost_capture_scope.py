@@ -33,7 +33,7 @@ from ._pr_cost_helpers import (
     _spy_on_scans,
     _stub_repo_slugs,
 )
-from ._pr_cost_record_helpers import _gh_pr_view_calls, _list_merged_prs, _viewed_pr_numbers
+from ._pr_cost_record_helpers import _gh_pr_view_calls, _stub_merged_prs, _viewed_pr_numbers
 from .conftest import _priced, _skill_block, _two_declared_roots, _write_jsonl
 
 _FOREIGN_SLUG = scope._path_to_project_slug("/home/user/foreign-repo")
@@ -561,7 +561,7 @@ class TestJoinGuardInTheBranchWalk:
         pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
         rows_before = _ledger_rows(_ledger_path_of(root))
         capsys.readouterr()
-        call_log = _list_merged_prs(monkeypatch, _fork_pr(2, "shared"), _merged_pr(1, "shared"))
+        call_log = _stub_merged_prs(monkeypatch, _fork_pr(2, "shared"), _merged_pr(1, "shared"))
 
         pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
 

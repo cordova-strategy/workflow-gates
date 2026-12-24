@@ -1,4 +1,4 @@
-"""Test helpers for a pr-cost --record run that more than one pr-cost test file uses."""
+"""New helpers that pr-cost --record tests share go here, because _pr_cost_helpers.py is at the line limit."""
 from __future__ import annotations
 
 import subprocess
@@ -18,7 +18,7 @@ def _gh_pr_view_calls(call_log: list[list[str]]) -> list[list[str]]:
     return [cmd for cmd in call_log if cmd[:3] == ["gh", "pr", "view"]]
 
 
-def _list_merged_prs(monkeypatch, *merged_prs: dict) -> list[list[str]]:
+def _stub_merged_prs(monkeypatch, *merged_prs: dict) -> list[list[str]]:
     call_log: list[list[str]] = []
     monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=list(merged_prs), call_log=call_log))
     return call_log

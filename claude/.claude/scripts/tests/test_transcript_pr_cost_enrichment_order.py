@@ -17,9 +17,10 @@ from ._pr_cost_helpers import (
     _pr_cost_args,
     _run_record,
     _sample_pr_cost_row,
+    _spy_on_scans,
 )
 from ._pr_cost_record_helpers import (
-    _list_merged_prs,
+    _stub_merged_prs,
     _too_recently_merged_line,
     _viewed_pr_numbers,
     _write_account_session,
@@ -41,12 +42,12 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
             fake_projects, tmp_path, monkeypatch, branches=("feature-a", "feature-b", "feature-c"),
         )
         captured_pr = _merged_pr(1, "feature-a")
-        _list_merged_prs(monkeypatch, captured_pr)
+        _stub_merged_prs(monkeypatch, captured_pr)
         _run_record(fake_projects)
         (captured_row,) = _ledger_rows(ledger_path)
         capsys.readouterr()
         too_recent_pr = {**_merged_pr(2, "feature-b"), "mergedAt": _ONE_DAY_BEFORE_NOW}
-        call_log = _list_merged_prs(monkeypatch, captured_pr, too_recent_pr, _merged_pr(3, "feature-c"))
+        call_log = _stub_merged_prs(monkeypatch, captured_pr, too_recent_pr, _merged_pr(3, "feature-c"))
 
         _run_record(fake_projects)
 
@@ -62,7 +63,7 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
         _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
         _run_record(fake_projects)
         capsys.readouterr()
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
 
         with pytest.raises(SystemExit) as exc_info:
             _run_record(fake_projects, pr=1)
@@ -74,7 +75,7 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
     @pytest.mark.parametrize("force", [False, True], ids=["unforced", "forced"])
     def test_a_too_recent_pr_target_exits_1_without_a_call(self, fake_projects, tmp_path, monkeypatch, capsys, force):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        call_log = _list_merged_prs(monkeypatch, {**_merged_pr(1, "feature-a"), "mergedAt": _ONE_DAY_BEFORE_NOW})
+        call_log = _stub_merged_prs(monkeypatch, {**_merged_pr(1, "feature-a"), "mergedAt": _ONE_DAY_BEFORE_NOW})
 
         with pytest.raises(SystemExit) as exc_info:
             _run_record(fake_projects, pr=1, force=force)
@@ -90,7 +91,7 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
         _run_record(fake_projects)
         (captured_row,) = _ledger_rows(ledger_path)
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
 
         _run_record(fake_projects, pr=1, force=True)
 
@@ -100,7 +101,7 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
 
     def test_a_pr_older_than_the_flags_as_of_window_is_fetched_and_recorded(self, fake_projects, tmp_path, monkeypatch):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        call_log = _list_merged_prs(monkeypatch, {**_merged_pr(1, "feature-a"), "mergedAt": _TWO_DAYS_BEFORE_NOW})
+        call_log = _stub_merged_prs(monkeypatch, {**_merged_pr(1, "feature-a"), "mergedAt": _TWO_DAYS_BEFORE_NOW})
 
         _run_record(fake_projects, asof_window_days=1)
 
@@ -116,9 +117,9 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
         for root in roots:
             _write_account_session(root)
         _enable_pr_cost(roots[0].parent)
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
         args = _pr_cost_args(record=True, all_accounts=True)
-        pr_cost._pr_cost_report(args, _NOW, roots)  # only the first account is opted in yet
+        pr_cost._pr_cost_report(args, _NOW, roots)
         first_ledger_bytes = first_ledger.read_bytes()
         _enable_pr_cost(roots[1].parent)
         call_log.clear()
@@ -134,8 +135,9 @@ class TestOneJoinablePrIsCheckedBeforeTheCall:
 
     def test_a_row_from_another_machine_only_still_leads_to_a_call_and_a_row(self, fake_projects, tmp_path, monkeypatch):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [_sample_pr_cost_row(pr_number=1, machine="ci1")])
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+        other_machine_row = _sample_pr_cost_row(host="github.com", repo="owner/repo", pr_number=1, machine="ci1")
+        pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [other_machine_row])
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
 
         _run_record(fake_projects)
 
@@ -150,7 +152,7 @@ class TestSharedHeadNameIsCheckedAfterTheCalls:
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
         _run_record(fake_projects)
         newer_pr = {**_merged_pr(2, "shared"), "mergedAt": "2026-01-05T00:00:00Z"}
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "shared"), newer_pr)
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "shared"), newer_pr)
 
         _run_record(fake_projects)
 
@@ -163,7 +165,7 @@ class TestSharedHeadNameIsCheckedAfterTheCalls:
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
         _run_record(fake_projects)
         newer_pr = {**_merged_pr(2, "shared"), "mergedAt": "2026-01-05T00:00:00Z"}
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "shared"), newer_pr)
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "shared"), newer_pr)
 
         _run_record(fake_projects, pr=1)
 
@@ -173,10 +175,46 @@ class TestSharedHeadNameIsCheckedAfterTheCalls:
     def test_a_too_recent_newest_pr_writes_no_row_for_the_older_one(self, fake_projects, tmp_path, monkeypatch, capsys):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
         too_recent_pr = {**_merged_pr(2, "shared"), "mergedAt": _ONE_DAY_BEFORE_NOW}
-        call_log = _list_merged_prs(monkeypatch, _merged_pr(1, "shared"), too_recent_pr)
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "shared"), too_recent_pr)
 
         _run_record(fake_projects)
 
         assert _viewed_pr_numbers(call_log) == ["1", "2"]
         assert _too_recently_merged_line(2, refused=False) in capsys.readouterr().err.splitlines()
         assert not ledger_path.exists()
+
+    def test_a_target_resolving_to_a_too_recent_pr_exits_1_after_the_calls_and_writes_no_row(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
+        too_recent_pr = {**_merged_pr(2, "shared"), "mergedAt": _ONE_DAY_BEFORE_NOW}
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "shared"), too_recent_pr)
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_record(fake_projects, pr=1)
+
+        assert exc_info.value.code == 1
+        assert _viewed_pr_numbers(call_log) == ["1", "2"]
+        assert _too_recently_merged_line(2, refused=True) in capsys.readouterr().err.splitlines()
+        assert not ledger_path.exists()
+
+    def test_a_target_resolving_to_a_captured_pr_exits_1_after_the_calls_without_a_round_scan(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
+        newer_pr = {**_merged_pr(2, "shared"), "mergedAt": "2026-01-05T00:00:00Z"}
+        _stub_merged_prs(monkeypatch, newer_pr)
+        _run_record(fake_projects)
+        ledger_bytes = ledger_path.read_bytes()
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "shared"), newer_pr)
+        spy = _spy_on_scans(monkeypatch)
+        capsys.readouterr()
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_record(fake_projects, pr=1)
+
+        assert exc_info.value.code == 1
+        assert _viewed_pr_numbers(call_log) == ["1", "2"]
+        assert _already_captured_line(2) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == ledger_bytes
+        assert spy.round_scans == []
