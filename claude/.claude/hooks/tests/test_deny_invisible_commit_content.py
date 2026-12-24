@@ -141,7 +141,7 @@ class TestDenyInvisibleCommitContent:
         BSD/macOS awk reads a NUL `RS` as paragraph mode, which resets quote state at the blank line, so the second
         commit's quote would flip the parity and mask the second `git commit`. The tail's quote is what makes this
         input discriminate: without it the commit stays visible whatever the separator. `/usr/bin/awk` is forced
-        ahead of any other awk, because only BSD awk tells SOH from NUL and the Ubuntu CI job's awk is not BSD awk.
+        ahead of any other awk, because only BSD awk tells SOH from NUL.
         """
         extra_env = awk_first_on_path_env(tmp_path / "bsd-awk-bin", SYSTEM_AWK_NAME)
         assert run_hook(

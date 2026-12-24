@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,8 +32,8 @@ from helpers import (
     extract_ci_detect_step_run_block,
     init_ci_detect_step_test_repo,
     install_shell_exec_guard,
+    path_with_failing_tool_shim,
     run_ci_detect_step,
-    write_arg_matching_exit_shim,
 )
 
 
@@ -231,15 +230,19 @@ class TestDetectStepFailOpenSetsChanged:
         )
 
     def test_pull_request_event_diffs_the_pull_request_base_and_head(self, tmp_path: Path):
-        """Both push values are the head SHA, so the push arm would see an empty diff and set changed=false."""
+        """`github.event.before` is the head SHA and `github.sha` names no commit, and the changed
+        file is asserted in the diff listing, so a misread cannot pass through the fail-open exit."""
         repo, base_sha, head_sha = init_ci_detect_step_test_repo(
             tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
         )
-        outputs = run_ci_detect_step(repo, head_sha, head_sha, pull_request_shas=(base_sha, head_sha))
-        assert outputs.get("changed") == "true", (
-            "Expected changed=true from the pull request's base and head SHAs; "
-            f"got outputs: {outputs}"
+        result, github_output = execute_ci_detect_step(
+            repo, head_sha, "unused-in-pull-request-branch", pull_request_shas=(base_sha, head_sha)
         )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "claude/.claude/CLAUDE.md" in result.stdout, (
+            f"Expected the diff of the pull request's base and head SHAs; got: {result.stdout}"
+        )
+        assert "changed=true" in github_output.read_text().splitlines()
 
 
     def test_rename_into_a_deny_listed_name_sets_changed_true(self, tmp_path: Path):
@@ -257,14 +260,13 @@ class TestDetectStepFailOpenSetsChanged:
 
     @pytest.mark.parametrize("failing_grep_flag", ["-E", "-vE"])
     def test_failing_grep_fails_the_step(self, tmp_path: Path, failing_grep_flag: str):
-        """Each case fails one of the two `grep` calls and runs the other for real."""
+        """Each case fails one of the two `grep` calls."""
         repo, base_sha, head_sha = init_ci_detect_step_test_repo(
             tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
         )
-        stub_dir = tmp_path / "stubs"
-        write_arg_matching_exit_shim(stub_dir / "grep", shlex.quote(shutil.which("grep")), failing_grep_flag, 2)
+        path_env = path_with_failing_tool_shim(tmp_path / "stubs", "grep", failing_grep_flag, 2)
 
-        result, github_output = execute_ci_detect_step(repo, base_sha, head_sha, path_prefix=stub_dir)
+        result, github_output = execute_ci_detect_step(repo, base_sha, head_sha, path_env=path_env)
 
         assert result.returncode != 0, result.stdout + result.stderr
         assert "changed=" not in github_output.read_text()

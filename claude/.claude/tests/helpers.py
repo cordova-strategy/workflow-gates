@@ -2950,6 +2950,9 @@ CI_MACOS_GATE_JOB_ID = "macos-gate-tests"
 CI_DETECT_STEP_ID = "detect"
 CI_PIN_GIT_STEP_ID = "pin-git"
 CI_PIN_SHFMT_STEP_ID = "pin-shfmt"
+CI_SHFMT_VERSION_ENV = "CI_SHFMT_VERSION"
+CI_SHFMT_PLATFORM_ENV = "CI_SHFMT_PLATFORM"
+CI_SHFMT_SHA256_ENV = "CI_SHFMT_SHA256"
 
 
 def ci_tests_workflow() -> dict:
@@ -3033,7 +3036,6 @@ def pin_step_calls_to(call_log: list[str], command: str) -> list[str]:
 
 
 def pin_step_call_arguments(call_line: str) -> list[str]:
-    """The arguments on one line of a pin-step stub log."""
     return re.findall(r"<([^>]*)>", call_line)
 
 
@@ -3078,8 +3080,8 @@ def run_pin_step_script(
 
 
 def extract_ci_detect_step_run_block() -> str:
-    """Pull the `run:` script for tests.yml's step with `id: detect` via
-    pyyaml, locating the step by id rather than regexing the YAML."""
+    """Pull the `run:` script for the step with `id: detect` in tests.yml's `test-slice` job
+    via pyyaml, locating the step by id rather than regexing the YAML."""
     return ci_test_slice_step(CI_DETECT_STEP_ID)["run"]
 
 
@@ -3105,9 +3107,7 @@ def substitute_ci_detect_step_expressions(
     test: the real Actions runner evaluates these expressions with its own
     expression engine before handing bash the resulting script, and that
     evaluator isn't available here, so plain string substitution stands in
-    for it. `base_sha` and `head_sha` are github.event.before and github.sha.
-    The event is `push` unless `pull_request_shas` gives a pull request's
-    base and head SHAs, which makes it `pull_request`.
+    for it.
     """
     event_name = "push" if pull_request_shas is None else "pull_request"
     unused_shas = ("unused-in-push-branch", "unused-in-push-branch")
@@ -3152,17 +3152,16 @@ def execute_ci_detect_step(
     head_sha: str,
     *,
     pull_request_shas: tuple[str, str] | None = None,
-    path_prefix: Path | None = None,
+    path_env: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
-    """Run the substituted detect script under bash; return (result, GITHUB_OUTPUT file)."""
     script = substitute_ci_detect_step_expressions(
         extract_ci_detect_step_run_block(), base_sha, head_sha, pull_request_shas=pull_request_shas
     )
     github_output = repo / "github_output.txt"
     github_output.write_text("")
     env = {**os.environ, "GITHUB_OUTPUT": str(github_output)}
-    if path_prefix is not None:
-        env["PATH"] = f"{path_prefix}{os.pathsep}{env['PATH']}"
+    if path_env is not None:
+        env["PATH"] = path_env
     result = subprocess.run(
         ["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True
     )
@@ -3172,7 +3171,6 @@ def execute_ci_detect_step(
 def run_ci_detect_step(
     repo: Path, base_sha: str, head_sha: str, *, pull_request_shas: tuple[str, str] | None = None
 ) -> dict[str, str]:
-    """Run the detect script, require exit 0, and parse GITHUB_OUTPUT."""
     result, github_output = execute_ci_detect_step(
         repo, base_sha, head_sha, pull_request_shas=pull_request_shas
     )
@@ -3187,7 +3185,7 @@ def run_ci_detect_step(
     return outputs
 
 
-def write_arg_matching_exit_shim(
+def _write_arg_matching_exit_shim(
     shim: Path, real_tool_command: str, arg_pattern: str, exit_status: int
 ) -> None:
     """Write an executable bash shim at `shim` that exits `exit_status` at once,
@@ -3217,7 +3215,7 @@ def _make_git_exiting_with_status(bin_dir: Path, arg_pattern: str, exit_status: 
     Callers must set REAL_GIT in the shim's environment to a real git
     binary path (e.g. via shutil.which("git"))."""
     shim = bin_dir / "git"
-    write_arg_matching_exit_shim(shim, '"$REAL_GIT"', arg_pattern, exit_status)
+    _write_arg_matching_exit_shim(shim, '"$REAL_GIT"', arg_pattern, exit_status)
     return shim
 
 
@@ -3289,7 +3287,7 @@ def path_with_failing_tool_shim(
     else:
         real_tool = shutil.which(tool)
         assert real_tool is not None, f"{tool} not found in PATH"
-        write_arg_matching_exit_shim(shim, shlex.quote(real_tool), arg_pattern, exit_status)
+        _write_arg_matching_exit_shim(shim, shlex.quote(real_tool), arg_pattern, exit_status)
     return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
 
 
@@ -4057,8 +4055,7 @@ def installed_locale_where(
     """The first installed UTF-8 locale under which bash's `bash_condition` holds for `probe_argument` (its `$1`).
     A test of a locale-dependent bash behaviour takes its locale from here, because `C.UTF-8` is not guaranteed to show it.
     With no such locale installed, fails under CI so a runner that lost its locale cannot lose the discrimination unnoticed.
-    Skips outside CI.
-    `absent_on_macos` declares that no macOS locale shows the behaviour, so CI on macOS skips it too.
+    `absent_on_macos` declares that no macOS locale shows the behaviour, so CI on macOS skips it.
     An empty locale list still fails there, because no locale was searched."""
     import pytest  # imported here because the module header keeps pytest out of the runtime imports
 

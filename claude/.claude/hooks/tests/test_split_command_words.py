@@ -8,10 +8,6 @@ status contract that only a real invocation can verify.
 
 Exit status contract: 0 success, 3 the input cannot be tokenized, 2 any other
 failure. Status 1 is never used.
-
-A case that depends on an xargs behavior asserts that precondition first, so a
-changed xargs fails with a message naming the assumption instead of a bare
-mismatch. A case whose behavior only GNU xargs has skips on any other xargs.
 """
 from __future__ import annotations
 

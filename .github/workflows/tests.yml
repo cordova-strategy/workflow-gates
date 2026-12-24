@@ -329,13 +329,12 @@ jobs:
         run: ruff check claude/.claude/ claude-skills/ plugins/ evals/
 
   # Runs the gate tests on macOS, so a macOS-only gate failure shows before merge.
-  # The job itself is never skipped, because `tests` fails on a skipped result. Its test steps skip when test-slice's do.
+  # The job itself is never skipped, because `tests` fails on a skipped result.
   macos-gate-tests:
     runs-on: macos-15
     # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
     timeout-minutes: 45
     env:
-      # The same parallelism dial as test-slice's.
       PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -354,7 +353,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.detect.outputs.changed == 'true'
         with:
-          # The same pin as test-slice's; test_ci_python_matches_dev_interpreter.py fails on a second minor.
+          # test_ci_python_matches_dev_interpreter.py fails on a second minor.
           python-version: '3.14'
 
       - name: Install dependencies
@@ -396,7 +395,7 @@ jobs:
           CI_SHFMT_SHA256: "4710ba8074a74334069719d5b82f8cb97532e5623bfe43ef7cdb3442101b9cb2"
         run: *install-pinned-shfmt
 
-      # Each `grep` line fails the step when that tool does not resolve to GNU's build. Under another `timeout`, the cases that depend on GNU behavior would skip.
+      # Under a non-GNU `timeout`, the cases that depend on GNU behavior would skip.
       # The first `command -v` line leaves a record of whether the gate tests ran against the system's BSD text and file tools, and which `realpath` builds resolved.
       - name: Report runner tool versions
         if: steps.detect.outputs.changed == 'true'
@@ -412,6 +411,7 @@ jobs:
           gh --version
           sysctl -n hw.ncpu
 
+      # The serial pass runs even when the parallel pass fails, so one run reports both.
       # The deselected tests compare the runner with the Ubuntu image test-slice runs on, and none runs a gate hook:
       # - test_ci_git_equals_the_floor and test_ci_bash_equals_the_floor require that image's git and bash versions.
       # - test_ci_runner_has_gnu_xargs and test_xargs_zero_composition_exits_nonzero_on_empty_input require GNU xargs, and macOS has BSD xargs.
@@ -428,7 +428,6 @@ jobs:
             --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs
             --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::test_xargs_zero_composition_exits_nonzero_on_empty_input
           )
-          # The serial pass runs even when the parallel pass fails, so one run reports both.
           status=0
           pytest "${gate_tests[@]}" -v -m "not timing" || status=1
           pytest "${gate_tests[@]}" -v -m timing -n0 || status=1

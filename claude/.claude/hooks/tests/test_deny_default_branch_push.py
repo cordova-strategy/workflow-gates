@@ -618,7 +618,6 @@ class TestBlankLineInTheCommand:
         """Guards the masker's record separator at the gate, with `/usr/bin/awk` forced ahead of any other awk on PATH.
 
         Only BSD awk reads a NUL `RS` as paragraph mode, so only the forced `/usr/bin/awk` can tell SOH from NUL.
-        The Ubuntu CI job runs a non-BSD awk, which treats both as an ordinary separator.
         """
         extra_env = awk_first_on_path_env(tmp_path / "bsd-awk-bin", SYSTEM_AWK_NAME)
         _assert_denied(

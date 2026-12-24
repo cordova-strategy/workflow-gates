@@ -374,7 +374,8 @@ class TestOverrides:
         assert pinning_test in selected[changed]
 
     def test_every_file_carrying_the_bash_floor_copy_selects_the_below_floor_tests(self):
-        """The Ubuntu CI job has no bash below the floor, so before a push only a local run checks these files under one."""
+        """The Ubuntu CI job has no bash below the floor, so only a machine that has one,
+        such as the macOS job's runner, checks these files under it."""
         repo_files = _real_repo_files()
         floor_copies = [path.relative_to(REPO_ROOT).as_posix() for path in FLOOR_COPIES]
         assert {"claude/.claude/hooks/_config.sh", "plugins/npm-semver/hooks/_lib.sh"} <= set(floor_copies)

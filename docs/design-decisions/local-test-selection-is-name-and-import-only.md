@@ -21,7 +21,7 @@ This supersedes the invariant that the set of paths for which `select-tests.py` 
 
 ## Why
 
-The selector it replaces mapped source trees to whole test directories, and ran the full suite for an empty diff, a global-trigger path, an unmapped path or a failed git lookup. A local run could therefore approach the full suite. CI's required `tests` check already runs the suite on every pull request that changes a file outside its `SKIP_REGEX` list of documentation and license files, so such a run adds little to what CI reports. Concurrent agent sessions multiply its cost. The check's Linux runners skip the macOS-only and below-floor-bash cases. Its macOS job runs only the hook, `lovable-cloud` plugin and Cursor adapter tests.
+The selector it replaces mapped source trees to whole test directories, and ran the full suite for an empty diff, a global-trigger path, an unmapped path or a failed git lookup. A local run could therefore approach the full suite. CI's required `tests` check already runs the suite on every pull request that changes a file outside its `SKIP_REGEX` list of documentation and license files, so such a run adds little to what CI reports. Concurrent agent sessions multiply its cost. The check's Linux runners skip the macOS-only and below-floor-bash cases.
 
 ## Accepted costs
 
@@ -29,7 +29,7 @@ The selector it replaces mapped source trees to whole test directories, and ran 
 - An edit to a document, or to a skill body without an override entry, selects no test of its own. No test pins the `allowed-tools` grant of `code-review`, `review-permissions` or `claude-hook-review`.
 - An override entry need not list every test that reads its file. CI runs the others, and the path is not printed as `left to CI` on their account.
 - The override table holds no `evals/` entry, and the completeness check in `test_named_tests.py` does not scan `evals/`. An `evals/` module whose tests carry another name selects none of them.
-- CI's macOS job runs only the hook, `lovable-cloud` plugin and Cursor adapter tests. No other test runs on macOS in CI.
+- CI's macOS job runs only the hook, `lovable-cloud` plugin and Cursor adapter tests.
 - Every pull request waits for a macOS runner before `tests` can report. One with a change outside `SKIP_REGEX` also waits for the job's test run.
 - The macOS job runs BSD coreutils apart from `timeout`, `sha256sum` and the `grealpath` fallback in the gates' path resolution, so the gnubin-first PATH that `README.md` § "Requirements" describes is not tested on macOS.
 - The macOS job skips cases that run elsewhere, among them:

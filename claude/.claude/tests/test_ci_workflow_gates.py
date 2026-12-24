@@ -14,7 +14,7 @@ The invariants:
   by its `-m` marker expression, Lint by `ruff check`;
 - the install step's `run:` is the one exemption from that literal, so an install-command edit needs no test
   edit, while its `name`, `if:` and every other key stay pinned;
-- exactly one step has the id `detect` and it carries no `if:`, so no leg can skip its change detection;
+- exactly one `test-slice` step has the id `detect` and it carries no `if:`, so no leg can skip its change detection;
 - every step whose `if:` reads `steps.detect` comes after the detect step, so the condition sees its output;
 - Lint runs in the `timing` leg only, so it reports once;
 - the legs named across the steps' `if:` conditions equal the matrix legs;
@@ -27,7 +27,8 @@ The invariants:
 - the aggregate step's `run:` body passes only when both jobs' results are `success`.
 
 The literals are change detectors: a deliberate edit to a job's keys, a `test-slice` work step's command
-(other than the install command, which its literal omits) or a macOS step updates them in the same change.
+(other than the install command, which its literal omits), a macOS step's keys or a `run:` body the macOS
+list compares updates them in the same change.
 Each structural check also runs against permanent negative fixtures, which show that the check reads
 the real workflow and can fail. A positive control, an install-command edit that must not raise,
 shows that the install step's `run:` exemption is live.
@@ -54,6 +55,9 @@ from helpers import (
     CI_MACOS_GATE_JOB_ID,
     CI_PIN_GIT_STEP_ID,
     CI_PIN_SHFMT_STEP_ID,
+    CI_SHFMT_PLATFORM_ENV,
+    CI_SHFMT_SHA256_ENV,
+    CI_SHFMT_VERSION_ENV,
     CI_TEST_SLICE_JOB_ID,
     PIN_STEP_LOGGING_STUB,
     REPO_ROOT,
@@ -93,7 +97,6 @@ _DETECT_ORDER_MESSAGE = "every step whose `if:` reads steps.detect must come aft
 _LEG_SET_MESSAGE = "legs named by step conditions differ from the matrix legs"
 _CONTINUE_ON_ERROR_MESSAGE = "test-slice steps must not set continue-on-error"
 
-# Every key and value of the jobs except the test-slice and macos-gate-tests steps and the aggregate step's `run:` body.
 _EXPECTED_JOBS_WITHOUT_STEP_BODIES = {
     CI_TEST_SLICE_JOB_ID: {
         "runs-on": "ubuntu-24.04",
@@ -545,18 +548,18 @@ gate_tests=(
   --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::\
 test_xargs_zero_composition_exits_nonzero_on_empty_input
 )
-# The serial pass runs even when the parallel pass fails, so one run reports both.
 status=0
 pytest "${gate_tests[@]}" -v -m "not timing" || status=1
 pytest "${gate_tests[@]}" -v -m timing -n0 || status=1
 exit "$status"
 """
 
-# Every macOS step in order, with every key it may carry. A `uses` value drops the action's commit SHA.
+# Every macOS step in order, with every key it may carry.
 # A `run:` body is left out where another test holds it:
 # - the detect and shfmt pin bodies equal test-slice's (test_ci_path_filter.py, test_shfmt_floor.py);
 # - the tool and version step bodies execute below.
-# test_shfmt_floor.py holds the pin step's env values, and test_ci_python_matches_dev_interpreter.py the Python version.
+# test_shfmt_floor.py checks the pin step's version, platform and digest form, and
+# test_ci_python_matches_dev_interpreter.py holds the Python version.
 _EXPECTED_MACOS_STEPS = [
     {"uses": "actions/checkout", "with": {"fetch-depth": 0, "persist-credentials": False}},
     {"name": "Detect which checks the diff needs", "id": CI_DETECT_STEP_ID},
@@ -574,7 +577,7 @@ _EXPECTED_MACOS_STEPS = [
         "name": "Install the pinned shfmt binary",
         "id": CI_PIN_SHFMT_STEP_ID,
         "if": _SHARED_GATE_CONDITION,
-        "env": ["CI_SHFMT_PLATFORM", "CI_SHFMT_SHA256", "CI_SHFMT_VERSION"],
+        "env": [CI_SHFMT_PLATFORM_ENV, CI_SHFMT_SHA256_ENV, CI_SHFMT_VERSION_ENV],
     },
     {"name": _VERSION_STEP_NAME, "if": _SHARED_GATE_CONDITION},
     {"name": _GATE_RUN_STEP_NAME, "if": _SHARED_GATE_CONDITION, "run": _EXPECTED_GATE_RUN_BODY},
@@ -670,8 +673,6 @@ def test_the_macos_step_check_rejects_a_job_that_could_report_green_without_test
         _assert_macos_steps_match_the_expected_list(macos_job)
 
 
-# `--prefix <formula>` prints a per-formula directory under STUB_BREW_ROOT.
-# `install` exits 1 when STUB_BREW_INSTALL_FAILS is set.
 _BREW_STUB = (
     PIN_STEP_LOGGING_STUB
     + """case "$1" in
@@ -735,7 +736,6 @@ _TOOLS_THE_VERSION_STEP_LOCATES = ("awk", "sed", "grep", "xargs", "stat", "date"
 def _run_version_step(
     tmp_path: Path, *, non_gnu_tool: str | None = None
 ) -> tuple[subprocess.CompletedProcess, Path]:
-    """Run the version step with real text tools and stubs for the rest; `non_gnu_tool` reports another vendor."""
     stub_dir = tmp_path / "stubs"
     stub_dir.mkdir()
     for tool in _TOOLS_THE_VERSION_STEP_LOCATES:
@@ -787,7 +787,6 @@ _CURSOR_ADAPTER_TEST_FILES = (
     "claude/.claude/scripts/tests/test_cursor_adapter_second.py",
 )
 
-# Exits 1 for the pass whose `-m` expression is STUB_PYTEST_FAILING_PASS.
 _PYTEST_STUB = (
     PIN_STEP_LOGGING_STUB
     + """previous=""
@@ -847,7 +846,8 @@ def test_the_macos_test_step_fails_when_either_pass_fails_and_still_runs_both(tm
 
 
 def test_every_check_the_macos_job_deselects_is_a_collected_test() -> None:
-    """pytest ignores a `--deselect` that matches nothing, so a renamed test would fail only on the macOS runner."""
+    """pytest ignores a `--deselect` that prefix-matches no node id (`pytest_collection_modifyitems` in
+    `_pytest/main.py`), so a renamed test would fail only on the macOS runner."""
     test_files = sorted({node_id.split("::")[0] for node_id in _UBUNTU_IMAGE_CHECKS})
 
     # Bounds a hung collection; no vendor value applies.

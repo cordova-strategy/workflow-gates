@@ -91,7 +91,7 @@ verdict = "split pending"
 seam = "Test-class families following the reader and writer halves of `_config.sh`: resolution (`TestExitCodeContract`, `TestLegacyPolarity`, `TestUnionSemantics`), writer (`TestConfigSet`, `TestConfigScaffold`) and memoization (`TestMemoization`, `TestMemoizationUnionBranch`)"
 
 ["claude/.claude/hooks/tests/test_deny_default_branch_push.py"]
-ceiling = 1152
+ceiling = 1151
 verdict = "split pending"
 seam = "Test-class families by push shape: `TestExplicitDestination`, `TestRefspecLessPush`, `TestRedirectingConfig`, `TestGhApi`, `TestAliases` and `TestFailClosed`"
 
@@ -479,7 +479,7 @@ verdict = "split pending"
 seam = "Scan-root and project scope (`resolve_scan_roots`, `_resolve_project_scope`, `_resolve_cost_roots`), scoped session iteration (`_iter_scoped_sessions`, `_iter_project_dir_sessions`), branch attribution (`_session_branch_context`, `_attributed_branch`, `_pre_branch_run`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4730
+ceiling = 4727
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 

@@ -36,8 +36,6 @@ from ._lib_sh_helpers import _LIB_SH, _run_lib_call
 
 _SPLITTER = HOOKS_DIR / "split-command-words.py"
 
-# Cases marked `requires_gnu_xargs` skip on any other xargs. On GNU, each asserts its xargs
-# precondition so a changed xargs fails there instead of on a bare mismatch.
 _GNU_XARGS_ASSUMPTION = "this case assumes GNU xargs behavior, which BSD xargs does not share"
 requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 

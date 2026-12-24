@@ -22,6 +22,9 @@ import pytest
 from helpers import (
     CI_MACOS_GATE_JOB_ID,
     CI_PIN_SHFMT_STEP_ID,
+    CI_SHFMT_PLATFORM_ENV,
+    CI_SHFMT_SHA256_ENV,
+    CI_SHFMT_VERSION_ENV,
     PIN_STEP_LOGGING_STUB,
     StubShfmt,
     ci_test_slice_job,
@@ -65,28 +68,28 @@ class TestMacosPinStep:
         assert _macos_pin_step()["run"] == _pin_step()["run"]
 
     def test_both_jobs_pin_the_same_version(self) -> None:
-        assert _macos_pin_step()["env"]["CI_SHFMT_VERSION"] == _pin_step_env()["CI_SHFMT_VERSION"]
+        assert _macos_pin_step()["env"][CI_SHFMT_VERSION_ENV] == _pin_step_env()[CI_SHFMT_VERSION_ENV]
 
     def test_each_job_names_its_own_release_platform(self) -> None:
-        assert _pin_step_env()["CI_SHFMT_PLATFORM"] == "linux_amd64"
-        assert _macos_pin_step()["env"]["CI_SHFMT_PLATFORM"] == "darwin_arm64"
+        assert _pin_step_env()[CI_SHFMT_PLATFORM_ENV] == "linux_amd64"
+        assert _macos_pin_step()["env"][CI_SHFMT_PLATFORM_ENV] == "darwin_arm64"
 
     def test_the_digest_is_a_quoted_lowercase_sha256_hex_literal_of_its_own(self) -> None:
-        pinned_digest = _macos_pin_step()["env"].get("CI_SHFMT_SHA256")
-        assert isinstance(pinned_digest, str), f"CI_SHFMT_SHA256 must be a quoted string, got {pinned_digest!r}"
+        pinned_digest = _macos_pin_step()["env"].get(CI_SHFMT_SHA256_ENV)
+        assert isinstance(pinned_digest, str), f"{CI_SHFMT_SHA256_ENV} must be a quoted string, got {pinned_digest!r}"
         assert re.fullmatch(r"[0-9a-f]{64}", pinned_digest), pinned_digest
-        assert pinned_digest != _pin_step_env()["CI_SHFMT_SHA256"]
+        assert pinned_digest != _pin_step_env()[CI_SHFMT_SHA256_ENV]
 
 
 class TestPinLiterals:
     def test_the_version_is_a_quoted_dotted_three_field_version(self) -> None:
-        pinned_version = _pin_step_env().get("CI_SHFMT_VERSION")
-        assert isinstance(pinned_version, str), f"CI_SHFMT_VERSION must be a quoted string, got {pinned_version!r}"
+        pinned_version = _pin_step_env().get(CI_SHFMT_VERSION_ENV)
+        assert isinstance(pinned_version, str), f"{CI_SHFMT_VERSION_ENV} must be a quoted string, got {pinned_version!r}"
         assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pinned_version), pinned_version
 
     def test_the_digest_is_a_quoted_lowercase_sha256_hex_literal(self) -> None:
-        pinned_digest = _pin_step_env().get("CI_SHFMT_SHA256")
-        assert isinstance(pinned_digest, str), f"CI_SHFMT_SHA256 must be a quoted string, got {pinned_digest!r}"
+        pinned_digest = _pin_step_env().get(CI_SHFMT_SHA256_ENV)
+        assert isinstance(pinned_digest, str), f"{CI_SHFMT_SHA256_ENV} must be a quoted string, got {pinned_digest!r}"
         assert re.fullmatch(r"[0-9a-f]{64}", pinned_digest), pinned_digest
 
 
@@ -112,7 +115,7 @@ class TestPinStepPlacement:
     def test_no_workflow_job_or_step_env_sets_the_install_dir_seam(self) -> None:
         workflow = ci_tests_workflow()
         assert any(
-            "CI_SHFMT_VERSION" in block for block in _env_blocks_of(workflow)
+            CI_SHFMT_VERSION_ENV in block for block in _env_blocks_of(workflow)
         ), "vacuous check: the pin step's env was not scanned"
         assert not _env_blocks_setting_the_install_dir_seam(workflow)
 
@@ -161,7 +164,7 @@ class TestInstallDirSeamScan:
     reason="CI-only: compares the pinned build to the runner's installed shfmt",
 )
 def test_ci_shfmt_equals_the_pin() -> None:
-    pinned_version = _pin_step_env()["CI_SHFMT_VERSION"]
+    pinned_version = _pin_step_env()[CI_SHFMT_VERSION_ENV]
     assert shutil.which("shfmt") == _CI_SHFMT_INSTALL_PATH, (
         f"CI resolves shfmt to {shutil.which('shfmt')!r}, "
         f"not the {_CI_SHFMT_INSTALL_PATH} the {CI_PIN_SHFMT_STEP_ID} step installs"
@@ -282,9 +285,9 @@ def _run_pin_step(
         "TMPDIR": str(tmp_path),
         "STUB_CURL_BODY": asset_text,
         "STUB_REAL_INSTALL": real_install,
-        "CI_SHFMT_VERSION": _FIXTURE_VERSION,
-        "CI_SHFMT_PLATFORM": _FIXTURE_PLATFORM,
-        "CI_SHFMT_SHA256": asset_digest,
+        CI_SHFMT_VERSION_ENV: _FIXTURE_VERSION,
+        CI_SHFMT_PLATFORM_ENV: _FIXTURE_PLATFORM,
+        CI_SHFMT_SHA256_ENV: asset_digest,
     }
     if not default_install_dir:
         env[_INSTALL_DIR_SEAM] = str(install_dir)
@@ -388,10 +391,10 @@ class TestPinStepRunBody:
         assert fetched_urls == [
             f"https://github.com/mvdan/sh/releases/download/v{_FIXTURE_VERSION}/shfmt_v{_FIXTURE_VERSION}_{_FIXTURE_PLATFORM}"
         ]
-        assert _pin_step_env()["CI_SHFMT_VERSION"] not in fetched_urls[0]
+        assert _pin_step_env()[CI_SHFMT_VERSION_ENV] not in fetched_urls[0]
 
     def test_a_digest_mismatch_exits_non_zero_names_the_check_and_makes_no_install_call(self, tmp_path: Path) -> None:
-        run = _run_pin_step(tmp_path, env_overrides={"CI_SHFMT_SHA256": _OTHER_DIGEST})
+        run = _run_pin_step(tmp_path, env_overrides={CI_SHFMT_SHA256_ENV: _OTHER_DIGEST})
 
         assert run.result.returncode != 0, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
@@ -427,7 +430,7 @@ class TestPinStepRunBody:
         assert pin_step_calls_to(run.call_log, "install") == [], run.call_log
         assert run.asset_shfmt.calls() == []
 
-    @pytest.mark.parametrize("missing_key", ["CI_SHFMT_VERSION", "CI_SHFMT_PLATFORM", "CI_SHFMT_SHA256"])
+    @pytest.mark.parametrize("missing_key", [CI_SHFMT_VERSION_ENV, CI_SHFMT_PLATFORM_ENV, CI_SHFMT_SHA256_ENV])
     def test_a_missing_key_exits_non_zero_naming_the_key_before_any_call(self, tmp_path: Path, missing_key: str) -> None:
         run = _run_pin_step(tmp_path, env_overrides={missing_key: ""})
 

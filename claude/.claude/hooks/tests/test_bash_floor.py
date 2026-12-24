@@ -338,8 +338,7 @@ def _floor_region(path: Path) -> str:
 
 class TestFloorCheckRegionAvoidsPost32Syntax:
     """Text-level tripwire: a bash below the floor can only be run where one is installed,
-    and the Ubuntu CI job has none, so these constructs would otherwise pass it and reach a user
-    as a parse error instead of the fix message.
+    and the Ubuntu CI job has none, so its behavioral tests miss these constructs.
 
     The module docstring lists the scanned and unscanned regions.
 
@@ -507,8 +506,8 @@ class TestCallersStopWhenConfigShFails:
 
 @requires_sub_floor_bash
 class TestCopiesUnderARealBelowFloorBash:
-    """Everything down to each copy's `return 1` must parse and run on the older bash,
-    which only a bash below the floor can show (macOS `/bin/bash` is one)."""
+    """A bash below the floor also returns 1 for a syntax error in a sourced file,
+    so `test_sourcing_returns_1` does not show that a copy parses."""
 
     @pytest.mark.parametrize("copy", _FLOOR_COPY_PARAMS)
     def test_sourcing_returns_1(self, copy: Path) -> None:
