@@ -12,7 +12,7 @@ A hand-marked sample of past findings, read privately by the owner, showed revie
 
 - It is one deny-list entry with evidence per finding, and ADDRESS stays the default. The declined exit rule was an allow-list: fix only three classes and defer the rest.
 - The criterion's conditions are in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". Its required quote is the evidence per finding, as the `declared:` quote is for criterion 3.
-- Each excluded shape comes from this repo's own record of what the exit rule missed.
+- Its exclusions follow the four findings that the exit rule would have skipped and the owner wanted fixed, listed in `docs/design-decisions/defect-class-exit-rule.md` § "What the hand check found".
 - Duplication stays ADDRESS, by the owner's choice.
 - Size and merge-blocking severity are not disposition axes, per the "Small" / "quick" / "cosmetic" / "non-blocking" / "advisory" bullet in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". A criterion that genuinely applies overrides that file's "Informational only" / "FYI" bullet.
 
