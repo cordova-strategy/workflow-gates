@@ -2,7 +2,7 @@
 routed, and /slash invocation tally, the _normalize_skill_name display-label
 helper, and its subparser registration.
 
-Imports corpus, render, review_rounds, and scope by module (attribute access,
+Imports render, review_rounds, and scope by module (attribute access,
 not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import argparse
 import sys
 from collections import defaultdict
 
-from transcript_analysis import corpus, render, review_rounds, scope
+from transcript_analysis import render, review_rounds, scope
 
 
 def _normalize_skill_name(raw: str) -> str:
@@ -110,7 +110,7 @@ def cmd_skill_invocation(args: argparse.Namespace) -> None:
                 sys.exit(2)
             session_iter = scope._iter_glob_scoped_sessions(roots, projects_arg, include_subagents)
         else:
-            session_iter = corpus.iter_sessions(roots[0], projects_arg, include_subagents=include_subagents)
+            session_iter = scope.iter_root_sessions(roots[0], projects_arg, include_subagents)
     else:
         session_iter = scope._iter_scoped_sessions(
             scope._repo_scoped_project_slugs(), include_subagents, roots=roots, branch_prefilter=branch_filter,

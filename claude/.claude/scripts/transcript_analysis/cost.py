@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import archived_sessions, corpus, pricing, redaction, render, scope, session_pricing
 
 # Printed as both render paths' first content line (see _cost_report).
 # The full report prints this sentence directly. --summary wraps it in
@@ -307,6 +307,29 @@ def _admitted_scope_holds_a_sidechain_turn(args: argparse.Namespace, roots: Sequ
     return False
 
 
+def _prefilter_skipped_a_usage_turn(
+    args: argparse.Namespace, roots: Sequence[Path] | None, branch_names: set[str] | None,
+) -> bool:
+    """Whether the branch prefilter skipped a session holding a usage-bearing assistant turn.
+
+    The `NO PRICED TURNS` notice needs to know the `--branches` filter left a turn out, and a session skipped
+    unparsed cannot say so.
+    Every such turn is outside the filter, because no `gitBranch` field of the session holds a filtered name.
+    """
+    prefilter = corpus._branch_prefilter(branch_names)
+    if prefilter is None:
+        return False
+    session_iter, _scope_label = scope._resolve_project_scope(
+        args, "cost", include_subagents=True, roots=roots, include_ancestor_sessions=True,
+    )
+    return any(
+        isinstance(rec, dict) and rec.get("type") == "assistant" and (rec.get("message") or {}).get("usage")
+        for jsonl, records in session_iter
+        if not prefilter.may_carry(jsonl, True)
+        for rec in records
+    )
+
+
 def _accumulate_per_account_turn(
     account_totals: dict, dollars_by_class: dict[str, float], token_counts: dict[str, int],
     turn_total: float, model: str,
@@ -520,20 +543,14 @@ def _print_branch_exclusion_diagnostic(
     Prints a full per-branch turn-count table: raw branch names under
     --no-redact, or deterministic sequential "branch-N" labels (sorted real-name order,
     mirroring project_repr_label's convention above) under the redact=True default.
-    "?" (unresolved branch) is never assigned a sequential label.
+    "?" (unresolved branch) and the detached-HEAD tag identify nothing, so neither gets a sequential label.
     """
     if not excluded_turns_by_branch:
         return
 
-    # "?" (the unresolved-branch sentinel) carries no identifying information,
-    # so it is never assigned a sequential label -- only real branch names are.
+    named_branches = excluded_turns_by_branch.keys() - {"?", scope._DETACHED_HEAD_BRANCH}
     sequential_labels = (
-        {
-            branch: f"branch-{i}"
-            for i, branch in enumerate(sorted(b for b in excluded_turns_by_branch if b != "?"), start=1)
-        }
-        if redact
-        else {}
+        {branch: f"branch-{i}" for i, branch in enumerate(sorted(named_branches), start=1)} if redact else {}
     )
 
     print("\n## Branch-filter exclusions\n")
@@ -672,6 +689,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # exits without paying for that scan.
     session_iter, scope_label = scope._resolve_project_scope(
         args, "cost", include_subagents=True, roots=roots, branch_prefilter=prefilter_names,
+        include_ancestor_sessions=True,
     )
 
     # Resolved once, outside the per-session loop below — _root_index_for_path
@@ -704,19 +722,23 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # printed only when nonzero -- not disclosed per-root the way the
     # (summary-mode-pruned) scan line below discloses it.
     total_transcripts_skipped = 0
+    # --this-repo's slugs and ancestor scope were already resolved (and cached
+    # on args) by _resolve_project_scope above.
+    this_repo_slugs = getattr(args, "_this_repo_slugs", None) if args.this_repo else None
+    ancestor_scope = getattr(args, "_this_repo_ancestor_scope", None) if args.this_repo else None
     if roots is not None:
         glob = scope._projects_glob(args)
-        # --this-repo's slugs were already resolved (and cached on args) by
-        # _resolve_project_scope above; passing them keeps this diagnostic
-        # scan repo-scoped instead of falling back to _projects_glob's "*".
-        this_repo_slugs = getattr(args, "_this_repo_slugs", None) if args.this_repo else None
+        # Passing the slugs keeps this diagnostic scan repo-scoped instead of
+        # falling back to _projects_glob's "*".
         for root in scan_roots:
             # Looked up via redact_ordinals, not enumerate()'s scan-order index —
             # the same physical root must read as the same account-N here as in
             # the report below, regardless of which order scan_roots iterates in.
             root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
             try:
-                scanned, skipped = scope._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
+                scanned, skipped = scope._scan_root_transcripts(
+                    root, glob, slugs=this_repo_slugs, ancestor_scope=ancestor_scope,
+                )
             except PermissionError as exc:
                 # str(exc) on a PermissionError typically embeds the offending
                 # path — suppressed under default redaction so a permission
@@ -776,7 +798,8 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # period_cost._accumulate_session's invalid_usage_records counter.
     invalid_usage_records = 0
     # Turn counts (not re-priced dollars) tallied per branch a --branches
-    # filter dropped a record for -- feeds _print_branch_exclusion_diagnostic below.
+    # filter dropped a record for -- feeds _print_branch_exclusion_diagnostic and --summary's
+    # NO PRICED TURNS line below.
     excluded_turns_by_branch: dict[str, int] = defaultdict(int)
     # Turns (and their priced dollars) the pre-branch step moved into the
     # --branches filter set from outside it -- feeds _PRE_BRANCH_MOVED_LINE.
@@ -787,18 +810,25 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # --since -- feeds the corpus-coverage warning after the loop below, so a
     # well-covered root can't mask a short one.
     root_earliest_ts: dict[int, float] = {}
+    # Root ordinals with an archived dated turn, for the account whose only dated turns are archived.
+    archived_dated_ordinals: set[int] = set()
     session_rows: list[dict] = []
     stale_models: set[str] = set()
     main_total = 0.0
     subagent_total = 0.0
     priced_session_count = 0
     priced_turn_count = 0
+    # Set when a priced session also had a turn left out as detached HEAD.
+    priced_session_has_head_exclusion = False
     # Feed pricing._warn_if_subagent_format_drift below -- unlike main_total/
     # subagent_total, total_sidechain_turns counts every isSidechain
     # assistant turn read (mirroring cmd_subagents' corpus_sidechain_turns),
     # not just priced ones, so an unpriced-model session can't mask drift.
     total_spawns = 0
     total_sidechain_turns = 0
+    # The cwd filter can drop a session's subagent turns and keep its spawns, which is the drift signature, so a
+    # session read under it feeds neither counter.
+    cwd_filtered_names = scope._ancestor_filtered_names(ancestor_scope, this_repo_slugs or ())
     # Keyed on (root_index_or_None, project_family) — see _project_family.
     project_totals: dict[tuple[int | None, str], float] = defaultdict(float)
     # One representative raw scoped_label per project_totals key, for redact
@@ -810,13 +840,15 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     for jsonl, records in session_iter:
         deduped_session = pricing._dedup_session(records)
         records = deduped_session.turns
-        total_spawns += deduped_session.subagent_spawns
-        total_sidechain_turns += deduped_session.sidechain_assistant_turns
+        if jsonl.parent.name not in cwd_filtered_names:
+            total_spawns += deduped_session.subagent_spawns
+            total_sidechain_turns += deduped_session.sidechain_assistant_turns
         raw_proj_label = redaction._derive_proj_label(jsonl)
         session_id = jsonl.stem[:12]
         if redact and not summary_mode:
             redaction._assign_session_redact_label(session_id, session_redact_map)
         session_total = 0.0
+        session_has_head_exclusion = False
 
         # Hoisted out of the by_project-only block below so the per-account
         # accumulator (turn loop, further down) has this session's ordinal
@@ -827,6 +859,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             account_ordinal = redact_ordinals[resolved_scan_roots[root_position]]
         elif single_root_ordinal is not None:
             account_ordinal = single_root_ordinal
+        session_is_archived = archived_sessions.scanned_archive_for(jsonl) is not None
 
         # Only needed when --branches is active. Built from the session's full records,
         # before the --since window, so a window never changes which entry is first.
@@ -841,12 +874,16 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
                 continue
             # Parsed and credited to root_earliest_ts unconditionally -- not gated on since_ts,
             # and not gated on session_pricing._usage_is_invalid below -- so root_earliest_ts reflects the
-            # corpus's actual earliest turn even when that turn's own usage is rejected for pricing.
+            # live corpus's actual earliest turn even when that turn's own usage is rejected for pricing.
+            # An archived turn credits archived_dated_ordinals instead, so it never moves the earliest live turn.
             rec_ts = corpus._parse_ts(rec.get("timestamp"))
             if account_ordinal is not None and rec_ts is not None:
-                earliest_so_far = root_earliest_ts.get(account_ordinal)
-                if earliest_so_far is None or rec_ts < earliest_so_far:
-                    root_earliest_ts[account_ordinal] = rec_ts
+                if session_is_archived:
+                    archived_dated_ordinals.add(account_ordinal)
+                else:
+                    earliest_so_far = root_earliest_ts.get(account_ordinal)
+                    if earliest_so_far is None or rec_ts < earliest_so_far:
+                        root_earliest_ts[account_ordinal] = rec_ts
 
             if since_ts is not None and (rec_ts is None or rec_ts < since_ts):
                 continue
@@ -857,6 +894,8 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
                 attributed_branch = scope._attributed_branch(rec, branch_context)
                 if attributed_branch is None or attributed_branch not in branch_filter:
                     excluded_turns_by_branch[attributed_branch or "?"] += 1
+                    if attributed_branch == scope._DETACHED_HEAD_BRANCH:
+                        session_has_head_exclusion = True
                     continue
                 # The attributed branch is in the filter here, so a timeline branch outside it
                 # means the pre-branch step moved the record in.
@@ -906,6 +945,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
 
         if session_total:
             priced_session_count += 1
+            priced_session_has_head_exclusion |= session_has_head_exclusion
             if not summary_mode:
                 if multi_root:
                     assert account_ordinal is not None
@@ -951,13 +991,20 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
         pricing._warn_if_subagent_format_drift(total_spawns, total_sidechain_turns)
 
     if since_ts is not None:
-        for ordinal, earliest_ts in sorted(root_earliest_ts.items()):
-            if earliest_ts - since_ts > _CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS:
-                root_label = f"account-{ordinal}" if redact else str(root_by_ordinal[ordinal].parent)
+        for ordinal in sorted(root_earliest_ts.keys() | archived_dated_ordinals):
+            root_label = f"account-{ordinal}" if redact else str(root_by_ordinal[ordinal].parent)
+            earliest_ts = root_earliest_ts.get(ordinal)
+            if earliest_ts is None:
                 print(
-                    f"WARNING: cost: {root_label}: earliest turn found is {render._fmt_date(earliest_ts)},"
+                    f"WARNING: cost: {root_label}: no live turn found"
+                    " — only sessions in the branch-records archive, if one is set up, are counted."
+                )
+            elif earliest_ts - since_ts > _CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS:
+                earliest_date = render._fmt_date(earliest_ts)
+                print(
+                    f"WARNING: cost: {root_label}: earliest live turn found is {earliest_date},"
                     f" more than 1 day after the requested --since window start ({render._fmt_date(since_ts)})"
-                    " — this root's local corpus does not fully cover the requested window."
+                    f" — before {earliest_date}, only sessions in the branch-records archive, if one is set up, are counted."
                 )
 
     grand_total = sum(class_totals.values())
@@ -1018,7 +1065,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
         # The caption print below fails on non-UTF-8 ref-name bytes only when stdout uses strict error handling.
         # Under a C/POSIX locale or PYTHONUTF8=1 the raw byte is emitted instead.
         branch_clause = _summary_scope_branch_clause(branch_filter)
-        print(f"\nScope: this repository only, {branch_clause}. This account only, {title_since}.\n")
+        print(f"\nScope: this repository (matched by directory path), {branch_clause}. This account only, {title_since}.\n")
         _print_scan_coverage_table(
             total_transcripts_scanned, total_transcripts_skipped, priced_session_count, priced_turn_count,
         )
@@ -1074,6 +1121,24 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             )
 
     _print_excluded_spend_banner(unpriced_tokens, total_unpriced_tokens, markdown=summary_mode, share_only=share_only)
+
+    # These two lines go into a public PR body, so they name no branch and no count.
+    if summary_mode and priced_turn_count == 0 and (
+        excluded_turns_by_branch or (prefilter_active and _prefilter_skipped_a_usage_turn(args, roots, prefilter_names))
+    ):
+        print(
+            "\nNO PRICED TURNS — the branch filter left turns out and none of the remaining turns was priced, so"
+            " the zero totals below do not show that this work cost nothing, and any zero review-round or"
+            " subagent-spawn count in this section does not show that none ran. Ask the PR author to run the full"
+            " report locally to check the branch exclusions.\n"
+        )
+    # Only the detached-HEAD tag triggers this line, because a session holding another branch's turns is ordinary.
+    if summary_mode and priced_session_has_head_exclusion:
+        print(
+            "\nTURNS ON NO BRANCH — at least one session in the totals below also has turns recorded on no branch,"
+            " and the totals leave those turns out. Ask the PR author to run the full report locally to check the"
+            " branch exclusions.\n"
+        )
 
     # Early return, not a flag threaded through the printers below — keep this immediately after the
     # last share-only-safe print so any dollar/token print added later stays unreachable under --share-only.

@@ -43,6 +43,7 @@ from typing import NamedTuple, NoReturn
 
 import _config
 from transcript_analysis import (
+    archived_sessions,
     author_outcome,
     corpus,
     denials,
@@ -169,9 +170,8 @@ _RECORDER_HOOK_BASENAME = "record-session-config-keys.sh"
 _RECORDER_HOOK_PATH = f"~/.claude/hooks/{_RECORDER_HOOK_BASENAME}"
 _HOOK_SUCCESS_ATTACHMENT_TYPE = "hook_success"
 
-_CONFIG_READER_NOTICE = (
-    "routing-guard: the config reader reported a problem; its message is withheld because it can name a path"
-)
+_CONFIG_READER_NOTICE_TAIL = "the config reader reported a problem; its message is withheld because it can name a path"
+_CONFIG_READER_NOTICE = f"{_COMMAND}: {_CONFIG_READER_NOTICE_TAIL}"
 _LOOPS_ONLY_NOTE = (
     "the file holds loops and no key states; delete it and capture again while the branch's sessions are inside retention"
 )
@@ -561,13 +561,13 @@ def _read_opt_in(config_dir: Path) -> _OptInOutcome:
     return _OptInOutcome.OPTED_IN if enabled else _OptInOutcome.NOT_OPTED_IN
 
 
-def _classify_capture_opt_in(config_dir: Path) -> _OptInOutcome:
+def _classify_capture_opt_in(config_dir: Path, reader_notice: str = _CONFIG_READER_NOTICE) -> _OptInOutcome:
     """`_config` prints the config file's path and part of a rejected line to stderr, so one fixed notice stands in for it."""
     reader_stderr = io.StringIO()
     with contextlib.redirect_stderr(reader_stderr):
         outcome = _read_opt_in(config_dir)
     if reader_stderr.getvalue():
-        print(_CONFIG_READER_NOTICE, file=sys.stderr)
+        print(reader_notice, file=sys.stderr)
     return outcome
 
 
@@ -939,15 +939,23 @@ def _branch_key_states(
 def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
     """The slugs come from `git worktree list` in the cwd, so a cwd outside this checkout's worktrees would read
     that repo's transcripts.
+
+    A removed worktree's project dir, on disk or in the account's transcript archive, is read by name through
+    `scope._RepoProjectDirMatcher`.
     """
-    slugs = scope._repo_scoped_project_slugs(_COMMAND)
-    if scope._path_to_project_slug(str(_CHECKOUT_ROOT)) not in slugs:
+    worktree_paths = scope._repo_worktree_paths(_COMMAND)
+    if _CHECKOUT_ROOT not in {Path(path).resolve() for path in worktree_paths}:
         _refuse(
             f"{_COMMAND}: --capture must run from a worktree of the checkout holding this script;"
             " run it from a worktree of that checkout",
             1,
         )
-    counts = scope._repo_project_dir_counts(slugs, [root], scan_gaps=scan_gaps)
+    slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
+    archives = scope.resolve_transcript_archives([root])
+    # Recording an unreadable root here is what refuses a root under an unsearchable parent.
+    # `_scan_sessions` lists the root again through `scope._iter_scoped_sessions` and records it a second time.
+    # The scan-gap counter is read only for truthiness, so that double count is harmless.
+    counts = scope._repo_project_dir_counts(slugs, [root], archives, scan_gaps=scan_gaps)
     return _CaptureScope(slugs, counts.live + counts.unlisted)
 
 
@@ -1565,7 +1573,7 @@ def _run_capture(args: argparse.Namespace) -> None:
     if scan_gaps:
         _refuse(
             f"{_COMMAND}: part of the scan root could not be read, so a capture could silently miss records;"
-            " restore read access and re-run. Nothing was published",
+            f" restore read access and re-run. Nothing was published. {archived_sessions.ARCHIVE_GAP_NOTE}",
             2,
         )
 

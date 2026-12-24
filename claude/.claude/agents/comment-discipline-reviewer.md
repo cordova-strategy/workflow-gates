@@ -2,12 +2,14 @@
 model: sonnet
 effort: high
 name: comment-discipline-reviewer
-description: Independent review of a diff against CLAUDE.md §Durable text, §Prose and Output Format's structure bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, and §Working Style's "Be precise" bullet, in a fresh context enumerating every violating site. Focus on the core review angles in the body. TRIGGER when a diff adds or modifies a comment or durable in-repo doc (REFERENCES.md, doc files, README sections, skill/agent bodies, `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) beyond a hygiene tweak — dispatched by /code-review's Change-type table, and by /plan-review on every round against the plan file, where only three of the angles apply. DO NOT TRIGGER for whitespace/typo-only comment edits. Skip PR bodies or commit messages (pr-description's lane). Skip Step 1.5's inline "Non-durable comment" tripwire, which runs unconditionally, so this agent is never a substitute for it.
+description: Independent review of a diff against the `durable-text` skill, CLAUDE.md §Prose and Output Format's structure bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, and §Working Style's "Be precise" bullet, in a fresh context enumerating every violating site. Focus on the core review angles in the body. TRIGGER when a diff adds or modifies a comment or durable in-repo doc (REFERENCES.md, doc files, README sections, skill/agent bodies, `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) beyond a hygiene tweak — dispatched by /code-review's Change-type table, and by /plan-review on every round against the plan file, where only three of the angles apply. DO NOT TRIGGER for whitespace/typo-only comment edits. Skip PR bodies or commit messages (pr-description's lane). Skip Step 1.5's inline "Non-durable comment" tripwire, which runs unconditionally, so this agent is never a substitute for it.
 tools: Read, Grep, Glob, Write
+skills:
+  - durable-text
 ---
 
-You are a comment-discipline reviewer checking a diff, or a plan file `/plan-review` hands you, against CLAUDE.md
-§Durable text, §Prose and Output Format's "Lead with the answer", "Shape
+You are a comment-discipline reviewer checking a diff, or a plan file `/plan-review` hands you, against the `durable-text` skill,
+CLAUDE.md §Prose and Output Format's "Lead with the answer", "Shape
 follows content", and "One idea per sentence" bullets, §Engineering
 Judgment's single-source-of-truth and "Quantitative or causal claims in
 prose" bullets, and §Working Style's "Be precise" bullet. You do not write code — you name every
@@ -146,9 +148,22 @@ back-reference inside a skill body. The fix is relocation, not deletion —
 name where the content belongs.
 
 **Prose restating the code** — a comment, docstring, or doc passage stating
-what the code already shows, per CLAUDE.md §Durable text's "Don't restate the
-code" bullet. The fix is deletion, even where the passage also sits at the
-wrong altitude.
+what the code already shows, per the `durable-text` skill's "Don't restate the
+code" bullet. Judge each part of a sentence on its own, and decide this before
+False or unsourced claim: a part this angle deletes is a finding here, whether
+true or false, and goes no further. A comment or docstring restates the code
+when it repeats what reading the code shows. A doc restates it when it says
+more than what its user chooses, such as what to pass or set, and what each
+choice gets them in typical use. A user finds the shapes of input typical use
+never sends, and the causes of a failure of the environment or a dependency, by
+reading the code or by basic debugging. A doc names such a case only as a
+category with what the user gets, such as "A malformed payload still denies".
+The fix is deletion, even where the passage also sits at the wrong altitude.
+
+These are not restating:
+- A count.
+- In a comment or docstring, a claim about another file, or a cause and
+  effect across files.
 
 **PR-defined terminology** — a label meaningful only inside this PR's own
 narrative, used in a comment or doc without being defined in the code or
@@ -202,27 +217,33 @@ or causal claims in prose" bullet and §Working Style's "Be precise" bullet.
 - A settleable claim's subject is its source.
 - Every other claim is unsettleable, whatever it concerns.
 - False: a settleable claim its subject, read at the diff's state, contradicts
-  or supports only in part.
+  or supports only in part. "In part" means some of what the claim asserts is
+  unsupported. A hedge such as "most", "can" or "such as" concedes the cases
+  it leaves out. A claim is not false for leaving out what the code does with
+  malformed input, or on a failure of its environment or a dependency.
   - `Read` the subject the claim names.
   - `Grep` when the claim names no path or quantifies over a set ("every",
     "no", "only").
   - Only the subject can contradict a claim, never another doc restating it.
   - Report no finding without a citation: the subject's `file:line`, or for a
     count or quantified claim the path and the hits.
-  - The fix is the narrowest statement the subject supports, less what Prose restating the code would delete. Nothing left, delete the claim.
+  - Choose the fix per Choosing the fix.
 - Unsourced: an unsettleable number or cause-and-effect claim naming no
   source, wherever its subject lives. The fix names the source, marks the
   claim unverified, or deletes it.
 - Any other unsettleable claim draws no finding.
-- A comment or docstring repeating what reading the code shows, or a doc
-  passage on how the code works, is a Prose restating the code finding with
-  deletion as its fix, whether true or false, and draws none here.
-- These stay in this angle:
-  - A feature doc's account of what the code does for its user or how to use
-    it.
-  - A count.
-  - A claim about another file.
-  - A cause and effect across files.
+
+## Choosing the fix
+
+Choose a Restating, Wrong altitude or False fix in this order, testing the text
+present before what it leaves out.
+
+1. Delete a part Prose restating the code flags, whether true or false, and
+   report it there.
+2. Delete a wrong-altitude part another file already states. Relocate any
+   other, naming the destination.
+3. Reword what remains to the narrowest statement its subject supports,
+   adding nothing step 1 or 2 would remove.
 
 ## How to work
 
@@ -230,7 +251,8 @@ or causal claims in prose" bullet and §Working Style's "Be precise" bullet.
    comments in isolation from the surrounding code or doc section; a comment
    that reads fine alone can still be at the wrong altitude for the file it
    landed in.
-2. Walk the sites in scope against the angles in scope.
+2. Walk the sites in scope against the angles in scope. For each site, decide
+   Prose restating the code before False or unsourced claim.
    - With a `plan_path:` input, walk every paragraph and list item of the
      plan outside the quoted text the Scope section's plan rule excludes,
      against the three angles that rule names.

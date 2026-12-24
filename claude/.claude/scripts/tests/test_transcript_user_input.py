@@ -5,7 +5,7 @@ import pytest
 from transcript_analysis import user_input
 
 from ._session_signal_helpers import _ui_user, _user_input_args
-from .conftest import _asst, _write_jsonl
+from .conftest import _PROJ_LABEL_PREFIX, _asst, _write_jsonl
 
 
 class TestCmdUserInput:
@@ -120,7 +120,7 @@ class TestCmdUserInput:
         ])
         user_input.cmd_user_input(_user_input_args(redact=True))
         out = capsys.readouterr().out
-        assert "private-project-1" in out
+        assert f"{_PROJ_LABEL_PREFIX}1" in out
         assert "testrepo" not in out
         assert "keep this project name private" in out
 
@@ -370,7 +370,7 @@ class TestCmdUserInput:
         user_input.cmd_user_input(_user_input_args(redact=True))
         out = capsys.readouterr().out
         assert "### claude-config ·" in out
-        assert "### private-project-1 ·" in out
+        assert f"### {_PROJ_LABEL_PREFIX}1 ·" in out
 
     def test_scope_project_count_collapses_worktree_dir_into_main_repo(self, fake_projects, capsys):
         """A repo's main checkout and its own linked worktree are one repo, not two --

@@ -54,6 +54,21 @@
 #     runs, such as the hook scripts under ~/.claude/hooks/.
 #   - Writes by the main session, and by agents outside the plan-writer
 #     registry, are out of scope.
+#   - A plan-writer's Bash calls are outside this gate's tool scope.
+#     deny-reviewer-tree-mutation.sh checks them at its own cooperative tier, not as this gate's backstop.
+#     The allow-verdict gaps in that gate's Known gaps list stay open to a plan-writer.
+#     Such a shape can change any file the user can write.
+#     Under the Cursor adapter, a Delete call reaches the hooks as `rm`, one of those shapes.
+#     Three routes also reach past this gate's own confinement:
+#       - A hard link a plan-writer creates under .claude/plans/ passes this gate's path check, as any hard link there does regardless of when it was created.
+#         An Edit to that link changes the linked file only if the Edit tool writes in place, which is unverified.
+#       - A create verb deny-reviewer-tree-mutation.sh does not inspect, such as `touch`, `install` or `dd of=`, can make a new file under .claude/plans/.
+#         This gate then sees an existing file, so its bar on an Edit that names a missing file does not stop a later Edit there.
+#       - A nested `claude -p` session carries no agent identity, so no agent-keyed gate, this one included, sees its calls.
+#         Its payload carries no `agent_id`, per `enforce-marker-script-shape.sh`'s header.
+#         Whether the plan-writer's `tools:` line bounds it is unverified.
+#     plan-architect.md's Bash paragraphs are the current mitigation.
+#     They carry a subset of the persona scratch rules.
 #
 # Exit codes:
 #   0      — allow (no opinion)

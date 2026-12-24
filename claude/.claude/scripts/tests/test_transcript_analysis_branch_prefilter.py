@@ -6,6 +6,15 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import cli, corpus, cost, pricing, review_rounds, review_trace, scope
 
+from ._transcript_archive_helpers import (
+    SECOND_MTIME_NS,
+    SECOND_STAMP,
+    beside_name,
+    build_archive_home,
+    make_config_dir,
+    write_archive_file,
+    write_live_session,
+)
 from .conftest import (
     _PRICING_INTEGRITY_MARKER,
     _agent_use,
@@ -358,3 +367,39 @@ def test_attributed_branches_are_tags_from_the_sessions_own_records(tmp_path, sh
     for branch in sorted(event_branches):
         assert branch in own_tags, f"{shape}: event branch {branch!r} is no record's gitBranch"
         assert corpus._branch_prefilter({branch}).may_carry(jsonl, True) is True, f"{shape}: {branch!r} skipped"
+
+
+class TestArchivedSessions:
+    """The archive arm of `scope._iter_scoped_sessions` applies the prefilter to the generation it would read."""
+
+    _SLUG = "-repo-main"
+
+    def _scoped_sessions(self, config_dir: Path):
+        return list(scope._iter_scoped_sessions(
+            [self._SLUG], False, [config_dir / "projects"], branch_prefilter={_FILTERED_BRANCH},
+        ))
+
+    def test_a_session_whose_filtered_branch_is_only_in_the_newer_generation_is_kept(self, tmp_path, monkeypatch):
+        config_dir = make_config_dir(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_archive_file(home, config_dir, f"{self._SLUG}/s.jsonl", [_asst(_MODEL, branch="main")])
+        write_archive_file(
+            home, config_dir, f"{self._SLUG}/{beside_name('s.jsonl', SECOND_STAMP)}",
+            [_asst(_MODEL, branch=_FILTERED_BRANCH)], SECOND_MTIME_NS,
+        )
+
+        sessions = self._scoped_sessions(config_dir)
+
+        assert [{rec["gitBranch"] for rec in records} for _jsonl, records in sessions] == [{_FILTERED_BRANCH}]
+
+    def test_an_archived_copy_of_a_live_session_the_prefilter_skipped_is_skipped_too(self, tmp_path, monkeypatch):
+        config_dir = make_config_dir(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_live_session(config_dir, self._SLUG, "twin", [_asst(_MODEL, branch="other-branch")])
+        write_archive_file(home, config_dir, f"{self._SLUG}/twin.jsonl", [_asst(_MODEL, branch="other-branch")])
+        spies = _ReadSpies(monkeypatch)
+
+        sessions = self._scoped_sessions(config_dir)
+
+        assert sessions == []
+        assert spies.read == []

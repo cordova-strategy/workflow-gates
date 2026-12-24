@@ -1337,11 +1337,8 @@ _DRY_RUN_REPO_DIR_PLACEHOLDER = Path("<repo-dir-not-provided>")
 
 
 def main() -> int:
-    # Same rationale as msmr.main(): a `claude -p` child leads its own
-    # session, so a terminal hangup never reaches it. This routes
-    # SIGHUP/SIGTERM down the same KeyboardInterrupt path that kills the
-    # child's process group. `nohup` starts the process with SIGHUP
-    # ignored, which must stand or a detached run would abort at logout.
+    # SIGHUP and SIGTERM become KeyboardInterrupt, so a hangup or kill also kills the `start_new_session` child.
+    # An ignored SIGHUP, as under `nohup`, stays ignored.
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
         signal.signal(signal.SIGHUP, signal.default_int_handler)
     signal.signal(signal.SIGTERM, signal.default_int_handler)

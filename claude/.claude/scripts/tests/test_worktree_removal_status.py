@@ -14,6 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from ._worktree_probe_helpers import no_git_reason
 from .conftest import (
     _break_worktree_git_link,
     _commit,
@@ -230,7 +231,7 @@ class TestWorktreeWithoutGitFileReportsReasonNotEnclosingRepoState:
         result = _run_script(local)
 
         assert result.returncode == 0, result.stderr
-        assert f"Status: could not be determined ({wt_path} has no .git)" in result.stdout
+        assert f"Status: could not be determined ({no_git_reason(wt_path)})" in result.stdout
         assert "Verdict: could not be determined; inspect this worktree manually." in result.stdout
 
     def test_dirty_enclosing_checkout_is_not_reported_as_the_worktrees_state(self, tmp_path):
@@ -242,7 +243,7 @@ class TestWorktreeWithoutGitFileReportsReasonNotEnclosingRepoState:
 
         assert result.returncode == 0, result.stderr
         status_line = next(line for line in result.stdout.splitlines() if line.startswith("Status:"))
-        assert status_line == f"Status: could not be determined ({wt_path} has no .git)"
+        assert status_line == f"Status: could not be determined ({no_git_reason(wt_path)})"
         assert "main-checkout-dirty.txt" not in result.stdout
 
 

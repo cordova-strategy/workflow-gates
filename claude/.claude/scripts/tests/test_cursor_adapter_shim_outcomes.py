@@ -44,6 +44,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     make_shim_env,
     read_log_lines,
     recorded_tool_paths,
+    recorded_tool_paths_without_wrapper,
     recording_probe_script,
     run_shim,
     shell_pre_payload,
@@ -439,6 +440,8 @@ FAILURE_OUTCOME_TOKENS = frozenset(
         "stdin-read",
         "pin-check",
         "hook-output-cap",
+        "unattributed",
+        "active-set-unreadable",
     }
 )
 # The tokens of calls that succeed or are skipped.
@@ -460,6 +463,9 @@ NON_FAILURE_OUTCOME_TOKENS = frozenset(
         "pin-no-host",
         "pin-unchanged",
         "pin-check-ok",
+        "attribution",
+        "no-parent",
+        "unattributed-pass",
     }
 )
 LOGGED_OUTCOME_TOKENS = FAILURE_OUTCOME_TOKENS | NON_FAILURE_OUTCOME_TOKENS
@@ -629,12 +635,8 @@ class TestShimFailureOutcomes:
         assert _probe_ran(tmp_path)
         assert output == {}
 
-    @staticmethod
-    def _tool_paths_without_wrapper() -> dict:
-        return {name: path for name, path in recorded_tool_paths().items() if name not in ("timeout", "gtimeout")}
-
     def test_a_record_naming_the_wrapper_only_under_gtimeout_runs_the_hook(self, tmp_path: Path) -> None:
-        tool_paths = {**self._tool_paths_without_wrapper(), "gtimeout": _recorded_wrapper()}
+        tool_paths = {**recorded_tool_paths_without_wrapper(), "gtimeout": _recorded_wrapper()}
         env = make_shim_env(tmp_path, tool_paths=tool_paths)
         output, _ = _run_probe(tmp_path, shell_pre_payload(_workspace(tmp_path), "echo hi"), env=env, matcher="Bash")
         assert _probe_ran(tmp_path)
@@ -643,7 +645,7 @@ class TestShimFailureOutcomes:
     def test_a_record_naming_both_wrappers_runs_the_hook_under_timeout(self, tmp_path: Path) -> None:
         refusing_wrapper = write_hook_script(tmp_path / "refusing-gtimeout", "exit 97\n")
         tool_paths = {
-            **self._tool_paths_without_wrapper(),
+            **recorded_tool_paths_without_wrapper(),
             "timeout": _recorded_wrapper(),
             "gtimeout": str(refusing_wrapper),
         }
@@ -814,10 +816,26 @@ class TestShimArguments:
         assert arguments is not None
         assert arguments.contract_version == ""
 
-    @pytest.mark.parametrize(("mode", "parses"), [("hook", False), ("pin", True), ("pin-check", True), ("classify", True)])
+    @pytest.mark.parametrize(
+        ("mode", "parses"),
+        [("hook", False), ("pin", True), ("pin-check", True), ("classify", True), ("attribution", True)],
+    )
     def test_only_hook_mode_requires_a_script(self, mode: str, parses: bool) -> None:
         arguments = SHIM_MODULE.parse_arguments(hook_args("PreToolUse", mode=mode))
         assert (arguments is not None) is parses
+
+    @pytest.mark.parametrize(
+        "script",
+        ["hooks/gate.sh", "./gate.sh", pytest.param("", id="empty")],
+    )
+    @pytest.mark.parametrize("mode", ["pin", "pin-check", "classify", "attribution"])
+    def test_a_mode_that_does_not_require_a_script_rejects_one_that_is_not_an_absolute_path(
+        self, mode: str, script: str
+    ) -> None:
+        """The control is the same command line with an absolute script, which parses, so the refusal is the script's."""
+        absolute_script = "/opt/.claude/hooks/gate.sh"
+        assert SHIM_MODULE.parse_arguments(hook_args("PreToolUse", script=absolute_script, mode=mode)) is not None
+        assert SHIM_MODULE.parse_arguments(hook_args("PreToolUse", script=script, mode=mode)) is None
 
     def test_a_hook_mode_command_line_with_an_empty_script_is_rejected(self) -> None:
         assert SHIM_MODULE.parse_arguments(hook_args("PreToolUse", script="")) is None
@@ -841,6 +859,13 @@ class TestShimArguments:
     ) -> None:
         env = make_shim_env(tmp_path)
         args = hook_args("PreToolUse", script=script, fail_closed=fail_closed)
+        result = run_shim(env, shell_pre_payload(_workspace(tmp_path), "ls"), args, cwd=_scratch(tmp_path))
+        assert (result.returncode, result.stdout, result.stderr) == (1, b"", b"")
+        assert read_log_lines(env)[-1]["out"] == "usage"
+
+    def test_a_relative_script_given_to_classify_mode_is_a_usage_outcome(self, tmp_path: Path) -> None:
+        env = make_shim_env(tmp_path)
+        args = hook_args("PreToolUse", script="hooks/gate.sh", mode="classify")
         result = run_shim(env, shell_pre_payload(_workspace(tmp_path), "ls"), args, cwd=_scratch(tmp_path))
         assert (result.returncode, result.stdout, result.stderr) == (1, b"", b"")
         assert read_log_lines(env)[-1]["out"] == "usage"

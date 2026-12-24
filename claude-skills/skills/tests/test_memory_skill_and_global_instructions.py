@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 
 from _skill_md_helpers import (
     _GLOBAL_CLAUDE_MD,
@@ -12,9 +11,9 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import HOOKS_DIR
+from helpers import IDENTITY_MARKER_RELATIVE_PATH, REDACTION_OPTIN_MARKER_RELATIVE_PATH
 
-_SHARED_HOOK_LIB = HOOKS_DIR / "_lib.sh"
+_IDENTITY_CHECK_COMMAND = f"git cat-file -e HEAD:{IDENTITY_MARKER_RELATIVE_PATH} && echo identity-ok"
 
 
 class TestMemorySkillSectionOrdinalCrossReferences:
@@ -108,9 +107,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         return " ".join(self._step_section(_skill_body("memory-store-audit"), step_number).split())
 
     def _block_containing(self, step_number: int, phrase: str) -> str:
-        """The one paragraph or top-level bullet of a step containing `phrase`, whitespace-collapsed.
-
-        Pinning a clause inside its own block keeps it from being satisfied by
+        """Pinning a clause inside its own block keeps it from being satisfied by
         the same words elsewhere in the step.
         """
         raw_blocks = re.split(r"\n\s*\n|\n(?=- )", self._step_section(_skill_body("memory-store-audit"), step_number))
@@ -185,30 +182,38 @@ class TestMemoryStoreAuditGatePauseWiring:
 
     def test_step_3_pauses_per_migrate_and_restricts_the_destination(self):
         step_3 = self._normalized_step(3)
-        assert "One `AskUserQuestion` per `migrate`, immediately before the edit" in step_3
+        assert (
+            "One `AskUserQuestion` per `migrate`, immediately before the edit, showing the repo, the file, "
+            "and the exact text."
+        ) in step_3
         assert "No batching and no approve-all." in step_3
-        assert "no interactive session to answer, means no edit" in step_3
+        assert "No answer, or no interactive session to answer, means no edit." in step_3
         assert "The repo that owns the source store" in step_3
         assert "Any other destination downgrades that row to *keep*" in step_3
 
     def test_step_3_names_the_claude_config_destination_and_its_redaction_pointer(self):
-        """The `claude-config` migrate destination and the rule that text bound
-        for it passes the file-as-issue Redaction rule first are both the only
-        redaction control on that path, so both are pinned."""
         step_3 = self._normalized_step(3)
         assert "The `claude-config` checkout" in step_3
-        assert "Text bound for `claude-config` passes the Redaction rule" in step_3
+        assert (
+            "Text bound for `claude-config` passes the Redaction rule in Step 2's `file as issue` verdict "
+            "before it is drafted."
+        ) in step_3
 
     def test_step_4_pauses_per_issue_immediately_before_filing(self):
         step_4 = self._normalized_step(4)
-        assert "One `AskUserQuestion` per issue, immediately before its `gh issue create` call" in step_4
+        assert (
+            "One `AskUserQuestion` per issue, immediately before its `gh issue create` call, showing the exact "
+            "title, the exact contents of the body file, the target repo as `gh repo view --json nameWithOwner` "
+            "resolves it, and the login from sub-step 1, and asking the engineer to check title and body for "
+            "private-project-identifying content and to confirm that repo is the one they mean to file on."
+        ) in step_4
         assert "No batching and no approve-all." in step_4
-        assert "no interactive session to answer, means no filing" in step_4
+        assert "No answer, or no interactive session to answer, means no filing." in step_4
 
     def test_step_4_verifies_cwd_separately_and_never_combines_cd_or_repo_flags(self):
-        """The cwd check is the sole enabler of the redaction scan, so it runs as
-        its own step before each filing call, and no `cd` or `-R`/`--repo`
-        shares the filing command."""
+        """The cwd check runs as its own step before each filing call. A `cd` or
+        `-R`/`--repo` would file somewhere other than the checkout the checks
+        verified, so none shares the filing command."""
         step_4 = self._normalized_step(4)
         assert "Verify cwd as its own step before every filing call, not only the first" in step_4
         assert "this session must have started inside that checkout" in step_4
@@ -277,6 +282,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert "`--body-file` comes before `--title`" in step_4
         assert "`mktemp -d -t memory-audit.XXXXXX`" in step_4
         assert "Write the body to `body.md` in the directory it prints" in step_4
+        assert "Make no further write to that file between approval and filing." in step_4
         assert "Remove the body file and its directory once the item is filed or declined" in step_4
         assert "before stopping on a failed call" in step_4
 
@@ -290,26 +296,31 @@ class TestMemoryStoreAuditGatePauseWiring:
         assert command_shape, "Step 4 no longer shows the gh issue create command shape"
         assert command_shape.group(1).index("--body-file") < command_shape.group(1).index("--title")
 
-    def test_step_4_origin_check_reuses_the_shared_helper(self):
-        """Step 4's filing guard must share the redaction hook's origin predicate."""
+    def test_step_4_checks_the_claude_config_identity_marker(self):
+        """Step 4's filing guard reads the identity marker at HEAD."""
         step_4 = self._normalized_step(4)
-        assert "`bash -c '. ~/.claude/hooks/_lib.sh && _lib_origin_names_claude_config . && echo origin-ok'`" in step_4
-        assert "The origin check must print `origin-ok`" in step_4
+        assert f"`{_IDENTITY_CHECK_COMMAND}`" in step_4
+        assert "The identity check must print `identity-ok`" in step_4
         assert "remote.origin.url" not in step_4, "Step 4 must not keep its own origin-URL read"
         assert "must contain `claude-config`" not in step_4
 
-    def test_step_4_origin_check_helper_is_defined_by_the_shared_lib(self):
-        """The skill names the helper; a rename in _lib.sh alone would make every filing downgrade to keep."""
-        origin_check = re.search(
-            r"bash -c '\. ~/\.claude/hooks/_lib\.sh && (\w+) \. && echo origin-ok'", self._normalized_step(4)
+    def test_step_4_downgrades_to_keep_in_the_sub_step_that_runs_the_identity_check(self):
+        """A missing marker only downgrades through the failed-check clause, so that clause
+        must sit in the numbered sub-step that holds the identity command."""
+        chunks = re.split(r"\n(?=\d+\. )", self._step_section(_skill_body("memory-store-audit"), 4))
+        sub_steps = {int(re.match(r"\d+", chunk).group()): " ".join(chunk.split()) for chunk in chunks[1:]}
+        identity_ordinals = [ordinal for ordinal, text in sub_steps.items() if _IDENTITY_CHECK_COMMAND in text]
+        assert identity_ordinals == [1], f"the identity command sits in sub-steps {identity_ordinals}, expected [1]"
+        assert (
+            "If any check fails, or you cannot tell, downgrade the item to *keep* plus a report line"
+            in sub_steps[1]
         )
-        assert origin_check, "Step 4 no longer shows the `_lib.sh` origin-check command"
-        helper_name = origin_check.group(1)
-        result = subprocess.run(
-            ["bash", "-c", '. "$1" && declare -F "$2"', "_", str(_SHARED_HOOK_LIB), helper_name],
-            capture_output=True, text=True, check=False,
-        )
-        assert result.returncode == 0, f"{_SHARED_HOOK_LIB} does not define {helper_name}: {result.stderr}"
+
+    def test_what_holds_these_gates_says_step_4_does_not_confirm_the_optin_marker(self):
+        """Passing Step 4 does not imply the redaction scan is armed, and the skill must say so."""
+        holds_these_gates = self._block_containing(7, "**What holds these gates.**")
+        assert f"`{REDACTION_OPTIN_MARKER_RELATIVE_PATH}`" in holds_these_gates
+        assert "does not confirm that marker" in holds_these_gates
 
     def test_step_6_pauses_per_file_and_quarantines_instead_of_removing(self):
         """The per-file pause and the move-not-remove rule are the two controls
@@ -317,7 +328,7 @@ class TestMemoryStoreAuditGatePauseWiring:
         step_6 = self._normalized_step(6)
         assert "one `AskUserQuestion` per file, immediately before its move" in step_6
         assert "No batching and no approve-all." in step_6
-        assert "no interactive session to answer, means no move" in step_6
+        assert "No answer, or no interactive session to answer, means no move." in step_6
         assert "rather than removing it" in step_6
         assert "never overwrite" in step_6
         assert "`rm`" not in step_6, "Step 6 must move to quarantine, never remove"

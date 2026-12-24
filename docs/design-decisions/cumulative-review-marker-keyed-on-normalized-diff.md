@@ -89,6 +89,8 @@ The weakened key is tolerable because no hook reads the `cumulative-review` mark
 
 A false `live` skips the cumulative pass in `ready-for-review` step 3. The skill's prose enforces that skip, and no hook does. The `ready-for-review` write arm of `marker.sh` records only the HEAD sha and does not consult the `cumulative-review` marker.
 
+`marker.sh resume ready-for-review` is the one non-hook consumer whose false `live` re-activates a hook-honored marker: the ready-for-review active-bypass marker, which releases a push. Its threat-model tier review verdict is that this widens nothing. A false `live` there, from any residual above, releases only what an unchecked re-activation already releases: `deactivate` then `activate` after a lapse, or a bare `activate` in a session continued under a new session id. The backstops are the CI and human review that cover step 3's cache skip. The verdict holds only while such an unchecked re-activation of equal reach exists. A change that narrows the `activate` or `deactivate` route makes `resume`'s match the push boundary of an `irreversible`-tier gate, and needs a fresh tier review.
+
 `test_no_hook_references_the_cumulative_review_value_helpers` in `test_hook_alignment.py` is a tripwire on direct references: it fails if a hook references `_lib_cumulative_review_value` or `_lib_cumulative_diff_hash`. It does not detect a hook that shells out to `marker.sh status` or reads `cumulative-review-markers/`, because neither names either helper. It does not detect a future `_lib.sh` wrapper, because `_all_hook_files()` excludes `_lib.sh`.
 
 ## Weakened claims elsewhere

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Trimmed shared helper library for lovable-cloud plugin hooks.
-# Source this file (do NOT invoke it). Contains only the two helpers needed
-# by PreToolUse gate hooks in this plugin: _lib_jq and
-# _lib_parse_tool_input_or_deny. No git helpers, no marker helpers.
+# Source this file (do NOT invoke it). Contains only the helpers needed
+# by PreToolUse gate hooks in this plugin: _lib_resolve_timeout_binary,
+# _lib_jq and _lib_parse_tool_input_or_deny. No git helpers, no marker helpers.
 
 # A plugin cannot source across the plugin boundary, so this block duplicates claude/.claude/hooks/_config.sh's.
 # test_bash_floor.py pins the copies together.
@@ -25,16 +25,28 @@ if ! _bash_version_meets_floor "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"; then
   return 1
 fi
 
+# A plugin cannot source across the plugin boundary, so this function duplicates claude/.claude/hooks/_config.sh's.
+# test_timeout_binary_lookup.py pins the copies together.
+_lib_resolve_timeout_binary() {
+  if command -v timeout >/dev/null 2>&1; then
+    _LIB_TIMEOUT_BINARY=timeout
+  elif command -v gtimeout >/dev/null 2>&1; then
+    _LIB_TIMEOUT_BINARY=gtimeout
+  else
+    _LIB_TIMEOUT_BINARY=""
+    return 1
+  fi
+}
+
 # Backstop against a hung jq (~5s, not a per-fire latency budget).
-# Cites guard-settings-session-keys.sh's git_capped 5s precedent.
-# Fallback to bare jq when timeout(1) is absent (BSD/macOS default).
-# install.sh warns about missing timeout at onboarding time.
+# Cites guard-settings-session-keys.sh's _lib_capped 5s precedent.
+# Fallback to bare jq when neither timeout(1) nor gtimeout(1) is on PATH (stock macOS with no coreutils).
 # Security implication: on BSD/macOS without coreutils, a stalled or
 # replaced jq binary can hold a gate hook open indefinitely. The harness's
 # own hook timeout (if any) then governs — not this wrapper.
 _lib_jq() {
-  if command -v timeout >/dev/null 2>&1; then
-    timeout 5 jq "$@"
+  if _lib_resolve_timeout_binary; then
+    "$_LIB_TIMEOUT_BINARY" 5 jq "$@"
   else
     jq "$@"
   fi

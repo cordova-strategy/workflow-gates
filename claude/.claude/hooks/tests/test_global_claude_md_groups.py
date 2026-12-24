@@ -86,8 +86,6 @@ _PLACEMENTS = [
     ("attribution", "**Attribute to the engineer only what they said.**", "core"),
     ("destructive-action-confirm", "flag the risk and confirm the approach", "core"),
     ("stopping", "Stop when the work is genuinely blocked", "core"),
-    ("durable-text-rules", "**No PR-defined terminology**", "core"),
-    ("dont-restate-the-code", "**Don't restate the code.**", "core"),
     # Rules a dispatched agent needs.
     ("dispatch-denial", "**Dispatching cannot clear a denial your child inherits.**", "core"),
     (
@@ -98,6 +96,9 @@ _PLACEMENTS = [
     ("think-through-before-writing", "Think through your proposed approach", "core"),
     ("worktree-edit-write-targeting", "Edit and Write must also target the worktree path", "core"),
     ("script-first-bash-recipes", "**Script-first for multi-step Bash recipes;", "core"),
+    # point-at-received-content sits in Agent Core; global-claude-md-agent-core-and-main-session-groups.md says why.
+    ("point-at-received-content", "**Point only at content your reader received.**", "core"),
+    ("dispatcher-receives-only-return", "a dispatcher receives only your return", "core"),
     # Main-session-only bullets.
     (
         "autonomous-shipping",

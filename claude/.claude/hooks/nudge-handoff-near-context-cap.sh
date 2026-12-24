@@ -103,6 +103,7 @@ CONFIG_DIR=$(_lib_config_dir) || CONFIG_DIR=""
 # fetched 2026-08-03; re-verify by 2026-11-03.
 # Verified 200k: Haiku 4.5, Sonnet 4.5, Opus 4.5, Opus 4.1. Verified 1M:
 # Fable 5, Mythos 5, Opus 5, Opus 4.8/4.7/4.6, Sonnet 5, Sonnet 4.6.
+# Verified 1M, fetched 2026-12-21: Opus 5.5, Opus 5.6, Sonnet 5.5, Sonnet 5.6.
 # An unlisted ID takes the 1M default; see docs/handoff-nudge.md for why.
 # Each arm requires an exact match or a trailing "-" (dated-snapshot suffix),
 # not a bare trailing "*", so a longer numeral (claude-opus-4-10) can't
@@ -662,10 +663,9 @@ fi
 # This glob idiom mirrors scripts/marker.sh's own enumeration
 # (marker.sh:435-437) instead of maintaining a second, separate list of
 # skill names.
-# The whole block is wrapped in _lib_capped_for like every other external
-# call on this hook's fire path, since up to five marker directories, each
-# probed via _lib_active_bypass_marker_live's own subshell/cat/kill -0,
-# could otherwise chain 10-15 uncapped subprocess spawns in the worst case.
+# The whole block is wrapped in _lib_capped_for, since
+# _lib_active_bypass_marker_live can spawn several subprocesses per marker
+# directory and nothing else caps the loop's total.
 # Every label but "handoff" reads through the unrefreshing base predicate, a
 # status-only read for this hook's SKILLS_FIELD display. "handoff" alone
 # refreshes on read; see docs/hooks.md's "Gate deadlock recovery" section for

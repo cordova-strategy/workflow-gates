@@ -14,6 +14,9 @@ from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
     LARGE_MULTILINE_TAIL,
+    READY_FOR_REVIEW_ACTIVATE_COMMAND,
+    READY_FOR_REVIEW_DEACTIVATE_COMMAND,
+    READY_FOR_REVIEW_RESUME_COMMAND,
     SCRIPTS_DIR,
     build_path_without,
     run_hook,
@@ -25,6 +28,7 @@ from helpers import edit_input as _edit_input
 from helpers import multiedit_input as _multiedit_input
 from helpers import write_input as _write_input
 
+from ._review_ledger_helpers import _clean_args
 from .conftest import _review_ledger_path, _seed_session
 
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
@@ -111,15 +115,16 @@ TILDE_MARKER_SHAPES = [
     "~/.claude/scripts/marker.sh write review-pr",
     "~/.claude/scripts/marker.sh write verification",
     "~/.claude/scripts/marker.sh activate plan-review",
-    "~/.claude/scripts/marker.sh activate ready-for-review",
+    READY_FOR_REVIEW_ACTIVATE_COMMAND,
     "~/.claude/scripts/marker.sh activate respond-pr",
     "~/.claude/scripts/marker.sh activate memory-skill",
     "~/.claude/scripts/marker.sh activate handoff",
     "~/.claude/scripts/marker.sh deactivate plan-review",
-    "~/.claude/scripts/marker.sh deactivate ready-for-review",
+    READY_FOR_REVIEW_DEACTIVATE_COMMAND,
     "~/.claude/scripts/marker.sh deactivate respond-pr",
     "~/.claude/scripts/marker.sh deactivate memory-skill",
     "~/.claude/scripts/marker.sh deactivate handoff",
+    READY_FOR_REVIEW_RESUME_COMMAND,
     "~/.claude/scripts/marker.sh clear-stale",
     "~/.claude/scripts/marker.sh clear-stale --dry-run",
     "~/.claude/scripts/marker.sh resolve-session-id",
@@ -306,6 +311,8 @@ class TestEnforceMarkerScriptShape:
             "~/.claude/scripts/marker.sh write plan-review&&~/.claude/scripts/marker.sh deactivate plan-review",
             # clear-stale participating in a chain
             "~/.claude/scripts/marker.sh write code-review && ~/.claude/scripts/marker.sh clear-stale",
+            # resume participating in a chain
+            f"~/.claude/scripts/marker.sh write cumulative-review && {READY_FOR_REVIEW_RESUME_COMMAND}",
         ],
     )
     def test_valid_marker_chains_allowed(self, command):
@@ -314,6 +321,12 @@ class TestEnforceMarkerScriptShape:
     # ------------------------------------------------------------------ #
     # Marker→marker chains — denied boundary cases                       #
     # ------------------------------------------------------------------ #
+
+    def test_resume_of_a_skill_other_than_ready_for_review_denied(self):
+        reason = run_hook_reason(
+            ENFORCE_MARKER_SCRIPT_SHAPE_HOOK, bash_input("~/.claude/scripts/marker.sh resume plan-review")
+        )
+        assert reason is not None and "marker.sh invocation denied" in reason
 
     def test_chain_deactivate_write_only_skill_denied(self):
         """code-review is write-only; deactivate code-review is not a valid shape."""
@@ -452,6 +465,10 @@ class TestEnforceMarkerScriptShape:
 
     def test_write_verification_extra_arg_denied(self):
         cmd = "~/.claude/scripts/marker.sh write verification extra"
+        assert run_hook(ENFORCE_MARKER_SCRIPT_SHAPE_HOOK, bash_input(cmd)) == "deny"
+
+    def test_resume_extra_arg_denied(self):
+        cmd = f"{READY_FOR_REVIEW_RESUME_COMMAND} extra"
         assert run_hook(ENFORCE_MARKER_SCRIPT_SHAPE_HOOK, bash_input(cmd)) == "deny"
 
     def test_status_extra_arg_denied(self):
@@ -805,8 +822,8 @@ MARKER_SPLIT_BY_QUOTES = '~/.claude/scripts/mark""er.sh'
 # Representative members of _LIB_NO_GATE_RELEASE_AGENTS. The full-roster
 # coverage lives in test_lib_payload_matchers.py against the array itself; these exercise the
 # hook end-to-end for an implementer, a stack specialist, the security
-# reviewer, and a harness built-in.
-NO_GATE_RELEASE_AGENTS = ["code-writer", "staff-sdet", "ciso-reviewer", "Explore"]
+# reviewer, a plan-writer, and a harness built-in.
+NO_GATE_RELEASE_AGENTS = ["code-writer", "staff-sdet", "ciso-reviewer", "plan-architect", "Explore"]
 
 # Agent types that may release a review gate. general-purpose/claude keep the
 # documented delegation escape hatch: both carry the full tool set, so they
@@ -866,6 +883,16 @@ class TestGateReleaseAuthority:
             )
             == "deny"
         )
+
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
+    def test_resume_denied_for_no_release_agents(self, agent_type):
+        """`resume` re-activates the same active-bypass marker `activate` writes."""
+        reason = run_hook_reason(
+            ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+            bash_input(READY_FOR_REVIEW_RESUME_COMMAND, agent_type=agent_type),
+        )
+        assert reason is not None
+        assert f"the '{agent_type}' agent cannot release a review gate" in reason
 
     @pytest.mark.parametrize(
         "command",
@@ -987,6 +1014,16 @@ class TestGateReleaseAuthority:
             run_hook(
                 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
                 bash_input(f"{MARKER} write plan-review", agent_type=agent_type),
+            )
+            == "allow"
+        )
+
+    @pytest.mark.parametrize("agent_type", GATE_RELEASE_ALLOWED_AGENTS)
+    def test_gate_release_agents_may_still_resume(self, agent_type):
+        assert (
+            run_hook(
+                ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+                bash_input(READY_FOR_REVIEW_RESUME_COMMAND, agent_type=agent_type),
             )
             == "allow"
         )
@@ -1235,7 +1272,7 @@ class TestGateReleaseAuthority:
         )
         assert reason is not None
         assert "could not determine whether" in reason
-        assert "invokes marker.sh write/activate" in reason
+        assert "invokes marker.sh write/activate/resume" in reason
 
 
 class TestGateReleaseAuthorityBashRedirectAndUtility:
@@ -2403,6 +2440,18 @@ class TestGateReleaseRawDetectorOnQuotedAndLargeCommands:
             == "deny"
         )
 
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
+    def test_roster_agent_denied_for_marker_sh_just_before_resume_context(self, agent_type):
+        """The op match has no trailing word boundary, so `marker.sh` just before
+        `resume-context.sh` reads as the `resume` op (an accepted false-deny)."""
+        assert (
+            run_hook(
+                ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
+                bash_input("diff marker.sh resume-context.sh", agent_type=agent_type),
+            )
+            == "deny"
+        )
+
     @pytest.mark.parametrize("agent_type", GATE_RELEASE_ALLOWED_AGENTS)
     def test_gate_release_agent_allowed_for_the_same_large_command(self, agent_type):
         assert (
@@ -2846,11 +2895,12 @@ class TestReviewLedgerAppendAuthority:
         }
         assert script_ops == set(LEDGER_SCRIPT_OPS_GATED_FOR_ROSTER)
 
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
     @pytest.mark.parametrize(("op", "gated"), sorted(LEDGER_SCRIPT_OPS_GATED_FOR_ROSTER.items()))
-    def test_roster_decision_for_each_script_op_matches_its_classification(self, op, gated):
+    def test_roster_decision_for_each_script_op_matches_its_classification(self, op, gated, agent_type):
         assert run_hook(
             ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
-            bash_input(f"{LEDGER} {op}", agent_type="code-writer"),
+            bash_input(f"{LEDGER} {op}", agent_type=agent_type),
         ) == ("deny" if gated else "allow")
 
 
@@ -2878,10 +2928,7 @@ class TestReviewLedgerStatePaths:
         env = {**os.environ, "HOME": str(isolated_home)}
         env.pop("CLAUDE_CONFIG_DIR", None)
         subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"),
-                "append", "code-review", "--disposition", "CLEAN", "--round", "1",
-            ],
+            ["bash", str(SCRIPTS_DIR / "review-ledger.sh"), *_clean_args()],
             cwd=git_repo, env=env, check=True, capture_output=True,
         )
         written = _review_ledger_path(isolated_home, git_repo, "sess-ledger-test")
@@ -4323,6 +4370,7 @@ class TestMarkerRegistryShapeCountConsistency:
         "status",
         "check code-review",
         "check verification",
+        READY_FOR_REVIEW_RESUME_COMMAND.removeprefix("~/.claude/scripts/marker.sh "),
     ]
 
     @staticmethod

@@ -77,7 +77,6 @@ _LISTED_MODEL_NOT_IN_THE_SAMPLE = next(
 )
 _CAPTURES_DIR = "routing-guard-captures"
 _LOCATOR = re.compile(r"note line \d+")
-# Module-level so test_select_tests.py's TestCrossDomainReadCompleteness sees this read.
 _TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
 _SAMPLE_OUTPUT_HEADING = "### Sample output"
 # `routing_guard.py` names the file, not an attribute of the module.

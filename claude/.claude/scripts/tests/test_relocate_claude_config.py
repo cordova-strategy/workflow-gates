@@ -2,11 +2,13 @@
 
 Exercises the primary and --repair modes against a fake claude-config
 checkout and an isolated $HOME, using the REAL `stow`/`stow -D` binary.
-The primary flow, destination and CLI preconditions, re-link, and
+The primary flow, destination preconditions, re-link, and
 TestQuarantineMoveFailure classes live here, including some tests that run only
 under --repair.
 The TestRepair* classes and TestBackupDirSymlinkGuard live in
 test_relocate_claude_config_repair.py.
+The marketplace registration tests live in
+test_relocate_claude_config_marketplace.py.
 Shared fixtures live in _relocate_helpers.py.
 """
 from __future__ import annotations
@@ -19,21 +21,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import link_bash_into
 
 from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
-    _SCRIPT,
+    _UNTRACKED_LISTING_WARNING_FRAGMENT,
     _backup_entry_names,
     _claude_shim,
+    _fixture_git,
     _last_nonempty_line,
+    _make_git_checkout,
     _make_repo,
     _read_log,
     _relocation_args_for_mode,
     _run_printed_retry_line,
     _run_script,
     _run_sourced,
-    _script_env,
     _stow,
     _stow_tree_folded,
     requires_non_root,
@@ -106,24 +108,6 @@ class TestRelocatePrimaryFlow:
         assert new_repo.is_dir()
         assert not old_repo.exists()
         assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
-
-    def test_relocate_reregisters_marketplace_when_previously_registered_elsewhere(
-        self, tmp_path: Path
-    ) -> None:
-        home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
-        _stow(old_repo, home)
-        stale_path = str(tmp_path / "some-other-old-location")
-        bin_dir, remove_log, add_log = _claude_shim(
-            tmp_path, [{"name": "claude-config", "source": "directory", "path": stale_path}]
-        )
-
-        new_repo = home / "new-repo"
-        result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
-
-        assert result.returncode == 0, result.stderr
-        assert _read_log(remove_log) == ["claude-config"]
-        assert _read_log(add_log) == [str(new_repo)]
 
 
 class TestRelocateNoLocatableRepo:
@@ -284,93 +268,6 @@ class TestDestinationValidation:
 
         assert result.returncode != 0
         assert "outside" in result.stderr
-
-
-# ---------------------------------------------------------------------------
-# claude CLI availability and failure handling (sync_marketplace_registration)
-# ---------------------------------------------------------------------------
-
-
-class TestClaudeCliMissing:
-    def test_claude_missing_does_not_abort_relocation_and_names_manual_followup(self, tmp_path: Path) -> None:
-        """sync_marketplace_registration's `command -v claude` branch must
-        not abort the relocation -- the filesystem move/re-stow is the part
-        that actually matters -- and must print the exact manual follow-up
-        command so a user without `claude` on PATH yet knows what to run
-        once it is available."""
-        home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
-        _stow(old_repo, home)
-
-        # A PATH containing every external tool this run reaches (readlink,
-        # dirname, basename, mv, mkdir, stow, install, cat, head, tr) and bash for
-        # its shebang, but no claude -- so `command -v claude` fails. Mirrors
-        # test_cleanup_merged_branches.py's TestGhMissing technique.
-        min_bin = tmp_path / "min_bin"
-        min_bin.mkdir()
-        for tool in ("readlink", "dirname", "basename", "mv", "mkdir", "stow", "install", "cat", "head", "tr"):
-            tool_path = shutil.which(tool)
-            if tool_path:
-                (min_bin / tool).symlink_to(tool_path)
-        link_bash_into(min_bin)
-
-        env = _script_env(home)
-        env["PATH"] = str(min_bin)
-        new_repo = home / "new-repo"
-        result = subprocess.run(
-            [str(_SCRIPT), str(new_repo)],
-            capture_output=True, text=True, env=env, check=False,
-        )
-
-        assert result.returncode == 0, result.stderr
-        assert new_repo.is_dir()
-        assert 'claude plugin marketplace add "' in result.stderr
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
-
-
-class TestMarketplaceSubcommandFailure:
-    def test_remove_failure_is_reported_and_does_not_abort_relocation(self, tmp_path: Path) -> None:
-        """Pins the fail-and-continue decision: a failing `claude plugin
-        marketplace remove` must not fall through to bash's default
-        uncaught-error trace, must not abort finish_relocation's remaining
-        steps (manifest write, self-copy refresh), and must not attempt the
-        follow-up `add` over a registration that was never actually removed."""
-        home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
-        _stow(old_repo, home)
-        stale_path = str(tmp_path / "some-other-old-location")
-        bin_dir, remove_log, add_log = _claude_shim(
-            tmp_path,
-            [{"name": "claude-config", "source": "directory", "path": stale_path}],
-            fail_subcommands=frozenset({"remove"}),
-        )
-
-        new_repo = home / "new-repo"
-        result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
-
-        assert result.returncode == 0, result.stderr
-        assert new_repo.is_dir()
-        assert "claude plugin marketplace remove claude-config" in result.stderr
-        assert _read_log(remove_log) == []
-        assert _read_log(add_log) == []
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
-        installed = home / ".local" / "bin" / "relocate-claude-config"
-        assert installed.is_file() and not installed.is_symlink()
-
-    def test_add_failure_is_reported_and_does_not_abort_relocation(self, tmp_path: Path) -> None:
-        home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
-        _stow(old_repo, home)
-        bin_dir, remove_log, add_log = _claude_shim(tmp_path, fail_subcommands=frozenset({"add"}))
-
-        new_repo = home / "new-repo"
-        result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
-
-        assert result.returncode == 0, result.stderr
-        assert new_repo.is_dir()
-        assert "claude plugin marketplace add" in result.stderr
-        assert _read_log(add_log) == []
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
 
 
 # ---------------------------------------------------------------------------
@@ -638,20 +535,50 @@ class TestPersonalSkillsRelinkFailure:
         assert "no dangling stow-managed entries found to quarantine" in retry.stdout
         assert not (home / ".claude-config-relocate-backup").exists()
 
-    def test_conflicting_real_file_is_kept_not_adopted(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("package_dir", "expected_exit_status"),
+        [("claude-skills", 3), ("claude/.claude", 1)],
+        ids=["claude-skills", "claude"],
+    )
+    def test_conflicting_real_file_is_kept_not_adopted(
+        self, tmp_path: Path, package_dir: str, expected_exit_status: int
+    ) -> None:
         """A plain stow refuses a real file at a package path, where --adopt
-        would move it into the package and link it in its place."""
+        would move it into the package and link it in its place. A refused
+        claude-skills re-link exits 3, and a refused claude stow exits with
+        Stow's conflict status, 1."""
         home = tmp_path / "home"
-        old_repo = _make_repo(tmp_path, "old-repo")
-        (old_repo / "claude-skills" / "notes.md").write_text("package notes\n")
+        old_repo = _make_git_checkout(tmp_path, "old-repo")
         _stow(old_repo, home)
+        (old_repo / package_dir / "notes.md").write_text("package notes\n")
+        _fixture_git(tmp_path, old_repo, "add", "-A")
+        _fixture_git(tmp_path, old_repo, "commit", "-q", "-m", "package notes")
         user_notes = home / ".claude" / "notes.md"
         user_notes.write_text("my own notes\n")
         bin_dir, _, _ = _claude_shim(tmp_path)
+        new_repo = home / "new-repo"
 
-        result = _run_script(str(home / "new-repo"), home=home, bin_dir=bin_dir)
+        result = _run_script(str(new_repo), home=home, bin_dir=bin_dir)
 
-        assert result.returncode == 3, result.stderr
+        assert result.returncode == expected_exit_status, result.stderr
+        if package_dir == "claude/.claude":
+            # Stow 2.3.1 aborts the unstow, before the move, where 2.4.1 skips the file and refuses at the re-stow.
+            # On 2.3.1 this arm covers only that pre-move abort; the no-adopt guarantee for the re-stow is pinned by
+            # TestRelocateClaudeStowArgumentsMatchInstallSh in claude/.claude/hooks/tests/test_stow_packages.py.
+            # Either is a legitimate refusal, so assert only what both versions share.
+            assert ".claude/notes.md" in result.stderr, "the exit came from Stow's refusal of the conflicting file"
+            assert _UNTRACKED_LISTING_WARNING_FRAGMENT not in result.stderr, "the untracked-entry listing succeeded"
+            # The checkout sits at exactly one path, the one the last progress line names.
+            moved = "re-stowing at" in result.stdout
+            assert new_repo.is_dir() == moved
+            assert old_repo.is_dir() != moved
+            assert "unstowing" in result.stdout
+            checkout = new_repo if moved else old_repo
+            assert (checkout / package_dir / "notes.md").read_text() == "package notes\n"
+        else:
+            assert new_repo.is_dir(), "the exit came from a stow, not from an earlier refusal"
+            _assert_relink_failure_reported(result.stderr)
+            assert (new_repo / package_dir / "notes.md").read_text() == "package notes\n"
         assert user_notes.is_file() and not user_notes.is_symlink()
         assert user_notes.read_text() == "my own notes\n"
 

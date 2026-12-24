@@ -15,10 +15,14 @@ import os
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
+    absolute_git_dir,
+    build_path_without,
     git_toplevel,
     init_git_repo_with_commit,
     install_shell_exec_guard,
@@ -71,9 +75,14 @@ def _real_timeout_is_gnu_coreutils() -> bool:
 
 
 def _seed_session(
-    home: Path, session_id: str, pid: int | None = None, *, start_time: str | None = None
+    home: Path,
+    session_id: str,
+    pid: int | None = None,
+    *,
+    start_time: str | None = None,
+    config_dir: Path | None = None,
 ) -> None:
-    """Write $HOME/.claude/sessions/<pid> in the two-line format
+    """Write <config_dir>/sessions/<pid> (default $HOME/.claude) in the two-line format
     capture-session-id.sh writes: the session id, then that pid's
     `TZ=UTC LC_ALL=C ps -o lstart=` start time. The start time is captured
     the same way the writer's `$(...)` does — trailing newline stripped,
@@ -90,7 +99,7 @@ def _seed_session(
     cannot report on) or carry a chosen start time.
     """
     target_pid = os.getpid() if pid is None else pid
-    sessions_dir = home / ".claude" / "sessions"
+    sessions_dir = (home / ".claude" if config_dir is None else config_dir) / "sessions"
     sessions_dir.mkdir(parents=True, exist_ok=True)
     if start_time is None:
         start_time = subprocess.run(
@@ -113,6 +122,61 @@ def _dead_pid() -> int:
     proc = subprocess.Popen(["true"])
     proc.wait()
     return proc.pid
+
+
+def _build_path_without_cap_binaries(farm_dir: Path) -> str:
+    """Return a PATH mirroring the real one inside `farm_dir`, resolving neither cap binary.
+
+    Creates `farm_dir` when it does not exist yet.
+    `_lib_capped` probes both `timeout` and `gtimeout`, so a PATH that drops only one still caps.
+    """
+    farm_dir.mkdir(exist_ok=True)
+    path_without_cap_binaries = build_path_without("timeout", farm_dir)
+    (farm_dir / "gtimeout").unlink(missing_ok=True)
+    assert shutil.which("timeout", path=path_without_cap_binaries) is None
+    assert shutil.which("gtimeout", path=path_without_cap_binaries) is None
+    return path_without_cap_binaries
+
+
+def _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir: Path, farm_dir: Path) -> str:
+    """Return `stub_dir` followed by the cap-free PATH mirror built in `farm_dir`."""
+    return f"{stub_dir}:{_build_path_without_cap_binaries(farm_dir)}"
+
+
+def _write_recording_timeout_stub(stub_dir: Path, binary_name: str) -> Callable[[], list[list[str]]]:
+    """Write an argv-recording stand-in for `binary_name` into `stub_dir`; return a reader of its calls.
+
+    `stub_dir` holds one recording stub: a second call for the same directory fails on its `recorded-calls` mkdir.
+    The stub does not enforce the duration, and it accepts only an integer number of seconds as the duration.
+    The reader returns one argv list per call, in call order.
+    Each recorded argv is complete, including any `-k <grace>` pair the stub drops before it execs.
+    """
+    log_dir = stub_dir / "recorded-calls"
+    log_dir.mkdir()
+    write_prewarmed_stub(
+        stub_dir / binary_name,
+        "#!/bin/bash\n"
+        f"log_dir={shlex.quote(str(log_dir))}\n"
+        "call_index=0\n"
+        'while [ -e "$log_dir/call-$call_index.argv" ]; do call_index=$((call_index + 1)); done\n'
+        ': > "$log_dir/call-$call_index.argv"\n'
+        'if [ "$#" -gt 0 ]; then printf \'%s\\0\' "$@" >> "$log_dir/call-$call_index.argv"; fi\n'
+        'if [ "${1-}" = "-k" ]; then shift 2; fi\n'
+        'case "${1-}" in\n'
+        "  '' | *[!0-9]*)\n"
+        '    printf \'recording timeout stub: expected a numeric duration, got "%s"\\n\' "${1-}" >&2\n'
+        "    exit 125\n"
+        "    ;;\n"
+        "esac\n"
+        "shift\n"
+        'exec "$@"\n',
+    )
+
+    def read_calls() -> list[list[str]]:
+        call_files = sorted(log_dir.glob("call-*.argv"), key=lambda call_file: int(call_file.stem.split("-")[1]))
+        return [call_file.read_text().split("\0")[:-1] for call_file in call_files]
+
+    return read_calls
 
 
 _DEFAULT_BRANCH_CANDIDATES = ("main", "master", "develop")
@@ -190,6 +254,80 @@ def _worktree_lock_reason(worktree: Path) -> str | None:
         elif line.startswith("locked") and in_target:
             return line
     return None
+
+
+def _worktree_lock_file(worktree: Path) -> Path:
+    return absolute_git_dir(worktree) / "locked"
+
+
+def _locked_file_bytes(worktree: Path) -> bytes:
+    return _worktree_lock_file(worktree).read_bytes()
+
+
+# Fixed text the worktree guard and hooks emit, spelled out rather than read from _lib.sh or the hooks.
+_DEFER_TO_ENGINEER_TEXT = "ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself"
+_GIT_WORKTREE_UNLOCK_TEXT = "git worktree unlock"
+
+
+def _quoted_unlock_command(worktree_root: Path) -> str:
+    """The unlock command as the fresh-lock note quotes it. The closing quote keeps a path below the root from matching."""
+    return f"'{_GIT_WORKTREE_UNLOCK_TEXT} {worktree_root}'"
+
+
+def _live_claude_session_deny_text(pid: int) -> str:
+    return f"live Claude Code session (pid {pid})"
+
+
+_DIFFERENT_WORKTREE_HINT_TEXT = f"work in a different worktree, or {_DEFER_TO_ENGINEER_TEXT}"
+
+
+def _held_by_live_process_deny_text(pid: int, session_id: str | None = None) -> str:
+    """The deny text naming a live holder by pid, and by session id when the lock records one."""
+    session_field = f", session {session_id}" if session_id else ""
+    return f"held by a live process (pid {pid}{session_field})"
+
+
+def _dead_holder_deny_text(pid: int) -> str:
+    return f"locked by pid {pid}, which is no longer running"
+
+
+def _names_unlock_outside_the_deferral(text: str, worktree_path: Path) -> bool:
+    """Whether `text` mentions unlocking anywhere but the deferral instruction
+    and `worktree_path` and its lock file, which are stripped because a temp path can contain "unlock"."""
+    without_lock_file = text.replace(str(_worktree_lock_file(worktree_path)), "")
+    without_path = without_lock_file.replace(str(worktree_path), "")
+    return "unlock" in without_path.replace(_DEFER_TO_ENGINEER_TEXT, "").lower()
+
+
+def _build_harness_lock_reason(
+    pid: int | str, *, kind: str = "agent", name: str = "agent-a1b2c3d4e5f6a7b8c", start: str | None = "Mon Jan 01 00:00:00 2001"
+) -> str:
+    """The reason Claude Code 2.1.332 writes on an `isolation: worktree`
+    subagent's worktree. `start=None` builds the form Claude Code writes when
+    it lacks the process's start time. The guard parses only kind `agent`.
+    Tests that use it guard the fix for GH-1621."""
+    start_field = "" if start is None else f" start {start}"
+    return f"claude {kind} {name} (pid {pid}{start_field})"
+
+
+def _guard_lock_reason(pid: int | str, session_id: str | None = None) -> str:
+    """The reason the worktree guard writes in a lock it takes, spelled out rather than read from _lib.sh."""
+    session_field = f" session {session_id}" if session_id else ""
+    return f"claude-code pid {pid}{session_field}"
+
+
+def _lock_file_bytes(reason: str) -> bytes:
+    return f"{reason}\n".encode()
+
+
+def _guard_lock_file_bytes(pid: int | str, session_id: str | None = None) -> bytes:
+    return _lock_file_bytes(_guard_lock_reason(pid, session_id))
+
+
+def _evicted_lock_claim_name(pid: int | str, session_id: str | None = None) -> str:
+    """The claim file the worktree guard creates in a worktree's git dir before it tries to evict a dead holder's lock,
+    spelled out rather than read from _lib.sh. Passing "*" for both builds a glob matching every claim."""
+    return f"claude-evicted-lock-{pid}-{session_id or 'nosession'}"
 
 
 # A name review-pr-checkout.sh's worktree template could expand to.
@@ -592,16 +730,14 @@ def non_opted_repo(tmp_path):
     return init_git_repo_with_commit(tmp_path / "non-opted")
 
 
+def _enable_worktree_required(config_dir: Path) -> None:
+    append_config_rows(config_dir, "worktree_required = true\n")
+
+
 @pytest.fixture
 def user_marker_home(isolated_home):
-    """Sandboxed $HOME with ~/.claude/worktree-required present.
-    Builds on isolated_home so $HOME is set to a temp dir; this fixture
-    adds the machine-level marker file. The assertion verifies the write
-    succeeded so a typo in the path cannot yield a silently-inert marker.
-    """
-    marker = isolated_home / ".claude" / "worktree-required"
-    marker.write_text("# machine-level sentinel\n")
-    assert marker.exists(), f"user_marker_home: marker not written at {marker}"
+    """Sandboxed $HOME whose ~/.claude/claude-config.toml sets worktree_required = true."""
+    _enable_worktree_required(isolated_home / ".claude")
     return isolated_home
 
 
@@ -613,6 +749,9 @@ def repo_with_optout(tmp_path):
     (repo / ".claude").mkdir()
     (repo / ".claude" / "worktree-optout").write_text("# opt-out\n")
     return repo
+
+
+_OPTED_IN_WORKTREE_SESSION_ID = "opted-in-with-worktree-session"
 
 
 @pytest.fixture
@@ -629,5 +768,5 @@ def opted_in_with_worktree(opted_in_repo, tmp_path, isolated_home):
         cwd=opted_in_repo,
         check=True,
     )
-    _seed_session(isolated_home, "opted-in-with-worktree-session")
+    _seed_session(isolated_home, _OPTED_IN_WORKTREE_SESSION_ID)
     return opted_in_repo, wt_path

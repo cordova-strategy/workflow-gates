@@ -14,6 +14,7 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     SLASH_COMMAND_BARE,
+    START_DIR_FROM_PAYLOAD,
     _make_git_exiting_with_status,
     announced_route,
     assert_cap_engaged,
@@ -21,11 +22,14 @@ from helpers import (
     edit_input,
     install_resume_context_stub,
     multiedit_input,
+    post_clear_hook_inputs,
     read_input,
     resume_context_stub_invocations,
     write_continuity_file,
     write_input,
 )
+
+from ._lib_sh_helpers import TRANSCRIPT_UNREADABLE_CAUSE, TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-resume-command.sh"
 _SETTINGS_PATH = HOOKS_DIR.parent / "settings.json"
@@ -47,20 +51,32 @@ def _registered_post_tool_use_event_name() -> str:
 
 
 def _run_hook_raw(
-    hook: Path, tool_input: dict, home: Path, extra_env: dict | None = None
+    hook: Path,
+    tool_input: dict,
+    home: Path,
+    extra_env: dict | None = None,
+    *,
+    bindings: tuple[Path | str | None, ...] = (),
+    start_dir: object = START_DIR_FROM_PAYLOAD,
+    transcript_state: str = "written",
 ) -> subprocess.CompletedProcess:
     """Like helpers.run_hook, but returns the raw CompletedProcess instead of
     the decoded permissionDecision — needed for tests asserting on the
     `systemMessage` JSON this hook emits, which run_hook's decision-decoding
-    doesn't expose."""
+    doesn't expose. The post-`/clear` inputs come from post_clear_hook_inputs,
+    with a transcript path under `home` that no earlier call used."""
     env = dict(os.environ)
     env["HOME"] = str(home)
     if extra_env:
         env.update(extra_env)
     env["PATH"] = f"{install_resume_context_stub(home)}:{env['PATH']}"
+    transcript = Path(tempfile.mkdtemp(prefix="transcript-", dir=home)) / "session.jsonl"
+    payload, env = post_clear_hook_inputs(
+        tool_input, env, transcript, bindings=bindings, start_dir=start_dir, transcript_state=transcript_state
+    )
     return subprocess.run(
         [str(hook)],
-        input=json.dumps(tool_input),
+        input=json.dumps(payload),
         capture_output=True,
         text=True,
         env=env,
@@ -92,10 +108,12 @@ def _both_channels(result: subprocess.CompletedProcess) -> tuple[str, str]:
 
 _LOAD_PROVENANCE = (
     "The command names the written file by its file name, "
-    "and the route compares the working directory of this session with the file's own resume command"
+    "and the route compares the working directory of this session, "
+    "and the directory /clear is expected to start the next session in, with the file's own resume command"
 )
 _LINKED_HANDOFF_LOAD_PROVENANCE = (
-    "The route compares the working directory of this session with the file's own resume command, "
+    "The route compares the working directory of this session, "
+    "and the directory /clear is expected to start the next session in, with the file's own resume command, "
     "and the command names no file"
 )
 # Each substring is a fact a test asserts alone; the sentence constant composes it, so one edit moves both.
@@ -117,6 +135,20 @@ _REFUSED_NAME_REASON = (
     "/resume-context cannot load this file by name, because the slash form accepts only a regular file directly in "
     "handoffs/ or briefs/ whose name does not start with a dash or a dot, "
     "and this hook does not announce it for a name starting with an @."
+)
+_POST_CLEAR_UNKNOWN_REASON = (
+    "/resume-context cannot confirm this file will load after /clear, "
+    "because the directory /clear would start this session in could not be determined."
+)
+_POST_CLEAR_BINDING_REASON = (
+    "/resume-context cannot confirm this file will load after /clear, "
+    "because this session's transcript shows an active EnterWorktree binding to another directory, "
+    "which /clear is expected to keep."
+)
+_POST_CLEAR_START_REASON = (
+    "/resume-context cannot confirm this file will load after /clear, "
+    "because no active EnterWorktree binding was found in this session's transcript, "
+    "so /clear is expected to return this session to the directory it started in."
 )
 
 
@@ -200,12 +232,20 @@ class _AnnounceArm:
     reason: str
     provenance: str
     relative_path: str | None = None  # the file's path under HOME; defaults to the kind's ordinary file name
+    # The transcript's worktree-state records ("no-binding", "bound", "cleared", "bound-other", "bound-subdirectory",
+    # "bound-symlink", "bound-missing-directory"), or a "missing" or "unnamed" transcript.
+    transcript: str = "no-binding"
+    # The start directory: "session" (the payload cwd), "main", "linked", "linked-subdirectory",
+    # "missing-directory", "empty" or "unset".
+    start: str = "session"
+    binding_git_fails: bool = False  # git exits 1 on every call naming the binding directory
 
 
+_LINKED_HANDOFF_LOAD_REASON = "the file's resume command targets this worktree (`{root}`)"
 _ANNOUNCE_ARMS = {
     "load-linked-handoff": _AnnounceArm(
         "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
-        "the file's resume command targets this worktree (`{root}`)", _LINKED_HANDOFF_LOAD_PROVENANCE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE,
     ),
     "load-linked-brief": _AnnounceArm(
         "linked", "brief", "this-worktree", "/resume-context {name}",
@@ -261,6 +301,86 @@ _ANNOUNCE_ARMS = {
         "main", "handoff", None, "resume-context {fixture}",
         _REFUSED_NAME_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, ".claude/handoffs/-handoff.md",
     ),
+    "load-linked-handoff-bound-from-main": _AnnounceArm(
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE, transcript="bound", start="main",
+    ),
+    "load-linked-handoff-bound-to-subdirectory": _AnnounceArm(
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE, transcript="bound-subdirectory", start="main",
+    ),
+    "load-linked-handoff-bound-through-symlink": _AnnounceArm(
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE, transcript="bound-symlink", start="main",
+    ),
+    "load-linked-handoff-started-in-subdirectory": _AnnounceArm(
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE, start="linked-subdirectory",
+    ),
+    # With post-clear-unbound-start-unset-linked and post-clear-unbound-start-empty-linked as twins, these pin that an
+    # active binding decides without the start directory.
+    "load-linked-handoff-bound-start-unset": _AnnounceArm(
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE, transcript="bound", start="unset",
+    ),
+    "load-linked-handoff-bound-start-empty": _AnnounceArm(
+        "linked", "handoff", "this-worktree", SLASH_COMMAND_BARE,
+        _LINKED_HANDOFF_LOAD_REASON, _LINKED_HANDOFF_LOAD_PROVENANCE, transcript="bound", start="empty",
+    ),
+    # A binding cleared before a `cd` back into the worktree, so /clear returns to the start directory.
+    "post-clear-cleared-linked-handoff": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_START_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, transcript="cleared", start="main",
+    ),
+    "post-clear-cleared-linked-brief": _AnnounceArm(
+        "linked", "brief", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_START_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, transcript="cleared", start="main",
+    ),
+    "post-clear-unbound-not-linked-started-in-linked": _AnnounceArm(
+        "main", "handoff", None, "resume-context {fixture}",
+        _POST_CLEAR_START_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, start="linked",
+    ),
+    "post-clear-bound-elsewhere-not-linked": _AnnounceArm(
+        "main", "handoff", None, "resume-context {fixture}",
+        _POST_CLEAR_BINDING_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, transcript="bound", start="main",
+    ),
+    "post-clear-bound-to-another-worktree-linked": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_BINDING_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, transcript="bound-other", start="main",
+    ),
+    # Control: load-linked-handoff, the same start with a readable transcript.
+    "post-clear-unreadable-transcript-linked": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, transcript="missing", start="linked",
+    ),
+    "post-clear-no-transcript-path-linked": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, transcript="unnamed", start="linked",
+    ),
+    "post-clear-unbound-start-unset-linked": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, start="unset",
+    ),
+    "post-clear-unbound-start-empty-linked": _AnnounceArm(
+        "linked", "handoff", "this-worktree", "resume-context --cwd {root} {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, start="empty",
+    ),
+    # Without the hook's directory test, git reads the missing path as not linked and this row gets the slash route.
+    "post-clear-binding-to-missing-directory-not-linked": _AnnounceArm(
+        "main", "handoff", None, "resume-context {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE,
+        transcript="bound-missing-directory", start="main",
+    ),
+    "post-clear-unbound-start-missing-directory-not-linked": _AnnounceArm(
+        "main", "handoff", None, "resume-context {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE, start="missing-directory",
+    ),
+    # Control: post-clear-bound-elsewhere-not-linked, the same binding with a working git.
+    "post-clear-binding-git-fails-not-linked": _AnnounceArm(
+        "main", "handoff", None, "resume-context {fixture}",
+        _POST_CLEAR_UNKNOWN_REASON, _SESSION_MEASURED_PROVENANCE_SENTENCE,
+        transcript="bound", start="main", binding_git_fails=True,
+    ),
 }
 _HANDOFF_LOAD_LEAD = "Resume in this session, because {reason}. Run /clear, then:"
 _BRIEF_LOAD_LEAD = (
@@ -282,6 +402,77 @@ def linked_worktree(git_repo, tmp_path):
         check=True,
     )
     return worktree
+
+
+def _write_arm_file(
+    arm: _AnnounceArm, home: Path, git_repo: Path, linked_worktree: Path, tmp_path: Path
+) -> tuple[dict, dict]:
+    """(payload, format values) of `arm`: writes its continuity file and the other directory the file may name."""
+    elsewhere = tmp_path / "some-other-directory"
+    elsewhere.mkdir()
+    rel_path = arm.relative_path or (
+        ".claude/briefs/example-task.md" if arm.kind == "brief" else ".claude/handoffs/example-handoff.md"
+    )
+    file_cwd = {
+        None: None,
+        "this-worktree": str(linked_worktree.resolve()),
+        "elsewhere": str(elsewhere),
+        "unusable": "~/some-worktree",
+    }[arm.file_cwd]
+    fixture = _write_continuity_file(home, rel_path, file_cwd, kind=arm.kind)
+    payload = write_input(str(fixture))
+    if arm.session != "unknown":
+        payload = write_input(str(fixture), cwd=str(linked_worktree if arm.session == "linked" else git_repo))
+    values = {"name": fixture.name, "root": linked_worktree, "elsewhere": elsewhere, "fixture": fixture}
+    return payload, values
+
+
+def _arm_post_clear_inputs(arm: _AnnounceArm, git_repo: Path, linked_worktree: Path, tmp_path: Path) -> dict:
+    """The `_run_hook_raw` keywords for `arm`'s transcript, start directory and failing git."""
+    inputs: dict = {}
+    if arm.transcript == "missing":
+        inputs["transcript_state"] = "missing"
+    elif arm.transcript == "unnamed":
+        inputs["transcript_state"] = "unnamed"
+    elif arm.transcript == "bound-other":
+        other_worktree = tmp_path / "other-linked-worktree"
+        subprocess.run(
+            ["git", "worktree", "add", "-q", "-b", "other-wt-branch", str(other_worktree)], cwd=git_repo, check=True
+        )
+        inputs["bindings"] = (other_worktree,)
+    elif arm.transcript == "bound-subdirectory":
+        subdirectory = linked_worktree / "bound-subdirectory"
+        subdirectory.mkdir()
+        inputs["bindings"] = (subdirectory,)
+    elif arm.transcript == "bound-symlink":
+        link = tmp_path / "linked-worktree-link"
+        link.symlink_to(linked_worktree)
+        inputs["bindings"] = (link,)
+    else:
+        inputs["bindings"] = {
+            "no-binding": (),
+            "bound": (linked_worktree,),
+            "cleared": (linked_worktree, None),
+            "bound-missing-directory": (tmp_path / "missing-bound-directory",),
+        }[arm.transcript]
+    if arm.start == "linked-subdirectory":
+        start_subdirectory = linked_worktree / "start-subdirectory"
+        start_subdirectory.mkdir()
+        inputs["start_dir"] = start_subdirectory
+    elif arm.start != "session":
+        inputs["start_dir"] = {
+            "main": git_repo,
+            "linked": linked_worktree,
+            "missing-directory": tmp_path / "missing-start-directory",
+            "empty": "",
+            "unset": None,
+        }[arm.start]
+    if arm.binding_git_fails:
+        (binding_dir,) = inputs["bindings"]
+        stub_bin = tmp_path / "git-fails-for-binding"
+        _make_git_exiting_with_status(stub_bin, shlex.quote(str(binding_dir)), 1)
+        inputs["extra_env"] = {"PATH": f"{stub_bin}:{os.environ['PATH']}", "REAL_GIT": shutil.which("git") or "git"}
+    return inputs
 
 
 class TestAnnounceResumeCommand:
@@ -755,28 +946,15 @@ class TestAnnounceResumeCommand:
         """The one owner of every announce outcome's wording: the other announce tests assert what their
         scenario guards, not these strings."""
         arm = _ANNOUNCE_ARMS[arm_id]
-        elsewhere = tmp_path / "some-other-directory"
-        elsewhere.mkdir()
         is_brief = arm.kind == "brief"
-        rel_path = arm.relative_path or (
-            ".claude/briefs/example-task.md" if is_brief else ".claude/handoffs/example-handoff.md"
-        )
-        file_cwd = {
-            None: None,
-            "this-worktree": str(linked_worktree.resolve()),
-            "elsewhere": str(elsewhere),
-            "unusable": "~/some-worktree",
-        }[arm.file_cwd]
-        fixture = _write_continuity_file(isolated_home, rel_path, file_cwd, kind=arm.kind)
-        payload = write_input(str(fixture))
-        if arm.session != "unknown":
-            payload = write_input(str(fixture), cwd=str(linked_worktree if arm.session == "linked" else git_repo))
-        result = _run_hook_raw(ANNOUNCE_HOOK, payload, home=isolated_home)
+        payload, values = _write_arm_file(arm, isolated_home, git_repo, linked_worktree, tmp_path)
+        post_clear_inputs = _arm_post_clear_inputs(arm, git_repo, linked_worktree, tmp_path)
+        result = _run_hook_raw(ANNOUNCE_HOOK, payload, home=isolated_home, **post_clear_inputs)
         assert result.returncode == 0
         assert resume_context_stub_invocations(isolated_home) == ""
         message, context = _both_channels(result)
 
-        values = {"name": fixture.name, "root": linked_worktree, "elsewhere": elsewhere, "fixture": fixture}
+        fixture = values["fixture"]
         expected_command = arm.command.format(**values)
         reason = arm.reason.format(**values)
         is_load = announced_route(arm.command) == "load"
@@ -816,6 +994,36 @@ class TestAnnounceResumeCommand:
             else:
                 assert "new claude session" not in message
                 assert "new claude session" not in context
+        if arm.transcript == "bound-other":
+            (other_worktree,) = post_clear_inputs["bindings"]
+            for channel in (message, context):
+                assert str(other_worktree) not in channel
+        if arm.transcript == "missing":
+            assert TRANSCRIPT_UNREADABLE_CAUSE in result.stderr.splitlines()
+
+    @pytest.mark.parametrize(
+        "arm_id",
+        [
+            arm_id
+            for arm_id, arm in _ANNOUNCE_ARMS.items()
+            if announced_route(arm.command) == "shell" and arm.transcript == "no-binding" and arm.start == "session"
+        ],
+    )
+    def test_the_post_clear_inputs_never_change_an_existing_shell_arm(
+        self, isolated_home, git_repo, linked_worktree, tmp_path, arm_id
+    ):
+        """The transcript and the start directory are read only where the slash form would otherwise be announced,
+        so an unreadable transcript and no start directory leave a shell announce byte-identical. The transcript
+        counterpart of test_non_matching_path_never_invokes_git."""
+        arm = _ANNOUNCE_ARMS[arm_id]
+        payload, _values = _write_arm_file(arm, isolated_home, git_repo, linked_worktree, tmp_path)
+        baseline = _run_hook_raw(ANNOUNCE_HOOK, payload, home=isolated_home)
+
+        rerun = _run_hook_raw(ANNOUNCE_HOOK, payload, home=isolated_home, transcript_state="missing", start_dir=None)
+
+        assert rerun.returncode == baseline.returncode == 0
+        assert _both_channels(rerun) == _both_channels(baseline)
+        assert not any(line.startswith(TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX) for line in rerun.stderr.splitlines())
 
     def test_unknown_session_state_gives_bare_command_and_could_not_be_determined_reason(
         self, isolated_home, linked_worktree, tmp_path

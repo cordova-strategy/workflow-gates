@@ -8,8 +8,9 @@ The script also sources ../hooks/_lib.sh relative to its own location, so
 the fixture directory mirrors that layout with a copy of the real _lib.sh.
 
 CLAUDE_CONFIG_DIR is pinned per test via subprocess env, isolated from this
-machine's real ~/.claude, to control the pr-cost-disclosure sentinel file's
-presence and content.
+machine's real ~/.claude, to control the pr_cost_disclosure row's presence and
+value. Only the tests that pin the legacy pr-cost-disclosure file's
+content write that file.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import SKILLS_DIR
 
 from .conftest import _base_test_env, _make_repo_with_remote
@@ -532,11 +534,15 @@ def _write_sentinel(config_dir: Path, content: str) -> None:
     (config_dir / "pr-cost-disclosure").write_text(content)
 
 
+def _enable_cost_disclosure(config_dir: Path) -> None:
+    append_config_rows(config_dir, 'pr_cost_disclosure = "dollars"\n')
+
+
 class TestSentinelEnabledBranchResolves:
     def test_prints_the_complete_cost_block_and_exit_zero(self, tmp_path, script_fixture):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(script_fixture, repo, config_dir)
 
@@ -612,7 +618,7 @@ class TestSentinelEnabledDetachedHead:
         ).stdout.strip()
         subprocess.run(["git", "checkout", "-q", head_sha], cwd=repo, check=True)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(script_fixture, repo, config_dir)
 
@@ -631,7 +637,7 @@ class TestDownstreamCostCallFails:
     def test_no_stdout_and_exit_three(self, tmp_path, failing_script_fixture):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(failing_script_fixture, repo, config_dir)
 
@@ -652,7 +658,7 @@ class TestDownstreamCostCallFailsAfterPartialOutput:
     def test_no_stdout_and_exit_three(self, tmp_path, partial_output_failing_script_fixture):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(partial_output_failing_script_fixture, repo, config_dir)
 
@@ -674,7 +680,7 @@ class TestCountsCallFails:
     ):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(failing_cost_counts_script_fixture, repo, config_dir)
 
@@ -700,7 +706,7 @@ class TestCountsCallFails:
         content."""
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(backstop_crash_script_fixture, repo, config_dir)
 
@@ -720,13 +726,57 @@ class TestStderrDiagnosticsDiscardedOnSuccess:
     ):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(stderr_diagnostics_script_fixture, repo, config_dir)
 
         assert result.returncode == 0
         assert result.stdout == _EXPECTED_COST_BLOCK
         assert "STDERR-MARKER" not in result.stderr
+
+
+class TestConfigReaderWarningsDiscardedOnSuccess:
+    """A config line for a key no schema row carries makes _config.sh warn on
+    stderr with the config file's path. That warning is discarded, not passed
+    through this script's own stderr, because the stdout is embedded in a
+    public PR body."""
+
+    def test_unrecognized_config_key_warning_never_reaches_stderr(self, tmp_path, script_fixture):
+        repo, _bare = _make_repo_with_remote(tmp_path)
+        config_dir = tmp_path / "claude_config"
+        _enable_cost_disclosure(config_dir)
+        state_file = append_config_rows(config_dir, 'no_such_schema_key_for_warning_test = "x"\n')
+
+        result = _run_script(script_fixture, repo, config_dir)
+
+        assert result.returncode == 0
+        assert result.stdout == _EXPECTED_COST_BLOCK
+        assert str(state_file) not in result.stderr
+        assert str(config_dir) not in result.stderr
+        assert "unrecognized key" not in result.stderr
+
+
+class TestMalformedDisclosureLineFallsThroughToLegacySentinel:
+    """A `pr_cost_disclosure` line the reader skips as malformed leaves the
+    legacy pr-cost-disclosure file to decide, and the discarded warning gives
+    no signal that it did."""
+
+    def test_skipped_line_and_legacy_dollars_publish_the_block_without_a_warning(
+        self, tmp_path, script_fixture,
+    ):
+        repo, _bare = _make_repo_with_remote(tmp_path)
+        config_dir = tmp_path / "claude_config"
+        malformed_line = 'pr_cost_disclosure = "false"'
+        state_file = append_config_rows(config_dir, f"{malformed_line}\n")
+        _write_sentinel(config_dir, "dollars\n")
+
+        result = _run_script(script_fixture, repo, config_dir)
+
+        assert result.returncode == 0
+        assert result.stdout == _EXPECTED_COST_BLOCK
+        assert str(state_file) not in result.stderr
+        assert str(config_dir) not in result.stderr
+        assert malformed_line not in result.stderr
 
 
 class TestSentinelBlankLineThenDollars:
@@ -758,7 +808,7 @@ class TestCostBodyWithShellMetacharacters:
     ):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(metacharacters_script_fixture, repo, config_dir)
 
@@ -777,7 +827,7 @@ class TestCostBodyEndsWithTableRow:
     ):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(table_row_script_fixture, repo, config_dir)
 
@@ -796,7 +846,7 @@ class TestCostBodyEndsWithTableRowBothSeams:
     ):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(both_seams_script_fixture, repo, config_dir)
 
@@ -817,7 +867,7 @@ class TestCombinedZeroState:
     ):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "dollars\n")
+        _enable_cost_disclosure(config_dir)
 
         result = _run_script(combined_zero_state_script_fixture, repo, config_dir)
 

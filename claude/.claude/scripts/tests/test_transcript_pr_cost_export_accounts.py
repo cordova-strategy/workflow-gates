@@ -21,6 +21,7 @@ from ._pr_cost_helpers import (
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
     _legacy_row_line,
+    _opt_in_pr_cost,
     _parse_pr_cost_export_provenance_line,
     _parse_pr_cost_export_row,
     _pr_cost_export_args,
@@ -45,11 +46,11 @@ class TestPrCostExportOrdinalsAndOrder:
         that reverted this ordering."""
         acct_a = tmp_path / "acct-a"
         (acct_a / "projects").mkdir(parents=True)
-        (acct_a / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         acct_b = tmp_path / "acct-b"
         (acct_b / "projects").mkdir(parents=True)
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=2)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         roots_file = tmp_path / "roots"
@@ -86,15 +87,15 @@ class TestPrCostExportOptIn:
         instead of passing undetected."""
         acct_a = tmp_path / "acct-a"
         (acct_a / "projects").mkdir(parents=True)
-        (acct_a / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         acct_b = tmp_path / "acct-b"
         (acct_b / "projects").mkdir(parents=True)
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=2)])
         acct_c = tmp_path / "acct-c"
         (acct_c / "projects").mkdir(parents=True)
-        (acct_c / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_c)
         # acct_c: opted in, but a header-only (never captured) ledger --
         # must count toward opted_in without contributing a row.
         pr_cost_ledger._write_pr_cost_ledger_file(acct_c / "pr-cost-ledger.tsv", [])
@@ -367,11 +368,11 @@ class TestPrCostExportEmptyLedger:
         of its own."""
         acct_a = tmp_path / "acct-a"
         (acct_a / "projects").mkdir(parents=True)
-        (acct_a / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_a / "pr-cost-ledger.tsv", [])  # header only, zero rows
         acct_b = tmp_path / "acct-b"
         (acct_b / "projects").mkdir(parents=True)
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(
             acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(captured_at="2026-01-01T00:00:00Z", machine="ci1")],
         )
@@ -417,10 +418,10 @@ class TestPrCostExportEmptyLedger:
         """
         acct_a = tmp_path / "acct-a"
         (acct_a / "projects").mkdir(parents=True)
-        (acct_a / ".pr-cost-enabled").touch()  # opted in, but no ledger file at all
+        _opt_in_pr_cost(acct_a)  # opted in, but no ledger file at all
         acct_b = tmp_path / "acct-b"
         (acct_b / "projects").mkdir(parents=True)
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(
             acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(captured_at="2026-01-01T00:00:00Z", machine="ci1")],
         )
@@ -499,7 +500,7 @@ class TestPrCostExportMixedSchemaAccounts:
         for name in ("acct-a", "acct-b", "acct-c"):
             account_dir = tmp_path / name
             (account_dir / "projects").mkdir(parents=True)
-            (account_dir / ".pr-cost-enabled").touch()
+            _opt_in_pr_cost(account_dir)
             account_dirs.append(account_dir)
         acct_a, acct_b, acct_c = account_dirs
         (acct_a / "pr-cost-ledger.tsv").write_text(_PRE_HOST_HEADER_LINE + "\n" + _legacy_row_line(pr_number=1) + "\n")
@@ -684,8 +685,8 @@ class TestPrCostExportProvenanceLine:
         different accounts, different tokens)."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(
             acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1, machine="same1")],
         )
@@ -754,19 +755,19 @@ class TestPrCostExportProvenanceLine:
     ):
         acct_a = tmp_path / "acct-a"
         (acct_a / "projects").mkdir(parents=True)
-        (acct_a / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_a)
         pr_cost_ledger._write_pr_cost_ledger_file(
             acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(captured_at="2026-01-01T00:00:00Z", machine="ci1")],
         )
         acct_b = tmp_path / "acct-b"
         (acct_b / "projects").mkdir(parents=True)
-        (acct_b / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_b)
         pr_cost_ledger._write_pr_cost_ledger_file(
             acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(captured_at="2026-02-01T00:00:00Z", machine="ci2")],
         )
         acct_c = tmp_path / "acct-c"
         (acct_c / "projects").mkdir(parents=True)
-        (acct_c / ".pr-cost-enabled").touch()
+        _opt_in_pr_cost(acct_c)
         pr_cost_ledger._write_pr_cost_ledger_file(
             acct_c / "pr-cost-ledger.tsv", [_sample_pr_cost_row(captured_at="2026-03-01T00:00:00Z", machine="ci3")],
         )

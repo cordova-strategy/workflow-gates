@@ -9,17 +9,14 @@ enforcement. For the high-level three-tier overview, see the
 
 ## The three scans
 
-The hook runs in claude-config and its forks (origin URL contains
-`claude-config` or `workflow-gates`), and in any other repo that
-commits `.claude/private-projects-optin`; see
-[Opting in another repository](#opting-in-another-repository). Its content
-scans are silent everywhere else.
+The hook runs its content scans only in a repo that has opted in; see
+[Opting in another repository](#opting-in-another-repository).
 
 Each gated operation's scan target reaches beyond the content a reviewer
 would think to check. For `git commit`, the target is the staged diff's
 added lines plus the commit message (an inline `-m` value or a `-F`/`--file`
 path's contents) and the invoking Bash command's own text — the message and
-the command text only when the staged diff is non-empty. For `gh pr create`/`gh pr edit`
+the command text only when the commit stages a change. For `gh pr create`/`gh pr edit`
 and a mutating `gh api` call, the target is the command's own text plus any
 referenced-file contents: `--body-file`/`--template` (or `-F`/`-T`) for
 `gh pr`, `--input` or a `-f`/`-F key=@path` field value for `gh api`. For
@@ -98,10 +95,12 @@ provenance" rule states the bar this section gates.
 
 A measurement of this repo's own tooling in use is publishable when it
 is computed over this repository's own corpus on a single
-`CLAUDE_CONFIG_DIR` account. That corpus holds no private-engagement
-record, so a figure drawn from it carries no engagement's fingerprint
-to redact. Under `--this-repo` that corpus also takes in the
-over-inclusions listed in
+`CLAUDE_CONFIG_DIR` account. Work on this repository holds no
+private-engagement record, so a figure drawn from it carries no
+engagement's fingerprint to redact. A command that selects that work by
+directory path does not see which repository each turn worked on, so
+it can admit another repository's work. Under `--this-repo` that includes
+the over-inclusions listed in
 `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`",
 so the premise holds only while none of them belongs to another
 repository.
@@ -114,7 +113,10 @@ re-run and check.
 - `transcript-analysis.py cost --this-repo --summary` is the worked
   case. `--summary` requires `--this-repo`, refuses every other scope
   flag, resolves to the active config dir alone, and exits 2 if more
-  than one root is ever in scope.
+  than one root is ever in scope. It also reads sessions filed above
+  the repository. Its figures can include another repository's context
+  and work, as the `cwd` limits in the `pr-cost-section.sh`
+  pre-clearance below describe.
 - `pr-cost --record` refuses differently, to the same effect. It
   unions every declared root, then exits 2 rather than write or report
   a blended total when more than one resolves. `--all-accounts` opts
@@ -140,9 +142,10 @@ re-run and check.
     its repository itself.
   - Its `--all-accounts` output is never proposed for publication — see
     the next section.
-  - The reason: it reads pr-cost ledger rows, which do not record the
-    project scope their rounds were read from, so it refuses no wider
-    corpus.
+  - The reason: it selects ledger rows by this checkout's origin
+    repository, applies no filter on the capture scope a row records,
+    and refuses no wider project-directory scope
+    for the reads behind its rows.
 - `transcript-analysis.py read-cost --this-repo`, run from this
   repository's checkout, refuses `--projects` and a top-level
   `--config-dir` and reads the active config directory alone, without
@@ -170,6 +173,28 @@ re-run and check.
     session, whatever repository the subagent worked in.
   - A new figure from it still takes the check under "New figures
     against the grandfathered set" below.
+- `transcript-analysis.py skill-reinjection --this-repo`, run from this
+  repository's checkout, refuses `--projects` and a top-level
+  `--config-dir` and reads the active config directory alone, without
+  consulting `~/.claude/transcript-config-dirs`. It prints aggregates
+  only, and names a skill only when this repository tracks it.
+  - Beside any figure, cite:
+    - the command;
+    - the printed first and last compaction dates;
+    - the parsed `origin` owner/name, never a raw remote URL, of both
+      the working directory and the checkout whose
+      `transcript-analysis.py` ran.
+
+    Both must be this repository (see `docs/transcript-analysis.md` § "skill-reinjection").
+    The report cannot identify its repository.
+  - A run that reports `sessions=0` is no measurement.
+  - Publish a skill name only if it is on `origin`'s default branch, and
+    the cut-length range only if every named skill with `truncated`
+    above 0 is.
+  - Its scope rests on path identity, so its figures can include another
+    repository's work and another account's sessions.
+  - A new figure from it still takes the check under "New figures
+    against the grandfathered set" below.
 - A subcommand with no scope refusal of its own is not a publication
   instrument. Route it through the next section instead.
 
@@ -186,17 +211,100 @@ so there is nothing for a reviewer to approve per PR — the review
 question is answered once, here, rather than re-litigated on every
 merge. The dollar block's `Scope:` caption echoes the branch name the
 wrapper passes; the `--branches` echo note in `docs/transcript-analysis.md`
-lists what that echo can carry. The pre-clearance
+lists what that echo can carry.
+
+The dollar block can also print either of two fixed lines, and neither
+names a branch or a count:
+
+- `NO PRICED TURNS`, when it prices no turn and the `--branches` filter
+  left turns out.
+  It tells a reader that the scanned sessions hold turns outside the filter.
+  It also says that a zero review-round or subagent-spawn count does not
+  show that none ran.
+- `TURNS ON NO BRANCH`, when a session counted in its totals also has turns
+  tagged `HEAD` that the filter left out.
+  It tells a reader that such a session exists.
+
+The pre-clearance
 covers the wrapper path only, and a change to what the block prints
 reopens this bar. A diff that widens either call's scope, or weakens a
 refusal a publication instrument depends on, is a P1 finding.
 
-Within that scope nothing further is withheld. A total, a rate, a
-median, a share, a pool size, a per-day series, a before/after split
-at any pivot — all publishable. This repository's own commit and PR
-history is already public, so neither a calendar axis nor a volume
-count over it discloses anything the repository does not already
-disclose, and the dollars are the owner's own spend on public work.
+Both calls also read the active account's branch-records archive, only
+under the project slugs that `--this-repo` admits, which include removed
+worktrees' (see `docs/transcript-analysis.md` § "Archived transcripts" and
+the over-inclusions it lists). That corpus is the
+same account's own, and this pre-clearance covers it.
+Nothing prunes the archive (see `docs/agent-branch-records.md` § "Known limits"),
+so the block can count a session of any age filed under one of those slugs.
+That covers a worktree re-created at its old path.
+The match is by slug, not by repository, so it also covers another checkout
+whose path maps to the same slug.
+That checkout may once have used the same path, or use a path that differs
+only in a character the slug replaces, as `a.b` and `a-b` do
+(`scope._path_to_project_slug`).
+The `cost` call's "Transcript files scanned" cell, and its "Of those,
+unreadable" cell when that prints, count every live session file under those
+slugs and every archived session that no opened live copy shadows, with no
+branch or age filter.
+The block's other figures count only records attributed to the PR's branch.
+Sessions filed under those slugs, live or archived, are read whole, with no
+`cwd` test.
+Their records count even when `cwd` is outside every one of these
+worktrees, a dispatched subagent's included.
+A session started above the repository is assumed to be filed under a
+worktree's slug while it is inside that worktree (see
+`docs/transcript-analysis.md` § "Terms"), so it too is read whole.
+
+Both calls also read the active account's live project directories named for
+an ancestor directory of those worktrees, which hold the sessions filed
+above the repository.
+This pre-clearance covers them.
+The calls parse every transcript there, but count a record, main thread or
+subagent, only when its `cwd` is at or under one of those worktrees.
+The `cost` call's files-scanned cell adds each session there that keeps at
+least one record.
+The `cwd` test reads a record's directory, not the repository the record
+worked on, so it does not exclude:
+
+- A session that works across several repositories carries context from one
+  into the next, so this repository's token counts and dollars can include
+  context loaded from another.
+- Work on another repository done while `cwd` stays inside one of those
+  worktrees counts in full: its turns, tokens, dollars, review rounds and
+  subagent spawns.
+  That covers work reached by absolute path, by `git -C`, or through a
+  dispatched subagent.
+- Another repository checked out inside one of those worktrees counts,
+  because the test is by path.
+- Another repository's checkout counts if it occupied a listed worktree
+  path before this worktree did.
+  So does one that reuses a deleted worktree's path while
+  `git worktree list` still lists it.
+
+`claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
+pins the sessions the two calls parse, so a change that lets either call
+parse another slug's or another account's sessions, live or archived,
+fails that test.
+It also pins that an ancestor directory's sessions count only their in-repo
+records.
+Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
+above says.
+The test does not pin the files-scanned count for the worktree slugs, because
+the probe behind that count opens files without parsing them.
+
+Within that scope nothing further is withheld, with one exception. The
+permission in this section does not cover a per-day series, a `--since`
+window figure or a before/after split from `cost` or `cost-counts`,
+because those two commands also read sessions filed above the
+repository, which can span several repositories. A calendar figure from
+`reviewer-reads` or `skill-reinjection` stays covered, with the path
+limits their bullets above state. Otherwise a total, a rate, a median,
+a share, a pool size, a per-day series and a before/after split at any
+pivot are all publishable. This repository's own commit and PR history
+is already public, so neither a calendar axis nor a volume count over
+its own work discloses anything the repository does not already
+disclose, and the dollars are the owner's own spend.
 
 Doubt about whether a given repository or account genuinely carries no
 private-engagement record goes to the owner. Doubt is never a reason
@@ -225,7 +333,7 @@ A public artifact may record that the read happened and what it
 decided: which lever was adopted or declined, and which way the
 reading pointed. It names no figure from it. The withholding sites in
 `docs/cost-levers-considered.md` and `docs/design-decisions/` are the
-worked shape.
+worked shape. Two sections below make exceptions to this bar: the next one, figure by figure, and "Pooled review-ledger ratios", for one class of ratio.
 
 ### The owner can authorize one figure, case by case
 
@@ -327,6 +435,104 @@ This exemption covers what a figure is, not what it combines with —
 see "New figures against the grandfathered set" below for the
 composition check every new figure clears, own-history or not.
 
+### Pooled review-ledger ratios
+
+A ratio read from the review ledger's whole directory is a standing exception to the corpus-scope bar above: it needs no per-figure authorization. Every other bar in this document still applies to it, including the dimension bar, the calendar-time axis bar and "Account cardinality".
+
+The exception covers:
+
+- a share of findings, rounds or reviews read from ledger rows, a review being the rounds of one ledger file;
+- a labeler-agreement statistic;
+- a split of either by review length, class or labeler.
+
+It does not cover:
+
+- any `transcript-analysis.py`, `--share-only` or `review-round-cost --pooled` output;
+- a ratio of dollars or tokens;
+- a ratio of rounds that overlaps a grandfathered share, which takes the check in "New figures against the grandfathered set".
+
+The owner accepted what such a ratio can reveal about the size of the account's review work.
+
+Publish a share as a whole percent. Publish agreement as a whole percent or a coefficient at two decimals. Name the corpus as the unfiltered ledger directory, and the run date, in the artifact's scope paragraph and under every table of such ratios. A published ratio stands as published; the next measurement goes to the owner privately.
+
+Before publishing, have the script that computes a ratio check that no one ledger file supplies more than half of the ratio's denominator, per stratum when the ratio is split. Withhold the ratio if one does. The artifact's Sources must record that this check ran and passed.
+
+Five things stay out of the artifact, whatever the ratio:
+
+- a count or a denominator from the pooled read;
+- a project, account, or engagement name, or a split by any of them;
+- finding text, a quoted rationale, or a file name from the read;
+- the account cardinality barred below;
+- a second run of a ratio the repository already published, or two runs side by side, in a later artifact. A before/after split stays barred under the calendar-time bullet in the list under "The owner can authorize one figure, case by case".
+
+### Scrubbed fixtures derived from private material
+
+A test or eval fixture may carry a real finding from private material, scrubbed to the limits below. A scrubbed finding keeps the weight of the real example. This section accepts the risk that costs: a free-text finding can leak through its meaning, and no check proves a scrub complete.
+
+`check_description_provenance` in `evals/review_bench/defects.py` documents the same limit for a phrase-reuse check. The controls below therefore rest on the owner reading each record, not on a tool.
+
+A finding here means a reviewer's recorded finding on a diff. A log line, transcript snippet, or schema is not one.
+
+Keep the unscrubbed findings and their labels in `~/.local/share/review-bench-data/`, as `.claude/rules/local-bench-data.md` describes, outside every checkout and worktree.
+
+A fixture record may carry:
+
+- the label a person gave the finding, from the fixed label set the test defines;
+- a record ID, an opaque random string generated fresh and shorter than 32 characters;
+- a defect class, which is a reviewer lens name from `KNOWN_LENSES` in `evals/review_bench/defects.py`;
+- the finding's description and code excerpt, scrubbed as below.
+
+Scrub a record this way:
+
+- Replace every project, organization, person and product name, path, file name, identifier (function, table, column, route, environment variable, error code), tracker ID, URL, and plan-internal label with a neutral placeholder. Choose placeholders fresh per record, so no two records share one. A placeholder is unrelated to the token it replaces in meaning, spelling, length and casing, and is chosen without reference to it.
+- Replace or remove by default every string literal, comment, log and error message text, configuration key, numeric business constant, vendor and dependency name and version, date, and email or host string.
+- Generalize structure that identifies a project on its own, such as a directory layout, a schema shape, an error-code namespace, or the product's domain vocabulary. Keep only what the defect needs.
+- Replace or remove line numbers, hunk headers, offsets, and commit or blob SHAs.
+- Carry nothing computed from the source: no ID, date, timestamp, labeler, ordinal, hash, or source order. Generate IDs fresh and shuffle the set independently of the source.
+
+Drop a finding outright, never scrub it, in two cases:
+
+- It accurately describes an exploitable security weakness in a private product, whatever its label. Authentication, authorization, injection, cryptography, secret handling, rate-limiting, timing, and data exposure are examples, not a closed list.
+- Scrubbing leaves nothing of the defect, because it makes sense only against the project's own design.
+
+The fixture set is a curated sample, not a measurement of the source:
+
+- Fix each cell's target count, one cell per class and label pair, from the test's need before reading the source. Never revise a target after reading it.
+- Omit a cell that cannot reach its target, whole, instead of publishing it short.
+- Targets live only in the test, never in a plan or other text. A test's own fixed targets are the only counts the set may state. Any count presented as read from the source is a barred figure under "The owner can authorize one figure, case by case" and "Pooled review-ledger ratios".
+- Do not choose records in proportion to the source.
+- No public artifact states how many findings were dropped, why, or which cell fell short, including the fixture file, a commit message and a PR body. The owner's ask does not state them either.
+- Report drops to the owner in a separate in-session message.
+- The test's cell list names only the cells the set holds. An absent cell is still observable against the closed label and class sets, which bounds the source weakly, and this section accepts that.
+
+Complete steps 1 to 4 before the first push of the set. Make no commit holding any byte of the set before the owner's yes at step 3. A push carries every earlier commit.
+
+1. Scan the fixture file directly.
+   - Fail a record on any identifier-shaped token, path, or hex or numeric run it shares with its source finding, unless the token is on a fixed common-word list of the text's natural language. Fix that list before reading the source, and never add a token to it for a record.
+   - A failure means re-scrub and re-run.
+   - Run the scan only after the blocklist file the commit-time hook reads for the committing account names the source project. The owner adds the name, because an agent must not edit that file.
+   - Do not place a fixture under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`.
+   - The scan and its token lists are not committed.
+   - The scan is a best-effort aid, not a control. It does not see a paraphrase or a synonym, so it does not replace step 2.
+2. The owner reads each scrubbed record alone and drops it on any doubt that someone who knows the private project would recognize it. An agent cannot make that call, because only the owner knows the project.
+3. Show the owner the whole set as the raw file bytes the digest below covers, every record in full with its label and class.
+   - Ask whether the set together identifies the project, and whether the owner has authority to publish derived excerpts of that engagement's material.
+   - A set draws on exactly one engagement. The owner confirms for that engagement that the set does not identify the project, and that no record accurately describes an exploitable security weakness in a private product, fixed or not.
+   - Get an explicit in-session yes, as "The owner can authorize one figure, case by case" describes.
+   - The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Write the digest as four groups of 16 hex digits separated by spaces, in the yes, the PR body and the test, so the commit-time scan for long hex runs accepts it.
+   - Any change to any record, including an edit, a relabel, or an added record, is a fresh ask.
+   - Cite the yes in the PR body by its timestamp and digest only. That text, and every other public text that mentions the set (commit message, branch name, PR title, plan file, test names and comments, docs, fixture paths), carries no name, domain, period, size or stack of the engagement.
+   - The merge reviewer compares the digest quoted in the owner's yes, the one cited in the PR body, and the one the test pins.
+   - For a fork contributor's own engagement, the contributor is the owner here, and the upstream owner is shown nothing.
+4. Commit a test that loads the set and rejects each of the following:
+   - a field outside the carry list;
+   - a label outside the test's label set;
+   - a class outside `KNOWN_LENSES`;
+   - an ID that is not a string shorter than 32 characters;
+   - a digest that differs from the approved one;
+   - a fixture path under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`;
+   - any file in the fixture directory outside the approved set.
+
 ### Account cardinality
 
 How many accounts or declared config-dir roots exist is never
@@ -348,7 +554,8 @@ judgment call in this section.
 
 Figures published before this bar stay published (see "Remediation"
 below). A new figure — own-history, drawn from this repository on one
-account, or an owner-authorized wider-corpus figure — can still newly
+account, a pooled review-ledger ratio, or an owner-authorized
+wider-corpus figure — can still newly
 disclose something private if it lets a reader subtract it from one of
 those down to its non-this-repo remainder. Before publishing, check
 the new figure against Remediation's named list. If it could narrow
@@ -406,6 +613,16 @@ A wrongly-scoped figure discovered already published is the owner's
 call, not the agent's. Stop and report what was published and where —
 do not rewrite history yourself, even if told to.
 
+## Account and seat ownership
+
+Never write whether a private project or a personal account runs or
+pays for something. Name an account or seat by its role instead, such
+as "the Cursor seat the run uses" or "the Claude account the session
+runs under". Word the option labels you write the same way, since a
+selected label is quoted verbatim. The owner's own spend on this
+repository's work, as "This repository, one account" above states it,
+is outside this rule.
+
 ## Why the blocklist can't be armed by default
 
 The blocklist *mechanism* is complete and correct; what's missing by default
@@ -443,9 +660,9 @@ silently skippable.
 # rules (the hook ignores `#` lines, so the header doesn't affect
 # matching):
 cat > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/private-projects.md" <<'EOF'
-# Project names blocked from commits / PR titles / PR bodies in
-# claude-config and its forks (origin URL contains `claude-config` or `workflow-gates`), and
-# repos opted in via .claude/private-projects-optin. Match semantics +
+# Project names blocked only where claude-config's redaction hook runs,
+# and only on the surfaces it scans.
+# Match semantics + limits +
 # what to put in this file: see docs/private-project-redaction.md in the
 # claude-config repo.
 
@@ -588,16 +805,19 @@ GH-1371).
 
 ## Opting in another repository
 
-In a repo whose origin URL contains neither `claude-config` nor `workflow-gates`, the content scans
-are silent by default.
-Committing `.claude/private-projects-optin` at the repo's toplevel runs the
-whole hook there: all three scans, with no per-scan switch.
+In a repo without `.claude/private-projects-optin` at its toplevel, the content
+scans are silent. claude-config commits the marker itself. Committing it in
+another repo runs the whole hook there: all three scans, with no per-scan
+switch. The gate keys on the hook process's working directory (the session's
+cwd when the command starts) and on the marker in that directory's checked-out
+tree, so an in-command `cd`, `git -C` or `-R`/`--repo` does not change which
+repo is gated.
 
 **What denies there.**
 
 - Any off-allowlist tracker-ID token, including the repo's own, in an added
   diff line, in PR/issue text, or in a commit message whose commit stages a
-  non-empty diff. The scan covers the text typed into the gated command, so a
+  change. The scan covers the text typed into the gated command, so a
   tracker-shaped branch name or path typed there denies too, and dropping it
   from the command is the only remedy. This scan does not deny a repo whose
   own tracker key equals an `OSS_ALLOWLIST` prefix. A bare-word blocklist entry
@@ -611,9 +831,24 @@ whole hook there: all three scans, with no per-scan switch.
   [The five structural detectors](#the-five-structural-detectors).
 - Every entry in `<config-dir>/private-projects.md`.
 
-The hook has no per-repo or per-path exclusion and no bypass. For content that
-cannot be reworded, such as a lockfile, removing the marker is the only
-in-hook remedy, and it disarms every scan.
+The hook has two limits:
+
+- No per-repo exclusion and no bypass.
+- One path exclusion, `claude/.claude/hooks/tests/`, where claude-config's hook
+  fixtures live. It applies in every armed repo and covers staged content only,
+  so the commit message is still scanned.
+
+For content that cannot be reworded, such as a lockfile, the agent stops and
+asks the human. The agent never removes the marker to get past a deny; see
+[Opt out](#opting-in-another-repository) below.
+
+**When git refuses the repo.** The hook denies a gated command in every
+repository, opted in or not, when `git rev-parse --show-toplevel` fails, unless
+git reports no repository at or above the cwd. The deny text states the remedy
+for the cause. A few cases still pass where a repository is nearby but git
+words the failure as "no repository", such as a corrupt `.git` directory. The
+header of `_lib_git_reports_no_repository` in `claude/.claude/hooks/_lib.sh`
+lists them.
 
 **Suitability.** Opt in only a repo whose commits and PRs don't cite its own
 tracker IDs or carry hex digests, unless you accept rewording them. The tracker
@@ -635,7 +870,8 @@ claude-config's hooks installed, and the blocklist scan depends on each
 contributor's own file. Wrapper forms, `$(...)`, `--fill`, and
 `git -C` or `cd` into another checkout evade it; the hook header's Known gaps
 lists them. The hook scans only the surfaces its header's Gate and Dispatch
-paragraphs list. Surfaces it never scans include `gh pr comment`, `gh pr review`,
+paragraphs list. It is wired only to the Bash tool, so content another tool
+publishes is never screened. Surfaces it never scans include `gh pr comment`, `gh pr review`,
 `gh release create`, `gh gist create`, `gh issue|pr close --comment`,
 `gh repo create|edit --description`, annotated tag messages, a conflict-free
 `git merge -m` message, writing files, and any file git
@@ -646,9 +882,14 @@ publish it unscanned. A `gh pr create` without `--base` likewise publishes
 the `branch.<branch>.gh-merge-base` value unscanned; the hook header's Known
 gaps list states the conditions. The backstop is a repo-owned pre-commit or
 server-side check; see [Limitations](security-hardening.md#limitations).
+The hook never reads a commit's configured author or committer identity from
+git config or environment variables. When the commit stages a change, an
+identity typed into the command, such as `--author=` or `-c user.name=`, is
+scanned as ordinary command text. Checking the configured identity is reviewer
+discipline.
 
-Four narrower gaps also leave content unscanned: the message of a commit with
-an empty staged diff, a binary file that a textconv driver maps to text, an
+Four narrower gaps also leave content unscanned: the message of a commit whose
+index matches HEAD, a binary file that a textconv driver maps to text, an
 added line that begins with `++`, and an added line holding a byte invalid in
 the active locale. The hook header's Known gaps states each.
 
@@ -683,14 +924,19 @@ stays ungated until it is rebased onto a commit that has the marker. The hook
 header's Known gaps lists the other shapes that leave it silent. A claude-config
 checkout whose hook predates marker support leaves committed markers silently
 inert. The positive signal is a content-match deny whose message names
-`.claude/private-projects-optin`.
+`.claude/private-projects-optin`. To list each registered worktree whose tree
+lacks the marker, run this from inside the repo. It also lists a registered
+worktree whose directory was deleted.
+
+```bash
+git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r worktree_path; do [ -f "$worktree_path/.claude/private-projects-optin" ] || printf '%s\n' "$worktree_path"; done
+```
 
 **Remedies.** Reword the content. If it cannot be reworded, stop and ask the
-human. Never add the repo's own tracker prefix to `OSS_ALLOWLIST`, because it
-ships in the public repo. An open-source prefix that is a false positive goes
-to the human, who fixes it upstream in claude-config. In an opted-in repo, the
-deny message carries these prohibitions and leaves out the `OSS_ALLOWLIST`
-remedy.
+human. Never add a tracker prefix to `OSS_ALLOWLIST` to get past a deny, because
+the file ships in the public repo. Only the human extends `OSS_ALLOWLIST`,
+upstream in claude-config. Every armed repo, claude-config included, gets the
+same deny message, which carries these prohibitions.
 
 **Blocklist.** `<config-dir>/private-projects.md` is one user-wide file, and an
 entry naming the opted-in repo's own project blocks that repo from naming
@@ -705,11 +951,17 @@ repo controls activation. Activation can only add denies. Activation also
 exposes blocklist entries through the deny echo, and the hook header's
 Known-gaps bullet on the blocklist echo states its scope.
 
-**Opt out.** `git rm` the marker and commit. The change reaches each checkout
+**Opt out.** Removing the marker disarms every scan, so opting out is the
+human's decision, never an agent's remedy for a deny, in any armed repo,
+claude-config included. `git rm` the marker and commit. The change reaches each checkout
 when it pulls or rebases. A local-only delete disarms that checkout too.
 It is an unsupported shape, not a per-user disable.
 The hook header's Known-gaps bullet on the marker needing to be present at that
 exact path covers it.
+Removing `.claude/claude-config-identity` likewise turns off each reader that
+file's own comment lists. `/memory-store-audit` Step 4 reads the marker at HEAD,
+so only a committed removal turns Step 4 off.
+That removal is also the human's decision, never an agent's remedy for a deny.
 
 **Deny pointer.** The deny messages cite the repo's CLAUDE.md section
 "Redact private-project-identifying content". Add a section with exactly that
@@ -718,13 +970,12 @@ marker.
 
 ## For fork contributors
 
-Forks of `claude-config` inherit the same hook (the scoping check passes for
-any `claude-config` or `workflow-gates` substring in the origin URL), so a fork whose origin URL
-contains either needs no marker. A fork renamed so its URL lacks both
-substrings gets silent content scans. The marker is no substitute, because the
-marker arm also scans `claude/.claude/hooks/tests/`, so a commit adding those
-tests' synthetic tokens (tracker IDs, a private-range IPv4 literal, other
-structural fixtures) denies. Keep `claude-config` or `workflow-gates` in a fork's origin URL.
+Forks of `claude-config` inherit its committed `.claude/private-projects-optin`
+and `.claude/claude-config-identity` markers, so both hooks run in a fork
+whatever its name, with the same `claude/.claude/hooks/tests/` exclusion. A
+checkout of a commit that predates the markers is unscanned until it is
+rebased. A fork that contributes back keeps the markers; removing one is
+covered by [Opt out](#opting-in-another-repository).
 A fork user can drop their own `<config-dir>/private-projects.md` and
 contribute back without their project names ever ending up in a PR they open
 against the upstream. `install-dev.sh` requires that file to exist before it

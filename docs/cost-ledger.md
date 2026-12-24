@@ -46,6 +46,52 @@ scope is machine-wide and did not change. Each machine takes the change at its
 own `git pull`, and the ledger has no scope column that marks which rows
 predate it.
 
+`reviewer_gap_pp` holds the reviewers that a main-thread `review-orchestrator`
+dispatch ran when the checkout that recorded the row counts them, in any week
+with such a dispatch. The `review_orchestrator_routing` config key makes those
+rounds routine on an account that turns it on, and an explicit request can
+start one on any account. One row can mix accounts, so it can mix both paths.
+For an account with the key on, a row recorded by a checkout that does not
+count them left out every reviewer its orchestrator-routed `/code-review`
+rounds ran. A row recorded by a checkout that counts them and one recorded by
+a checkout that does not are not comparable on this column alone, whatever
+their dates. Both kinds measure `Active` and `Edited` from each dispatch's
+paired result, so the threshold does not differ between them. Recorded rows
+are never recomputed and transcripts expire, so the series cannot be
+backfilled across that boundary. A row carries no marker of which kind
+recorded it.
+
+When `--record` prints a stderr line that follows its `cost-ledger: ` prefix with
+`(Rates pool` (the share line) or `(review-orchestrator dispatches` (the coverage
+line), carry the counts into `--note` only for a week where one of these holds:
+- The row's population differs from the previous row's: the first row an
+  upgraded checkout records, a `review_orchestrator_routing` flip, or a change
+  of declared accounts.
+- The coverage line shows a non-zero count other than `read`.
+
+Noting takes a second `--record --force --note "..."` run, which repeats the
+whole-corpus scan. `docs/transcript-analysis.md` § "reviewer-yield" describes
+both lines.
+- A share line, or a coverage line whose only non-zero count is `read`,
+  describes the row's population, not a gap.
+- Note the counts as counts, not as a gap. A non-zero `had no readable
+  transcript` count can mean a missed orchestrator transcript, and a non-zero
+  `had no sidecar` count a missed nested-reviewer sidecar. Either can instead
+  come from a dispatch that never ran, and the line alone does not tell which.
+  The bullets under the coverage line in
+  `docs/transcript-analysis.md` § "reviewer-yield" give the causes.
+
+A `review_orchestrator_routing` flip moves dispatches between the inline and
+orchestrator paths without changing whether they count, so its note records the
+share and coverage, not a dispatch-count change. These lines
+are local counts for the operator's `--note`, not figures for a PR, an issue or
+any other public artifact.
+
+To set the note, or to re-record after a transient read failure, run
+`--record --force --note "..."` before the current ISO week (UTC) ends. A
+non-zero `had no readable transcript` or `had no sidecar` count can come from a
+transient read failure. A failure that persists can only be noted.
+
 `context_pct` does not separate a warm cache read from an idle-gap TTL-expiry
 rebuild write — both land in the same context-class dollar share; see
 `cache-rebuild` for the write-specific breakdown.

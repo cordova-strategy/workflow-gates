@@ -6,6 +6,7 @@ import re
 import pytest
 from _skill_md_helpers import (
     _agent_body,
+    _all_skill_md_paths,
     _assert_pinned_clause_right_bounded,
     _heading_section_text,
     _raw_heading_section_text,
@@ -15,7 +16,16 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import SCRIPTS_DIR
+from helpers import (
+    DIFF_FILE_LINE_PREFIX,
+    MARKER_REFUSAL_EXIT_STATUS,
+    PR_TITLE_CHARACTER_LIST,
+    PR_TITLE_MAX_CHARACTERS,
+    PR_TITLE_STOP_REASON_CODE,
+    READY_FOR_REVIEW_RESUME_COMMAND,
+    SCRIPTS_DIR,
+    SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE,
+)
 
 _READY_FOR_REVIEW_STEP3_HEADING = "## 3. Code review (halt on findings)"
 
@@ -82,11 +92,10 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
     drop, and halt-clause removal independently. Step 4's reuse-vs-recompute
     split is pinned by its own text in Step 4 directly. The two
     reuse-vs-recompute literals below are anchored-phrase-presence checks.
-    An ordering check further asserts the reuse literal precedes the
-    cache-hit literal, catching a branch-assignment swap between the two
-    clauses. This is not a full-clause anchor pin. The trailing
-    `reviewer_body` assertions guard `skill-fidelity-reviewer`'s own
-    Input contract wording, which Step 4's prose points a reader at.
+    The reuse literal binds its condition to its action, which pins the
+    cache-miss assignment. The trailing `reviewer_body` assertions guard
+    `skill-fidelity-reviewer`'s own Input contract wording, which Step 4's
+    prose points a reader at.
     """
     skill_md_path = _skill_file("ready-for-review")
     lines = skill_md_path.read_text().splitlines(keepends=True)
@@ -97,7 +106,7 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
 
     for literal in (
         "~/.claude/scripts/pr-diff-against-base.sh --diff-file > /dev/null",
-        "DIFF_FILE:",
+        DIFF_FILE_LINE_PREFIX,
         "as its own Bash call",
         "skill/script version mismatch",
     ):
@@ -109,26 +118,22 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
         f"{skill_md_path}: step 3 must record its own --diff-file artifact "
         "alongside --record"
     )
-    assert "If step 3 ran this turn" in step4_text, (
-        f"{skill_md_path}: step 4 no longer carries the exact literal "
-        "'If step 3 ran this turn'"
+    reuse_clause = (
+        "If this run's latest step 3 was a cache miss, reuse the path "
+        f"its `{DIFF_FILE_LINE_PREFIX}` line named"
     )
-    for literal in (
-        "reuse the path its `DIFF_FILE:` line already named",
-        "If step 3 was skipped via the cache-hit branch",
-    ):
+    cache_hit_condition = "If that step 3 took the cache-hit branch"
+    for literal in (reuse_clause, cache_hit_condition):
         assert literal in step4_text, (
             f"{skill_md_path}: step 4 no longer carries the exact literal {literal!r}"
         )
-    assert step4_text.index("reuse the path its `DIFF_FILE:` line already named") < step4_text.index(
-        "If step 3 was skipped via the cache-hit branch"
-    ), (
-        f"{skill_md_path}: the reuse clause must precede the cache-hit clause "
-        "it governs, or the two branches' assigned actions may have been swapped"
+    assert step4_text.index(reuse_clause) < step4_text.index(cache_hit_condition), (
+        f"{skill_md_path}: the reuse clause must precede the cache-hit clause, "
+        "whose 'that step 3' refers back to it"
     )
 
     pr_diff_script_source = (SCRIPTS_DIR / "pr-diff-against-base.sh").read_text()
-    assert "DIFF_FILE:" in pr_diff_script_source
+    assert DIFF_FILE_LINE_PREFIX in pr_diff_script_source
 
     reviewer_body = _agent_body("skill-fidelity-reviewer")
     assert "a path to a diff file" in reviewer_body
@@ -386,6 +391,10 @@ class TestReadyForReviewContextBudgetDefers:
 
 
 _READY_FOR_REVIEW_STEP8_HEADING = "## 8. Create PR if missing (skip if PR already exists)"
+_STEP8_CREATE_CLAUSE_KEY = "step8_runs_create_mode_then_chains_it_ahead_of_pr_creation"
+# Words from step 8's one denial-rewrite trigger, its redaction-gate sentence.
+# A second rule anywhere in the file keyed on "<some> gate denies" repeats them, but one keyed on "gate denial" does not.
+_STEP8_DENIAL_REWRITE_TRIGGER = "gate denies"
 
 # ready-for-review clauses the session follows itself; pr-create-preflight.py's tests cover what the script computes.
 _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES: dict[str, tuple[str, str]] = {
@@ -399,24 +408,56 @@ _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES: dict[str, tuple[str, str]] = {
         "not exist, also tell the engineer to re-run `./install.sh` in their claude-config checkout from a "
         "separate terminal, which links it.",
     ),
-    "step8_runs_create_mode_then_chains_it_ahead_of_pr_creation": (
+    _STEP8_CREATE_CLAUSE_KEY: (
         _READY_FOR_REVIEW_STEP8_HEADING,
-        "The body is step 5's file; this step composes none of its own. Run "
-        "`python3 ~/.claude/scripts/pr-create-preflight.py create '<path>'`, writing step 5's reported path "
-        "as one single-quoted literal word. It derives the title from the branch and checks the path and the "
-        "file it names. Unless it exits 0 and prints a `TITLE` line, halt with every `REASON` line, or the "
-        "command's error if it printed none, and open no PR. Otherwise open the PR with "
-        "`python3 ~/.claude/scripts/pr-create-preflight.py create '<path>' && gh pr create --title \"<title>\" "
-        "--body-file <path>`, as one Bash call. When step 6 printed `Base branch: <name>`, add "
-        "`--base \"<name>\"` to the `gh pr create` half. Write the `TITLE` line's value, the `--base` name "
-        "when one is added, and the same path as **literal text** — not a `$VAR` or a command substitution "
+        "Skip if PR found in step 1. Halt if no remote tracking — \"Branch is not pushed. Push with "
+        "`git push -u origin <branch>` then re-run.\" "
+        "The body is step 5's file; this step composes none of its own. Compose a one-line summary of what "
+        "the change does, leaving out the `<TICKET-ID>`, which the script prepends. "
+        f"Use only {PR_TITLE_CHARACTER_LIST}, and keep the summary within {PR_TITLE_MAX_CHARACTERS} characters "
+        "together with the `<TICKET-ID>: ` prefix when step 1 found one. Run "
+        "`python3 ~/.claude/scripts/pr-create-preflight.py create '<path>' '<summary>'`, writing step 5's "
+        "reported path and the summary each as one single-quoted literal word, with any `'` in the summary "
+        f"written as `{SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE}` so the shell passes the summary to the script "
+        "unchanged. It builds the title "
+        "from the summary and checks the title, the path and the file it names. Rewrite the summary inside "
+        "that character set and run this command again for a fresh `TITLE` line, instead of halting, when it "
+        f"stops with `{PR_TITLE_STOP_REASON_CODE}` and a sentence that names the title. Unless it exits 0 and prints a "
+        "`TITLE` line, halt with every `REASON` line, or the command's error if it printed none, and open no "
+        "PR. Otherwise open the PR with `python3 ~/.claude/scripts/pr-create-preflight.py create '<path>' "
+        "'<summary>' && gh pr create --title '<title>' --body-file <path>`, as one Bash call, with the same "
+        "summary literal as the command that printed the title. When step 6 printed `Base branch: <name>`, add "
+        "`--base \"<name>\"` to the `gh pr create` half. Write the `TITLE` line's value, the summary, the "
+        "`--base` name when one is added, and the same path as **literal text** — not a `$VAR` or a command substitution "
         "holding any of them. `gh pr create --body-file` is scanned by a redaction "
         "gate that resolves the flag's argument statically; a shell variable is opaque to that scan, so it "
         "fails closed and refuses the call. Every attempt runs that whole call, never its `gh` half alone, "
         "including a retry after a denial, a failure or a rewrite of the body file. A stop it prints halts "
-        "as above.",
+        "as above. When the redaction gate denies the chained call by listing tracker IDs or blocklist "
+        "entries that all appear in the summary, rewrite the summary without them and run the preflight "
+        "command again for a fresh `TITLE` line. Keep each term that any such denial in this step listed "
+        "out of every rewrite, rather than respelling it. Halt with any other denial of the preflight "
+        "command or the chained call.",
     ),
 }
+
+
+def _step8_pin_mismatch_message(paragraph: str, pin: str, divergence: int) -> str:
+    if divergence == len(paragraph):
+        return (
+            "ready-for-review/SKILL.md: step 8's first paragraph ends before the step-8 pin does "
+            f"({len(paragraph)} of the pin's {len(pin)} characters, whitespace-collapsed). "
+            "Either a blank line splits the pinned text or the pin's tail is gone.\n"
+            f"  paragraph ends: {paragraph[-80:]!r}\n"
+            f"  pin continues:  {pin[divergence : divergence + 80]!r}"
+        )
+    excerpt_start = max(divergence - 40, 0)
+    return (
+        "ready-for-review/SKILL.md: step 8's first paragraph diverges from the step-8 pin "
+        f"at character {divergence}, whitespace-collapsed.\n"
+        f"  paragraph: {paragraph[excerpt_start : divergence + 40]!r}\n"
+        f"  pin:       {pin[excerpt_start : divergence + 40]!r}"
+    )
 
 
 class TestReadyForReviewPreflightScriptClauses:
@@ -428,8 +469,12 @@ class TestReadyForReviewPreflightScriptClauses:
 
     The step-8 pin also keeps the `--base "<name>"` attachment to the `gh pr create` half, keyed on
     step 6's `Base branch:` line, so the base appears in the command text the redaction hook scans.
-    The step-8 pin also keeps the `TITLE` value, the `--base` name and the path as literal command
-    text, not a variable or command substitution.
+    The step-8 pin also keeps the `TITLE` value, the summary, the `--base` name and the path as literal
+    command text, not a variable or command substitution. Its summary cap, character list and `'`
+    escape come from helpers constants that test_pr_create_preflight.py also builds its script cases from.
+    The step-8 pin also keeps the gate-denial bound. Only a redaction-gate denial that lists tracker IDs
+    or blocklist entries all in the summary triggers a rewrite. Every term any such denial listed stays
+    out of every later rewrite, without respelling. Any other denial halts.
 
     The step-1 `ticket` pin keeps `<TICKET-ID>` read from the script's `TICKET_ID` line, with a halt
     on its `REASON` lines.
@@ -443,6 +488,32 @@ class TestReadyForReviewPreflightScriptClauses:
             " ".join(clause.split()),
             raw_section,
             context=f"ready-for-review/SKILL.md: the {clause_key!r} clause no longer matches its pinned clause.",
+        )
+
+    def test_step8_pin_starts_the_step8_paragraph(self) -> None:
+        """The right-bounded check finds the pin anywhere in the section, so text spliced ahead of it on its line would pass."""
+        heading, clause = _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES[_STEP8_CREATE_CLAUSE_KEY]
+        raw_section = _raw_heading_section_text(_skill_file("ready-for-review"), heading)
+        first_paragraph = raw_section.split("\n", 1)[1].strip().split("\n\n", 1)[0]
+        paragraph = " ".join(first_paragraph.split())
+        pin = " ".join(clause.split())
+        divergence = next(
+            (
+                offset
+                for offset, (paragraph_char, pin_char) in enumerate(zip(paragraph, pin, strict=False))
+                if paragraph_char != pin_char
+            ),
+            min(len(paragraph), len(pin)),
+        )
+        assert divergence == len(pin), _step8_pin_mismatch_message(paragraph, pin, divergence)
+
+    def test_skill_states_the_denial_rewrite_trigger_exactly_once(self) -> None:
+        """The pin ends at its paragraph's end, so a wider gate-denial rule elsewhere in the file would pass it."""
+        skill_text = " ".join(_skill_file("ready-for-review").read_text().split()).casefold()
+        occurrences = skill_text.count(_STEP8_DENIAL_REWRITE_TRIGGER.casefold())
+        assert occurrences == 1, (
+            f"ready-for-review/SKILL.md must state {_STEP8_DENIAL_REWRITE_TRIGGER!r} exactly once, in any letter case, "
+            f"in step 8's pinned redaction-gate sentence; found {occurrences}."
         )
 
 
@@ -618,6 +689,58 @@ class TestReadyForReviewRunExitAndStep3Pins:
         )
 
 
+_READY_FOR_REVIEW_STEP0_HEADING = "## 0. Activate gate session"
+
+# Step 0's routing sentences for the status `marker.sh activate` and `resume` exit with on a refusal, in the order
+# the agent reads them. The sentence explaining what that status means sits between the first and second and is not
+# pinned. The first starts at the end of the preceding chain-failure sentence so the instruction must follow it directly.
+# Pins 3 and 4 must follow the previous pin directly.
+_PINNED_STEP0_REFUSAL_BRANCH_SENTENCES = (
+    (
+        "run the resume command on the refusal status",
+        f"without this marker. On exit {MARKER_REFUSAL_EXIT_STATUS}, which is not that failure, "
+        f"run `{READY_FOR_REVIEW_RESUME_COMMAND}`.",
+    ),
+    ("continue with step 1 when resume exits 0", "If `resume` exits 0, continue with step 1."),
+    (
+        "follow resume's message when it exits with the refusal status",
+        f"If it exits {MARKER_REFUSAL_EXIT_STATUS}, follow its message.",
+    ),
+    (
+        "abort and report on any other nonzero exit",
+        "Any other nonzero exit, from `activate` or `resume`, is a failure: abort and report.",
+    ),
+)
+
+
+class TestReadyForReviewStep0RefusalBranch:
+    """Tripwire on prose, not a behavioral check: marker.sh's and the push deny's own tests pin the exit status itself."""
+
+    def test_step0_routes_the_refusal_status_to_resume_and_every_other_nonzero_exit_to_abort(self) -> None:
+        raw_section = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP0_HEADING)
+        normalized_section = " ".join(raw_section.split())
+        search_from = 0
+        for pin_index, (sentence_purpose, sentence) in enumerate(_PINNED_STEP0_REFUSAL_BRANCH_SENTENCES):
+            if pin_index < 2:
+                position = normalized_section.find(sentence, search_from)
+            else:
+                # The normalized text joins words with one space, so the next pin starts one character after the last.
+                position = search_from + 1 if normalized_section.startswith(sentence, search_from + 1) else -1
+            assert position != -1, (
+                f"ready-for-review/SKILL.md: step 0's sentence to {sentence_purpose} drifted: it is missing, "
+                f"changed, out of order or, for the third and fourth pins, not directly after the previous pinned "
+                f"sentence.\n  pinned:  {sentence!r}\n  section: {normalized_section!r}"
+            )
+            search_from = position + len(sentence)
+
+        final_purpose, final_sentence = _PINNED_STEP0_REFUSAL_BRANCH_SENTENCES[-1]
+        _assert_pinned_clause_right_bounded(
+            final_sentence,
+            raw_section,
+            context=f"ready-for-review/SKILL.md: step 0's sentence to {final_purpose} drifted.",
+        )
+
+
 _READY_FOR_REVIEW_CI_WATCH_HEADING = "## CI watch (out-of-band)"
 
 # CI watch's "Land the fix" item routes a CI fix through the Overview's
@@ -648,6 +771,69 @@ class TestReadyForReviewCiWatchLandsFixUnderFixLoopRule:
             raw_section,
             context="ready-for-review/SKILL.md: CI watch's 'Land the fix' clause no longer matches.",
         )
+
+
+def test_no_skill_md_names_gh_pr_checks() -> None:
+    """Text-match tripwire, not a parse: bare `gh pr checks` fails under a
+    fine-grained PAT, so skills point at `ci-watch.sh`, which sends its Checks
+    reads through `CI_CHECKS_GH_TOKEN`. The path-set assertion keeps an empty
+    scan from passing.
+    """
+    skill_md_paths = _all_skill_md_paths()
+    scanned_skill_names = {path.parent.name for path in skill_md_paths}
+    assert {"ready-for-review", "pr-description"} <= scanned_skill_names
+    offending_paths = [str(path) for path in skill_md_paths if "gh pr checks" in path.read_text()]
+    assert not offending_paths, (
+        f"{offending_paths}: name `ci-watch.sh` instead of `gh pr checks`, which "
+        "fails under a fine-grained PAT"
+    )
+
+
+_CI_WATCH_CHECKS_ROW_PREFIX = "| `CI_RESULT: checks"
+_CI_WATCH_CATCH_ALL_ROW = "| Any other `CI_RESULT` line | Report its reason for PR `<n>`, then stop. |"
+_CI_WATCH_NO_CI_REPORT_RE = re.compile(r"\bno ci\b", re.IGNORECASE)
+_CI_WATCH_NO_CHECK_TOKEN_RE = re.compile(r"\b(?:none|unregistered)\b")
+
+
+def test_ci_watch_token_table_reports_no_check_tokens_by_reason_not_as_no_ci() -> None:
+    """Text-match tripwire, not a parse: `CI_RESULT: none` and `unregistered`
+    mean no check registered within the retry window, not that the PR has no
+    CI. The token table keeps its `checks` row and its catch-all row, which
+    reports the line's own reason, and no row maps either token to a "no CI"
+    report.
+    """
+    raw_section = _raw_heading_section_text(
+        _skill_file("ready-for-review"), _READY_FOR_REVIEW_CI_WATCH_HEADING
+    )
+    section_lines = raw_section.splitlines()
+    header_index = next(
+        (index for index, line in enumerate(section_lines) if line.startswith("| Terminal line")),
+        None,
+    )
+    assert header_index is not None, "ready-for-review/SKILL.md: CI watch token table is missing."
+    table_rows = []
+    for line in section_lines[header_index + 2 :]:
+        if not line.startswith("|"):
+            break
+        table_rows.append(line)
+
+    assert any(row.startswith(_CI_WATCH_CHECKS_ROW_PREFIX) for row in table_rows), (
+        "ready-for-review/SKILL.md: CI watch token table lost its `checks` row."
+    )
+    _assert_pinned_clause_right_bounded(
+        _CI_WATCH_CATCH_ALL_ROW,
+        raw_section,
+        context="ready-for-review/SKILL.md: CI watch token table's catch-all row no longer matches.",
+    )
+    no_ci_rows = [
+        row
+        for row in table_rows
+        if _CI_WATCH_NO_CHECK_TOKEN_RE.search(row) and _CI_WATCH_NO_CI_REPORT_RE.search(row)
+    ]
+    assert not no_ci_rows, (
+        f"ready-for-review/SKILL.md: {no_ci_rows} maps `none` or `unregistered` to a "
+        "'no CI' report, but those tokens mean no check registered within the retry window."
+    )
 
 
 _READY_FOR_REVIEW_STEP6_HEADING = "## 6. Final hygiene recheck (halt on fail)"

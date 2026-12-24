@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from _config_dir import declared_roots_file_is_overridden
-from transcript_analysis import corpus, denials, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import archived_sessions, corpus, denials, pricing, redaction, render, scope, session_pricing
 
 # The three review-loop skills a round opens on.
 REVIEW_SKILLS: tuple[str, ...] = ("code-review", "plan-review", "ready-for-review")
@@ -96,7 +96,7 @@ def spawn_round_skill(block: dict) -> str | None:
     that is not a dict, an input that is not a dict and a subagent_type that is
     not a str, so a stray non-object in a content list cannot abort a scan.
 
-    Public (no leading underscore): author_outcome.py is a further consumer.
+    Public (no leading underscore): orchestrator_spawns.py is a further consumer.
     Reads only input["subagent_type"]; see _round_open_skill's OUTPUT
     INVARIANT for the fields that must never be extracted.
     """
@@ -212,7 +212,7 @@ def detect_round_windows(
     records: list[dict], *, denied_tool_use_ids: frozenset[str] | None = None,
 ) -> list[tuple[int, int, str]]:
     """Every (open_idx, window_end, skill) round window in one session's
-    (already deduped) records. A record flagged isSidechain never opens a round.
+    records, deduped or raw. A record flagged isSidechain never opens a round.
 
     A call whose id is in `denied_tool_use_ids` neither opens a round nor ends
     the window before it.
@@ -228,7 +228,7 @@ def detect_round_windows(
     block and a spawn block is one round. A /slash tag lives on a user record.
 
     Public (no leading underscore): author_outcome.py, review_trace.py,
-    routing_guard.py, and the review-bench miner
+    reviewer_yield.py, routing_guard.py, and the review-bench miner
     (evals/review_bench/mine_review_rounds.py) are further consumers.
     routing_guard.py and the miner also call round_opened_by_spawn.
     author_outcome.py reads only each window's own open_idx/skill (its own
@@ -745,6 +745,7 @@ _POOLED_SCAN_GAP_REFUSAL = (
     " `find <projects-dir> ! -readable`; the paths it lists can name a private project, so keep"
     " them in your own session), then restore read access, or remove that account from"
     f" {scope.TRANSCRIPT_CONFIG_DIRS_LABEL} if it is a declared entry you no longer need."
+    f" {archived_sessions.ARCHIVE_GAP_NOTE}"
 )
 
 # Defense-in-depth backstop for cmd_review_round_cost's pooled scan-and-render sequence,

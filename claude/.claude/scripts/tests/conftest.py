@@ -29,11 +29,13 @@ import sys
 import tempfile
 import textwrap
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
+    ARCHIVE_FREE_HOME,
     CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -42,6 +44,7 @@ from helpers import (
     init_git_repo,
     install_shell_exec_guard,
     install_unwarmed_stub_guard,
+    isolate_transcript_archive,
 )
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, publication_scope, redaction, scope
@@ -51,12 +54,20 @@ from transcript_analysis.corpus import SUBAGENT_SUBDIR
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import clear_adapter_environment  # noqa: E402
 
+from ._ancestor_session_helpers import PARENT_SLUG, WORKTREE_PATH  # noqa: E402
+
 
 def _write_jsonl(path: Path, records: list[dict]) -> None:
     """Write records as one-JSON-object-per-line, transcript-analysis.py's on-disk shape -- shared
     here (with _asst/_user_msg) so test_transcript_context_composition.py doesn't re-derive its own,
     possibly-drifting copy of the requestId run-merge shape _dedup_turns_by_request_id relies on."""
     path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+
+def _write_session(path: Path, records: Sequence[dict]) -> None:
+    """Write a transcript, creating its project directory first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_jsonl(path, records)
 
 
 # ---------------------------------------------------------------------------
@@ -716,9 +727,9 @@ def _push_new_base_commit(repo: Path, tmp_path: Path) -> str:
     ).stdout.strip()
 
 
-def _git_commit_is_present(repo: Path, commit_sha: str) -> bool:
+def _git_commit_is_present(repo: Path, commit_sha: str, env: dict[str, str] | None = None) -> bool:
     return subprocess.run(
-        ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo, capture_output=True, timeout=60,
+        ["git", "cat-file", "-e", f"{commit_sha}^{{commit}}"], cwd=repo, env=env, capture_output=True, timeout=60,
     ).returncode == 0
 
 
@@ -1324,9 +1335,24 @@ def _extract_grand_total(out: str) -> float:
     return float(match.group(1).replace(",", ""))
 
 
+def _extract_md_grand_total(out: str) -> float:
+    """Read --summary's bolded grand-total row ('| **total** | **X.XX** | | |')
+    from the markdown token-class table."""
+    match = re.search(r"^\|\s*\*\*total\*\*\s*\|\s*\*\*([\d,]+\.\d\d)\*\*\s*\|", out, re.MULTILINE)
+    assert match is not None, "markdown grand total row not found in output"
+    return float(match.group(1).replace(",", ""))
+
+
 _EXCLUDED_SPEND_MARKER = "EXCLUDED SPEND"
 _PRICING_INTEGRITY_MARKER = "PRICING INTEGRITY"
 _UNPRICED_TOKENS_MARKER = "Unpriced tokens (unknown model IDs):"
+_NO_TRANSCRIPTS_MARKER = "no transcripts found"
+_PROJ_LABEL_PREFIX = "private-project-"
+
+
+def _scan_counts(scanned: int) -> str:
+    """The scan-summary text of a root that had no unreadable transcript."""
+    return f"scanned {scanned} transcripts, 0 skipped (unreadable)"
 
 
 def _extract_unpriced_total(out: str) -> int:
@@ -1646,12 +1672,39 @@ def _read_use(
     return {"type": "tool_use", "id": tool_id, "name": "Read", "input": tool_input}
 
 
+def _stub_worktree_paths(monkeypatch, worktree_paths: Sequence[str]) -> list[str]:
+    """Make `scope._repo_worktree_paths` return `worktree_paths` without asking git, whose fail-closed guards need
+    a real checkout. Returns the list each call's command label is appended to."""
+    command_labels: list[str] = []
+
+    def worktree_paths_stub(command_label: str) -> list[str]:
+        command_labels.append(command_label)
+        return list(worktree_paths)
+
+    monkeypatch.setattr(scope, "_repo_worktree_paths", worktree_paths_stub)
+    return command_labels
+
+
 def _exit_plan_mode(tool_id: str = "epm1") -> dict:
     return {"type": "tool_use", "id": tool_id, "name": "ExitPlanMode", "input": {}}
 
 
 def _thinking_block() -> dict:
     return {"type": "thinking", "thinking": "some thought"}
+
+
+# The project directory `fake_projects` creates, and the slug `_this_repo_args` seeds as this repo's worktree.
+_PROJECT_SLUG = "-home-user-testrepo"
+
+
+def _this_repo_args(*, this_repo: bool = True, projects: str = "*") -> object:
+    """Pre-seeds args._this_repo_slugs -- the cache _resolve_project_scope reads first -- so scope resolution
+    does not ask git for this repo's worktrees."""
+    return type("A", (), {
+        "this_repo": this_repo,
+        "projects": projects,
+        "_this_repo_slugs": [_PROJECT_SLUG],
+    })()
 
 
 @pytest.fixture()
@@ -1670,7 +1723,7 @@ def fake_projects(tmp_path, monkeypatch):
     value, each the sole read path for its own still-independent call sites.
     """
     projects = tmp_path / "projects"
-    proj = projects / "-home-user-testrepo"
+    proj = projects / _PROJECT_SLUG
     proj.mkdir(parents=True)
     monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
     monkeypatch.setattr(scope, "config_dir", lambda: tmp_path)
@@ -1678,6 +1731,22 @@ def fake_projects(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger_common, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(pr_cost_ledger, "config_dir", lambda: tmp_path)
     return proj
+
+
+@pytest.fixture()
+def ancestor_project_dir(fake_projects, monkeypatch) -> Path:
+    """Make `WORKTREE_PATH` this repo's one worktree and return the project directory, not yet created, of
+    sessions started in its parent."""
+    _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
+    return fake_projects.parent / PARENT_SLUG
+
+
+@pytest.fixture()
+def scrubbed_git_environment(monkeypatch):
+    """Removes every variable production strips before `git -C <checkout>`, so a test that runs real git in a
+    scratch repository cannot be redirected to the repository the test run itself sits in."""
+    for variable in redaction._REPOSITORY_LOCATING_GIT_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
 
 
 @pytest.fixture()
@@ -1731,9 +1800,13 @@ def cost_ledger_file(tmp_path, monkeypatch):
     return ledger_path
 
 
+def _opt_in_cost_ledger(config_dir: Path) -> None:
+    append_config_rows(config_dir, "cost_ledger_recording = true\n")
+
+
 @pytest.fixture()
 def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
-    """Isolated config dir carrying the cost-ledger opt-in sentinel and a
+    """Isolated config dir carrying a `cost_ledger_recording = true` row and a
     seeded machine identity. Shared by test_transcript_cost_ledger.py's and
     test_transcript_cost_ledger_record_gates.py's own cost-ledger tests and
     test_transcript_ledger_common.py's TestMachineIdentity.
@@ -1755,7 +1828,7 @@ def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
     """
     cfg_dir = tmp_path / "isolated-claude-config"
     cfg_dir.mkdir()
-    (cfg_dir / ".cost-ledger-enabled").touch()
+    _opt_in_cost_ledger(cfg_dir)
     (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text("7e57c0de")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
     monkeypatch.setattr(cost_ledger, "config_dir", lambda: cfg_dir)
@@ -1808,11 +1881,25 @@ def _pin_transcript_corpus_lookups(tmp_path, monkeypatch):
     only a clean run) — this fixture does not special-case it, since pinning
     CLAUDE_CONFIG_DIR to an empty tmp dir still satisfies that test's actual
     assertions.
+
+    It also calls helpers.isolate_transcript_archive, so an in-process reader sees no transcript archive.
     """
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "isolated-claude-config"))
     monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "nonexistent-transcript-config-dirs"))
     monkeypatch.delenv("PR_COST_LEDGER_PATH", raising=False)
     monkeypatch.delenv("COST_LEDGER_PATH", raising=False)
+    isolate_transcript_archive(monkeypatch)
+
+
+def archive_free_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    """A copy of `env` (default `os.environ`) whose HOME is `ARCHIVE_FREE_HOME`, for a test that spawns the CLI.
+
+    A HOME the caller chose stays: only an absent HOME or the inherited one is replaced.
+    """
+    spawn_env = dict(os.environ if env is None else env)
+    if "HOME" not in spawn_env or spawn_env["HOME"] == os.environ.get("HOME"):
+        spawn_env["HOME"] = ARCHIVE_FREE_HOME
+    return spawn_env
 
 
 @pytest.fixture(autouse=True)
@@ -1844,6 +1931,37 @@ def _init_repo(path: Path, initial_branch: str = "main") -> None:
     init_git_repo(path, branch=initial_branch)
 
 
+# A skill name only a scratch repository tracks, which no allowlist read from this checkout may ever print.
+OTHER_REPOSITORY_CANARY_SKILL = "canary-skill-of-the-other-repository"
+
+
+def init_repository_tracking(
+    repository_root: Path, *, tracked: Sequence[str], untracked: Sequence[str] = (),
+) -> Path:
+    """A git repository whose index holds the `tracked` relative paths and whose tree also holds the `untracked` ones."""
+    _init_repo(repository_root)
+    for relative_path in (*tracked, *untracked):
+        tracked_file = repository_root / relative_path
+        tracked_file.parent.mkdir(parents=True, exist_ok=True)
+        tracked_file.write_text("---\nname: x\n---\n")
+    if tracked:
+        subprocess.run(["git", "add", "--", *tracked], cwd=repository_root, check=True)
+    return repository_root
+
+
+def init_repository_tracking_canary_skill(repository_root: Path) -> Path:
+    """A git repository that tracks `OTHER_REPOSITORY_CANARY_SKILL` as a project skill."""
+    return init_repository_tracking(
+        repository_root, tracked=[f".claude/skills/{OTHER_REPOSITORY_CANARY_SKILL}/SKILL.md"],
+    )
+
+
+def first_skill_directory_on_disk() -> str:
+    """The first skill directory name under `claude-skills/skills/`, read from disk and not from the git index the
+    allowlist reads, so the expected name comes from a source the code under test does not read."""
+    return min(path.parent.name for path in SKILLS_DIR.glob("*/SKILL.md"))
+
+
 def _commit(repo: Path, message: str = "commit") -> None:
     (repo / "file.txt").write_text(message + "\n")
     subprocess.run(["git", "add", "file.txt"], cwd=repo, check=True)
@@ -1871,8 +1989,8 @@ _STACKED_BRANCH = "feat/own"
 
 def _commit_new_file(repo: Path, file_name: str) -> None:
     (repo / file_name).write_text(f"{file_name} content\n")
-    subprocess.run(["git", "add", file_name], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", f"add {file_name}"], cwd=repo, check=True)
+    subprocess.run(["git", "add", file_name], cwd=repo, env=_clean_env(), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", f"add {file_name}"], cwd=repo, env=_clean_env(), check=True)
 
 
 def _make_stacked_repo(tmp_path: Path, stack_base: str = "stack", *, key_value: str | None = None) -> tuple[Path, Path]:
@@ -1991,7 +2109,7 @@ def _lock_worktree(repo: Path, wt_path: Path, reason: str | None) -> None:
     command = ["git", "worktree", "lock", str(wt_path)]
     if reason is not None:
         command += ["--reason", reason]
-    subprocess.run(command, cwd=repo, check=True, capture_output=True)
+    subprocess.run(command, cwd=repo, env=_clean_env(), check=True, capture_output=True)
 
 
 def _break_worktree_git_link(wt_path: Path) -> None:

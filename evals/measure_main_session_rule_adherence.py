@@ -1854,13 +1854,6 @@ class RunResult:
     report: dict
 
 
-def own_session_store_dir_names(project_dir: Path) -> set[str]:
-    """The directory names under the projects root that Claude Code can give a session started in `project_dir`.
-    run_skill_evals.compute_session_store_dir replaces "/" only; ~/.claude/projects also holds names where "." became
-    "-" (a "/.claude" component appears as "--claude"), so both spellings are accepted."""
-    return {str(project_dir).replace("/", "-"), re.sub(r"[^A-Za-z0-9]", "-", str(project_dir))}
-
-
 def notify_on_stderr(text: str) -> None:
     """Engineer-only notices carry dollar figures, so stdout stays the PR-bound report alone."""
     print(text, file=sys.stderr)
@@ -2318,7 +2311,7 @@ class Harness:
                 with self._lock:
                     self._unlocated_session_stores += 1
             return
-        if store_dir in {self.config.projects_root / name for name in own_session_store_dir_names(project_dir)}:
+        if store_dir == self.config.projects_root / run_skill_evals.session_store_name(project_dir):
             self._remove_directory(store_dir)
         else:
             self._notify(f"left {store_dir} in place: it is not the session store of this sample's project directory")

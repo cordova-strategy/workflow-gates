@@ -7,7 +7,7 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import scope
 
-from .conftest import _asst, _write_jsonl
+from .conftest import _asst, _write_jsonl, _write_subagent_jsonl
 
 _MODEL = "claude-sonnet-4-6"
 _WORKTREES_INFIX = "--claude-worktrees-"
@@ -220,6 +220,72 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
         sessions = list(scope._iter_scoped_sessions(["-repo-main"], False, roots=[root]))
 
         assert _branches_read(sessions) == sorted([lookalike_sibling, foreign_clone])
+
+
+class TestThisRepoRootsAndSubagents:
+    @pytest.mark.parametrize("include_subagents", [True, False])
+    def test_include_subagents_reaches_live_and_unlisted_directories(self, tmp_path, include_subagents):
+        root = tmp_path / "projects"
+        names = ("-repo-main", "-repo-main--claude-worktrees-gone")
+        _write_session_dirs(root, *names)
+        for name in names:
+            _write_subagent_jsonl(root / name, "s", "agent", [_asst("claude-haiku-4-5", sidechain=True)])
+
+        sessions, _label = scope._resolve_project_scope(
+            _this_repo_args(["-repo-main"]), "pr-cost", include_subagents=include_subagents, roots=[root],
+        )
+
+        dir_names_with_subagent_records = {
+            jsonl.parent.name for jsonl, records in sessions if any(record["isSidechain"] for record in records)
+        }
+        assert dir_names_with_subagent_records == (set(names) if include_subagents else set())
+
+    def test_a_missing_root_yields_nothing_without_raising(self, tmp_path):
+        sessions, label = scope._resolve_project_scope(
+            _this_repo_args(["-repo-main"]), "pr-cost", roots=[tmp_path / "absent"],
+        )
+
+        assert list(sessions) == []
+        assert label == "this repo (0 project dirs: 0 live, 0 unlisted)"
+
+    @pytest.fixture
+    def readable_and_sealed_roots(self, tmp_path):
+        readable_root = tmp_path / "acct-a"
+        _write_session_dirs(readable_root, "-repo-main", "-repo-main--claude-worktrees-gone")
+        sealed_root = tmp_path / "acct-b"
+        sealed_root.mkdir()
+        os.chmod(sealed_root, 0o000)
+        try:
+            yield readable_root, sealed_root
+        finally:
+            os.chmod(sealed_root, 0o755)  # restore before tmp_path teardown
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
+    def test_an_unreadable_root_is_skipped_without_crash_or_path_leak(self, readable_and_sealed_roots, capsys):
+        readable_root, sealed_root = readable_and_sealed_roots
+
+        sessions, label = scope._resolve_project_scope(
+            _this_repo_args(["-repo-main"]), "pr-cost", roots=[readable_root, sealed_root],
+        )
+
+        assert _branches_read(sessions) == ["-repo-main", "-repo-main--claude-worktrees-gone"]
+        assert label == "this repo (2 project dirs: 1 live, 1 unlisted)"
+        err = capsys.readouterr().err
+        assert "cannot scan" in err
+        assert "skipping" in err
+        assert str(sealed_root) not in err
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
+    def test_an_unreadable_root_records_one_root_level_gap(self, readable_and_sealed_roots):
+        readable_root, sealed_root = readable_and_sealed_roots
+        scan_gaps: Counter[str] = Counter()
+
+        sessions, _label = scope._resolve_project_scope(
+            _this_repo_args(["-repo-main"]), "pr-cost", roots=[readable_root, sealed_root], scan_gaps=scan_gaps,
+        )
+        list(sessions)
+
+        assert scan_gaps == Counter({scope._SCAN_GAP_ROOT: 1})
 
 
 class TestThisRepoProjectDirCounts:

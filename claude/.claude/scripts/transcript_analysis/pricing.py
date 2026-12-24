@@ -25,7 +25,7 @@ from transcript_analysis.corpus import SUBAGENT_SUBDIR
 _TOKEN_CLASSES: tuple[str, ...] = ("cache_read", "cache_write_5m", "cache_write_1h", "output", "input")
 
 _PRICING_SOURCE_URL = "https://platform.claude.com/docs/en/about-claude/pricing"
-_PRICING_FETCH_DATE = date(2026, 9, 5)
+_PRICING_FETCH_DATE = date(2026, 12, 21)
 
 # Multipliers vs. a model's base input rate, per the pricing page's stated ratios.
 _OUTPUT_RATE_MULTIPLIER = 5
@@ -42,7 +42,10 @@ _CACHE_READ_MULTIPLIER = 0.1
 _CACHE_READ_MULTIPLIER_OVERRIDES: dict[str, float] = {
     "claude-fable-5-1": 0.025,
     "claude-fable-5-2": 0.025,
+    "claude-opus-5-6": 0.05,
     "claude-opus-5-5": 0.05,
+    "claude-sonnet-5-6": 0.05,
+    "claude-sonnet-5-5": 0.05,
 }
 
 # Multipliers applied to every dollar class when usage.speed/usage.inference_geo
@@ -90,9 +93,11 @@ _DEFAULT_REVERIFY_BY = _PRICING_FETCH_DATE + timedelta(days=90)
 # - Removing or renaming a key leaves every recorded round that holds that model unpriceable
 #   (see ledger_rounds.EXCLUDED_UNPRICEABLE_ROUND).
 _MODEL_BASE_INPUT_RATES: dict[str, float] = {
+    "claude-opus-5-6": 4.00,
     "claude-opus-5-5": 4.00,
     "claude-opus-5": 5.00,
     "claude-opus-4-8": 5.00,
+    "claude-sonnet-5-6": 2.00,
     "claude-sonnet-5-5": 2.00,
     "claude-sonnet-5": 2.00,
     "claude-sonnet-4-6": 3.00,
@@ -157,6 +162,7 @@ _CONTEXT_BUCKET_OVER = ">=200k"
 # 2026-08-03; re-verify by 2026-11-03. Verified 200k: Haiku 4.5, Sonnet 4.5,
 # Opus 4.5, Opus 4.1. Verified 1M: Fable 5, Mythos 5, Opus 5, Opus
 # 4.8/4.7/4.6, Sonnet 5, Sonnet 4.6. An unlisted ID takes the 1M default.
+# Verified 1M, fetched 2026-12-21: Opus 5.5, Opus 5.6, Sonnet 5.5, Sonnet 5.6.
 _200K_CONTEXT_MODEL_PREFIXES: tuple[str, ...] = (
     "claude-haiku-4-5",
     "claude-sonnet-4-5",

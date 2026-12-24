@@ -89,6 +89,7 @@ Every agent follows Agent Core; only the main session and forks follow Main sess
 These rules govern every text surface you author — chat replies, PR bodies, commit messages, handoff notes, plan files, ticket comments. Code comments and durable in-repo docs carry the further constraints in §Durable text.
 
 - **Lead with the answer or the action taken.** Caveats and reasoning come after it. Skip process narration, and skip a closing summary that only restates what you already said.
+- **Point only at content your reader received.** Before referring to content ("above", "that example"), confirm it's in this message or question or in text your reader received; else restate it. Thinking isn't sent, and a dispatcher receives only your return.
 - **Shape follows content.**
   - A single concept gets a sentence or two of prose.
   - Several parallel items get a list.
@@ -102,20 +103,7 @@ These rules govern every text surface you author — chat replies, PR bodies, co
 
 ### Durable text
 
-#### Where to put it
-
-- **Place prose where its reader and altitude match.** Not a README deep-dive, an agent-spec FYI, or a skill-body doc back-reference — the fix is relocation, not deletion.
-
-#### When to write it and what to include
-
-Code comments and durable in-repo documentation (REFERENCES.md, doc files, README sections) must be readable by a future contributor who has not read the PR description, commit message, or planning document. §Durable text governs comments and durable docs only — PR body and commit-message conciseness is `pr-description`'s concern. In particular:
-
-- **No PR-defined terminology** (e.g., "Defense A", "Action 6", "Pattern C"). If a label is meaningful it must be defined in code or named explicitly — not in a comment or doc that depends on context outside the file.
-- **Self-test:** if you can't write the content such that it survives the PR being merged and the description being lost, don't write it. For example, no "used to be X" / "was Y before" framing. That rationale belongs only in the commit message, PR body, or plan file.
-- **No auto-memory citations.** Auto-memory is per-user and per-machine, so a `feedback_*.md` reference resolves for no other reader. Cite the `CLAUDE.md` line, skill body, or doc that states the rule instead. If none does and the rule is general, put it there first.
-- **Don't restate the code.** A comment or docstring states only what is non-obvious from the code: what its name, signature, branches, types and tests show is obvious. A feature doc states what it does for its user and how to use it, not how it works. Delete a restatement: a shorter or corrected restatement still restates.
-- **One line, not a paragraph.** State the non-obvious constraint in one sentence — a multi-paragraph rationale block means the comment is doing the PR description's job; trim narration, never the fact.
-- **Split multi-fact comments.** State each non-obvious fact as its own sentence rather than chaining several into one run-on via semicolons, dashes, and parentheticals — a reader shouldn't have to parse a whole sentence to find where one fact ends and the next begins. When the facts are genuinely parallel (a set of gaps, conditions, or exclusions of the same kind), use an explicit list, one item per fact, instead of nesting them as asides in unrelated prose. Tightly coupled facts (a cause and its effect, or a claim and its hedge) may share a sentence.
+The rules for code comments and durable in-repo docs live in the `durable-text` skill.
 
 # Main session
 

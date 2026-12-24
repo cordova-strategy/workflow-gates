@@ -304,7 +304,7 @@ def _path_at_base_flag(candidate) -> str:
     from review_bench import defects
     from review_bench.local_git import isolated_git_environment
 
-    # The base commit is not resolved here, because `_commit_subjects_or_none` rejects an absent one before display.
+    # The base commit is not resolved here, because `_defect_passing_confirm_checks` rejects an absent one before any prompt.
     try:
         path_is_present = defects.path_exists_at_commit(
             REPO_ROOT, candidate.base_commit, candidate.evidence["path"], env=isolated_git_environment(),
@@ -319,6 +319,7 @@ def _defect_passing_confirm_checks(candidate, excerpts_by_id: dict[str, str]):
     why it is rejected. Every printed field passes through
     `_escape_control_characters`."""
     from review_bench import defects
+    from review_bench.fixture_repo import path_is_added
     from review_bench.local_git import isolated_git_environment
 
     escaped_id = _escape_control_characters(candidate.id)
@@ -349,7 +350,7 @@ def _defect_passing_confirm_checks(candidate, excerpts_by_id: dict[str, str]):
             base_commit=candidate.base_commit, head_commit=candidate.head_commit,
             fix_commit=candidate.fix_commit, fix_date=candidate.fix_date,
             description=candidate.description, path=candidate.evidence.get("path", ""),
-            file_is_markdown=candidate.file_is_markdown,
+            file_is_markdown=candidate.file_is_markdown, file_is_added=False,
         )
     except ValueError as exc:
         print(f"confirm: rejected {escaped_id} -- {_escape_control_characters(str(exc))}", file=sys.stderr)
@@ -371,7 +372,14 @@ def _defect_passing_confirm_checks(candidate, excerpts_by_id: dict[str, str]):
             file=sys.stderr,
         )
         return None
-    return defect
+
+    # `file_is_added=False` above is a placeholder: the record is replaced with the computed value once the path is validated.
+    try:
+        file_is_added = path_is_added(REPO_ROOT, defect.base_commit, defect.head_commit, defect.path)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        _print_git_failure_rejection(escaped_id, "read its path's status in its introducing change", exc)
+        return None
+    return replace(defect, file_is_added=file_is_added)
 
 
 def _indented_escaped_lines(text: str, indent: str) -> list[str]:
@@ -1622,8 +1630,8 @@ def _strata_report(
     kept_by_gate: dict[str, list[str]], precision_kept_by_gate: dict[str, list[str]], *, cluster_by_defect,
     baseline_arm: str, other_arm: str,
 ) -> dict:
-    """The per-source strata and the secondary stratum: figures only. A
-    stratum never gates, so none carries a verdict."""
+    """The per-source strata, the added stratum, and the secondary stratum:
+    figures only. A stratum never gates, so none carries a verdict."""
     from review_bench import analysis
 
     kept_by_source = analysis.source_defect_ids(confirmed, kept_ids)
@@ -1637,6 +1645,10 @@ def _strata_report(
             )[0]
             for source in kept_by_source
         },
+        "added_stratum": _stratum_figures(
+            recall_counts, precision_counts, kept_by_gate[analysis.STRATUM_ADDED],
+            precision_kept_by_gate[analysis.STRATUM_ADDED], **figures_kwargs,
+        )[0],
         "secondary_stratum": _stratum_figures(
             recall_counts, precision_counts, kept_by_gate[analysis.STRATUM_SECONDARY],
             precision_kept_by_gate[analysis.STRATUM_SECONDARY], **figures_kwargs,
@@ -1814,7 +1826,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     except analysis.HarnessInvalidatedError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    for gate_or_stratum in (*analysis.GATES, analysis.STRATUM_SECONDARY):
+    for gate_or_stratum in (*analysis.GATES, *analysis.STRATA):
         print(
             f"analyze: {gate_or_stratum}: {len(kept_by_gate[gate_or_stratum])} kept defect(s) over "
             f"{analysis.fixture_count(kept_by_gate[gate_or_stratum], cluster_by_defect)} fixture(s), largest fixture "
@@ -1922,7 +1934,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         gate: analysis.observed_sigma_d(
             recall_counts, kept_by_gate[gate], baseline_arm, other_arm, cluster_by_defect=cluster_by_defect,
         )
-        for gate in analysis.GATES
+        for gate in (*analysis.GATES, analysis.STRATUM_ADDED)
     }
     print(f"analyze: observed sigma_d per gate = {observed_sigma_d}", file=sys.stderr)
 
@@ -1970,9 +1982,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def _gate_counts(confirmed) -> dict[str, dict[str, int]]:
-    """Each gate's and the secondary stratum's distinct fixture count and
-    defect count over the confirmed set, the secondary cells excluded from
-    each gate's."""
+    """Each gate's and each stratum's distinct fixture count and defect count
+    over the confirmed set, the strata's defects excluded from each gate's."""
     from review_bench import analysis
 
     cluster_by_defect = analysis.fixture_clusters(confirmed)
@@ -2292,7 +2303,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_analyze.add_argument(
         "--out", default=None,
         help="Optional path to write the machine-readable report JSON. Per gate (code, markdown) and per source, "
-        "and for the secondary stratum, it writes per-arm recall and pooled precision with intervals, the arm "
+        "and for the added and secondary strata, it writes per-arm recall and pooled precision with intervals, the arm "
         "differences, and N against N_min. Baseline mode (no --baseline-conditions-path) adds each gate's "
         "sensitivity verdict; a later arm's analysis adds each gate's non-inferiority verdicts and the "
         "certification. The report carries no dollar totals; `analyze` prints them to stderr only.",

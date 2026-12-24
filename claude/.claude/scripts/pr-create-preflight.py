@@ -2,7 +2,7 @@
 """Derives /ready-for-review's `<TICKET-ID>` and PR title, and checks the PR body file before the PR opens.
 
 Usage: pr-create-preflight.py ticket
-       pr-create-preflight.py create <body path>
+       pr-create-preflight.py create <body path> [<summary>]
 
 `ticket` runs in step 1 and prints the branch's `<TICKET-ID>`. `create` runs in step 8 and prints
 the PR title, or stops. Any other argument list, `-h` and `--help` included, is a usage error.
@@ -18,8 +18,16 @@ Otherwise there is none, printed as `none`.
 Slug: the branch's text after its last `/`, or the whole name when it has no `/`. Its words are its
 `-`-separated pieces with empty pieces dropped, so repeated, leading and trailing hyphens add no space.
 
-Title: empty when the slug has no words. Otherwise `<TICKET-ID>: ` followed by the slug's words joined
-by single spaces, or the words alone when there is no TICKET-ID.
+Summary: `create`'s optional third argument. Its words are its pieces split on the space character
+alone, with empty pieces dropped, so a tab or newline stays inside a word rather than splitting it.
+When the first piece left is the TICKET-ID followed by `:`, it is dropped too. A given summary,
+the empty string included, supplies the title's words in place of the slug. Only the text the
+70-character cut keeps reaches the sink rule, so a character past the cut is neither checked nor
+reported.
+
+Title: empty when the summary, or the slug when no summary is given, has no words. Otherwise
+`<TICKET-ID>: ` followed by those words joined by single spaces, or the words alone when there is
+no TICKET-ID.
 
 Over 70 characters: the title keeps the longest leading run of words that fits in 70 characters with its
 prefix. When even the first word does not fit, the title is the untruncated title's first 70 characters
@@ -29,18 +37,21 @@ is a byte.
 Sink rule: `create` holds the two values the session copies into the PR-creation command to one rule. A
 value passes when it fully matches its pattern: `[A-Za-z0-9._: -]+` for the title as it would print,
 after truncation, and `/[A-Za-z0-9._/-]*` for the body path as the script receives it. These
-characters neither end nor expand a word inside the double-quoted `--title` argument or the bare
+characters neither end nor expand a word inside the single-quoted `--title` argument or the bare
 `--body-file` word. The title pattern's `+` refuses the empty title.
 
 `create` conditions, checked in this order, with the first failure ending evaluation:
 - not-on-branch: as above.
-- not-plain-word: the title fails the sink rule. A slug with no words fails here.
+- not-plain-word: the title fails the sink rule. A slug or summary with no words fails here.
 - not-plain-word: the body path fails the sink rule, before any file access.
 - body-unreadable: `os.stat` on the path finds a file that is not regular, or the `stat`, the open or
   the read raises OSError. `os.stat` follows a symlink. A FIFO is refused before any
   open, so nothing blocks.
 - body-empty: the file holds no byte outside the six whitespace bytes space, tab, LF, VT, FF and CR.
   NUL is content, so a file of only NUL and whitespace bytes passes.
+
+The two not-plain-word stops share their code, so only their sentences tell them apart. /ready-for-review
+step 8 rewrites the summary after the one whose sentence names the title and halts after the other.
 
 Keys: TICKET_ID, TITLE, REASON
 Reason codes: usage, internal-error, not-on-branch, not-plain-word, body-unreadable, body-empty
@@ -94,7 +105,7 @@ _EXIT_INTERNAL_ERROR = 1
 _EXIT_USAGE = 2
 _EXIT_STOP = 3
 
-_USAGE_SENTENCE = "pr-create-preflight.py ticket | pr-create-preflight.py create <body path>"
+_USAGE_SENTENCE = "pr-create-preflight.py ticket | pr-create-preflight.py create <body path> [<summary>]"
 _SENTENCE_NOT_ON_BRANCH = "HEAD is not on a local branch."
 _SENTENCE_TITLE_NOT_PLAIN = "the title is empty or holds a character outside A-Z a-z 0-9 . _ : - and space."
 _SENTENCE_PATH_NOT_PLAIN = "the body path is not absolute or holds a character outside A-Z a-z 0-9 . _ / -."
@@ -166,6 +177,16 @@ def _slug_words(branch: str) -> list[str]:
     return [word for word in slug.split("-") if word]
 
 
+def _summary_words(summary: str) -> list[str]:
+    return [word for word in summary.split(" ") if word]
+
+
+def _without_leading_ticket_id(words: list[str], ticket_id: str | None) -> list[str]:
+    if ticket_id is not None and words[:1] == [ticket_id + ":"]:
+        return words[1:]
+    return words
+
+
 def _derive_title(ticket_id: str | None, words: list[str]) -> str:
     if not words:
         return ""
@@ -218,9 +239,11 @@ def _ticket_lines() -> list[str]:
     return [_line("TICKET_ID", _NO_TICKET_ID if ticket_id is None else ticket_id)]
 
 
-def _create_lines(body_path: str) -> list[str]:
+def _create_lines(body_path: str, summary: str | None) -> list[str]:
     branch = _read_branch()
-    title = _derive_title(_ticket_id(branch), _slug_words(branch))
+    ticket_id = _ticket_id(branch)
+    words = _slug_words(branch) if summary is None else _without_leading_ticket_id(_summary_words(summary), ticket_id)
+    title = _derive_title(ticket_id, words)
     _require_plain_title(title)
     _require_plain_body_path(body_path)
     _require_body_content(body_path)
@@ -228,7 +251,7 @@ def _create_lines(body_path: str) -> list[str]:
 
 
 def _arguments_are_valid(argv: list[str]) -> bool:
-    return (argv == [_MODE_TICKET]) or (len(argv) == 2 and argv[0] == _MODE_CREATE)
+    return (argv == [_MODE_TICKET]) or (len(argv) in (2, 3) and argv[0] == _MODE_CREATE)
 
 
 def main(argv: list[str]) -> int:
@@ -236,7 +259,8 @@ def main(argv: list[str]) -> int:
         _emit([_render_stop("usage", _USAGE_SENTENCE)])
         return _EXIT_USAGE
     try:
-        lines = _ticket_lines() if argv[0] == _MODE_TICKET else _create_lines(argv[1])
+        summary = argv[2] if len(argv) == 3 else None
+        lines = _ticket_lines() if argv[0] == _MODE_TICKET else _create_lines(argv[1], summary)
         status = _EXIT_DECIDED
     except Stop as stop:
         lines = [_render_stop(stop.code, stop.sentence)]

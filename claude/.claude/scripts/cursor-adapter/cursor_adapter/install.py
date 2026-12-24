@@ -3,11 +3,14 @@
 import contextlib
 import json
 import os
+import re
 import shlex
 import stat
 
 from .core import (
     ACCEPTANCE_ONLY_LINE,
+    ADAPTER_FILE_NAME,
+    AGENTS_DIRECTORY_NAME,
     BASH_FLOOR,
     HOOKS_JSON_NAME,
     HOOKS_JSON_VERSION,
@@ -21,6 +24,7 @@ from .core import (
     RUN_MODE_LINE,
     SANDBOX_PENDING_NAME,
     SELF_CHECK_FIX_SENTENCE,
+    SHIM_FILE_NAME,
     STATE_DIR_NAME,
     STOW_FIX_SENTENCE,
     TOOL_MAP_FILE_NAME,
@@ -30,6 +34,7 @@ from .core import (
     PartialWriteError,
     Unconfirmed,
     adapter_directory,
+    checkout_claude_directory,
     checkpoint,
     cursor_directory,
     durable_write,
@@ -40,6 +45,7 @@ from .core import (
     read_bytes_or_none,
     read_bytes_or_refuse,
     read_json_object,
+    read_regular_bytes,
     record_directory,
     stow_adapter_path,
     stow_shim_path,
@@ -101,23 +107,128 @@ def desired_record(tool_paths, routed_config_dir, shim, acceptance_only):
     return record
 
 
+# The agent names the table takes: every shipped agent file's name fits, `Explore`'s capital included.
+AGENT_NAME_PATTERN = r"[A-Za-z][A-Za-z0-9-]*"
+DISALLOWED_TOOLS_KEY = "disallowedTools"
+TABLE_KEYS = ("name", "tools")
+# The one unindented line shape the reader takes besides a blank line or a comment, so a key YAML would decode to a table key
+# in a quoted, escaped, tagged, anchored or `? ` form is refused rather than read as some other key.
+FRONTMATTER_KEY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9_-]*):(?: (.*))?")
+TOOL_LIST_PATTERN = r"[A-Za-z][A-Za-z0-9_]*(?:[ \t]*,[ \t]*[A-Za-z][A-Za-z0-9_]*)*"
+
+
+def table_fields(path, frontmatter):
+    """The `name` and `tools` values of an agent file's frontmatter lines, never a table less restrictive than a YAML read.
+
+    Raises AdapterError naming the file for an unindented line outside FRONTMATTER_KEY_LINE, a `disallowedTools` key, a
+    repeated table key, a table key whose value continues on the next line, or a `tools` value that is not TOOL_LIST_PATTERN.
+    An indented line is skipped. The instruction comes first because `check` cuts a message at PRINT_VALUE_MAX_CHARS."""
+    fields = {}
+    for index, line in enumerate(frontmatter):
+        if not line or line[0] in " \t#":
+            continue
+        key_line = FRONTMATTER_KEY_LINE.fullmatch(line)
+        if key_line is None:
+            raise AdapterError(
+                "Write each unindented frontmatter line as `key: value`, a `#` comment or a blank line, then re-run `install`. "
+                f"File: {path}"
+            )
+        key, value = key_line.group(1), (key_line.group(2) or "").strip()
+        if key == DISALLOWED_TOOLS_KEY:
+            # The table applies no denylist, so the agent would run with more tools than Claude Code gives it.
+            raise AdapterError(f"Replace `{DISALLOWED_TOOLS_KEY}` with a `tools:` line, then re-run `install`. File: {path}")
+        if key not in TABLE_KEYS:
+            continue
+        following = frontmatter[index + 1] if index + 1 < len(frontmatter) else ""
+        if key in fields or following[:1] in (" ", "\t"):
+            raise AdapterError(f"Write `{key}` once, on one line, then re-run `install`. File: {path}")
+        if key == "tools" and not re.fullmatch(TOOL_LIST_PATTERN, value):
+            raise AdapterError(
+                f"Write the `tools` value as a plain comma-separated list of tool names, then re-run `install`. File: {path}"
+            )
+        fields[key] = value
+    return fields
+
+
+def agent_tools_table(agents_directory):
+    """The allowlist table: each agent file's `name` to its `tools:` list, or to None for a file with no `tools:` line.
+
+    Raises AdapterError for a directory with no agent file. It raises, naming the file, for each of these:
+    - The file cannot be read.
+    - Its frontmatter has no `---` fences.
+    - Its frontmatter has no `name`.
+    - Its name is outside AGENT_NAME_PATTERN.
+    - Its name is one another file has.
+    - `table_fields` refuses it."""
+    table = {}
+    try:
+        file_names = sorted(name for name in os.listdir(agents_directory) if name.endswith(".md"))
+    except OSError as error:
+        raise AdapterError(f"{agents_directory} cannot be listed ({load_error_name(error)}). {STOW_FIX_SENTENCE}") from error
+    if not file_names:
+        raise AdapterError(
+            f"{agents_directory} holds no agent `.md` file, so the allowlist table would limit no agent. {STOW_FIX_SENTENCE}"
+        )
+    for file_name in file_names:
+        path = os.path.join(agents_directory, file_name)
+        try:
+            lines = read_regular_bytes(path).decode("utf-8", errors="replace").split("\n")
+        except OSError as error:
+            raise AdapterError(f"{path} cannot be read ({load_error_name(error)}). {STOW_FIX_SENTENCE}") from error
+        closing = lines.index("---", 1) if lines[0] == "---" and "---" in lines[1:] else None
+        fields = table_fields(path, lines[1:closing] if closing is not None else [])
+        name = fields.get("name")
+        if not name or name in table:
+            raise AdapterError(
+                f"{path} has no frontmatter `name`, or another agent file has its name. "
+                "Give the file a `name` no other agent file has, then re-run `install`."
+            )
+        if not re.fullmatch(AGENT_NAME_PATTERN, name):
+            raise AdapterError(
+                f"{path} has a frontmatter `name` outside the agent-name grammar {AGENT_NAME_PATTERN}. "
+                "Rename it to fit the grammar, then re-run `install`."
+            )
+        tools = fields.get("tools")
+        table[name] = None if tools is None else [tool.strip() for tool in tools.split(",")]
+    return table
+
+
+MISSING_PREREQUISITE_PROBLEM = "is missing"
+NOT_EXECUTABLE_FIX_SENTENCE = "Restore the file's execute mode in the checkout."
+
+
+def prerequisite_fix_sentence(problem):
+    """Stowing restores a missing file but not the mode of a file that is present."""
+    return STOW_FIX_SENTENCE if problem == MISSING_PREREQUISITE_PROBLEM else NOT_EXECUTABLE_FIX_SENTENCE
+
+
 def missing_prerequisites(emitted):
-    """The runtime files and hook scripts an emitted entry runs that are absent, sorted."""
+    """(path, problem) for each runtime file or hook script an emitted entry runs that is absent, or for a hook script that
+    is not executable, sorted by path."""
     needed = {stow_shim_path(), stow_adapter_path()}
+    scripts = set()
     for item in emitted:
         parsed = parse_command(item.entry["command"])
         script = parsed.argument_value("--script")
         if script is not None:
-            needed.add(script)
-    return [path for path in sorted(needed) if not os.path.isfile(path)]
+            scripts.add(script)
+    problems = []
+    for path in sorted(needed | scripts):
+        if not os.path.isfile(path):
+            problems.append((path, MISSING_PREREQUISITE_PROBLEM))
+        elif path in scripts and not os.access(path, os.X_OK):
+            problems.append((path, "is not executable"))
+    return problems
 
 
 def check_prerequisites(emitted):
-    """Refuses, naming the first absent file, when a runtime file or hook script an emitted entry runs is absent."""
-    missing = missing_prerequisites(emitted)
-    if missing:
+    """Refuses, naming the first file, when a runtime file or hook script an emitted entry runs is absent, or a hook script
+    is not executable."""
+    problems = missing_prerequisites(emitted)
+    if problems:
+        path, problem = problems[0]
         raise AdapterError(
-            f"{missing[0]} is missing, so an entry the install would write could not run. {STOW_FIX_SENTENCE}"
+            f"{path} {problem}, so an entry the install would write could not run. {prerequisite_fix_sentence(problem)}"
         )
 
 
@@ -182,6 +293,30 @@ def load_shim_or_refuse(command_name, fix_sentence=SELF_CHECK_FIX_SENTENCE):
         raise AdapterError(shim_load_failure_text(error, f"`{command_name}` cannot run", fix_sentence)) from error
 
 
+def refuse_unstowed_adapter():
+    """Refuses unless the adapter and shim this run loaded are the stowed files, so no input `install` reads from a
+    checkout reaches the record the stowed shim reads.
+
+    Each pair compares as resolved paths and not as inodes, because a hard link to a stowed file shares its inode while its
+    sibling files differ. Paths compare as spelled once links resolve, so a case variant of the checkout's path refuses
+    too. A path that does not resolve refuses."""
+    pairs = (
+        (os.path.join(adapter_directory(), ADAPTER_FILE_NAME), stow_adapter_path()),
+        (os.path.join(adapter_directory(), SHIM_FILE_NAME), stow_shim_path()),
+    )
+    for running, stowed in pairs:
+        try:
+            matches = os.path.realpath(running, strict=True) == os.path.realpath(stowed, strict=True)
+        except OSError:
+            matches = False
+        if not matches:
+            raise AdapterError(
+                f"`install` refuses to run from {running}, which is not the stowed file {stowed}, because it would record "
+                f"that checkout's files for every Cursor session. Nothing was written. Run `{invocation('install')}`, "
+                "with the same arguments."
+            )
+
+
 def run_install(arguments):
     shim = load_shim_or_refuse("install")
     routed = validate_config_directory(arguments.config_dir)
@@ -208,9 +343,11 @@ def run_install(arguments):
     wrapper = next(path for name, path in tool_paths.items() if name in WRAPPER_CANDIDATES)
     emitted = generate_entries(python_path=python_path)
     check_prerequisites(emitted)
+    record[shim.AGENT_TOOLS_RECORD_KEY] = agent_tools_table(os.path.join(checkout_claude_directory(), AGENTS_DIRECTORY_NAME))
     result = run_self_check(python_path, wrapper)
     if result.failures:
         raise AdapterError("\n".join(self_check_failure_lines(result, python_path, wrapper)))
+    refuse_unstowed_adapter()
     hooks_path = os.path.join(cursor_directory(), HOOKS_JSON_NAME)
     refuse_unsafe_targets(cursor_directory(), directory, hooks_path)
     raw, document, live_hooks = read_live_hooks(hooks_path)

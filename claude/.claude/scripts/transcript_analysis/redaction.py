@@ -9,6 +9,7 @@ top-of-file comment for why.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 from collections.abc import Iterable, Sequence
@@ -16,7 +17,6 @@ from functools import lru_cache
 from pathlib import Path
 
 from transcript_analysis import scope
-from transcript_analysis.corpus import iter_sessions
 from transcript_analysis.render import _sanitize_table_cell
 
 
@@ -75,13 +75,14 @@ def _sorted_distinct_proj_labels(root: Path) -> list[str]:
     ordinal assignment — the per-root scan _build_redact_map shares across its
     single- and multi-root branches.
 
-    Scans via iter_sessions(root, "*"), ignoring any caller's own --projects
+    Scans via scope.iter_root_sessions(root, "*"), ignoring any caller's own --projects
     filter, so a project always binds to the same placeholder whether it was
     found by a narrowed cost run or a full audit-routing run — a narrower scan
     would let the same label mean two different projects across two published
-    outputs. iter_sessions (not a raw glob) is used because it already
+    outputs. The enumeration (not a raw glob) is used because it already
     excludes zero-record transcripts; a raw glob would not, and that
     difference would shift every subsequent private-project-N index.
+    It also reads the root's archived sessions, so a project only the archive holds gets a label.
 
     include_subagents=True so a project whose only priced content lives in a
     subagent transcript still gets a stable placeholder — cost's own session
@@ -89,7 +90,7 @@ def _sorted_distinct_proj_labels(root: Path) -> list[str]:
     miss on that project's session row.
     """
     labels: list[str] = []
-    for jsonl, _records in iter_sessions(root, "*", include_subagents=True):
+    for jsonl, _records in scope.iter_root_sessions(root, "*", True):
         label = _derive_proj_label(jsonl)
         if label not in labels:
             labels.append(label)
@@ -124,7 +125,9 @@ def _build_redact_map(roots: Sequence[Path] | None = None) -> dict[_RedactMapKey
     root's ordinal from scope._redaction_ordinals (resolved-path-sorted,
     stable across which profile is active) — never the config-dir path or
     its basename, which would leak the account/client identifier the
-    directory name encodes. <N> restarts at 1 within each account's own scan.
+    directory name encodes. <N> restarts at 1 within each account and runs
+    over the sorted union of the labels of every root sharing that ordinal,
+    because two such roots read different archives.
     Labels (and the corpus fingerprint derived from this map) are not
     comparable across two report runs built from different declared-roots
     files: a changed root set can renumber every ordinal. Two runs from the
@@ -149,11 +152,13 @@ def _build_redact_map(roots: Sequence[Path] | None = None) -> dict[_RedactMapKey
         return redact_map
 
     ordinals = scope._redaction_ordinals(roots)
+    labels_by_ordinal: dict[int, set[str]] = {}
     for root in roots:
-        ordinal = ordinals[root.resolve()]
+        labels_by_ordinal.setdefault(ordinals[root.resolve()], set()).update(_sorted_distinct_proj_labels(root))
+    for ordinal, ordinal_labels in labels_by_ordinal.items():
         account_label = f"account-{ordinal}"
         num_index = 1
-        for label in _sorted_distinct_proj_labels(root):
+        for label in sorted(ordinal_labels):
             key = (ordinal, label)
             if label == "claude-config":
                 redact_map[key] = label
@@ -245,16 +250,45 @@ def _root_scoped_display_label(
     return _assign_root_scoped_redact_label(kind, ordinal, value, redact_map)
 
 
+# Every variable `git rev-parse --local-env-vars` lists except the GIT_CONFIG* ones. git-rev-parse(1) calls them
+# "local to the repository". An inherited GIT_DIR or GIT_INDEX_FILE, per git(1), points `git -C <dir>` at another
+# repository or index. The GIT_CONFIG* variables are left out because they set configuration, not the repository.
+_REPOSITORY_LOCATING_GIT_VARIABLES = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
+    "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
+})
+
+
+def _git_environment_for_checkout_listing() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name not in _REPOSITORY_LOCATING_GIT_VARIABLES}
+
+
+_MODULE_DIRECTORY_BELOW_CHECKOUT_ROOT = ("claude", ".claude", "scripts", "transcript_analysis")
+
+
+def _checkout_root(module_file: str | Path) -> Path | None:
+    """The checkout root of a module file at `<root>/claude/.claude/scripts/transcript_analysis/`, or None when the
+    resolved path is not in that layout."""
+    directory_parts = Path(module_file).resolve().parent.parts
+    depth = len(_MODULE_DIRECTORY_BELOW_CHECKOUT_ROOT)
+    if directory_parts[-depth:] != _MODULE_DIRECTORY_BELOW_CHECKOUT_ROOT:
+        return None
+    return Path(*directory_parts[:-depth])
+
+
+# The root is this module's own checkout, never the working directory, so a run started in another repository
+# cannot allowlist that repository's skill or agent names. None when the resolved module path is not in the
+# checkout layout, which leaves only the built-in agent types allowlisted and empties the tracked skill names.
+_REPO_ROOT = _checkout_root(__file__)
+
 # Built-in Claude Code subagent_type values -- present in every install, so
 # they can't identify a project. Always allowlisted for --this-repo
 # subagent_type disclosure, regardless of whether this repo's own agents/
 # tree tracks a same-named file.
 _BUILT_IN_AGENT_TYPES = frozenset({"general-purpose", "claude-code-guide", "Plan"})
 
-# .resolve() is load-bearing: unresolved, a stow-symlinked invocation would
-# land on the invoking account's own <config-dir>/agents/ instead of this
-# repo's tracked tree.
-_REPO_AGENT_DEFINITIONS_DIR = Path(__file__).resolve().parent.parent.parent / "agents"
+_REPO_AGENT_DEFINITIONS_DIR = None if _REPO_ROOT is None else _REPO_ROOT / "claude" / ".claude" / "agents"
 
 
 @lru_cache(maxsize=1)
@@ -276,9 +310,6 @@ def _repo_tracked_agent_type_names() -> frozenset[str]:
     - Top-level entries only (no "/" in the path), matching _declared_pin's
       own flat agents_dir / f"{agent_type}.md" resolution -- a nested
       tracked file over-redacts, the safe direction.
-    - _REPO_AGENT_DEFINITIONS_DIR is read fresh on every call (not captured
-      as a default argument) so a test can monkeypatch the module attribute
-      and call .cache_clear() to force a re-read.
     - Same exception set and timeout as scope._repo_scoped_project_slugs
       (scope.py:108-111's rationale: a hung local git must not block the
       whole CLI with no exit), diverging in one way, deliberately: failure
@@ -286,10 +317,13 @@ def _repo_tracked_agent_type_names() -> frozenset[str]:
       closed means more redaction, and an operator's report should not die
       because git is unavailable.
     """
+    if _REPO_AGENT_DEFINITIONS_DIR is None:
+        return _BUILT_IN_AGENT_TYPES
     try:
         proc = subprocess.run(
             ["git", "-C", str(_REPO_AGENT_DEFINITIONS_DIR), "ls-files", "-z", "--", "."],
-            capture_output=True, text=True, check=True, timeout=10,
+            capture_output=True, encoding="utf-8", errors="replace", check=True, timeout=10,
+            env=_git_environment_for_checkout_listing(),
         )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError, OSError):
         return _BUILT_IN_AGENT_TYPES
@@ -313,3 +347,38 @@ def _untracked_agent_type_labels(agent_types: Iterable[str]) -> dict[str, str]:
     untracked_names = sorted(distinct_names - tracked_names)
     labels.update({name: f"agent-type-{position}" for position, name in enumerate(untracked_names, start=1)})
     return labels
+
+
+def _tracked_skill_attachment_name(tracked_path: str) -> str | None:
+    """The name an `invoked_skills` attachment gives the skill a tracked `SKILL.md` path defines, else None."""
+    parts = tracked_path.split("/")
+    if len(parts) == 4 and parts[3] == "SKILL.md" and parts[:2] in (["claude-skills", "skills"], [".claude", "skills"]):
+        return parts[2]
+    if len(parts) == 5 and parts[0] == "plugins" and parts[2] == "skills" and parts[4] == "SKILL.md":
+        return f"{parts[1]}:{parts[3]}"
+    return None
+
+
+@lru_cache(maxsize=1)
+def _repo_tracked_skill_names() -> frozenset[str]:
+    """Attachment names of every skill this repo git-tracks -- the skill-reinjection name allowlist.
+
+    - Tracked state, not on-disk presence: `git ls-files` reads the index, so a staged skill counts before its commit
+      and an untracked scratch skill never allowlists its own name.
+    - `-z` keeps git's path quoting from corrupting a name.
+    - `errors="replace"` keeps a non-UTF-8 path from raising.
+    - Failure, or no `_REPO_ROOT`, returns the empty set, so every name is withheld. Same exception set and timeout as
+      `_repo_tracked_agent_type_names`, which also documents why `check=True` is needed.
+    """
+    if _REPO_ROOT is None:
+        return frozenset()
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(_REPO_ROOT), "ls-files", "-z"],
+            capture_output=True, encoding="utf-8", errors="replace", check=True, timeout=10,
+            env=_git_environment_for_checkout_listing(),
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError, OSError):
+        return frozenset()
+    names = (_tracked_skill_attachment_name(entry) for entry in proc.stdout.split("\0"))
+    return frozenset(name for name in names if name is not None)

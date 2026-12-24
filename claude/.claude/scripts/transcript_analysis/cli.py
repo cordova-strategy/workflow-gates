@@ -72,6 +72,7 @@ from transcript_analysis.reviewer_yield import _add_reviewer_yield_subparser
 from transcript_analysis.routing_guard import (
     _add_routing_guard_subparser,
 )
+from transcript_analysis.routing_study import _add_routing_study_subparser
 from transcript_analysis.scope import _SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR
 from transcript_analysis.sessions import (
     _add_sessions_subparser,
@@ -81,6 +82,9 @@ from transcript_analysis.skill_invocation import (
 )
 from transcript_analysis.skill_pair import (
     _add_skill_pair_subparser,
+)
+from transcript_analysis.skill_reinjection import (
+    _add_skill_reinjection_subparser,
 )
 from transcript_analysis.spend_over_threshold import _add_spend_over_threshold_subparser
 from transcript_analysis.struggle import (
@@ -138,6 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_edit_format_subparser(sub)
     _add_read_scope_subparser(sub)
     _add_read_cost_subparser(sub)
+    _add_skill_reinjection_subparser(sub)
     _add_reviewer_reads_subparser(sub)
     _add_instrument_authoring_subparser(sub)
     _add_context_composition_subparser(sub)
@@ -165,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_sessions_subparser(sub)
     _add_friction_count_subparser(sub)
     _add_routing_guard_subparser(sub)
+    _add_routing_study_subparser(sub)
 
     return parser
 

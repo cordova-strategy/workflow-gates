@@ -860,7 +860,7 @@ def cmd_review_trace(args: argparse.Namespace) -> None:
 
         emitted_any_session = True
 
-        print(f"\n### {jsonl}")
+        print(f"\n### {corpus.generation_path(jsonl)}")
         print(
             f"branches={branches_seen}  models={models_seen}  skills={skill_count}"
             f"  denials={denial_count}  reviewer-spawns={spawn_count}"

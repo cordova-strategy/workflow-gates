@@ -2,6 +2,14 @@
 import pytest
 from transcript_analysis import cli, corpus
 
+from ._transcript_archive_helpers import (
+    SECOND_MTIME_NS,
+    SECOND_STAMP,
+    archived_projects_directory,
+    beside_name,
+    build_archive_home,
+    write_archive_file,
+)
 from .conftest import _asst, _write_jsonl, _write_subagent_dispatch, _write_subagent_jsonl
 
 
@@ -80,4 +88,27 @@ def test_sessions_paths_include_subagents_prints_main_then_subagent_files_in_sor
             "sess/subagents/agent-beta.jsonl",
             "sess/subagents/agent-gamma-empty.jsonl",
         )
+    ]
+
+
+def test_sessions_paths_prints_the_newer_beside_generation_of_an_archived_session_and_of_its_subagent_file(
+    fake_projects, tmp_path, monkeypatch, capsys
+):
+    home = build_archive_home(tmp_path, monkeypatch)
+    records = [_asst("claude-sonnet-5")]
+    write_archive_file(home, tmp_path, "-home-user-archivedrepo/s.jsonl", records)
+    main_beside = beside_name("s.jsonl", SECOND_STAMP)
+    write_archive_file(home, tmp_path, f"-home-user-archivedrepo/{main_beside}", records, SECOND_MTIME_NS)
+    write_archive_file(home, tmp_path, "-home-user-archivedrepo/s/subagents/agent-a.jsonl", records)
+    subagent_beside = beside_name("agent-a.jsonl", SECOND_STAMP)
+    write_archive_file(
+        home, tmp_path, f"-home-user-archivedrepo/s/subagents/{subagent_beside}", records, SECOND_MTIME_NS,
+    )
+    args = cli.build_parser().parse_args(["sessions", "--paths", "--include-subagents"])
+
+    args.func(args)
+
+    archived_slug_dir = archived_projects_directory(home, tmp_path) / "-home-user-archivedrepo"
+    assert capsys.readouterr().out.splitlines() == [
+        str(archived_slug_dir / main_beside), str(archived_slug_dir / "s" / "subagents" / subagent_beside),
     ]

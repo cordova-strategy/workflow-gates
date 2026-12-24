@@ -220,6 +220,22 @@ class TestCorpusSubagentDirAndUtf8ErrorHandling:
         assert index == {"toolu_1": (subdir / "agent-1.jsonl", None)}
         assert meta_read_errors == 0
 
+    def test_index_subagent_dispatches_indexes_a_path_shaped_tool_use_id_at_the_path_of_its_own_meta_json(
+        self, fake_projects,
+    ):
+        """Guards against taking the sidecar path from the `.meta.json` content instead of its own file name."""
+        path_shaped_id = "../agent-o1"
+        _write_jsonl(fake_projects / "sess.jsonl", [_opus([_read_use("r1", file_path="/a.py")])])
+        _write_subagent_dispatch(
+            fake_projects, "sess", "agent-own-file", path_shaped_id, [_opus([_read_use("r2", file_path="/b.py")])],
+        )
+        subagents_dir = fake_projects / "sess" / corpus.SUBAGENT_SUBDIR
+
+        index, meta_read_errors = corpus._index_subagent_dispatches(fake_projects / "sess.jsonl")
+
+        assert index == {path_shaped_id: (subagents_dir / "agent-own-file.jsonl", None)}
+        assert meta_read_errors == 0
+
 
 class TestIterSessionsOrdering:
     """iter_sessions must yield in a single flat sort over full file paths, NOT

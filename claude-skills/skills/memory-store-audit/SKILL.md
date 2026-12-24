@@ -113,17 +113,17 @@ filed issue as the covering location. Never remove it outside Step 6.
 
 ## Step 4 — File approved issues
 
-Only the `claude-config` checkout is a filing target; a harness or
-private-project gap downgrades that row to *keep* plus a report line for the
-engineer to file by hand. Which `gh` surfaces the redaction gate scans is
-stated in `deny-private-project-refs.sh`'s own header; the reasons for the
-rules below are in `docs/memory-audit-nudge.md`. For each `file as issue`
-verdict:
+Only the `claude-config` checkout is a filing target. The engineer confirms that
+target in sub-step 3. A harness or private-project gap downgrades that row to
+*keep* plus a report line for the engineer to file by hand. Which `gh` surfaces
+the redaction gate scans is stated in `deny-private-project-refs.sh`'s own
+header; the reasons for the rules below are in `docs/memory-audit-nudge.md`.
+For each `file as issue` verdict:
 
 1. Verify cwd as its own step before every filing call, not only the first: run
    `git rev-parse --show-toplevel`,
-   `bash -c '. ~/.claude/hooks/_lib.sh && _lib_origin_names_claude_config . && echo origin-ok'`,
-   `printenv GH_REPO`, and `gh api user --jq .login`. The origin check must print `origin-ok`, `printenv`
+   `git cat-file -e HEAD:.claude/claude-config-identity && echo identity-ok`,
+   `printenv GH_REPO`, and `gh api user --jq .login`. The identity check must print `identity-ok`, `printenv`
    must print nothing, a login must print, and this session must have started inside that checkout. If any
    check fails, or you cannot tell, downgrade the item to *keep* plus a report line; never `cd`, unset a
    variable, or pass `-R` to make a check pass.
@@ -193,7 +193,7 @@ next genuine growth.
 **What holds these gates.** No hook or marker enforces the `AskUserQuestion`
 pauses in Steps 3, 4, and 6. Quarantine bounds a skipped deletion pause.
 `deny-private-project-refs.sh` scans a filing or a migrate commit for tracker
-IDs and structural shapes inside the `claude-config` checkout or a repo that
-commits `.claude/private-projects-optin`, but not for project names (absent the
-opt-in blocklist), internal tool names, or structural fingerprints. A migrate
-into any other repo has no scan.
+IDs and structural shapes only where `.claude/private-projects-optin` is at the
+toplevel, and not for project names (absent the opt-in blocklist), internal
+tool names, or structural fingerprints. Step 4's identity check does not
+confirm that marker, so a filing can pass Step 4 with no scan.

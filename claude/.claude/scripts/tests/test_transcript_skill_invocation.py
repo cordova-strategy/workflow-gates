@@ -517,9 +517,9 @@ class TestSkillInvocationRepoScope:
         _write_jsonl(theirs / "s.jsonl", [
             _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("x2", "plan-review")]),
         ])
-        # cwd "/repo/main" maps via the real _path_to_project_slug to "-repo-main"
-        # (only '/' and '.' become '-'); git lists that one worktree. Let the real
-        # function run — a hand-copied lambda would freeze it against future drift.
+        # cwd "/repo/main" maps via the real _path_to_project_slug to "-repo-main";
+        # git lists that one worktree. Let the real function run — a hand-copied lambda
+        # would freeze it against future drift.
         monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
 
         def fake_run(cmd, *a, **k):
@@ -569,27 +569,22 @@ class TestSkillInvocationRepoScope:
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects="*", branches=None, include_subagents=False))
         assert "code-review" in capsys.readouterr().out
 
-    def test_scope_matches_by_literal_name_not_glob(self, tmp_path, monkeypatch, capsys):
-        """A derived slug is matched as a literal directory name, not a glob. A
-        slug containing a glob metacharacter (`*`/`?`/`[` in any path component)
-        must not widen the read to a sibling project dir the wildcard would
-        otherwise match — string equality does not; Path.glob would."""
+    def test_scope_reads_only_the_directory_the_rule_names(self, tmp_path, monkeypatch, capsys):
+        """The checkout `/r*/main` is read from the directory the rule names, `-r--main`; a
+        directory named with `*` kept, `-r*-main`, is not read."""
         projects = tmp_path / "projects"
-        mine = projects / "-r*-main"       # in-scope slug carries a '*'
-        theirs = projects / "-rX-main"     # a wildcard on 'mine' would match this
+        mine = projects / "-r--main"        # the name the rule gives "/r*/main"
+        kept_star = projects / "-r*-main"   # the name a rule that keeps '*' would give
         mine.mkdir(parents=True)
-        theirs.mkdir(parents=True)
+        kept_star.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [
             _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y1", "code-review")]),
         ])
-        _write_jsonl(theirs / "s.jsonl", [
-            _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y2", "plan-review")]),
+        _write_jsonl(kept_star / "s.jsonl", [
+            _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y3", "kept-star-skill")]),
         ])
-        # The real _path_to_project_slug maps "/r*/main" -> "-r*-main"
-        # ('/' and '.' -> '-'; the '*' is preserved), so no monkeypatch is needed —
-        # letting it run is what makes this a real test of the '*' surviving into a
-        # slug and still being matched literally.
+        # The real _path_to_project_slug runs, so no monkeypatch stands in for the rule under test.
         monkeypatch.setattr(os, "getcwd", lambda: "/r*/main")
 
         def fake_run(cmd, *a, **k):
@@ -601,8 +596,8 @@ class TestSkillInvocationRepoScope:
 
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects=None, branches=None, include_subagents=False))
         out = capsys.readouterr().out
-        assert "code-review" in out, "the exact-name dir must be read"
-        assert "plan-review" not in out, "a glob metacharacter must not widen the match to a sibling dir"
+        assert "code-review" in out, "the dir the rule names must be read"
+        assert "kept-star-skill" not in out, "a dir named with '*' kept must not be read"
 
     def test_multiple_worktrees_all_in_scope(self, tmp_path, monkeypatch, capsys):
         """git worktree list returns main + a linked worktree, and cwd is the
