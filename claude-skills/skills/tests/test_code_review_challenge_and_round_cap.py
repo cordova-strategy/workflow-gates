@@ -260,8 +260,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
             )
 
     def test_region_criterion_line_head_presence_in_agent_mode_section(self) -> None:
-        """Claims presence only: the `Row <n>:` token the region reads a criterion from
-        appears in the agent's challenge section, which is where the agent writes it."""
+        """Claims presence only: the `Row <n>:` token is the handoff from the agent to the skill."""
         criterion_line_head = "`Row <n>:`"
         assert criterion_line_head in self._region_text(), (
             f"the region no longer reads an upheld row's criterion from a {criterion_line_head} line"
