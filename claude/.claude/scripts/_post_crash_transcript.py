@@ -16,7 +16,7 @@ from typing import NamedTuple
 # nothing in that package.
 _SUBAGENT_SUBDIR = "subagents"
 
-# Record types that carry a session's titles, mapped to the field holding the title, in order of precedence.
+# In order of precedence.
 _TITLE_FIELDS = {"custom-title": "customTitle", "agent-name": "agentName", "ai-title": "aiTitle"}
 _REMOTE_CONTROL_TYPE = "bridge-session"
 
@@ -64,8 +64,7 @@ class TranscriptFiles:
     subagents: list[TranscriptFile] = field(default_factory=list)
 
     def under(self, config_dir: Path | None) -> tuple[list[Path], list[Path], bool]:
-        """The main and subagent paths under the resolved config_dir, or every path when config_dir is None. The flag
-        is True when a transcript is left out."""
+        """config_dir must be resolved. The flag is True when a transcript is left out."""
         mains = [file.path for file in self.mains if config_dir is None or file.config_dir == config_dir]
         subagents = [file.path for file in self.subagents if config_dir is None or file.config_dir == config_dir]
         selected = {*mains, *subagents}
@@ -99,10 +98,9 @@ def _sanitize_for_terminal(value) -> str | None:
     crafted one inject terminal escape sequences (OSC title-set, clipboard
     writes, output hiding) at render time, the same reasoning
     statusline-command.sh's account-info block already applies to
-    ~/.claude.json fields. Surrogate code points are stripped too: jq rejects
-    a whole JSON document over a lone high surrogate. A non-string value
-    (schema drift, or a hostile field of the wrong JSON type) degrades to None
-    rather than raising."""
+    ~/.claude.json fields. jq 1.8.2 rejects a whole JSON document that escapes
+    a lone high surrogate. A non-string value (schema drift, or a hostile field
+    of the wrong JSON type) degrades to None rather than raising."""
     if not isinstance(value, str):
         return None
     return "".join(ch for ch in value if ord(ch) >= 0x20 and ch != "\x7f" and not "\ud800" <= ch <= "\udfff")
@@ -150,9 +148,7 @@ def _max_optional_float(a: float | None, b: float | None) -> float | None:
 # ---------------------------------------------------------------------------
 
 def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, str | None]:
-    """Read records up to the first cwd-bearing one.
-
-    Extracts only cwd, gitBranch, and timestamp — sessionId is taken from the
+    """Extracts only cwd, gitBranch, and timestamp — sessionId is taken from the
     filename stem (this toolkit's existing convention: transcript-analysis.py
     treats jsonl.stem as the canonical session id throughout). message,
     content, and toolUseResult are never bound to a variable.
@@ -170,8 +166,7 @@ def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, st
     timestamp: str | None = None
     try:
         with open(jsonl, "rb") as fh:
-            # No record limit: any number of records can precede the first cwd-bearing one, and stopping early leaves
-            # the session's directory unknown.
+            # Any number of records can precede the first cwd-bearing one.
             for raw in fh:
                 try:
                     rec = json.loads(raw.decode("utf-8"))
@@ -191,12 +186,8 @@ def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, st
 def _scan_transcripts(
     config_dirs: list[Path],
 ) -> tuple[dict[str, TranscriptInfo], set[str], dict[str, TranscriptFiles]]:
-    """One pass over the head of every transcript across every config dir.
-
-    Returns (transcripts keyed by session id, every cwd value discovered —
-    including from subagent files, which is what lets the cwd-harvest half
-    of source B reach a nested worktree lock the depth-limited find misses —
-    and every transcript file keyed by session id).
+    """Direct subagent transcripts contribute cwds too, which lets the scheduled-task-lock harvest reach a nested
+    worktree lock the depth-limited find misses.
     """
     transcripts: dict[str, TranscriptInfo] = {}
     cwds: set[str] = set()
@@ -250,6 +241,13 @@ def _scan_transcripts(
             info.subagent_count += 1
             info.last_activity = _max_optional_float(info.last_activity, sub_mtime)
 
+        # These files feed the facts pass only, not the counts or cwd harvest.
+        for workflow_jsonl in sorted(projects_dir.glob(f"*/*/{_SUBAGENT_SUBDIR}/workflows/wf_*/agent-*.jsonl")):
+            parent_session_id = _sanitize_for_terminal(workflow_jsonl.parents[3].name)
+            files.setdefault(parent_session_id, TranscriptFiles()).subagents.append(
+                TranscriptFile(workflow_jsonl, resolved_cdir)
+            )
+
     return transcripts, cwds, files
 
 
@@ -258,7 +256,6 @@ def _scan_transcripts(
 # ---------------------------------------------------------------------------
 
 def _string_field(record: dict, key: str) -> str | None:
-    """record[key] when it is a string, None when it is absent or null. Any other type raises ValueError."""
     value = record.get(key)
     if value is not None and not isinstance(value, str):
         raise ValueError(f"{key} is not a string")
@@ -266,8 +263,7 @@ def _string_field(record: dict, key: str) -> str | None:
 
 
 def _work_time(record: dict, record_type: str | None) -> float | None:
-    """The time of a prompt or a model reply, None for any other record. Raises ValueError when a field has the wrong
-    type, or when a prompt or reply has no usable time."""
+    """Work means a prompt or a model reply."""
     if record_type == "user":
         origin = record.get("origin")
         if origin is not None and not isinstance(origin, dict):
@@ -287,7 +283,6 @@ def _work_time(record: dict, record_type: str | None) -> float | None:
 
 
 def _raw_location(line: bytes) -> tuple[bytes, bytes] | None:
-    """The raw cwd and gitBranch text of a line that names each exactly once, else None."""
     matches = _LOCATION_VALUE.findall(line)
     values = dict(matches)
     if len(matches) != 2 or len(values) != 2:
@@ -296,19 +291,15 @@ def _raw_location(line: bytes) -> tuple[bytes, bytes] | None:
 
 
 class _FactCollector:
-    """Accumulates one session's facts over its transcripts."""
-
     def __init__(self) -> None:
         self.titles: dict[str, str] = {}
         self.remote_control_id: str | None = None
         self.last_worked_at: float | None = None
         self.partly_read = False
-        # Both cover only the transcript being read.
         self.file_branches: dict[BranchLocation, None] = {}  # insertion-ordered set
         self.seen_locations: set[tuple[bytes, bytes]] = set()
 
     def read(self, transcript: Path, *, is_main: bool) -> list[BranchLocation]:
-        """Add transcript's facts and return its distinct branch pairs in first-seen order."""
         self.file_branches = {}
         self.seen_locations = set()
         try:
@@ -320,7 +311,6 @@ class _FactCollector:
         return list(self.file_branches)
 
     def _read_line(self, line: bytes, *, is_main: bool) -> None:
-        """Parse line only when it can add a fact. A damaged line adds none."""
         if not line:
             return
         if not (line.startswith(b"{") and line.endswith(b"}")):
@@ -341,7 +331,7 @@ class _FactCollector:
             self.seen_locations.add(location)
 
     def _add(self, record: dict, *, is_main: bool) -> None:
-        """Add record's facts. Every field is checked before any fact is kept."""
+        """Every field is checked before any fact is kept."""
         cwd = _sanitize_for_terminal(_string_field(record, "cwd"))
         git_branch = _sanitize_for_terminal(_string_field(record, "gitBranch"))
         if is_main:
@@ -371,7 +361,6 @@ class _FactCollector:
 
 
 def _oldest_first(transcript: Path) -> tuple[bool, float]:
-    """Sort key on modification time. A file whose time cannot be read sorts before every other."""
     mtime = _safe_mtime(transcript)
     return (False, 0.0) if mtime is None else (True, mtime)
 
@@ -379,13 +368,9 @@ def _oldest_first(transcript: Path) -> tuple[bool, float]:
 def read_conversation_facts(
     main_transcripts: Iterable[Path], subagent_transcripts: Iterable[Path], *, first_branches_from: Path | None = None,
 ) -> ConversationFacts:
-    """One pass over each transcript of a session. A subagent transcript contributes branches only.
+    """The Remote Control id and each title type are last-write-wins, hence the oldest-first order.
 
-    Main transcripts are read oldest first, so the newest one holding a single-valued fact supplies it. Branches are
-    listed from first_branches_from, then from the other main transcripts, then from the subagent transcripts.
-
-    No transcript raises. A damaged line that could add a fact, a read that stops early and a vanished file each leave
-    branches None.
+    No transcript raises.
     """
     collector = _FactCollector()
     main_branches = {

@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from ._post_crash_helpers import (
+    _DEFAULT_BRANCH,
     _bridge,
     _cwd_record,
     _digits_beyond_int_conversion_limit,
@@ -3663,17 +3664,6 @@ def test_main_always_scans_default_config_dir_first(monkeypatch, tmp_path):
     assert captured_kwargs["config_dirs"][0] == default_dir
 
 
-def test_main_dedupes_default_config_dir_supplied_again_explicitly(monkeypatch, tmp_path):
-    captured_kwargs = _spy_on_build_report(monkeypatch)
-    default_dir = tmp_path / "default-config"
-    (default_dir / "sessions").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(default_dir))
-    monkeypatch.setenv(_mod._FIND_ROOT_ENV_VAR, str(tmp_path / "home"))
-    exit_code = _mod.main(["--config-dir", str(default_dir)])
-    assert exit_code == 0
-    assert captured_kwargs["config_dirs"] == [default_dir]
-
-
 def test_main_scans_declared_roots_by_default_when_no_config_dir_flag(tmp_path, monkeypatch):
     captured_kwargs = _spy_on_build_report(monkeypatch)
     default_dir = tmp_path / "default-config"
@@ -3714,7 +3704,11 @@ def test_main_declared_sessions_only_root_is_not_silently_dropped(tmp_path, monk
     assert len(captured_kwargs["config_dirs"]) == 2
 
 
-def test_main_explicit_config_dir_overrides_declared_roots_default(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("explicit_name", "scanned_names"), [
+    pytest.param("explicit-config", ["default-config", "explicit-config"], id="another directory"),
+    pytest.param("default-config", ["default-config"], id="own directory"),
+])
+def test_main_explicit_config_dir_overrides_declared_roots_default(tmp_path, monkeypatch, explicit_name, scanned_names):
     """An explicit --config-dir takes precedence over the declared-roots
     default entirely, mirroring transcript-analysis.py's _resolve_scan_roots
     precedence -- the declared root must not also be scanned."""
@@ -3725,7 +3719,7 @@ def test_main_explicit_config_dir_overrides_declared_roots_default(tmp_path, mon
     (declared_dir / "projects").mkdir(parents=True)
     roots_file = tmp_path / "roots"
     roots_file.write_text(f"{declared_dir}\n")
-    explicit_dir = tmp_path / "explicit-config"
+    explicit_dir = tmp_path / explicit_name
     (explicit_dir / "sessions").mkdir(parents=True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(default_dir))
     monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
@@ -3733,7 +3727,7 @@ def test_main_explicit_config_dir_overrides_declared_roots_default(tmp_path, mon
 
     exit_code = _mod.main(["--config-dir", str(explicit_dir)])
     assert exit_code == 0
-    assert captured_kwargs["config_dirs"] == [default_dir, explicit_dir]
+    assert captured_kwargs["config_dirs"] == [tmp_path / name for name in scanned_names]
 
 
 def test_main_end_to_end_prints_resume_command_for_crashed_session(tmp_path, monkeypatch, capsys):
@@ -4496,7 +4490,6 @@ def test_main_json_stdout_is_pure_json_when_a_warning_is_emitted(tmp_path, monke
 # ---------------------------------------------------------------------------
 
 def _write_session(config_dir_path: Path, session_id: str, cwd: str, *records: dict) -> Path:
-    """A main transcript that starts with a cwd record, followed by records."""
     return _write_transcript(
         config_dir_path / "projects" / "p" / f"{session_id}.jsonl",
         [_cwd_record(cwd, session_id=session_id), *records],
@@ -4549,9 +4542,7 @@ def test_json_with_details_adds_the_fields_and_changes_no_classification(tmp_pat
     _write_session_end_record(config_dir_path, exited_pid, session_id="exited")
 
     plain = _scan_document([config_dir_path], tmp_path, details=False)
-    detailed = _scan_document(
-        [config_dir_path], tmp_path, boot_history_fn=lambda now: [_mod.Boot(5.0, None)],
-    )
+    detailed = _scan_document([config_dir_path], tmp_path, boot_history_fn=lambda now: [_mod.Boot(5.0, None)])
 
     assert {s["session_id"]: s["classification"] for s in detailed["sessions"]} == {
         s["session_id"]: s["classification"] for s in plain["sessions"]
@@ -4559,12 +4550,13 @@ def test_json_with_details_adds_the_fields_and_changes_no_classification(tmp_pat
     assert set(detailed) == _DOCUMENT_KEYS | {"boot_history"}
     assert detailed["schema_version"] == 1
     assert detailed["boot_history"] == [{"booted_at": 5.0, "shutdown_recorded": None}]
+    assert _scan_document([config_dir_path], tmp_path, boot_history_fn=lambda now: None)["boot_history"] is None
     detail_keys = {"name", "remote_control_id", "branches", "last_worked_at", "last_exit_at"}
     assert all(set(session) == _SESSION_KEYS | detail_keys for session in detailed["sessions"])
     crashed = _sessions_by_id(detailed)["crashed"]
     assert crashed["name"] == "Fix the parser"
     assert crashed["remote_control_id"] == "bridge-1"
-    assert crashed["branches"] == [{"cwd": cwd, "git_branch": "main"}, {"cwd": cwd, "git_branch": "feature"}]
+    assert crashed["branches"] == [{"cwd": cwd, "git_branch": _DEFAULT_BRANCH}, {"cwd": cwd, "git_branch": "feature"}]
     assert crashed["branches"][0] == {"cwd": crashed["cwd"], "git_branch": crashed["git_branch"]}
     assert crashed["last_worked_at"] == datetime(2024, 3, 1, 10, tzinfo=UTC).timestamp()
     assert crashed["last_exit_at"] is None
@@ -4612,7 +4604,7 @@ def test_details_for_a_live_session_skip_its_subagents_and_keep_the_other_facts(
     )
     session = document["sessions"][0]
     assert session["classification"] == "live-process"
-    assert session["branches"] == [{"cwd": cwd, "git_branch": "main"}]
+    assert session["branches"] == [{"cwd": cwd, "git_branch": _DEFAULT_BRANCH}]
     assert session["name"] == "Still going"
     assert session["remote_control_id"] == "bridge-1"
     assert session["last_worked_at"] is not None
@@ -4626,7 +4618,7 @@ def test_details_run_succeeds_on_a_damaged_transcript_and_nulls_only_its_branche
         fh.write(b'{"note":"\xff"}\n' + _record_line({"type": "assistant", "timestamp": 5}).encode() + b'\n{"type":')
     sessions = _sessions_by_id(_scan_document([config_dir_path], tmp_path))
     assert sessions["torn"]["branches"] is None
-    assert sessions["good"]["branches"] == [{"cwd": str(tmp_path), "git_branch": "main"}]
+    assert sessions["good"]["branches"] == [{"cwd": str(tmp_path), "git_branch": _DEFAULT_BRANCH}]
 
 
 @pytest.mark.parametrize("has_subagent", [False, True], ids=["main-only", "with-subagent"])
@@ -4648,7 +4640,7 @@ def test_details_branches_include_a_pair_only_a_subagent_holds(tmp_path):
     main = _write_session(config_dir_path, "s1", cwd)
     _write_transcript(main.parent / "s1" / "subagents" / "agent-1.jsonl", [_cwd_record(cwd, branch="subagent-branch")])
     assert _sessions_by_id(_scan_document([config_dir_path], tmp_path))["s1"]["branches"] == [
-        {"cwd": cwd, "git_branch": "main"}, {"cwd": cwd, "git_branch": "subagent-branch"},
+        {"cwd": cwd, "git_branch": _DEFAULT_BRANCH}, {"cwd": cwd, "git_branch": "subagent-branch"},
     ]
 
 
@@ -4681,7 +4673,7 @@ def test_details_of_a_config_root_named_by_another_spelling_are_filled(tmp_path,
     _write_registry_entry(real_root / "sessions", _dead_pid(), sessionId="s1", cwd=cwd)
     _write_session(
         real_root, "s1", cwd,
-        _title("custom-title", "customTitle", "Fix the parser"), _bridge("bridge-1"), _prompt(cwd=cwd),
+        _title("custom-title", "customTitle", "Fix the parser"), _bridge("bridge-1"), _prompt("2024-03-01T10:00:00Z", cwd=cwd),
     )
     _write_dated_end_record(real_root, 101, 900.0, session_id="s1")
     if spelling == "symlinked":
@@ -4693,7 +4685,7 @@ def test_details_of_a_config_root_named_by_another_spelling_are_filled(tmp_path,
     session = _sessions_by_id(_scan_document([given_root], tmp_path))["s1"]
     assert session["name"] == "Fix the parser"
     assert session["remote_control_id"] == "bridge-1"
-    assert session["branches"] == [{"cwd": cwd, "git_branch": "main"}]
+    assert session["branches"] == [{"cwd": cwd, "git_branch": _DEFAULT_BRANCH}]
     assert session["last_worked_at"] == datetime(2024, 3, 1, 10, tzinfo=UTC).timestamp()
     assert session["last_exit_at"] == 900.0
 
@@ -4773,7 +4765,7 @@ def test_details_transcript_shared_by_two_config_dirs_is_read_in_full_and_keeps_
     _write_dated_end_record(first_root, 101, 900.0, session_id="s1")
     session = _sessions_by_id(_scan_document([first_root, second_root], tmp_path))["s1"]
     assert session["config_dir"] == str(second_root.resolve())
-    assert session["branches"] == [{"cwd": cwd, "git_branch": "main"}]
+    assert session["branches"] == [{"cwd": cwd, "git_branch": _DEFAULT_BRANCH}]
     assert session["last_exit_at"] == 900.0
 
 

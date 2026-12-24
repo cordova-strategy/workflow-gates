@@ -16,7 +16,7 @@ stdout/stderr. Five evidence sources are cross-referenced per session id:
      */*/subagents/*.jsonl) — resolves whether a session id has any
      transcript at all, and supplies its cwd/gitBranch/last-activity.
      With --details it also supplies the session's name, Remote Control id,
-     branches and last work time (_post_crash_transcript.py).
+     branches (workflow-agent transcripts too) and last work time (_post_crash_transcript.py).
   D. capture-session-id.sh's <config-dir>/sessions/<pid> bare lookup files —
      a session_id/pid mapping written at every SessionStart/SubagentStart
      and never swept on a clean exit. Admitted as evidence only when the
@@ -157,7 +157,7 @@ _LSTART_FORMAT = "%a %b %d %H:%M:%S %Y"
 # A reboot or shutdown line of macOS `last reboot`, which prints no year.
 _LAST_LINE = re.compile(r"(reboot|shutdown)\s+time\s+(\w{3})\s+(\w{3}\s+\d{1,2}\s+\d{2}:\d{2})\s*")
 
-# From 1901 to 2099 every date, February 29 included, falls on each weekday at least once in any 28 years.
+# The Gregorian 28-year cycle is unbroken from 1901 to 2099: any 28 consecutive years there put each date on every weekday.
 _WEEKDAY_CYCLE_YEARS = 28
 
 _FIND_ROOT_ENV_VAR = "POST_CRASH_SESSIONS_FIND_ROOT"
@@ -193,7 +193,7 @@ JSON_SCHEMA_VERSION = 1
 # in _graceful_end_record.
 _INCONCLUSIVE_REASON = "other"
 
-# The SessionEnd reason that /exit records.
+# A real session ended with /exit was observed to record this SessionEnd reason.
 _PROMPT_EXIT_REASON = "prompt_input_exit"
 
 
@@ -283,7 +283,6 @@ class SessionRow:
     # Filled by build_report, not _classify_session -- the classifier's verdict
     # does not depend on it.
     evidence_sources: tuple[str, ...] = ()
-    # Both filled by build_report only when details are requested.
     facts: ConversationFacts | None = None
     last_exit_at: float | None = None
 
@@ -368,7 +367,6 @@ def _utc_c_locale_env() -> dict[str, str]:
 
 
 def _parse_last_time(weekday: str, month_day_time: str, now: float) -> float | None:
-    """Epoch seconds of a `last` timestamp: the latest year, not after now, in which the date falls on weekday."""
     latest = datetime.fromtimestamp(now, tz=UTC)
     for year in range(latest.year, latest.year - _WEEKDAY_CYCLE_YEARS - 1, -1):
         try:
@@ -381,7 +379,7 @@ def _parse_last_time(weekday: str, month_day_time: str, now: float) -> float | N
 
 
 def _boot_history(now: float, *, system: str | None = None, run=subprocess.run) -> list[Boot] | None:
-    """Boots listed by `last reboot`, newest first. None off macOS, or when the command fails or times out."""
+    """Boots listed by `last reboot`, newest first."""
     if (platform.system() if system is None else system) != "Darwin":
         return None
     try:
@@ -1655,8 +1653,8 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
         )
     if report.find_timed_out:
         lines.append(
-            f"WARNING: the scheduled_tasks.lock filesystem sweep timed out after {report.find_elapsed_seconds:.1f}s "
-            "— lock evidence outside the transcript corpus's own working directories may be missing from this run."
+            f"WARNING: the scheduled_tasks.lock filesystem sweep did not finish (elapsed {report.find_elapsed_seconds:.1f}s) — "
+            "lock evidence may be missing."
         )
     else:
         lines.append(f"scheduled_tasks.lock filesystem sweep completed in {report.find_elapsed_seconds:.1f}s.")
@@ -1837,7 +1835,6 @@ def _refuse_reasons(report: Report) -> list[str]:
 
 
 def _detail_fields(facts: ConversationFacts, last_exit_at: float | None) -> dict:
-    """The sessions[] fields --details adds."""
     return {
         "name": facts.name,
         "remote_control_id": facts.remote_control_id,

@@ -1,4 +1,3 @@
-"""Tests for _post_crash_transcript.py: the head reader, the corpus scan and the conversation facts."""
 import json
 from datetime import datetime
 
@@ -6,6 +5,8 @@ import _post_crash_transcript as _reader
 import pytest
 
 from ._post_crash_helpers import (
+    _DEFAULT_BRANCH,
+    _DEFAULT_CWD,
     _bridge,
     _cwd_record,
     _digits_beyond_int_conversion_limit,
@@ -69,7 +70,6 @@ def test_read_transcript_head_zero_byte_file_has_no_record(tmp_path):
 
 
 def test_read_transcript_head_all_malformed_lines_has_no_record(tmp_path):
-    """A truncated or garbage transcript with no parseable record is treated the same as no transcript at all."""
     path = tmp_path / "s1.jsonl"
     path.write_text("{not json\n" * 5)
     assert _reader._read_transcript_head(path)[0] is False
@@ -207,6 +207,25 @@ def test_scan_transcripts_lists_every_subagent_transcript_of_a_session(tmp_path)
     assert files["s1"].subagents == [(path, root) for path in subagents]
 
 
+def test_scan_transcripts_lists_a_workflow_agent_transcript_for_the_facts_pass_only(tmp_path):
+    config_dir_path = tmp_path / "config"
+    proj = config_dir_path / "projects" / "p"
+    session_dir = proj / "s1"
+    _write_dated_transcript(proj / "s1.jsonl", [_cwd_record("/tmp/main")], 100.0)
+    direct = _write_dated_transcript(session_dir / "subagents" / "agent-1.jsonl", [_cwd_record("/tmp/direct")], 200.0)
+    workflow = _write_dated_transcript(
+        session_dir / "subagents" / "workflows" / "wf_1" / "agent-2.jsonl", [_cwd_record("/tmp/workflow")], 300.0,
+    )
+    # A workflow directory also holds a journal, which is not a transcript.
+    _write_dated_transcript(workflow.parent / "journal.jsonl", [_cwd_record("/tmp/journal")], 400.0)
+    transcripts, cwds, files = _reader._scan_transcripts([config_dir_path])
+    root = config_dir_path.resolve()
+    assert files["s1"].subagents == [(direct, root), (workflow, root)]
+    assert cwds == {"/tmp/main", "/tmp/direct"}
+    assert transcripts["s1"].subagent_count == 1
+    assert transcripts["s1"].last_activity == 200.0
+
+
 def test_scan_transcripts_numeric_timestamp_on_the_first_cwd_record_does_not_crash(tmp_path):
     config_dir_path = tmp_path / "config"
     _write_transcript(config_dir_path / "projects" / "p" / "s1.jsonl", [{"cwd": "/tmp/proj", "timestamp": 12}])
@@ -330,8 +349,8 @@ def test_facts_branches_are_distinct_pairs_in_first_seen_order_main_before_subag
         [_located(branch="sub-first"), _located(branch="sub-switched")],
     )
     assert facts.branches == [
-        ("/work/repo", "one"), ("/work/repo", "two"), ("/work/other", "one"),
-        ("/work/repo", "sub-only"), ("/work/repo", "sub-first"), ("/work/repo", "sub-switched"),
+        (_DEFAULT_CWD, "one"), (_DEFAULT_CWD, "two"), ("/work/other", "one"),
+        (_DEFAULT_CWD, "sub-only"), (_DEFAULT_CWD, "sub-first"), (_DEFAULT_CWD, "sub-switched"),
     ]
 
 
@@ -352,7 +371,7 @@ def test_facts_line_holding_a_nested_location_after_its_own_keeps_its_own(tmp_pa
     seen = _located(cwd="/a", branch="x")
     with_nested = _located(cwd="/b", branch="y", data={"cwd": "/a", "gitBranch": "x"})
     facts = _facts_of(tmp_path, [_located()], [seen, with_nested])
-    assert facts.branches == [("/work/repo", "main"), ("/a", "x"), ("/b", "y")]
+    assert facts.branches == [(_DEFAULT_CWD, _DEFAULT_BRANCH), ("/a", "x"), ("/b", "y")]
 
 
 def test_facts_line_holding_two_directories_and_no_branch_string_keeps_its_own(tmp_path):
@@ -368,7 +387,7 @@ def test_facts_record_with_no_branch_keeps_its_directory(tmp_path):
 def test_facts_branch_quoted_inside_message_text_adds_no_branch(tmp_path):
     quoted = '{"cwd":"/elsewhere","gitBranch":"quoted-only"}'
     facts = _facts_of(tmp_path, [_prompt(message={"content": quoted})])
-    assert facts.branches == [("/work/repo", "main")]
+    assert facts.branches == [(_DEFAULT_CWD, _DEFAULT_BRANCH)]
 
 
 # ---------------------------------------------------------------------------
@@ -408,7 +427,7 @@ def test_facts_prompts_and_model_replies_set_last_worked_at(tmp_path, record):
 def test_facts_other_records_do_not_set_last_worked_at(tmp_path, record):
     facts = _facts_of(tmp_path, [record])
     assert facts.last_worked_at is None
-    assert facts.branches == [("/work/repo", "main")]
+    assert facts.branches == [(_DEFAULT_CWD, _DEFAULT_BRANCH)]
 
 
 @pytest.mark.parametrize(
@@ -434,9 +453,8 @@ _LATER_FACTS = [_located(branch="later"), _title("custom-title", "customTitle", 
 
 
 def _facts_around(tmp_path, damaged_line: bytes) -> _reader.ConversationFacts:
-    """Facts for a main transcript holding damaged_line between two sets of good records."""
     path = tmp_path / "s1.jsonl"
-    lines = [_record_line(_prompt()).encode(), damaged_line, *(_record_line(r).encode() for r in _LATER_FACTS)]
+    lines = [_record_line(_prompt(_WORK_TIME)).encode(), damaged_line, *(_record_line(r).encode() for r in _LATER_FACTS)]
     path.write_bytes(b"\n".join(lines) + b"\n")
     return _reader.read_conversation_facts([path], [])
 
@@ -478,7 +496,7 @@ def test_facts_damaged_line_costs_that_line_and_nulls_branches(tmp_path, damaged
     assert facts.branches is None
     assert facts.name == "Later"
     assert facts.remote_control_id == "later-id"
-    assert facts.last_worked_at == _epoch("2024-03-01T10:00:00Z")
+    assert facts.last_worked_at == _epoch(_WORK_TIME)
 
 
 @pytest.mark.parametrize(
@@ -499,10 +517,10 @@ def test_facts_null_fields_and_blank_lines_are_not_damage(tmp_path, line):
 
 def test_facts_torn_last_line_keeps_earlier_facts(tmp_path):
     path = tmp_path / "s1.jsonl"
-    path.write_text(_record_line(_prompt()) + "\n" + '{"type":"assistant","cwd":"/w')
+    path.write_text(_record_line(_prompt(_WORK_TIME)) + "\n" + '{"type":"assistant","cwd":"/w')
     facts = _reader.read_conversation_facts([path], [])
     assert facts.branches is None
-    assert facts.last_worked_at == _epoch("2024-03-01T10:00:00Z")
+    assert facts.last_worked_at == _epoch(_WORK_TIME)
 
 
 def test_facts_read_error_partway_nulls_branches_and_keeps_earlier_facts(tmp_path, monkeypatch):
@@ -514,23 +532,23 @@ def test_facts_read_error_partway_nulls_branches_and_keeps_earlier_facts(tmp_pat
             return False
 
         def __iter__(self):
-            yield _record_line(_prompt()).encode() + b"\n"
+            yield _record_line(_prompt(_WORK_TIME)).encode() + b"\n"
             raise OSError("read failed")
 
     monkeypatch.setattr(_reader, "open", lambda *args, **kwargs: _FailingRead(), raising=False)
     facts = _reader.read_conversation_facts([tmp_path / "s1.jsonl"], [])
     assert facts.branches is None
-    assert facts.last_worked_at == _epoch("2024-03-01T10:00:00Z")
+    assert facts.last_worked_at == _epoch(_WORK_TIME)
 
 
 @pytest.mark.parametrize("vanished_is_main", [False, True], ids=["subagent", "main"])
 def test_facts_vanished_transcript_nulls_branches(tmp_path, vanished_is_main):
-    main = _write_transcript(tmp_path / "s1.jsonl", [_prompt()])
+    main = _write_transcript(tmp_path / "s1.jsonl", [_prompt(_WORK_TIME)])
     gone = tmp_path / "gone.jsonl"
     mains, subagents = ([main, gone], []) if vanished_is_main else ([main], [gone])
     facts = _reader.read_conversation_facts(mains, subagents)
     assert facts.branches is None
-    assert facts.last_worked_at == _epoch("2024-03-01T10:00:00Z")
+    assert facts.last_worked_at == _epoch(_WORK_TIME)
 
 
 def test_facts_damaged_subagent_transcript_nulls_branches_and_keeps_main_facts(tmp_path):
@@ -545,7 +563,7 @@ def test_facts_damaged_subagent_transcript_nulls_branches_and_keeps_main_facts(t
 def test_facts_without_a_main_transcript_reads_subagent_branches(tmp_path):
     subagent = _write_transcript(tmp_path / "agent-1.jsonl", [_located(branch="sub")])
     facts = _reader.read_conversation_facts([], [subagent])
-    assert facts.branches == [("/work/repo", "sub")]
+    assert facts.branches == [(_DEFAULT_CWD, "sub")]
     assert (facts.name, facts.remote_control_id, facts.last_worked_at) == (None, None, None)
 
 
@@ -573,10 +591,10 @@ def test_facts_branches_start_with_the_named_transcripts_pairs(tmp_path):
 
 
 def test_facts_newer_main_transcript_without_a_record_displaces_nothing(tmp_path):
-    older = _write_dated_transcript(tmp_path / "a.jsonl", [_prompt(), _AI], 100.0)
+    older = _write_dated_transcript(tmp_path / "a.jsonl", [_prompt(_WORK_TIME), _AI], 100.0)
     empty = tmp_path / "b.jsonl"
     empty.write_text("")
     facts = _reader.read_conversation_facts([older, empty], [], first_branches_from=older)
     assert facts.name == "Generated"
-    assert facts.last_worked_at == _epoch("2024-03-01T10:00:00Z")
-    assert facts.branches == [("/work/repo", "main")]
+    assert facts.last_worked_at == _epoch(_WORK_TIME)
+    assert facts.branches == [(_DEFAULT_CWD, _DEFAULT_BRANCH)]
