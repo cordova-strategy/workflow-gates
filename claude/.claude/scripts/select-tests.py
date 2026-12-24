@@ -391,6 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     run_id = uuid.uuid4().hex
     target_paths = list(selection.target_paths)
     # pytest given no path argument collects the whole repository, so this return must precede every pytest call.
+    # Source: Config._decide_args in pytest 8.4.2's _pytest/config/__init__.py, with no testpaths configured.
     # Only a named .py file counts, so an unlisted option's non-Python value cannot pass for one.
     named_python_files = sorted(path for path in named_files if path.endswith(".py"))
     if not target_paths and not named_python_files:

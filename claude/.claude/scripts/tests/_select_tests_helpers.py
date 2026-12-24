@@ -25,7 +25,6 @@ _SOURCE = "claude/.claude/scripts/mark-terminal.py"
 _SOURCE_TEST = "claude/.claude/scripts/tests/test_mark_terminal.py"
 # The pytest argv targets for a change to _SOURCE, in the sorted order the selector emits.
 _SOURCE_TARGETS = [_TICKET_CHECK, _SOURCE_TEST, _SIZE_CHECK]
-# The most selected test files that run.
 _CEILING = 50
 _WORKER_CAP = 2
 # The status a run exits with when the selection could not be computed and pytest passed.
@@ -75,8 +74,7 @@ def _logged_records(config_dir: Path) -> list[dict]:
 
 
 def _patch_timing_scan(monkeypatch, *, marked_files=(_MARKED_FILE_STUB,)):
-    """Replaces main()'s scan with a recording stub, so a test does not depend on where marks sit in its tree.
-    Returns the list the stub appends each call's arguments to."""
+    """Replaces main()'s scan with a recording stub, so a test does not depend on where marks sit in its tree."""
     calls = []
 
     def fake_scan(target_paths, caller_args, *, repo_root):
@@ -88,8 +86,7 @@ def _patch_timing_scan(monkeypatch, *, marked_files=(_MARKED_FILE_STUB,)):
 
 
 def _stub_main(monkeypatch, repo_root: Path, *, changed=(_SOURCE,), files=None, results=()):
-    """Writes a tree under repo_root and points main() at it. run_pytest returns each of results in order, raising one
-    that is an exception, and 0 once they run out. Returns the argvs run_pytest received."""
+    """Writes a tree under repo_root and points main() at it."""
     repo_files = _write_tree(repo_root, {_SOURCE: "", _SOURCE_TEST: ""} if files is None else files)
     argvs: list[list[str]] = []
     remaining = list(results)

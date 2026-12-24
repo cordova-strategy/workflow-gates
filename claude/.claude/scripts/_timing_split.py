@@ -161,6 +161,7 @@ def indexed_path_arguments(caller_args: Sequence[str]) -> list[tuple[int, str]]:
     # pytest cuts an argument at its first `[` before splitting it on `::`.
     # An empty path stays in, because pytest reads it as the invocation directory.
     # An argument starting with `::` is left out, because pytest rejects it as a usage error.
+    # Source: resolve_collection_argument in pytest 8.4.2's _pytest/main.py.
     return [
         (index, args[index].partition("[")[0].split(_NODE_ID_SEPARATOR, 1)[0])
         for index in [*positional_indexes, *range(separator_index + 1, len(args))]

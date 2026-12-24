@@ -10,8 +10,6 @@ cannot see a slip in "unless every changed path matches" (e.g. an any-match
 instead of all-match implementation), which would silently reintroduce
 fail-open skipping on a real mixed diff while every pattern-level assertion
 stays green.
-
-Run with: scripts/venv-run.sh pytest claude/.claude/tests/test_ci_path_filter.py
 """
 
 from __future__ import annotations

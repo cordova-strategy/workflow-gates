@@ -565,7 +565,7 @@ For the local dev loop, `select-tests.py` runs only part of the suite and leaves
 scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 ```
 
-- A changed source file selects the test files named for it, such as `test_marker.py` and `test_marker_<seam>.py` for `marker.sh`. `_named_tests.py` adds tests for some files whose tests carry another name, such as the CI workflow and `settings.json`. It lists no `evals/` module, so an `evals/` module whose tests carry another name selects none of them and is left to CI.
+- A changed source file selects the test files named for it, such as `test_marker_lib.py` and `test_marker_script.py` for `marker.sh`. For some files, such as the CI workflow and `settings.json`, an override entry in `_named_tests.py` replaces the name match. A `.sh` file in a `hooks/` directory also selects `test_hook_alignment.py`. No override entry covers an `evals/` module, so an `evals/` module whose tests carry another name selects none of them and is left to CI.
 - A changed test file selects itself. A changed test file or helper module also selects the tests that import it. A change to `conftest.py` or `helpers.py` selects none of its importers.
 - The code-file-size and ticket-reference checks run whenever anything changed.
 - A run takes at most `MAX_SELECTED_TEST_FILES` selected files, besides those two checks. Over that, edited test files are kept first, then the tests a narrower change selected. The rest are left to CI, and the last line says how many ran.

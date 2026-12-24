@@ -32,8 +32,6 @@ Contracts enforced:
 (a) Every model-invokable skill has TRIGGER when: and DO NOT TRIGGER when:.
 (b) Every registered command skill carries disable-model-invocation: true.
 (c) Every name-only skill does NOT carry disable-model-invocation: true.
-
-Run with: scripts/venv-run.sh pytest claude-skills/skills/tests/test_skills.py
 """
 from __future__ import annotations
 

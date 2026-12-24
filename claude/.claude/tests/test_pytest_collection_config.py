@@ -4,8 +4,6 @@ repo checkout under the collection root breaks collection outright (it
 carries evals/fixtures/temp-project/tests/test_calculator.py, which fails to
 import), and .gitignore excluding claude/.claude/worktrees/ does nothing to
 stop pytest from walking into it — gitignore does not scope collection.
-
-Run with: scripts/venv-run.sh pytest claude/.claude/tests/test_pytest_collection_config.py
 """
 
 from __future__ import annotations

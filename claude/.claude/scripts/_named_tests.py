@@ -212,6 +212,13 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Tests added to what a matching file's name or override selects.
+# test_hook_alignment.py holds each hook gate's bad-input, missing-_lib.sh and missing-jq cases.
+ADDED_TESTS: dict[str, tuple[str, ...]] = {
+    "claude/.claude/hooks/*.sh": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
+    "plugins/*/hooks/*.sh": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
+}
+
 
 def is_test_file(path: str) -> bool:
     parts = PurePosixPath(path).parts
@@ -230,7 +237,6 @@ def _is_test_support_module(path: str) -> bool:
 
 
 def is_named_source(path: str) -> bool:
-    """A code file outside the test trees, whose tests are found by its name."""
     source_path = PurePosixPath(path)
     return (
         source_path.suffix in _SOURCE_SUFFIXES
@@ -303,7 +309,7 @@ def _read_imports(paths: Iterable[str], *, repo_root: Path) -> dict[str, set[str
         try:
             imports_by_path[path] = _imported_module_basenames((repo_root / path).read_text(encoding="utf-8"))
         except (OSError, SyntaxError, ValueError):
-            # pytest reports an unreadable or unparsable module when the module is itself selected.
+            # pytest reports an unreadable or unparsable module when a test that is that module, or imports it, runs.
             imports_by_path[path] = set()
     return imports_by_path
 
@@ -345,6 +351,9 @@ def tests_for_changed_paths(
             tests = matching_test_files(TEST_OVERRIDES[path], test_files)
         else:
             tests = set(tests_by_source.get(path, ()))
+        for pattern, added_tests in ADDED_TESTS.items():
+            if fnmatch.fnmatchcase(path, pattern):
+                tests |= matching_test_files(added_tests, test_files)
         if path in test_files:
             tests.add(path)
         changed_name = PurePosixPath(path).name

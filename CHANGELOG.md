@@ -19,7 +19,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module other than `conftest.py` or `helpers.py`, and the code-file-size and ticket-reference checks, and prints the paths it leaves to CI.
+- **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module other than `conftest.py` or `helpers.py`, and the code-file-size and ticket-reference checks. It prints the paths it leaves to CI.
   - One run takes at most 50 selected test files, edited tests first. It refuses a directory argument, a `.py` path that names no file, and more than 50 named files.
   - A run that cannot read git exits non-zero and prints the cause.
   - The computed worker count is at most 2 and no longer depends on the load average. The selection log no longer records `load_average`. A preset `PYTEST_XDIST_AUTO_NUM_WORKERS` and an explicit `-n` are not capped.

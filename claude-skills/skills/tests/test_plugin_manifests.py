@@ -5,8 +5,6 @@ The convention enforced here: a plugin's version is declared in its
 because Claude Code resolves plugin.json first and silently masks any
 marketplace value, making a marketplace version field dead weight that can
 only drift.
-
-Run with: scripts/venv-run.sh pytest claude-skills/skills/tests/test_plugin_manifests.py
 """
 from __future__ import annotations
 

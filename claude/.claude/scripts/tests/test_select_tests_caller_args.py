@@ -218,7 +218,7 @@ class TestEmptyDiffWithNamedFiles:
     def test_pytest_is_not_called_when_no_argument_surely_names_a_python_file(
         self, monkeypatch, tmp_path, capsys, passthrough,
     ):
-        """pytest with no path argument collects the whole repo."""
+        """pytest with no path argument collects the whole repo (pytest 8.4.2, _pytest/config/__init__.py, _decide_args)."""
         argvs = _stub_main(monkeypatch, tmp_path, changed=())
         _write_tree(tmp_path, {"notes.txt": "", "args.txt": ""})
 

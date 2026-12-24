@@ -1,7 +1,4 @@
-"""Tests for select-tests.py. test_named_tests.py covers the _named_tests.py lookup behind its selection.
-test_select_tests_ceiling.py covers the selection ceiling, test_select_tests_caller_args.py the caller's arguments,
-test_select_tests_git_paths.py the git lookups behind the changed set and the repo file list,
-and test_select_tests_selection_log.py the selection log.
+"""Tests for select-tests.py.
 
 main() runs with git and pytest replaced, so no test here starts a pytest run.
 """
@@ -522,7 +519,7 @@ class TestMainComposition:
 
     @pytest.mark.parametrize("passthrough", [[], ["-k", "foo"]], ids=["no-args", "passthrough-args"])
     def test_empty_diff_never_calls_pytest(self, monkeypatch, tmp_path, capsys, passthrough):
-        """pytest with no path argument collects the whole repo."""
+        """pytest with no path argument collects the whole repo (pytest 8.4.2, _pytest/config/__init__.py, _decide_args)."""
         argvs = _stub_main(monkeypatch, tmp_path, changed=())
 
         exit_code = _mod.main(passthrough)

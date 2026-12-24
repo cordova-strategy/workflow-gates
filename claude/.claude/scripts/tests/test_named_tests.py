@@ -40,6 +40,8 @@ _HOOK_AND_SCRIPT_ROOTS = (
     "install-dev.sh",
 )
 
+_HOOK_ALIGNMENT_TEST = "claude/.claude/hooks/tests/test_hook_alignment.py"
+
 
 def _selected_by_path(tmp_path: Path, files: dict[str, str], changed: list[str]) -> dict[str, set[str]]:
     repo_files = _write_tree(tmp_path, files)
@@ -296,6 +298,7 @@ class TestOverrides:
         repo_files = _real_repo_files()
         overrides = _named_tests.TEST_OVERRIDES
         monkeypatch.setattr(_named_tests, "TEST_OVERRIDES", {})
+        monkeypatch.setattr(_named_tests, "ADDED_TESTS", {})
         name_matched = _named_tests.tests_for_changed_paths(overrides, repo_files, repo_root=REPO_ROOT)
 
         assert _undeclared_omissions(name_matched, overrides, repo_files) == {}, (
@@ -411,7 +414,9 @@ class TestOverrides:
         for package in _named_tests.PACKAGE_TEST_PREFIXES:
             assert (REPO_ROOT / package / "__init__.py").is_file(), f"PACKAGE_TEST_PREFIXES names {package}"
 
-    def test_every_hook_and_script_has_a_named_test_or_an_override(self):
+    def test_every_hook_and_script_has_a_named_test_or_an_override(self, monkeypatch):
+        # An added test would give every hooks/*.sh file a test, named for it or not.
+        monkeypatch.setattr(_named_tests, "ADDED_TESTS", {})
         repo_files = _real_repo_files()
         sources = [
             path for path in repo_files
@@ -437,3 +442,46 @@ class TestOverrides:
         selected = _selected_by_path(tmp_path, {source: ""}, [source])
 
         assert _sources_without_a_test([source], selected) == [source]
+
+
+class TestAddedTests:
+    def test_an_added_test_joins_a_name_match_and_an_override(self, tmp_path, monkeypatch):
+        named = "demo/hooks/named-gate.sh"
+        overridden = "demo/hooks/overridden-gate.sh"
+        unmatched = "demo/docs/notes.md"
+        monkeypatch.setattr(_named_tests, "TEST_OVERRIDES", {overridden: ("demo/tests/test_override.py",)})
+        monkeypatch.setattr(_named_tests, "ADDED_TESTS", {"demo/hooks/*.sh": ("demo/tests/test_added.py",)})
+        files = {
+            named: "",
+            overridden: "",
+            unmatched: "",
+            "demo/tests/test_named_gate.py": "",
+            "demo/tests/test_override.py": "",
+            "demo/tests/test_added.py": "",
+        }
+
+        selected = _selected_by_path(tmp_path, files, [named, overridden, unmatched])
+
+        assert selected == {
+            unmatched: set(),
+            named: {"demo/tests/test_named_gate.py", "demo/tests/test_added.py"},
+            overridden: {"demo/tests/test_override.py", "demo/tests/test_added.py"},
+        }
+
+    def test_every_hook_shell_file_selects_the_hook_alignment_test(self):
+        hook_files = [
+            path.relative_to(REPO_ROOT).as_posix()
+            for pattern in ("claude/.claude/hooks/*.sh", "plugins/*/hooks/*.sh")
+            for path in REPO_ROOT.glob(pattern)
+        ]
+        assert {
+            "claude/.claude/hooks/require-code-review.sh",
+            "plugins/npm-semver/hooks/require-npm-version-bump.sh",
+            "claude/.claude/hooks/_lib.sh",
+            "claude/.claude/hooks/_config.sh",
+            "plugins/npm-semver/hooks/_lib.sh",
+        } <= set(hook_files)
+
+        selected = _named_tests.tests_for_changed_paths(hook_files, _real_repo_files(), repo_root=REPO_ROOT)
+
+        assert [path for path in hook_files if _HOOK_ALIGNMENT_TEST not in selected[path]] == []
