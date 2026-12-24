@@ -12,6 +12,7 @@ from transcript_analysis import redaction, scope
 
 from ._transcript_archive_helpers import build_archive_home, link_projects_to, write_archive_file
 from .conftest import (
+    _PROJ_LABEL_PREFIX,
     OTHER_REPOSITORY_CANARY_SKILL,
     _asst,
     _priced,
@@ -494,10 +495,10 @@ class TestCorpusFingerprintRootRemovalLimits:
 
     def test_fingerprint_unchanged_when_removed_roots_labels_are_a_subset_of_a_surviving_root(self):
         two_root_map = {
-            (0, "shared-label"): "account-1/private-project-1",
-            (1, "shared-label"): "account-2/private-project-1",
+            (0, "shared-label"): f"account-1/{_PROJ_LABEL_PREFIX}1",
+            (1, "shared-label"): f"account-2/{_PROJ_LABEL_PREFIX}1",
         }
-        one_root_map = {"shared-label": "private-project-1"}
+        one_root_map = {"shared-label": f"{_PROJ_LABEL_PREFIX}1"}
         # Root 2's only label ("shared-label") is a strict subset of root 1's
         # own label set, so dropping root 2 does not change the label SET —
         # the fingerprint is identical even though the account count changed.
@@ -528,8 +529,8 @@ class TestBuildRedactMapDirectUnit:
         redact_map = redaction._build_redact_map([root_a, root_b])
 
         assert redact_map == {
-            (ordinal_a, "testrepo"): f"account-{ordinal_a}/private-project-1",
-            (ordinal_b, "testrepo"): f"account-{ordinal_b}/private-project-1",
+            (ordinal_a, "testrepo"): f"account-{ordinal_a}/{_PROJ_LABEL_PREFIX}1",
+            (ordinal_b, "testrepo"): f"account-{ordinal_b}/{_PROJ_LABEL_PREFIX}1",
         }
 
     def test_subagent_only_project_with_unpriced_turns_still_shifts_sibling_ordinal(self, tmp_path):
@@ -551,7 +552,7 @@ class TestBuildRedactMapDirectUnit:
         _write_jsonl(priced / "sess-priced.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
 
         redact_map = redaction._build_redact_map([root])
-        assert redact_map["zzz-priced"] == "private-project-2"
+        assert redact_map["zzz-priced"] == f"{_PROJ_LABEL_PREFIX}2"
 
     def test_two_subagent_only_projects_get_distinct_sorted_labels(self, tmp_path):
         """Sibling of the single-phantom ordinal-shift case above: two
@@ -570,8 +571,8 @@ class TestBuildRedactMapDirectUnit:
 
         redact_map = redaction._build_redact_map([root])
         assert redact_map == {
-            "aaa-phantom": "private-project-1",
-            "zzz-phantom": "private-project-2",
+            "aaa-phantom": f"{_PROJ_LABEL_PREFIX}1",
+            "zzz-phantom": f"{_PROJ_LABEL_PREFIX}2",
         }
 
     def test_two_roots_sharing_an_ordinal_number_the_union_of_their_archived_labels_once(
@@ -596,9 +597,9 @@ class TestBuildRedactMapDirectUnit:
         redact_map = redaction._build_redact_map(roots)
 
         assert redact_map == {
-            (1, "livrepo"): "account-1/private-project-1",
-            (1, "onerepo"): "account-1/private-project-2",
-            (1, "tworepo"): "account-1/private-project-3",
+            (1, "livrepo"): f"account-1/{_PROJ_LABEL_PREFIX}1",
+            (1, "onerepo"): f"account-1/{_PROJ_LABEL_PREFIX}2",
+            (1, "tworepo"): f"account-1/{_PROJ_LABEL_PREFIX}3",
         }
 
 

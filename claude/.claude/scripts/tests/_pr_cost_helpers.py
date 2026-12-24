@@ -45,6 +45,8 @@ _FROZEN_PR_COST_HEADER_LINES: tuple[str, ...] = (
     _PRE_HOST_HEADER_LINE, _PRE_MODEL_HEADER_LINE, _PRE_INVALID_USAGE_HEADER_LINE, _PRE_REVIEW_ROUNDS_HEADER_LINE,
     _PRE_CAPTURE_SCOPE_HEADER_LINE,
 )
+# The columns the writer's header adds after the newest frozen header, spelled out as the writer emits them.
+_COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER = "\treview_rounds_absence\tearliest_surviving_activity_at\tcapture_scope"
 
 # Hand-written data rows under each frozen header. Cells are pairwise distinct within a row and from the other row's,
 # except the three bool cells, which can take only two values.
@@ -341,6 +343,13 @@ def _enable_pr_cost(config_dir: Path, identity: str = _SEEDED_MACHINE_IDENTITY) 
     config dir(s)."""
     _opt_in_pr_cost(config_dir)
     (config_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text(identity)
+
+
+def _write_account_ledger(account_dir: Path, rows: list[dict]) -> None:
+    """Write `rows` to the pr-cost ledger the commands read for the account whose config dir is `account_dir`."""
+    pr_cost_ledger._write_pr_cost_ledger_file(
+        pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account_dir), rows,
+    )
 
 
 def _make_mkstemp_create_0644(monkeypatch) -> None:

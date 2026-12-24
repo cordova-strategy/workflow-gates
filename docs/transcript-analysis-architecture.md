@@ -93,6 +93,12 @@ The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry
 `scanned_archive_for` answers which kept archive holds a path, for account attribution, the ledger lookup and
 `period_cost.py`'s and `cost.py`'s coverage exclusions.
 
+### `cwd_scope.py`
+
+The `--this-repo` arm for sessions filed above this repo's worktrees. `ancestor_cwd_scope` returns the project-dir
+names of the ancestor directories and the per-record `cwd` containment filter. It imports no other package module,
+and `scope.py` passes it the slug rule.
+
 ### `redaction.py`
 
 Project-label pseudonymization: the redact map (`_build_redact_map`), the corpus fingerprint,
@@ -940,6 +946,16 @@ The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subpa
 `docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `ledger_common`, `pricing`, `render`, `review_rounds`,
 `scope`, and `session_pricing` all by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
+
+### `routing_study.py`
+
+The routing-study command: `cmd_routing_study` and the `_add_routing_study_subparser` registration.
+`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports `corpus`, `gh_cli`, `ledger_common`, `ledger_rounds`,
+`pr_cost_ledger`, `pricing`, `review_cost_by_size`, `review_rounds`, `routing_guard`, and `scope` all by module
+(attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
+and session config-keys log readers. The logged label, look read, closed-look figures, readout, stdout line and
+`--pool` reader are plain functions, so tests can feed each one literals. `_add_routing_study_subparser` is the one
+name `build_parser()` reaches bare.
 
 ### `cli.py`
 

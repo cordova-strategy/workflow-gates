@@ -9,6 +9,7 @@ import stat
 
 from .core import (
     ACCEPTANCE_ONLY_LINE,
+    ADAPTER_FILE_NAME,
     AGENTS_DIRECTORY_NAME,
     BASH_FLOOR,
     HOOKS_JSON_NAME,
@@ -23,6 +24,7 @@ from .core import (
     RUN_MODE_LINE,
     SANDBOX_PENDING_NAME,
     SELF_CHECK_FIX_SENTENCE,
+    SHIM_FILE_NAME,
     STATE_DIR_NAME,
     STOW_FIX_SENTENCE,
     TOOL_MAP_FILE_NAME,
@@ -291,6 +293,30 @@ def load_shim_or_refuse(command_name, fix_sentence=SELF_CHECK_FIX_SENTENCE):
         raise AdapterError(shim_load_failure_text(error, f"`{command_name}` cannot run", fix_sentence)) from error
 
 
+def refuse_unstowed_adapter():
+    """Refuses unless the adapter and shim this run loaded are the stowed files, so no input `install` reads from a
+    checkout reaches the record the stowed shim reads.
+
+    Each pair compares as resolved paths and not as inodes, because a hard link to a stowed file shares its inode while its
+    sibling files differ. Paths compare as spelled once links resolve, so a case variant of the checkout's path refuses
+    too. A path that does not resolve refuses."""
+    pairs = (
+        (os.path.join(adapter_directory(), ADAPTER_FILE_NAME), stow_adapter_path()),
+        (os.path.join(adapter_directory(), SHIM_FILE_NAME), stow_shim_path()),
+    )
+    for running, stowed in pairs:
+        try:
+            matches = os.path.realpath(running, strict=True) == os.path.realpath(stowed, strict=True)
+        except OSError:
+            matches = False
+        if not matches:
+            raise AdapterError(
+                f"`install` refuses to run from {running}, which is not the stowed file {stowed}, because it would record "
+                f"that checkout's files for every Cursor session. Nothing was written. Run `{invocation('install')}`, "
+                "with the same arguments."
+            )
+
+
 def run_install(arguments):
     shim = load_shim_or_refuse("install")
     routed = validate_config_directory(arguments.config_dir)
@@ -321,6 +347,7 @@ def run_install(arguments):
     result = run_self_check(python_path, wrapper)
     if result.failures:
         raise AdapterError("\n".join(self_check_failure_lines(result, python_path, wrapper)))
+    refuse_unstowed_adapter()
     hooks_path = os.path.join(cursor_directory(), HOOKS_JSON_NAME)
     refuse_unsafe_targets(cursor_directory(), directory, hooks_path)
     raw, document, live_hooks = read_live_hooks(hooks_path)

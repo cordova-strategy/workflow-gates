@@ -54,6 +54,7 @@ from ._skill_helpers import _judgment_pair_args, _skill_inv_args, _skill_pair_ar
 from ._subagent_helpers import _subagents_args
 from ._turn_shape_helpers import _turn_shape_args
 from .conftest import (
+    _PROJ_LABEL_PREFIX,
     _audit_routing_args,
     _context_distribution_args,
     _correction_candidates_args,
@@ -480,8 +481,8 @@ class TestMultiRootFormatOutliers:
 
         cost.cmd_cost(_cost_args())
         out = capsys.readouterr().out
-        assert "account-1/private-project-1" in out
-        assert "account-2/private-project-1" in out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+        assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
         assert _extract_grand_total(out) == pytest.approx(4.0)
 
     def test_audit_routing_samples_stdout_still_parses_as_json_across_declared_roots(

@@ -28,7 +28,7 @@ Widen only for a question that needs accounts beyond the active one, not as a ro
 
 **"I found nothing" is one of those statistics.** A zero-match run is the case most likely to be a scoping failure rather than a real result, so quote its header too before reporting the absence — never report an empty result without stating the corpus it was empty across.
 
-`cost --summary` prints no resolved-scope header; it states its scope on its own `Scope:` line instead, in the form `Scope: this repository only, <branches>. This account only, <window>.` It is always scoped to this repository, the given branch filter (or all branches), and the active account only, so quote that line rather than asking about other repos, branches, or accounts.
+`cost --summary` prints no resolved-scope header; it states its scope on its own `Scope:` line instead, in the form `Scope: this repository (matched by directory path), <branches>. This account only, <window>.` So other repos' work can count (see `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`"). Quote that line rather than asking about branches or accounts.
 
 ## Which subcommand to use
 

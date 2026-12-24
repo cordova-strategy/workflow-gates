@@ -803,3 +803,24 @@ class TestRepriceTokenSplits:
             "unpriced-model-sentinel": {"standard": {"input": 1}},
         }
         assert pricing._reprice_token_splits(splits) is None
+
+
+class TestClaude56Pricing:
+    """Expected rates come from platform.claude.com/docs/en/about-claude/pricing.
+    The test cannot catch a wrong guess at the model-ID string Claude Code writes to `message.model`."""
+
+    @pytest.mark.parametrize(
+        ("model", "expected_rates"),
+        [
+            (
+                "claude-opus-5-6",
+                {"input": 4.00, "output": 20.00, "cache_write_5m": 5.00, "cache_write_1h": 8.00, "cache_read": 0.20},
+            ),
+            (
+                "claude-sonnet-5-6",
+                {"input": 2.00, "output": 10.00, "cache_write_5m": 2.50, "cache_write_1h": 4.00, "cache_read": 0.10},
+            ),
+        ],
+    )
+    def test_rates_match_vendor_table_with_reduced_cache_read(self, model, expected_rates):
+        assert pricing._model_rates(model) == pytest.approx(expected_rates)

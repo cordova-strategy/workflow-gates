@@ -1,4 +1,4 @@
-"""Pins on code-review's clean definition and its contradiction-route, defer-invariant and new-primitive rules."""
+"""Pins on code-review's clean definition and its contradiction-route, defer-invariant, new-primitive and coverage rules."""
 from __future__ import annotations
 
 from _skill_md_helpers import (
@@ -11,10 +11,12 @@ from _skill_md_helpers import (
     _heading_section_text,
     _normalized_anchor_text,
     _raw_heading_section_text,
+    _raw_subsection_text,
     _skill_file,
 )
 
 _CODE_REVIEW_RECORD_COMPLETION_HEADING = "## Step — Record review completion"
+_CODE_REVIEW_SECURITY_HEADING = "### Security"
 
 # The clean-definition sentence: a finding logged DEFER or SETTLED, by a
 # consult, the human, or a carry, counts as resolved, so none of them blocks
@@ -374,4 +376,57 @@ class TestCodeReviewDeferInvariantRegionPin:
         assert "**Rejected" in heavier_mechanism_text, (
             f"{skill_md_path}: the {_CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR} region "
             "must still contain the `**Rejected` outcome bullet the stop sentence names"
+        )
+
+
+_ADDITIVE_FINDINGS_DECISION_RECORD = "docs/design-decisions/additive-review-findings-need-a-real-use.md"
+
+_PINNED_ADDITIVE_COVERAGE_SENTENCES = (
+    "A finding that shows no shipped code, test or text wrong and whose fix only "
+    "adds a test, check or doc coverage the diff did not remove is ADDRESS only "
+    "when its rationale names a checklist item above requiring the addition at "
+    "the item's unit, or a real use reaching what it covers.",
+    "A real use is typical use of the change's code path or of the writer of the "
+    "data it reads.",
+    "Otherwise the finding is DEFER under criterion 3, and its rationale says why "
+    "no real use reaches what the fix covers in place of criterion 3's declared-field rationale.",
+)
+
+_PINNED_SECURITY_CONTROL_TEST_UNIT_QUESTION = (
+    "Does each control that `test-conventions/SKILL.md` § "
+    '"Security controls require both allow and deny paths" covers have one allow '
+    "test and one deny test, however many arms or sites enforce it?"
+)
+
+
+class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
+    """Pin the rule that keeps an additive-coverage finding from being ADDRESS
+    for free, so a later trim of code-review/SKILL.md fails a test instead of
+    dropping the rule unexplained.
+
+    On failure, read the decision record before editing a pin.
+    """
+
+    def test_finding_disposition_keeps_additive_coverage_sentences(self) -> None:
+        skill_md_path = _skill_file("code-review")
+        section_text = _heading_section_text(
+            skill_md_path, _CODE_REVIEW_FINDING_DISPOSITION_HEADING
+        )
+        for pinned_sentence in _PINNED_ADDITIVE_COVERAGE_SENTENCES:
+            assert " ".join(pinned_sentence.split()) in section_text, (
+                f"{skill_md_path}: the {_CODE_REVIEW_FINDING_DISPOSITION_HEADING} "
+                f"section must still contain {pinned_sentence!r}; read "
+                f"{_ADDITIVE_FINDINGS_DECISION_RECORD} before editing this pin"
+            )
+
+    def test_item_13_keeps_test_conventions_citation_and_per_control_unit(self) -> None:
+        skill_md_path = _skill_file("code-review")
+        security_text = " ".join(
+            _raw_subsection_text(skill_md_path, _CODE_REVIEW_SECURITY_HEADING).split()
+        )
+        pinned_question = " ".join(_PINNED_SECURITY_CONTROL_TEST_UNIT_QUESTION.split())
+        assert pinned_question in security_text, (
+            f"{skill_md_path}: checklist item 13 under {_CODE_REVIEW_SECURITY_HEADING} must still contain "
+            f"{pinned_question!r}; read {_ADDITIVE_FINDINGS_DECISION_RECORD} "
+            "before editing this pin"
         )

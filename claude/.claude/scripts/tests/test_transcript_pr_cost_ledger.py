@@ -24,6 +24,7 @@ from transcript_analysis import (
 from ._pr_cost_helpers import (
     _APPEND_TAB_HINT,
     _CANONICAL_SAMPLE_REVIEW_ROUNDS_CELL,
+    _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER,
     _FROZEN_HEADER_CASES,
     _FROZEN_PR_COST_HEADER_LINES,
     _LEDGER_DIR_MARKER,
@@ -381,8 +382,10 @@ class TestPrCostLedgerFrozenHeaders:
         )
 
     def test_current_header_is_the_newest_frozen_header_plus_the_three_capture_scope_columns(self):
-        three_columns = "\treview_rounds_absence\tearliest_surviving_activity_at\tcapture_scope"
-        assert _FROZEN_PR_COST_HEADER_LINES[-1] + three_columns == pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE, (
+        assert (
+            _FROZEN_PR_COST_HEADER_LINES[-1] + _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER
+            == pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE
+        ), (
             "the newest frozen header is frozen; never re-derive from the live tuple. The next column addition"
             " appends the outgoing header to _FROZEN_PR_COST_HEADER_LINES"
         )

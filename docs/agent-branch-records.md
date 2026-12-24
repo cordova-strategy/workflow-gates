@@ -144,7 +144,7 @@ With the key on, each cleanup script copies a worktree's session transcripts int
 - Permissions: the "For transcript copies:" list under [Snapshots](#snapshots) says which owner-only modes the copy sets and what a volume that ignores POSIX modes exposes.
 - Coverage: the copy reads only `<config dir>/projects/<slug>/`, and a `transcripts` line means at least one file was found there, not that every session was.
   - Not copied:
-    - Sessions filed under another slug: a subdirectory start, a slug Claude Code spells differently (see "Known limits"), and possibly a session that entered the worktree partway through, where Claude Code's filing is not confirmed.
+    - Sessions filed under another slug: a subdirectory start, a slug Claude Code spells differently (see "Known limits"), and possibly a session that entered the worktree partway through (see `docs/transcript-analysis.md` § "Terms").
     - Another account's sessions, and sessions already swept.
     - Links and non-regular entries.
   - Nothing is copied when the slug directory is a link, `<config dir>/projects/` is unsearchable, or a stat error makes the slug directory read as missing. A worktree removed while the key was off or before the key existed has no copy.

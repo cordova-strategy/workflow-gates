@@ -5,7 +5,6 @@ import fcntl
 import json
 import os
 import random
-import re
 import stat
 import subprocess
 from datetime import UTC, date, datetime, timedelta
@@ -98,6 +97,7 @@ from .conftest import (
     _agent_use,
     _cost_args,
     _extract_grand_total,
+    _extract_md_grand_total,
     _priced,
     _skill_block,
     _slash_user,
@@ -404,13 +404,11 @@ class TestPrCostPreBranchAndSubagentAttribution:
 
         cost._cost_report(_cost_args(summary=True, this_repo=True, branches="feature-x"), self.TODAY)
         summary_out = capsys.readouterr().out
-        total_match = re.search(r"^\|\s*\*\*total\*\*\s*\|\s*\*\*([\d,]+\.\d\d)\*\*\s*\|", summary_out, re.MULTILINE)
-        assert total_match is not None, "markdown grand total row not found in --summary output"
         session_iter, _scope = scope._resolve_project_scope(
             _pr_cost_args(), "pr-cost", include_subagents=True, roots=[projects],
         )
         branch_totals, _unbranched = cost._compute_pr_cost_branch_totals(session_iter)
-        assert float(total_match.group(1)) == pytest.approx(sum(branch_totals["feature-x"]["dollars"].values()))
+        assert _extract_md_grand_total(summary_out) == pytest.approx(sum(branch_totals["feature-x"]["dollars"].values()))
 
 
 class TestPrCostDedupBeforePricing:

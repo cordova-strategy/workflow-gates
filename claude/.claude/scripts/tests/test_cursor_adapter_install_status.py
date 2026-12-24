@@ -522,12 +522,13 @@ class TestStatusExitStatus:
 
 
 # The preToolUse registrations that select Shell: the `Bash`-matcher gates of settings.json, written here so the function under
-# test is not its own oracle, plus the shim's `pin` and `classify` entries.
+# test is not its own oracle, plus the shim's `pin` and `classify` entries and the credential gate's `^Shell$` entry.
 LITERAL_SHELL_SELECTING_LABELS = (
     "block-gh-pr-merge",
     "check-claude-md-length",
     "check-skill-length",
     "classify",
+    "credential-shell",
     "deny-credential-bash-reads",
     "deny-default-branch-push",
     "deny-escaped-backticks-in-pr-body",

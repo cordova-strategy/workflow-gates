@@ -6,7 +6,7 @@ argument-hint: "[branch-name | sweep] [output-path]"
 
 ## Step 0 — Scope and safety
 
-Quote the resolved-scope header verbatim for every `transcript-analysis.py` subcommand run below, per `transcript-analysis/SKILL.md` § "Scope confirmation". Report a zero-match run with its header, never as a bare absence. Before trusting any figure, cross-check a `--this-repo` run against `cost --summary`, since `--this-repo` does not imply single-account scope. `cost --summary` is scoped to this repository on the active account only, on its own `Scope:` line. `--branches` matches the branch-name string only and pools same-named branches across roots, so record which roots the branch's sessions actually live in rather than assuming one.
+Quote the resolved-scope header verbatim for every `transcript-analysis.py` subcommand run below, per `transcript-analysis/SKILL.md` § "Scope confirmation". Report a zero-match run with its header, never as a bare absence. Before trusting any figure, cross-check a `--this-repo` run against the one-account `cost --summary`. Both bound by directory path, so another repo's work can count (`docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`"). `cost --summary` also reads sessions filed above the repository, and none of the commands in Steps 2 and 3 does, so a higher `cost --summary` figure can be those sessions. `--branches` matches the branch-name string only and pools same-named branches across roots, so record which roots the branch's sessions actually live in rather than assuming one.
 
 This skill never invokes `marker.sh` and never invokes a review skill, directly or by dispatching a subagent to do either on its behalf.
 
@@ -24,7 +24,7 @@ No argument, or `sweep` → sweep mode (Step 2). An explicit branch name → dee
 python3 ~/.claude/scripts/transcript-analysis.py review-round-cost --this-repo
 ```
 
-Read each branch's reconciliation line (`round $ X of Y branch $ (Z%)`) and rank by `Y`, the branch total, which is already a complete per-branch dollar ranking, so no session/turn-count screening is needed. Also note each branch's top-round share of `X`, computed from its round table — a branch whose spend sits in one round and a branch whose spend is spread across many need different audits. Default cut is the top 20 branches by rank, not a dollar threshold, so the cut ports to a repo of any corpus size. When the caller instead gives an absolute minimum, use that.
+Read each branch's reconciliation line (`round $ X of Y branch $ (Z%)`) and rank by `Y`, the branch total, which is already a complete per-branch dollar ranking, so no session/turn-count screening is needed. Also note each branch's top-round share of `X`, computed from its round table — a branch whose spend sits in one round and a branch whose spend is spread across many need different audits. Default cut is the top 20 branches by rank, not a dollar threshold. When the caller instead gives an absolute minimum, use that.
 
 Cross-check completeness:
 
@@ -78,7 +78,7 @@ A round is one skill invocation, not one review pass. Its window is the one `doc
 **(d) Resolve code-churn dates, classify commits, and record the tip SHA.**
 - **Tier 1** — a live local ref: `git rev-parse --verify --quiet <branch>` succeeds → from the repo's worktree root, run `TZ=UTC git log --reverse --date=iso-local --format='commit %h %ad %s' --name-only origin/main..<branch>` (substitute the repo's own default-branch ref for `origin/main`). Keep this to one statement with no `$(...)`, per the worktree Bash-guard's Trigger A/B/E discipline.
 
-  `TZ=UTC` is load-bearing: round timestamps are UTC, so the commit clock must be too. A date flag that renders `%ad` in the author's local zone puts a commit authored near local midnight in the adjacent UTC day. Compare the two clocks as instants, never as date strings. `%ad` is the author instant; use it for every ordering test below.
+  `TZ=UTC` is load-bearing: round timestamps are UTC, so the commit clock must be too. Compare the two clocks as instants, never as date strings. `%ad` is the author instant; use it for every ordering test below.
 - **Tier 2** — no local ref: run the `gh` call from the repo's worktree root as its own single statement, so `gh` resolves the repo from the working directory and no repo slug is guessed. Resolve the PR number with `gh pr list --head <branch> --state all --json number --limit 1`, then `git fetch origin refs/pull/<N>/head:refs/pr-audit/<N> --no-tags`, re-run the Tier 1 `git log` call against `refs/pr-audit/<N>` in place of `<branch>`, then `git update-ref -d refs/pr-audit/<N>`. Use a named ref, not `FETCH_HEAD`. `FETCH_HEAD` is repo-global, so a concurrent fetch from another worktree can clobber it.
 - **Tier 3** — both unavailable: report the churn signal as unavailable and skip Step (e)'s commit joins. Do not substitute a weaker proxy for it. Steps (c), (f) and (g) still run.
 
@@ -156,7 +156,7 @@ Emit the six parts below. Carry no dollar total, no per-branch cost share, and n
    - A lever that would change documented behavior must cite the skill body, hook, or decision doc it would change and state what that rule protects. Uncited, it is not a lever.
    - A lever that prescribes a command-shape change must name the denial's cause from a primary source, the denial's own text. The `--deny-summary` census gives gate names and command shapes but not reasons, so a gate's name is not a cause.
    - Restating an instruction that already exists is a compliance observation. It does not count toward the one to three levers.
-6. **Caveats** — which of these applied: account scope (`--this-repo` versus `cost --summary`), same-named branch pooling across roots, and anything from `transcript-analysis/SKILL.md` § "Caveats". Also the tip SHA and the roots the branch's sessions live in.
+6. **Caveats** — which of these applied: `--this-repo` versus `cost --summary` scope, same-named branch pooling across roots, and anything from `transcript-analysis/SKILL.md` § "Caveats". Also the tip SHA and the roots the branch's sessions live in.
 
 ## Step 5 — Artifact and return
 

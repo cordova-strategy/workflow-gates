@@ -240,7 +240,7 @@ class TestScopeBranches:
         stderr = capsys.readouterr().err
         assert stderr.startswith(_zero_match_refusal_prefix(config_dir))
         assert stderr.endswith(
-            "Only live project directories were checked. "
+            "Only the worktrees' own live project directories were checked, not those of ancestor directories. "
             f"The refusal stands even when this account's transcript archive holds the slug; {DOC_POINTER}\n",
         )
 

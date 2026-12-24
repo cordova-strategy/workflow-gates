@@ -170,9 +170,8 @@ _RECORDER_HOOK_BASENAME = "record-session-config-keys.sh"
 _RECORDER_HOOK_PATH = f"~/.claude/hooks/{_RECORDER_HOOK_BASENAME}"
 _HOOK_SUCCESS_ATTACHMENT_TYPE = "hook_success"
 
-_CONFIG_READER_NOTICE = (
-    "routing-guard: the config reader reported a problem; its message is withheld because it can name a path"
-)
+_CONFIG_READER_NOTICE_TAIL = "the config reader reported a problem; its message is withheld because it can name a path"
+_CONFIG_READER_NOTICE = f"{_COMMAND}: {_CONFIG_READER_NOTICE_TAIL}"
 _LOOPS_ONLY_NOTE = (
     "the file holds loops and no key states; delete it and capture again while the branch's sessions are inside retention"
 )
@@ -562,13 +561,13 @@ def _read_opt_in(config_dir: Path) -> _OptInOutcome:
     return _OptInOutcome.OPTED_IN if enabled else _OptInOutcome.NOT_OPTED_IN
 
 
-def _classify_capture_opt_in(config_dir: Path) -> _OptInOutcome:
+def _classify_capture_opt_in(config_dir: Path, reader_notice: str = _CONFIG_READER_NOTICE) -> _OptInOutcome:
     """`_config` prints the config file's path and part of a rejected line to stderr, so one fixed notice stands in for it."""
     reader_stderr = io.StringIO()
     with contextlib.redirect_stderr(reader_stderr):
         outcome = _read_opt_in(config_dir)
     if reader_stderr.getvalue():
-        print(_CONFIG_READER_NOTICE, file=sys.stderr)
+        print(reader_notice, file=sys.stderr)
     return outcome
 
 

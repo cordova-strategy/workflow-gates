@@ -56,6 +56,7 @@ PRODUCTION_MODULES = (
     "instrument_authoring.py",
     "review_cost_by_size.py",
     "routing_guard.py",
+    "routing_study.py",
     "read_cost.py",
     "read_scope.py",
     "ledger_rounds.py",
@@ -66,6 +67,7 @@ PRODUCTION_MODULES = (
     "skill_reinjection.py",
     "archived_sessions.py",
     "orchestrator_spawns.py",
+    "cwd_scope.py",
 )
 TEST_FILES = (
     "test_transcript_cost_ledger.py",
@@ -177,6 +179,8 @@ TEST_FILES = (
     "test_transcript_corpus.py",
     "test_transcript_routing_guard_capture.py",
     "test_transcript_routing_guard_compute.py",
+    "test_transcript_routing_study.py",
+    "test_transcript_routing_study_command.py",
     "test_transcript_analysis_multi_root_scope.py",
     "test_transcript_analysis_listing_scope.py",
     "test_transcript_subagents_format_drift.py",
@@ -188,6 +192,10 @@ TEST_FILES = (
     "test_transcript_period_cost_archive.py",
     "test_transcript_analysis_archive_wiring.py",
     "test_transcript_analysis_pr_cost_block_corpus.py",
+    "test_transcript_cwd_scope.py",
+    "test_transcript_scope_ancestor_sessions.py",
+    "test_transcript_cost_ancestor_sessions.py",
+    "test_transcript_cost_summary_branch_warning.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --
