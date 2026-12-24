@@ -2,6 +2,8 @@
 
 *2026-09-04. Formerly `docs/design-decisions.md` §53.*
 
+**Superseded in part by [local-test-selection-is-name-and-import-only.md](local-test-selection-is-name-and-import-only.md) (2026-12-23):** CLAUDE.md no longer carries the full-suite exception that the reasoning below rests on, so that reason no longer forecloses a handoff check. No such check has been added.
+
 A transcript-corpus audit of this repository's own project directories, described in full in the plan, confirmed the full-suite-run pattern was recurring, not a one-off, after the rule shipped (`7200d727`/`bf215df9`, 2026-08-25).
 
 A systemic fix was drafted and rejected. The design added a `check-handoff.py` soft check plus a `handoff/SKILL.md` §3 clause requiring a handoff's named verification command be re-derived from the project's current documentation rather than copied from its plan. `/plan-review` found a foundation-level defect: CLAUDE.md's second full-suite exception ("a plan's Verification step... genuinely calls for a whole-repo claim") is a condition on intent, not a machine-readable predicate. Any mechanism checking "does this command match the default" would therefore silently override a legitimate whole-repo Verification claim on some future plan — trading the observed defect for a different one. This forecloses the whole family of "just check the command against the default" fixes, not only the one drafted here.

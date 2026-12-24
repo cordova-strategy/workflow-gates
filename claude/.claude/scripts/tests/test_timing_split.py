@@ -31,6 +31,7 @@ from _timing_split import (
     TimingMarkScan,
     merge_pass_exit_codes,
     one_or_fewer_workers_reason,
+    path_arguments,
     plan_passes,
     scan_timing_marks,
     skips_serial_pass,
@@ -38,6 +39,8 @@ from _timing_split import (
 )
 from helpers import REPO_ROOT
 from pytest import ExitCode
+
+from ._tree_helpers import _write_tree
 
 MARKED_TEST_TEXT = "import pytest\n\n\n@pytest.mark.timing\ndef test_marked():\n    pass\n"
 UNMARKED_TEST_TEXT = "def test_unmarked():\n    pass\n"
@@ -161,11 +164,31 @@ def test_pyproject_registers_the_marker_the_serial_pass_deselects_by_name():
     )
 
 
-def _write_files(root: Path, files: dict[str, str]) -> None:
-    for relative_path, text in files.items():
-        path = root / relative_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+class TestPathArguments:
+    @pytest.mark.parametrize(
+        ("caller_args", "expected_paths"),
+        [
+            pytest.param(["a.py", "-v", "b"], ["a.py", "b"], id="positionals-among-flags"),
+            pytest.param(["a.py::TestX::test_y", "b[1]"], ["a.py", "b"], id="node-id-and-parameter-suffixes-are-cut"),
+            pytest.param([""], [""], id="empty-argument-is-a-path"),
+            pytest.param(["::test_y", "@args.txt"], [], id="selection-only-and-argument-file-tokens-are-not-paths"),
+            pytest.param(
+                ["-k", "x", "-m", "y", "-n", "2", "--numprocesses", "2"], [], id="expression-and-worker-values-are-skipped",
+            ),
+            pytest.param(
+                [
+                    "--ignore", "a", "--ignore-glob", "b", "--deselect", "c", "--confcutdir", "d", "--rootdir", "e",
+                    "--basetemp", "f", "-c", "g", "--config-file", "h", "--junitxml", "i", "--junit-xml", "j",
+                    "--log-file", "k",
+                ],
+                [], id="path-option-values-are-skipped",
+            ),
+            pytest.param(["-k", "x", "--", "-k", "y"], ["-k", "y"], id="every-token-after-a-bare-double-dash"),
+            pytest.param(["--ignore", "--", "a.py"], ["a.py"], id="double-dash-is-never-an-option-value"),
+        ],
+    )
+    def test_returns_the_arguments_pytest_reads_as_paths(self, caller_args, expected_paths):
+        assert path_arguments(caller_args) == expected_paths
 
 
 class TestScanTimingMarks:
@@ -263,7 +286,7 @@ class TestScanTimingMarks:
     def test_lists_the_files_that_hold_the_timing_mark(
         self, tmp_path, files, targets, caller_args, expected_marked,
     ):
-        _write_files(tmp_path, files)
+        _write_tree(tmp_path, files)
 
         scan = scan_timing_marks(targets, caller_args, repo_root=tmp_path)
 
@@ -278,7 +301,7 @@ class TestScanTimingMarks:
         assert scan == TimingMarkScan(("t/test_dangling.py",))
 
     def test_directory_symlink_is_not_followed(self, tmp_path):
-        _write_files(tmp_path, {"elsewhere/test_linked.py": MARKED_TEST_TEXT, "t/test_plain.py": UNMARKED_TEST_TEXT})
+        _write_tree(tmp_path, {"elsewhere/test_linked.py": MARKED_TEST_TEXT, "t/test_plain.py": UNMARKED_TEST_TEXT})
         (tmp_path / "t" / "link").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
 
         scan = scan_timing_marks(["t"], [], repo_root=tmp_path)
@@ -287,7 +310,7 @@ class TestScanTimingMarks:
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a directory whatever its mode")
     def test_unreadable_directory_contributes_nothing_while_its_readable_sibling_is_scanned(self, tmp_path):
-        _write_files(tmp_path, {"t/locked/test_hidden.py": MARKED_TEST_TEXT, "t/test_visible.py": MARKED_TEST_TEXT})
+        _write_tree(tmp_path, {"t/locked/test_hidden.py": MARKED_TEST_TEXT, "t/test_visible.py": MARKED_TEST_TEXT})
         locked_directory = tmp_path / "t" / "locked"
         locked_directory.chmod(0o000)
         try:
@@ -300,14 +323,14 @@ class TestScanTimingMarks:
     def test_caller_path_outside_the_repo_root_is_skipped_without_raising(self, tmp_path):
         repo_root = tmp_path / "repo"
         repo_root.mkdir()
-        _write_files(tmp_path, {"outside/test_o.py": MARKED_TEST_TEXT})
+        _write_tree(tmp_path, {"outside/test_o.py": MARKED_TEST_TEXT})
 
         scan = scan_timing_marks([], [str(tmp_path / "outside" / "test_o.py")], repo_root=repo_root)
 
         assert scan == TimingMarkScan(())
 
     def test_absolute_caller_path_inside_the_repo_root_contributes_its_marked_file(self, tmp_path):
-        _write_files(tmp_path, {"sub/test_a.py": MARKED_TEST_TEXT})
+        _write_tree(tmp_path, {"sub/test_a.py": MARKED_TEST_TEXT})
 
         scan = scan_timing_marks([], [str(tmp_path / "sub" / "test_a.py")], repo_root=tmp_path)
 
@@ -316,7 +339,7 @@ class TestScanTimingMarks:
     def test_caller_path_leaving_the_repo_root_through_dot_dot_contributes_nothing(self, tmp_path):
         repo_root = tmp_path / "repo"
         (repo_root / "sub").mkdir(parents=True)
-        _write_files(tmp_path, {"x/test_o.py": MARKED_TEST_TEXT})
+        _write_tree(tmp_path, {"x/test_o.py": MARKED_TEST_TEXT})
 
         scan = scan_timing_marks([], ["sub/../../x"], repo_root=repo_root)
 
@@ -623,7 +646,7 @@ class _PytestRun(NamedTuple):
 class TestPlannedPassesAgainstRealPytest:
     @pytest.fixture
     def project(self, tmp_path: Path) -> Path:
-        _write_files(
+        _write_tree(
             tmp_path,
             {
                 "pytest.ini": PYTEST_INI,
@@ -735,7 +758,7 @@ class TestPlannedPassesAgainstRealPytest:
     def test_last_failed_collects_nothing_in_the_serial_pass_while_a_non_timing_test_still_fails_in_a_file_without_timing_tests(
         self, project,
     ):
-        _write_files(project, {"tests/test_failing.py": PROJECT_FAILING_TEST})
+        _write_tree(project, {"tests/test_failing.py": PROJECT_FAILING_TEST})
         parallel_pass, serial_pass = self._plan(project, []).passes
         failing_node_id = "tests/test_failing.py::test_plain_fails"
 
@@ -754,13 +777,13 @@ class TestPlannedPassesAgainstRealPytest:
     def test_last_failed_after_a_fix_runs_every_timing_test_in_the_serial_pass_because_the_parallel_pass_cleared_the_cache(
         self, project,
     ):
-        _write_files(project, {"tests/test_failing.py": PROJECT_FAILING_TEST})
+        _write_tree(project, {"tests/test_failing.py": PROJECT_FAILING_TEST})
         parallel_pass, serial_pass = self._plan(project, []).passes
         fixed_node_id = "tests/test_failing.py::test_plain_fails"
         timing_test_ids = {f"{MARKED}test_timing_serial", f"{MARKED}test_timing_slow"}
 
         first_run = self._run_pytest(project, ["tests", *parallel_pass.pytest_args, *CACHE_ENABLED_OPTIONS])
-        _write_files(project, {"tests/test_failing.py": PROJECT_FIXED_TEST})
+        _write_tree(project, {"tests/test_failing.py": PROJECT_FIXED_TEST})
         parallel_rerun = self._run_pytest(
             project, ["tests", *parallel_pass.pytest_args, *CACHE_ENABLED_OPTIONS, "--lf"],
         )

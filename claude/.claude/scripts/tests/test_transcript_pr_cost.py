@@ -85,6 +85,7 @@ from ._pr_cost_helpers import (
     _write_four_round_corpus,
     _write_ledger_row_on_lock_acquire,
 )
+from ._pr_cost_record_helpers import _too_recently_merged_line, _write_account_session
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
     _NON_STRING_TIMESTAMP_RECORD,
@@ -786,7 +787,7 @@ class TestPrCostReportOrchestration:
             pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
         assert exc_info.value.code == 1
-        assert "refusing" in capsys.readouterr().err
+        assert _too_recently_merged_line(1, refused=True) in capsys.readouterr().err.splitlines()
         assert not ledger_path.exists()
 
     def test_swept_pr_merged_inside_asof_window_skips_without_exiting(
@@ -810,9 +811,7 @@ class TestPrCostReportOrchestration:
         args = _pr_cost_args(record=True)
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
-        err = capsys.readouterr().err
-        assert "merged too recently" in err
-        assert "skipped" in err
+        assert _too_recently_merged_line(1, refused=False) in capsys.readouterr().err.splitlines()
         assert not ledger_path.exists()
 
     def test_more_than_one_resolved_root_refuses_with_exit_2(self, fake_projects, tmp_path, capsys):
@@ -2372,12 +2371,6 @@ _FOUR_ROUND_CELL = {
         ],
     },
 }
-
-
-def _write_account_session(root: Path, branch: str = "feature-a") -> None:
-    """One small priced session under an --all-accounts root's test project."""
-    (root / "-home-user-testrepo").mkdir(parents=True, exist_ok=True)
-    _write_jsonl(root / "-home-user-testrepo" / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, branch=branch)])
 
 
 class TestReviewRoundsCellCapture:

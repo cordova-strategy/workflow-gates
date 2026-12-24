@@ -1798,8 +1798,8 @@ class TestPublicSurfacePin:
             assert clone.session_index == 3
             assert str(clone) == "session_paths[3] could not be priced"
 
-    def test_module_imports_only_corpus_and_pricing_from_the_package(self):
-        assert _transcript_analysis_imports(_module_tree()) <= {"corpus", "pricing"}, _PROMISE_HINT
+    def test_module_imports_only_corpus_pricing_and_input_checks_from_the_package(self):
+        assert _transcript_analysis_imports(_module_tree()) == {"corpus", "pricing", "input_checks"}, _PROMISE_HINT
 
 
 class TestImportPath:
@@ -1847,6 +1847,7 @@ print(json.dumps({"loaded": loaded, "priced": result.total_micro_dollars > 0}))
         assert report["loaded"] == [
             "transcript_analysis",
             "transcript_analysis.corpus",
+            "transcript_analysis.input_checks",
             "transcript_analysis.pricing",
             "transcript_analysis.session_pricing",
         ]

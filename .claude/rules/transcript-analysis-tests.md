@@ -22,8 +22,7 @@ oracle to agree with, is not its subject.
   that registers its subparser.
 - **`build_parser()` or `main()` across commands**, such as a walk of every subparser or `main()`'s
   top-level `--config-dir` handling: `tests/test_transcript_cli.py`.
-- **An invariant several modules share:** `tests/test_transcript_analysis_<invariant>.py`. A test that
-  reads a `SKILL.md` by path needs that prefix, or its own `select-tests.py` row, so a skill edit selects it.
+- **An invariant several modules share:** `tests/test_transcript_analysis_<invariant>.py`.
 - **A structural test over package source:** a file named for the property it checks.
 - **Helpers:** one family's shared helpers go in `tests/_<family>_helpers.py`. `tests/conftest.py` holds
   only fixtures and helpers several families share, and their own tests go in
@@ -31,8 +30,8 @@ oracle to agree with, is not its subject.
 
 No test file is a catch-all named for the tool as a whole.
 `tests/test_transcript_analysis_module_test_files.py` fails when a test file is named
-`test_transcript_analysis.py`, or when a package module has neither a test file named for it nor a
-`MODULES_TESTED_ELSEWHERE` entry.
+`test_transcript_analysis.py`, or when a package module has no test file named for it, no
+`MODULES_TESTED_ELSEWHERE` entry and no `TEST_OVERRIDES` entry in `_named_tests.py` that names a test file.
 
 **Size.** `docs/design-decisions/code-file-line-limit.md` sets the line limit, for test files as for code.
 A test file that would cross it splits at a named seam, and the new file's suffix names that seam. Never

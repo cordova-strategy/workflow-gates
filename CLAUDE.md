@@ -5,13 +5,15 @@ This repository is **public**: every commit, branch name, commit message, PR bod
 ## Commands
 
 ```bash
-scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py             # tests for the domains your changes touch
-scripts/venv-run.sh pytest claude/.claude/ claude-skills/ plugins/ evals/      # full test suite
+scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py             # only the part of the suite picked from the changed files
 scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  # lint (Python)
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # lint (shell)
 ```
 
-Run `select-tests.py`, not the full suite, `/ready-for-review` included: CI runs the full suite on every pull request. `select-tests.py` widens to the full suite itself when a diff needs it. Run the full suite by hand only when a plan's Verification step or `/pr-description`'s accuracy check needs a whole-repo claim. A path `select-tests.py` cannot map is a bug in its rule table, not a licence to widen the run by hand.
+- Run `select-tests.py`, not the full suite, `/ready-for-review` included.
+- Cite CI's `tests` check for a whole-repo claim. It runs no test when every changed path matches `SKIP_REGEX` in `.github/workflows/tests.yml`. `SKIP_REGEX` names a few documentation and license files. The check's Linux runners skip the macOS-only and below-floor-bash cases.
+- Do not widen the run by hand for a path that `select-tests.py` prints as left to CI.
+- Pass `-n 2` or fewer, after the paths, to a direct `pytest` run.
 
 ## Working in this repo
 

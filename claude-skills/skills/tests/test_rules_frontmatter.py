@@ -37,8 +37,6 @@ guidance across every one of the user's repos with no visible error.
 Repo-root resolution for project-rule prefixes is a working assumption
 (unverified against a primary source for `paths:` itself; verified only for
 the adjacent `claudeMdExcludes` setting).
-
-Run with: pytest claude/.claude/
 """
 from __future__ import annotations
 

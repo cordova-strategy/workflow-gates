@@ -14,7 +14,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, pricing
+from transcript_analysis import corpus, input_checks, pricing
 
 __all__ = ["SessionPricingError", "SessionPricingResult", "SessionSpend", "price_sessions_by_utc_day"]
 
@@ -116,13 +116,9 @@ class _PricedSession(NamedTuple):
     unpriced_tokens_by_model: dict[str, int]
 
 
-def _is_token_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def _require_token_counts(container: dict, keys: Sequence[str], key_prefix: str) -> None:
     for key in keys:
-        if key in container and not _is_token_count(container[key]):
+        if key in container and not input_checks.is_non_negative_integer(container[key]):
             raise ValueError(f"usage token field {key_prefix}{key} is not a non-negative integer")
 
 

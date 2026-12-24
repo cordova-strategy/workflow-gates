@@ -389,13 +389,14 @@ Column legend:
 
 ### `test_selection_tracking`
 
-- Call site: `claude/.claude/scripts/select-tests.py`'s `record_selection`,
-  called from `main()`.
-- Resolution: **config-dir**. `record_selection` reads `config_enabled` and
+- Call site: `claude/.claude/scripts/select-tests.py`'s `_append_log_line`,
+  shared by `record_selection` and `record_duration`, both called from
+  `main()`.
+- Resolution: **config-dir**. `_append_log_line` reads `config_enabled` and
   `config_dir()` directly, both of which resolve only the one config dir —
   no `$HOME` union arm.
 - Legacy-probe-on-resolution-failure: **false**. No raw-path probe exists;
-  `record_selection`'s own `except ValueError` catches a `config_dir()`
+  `_append_log_line`'s own `except ValueError` catches a `config_dir()`
   resolution failure and returns without falling through to a raw
   `$HOME/.claude` probe.
 - Legacy-import-locations: **config-dir**. This key has no legacy
