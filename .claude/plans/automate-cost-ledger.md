@@ -12,9 +12,9 @@ Today `pr-cost --record` and `cost-ledger --record` are the only writers of thei
 
 When a branch has exactly one pull request the ledger could join, this PR makes `pr-cost --record` check first whether that pull request can still be recorded. If it is already recorded or merged too recently, the command skips it without a `gh pr view` call.
 
-This PR makes nothing automatic by itself. It is the first of seven PRs. The Ask's goal is met when PR 7, listed under Out of scope, merges.
+This PR makes nothing automatic by itself. It is the first of seven PRs. When PR 7, listed under Out of scope, merges, the two ledgers are covered. Whether the Ask covers more than the two ledgers is an open question listed there.
 
-**Why this slice is first.** An automatic run repeats every day. Today each repeat calls `gh pr view` for every merged PR that still has local transcripts, recorded or not (row 9). The fix already helps anyone who runs the command by hand. It adds no flag, no trigger and no unattended run, and it changes no recorded value, so it is safe to merge alone. The later change to degraded results (PR 2) edits the same loop, and the two together would likely pass 400 lines, so it follows separately.
+**Why this slice is first.** An automatic run will repeat, and today every run calls `gh pr view` for each merged PR that still has local transcripts, recorded or not (row 9). The fix already helps anyone who runs the command by hand. It adds no flag, no trigger and no unattended run, and it changes no recorded value, so it is safe to merge alone. The later change to degraded results (PR 2) edits the same loop, and the two together would likely pass 400 lines, so it follows separately.
 
 **The change** (`pr_cost.py`, the branch loop in `_pr_cost_report`):
 
@@ -26,7 +26,7 @@ This PR makes nothing automatic by itself. It is the first of seven PRs. The Ask
 
 **What a user sees change:** a PR skipped by the early check no longer prints an `enriching PR` line. Skip lines and exit codes stay as they are.
 
-**Accepted cost:** a head name that several joinable PRs share still costs one call per PR on every run that finds local activity on it. A long-lived head branch such as `staging` is the usual case. The cost is the same as today, but it repeats daily once PR 4 lands.
+**Accepted cost:** a head name that several joinable PRs share still costs one call per PR on every run that finds local activity on it. A long-lived head branch such as `staging` is the usual case. The cost per run is the same as today, but every automatic run pays it. PR 6's plan sets how often a run starts.
 
 **Set aside:**
 
@@ -38,13 +38,13 @@ This PR makes nothing automatic by itself. It is the first of seven PRs. The Ask
 
 - Fewer `gh` calls (row 26): this PR.
 - The size limit (row 27): this PR, and the split under Out of scope.
-- The session's repository only, and all opted-in accounts (rows 1 and 2): PR 3 builds them and PR 4 turns them on.
+- The session's repository only, and all opted-in accounts (rows 1 and 2): PR 3 builds them and PR 6 turns them on.
 - The failure notice (row 25): PR 5.
 - The weekly ledger in the same hook (row 3): PR 7.
 
 **Assumption ledger**
 
-Rows 8, 9, 19, 26 to 28, 30, 31, 37 and 38 carry this PR. Each other row records an engineer answer that a later PR delivers, or backs an order rule or exclusion under Out of scope. A missing number is a removed row.
+Rows 8, 9, 19, 26 to 28, 30, 31, 37, 38 and 42 carry this PR. Each other row records an engineer answer that a later PR delivers, or backs an order rule, open question or exclusion under Out of scope. A missing number is a removed row.
 
 Root: both ledgers are written only when a person runs a command, so a PR or week nobody records in time is lost once its transcripts are deleted.
 
@@ -77,36 +77,40 @@ Rows:
 31. The new tests need two pieces of setup that existing test files hold: `_write_account_session` in `test_transcript_pr_cost.py`, and a filter for `gh pr view` calls, written inline twice in `test_transcript_pr_cost_gh.py` and once in `test_transcript_pr_cost_capture_scope.py`. Sharing them edits those three files and changes no assertion's meaning. `[verified: grep for _write_account_session and the "gh", "pr", "view" argv prefix over claude/.claude/scripts/tests; test-conventions § "6. Test data"]` anchors: row28 — superseded by row38: "two pieces of setup" and "changes no assertion's meaning"
 <!-- rows 32 to 36 removed -->
 37. A run writes at most one row per branch, for the PR the branch resolves to. `--pr N` selects PR N's head branch, and nothing then compares the resolved PR with N. A PR that shares its head name and is never the one resolved never gets a row. `[verified: pr_cost.py _pr_cost_report, _resolve_branch_pr]` anchors: row9
-38. The new tests also assert the "merged too recently" line. No shared builder for it exists, and two existing tests assert only fragments of it. Sharing the full line makes those two assertions stricter. `[verified: grep for "merged too recently" over claude/.claude/scripts/tests]` anchors: row31
+38. The new tests also assert the "merged too recently" line. No shared builder for it exists, and two existing tests assert only fragments of it. Sharing the full line makes those two assertions stricter. `[verified: grep for "merged too recently" over claude/.claude/scripts/tests]` anchors: row31 — superseded by row42: "two existing tests" and "those two assertions"
 <!-- rows 39 to 41 removed -->
+42. Three existing tests assert only fragments of the "merged too recently" line. The third, `test_targeted_pr_merged_inside_asof_window_refuses_with_exit_1`, asserts only the word `refusing`, which other early refusals also print. Sharing the full line makes all three stricter. `[verified: grep for "asof", "as-of" and "too recent" over claude/.claude/scripts/tests, and the three tests' assertions]` anchors: row38
 
 ## Critical files
 
 One dispatch to `code-writer`, verified with `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`.
 
 - `claude/.claude/scripts/transcript_analysis/pr_cost.py`: the helper and its two uses. The change is control flow in `_pr_cost_report`'s loop, so it stays in this file.
-- `claude/.claude/scripts/tests/test_transcript_pr_cost_enrichment_order.py` (new): the tests under Verification.
+- `claude/.claude/scripts/tests/test_transcript_pr_cost_enrichment_order.py` (new): the tests under Verification, except test 8.
 - `claude/.claude/scripts/tests/_pr_cost_record_helpers.py` (new). It is a second module because `_pr_cost_helpers.py` has no room (row 19). It holds:
   - `_write_account_session` (row 31);
   - one filter that returns the `gh pr view` calls in a `call_log` (row 31);
-  - one builder for the full "merged too recently" line, with its `-- refusing` or `-- skipped` ending (row 38).
-- `claude/.claude/scripts/tests/test_transcript_pr_cost.py`: `_write_account_session` moves out and is imported, and the swept too-recent test asserts the shared line.
+  - one builder for the full "merged too recently" line, with its `-- refusing` or `-- skipped` ending (rows 38 and 42).
+- `claude/.claude/scripts/tests/test_transcript_pr_cost.py`: `_write_account_session` moves out and is imported, and the swept and `--pr` too-recent tests assert the shared line.
 - `claude/.claude/scripts/tests/test_transcript_pr_cost_gh.py`: the inline `gh pr view` filters become calls to the shared one, and the too-recent test asserts the shared line.
-- `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py`: its inline `gh pr view` filter becomes a call to the shared one.
+- `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py`: its inline `gh pr view` filter becomes a call to the shared one. Test 8 joins `TestJoinGuardInTheBranchWalk` here, because `_fork_pr` and the other shared-head-name fork test are already in this file.
 - `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`: the new test file joins `TEST_FILES`.
 - `code-file-size-exceptions.toml`: the new line counts of `pr_cost.py`, `test_transcript_pr_cost.py` and `test_transcript_pr_cost_gh.py`.
 - `docs/transcript-analysis-architecture.md`: the new test file and helper module join the description of the pr-cost tests.
-- `docs/pr-cost.md` § "`--record`'s capture": which PRs cost a `gh pr view` call and which do not, a shared head name included.
+- `docs/pr-cost.md`:
+  - § "`--record`'s capture": which PRs cost a `gh pr view` call and which do not, a shared head name included. The sentence that says `--pr N` targets exactly one PR now says that on a shared head name the run can resolve to another PR on that name, not N (row 37).
+  - § "The re-record contract": the `--force` sentence makes the same "exactly one PR" claim and gets the same correction.
 - `CHANGELOG.md`: one entry under "Changed", with the change a user sees.
 
 **Reuse:**
 
 - `_pr_cost_asof_window_ok`, `_latest_pr_cost_row` and `_reproduces_older_rule_row`, called from the new helper as the loop calls them today.
 - `_arrange_record_run`, `_run_record`, `_merged_pr` and the `call_log` parameter of `_fake_pr_cost_subprocess_run`, for the tests. A first `--record` run creates each captured row, so the tests need no copy of `_seed_captured`.
+- `_sample_pr_cost_row`, whose default machine is not the test run's own, for the other machine's row in test 9.
 
-If the finished diff would reach 400 changed lines, stop and ask the engineer before committing, because row 27 is their limit. The estimate below counts about 65 lines in `pr_cost.py`, 190 in the new test file, 55 for the helper module and the edits that share it, and 20 in the docs, the size table and the file list. Tests are the likeliest part to grow. They can grow by about a third before the total reaches 400.
+If the finished diff would reach 400 changed lines, stop and ask the engineer before committing, because row 27 is their limit. The estimate below counts about 65 lines in `pr_cost.py`, 225 for the new tests, 55 for the helper module and the edits that share it, and 25 in the docs, the size table and the file list. Tests are the likeliest part to grow. They can grow by about an eighth before the total reaches 400.
 
-Projected diff: about 330 changed lines.
+Projected diff: about 370 changed lines.
 
 ## Verification
 
@@ -128,15 +132,18 @@ No test runs `--record` against a real ledger or calls the real `gh`. The new te
 5. Two PRs share a head name. The first listed is captured and has the older `mergedAt`. The second is past the as-of window and not captured. The run makes two calls and adds exactly one row, for the second PR.
 6. Two PRs share a head name. The one with the newer `mergedAt` is too recent, and the other could be recorded. The run makes two calls, writes no row and prints the "merged too recently" line for the newer PR.
 7. Under `--all-accounts`, an account that has the PR's row makes no call, while an account without it makes one and records the PR.
+8. A captured PR shares its head name with a cross-repository PR that is listed first and is past the as-of window. The run makes no `gh pr view` call, prints the captured PR's own skip line and adds no row. This shows that the early check reads the joinable PRs, not every PR on the name.
+9. The ledger holds a row for the PR from another machine only. The run makes one call and adds this machine's row.
 
 **Prove each test can fail:**
 
-- Write the tests first. The call counts in tests 1, 2 and 7 must fail on the unchanged `pr_cost.py`.
-- Confirm tests 3 to 6 with a temporary edit to the finished code, because they pass on the unchanged code:
+- Write the tests first. The call counts in tests 1, 2, 7 and 8 must fail on the unchanged `pr_cost.py`.
+- Confirm tests 3 to 6 and 9 with a temporary edit to the finished code, because they pass on the unchanged code:
   - Test 3 fails when the early check ignores `--force`.
   - Test 4 fails when the helper uses the default window instead of the flag's.
   - Test 5 fails when the early check runs on the first joinable PR of a shared head name.
   - Test 6 fails when the as-of check after the calls is removed, and when the early check skips a branch because any of its PRs is too recent.
+  - Test 9 fails when the helper looks up a row from any machine.
 
 **Existing tests that must pass unchanged,** in `TestUnforcedReRecordUnderAnOlderRule`:
 
@@ -145,27 +152,37 @@ No test runs `--record` against a real ledger or calls the real `gh`. The new te
 
 ## Out of scope
 
-**Later PRs, in this order.** Each gets its own plan, which sets its own requirements and asks the engineer its own questions. This list names only what each PR delivers. Two rules bind the order:
+**Later PRs, in this order.** Each gets its own plan, which sets its own requirements and asks the engineer its own questions. This list names only what each PR delivers. Three rules bind the order:
 
 - No trigger lands before PR 2, because a failed `gh` call can leave an incomplete row that later runs skip as captured (row 8), or put a branch's spend in the wrong PR's row (row 29).
-- The weekly ledger does not join the runner before PR 6, because an automatic plain run would freeze the current week while it is still partial (row 5), and nothing labels a row that holds only part of a week (row 7).
+- No trigger lands before PR 5, because later runs also skip a row with a failed cell (row 8), and without the notice nobody sees that an unattended run wrote one.
+- The weekly ledger does not join the runner before PR 4, because an automatic plain run would freeze the current week while it is still partial (row 5), and nothing labels a row that holds only part of a week (row 7).
 
 The PRs:
 
 - **PR 2:** handle a failed `gh` call in an unattended run.
 - **PR 3:** the runner, for the PR-cost ledger only (rows 1 and 2).
-- **PR 4:** the session-start hook that starts the runner, and the corrections to the scheduled-caller passages in `docs/pr-cost.md`.
+- **PR 4:** `cost-ledger` records weeks that have closed.
 - **PR 5:** the failure notice (row 25).
-- **PR 6:** `cost-ledger` records weeks that have closed.
+- **PR 6:** the session-start hook that starts the runner, and the corrections to the scheduled-caller passages in `docs/pr-cost.md`.
 - **PR 7:** the weekly ledger joins the runner and the hook (row 3).
+
+**Open questions.** The engineer has answered none of these. The plan for the PR named asks each one:
+
+- **PR 3:** does the Ask's "anything with this repo" cover `routing-guard --capture`? It is also run by hand, but it needs an owner-written note saying which branches are in the sample, so a trigger alone cannot run it.
+- **PR 3, and PR 7 for the weekly ledger:** does an existing opt-in cover an unattended run, and which accounts' transcripts does such a run read? The weekly ledger needs its own answer, because `cost-ledger --record` reads every declared account's transcripts into one row but checks only the opt-in of the session's own account.
+- **PR 3:** does a session in an account that is not opted in start a run for the accounts that are? Until the engineer answers, row 4 assumes it does not.
+  - If it does not, an opted-in account's PRs go unrecorded in a repository whose later sessions all belong to accounts that are not opted in.
+  - If it does, that session starts an unattended run that calls `gh` with the session's own sign-in and writes other accounts' ledgers, although its own account never opted in.
+- **PR 3:** which `--plan-file-glob` and `--risk-surface-glob` values does an unattended run use in other repositories? The defaults fit only this repository (`docs/pr-cost.md` § "Schema").
+- **PR 4:** what replaces the weekly `--note`, which a person adds before the week ends (`docs/cost-ledger.md`)? Today's command cannot add one to a closed week (row 5).
 
 **Excluded from the whole series:**
 
 - `routing-study`, `--force` refills of rows whose `review_rounds` cell is empty, and opting more accounts in. The briefing excludes all three.
-- `routing-guard --capture`. It is also run by hand, but it needs an owner-written note saying which branches are in the sample, so a trigger alone cannot run it. The Ask's "anything with this repo" may cover it, and the engineer has not been asked.
 - Filing or commenting on a GitHub issue about this defect, which needs the engineer's go-ahead.
 - Fewer `gh pr view` calls for a head name that several joinable PRs share. The Approach gives the reason under "Set aside".
 - Repositories no session opens in time. If no later session starts in a repository after a PR passes the as-of window and before its transcripts are deleted, that PR is not recorded. This follows from row 1.
-- Repositories whose later sessions all belong to an account that is not opted in. The run needs the session's own account to be opted in (row 4), so an opted-in account's PRs there are not recorded.
+- The other places that say "exactly one PR": the `--pr` help text and the `--force requires --pr` refusal in `pr_cost.py`, and the `--pr` line in `docs/transcript-analysis.md`. `docs/pr-cost.md` is where the join rules are stated.
 - Weeks already lost or already recorded as partial. Neither can be rebuilt from the remaining transcripts.
 - Old PRs whose sessions were partly deleted before they were archived. `pr-cost --record` already records these with an undercount no field marks (`docs/pr-cost.md` § "Upgrading an existing ledger"), and an automatic first run does the same.
