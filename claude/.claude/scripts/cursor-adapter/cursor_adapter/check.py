@@ -14,6 +14,7 @@ from .core import (
     AGENT_RESTORE_SENTENCE,
     AGENT_RESTRAINT_SENTENCE,
     BASH_FLOOR,
+    CAUSE_LINE_MAX_CHARS,
     CURSOR_VERSION_CHANGED_LINE,
     CURSOR_VERSION_OTHER,
     CURSOR_VERSION_PATTERN,
@@ -50,6 +51,7 @@ from .core import (
     adapter_directory,
     cursor_directory,
     home_directory,
+    load_error_name,
     load_shim,
     open_regular_file,
     probe_directory,
@@ -62,6 +64,7 @@ from .hooks_json import (
     bounded_text,
     classify_hooks,
     drift_lines,
+    escape_text,
     generate_entries,
     non_owned_lines,
     parse_command,
@@ -83,6 +86,8 @@ from .tools import (
     record_or_reason,
     run_self_check,
     self_check_failure_lines,
+    shfmt_check_status,
+    shfmt_stall_text,
     shim_load_failure_text,
     stall_text,
     state_directory,
@@ -337,9 +342,36 @@ def settings_link_findings(record):
     return findings
 
 
-def tool_findings(record, command_name):
-    """Re-tests the wrapper, the hooks'-PATH python3 and bash floors, and that jq and sha256sum resolve there.
+# The hooks' PATH holds the recorded directories and four system directories, so a fix that puts shfmt elsewhere reaches the
+# hooks only through `install`.
+SHFMT_REINSTALL_SENTENCE = "Once shfmt is fixed, re-run the adapter's `install` and relaunch Cursor."
+SHFMT_RECOVERY_SENTENCE = (
+    f'See docs/hooks.md § "Gate deadlock recovery" in the claude-config repository. {SHFMT_REINSTALL_SENTENCE}'
+)
 
+
+def shfmt_check_findings(bash_path, shfmt_path, environment, command_name):
+    """The shfmt finding lines from the hooks' shared shfmt check, run under the hooks' bash. Empty when it passes.
+
+    The check's cause line is the finding, led by the path of the shfmt it judged. A check that exits nonzero with no line gets
+    a fixed line naming its status."""
+    hooks_directory = os.path.dirname(stow_hook_path("_lib.sh"))
+    try:
+        status, line = shfmt_check_status(bash_path, hooks_directory, environment=environment)
+    except ProbeStalled:
+        return [shfmt_stall_text(shfmt_path, command_name)]
+    except OSError as error:
+        return [f"The shfmt check could not be started (cause {load_error_name(error)}). {SHFMT_RECOVERY_SENTENCE}"]
+    if status == 0 and not line:
+        return []
+    cause = bounded_text(line, CAUSE_LINE_MAX_CHARS) or f"The shfmt check exited with status {status} and printed no cause line"
+    return [f"The `shfmt` the hooks run, at {escape_text(shfmt_path)}: {cause}. {SHFMT_RECOVERY_SENTENCE}"]
+
+
+def tool_findings(record, command_name):
+    """Re-tests the wrapper, the hooks'-PATH python3 and bash floors, that jq and sha256sum resolve there, and shfmt.
+
+    The shfmt check runs only once python3 and bash have passed their floors, so one python3 fault gives one finding.
     Returns finding lines, wrapper first.
     """
     findings = []
@@ -355,6 +387,7 @@ def tool_findings(record, command_name):
         environment = record_environment(record)
     except LOAD_FAILURES as error:  # a record the shim cannot use
         return [*findings, f"The install record cannot build the hooks' environment ({type(error).__name__})."]
+    python_passed = bash_passed = False
     try:
         bare = find_tool("python3", search_path=environment["PATH"])
         if bare is None:
@@ -363,6 +396,7 @@ def tool_findings(record, command_name):
             status, version, start_error = python_floor_status(bare, environment=environment)
             if status != "ok":
                 findings.append(floor_text("The `python3` the hooks run", bare, PYTHON_FLOOR, status, version, start_error))
+            python_passed = status == "ok"
         bash = find_tool("bash", search_path=environment["PATH"])
         if bash is None:
             findings.append("No `bash` resolves on the PATH the hooks run under.")
@@ -370,9 +404,18 @@ def tool_findings(record, command_name):
             status, version, start_error = bash_floor_status(bash, environment=environment)
             if status != "ok":
                 findings.append(floor_text("The `bash` the hooks run", bash, BASH_FLOOR, status, version, start_error))
+            bash_passed = status == "ok"
         for name in ("jq", "sha256sum"):
             if find_tool(name, search_path=environment["PATH"]) is None:
                 findings.append(f"No `{name}` resolves on the PATH the hooks run under.")
+        shfmt = find_tool("shfmt", search_path=environment["PATH"])
+        if shfmt is None:
+            findings.append(
+                "No `shfmt` resolves on the PATH the hooks run under. "
+                f'Install it as README.md § "Requirements" in the claude-config repository describes. {SHFMT_REINSTALL_SENTENCE}'
+            )
+        elif python_passed and bash_passed:
+            findings += shfmt_check_findings(bash, shfmt, environment, command_name)
     except ProbeStalled as error:
         findings.append(stall_text(error.path, command_name))
     return findings

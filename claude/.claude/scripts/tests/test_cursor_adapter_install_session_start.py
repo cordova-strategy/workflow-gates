@@ -13,7 +13,11 @@ import threading
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR
+from helpers import (
+    CLAUDE_DIR,
+    symlink_hooks_lib_chain,
+    write_stub_shfmt,
+)
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -30,7 +34,17 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     ADAPTER_SOURCE,
     CONVERSATION_ID,
     load_shim,
+    write_sh_script,
 )
+from hooks.tests._shell_parse_expectations import (  # noqa: E402 (the import needs the sys.path entry above)
+    BELOW_FLOOR_CLAUSE,
+    PARSE_STEP_FAILED_CLAUSE,
+    PROBE_MISMATCH_CLAUSE,
+    SHFMT_BELOW_FLOOR_VERSION,
+    UNRECOGNIZED_TREE_CLAUSE,
+    cap_kill_clause,
+)
+from hooks.tests.test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY  # noqa: E402
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
 world = install_helpers.world
@@ -768,3 +782,203 @@ class TestHookEnvPayloadHeldOpen:
         _, _, elapsed = run_hook_env_with_stdin_held_open(world)
 
         assert elapsed < world.adapter.CHECK_ENTRY_TIMEOUT_SECONDS
+
+
+# --- the shfmt check in a report ---
+
+REPORT_SURFACES = ["check", HOOK_ENV_SURFACE]
+# The tree shfmt prints for a command with no statements: valid in shape, but the probe's words are not these.
+EMPTY_FILE_TREE = '{"Type":"File","Pos":{"Offset":0,"Line":1,"Col":1},"End":{"Offset":1,"Line":1,"Col":2},"Stmts":[]}'
+# One shfmt build per failure class, with the cause line the hooks' shared check prints for it.
+SHFMT_FAILURES = {
+    "below-the-floor": ({"version_line": SHFMT_BELOW_FLOOR_VERSION}, BELOW_FLOOR_CLAUSE),
+    "tree-not-recognized": ({"tree": '{"Type":"nonsense"}'}, UNRECOGNIZED_TREE_CLAUSE),
+    "parse-step-failed": ({"exit_status": 1}, PARSE_STEP_FAILED_CLAUSE),
+    "probe-words-changed": ({"tree": EMPTY_FILE_TREE}, PROBE_MISMATCH_CLAUSE),
+}
+RELAUNCH_SENTENCE = "re-run the adapter's `install` and relaunch Cursor"
+
+
+def line_holding(report: str, fragment: str) -> str:
+    """The one line of `report` that holds `fragment`."""
+    lines = [line for line in report.splitlines() if fragment in line]
+    assert len(lines) == 1, (fragment, report)
+    return lines[0]
+
+
+class TestShfmtCheckInAReport:
+    def _installed_world_with_stub_shfmt(self, world: World, **stub_arguments):
+        world.install()
+        return write_stub_shfmt(world.bin_dir / "shfmt", **stub_arguments)
+
+    def _install_with_hooks_lib(self, world: World, monkeypatch: pytest.MonkeyPatch, name: str, lib_text: str) -> Path:
+        world.install()
+        hooks_directory = world.tmp_path / name
+        hooks_directory.mkdir()
+        (hooks_directory / "_lib.sh").write_text(lib_text)
+        monkeypatch.setattr(world.adapter, "stow_hook_path", lambda script: str(hooks_directory / script))
+        return hooks_directory
+
+    @pytest.mark.parametrize("surface", REPORT_SURFACES)
+    @pytest.mark.parametrize("failure", list(SHFMT_FAILURES))
+    def test_a_failing_shfmt_gets_its_cause_line_its_path_the_recovery_citation_and_the_relaunch_sentence_and_claims_no_deny(
+        self, fast_world: World, surface: str, failure: str
+    ) -> None:
+        world = fast_world
+        stub_arguments, cause_clause = SHFMT_FAILURES[failure]
+        stub = self._installed_world_with_stub_shfmt(world, **stub_arguments)
+
+        finding = line_holding(run_surface(world, surface).out, cause_clause)
+
+        assert f"at {stub.path}: " in finding
+        assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in finding
+        assert finding.endswith(RELAUNCH_SENTENCE + ".")
+        assert "deny" not in finding.lower()
+
+    @pytest.mark.parametrize(
+        "case",
+        ["python3-below-its-floor", "python3-absent-from-the-hooks-path", "bash-below-its-floor"],
+    )
+    def test_a_python3_or_bash_fault_adds_its_own_finding_and_leaves_the_shfmt_check_unrun(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch, case: str
+    ) -> None:
+        world = fast_world
+        stub = self._installed_world_with_stub_shfmt(world, exit_status=1)
+        if case == "python3-below-its-floor":
+            write_sh_script(world.bin_dir / "python3", "case \"$*\" in *sys.version_info*) echo '3 0' ;; esac\n")
+            own_finding = "The `python3` the hooks run"
+        elif case == "bash-below-its-floor":
+            write_sh_script(world.bin_dir / "bash", "case \"$*\" in *BASH_VERSINFO*) echo '4 4' ;; esac\n")
+            own_finding = "The `bash` the hooks run"
+        else:
+            real_find = world.adapter.find_tool
+            monkeypatch.setattr(
+                world.adapter,
+                "find_tool",
+                lambda name, **keywords: None
+                if name == "python3" and keywords.get("search_path") is not None
+                else real_find(name, **keywords),
+            )
+            own_finding = "No `python3` resolves on the PATH the hooks run under."
+
+        report = run_surface(world, "check").out
+
+        assert own_finding in report
+        assert "No `shfmt` resolves" not in report
+        assert "the parse step failed" not in report
+        assert stub.calls() == []
+
+    @pytest.mark.parametrize("surface", REPORT_SURFACES)
+    def test_a_shfmt_the_hooks_path_does_not_resolve_is_reported_with_the_install_and_relaunch_sentence(
+        self, fast_world: World, surface: str
+    ) -> None:
+        world = fast_world
+        world.install()
+        (world.bin_dir / "shfmt").unlink()
+
+        finding = line_holding(run_surface(world, surface).out, "No `shfmt` resolves on the PATH the hooks run under.")
+
+        assert RELAUNCH_SENTENCE in finding
+
+    @pytest.mark.parametrize(
+        ("lib_text", "status"),
+        [("return 1\n", 1), ("_lib_shfmt_dependency_cause() { return 7; }\n", 7)],
+        ids=["a-lib-that-fails-to-source", "a-silent-nonzero-exit"],
+    )
+    def test_a_nonzero_exit_with_no_cause_line_gives_the_fixed_finding_naming_the_shfmt_check_and_its_status(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch, lib_text: str, status: int
+    ) -> None:
+        world = fast_world
+        self._install_with_hooks_lib(world, monkeypatch, "hooks-with-no-cause-line", lib_text)
+
+        finding = line_holding(run_surface(world, "check").out, f"The shfmt check exited with status {status}")
+
+        assert "printed no cause line" in finding
+
+    def test_a_zero_exit_with_a_printed_line_gives_a_finding_with_that_line(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = fast_world
+        lib_text = "_lib_shfmt_dependency_cause() { echo 'cause text'; }\n"
+        self._install_with_hooks_lib(world, monkeypatch, "hooks-with-a-line-and-a-zero-exit", lib_text)
+
+        finding = line_holding(run_surface(world, "check").out, "cause text")
+
+        assert finding.endswith(RELAUNCH_SENTENCE + ".")
+
+    def test_a_hooks_lib_that_prints_when_sourced_still_gives_the_cause_line_as_the_finding(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = fast_world
+        lib_text = "echo 'noise at source time'\n_lib_shfmt_dependency_cause() { echo 'cause text'; return 3; }\n"
+        self._install_with_hooks_lib(world, monkeypatch, "hooks-with-a-noisy-lib", lib_text)
+
+        report = run_surface(world, "check").out
+
+        assert "noise at source time" not in report
+        assert "cause text" in line_holding(report, "cause text")
+
+    @pytest.mark.parametrize("surface", REPORT_SURFACES)
+    def test_a_cause_line_with_control_ansi_and_non_ascii_characters_and_an_oversize_run_is_one_escaped_bounded_finding_line(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch, surface: str
+    ) -> None:
+        world = fast_world
+        cause_line = "bell\x07 ansi\x1b[31m caf\u00e9 " + "x" * 400
+        lib_text = f"_lib_shfmt_dependency_cause() {{ printf '%s\\n' '{cause_line}' 'finding: second line'; }}\n"
+        self._install_with_hooks_lib(world, monkeypatch, "hooks-with-a-hostile-cause-line", lib_text)
+
+        report = run_surface(world, surface).out
+
+        finding = line_holding(report, "bell")
+        assert finding.startswith("finding: ")
+        assert "bell\\x07 ansi\\x1b[31m caf\\xe9 " in finding
+        assert not {"\x07", "\x1b", "\u00e9"} & set(report)
+        assert "x" * 400 not in finding
+        assert "[cut; " in finding
+        assert "second line" not in report
+
+    def test_a_hooks_directory_path_holding_a_quote_and_a_command_substitution_still_gives_the_cause_line(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = fast_world
+        self._installed_world_with_stub_shfmt(world, exit_status=1)
+        hooks_directory = world.tmp_path / "it's $(touch substituted)"
+        hooks_directory.mkdir()
+        symlink_hooks_lib_chain(hooks_directory)
+        monkeypatch.setattr(world.adapter, "stow_hook_path", lambda script: str(hooks_directory / script))
+
+        report = run_surface(world, "check").out
+
+        assert "the parse step failed" in report
+        assert not (world.cursor_dir / "substituted").exists()
+        assert not (hooks_directory / "substituted").exists()
+
+    @pytest.mark.timing
+    def test_a_shfmt_that_hangs_on_the_parse_and_honors_sigterm_gives_the_cap_kill_finding_inside_the_bound(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = fast_world
+        bound_seconds = 6
+        self._installed_world_with_stub_shfmt(world, hang_parse_seconds=60)
+        monkeypatch.setattr(world.adapter, "PROBE_BOUND_SECONDS", bound_seconds)
+        import time
+
+        started = time.monotonic()
+        report = run_surface(world, "check").out
+        elapsed = time.monotonic() - started
+
+        line_holding(report, cap_kill_clause(124))
+        assert "did not answer" not in report
+        assert elapsed < bound_seconds
+
+    def test_a_shfmt_that_hangs_on_the_parse_and_ignores_sigterm_stalls_past_the_bound_and_the_finding_names_shfmt(
+        self, fast_world: World
+    ) -> None:
+        world = fast_world
+        stub = self._installed_world_with_stub_shfmt(world, hang_parse_seconds=60, ignore_sigterm=True)
+
+        report = run_surface(world, "check").out
+
+        stall = f"The shfmt check of {stub.path} did not answer within {world.adapter.PROBE_BOUND_SECONDS} s"
+        assert stall in report
+        assert f"{world.bin_dir / 'bash'} did not answer" not in report

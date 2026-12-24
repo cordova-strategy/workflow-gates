@@ -20,10 +20,11 @@ BASH_FLOOR = (5, 2)
 # A project choice: how long one version or floor probe may run. The same bound ends every probe in every entry point.
 # It equals the 2-second probe cap in claude/.claude/hooks/check-python-floor.sh.
 PROBE_BOUND_SECONDS = 2
-# A project choice, equal to the timeout of the SessionStart check-python-floor.sh registration in claude/.claude/settings.json.
-CHECK_ENTRY_TIMEOUT_SECONDS = 10
+# A project choice: the sessionStart entry's worst case, which is the shim's 2-second stdin read (MIN_DEADLINE_SECONDS in
+# hook-shim.py), four probes at PROBE_BOUND_SECONDS, HOST_WALK_BOUND_SECONDS and 1 second of headroom.
+CHECK_ENTRY_TIMEOUT_SECONDS = 12
 # A project choice: how long the sessionStart entry's host walk may run.
-# With the stdin read and the three probes at their bound, it keeps the entry inside CHECK_ENTRY_TIMEOUT_SECONDS.
+# With the stdin read and the four probes at their bound, it keeps the entry inside CHECK_ENTRY_TIMEOUT_SECONDS.
 HOST_WALK_BOUND_SECONDS = 1
 # A project choice: a log past this size is renamed to the one older file kept.
 LOG_ROTATE_BYTES = 16 * 1024 * 1024
@@ -38,6 +39,9 @@ LOG_STATUS_READ_BYTES = 4 * 1024 * 1024
 LOG_STATUS_MAX_LINES = 50_000
 # A project choice: the longest escaped value printed for an event key or a field.
 PRINT_VALUE_MAX_CHARS = 200
+# A project choice: the longest escaped shfmt cause line printed. It must exceed the longest clause
+# `_lib_shell_parse_failure_clause` prints.
+CAUSE_LINE_MAX_CHARS = 400
 # The most digits one version field of a probe's first output line may hold, as hooks/_config.sh reads it.
 PROBE_VERSION_FIELD_MAX_DIGITS = 9
 
@@ -217,9 +221,12 @@ SELF_CHECK_INTERPRETER_KEYS = ("executable", "version", "isolated", "no_site")
 PROBE_PYTHON_PROGRAM = 'import sys; print("%d %d" % sys.version_info[:2])'
 QUERY_PYTHON_PROGRAM = "import json, sys; print(json.dumps([sys.executable, sys.prefix, sys.base_prefix]))"
 PROBE_BASH_PROGRAM = 'printf "%d %d\\n" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"'
+# The shfmt check: $1 is the hooks directory, and $2 and $3 are the parse cap and the version cap in seconds.
+# A failed source exits 1, because the check then did not run. _lib_shfmt_dependency_cause prints the cause line, if any.
+SHFMT_CHECK_BASH_PROGRAM = '. "$1/_lib.sh" >/dev/null 2>&1 || exit 1; _lib_shfmt_dependency_cause "$2" "$3"'
 
 # The tools `install` records after python3, in order. `timeout` or `gtimeout` joins at its place, and `gh` only when present.
-RECORDED_TOOLS = ("bash", "jq", "git", "ps", "sha256sum")
+RECORDED_TOOLS = ("bash", "jq", "git", "ps", "sha256sum", "shfmt")
 WRAPPER_CANDIDATES = ("timeout", "gtimeout")
 OPTIONAL_TOOLS = ("gh",)
 

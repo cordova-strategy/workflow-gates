@@ -61,10 +61,13 @@ CURSOR_ADAPTER_READING_TESTS = (
 )
 # test_cursor_adapter_translate.py (SCRIPTS_TESTS_DIR) runs parse-manifest-dependencies.py through
 # ask-new-dependency-disclosure.sh, which calls it, a subprocess read TestCrossDomainReadCompleteness cannot see.
+# The Cursor adapter's shfmt probe, which its report tests in SCRIPTS_TESTS_DIR run, starts shell-syntax-tree.py through
+# _lib.sh's _lib_shfmt_dependency_cause, a subprocess read the same way.
 # The row selects the whole SCRIPTS_TESTS_DIR, as the hooks-dir shell-script row does,
 # so a later scripts test that runs the helper is covered too.
 HOOK_HELPERS_RUN_BY_SCRIPTS_TESTS = (
     "claude/.claude/hooks/parse-manifest-dependencies.py",
+    "claude/.claude/hooks/shell-syntax-tree.py",
 )
 SKILLS_DIR = "claude-skills/skills"
 SKILLS_TESTS_DIR = "claude-skills/skills/tests"
@@ -324,8 +327,12 @@ HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS: frozenset[str] = frozenset({
     "claude/.claude/hooks/tests/_cursor_payloads.py",
     "claude/.claude/hooks/tests/_cursor_adapter_namespace.py",
     "claude/.claude/hooks/tests/_cursor_identity_fixtures.py",
+    "claude/.claude/hooks/tests/_shell_parse_expectations.py",
+    "claude/.claude/hooks/tests/_shell_syntax_tree_runners.py",
+    "claude/.claude/hooks/tests/test_bash_floor.py",
     "claude/.claude/hooks/tests/test_config_lib.py",
     "claude/.claude/hooks/tests/test_review_ledger_script.py",
+    "claude/.claude/hooks/tests/test_shell_dialect.py",
 })
 
 # HOOKS_TESTS_DIR test files that import CONFIG_MODULE by name.

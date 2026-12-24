@@ -2006,8 +2006,9 @@ class TestSelectPytestTargets:
     )
     def test_remaining_hooks_tests_modules_select_scripts_tests_importers(self, changed_path):
         """The package-marker and conftest
-        HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS members. Each test-module
-        member has a dedicated test:
+        HOOKS_TESTS_MODULES_IMPORTED_BY_SCRIPTS_TESTS members. Of the
+        test-module members, only test_config_lib.py and
+        test_review_ledger_script.py have a dedicated test:
         test_hooks_tests_module_imported_by_scripts_tests_selects_its_importers
         and test_review_ledger_script_test_change_selects_review_ledger_lib_test.
         Without this coverage, a member dropped from the row or retyped to a

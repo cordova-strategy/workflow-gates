@@ -24,6 +24,7 @@ from helpers import (
 
 from ._lib_sh_helpers import _LIB_SH
 from ._shell_parse_expectations import (
+    BELOW_FLOOR_CLAUSE,
     CLEAN_COMMAND_TREE,
     INVALID_BASH_CLAUSE,
     NO_PYTHON3_OR_AWK_CLAUSE,
@@ -55,10 +56,6 @@ _BELOW_FLOOR_STATUS = 10
 _NO_PYTHON3_STATUS = 127
 _MODULE_NOT_LINKED_STATUS = 2
 _CAP_KILL_STATUSES = (124, 137, 143)
-
-_BELOW_FLOOR_LINE = (
-    f"shfmt {SHFMT_BELOW_FLOOR_VERSION} is older than the shfmt {SHFMT_FLOOR_VERSION} these hooks require"
-)
 
 # Every cause text a status class can print, so a case can show a line holds the text for its own status and no other.
 _PROBE_CLAUSES = {
@@ -301,7 +298,7 @@ class TestTheVersionCompare:
 
         assert probe.returncode == _PROBE_MISMATCH_STATUS, probe.stderr
         assert cause.returncode == _BELOW_FLOOR_STATUS, cause.stderr
-        assert cause.stdout == f"{_BELOW_FLOOR_LINE}\n"
+        assert cause.stdout == f"{BELOW_FLOOR_CLAUSE}\n"
         assert PROBE_MISMATCH_CLAUSE not in cause.stdout
 
     @pytest.mark.usefixtures("real_shfmt")
@@ -318,7 +315,7 @@ class TestTheVersionCompare:
 
         assert (probe.returncode, probe.stdout) == (0, ""), probe.stderr
         assert cause.returncode == _BELOW_FLOOR_STATUS, cause.stderr
-        assert cause.stdout == f"{_BELOW_FLOOR_LINE}\n"
+        assert cause.stdout == f"{BELOW_FLOOR_CLAUSE}\n"
 
     @pytest.mark.usefixtures("real_shfmt")
     def test_a_version_at_the_floor_with_a_passing_probe_yields_nothing(self, tmp_path: Path) -> None:
@@ -380,7 +377,7 @@ class TestWithNoCapTool:
     @pytest.mark.parametrize(
         ("version_line", "expected_status", "expected_stdout"),
         [
-            pytest.param(SHFMT_BELOW_FLOOR_VERSION, _BELOW_FLOOR_STATUS, f"{_BELOW_FLOOR_LINE}\n", id="below-the-floor"),
+            pytest.param(SHFMT_BELOW_FLOOR_VERSION, _BELOW_FLOOR_STATUS, f"{BELOW_FLOOR_CLAUSE}\n", id="below-the-floor"),
             pytest.param(
                 SHFMT_FLOOR_VERSION, _PROBE_MISMATCH_STATUS, f"{PROBE_MISMATCH_CLAUSE}\n", id="a-mismatching-tree"
             ),
@@ -420,7 +417,7 @@ class TestNoToolTextReachesTheCauseLine:
         cause = _run_cause(tmp_path, path)
 
         assert cause.returncode == _BELOW_FLOOR_STATUS, cause.stderr
-        assert cause.stdout == f"{_BELOW_FLOOR_LINE}\n"
+        assert cause.stdout == f"{BELOW_FLOOR_CLAUSE}\n"
         assert STDERR_MARKER not in cause.stdout + cause.stderr
 
     def test_a_marker_in_a_failing_stubs_stderr_does_not_reach_the_line(self, tmp_path: Path) -> None:

@@ -31,6 +31,7 @@ from .core import (
     SELF_CHECK_INTERPRETER_KEYS,
     SELF_CHECK_NAMES,
     SELF_CHECK_SUBCOMMAND,
+    SHFMT_CHECK_BASH_PROGRAM,
     STATE_DIR_NAME,
     STOW_FIX_SENTENCE,
     TOOL_PATH_CONDITION_TEXT,
@@ -47,7 +48,7 @@ from .core import (
     stow_adapter_path,
     stow_shim_path,
 )
-from .hooks_json import bounded_text
+from .hooks_json import bounded_text, escape_text
 
 # --- probes and tools ---
 
@@ -105,11 +106,31 @@ def bash_floor_status(path, *, environment=None):
     return floor_status(path, BASH_FLOOR, ["--noprofile", "--norc", "-c", PROBE_BASH_PROGRAM], environment=environment)
 
 
+def shfmt_check_status(bash_path, hooks_directory, *, environment):
+    """(exit status, first stdout line) of the hooks' shared shfmt check run under `bash_path`.
+
+    The two caps are half the probe bound each, so a hung parse whose child honors SIGTERM ends with its cause line inside the
+    bound. Raises ProbeStalled past the bound and OSError when bash cannot start."""
+    # `timeout` reads a cap of 0 as no cap, so PROBE_BOUND_SECONDS must stay at 2 or more.
+    cap_seconds = str(PROBE_BOUND_SECONDS // 2)
+    arguments = ["--noprofile", "--norc", "-c", SHFMT_CHECK_BASH_PROGRAM, "bash", hooks_directory, cap_seconds, cap_seconds]
+    return run_probe(bash_path, arguments, environment=environment)
+
+
 def stall_text(path, command_name):
     return (
         f"{path} did not answer within {PROBE_BOUND_SECONDS} s. A first run after an install or a boot can be slow, "
         f"and re-running `{command_name}` is the first step. If the stall repeats, run {path} from your own terminal "
         "to see what holds it."
+    )
+
+
+def shfmt_stall_text(shfmt_path, command_name):
+    shown_path = escape_text(shfmt_path)
+    return (
+        f"The shfmt check of {shown_path} did not answer within {PROBE_BOUND_SECONDS} s. A first run after an install or a "
+        f"boot can be slow, and re-running `{command_name}` is the first step. If the stall repeats, run {shown_path} "
+        "from your own terminal to see what holds it."
     )
 
 
@@ -543,7 +564,7 @@ def choose_wrapper():
 
 
 def order_wrapper_in(tool_paths, wrapper):
-    """The tool paths with the wrapper after `sha256sum`, the position the record lists it in."""
+    """The tool paths with the wrapper after the last of RECORDED_TOOLS, the position the record lists it in."""
     name, path = wrapper
     ordered = dict(tool_paths)
     ordered[name] = path

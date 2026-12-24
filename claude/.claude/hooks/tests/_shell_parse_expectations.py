@@ -48,6 +48,9 @@ NOT_LINKED_CLAUSE = "the projection module shell-syntax-tree.py is not linked in
 # A floor change moves SHFMT_FLOOR_VERSION, _config.sh's three _SHFMT_FLOOR_* assignments and tests.yml's pin together.
 SHFMT_FLOOR_VERSION = "3.14.0"
 SHFMT_BELOW_FLOOR_VERSION = "3.13.9"
+BELOW_FLOOR_CLAUSE = (
+    f"shfmt {SHFMT_BELOW_FLOOR_VERSION} is older than the shfmt {SHFMT_FLOOR_VERSION} these hooks require"
+)
 
 
 def cap_kill_clause(status: int) -> str:

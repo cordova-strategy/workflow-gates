@@ -313,7 +313,7 @@ class TestPrerequisitesAndContract:
         assert world.snapshot() == before
 
     @pytest.mark.parametrize("surface", ["check", HOOK_ENV_SURFACE])
-    @pytest.mark.parametrize("tool", ["python3", "bash", "jq", "sha256sum"])
+    @pytest.mark.parametrize("tool", ["python3", "bash", "jq", "sha256sum", "shfmt"])
     def test_a_report_names_a_tool_the_hooks_path_resolves_no_longer_and_names_none_before_it_vanishes(
         self, fast_world: World, monkeypatch: pytest.MonkeyPatch, surface: str, tool: str
     ) -> None:
@@ -545,6 +545,7 @@ class TestProbeBound:
         headroom_seconds = 1
         walk_calls = [call for call in calls if shim.HOST_WALK_PROGRAM in call["argv"]]
         probe_calls = [call for call in calls if call not in walk_calls]
+        shfmt_check_calls = [call for call in probe_calls if world.adapter.SHFMT_CHECK_BASH_PROGRAM in call["argv"]]
 
         worst_case = (
             shim.MIN_DEADLINE_SECONDS
@@ -552,7 +553,8 @@ class TestProbeBound:
             + sum(call["timeout"] for call in walk_calls)
         )
 
-        assert probe_calls, "the sessionStart check ran no probe, so the count below would pass vacuously"
+        assert len(shfmt_check_calls) == 1, "the shfmt check's probe is one of the entry's probes"
+        assert len(probe_calls) == 4, "the python3 floor, bash floor, wrapper version and shfmt check probes"
         assert [call["timeout"] for call in walk_calls] == [world.adapter.HOST_WALK_BOUND_SECONDS]
         assert entry.entry["timeout"] == world.adapter.CHECK_ENTRY_TIMEOUT_SECONDS
         assert worst_case + headroom_seconds <= world.adapter.CHECK_ENTRY_TIMEOUT_SECONDS
@@ -623,7 +625,18 @@ class TestProbeBound:
             assert call["stdin"] == subprocess.DEVNULL
             assert call["timeout"] == world.adapter.HOST_WALK_BOUND_SECONDS
             assert call["cwd"] == str(world.cursor_dir)
-        calls = [call for call in calls if call not in walk_calls]
+        hooks_path = world.adapter.load_shim().hook_environment(world.install_record())["PATH"]
+        shfmt_check_calls = [call for call in calls if world.adapter.SHFMT_CHECK_BASH_PROGRAM in call["argv"]]
+        assert len(shfmt_check_calls) == (0 if surface == "status" else 1), surface
+        for call in shfmt_check_calls:
+            # The caps are half the probe bound each, so a hung call that honors SIGTERM ends inside the bound.
+            half_bound = str(world.adapter.PROBE_BOUND_SECONDS // 2)
+            assert call["argv"][-3:] == [str(world.home / ".claude" / "hooks"), half_bound, half_bound]
+            assert call["stdin"] == subprocess.DEVNULL
+            assert call["timeout"] == world.adapter.PROBE_BOUND_SECONDS
+            assert call["cwd"] == str(world.cursor_dir)
+            assert call["env"].get("PATH") == hooks_path
+        calls = [call for call in calls if call not in walk_calls and call not in shfmt_check_calls]
         probed = {(os.path.basename(call["argv"][0]), call["argv"][-1]) for call in calls}
         expected = (
             set()
@@ -639,7 +652,6 @@ class TestProbeBound:
             assert call["stdin"] == subprocess.DEVNULL, call["argv"]
             assert call["timeout"] == world.adapter.PROBE_BOUND_SECONDS, call["argv"]
             assert call["cwd"] == str(world.cursor_dir), call["argv"]
-        hooks_path = world.adapter.load_shim().hook_environment(world.install_record())["PATH"]
         bare_probes = [call for call in calls if call["env"].get("PATH") == hooks_path]
         assert len(bare_probes) == (0 if surface == "status" else 2), surface
         python_probes = [call for call in calls if call["argv"][-1] == world.adapter.PROBE_PYTHON_PROGRAM]

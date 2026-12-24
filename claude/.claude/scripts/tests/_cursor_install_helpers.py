@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, ambient_umask
+from helpers import CLAUDE_DIR, ambient_umask, require_shfmt
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -31,7 +31,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     write_sh_script,
 )
 
-RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum")
+RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum", "shfmt")
 
 
 @dataclass
@@ -92,7 +92,11 @@ class World:
 
 
 def make_tool_bin(tmp_path: Path) -> Path:
-    """A bin directory holding python3 (the base interpreter, so it is no virtual environment) and every other recorded tool."""
+    """A bin directory holding python3 (the base interpreter, so it is no virtual environment) and every other recorded tool.
+
+    Its shfmt is the real build, so a report's shfmt check passes with no finding.
+    A test that needs another shfmt replaces the link with `replace_tool` or `write_stub_shfmt`."""
+    require_shfmt()
     directory = symlink_bin_dir(tmp_path, *RECORDED_AFTER_PYTHON, wrapper_name(), dirname="bin")
     (directory / "python3").symlink_to(os.path.realpath(sys.executable))
     return directory
