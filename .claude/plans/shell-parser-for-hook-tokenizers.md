@@ -141,7 +141,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
    - **Its stdout.** python3 can print words before shfmt's status is known, so the output holds usable words only on status 0. Every caller captures it with `$(...)` and discards it on a nonzero status. `_lib_command_words` prints what it captured only on status 0, so its "nonzero with nothing printed" contract (`_lib.sh:2561`) still holds.
    - **`_LIB_SHFMT_ARGV`** is a named array, which PR 1a adds. Every test that runs real shfmt takes its argv by sourcing `_lib.sh`, so no test parses with a command the gates do not run. PR 2's Python copy is Design item 2's.
    - **`_lib_shell_parse_failure_clause STATUS`** gives each status its wording. It is today's `_lib_command_words_failure_clause`, renamed in PR 1b because the worktree gate uses it from PR 2 on. Every clause names a cause, so no parse failure denies without one (row 76).
-     - A clause states the cause only. It carries no instruction, no "this gate" wording and no citation, so the SessionStart hook and the Cursor report reuse it unchanged (row 103). Today's not-linked clause at `_lib.sh:2600` loses its "stop and ask" tail.
+     - A clause states the cause only, 9's excepted. It carries no instruction, no "this gate" wording and no citation, so the SessionStart hook and the Cursor report reuse it unchanged (row 103). Today's not-linked clause at `_lib.sh:2600` loses its "stop and ask" tail.
      - The clause for 3 says shfmt rejected the command as invalid bash, or that the command holds a carriage return, which shfmt reads differently from bash (row 118). It drops today's xargs and 2 MiB wording.
      - The oversize clause, for 7, names the cap.
      - The clause for 4 says the parse found no command words to check, as in a command of only comments or scalar assignments. It names no tokenizer. An array assignment yields words (row 157).
@@ -149,7 +149,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - The clauses for 5 and 6 name a tree the module does not recognize and a shfmt not on PATH.
      - The clauses for 2 and 127 also name the extraction step's awk, because the source-path extractors return awk's own status through the same deny reason (`_lib.sh:2643-2648`, `:2661-2666`). The clause for 2 names a fault in the projection module or awk. The clause for 127 names a python3 or awk not on PATH or not runnable.
      - The cap-kill clause says shfmt or python3 was killed by the parse cap or a signal.
-     - The clause for 9, the probe's mismatch (Design item 12), says shfmt's tree for a known command no longer projects to the expected words.
+     - The clause for 9, the probe's mismatch (Design item 12), says shfmt's tree for a known command no longer projects to the expected words. It also states the consequence: the hooks keep running on this build and can miss a file a command passes by a flag (rows 103, 175). Dispatch 5 adds that part to the committed clause.
      - Any other status takes the default clause: a tool in the parse or extraction step failed, with its exit status. It names python3, its cap wrapper, awk, and the temp file awk's here-string can need, as today's default arm names python3, awk and that temp file (`_lib.sh:2608`). It drops that arm's "check that each runs" instruction.
    - **`_lib_shell_parse_deny_tail STATUS WORKAROUND`** prints the instruction that follows a clause in a deny. WORKAROUND is `with-file-workaround` or `without-file-workaround`. It is the one home of the status-to-tail mapping: `_lib_command_words_deny_reason` and PR 2's worktree gate both call it, and neither holds a case statement of its own (staff-platform-engineer round 10 R3).
      - One precedence rule comes first. When the module is not linked, the tail is the tool-fault sentence alone, whatever the status, 3 and 7 included. `_lib_shell_parse` returns those two before it consults the link, and the clause then names the unlinked module, which no rewrite of the command fixes. Today's reason omits the workaround in that case too (`_lib.sh:2625`).
@@ -223,10 +223,11 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
        - The other kinds are parameter, command, arithmetic and process substitutions, `$'...'`, `$"..."` and extglobs.
        - An extglob whose pattern holds a substitution marker never reaches flattening, because the strict check denies it.
        - So `--body-file="$F"` yields `--body-file=` and the placeholder, `-f body=@"$F"` yields `body=@` and the placeholder, and `$HOME/bin/git` keeps its `/git` suffix (row 9).
-       - A caller extracts a path holding the placeholder and denies it as unreadable, as it denies a literal `$F` today (row 28). The deny's text, one rule per item (row 161):
-         - It names the surface and flag.
-         - It says the path holds text the gate does not expand, such as a variable, a substitution or `$'...'` quoting.
-         - It asks for a literal path to a file whose final content an earlier Bash call wrote, because the gate reads the file before the command runs.
+       - A caller extracts a path holding the placeholder and denies it as unreadable, as it denies a literal `$F` today (row 28). The deny's text, one rule per item (rows 161, 176):
+         - It names the surface whose check failed and the extractor's flag label, and says the gate read a value those flags passed in this Bash call as a path. It does not say the surface's own command passed the flag, because the extractors read the flags of every command in the call.
+         - It says the value holds text the gate does not expand, such as a variable, a substitution or `$'...'` quoting, so no file can be located and scanned.
+         - Its first remedy covers a flag that belongs to another chained or substituted command: run that command in its own Bash call. Row 161's answer does not cover it (row 176).
+         - Its second remedy covers a command that does read the value as a file: pass a literal path to a file whose final content an earlier Bash call wrote, because the gate reads the file before the command runs.
          - It does not show the placeholder.
          - It names no file to create.
        - `_lib_unexpanded_path_deny_reason SURFACE FLAGS` words that deny for the three gates' seven unreadable-path sites. `_lib.sh` holds the placeholder text as `_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER`, and a contract test pins it equal to the module's `EXPANSION_PLACEHOLDER`, under CLAUDE.md's small-duplicated-value exception.
@@ -372,21 +373,40 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
 6. **`install.sh` and the shared floor (PR 1b).**
    - `claude/.claude/hooks/_config.sh` holds the floor beside the python3 floor, because `install.sh` and the shared shfmt check (Design item 12) both compare with it (row 81).
      - It adds `_SHFMT_FLOOR_MAJOR`, `_SHFMT_FLOOR_MINOR` and `_SHFMT_FLOOR_PATCH` (3, 14, 0), `_shfmt_version_meets_floor` and `_shfmt_floor_status [RUNNER...]`, modeled on `_python_version_meets_floor` and `_python3_floor_status` (`_config.sh:70-113`).
-     - `_shfmt_floor_status` reads the first `X.Y.Z` in `shfmt --version`, with or without a leading `v`, and compares it field by field. It returns 0 at or above the floor and 1 below it, printing the validated version for both. It returns 2, printing nothing, when shfmt is missing or prints no readable version.
-     - Each field is 1 to 9 digits and compared in base 10, as the python3 and git checks do.
-   - A new `shfmt-floor-check` block in `install.sh` goes between INSTALL_TEST_FIXTURE markers, after the git floor block and before the first `$HOME` mutation at `install.sh:138`. It calls `_shfmt_floor_status`.
-   - A missing shfmt exits 1 with these install routes, and the message notes that distro packages can be older:
-     - Homebrew.
-     - The mvdan/sh release binary at the floor, checked by comparing the download's SHA-256 with the digest `gh release verify v<floor> -R mvdan/sh` lists. The message takes the version from `_config.sh`'s floor constants, so a bump edits no message. What each source proves stays in the pin step's comment in `tests.yml` alone (Design item 7, rows 40, 141).
-     - `go install mvdan.cc/sh/v3/cmd/shfmt@v<floor>`, never `@latest`, with `$(go env GOPATH)/bin` on the PATH Claude Code starts with.
-   - A version below the floor exits 1.
-   - When no version is readable, a notice names the resolved shfmt, says its version could not be read, and says the hooks deny any syntax tree they do not recognize. The install then continues (rows 33-34).
-   - Every failure prints `shfmt resolved on PATH: <path>`, or "none found".
-   - Every failure tells the human to re-run `./install.sh` and restart Claude Code, so its hooks resolve the same shfmt.
-   - Every failure cites `README.md` § "Requirements". The python3 and git blocks set that precedent (`install.sh:84-99`, `:125-135`).
-   - Success prints one line naming the resolved shfmt and the same restart advice, as the bash floor check does at `install.sh:31`.
+     - `_shfmt_floor_status` reads the first `X.Y.Z` in `shfmt --version`, with or without a leading `v`, and compares it field by field. It returns 0 at or above the floor and 1 below it, printing the validated version for both. It returns 2, printing nothing, when shfmt is missing, exits nonzero or prints no readable version.
+     - Each field is 1 to 9 digits and compared in base 10, as the python3 and git checks do. A prerelease of the floor, such as `3.14.0-rc.1`, reads as meeting it. Reading it as below would add prerelease ordering to a compare that shows compatibility and not integrity, since the version is what the binary says of itself. The strict check still holds a prerelease's tree to the known shape on every parse (Design item 12).
+   - A new `shfmt-floor-check` block in `install.sh` goes between INSTALL_TEST_FIXTURE markers, after the git floor block and before the first `$HOME` mutation. It calls `_shfmt_floor_status`. Its outcomes, one per item:
+     - shfmt at or above the floor: one line names the version, the resolved path and the restart advice, as the bash floor check does at `install.sh:31`.
+     - No shfmt on PATH: exit 1.
+     - A version below the floor: exit 1.
+     - A `shfmt --version` that exits nonzero: exit 1, because that binary cannot run (row 33). `_shfmt_floor_status` returns 2 for this case and the next, so the block runs `shfmt --version` once more to read its exit status.
+     - A `shfmt --version` that exits 0 with no readable version: a notice on stderr, and the install continues (rows 33-34).
+   - Every failure prints these, one per item:
+     - `shfmt resolved on PATH: <path>`, or "none found".
+     - The install routes below, with a warning that a distro package can be older than the floor.
+     - The last steps: confirm with `shfmt --version`, re-run `./install.sh`, and restart Claude Code, so its hooks resolve the same shfmt.
+     - A cite of `README.md` § "Requirements". The python3 and git blocks set that precedent (`install.sh:84-99`, `:125-135`).
+   - The install routes. Each versioned route takes its version from `_config.sh`'s floor constants, so a bump edits no message. One route per item:
+     - Homebrew: `brew install shfmt` installs Homebrew's current shfmt, which can be newer than the floor. So the route says to use the release binary at the floor if a hook later reports an unrecognized tree, a failed parse step or changed probe words, the causes of statuses 5, 8 and 9.
+     - The mvdan/sh release binary at the floor. The human downloads the asset for their OS and architecture and compares its SHA-256 with the digest `gh release verify v<floor> -R mvdan/sh` lists for it. They then save it as `shfmt`, because the asset carries another name, make it executable, and put its directory on PATH. What each source proves stays in the pin step's comment in `tests.yml` alone (Design item 7, rows 40, 141).
+     - `go install mvdan.cc/sh/v3/cmd/shfmt@v<floor>`, never `@latest`. It writes to the directory `go env GOBIN` prints. When that prints nothing, it writes to the `bin` directory under `go env GOPATH`, or under its first entry when that lists several [verified: `go help gopath`, "The first element of this list is used to set the default module cache and binary install directory locations"]. That directory goes on PATH.
+   - PATH placement, one sentence for all three routes, Homebrew included: the directory goes on the PATH Claude Code starts with, ahead of the resolved shfmt when one resolves, because an older binary found first ends in the same failure. As committed, only the last two routes carry it, so Dispatch 5 moves it after the routes.
+   - The message keeps its routes short, because a failed install must read on its own. The README's `shfmt` bullet is the one home of the rest (Design item 9), one fact per item:
+     - Prerequisites, one route per item:
+       - Homebrew: `brew` itself.
+       - The release binary: a `gh` that has `gh release verify` and is logged in. The bullet gives the check, `gh release verify --help`, not a version number, because no source read here says which `gh` version added it [unverified]. Without a login, the command exits 4 [verified: `gh release verify`'s manual page, gh 2.103.3]. A reader who has neither takes another route.
+       - `go install`: a Go toolchain.
+     - The digest compare: `sha256sum --check` with the listed digest, so no one compares 64 characters by eye.
+     - The binary's directory: one that holds only shfmt and that only the user can write to, because every program in a directory early on PATH also runs in place of the hooks' own `git`, `jq` or `python3`.
+   - Set aside for the release-binary route: `gh release verify-asset v<floor> <file>`, which checks a downloaded file against the release attestation in one step [verified: its manual page, gh 2.103.3]. It would replace the hand compare. No run has confirmed it on this release, while row 40 records `gh release verify` passing there. A later change can adopt it once a run confirms it.
+   - The notice for an unreadable version holds these, one per item:
+     - The check cannot confirm the floor, and the resolved path.
+     - What the hooks deny on: a tree the module does not recognize, or a failed parse step. It leaves out changed probe words, because no gate runs the probe (Design item 12).
+     - The next step: run `shfmt --version` by hand. If that errors or shows a version below the floor, install by one of the routes and re-run `./install.sh`. Otherwise restart Claude Code.
+     - The same routes.
+   - Nothing repeats that notice at the end of the install. Only the Claude Code version warning is printed again there. The SessionStart check judges a build with no readable version by its probe at each start (Design item 11).
    - shfmt stays out of the generic presence loop at `install.sh:35-43`. That loop's "system package manager" advice would send apt users below the floor (Given 3).
-   - The missing-cap-tool warning at `install.sh:1052`, which names only jq and git checks, adds that the hooks' command parse then runs uncapped, so a hung shfmt or python3 stalls each gated command until the harness's hook timeout (row 111).
+   - The missing-cap-tool warning in `install.sh`, which at the merge base names only jq and git checks, adds that the hooks' command parse then runs uncapped, so a hung shfmt or python3 stalls each gated command until the harness's hook timeout (row 111).
 7. **CI (PR 1a, with its floor check in PR 1b).**
    - An "Install the pinned shfmt binary" step, id `pin-shfmt`, runs in both legs after the stow step, under `if: steps.detect.outputs.changed == 'true'`. Its env holds `CI_SHFMT_VERSION: "3.14.0"`, the floor build (row 62), and `CI_SHFMT_SHA256`, an in-repo literal digest (row 38).
      - A one-line comment says why it runs in both legs, unlike the zsh step, `pin-zsh`: a `timing` case that parses with shfmt then finds the pinned build, as a parallel-leg case does. The cost is one download per leg (staff-platform-engineer round 15 R2).
@@ -415,7 +435,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
        - It carries no build-provenance attestation, so nothing ties the binary to a source build.
        - A Go checksum database match proves the tag's source, not the binary, so it is never a comparison for the asset's digest. A source build (row 38) would prove the tag's source, which the release attestation does not.
      - They say the binary's build is unproven, because nothing stronger held at the pin.
-     - They say a bump runs `gh release verify` and `gh attestation verify` again and moves the floor too. A release whose attestation does not verify, or lists no digest for the asset, also changes the verification route `install.sh`'s message gives (Design item 6).
+     - They say a bump runs `gh release verify` and `gh attestation verify` again and moves the floor too. A release that fails `gh release verify`, or for which it lists no digest for the asset, also changes the release-binary route (Design item 6). `gh attestation verify` already fails at v3.14.0, so its failure alone changes nothing (row 40). Dispatch 5 gives the bump list's steps.
    - The version-report step at `tests.yml:205-211` adds `bash --version | head -n 1`, and its name and comment name bash. With the pin step's `shfmt --version`, a CI-only failure names both builds.
    - `test_shfmt_floor.py`, modeled on `test_git_floor.py`, checks these. PR 1a creates it with every check but the first, and PR 1b adds the first with the floor it reads:
      - The pin equals the floor in `_config.sh`.
@@ -435,6 +455,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - The program sources `_lib.sh` with that source's output discarded, and exits nonzero when the source fails.
      - Any nonzero exit, or any printed line, becomes a finding. Its text is the first line, or a fixed line naming the shfmt check and its exit status when that line is empty. A broken hooks directory therefore yields a finding, not a pass (row 76).
      - A finding for a below-floor shfmt or a failed probe cites `docs/hooks.md` § "Gate deadlock recovery", then tells the user to re-run the adapter's `install` and relaunch Cursor once shfmt is fixed. The hooks' PATH holds only the directories `install` recorded, so a fix that moves shfmt reaches the hooks only through `install`.
+     - No finding claims that a hook denies a command, so the report needs no branch on the status. The below-floor line already states a version requirement (Design item 11), and status 9's clause states its consequence from Dispatch 5 on (Design item 1, row 175).
    - That probe runs through `run_probe` (`tools.py:55-74`), from the adapter's probe directory under `PROBE_BOUND_SECONDS`, as the python3 and bash probes do.
      - It passes a parse cap and a version cap of half `PROBE_BOUND_SECONDS` each, computed from that constant in code. A hang in either call whose child honors SIGTERM then ends with its cause line inside the bound (row 110).
      - A stall past the bound, such as a child that ignores SIGTERM through the 2-second kill grace, reports that the shfmt check did not answer, naming shfmt rather than bash.
@@ -450,6 +471,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
    - **What denies.** Each deny names its cause, tells the agent to stop and ask, and cites the recovery entry below. Other gates and tools are unaffected.
      - From PR 1b, the three redaction gates deny every command that reaches their parse (row 20):
        - Every `git commit` inside a work tree, through `deny-pii-in-commits.sh`, and through `deny-private-project-refs.sh` too when the staged diff is non-empty.
+       - A `git rebase`, `git merge`, `git cherry-pick` or `git revert` with `--continue`, on the same terms, because both gates treat it as a commit (`_lib_command_concludes_commit`). Its deny names `git commit` as the command.
        - `gh pr create` and `gh pr edit`, through `deny-private-project-refs.sh` and `deny-escaped-backticks-in-pr-body.sh`.
        - `gh issue create`, `gh issue comment` and `gh issue edit`, through `deny-private-project-refs.sh`.
        - A mutating `gh api` call, through `deny-private-project-refs.sh`.
@@ -462,10 +484,11 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
    - **Recovery.** The human installs shfmt in a separate terminal, re-runs `./install.sh`, and restarts Claude Code. A Cursor user also re-runs the adapter's `install` and relaunches Cursor.
    - **No fallback.** Nothing falls back to the old tokenizers (row 35).
    - **Text changes.** PR 1b makes three that carry the warning (row 49):
-     - `README.md:134` widens from a change that raises the bash or Claude Code floor to any change that raises a floor or adds a required tool. A new `shfmt` bullet in § "Requirements" states the floor, the install routes, that the hooks which parse commands deny without it, and that `check-hook-dependencies.sh` warns at session start, as the Python bullet at :116 says for python3. It names no gate and cites the recovery entry, so PR 2 leaves `README.md` alone.
+     - `README.md:134` widens from a change that raises the bash or Claude Code floor to any change that raises a floor or adds a required tool. A new `shfmt` bullet in § "Requirements" opens with the floor, as "**`shfmt` version:** shfmt 3.14.0 or newer", the shape the git bullet has and the floor case reads (Verification 6). It then states the install routes, that the hooks which parse commands deny without it, and that `check-hook-dependencies.sh` warns at session start, as the Python bullet at :116 says for python3. It names no gate and cites the recovery entry, so PR 2 leaves `README.md` alone.
+       - The bullet is the one home of each route's detail, the prerequisites and PATH placement included (Design item 6). The recovery entry and the CHANGELOG point to it.
        - The bullet also gives the zsh note, both directions row 106 records: the hooks parse commands as bash, so a zsh-only command denies, and a command zsh reads differently can be judged on words zsh never runs. It cites the decision file for the rest (rows 106, 141).
        - The `timeout` bullet at :115 gains one sentence (row 111): without `timeout` or `gtimeout`, a hung shfmt or python3 stalls each command a hook parses for the harness's 600-second hook timeout, and `check-hook-dependencies.sh` warns at session start.
-     - The CHANGELOG entry follows `CHANGELOG.md:666-678`: a bold lead, behavior bullets, then a `**Migration:**` bullet.
+     - The CHANGELOG entry follows the bash-floor entry, the one whose lead says macOS system bash 3.2 is no longer supported (`CHANGELOG.md:804-816` at this revision): a bold lead, behavior bullets, then a `**Migration:**` bullet.
        - Its behavior bullets, one fact each:
          - The zsh note, as the README bullet states it.
          - The cap-tool warning and the 600-second stall, as the README's `timeout` sentence states them.
@@ -474,16 +497,27 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
            - Authoring rule: the bullet cites `docs/hooks.md` § "Gate deadlock recovery" for other such text and carries no plan row cite (staff-product-engineer R4 of PR 1b's plan-review after code-review round 2).
          - The gates no longer see some flags the old tokenizer read, such as one in a heredoc fed to a shell or to `xargs`. A file or standard input such a flag passes to `git` or `gh` is then neither read nor rejected, so its content goes unscanned. Text typed in the command and a commit's diff are scanned as before. The gates waive the cut residual's shapes as constructions a cooperative agent does not write.
            - Authoring rules: the bullet cites `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md`'s cut residual and run-time argument residual, which describe them, and carries no plan row cite and no figure.
-         - A gated `gh` or `git commit` command whose quoted `$(...)` runs another command with a flag the gates read as a body source, such as `gh pr create --body "$(grep -F foo notes.txt)"`, now denies when no readable file has the name of that command's argument, naming it as a body-source file. When one exists, the gate scans it as well. The bullet's other text, then its authoring rule, one per sub-item:
+         - A gated `gh` or `git commit` command whose quoted `$(...)` runs another command with a flag the gates read as a body source, such as `gh pr create --body "$(grep -F foo notes.txt)"`, now denies when no readable file has the name of that command's argument, naming it as a body-source file. When one exists, the gate scans it as well, and a deny on its content can quote matching lines of it. The bullet's other text, then its authoring rule, one per sub-item:
            - The way through is to run the nested command in an earlier Bash call that writes its output to a file, then pass that file with `gh`'s `--body-file` or `git commit -F`. Do not create the named file, because it was never passed to `gh` or `git`.
-           - When that argument holds a variable, the deny names no file, and the same way through applies.
+           - When that argument holds a variable, the deny names no file and says to run the command that owns the flag in its own Bash call. That is the first half of the same way through.
            - Authoring rule: the bullet carries no plan row cite.
          - The gates now also read a source flag written against an array's opening paren, as in `extra=(--body-file "$f")`. Spaced arrays and `for` lists were read before. So that array passed as `gh pr create "${extra[@]}"` now denies where it passed before, because the gates do not expand `$f`. The way through is a literal path to a file an earlier Bash call wrote. The bullet carries no plan row cite.
          - A compact array whose element only looks like a source flag, as in `grep_args=(-F needle)` before a `git commit`, can now deny naming a file `git` or `gh` never gets. Do not create it. The way through is to run the array and the command that uses it in a Bash call of their own. The bullet carries no plan row cite.
-       - Its migration note follows `CHANGELOG.md:673-678`: a "Before pulling" step, an "If you have already pulled" step, and the headless caveat `docs/hooks.md:560` gives for jq. It says "any `git commit`", not only one with staged changes, names the gated `gh` subcommands rather than whole command families, and names the session-start notice.
+       - Its migration note follows the bash-floor entry's: a "Before pulling" step, an "If you have already pulled" step, and the headless caveat `docs/hooks.md:560` gives for jq.
+         - The "Before pulling" step gives these, one per item:
+           - Install shfmt at the floor or newer, with the floor written as a number.
+           - Debian's and Ubuntu's packages are older than the floor (Given 3).
+           - Check with `shfmt --version`.
+           - An absolute link to `README.md` § "Requirements" on the default branch, for the routes. A relative link or a bare file name would open the reader's checkout, which has no shfmt bullet before the pull.
+         - What denies without shfmt, one fact per item:
+           - Any `git commit`, not only one with staged changes.
+           - The gated `gh` subcommands, by name rather than as whole command families.
+           - `git rebase --continue`, and the merge, cherry-pick and revert forms. So a consumer finishes an operation in progress before pulling, or finishes it from a terminal.
+         - It names the session-start notice, which reports the cause at the next start.
+         - No test ties the entry's floor to the current one, because the entry records its date's floor.
        - One more migration step: a Cursor user re-runs the adapter's `install` and relaunches Cursor, because PR 1b changes `RECORDED_TOOLS` and the entry timeout.
      - `docs/hooks.md` § "Gate deadlock recovery" replaces the python3 paragraph at :592, which covers only the splitter, with an entry for the parse path, described next.
-   - **The recovery entry** is the one home of the parse path's diagnosis (row 77). The SessionStart notice, the Cursor report's shfmt finding and every parse-failure deny cite it. Its text carries no plan row cite, as the CHANGELOG bullets carry none, so the row cites in the items below are this plan's alone (staff-platform-engineer round 12 R7). Per status, it gives the diagnostic a human runs in a separate terminal, from the shell that launches Claude Code, and the fix:
+   - **The recovery entry** is the one home of the parse path's diagnosis (row 77). The SessionStart notice, the Cursor report's shfmt finding and every parse-failure deny cite it. Its text carries no plan row cite, as the CHANGELOG bullets carry none, so the row cites in the items below are this plan's alone (staff-platform-engineer round 12 R7). Every item that says to install shfmt, the release binary included, points to `README.md` § "Requirements" for the route, its prerequisites and the PATH placement, and restates none of them. Per status, the entry gives the diagnostic a human runs in a separate terminal, from the shell that launches Claude Code, and the fix:
      - 6, shfmt missing: `command -v shfmt`. Install shfmt at the floor, re-run `./install.sh`, and restart Claude Code.
      - 5, tree not recognized: `command -v shfmt`, `shfmt --version` and `printf 'echo a\n' | shfmt -ln bash --to-json`. Its outcomes, one per sub-item, each giving what the human sees, then the action, then the cause where one is stated (comment-discipline-reviewer R1 of PR 1b's plan-review after code-review round 2):
        - `shfmt --version` prints a version other than the floor's, or none: install the mvdan/sh release binary at the floor, because Homebrew installs only its current shfmt, or pull a claude-config fix.
@@ -517,11 +551,14 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - 127, python3 or awk missing or not runnable: `command -v python3` and `command -v awk`. The fix for python3 is the one `docs/hooks.md` § "Python version" gives.
      - 2, the module or the extraction step's awk faulted: the status-5 diagnostic piped into the hooks directory's `shell-syntax-tree.py words` under `python3 -I -S`, then `echo $?`. A nonzero exit is a module fault, so pull a claude-config fix. Exit 0 points at awk.
      - Any other status comes from python3, its cap wrapper, or the extraction step's awk and its here-string: run the status-2 diagnostic, and if it passes, check that awk runs and that `TMPDIR` is writable (`docs/hooks.md:590`).
-     - 9, the session-start probe's words changed: run the status-5 diagnostic. Install the mvdan/sh release binary at the floor, or pull a claude-config fix.
+     - 9, the session-start probe's words changed: run the status-5 diagnostic. Install the mvdan/sh release binary at the floor, or pull a claude-config fix. No gate denies on this status, because the probe runs only at session start and in the Cursor report (Design item 12). Until it is fixed, the hooks keep running on this build and can miss a file a command passes by a flag, so the item says to fix it before the next gated command (row 175).
+     - 10, shfmt below the floor: a version requirement that the same two checks report. `shfmt --version` shows the build. Install shfmt at or above the floor, re-run `./install.sh`, and restart Claude Code. What the hooks do on that build, one case per sub-item:
+       - Its parses succeed: no hook denies because of the version.
+       - Its parses also fail: each gated command denies under that failure's own status, such as 5 or 8. The same install fixes both.
      - The module not linked: re-run `./install.sh` from the claude-config checkout, the route the :592 paragraph gives today for the splitter.
      - The entry says the hooks and the SessionStart check run whichever shfmt the PATH Claude Code starts with resolves, from the session's working directory. A version-manager shim can therefore pick a different build per directory, as `docs/hooks.md:538` says for python3. § "Python version"'s hazards apply to the shfmt version call and probe too (Dispatch 5).
    - **Three ways out.** The entry gives these:
-     - A denied command runs from a terminal outside Claude Code.
+     - A denied command runs from a terminal outside Claude Code. That covers a rebase, merge, cherry-pick or revert already in progress, whose `--continue` the lockout denies too.
      - In a repo without the committed sentinel, the worktree gate's `.claude/worktree-optout` lifts its machine-level enforcement.
      - Rollback reverts the merge from such a terminal.
    - PR 1b writes the first and third ways out. PR 2 adds the second, and names `git pull` and `git revert` in the first.
@@ -553,8 +590,11 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
       - The shfmt binary's verification limit: the pin's digest shows the file is the asset the release published, with GitHub as the root of trust, and nothing ties it to a source build (row 40).
       - The fail-closed posture and the accepted lockout.
       - `check-hook-dependencies.sh` as the one place that diagnoses the parse path's dependencies (rows 76-77, 94), and the shared shfmt check it and the Cursor report both call (row 96).
-      - The strict check as the only guard against a re-encoded tree.
-      - An accepted residual: the gates run whichever shfmt the hooks' PATH resolves, so a shim or an earlier PATH entry can substitute a build `install.sh` never approved. The strict check bounds the tree's shape, not its fidelity to the command. `docs/hooks.md:538` accepts the same exposure for python3.
+      - The strict check as the only guard against a re-encoded tree, and as the command-time control. The version floor and the probe are advisory, and no gate consults either (Design item 12).
+      - An accepted residual, the shfmt build the gates run:
+        - The gates run whichever shfmt the hooks' PATH resolves, so a shim or an earlier PATH entry can substitute a build `install.sh` never approved. The strict check bounds the tree's shape, not its fidelity to the command.
+        - shfmt adds no new trust boundary. `docs/security-hardening.md` § "Limitations" already states that "Every hook trusts whatever binary its PATH resolves", `bash` included. `docs/hooks.md:538` records the shim case for python3.
+        - Whether a repository's settings `env` block can set that PATH for hooks is unconfirmed (row 101) [unverified].
       - Fidelity, one fact per item:
         - `_lib_shell_parse`'s carriage-return check covers a byte shfmt and bash read differently in every context (row 118).
         - The strict check's extglob condition denies a pattern holding `$(`, a backtick, `<(` or `>(`, because shfmt holds a pattern as text and the walker cannot reach a command inside it.
@@ -577,6 +617,11 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
           - That condition is the session's wording [unverified].
           - Nothing watches for such a release, because the drift job is cut (row 60). A pin bump's CI run sees only the release the pin lands on (Design item 7). A release the floor skips is a human's to watch.
           - The decision file gives the limit its own heading, holding the rule, its consequence in each gate, what narrows it and the revisit condition. Each gate's Known-gaps line cites that heading.
+          - The same heading, not a new one, also holds the wider class status 9 reports (row 175), one fact per item:
+            - A build whose tree passes the strict check can still project other words, as when it writes plain text another way.
+            - The redaction gates then keep running on that build, and can miss the content of a file a command passes by a flag. They still scan the command's own text and the staged diff.
+            - The SessionStart check and the Cursor report name it when the probe holds the changed construct. No gate does.
+            - The posture holds for now, and any shfmt release that yields status 9 reopens it. No engineer answer accepts it as permanent debt.
         - The empty-`Lit` over-deny, from the `Lit.Value` caveat, a separate limit beside the dropped-key one, one fact per item (row 24):
           - `ALWAYS_PRESENT_KEYS` lists `Lit.Value`, although shfmt omits it for an empty `Lit`.
           - So two valid shapes exit 5 and deny: an unquoted heredoc whose body holds a line-ending backslash continuation followed directly by an expansion, and an extglob that holds only a continuation, such as `echo @(\<LF>)` [verified: ciso-reviewer code-review round 6 R1; staff-backend-engineer code-review round 6 R1, plan-review round 21 R4].
@@ -692,7 +737,8 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
         - The gates read the words of a command nested in a quoted `$(...)` (row 108), so a nested command's flag that a gate's source-flag test matches reads as a source flag. `gh pr create --body "$(grep -F foo notes.txt)"` denies when no readable `foo` exists, and otherwise the gate also scans `foo`.
         - Nothing the merge base read goes unread, and the merge base allowed that command (row 144).
         - The way through is the CHANGELOG bullet's (Design item 9): run the nested command in an earlier Bash call that writes its output to a file, then pass that file with `gh`'s `--body-file` or `git commit -F`. Never create the named file.
-        - The deny's advice to create the file does not fit this case, and its text stays unchanged (row 153). When the nested flag's value is a variable, the deny takes row 161's wording instead, which names no file. Its advice, a file an earlier Bash call wrote, is the way through above (row 161).
+        - The deny's advice to create the file does not fit this case, and its text stays unchanged (row 153). When the nested flag's value is a variable, the deny takes the unexpanded-path wording instead, which names no file (row 161). That wording's first remedy, running the command that owns the flag in its own Bash call, is the first half of the way through above (Design item 2).
+        - When a readable `foo` exists, `deny-private-project-refs.sh` scans a file neither `gh` nor `git` receives. Its blocklist deny can then quote up to three lines of that file for each entry they match, so those lines enter the transcript, and its tracker-ID deny can quote the matching tokens. The gate's header records the blocklist echo in four bullets (`:220-227`), and Dispatch 5 keeps them. The PII gate prints labels for file content, not the content (ciso-reviewer R2, PR 1b code review round 4).
         - An array element can read as a source flag the same way. One fact per item:
           - A compact `o=(-F needle)` beside a gated command now reads `needle`, where the base's glued word did not, and the base read the spaced spellings too (row 157).
           - Its deny text stays unchanged (row 165).
@@ -713,10 +759,14 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
         - The vendor exposing a parsed form of the Bash command to hooks (Given 1).
         - A shfmt release that drops `--to-json` or re-encodes its output.
         - Evidence that cooperative agents write one of the cut residual's members.
-    - PR 1b adds a scope note to `command-text-gates-accept-quoted-text-over-deny.md` under its provenance line, not a supersession. The note says the redaction gates parse with shfmt and the quote-stripping command-text gates it covers are unchanged.
+    - PR 1b adds a scope note to `command-text-gates-accept-quoted-text-over-deny.md` under its provenance line, not a supersession. The note says these, one per item:
+      - The redaction gates parse with shfmt, and the quote-stripping command-text gates the entry covers are unchanged.
+      - `split-command-words.py`, which the entry's § "Why not a quote-aware tokenizer" names, is removed, and the redaction gates now read words through `shell-syntax-tree.py`.
+
+      The entry's dated body stays as written, that mention included, because it records what held on its date.
     - PR 2 widens both files to the worktree gate and the evaluator. The note gains one sentence: its nested-git argument does not reach the worktree gate, because shlex already kept quoted text whole (row 9).
     - Each affected gate's header Known-gaps records its waived residuals in the PR that introduces them, as `docs/hooks.md:43` and `:55` require. Each record is one line: the gap in one clause and a cite of its residual's heading in the decision file (row 141). A PR 1b test resolves that heading (Dispatch 5).
-      - PR 1b: the zsh residual, the cut residual beside it with its flush-comment class named, the placeholder decoy (Out of scope), the prefilter's continuation split, the quoted-text residual, the run-time argument residual and the dropped-key limit in `deny-pii-in-commits.sh`, `deny-private-project-refs.sh` and `deny-escaped-backticks-in-pr-body.sh`. The prefilter line lands in PR 1b, the PR that waives that pre-existing gap (row 123). The zsh line states the miss: a command the Bash tool runs as zsh is judged on bash's reading of it.
+      - PR 1b: the zsh residual, the cut residual beside it with its flush-comment class named, the placeholder decoy (Out of scope), the prefilter's continuation split, the quoted-text residual, the run-time argument residual and the dropped-key limit in `deny-pii-in-commits.sh`, `deny-private-project-refs.sh` and `deny-escaped-backticks-in-pr-body.sh`. The prefilter line lands in PR 1b, the PR that waives that pre-existing gap (row 123). The zsh line states the miss: a command the Bash tool runs as zsh is judged on bash's reading of it. The dropped-key line also covers a build that writes the same words another way (row 175), and cites the same heading.
       - The cut-residual line is one line per header, one fact per item:
         - It names each class, the flush-comment class included, and cites the decision file's list, which holds the members. It lists no member, because that list is their one home.
         - It says each member is a command construction, which the cooperative tier waives as one a cooperative agent does not write (row 130).
@@ -732,7 +782,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
       - `deny-escaped-backticks-in-pr-body.sh`'s line names a bundled or attached short `-F` or `-T` on `gh pr`.
       - In `deny-pii-in-commits.sh`, the attached-form bullet at `:197-199` gains the bundled form, such as `-sF msg.txt`, so one line holds both. It claims nothing about `deny-invisible-commit-content.sh` for the bundled form, which this plan did not check.
       - Each line says a file passed by a spelling the extractors skip is neither read nor rejected, so its content goes unscanned, and that the gap pre-dates the parse. That file-only wording covers `git commit`, `gh pr`, `gh issue` and the `gh api` calls the detector matches.
-      - In `deny-private-project-refs.sh`, the mutating-`gh api` bullet at `:72-84` says a body flag arms the scan only as its own word or in its `=` form, so it no longer says that any such flag does (ciso-reviewer R1 of PR 1b's plan-review after code-review round 2).
+      - In `deny-private-project-refs.sh`, the mutating-`gh api` bullet at `:75-87` says a body flag arms the scan only as its own word or in its `=` form, so it no longer says that any such flag does (ciso-reviewer R1 of PR 1b's plan-review after code-review round 2).
       - For the field keys and the unmatched calls, it says a cooperative agent does not write them, so the cooperative tier waives them. It makes no other acceptance claim, and PR 1b's body carries the answers and the session's applications of them (Critical files).
       - It cites no decision-file heading, because the decision file covers the parse, not the extractors' spellings.
       - Verification 6 pins one spelling per line with a gate case and its spaced twin (staff-sdet R5 of PR 1b's plan-review after code-review round 2).
@@ -754,9 +804,12 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
       - With neither tool on PATH, every call runs uncapped (`_lib.sh:136-138`). A hung tool then stalls session start until the harness cancels the hook, the case `docs/hooks.md:549` documents for python3. The hook then prints nothing, the cap-tool line included.
     - A machine where python3 and shfmt both fail sees only the python3 notice until python3 is fixed. In the meantime each parse deny for a command that passes the cap and carriage-return checks names python3 too, because `_lib_shell_parse` checks python3 before shfmt (Design item 1, row 109).
     - A shfmt notice goes to the screen as `systemMessage` and to the agent as `additionalContext`, built by `_lib_jq`, as the python3 notice is built today.
-      - The screen text gives the cause line, says that hooks which parse commands deny them until it is fixed, and cites `docs/hooks.md` § "Gate deadlock recovery".
+      - The screen text gives the cause line and cites `docs/hooks.md` § "Gate deadlock recovery". What it says about denial depends on the status `_lib_shfmt_dependency_cause` returns, one branch per item:
+        - Every status but 9 and 10 is one a gate's own parse can return. The text adds that hooks deny a command whose parse fails this way until the cause is fixed.
+        - 9, changed probe words: the text claims no denial, because no gate runs the probe. Its cause line states the consequence, that the hooks keep running on this build and can miss a file a command passes by a flag, because the clause holds it (Design item 1, row 175).
+        - 10, below the floor: the text claims no denial, because no gate compares versions. It states a version requirement, which the helper's cause line already words: the version found, and the version these hooks require. The hook prints that line as it stands and never passes 10 to `_lib_shell_parse_failure_clause`. A below-floor build whose parse also fails gets this text too, because the version verdict outranks the probe's, and each gate's own deny then names the parse failure.
       - It names no gate and no command, so it stays true after PR 2 widens the set of denied commands.
-      - The agent text gives the same cause line and limits the agent to telling the engineer in its next reply. It carries no remedy sentence from the screen text, as the python3 notice's agent text does not.
+      - The agent text gives the same cause line, status 9's consequence included, and limits the agent to telling the engineer in its next reply. It claims no denial at any status, and carries no remedy sentence from the screen text, as the python3 notice's agent text does not.
       - Only fixed text, the floor, a digit-validated version and a status number reach either text. No path, shfmt output or stderr does.
     - The header comment changes in these places, and keeps its other facts (`check-python-floor.sh:2-14`):
       - Line 3's purpose names both dependencies, python3 and shfmt, and the cap-tool warning.
@@ -790,6 +843,24 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
       2. `_shfmt_floor_status _lib_capped_for VERSION_CAP`. Status 1 ends the check with a line naming the found version and the floor, and returns `_LIB_SHFMT_BELOW_FLOOR_STATUS` (10). Status 0 or 2 goes on, so a build that prints no version (row 34) is judged by the probe alone.
       3. A nonzero probe status ends the check with its clause. Status 6 is the missing-shfmt case, and 9 the changed-words case.
     - Every probe status's line comes from `_lib_shell_parse_failure_clause`, so the cause wording has one home (row 103). Only fixed text, the floor, a digit-validated version and a status number reach the line.
+    - The floor and the probe are advisory at command time. One fact per item:
+      - No gate calls `_shfmt_floor_status`, `_lib_shell_parse_probe` or `_lib_shfmt_dependency_cause`, so no gate denies on status 9 or 10. `install.sh` enforces the floor only when a human runs it, and the SessionStart hook and the Cursor report only report.
+      - The command-time control is `_lib_shell_parse`, which denies when any parse fails. Its strict tree check holds every build to the known shape (Design item 2).
+      - So a below-floor build, or one whose probe words differ, still serves the gates wherever its tree passes the strict check, and nothing says so at command time. For changed words, row 175 records that posture and what it can miss.
+      - The version is what the binary says of itself. Passing the floor therefore shows compatibility, not integrity.
+      - Set aside: a gate that denies on either verdict (Out of scope, "A per-call shfmt version check or parse probe"). One group of reasons per verdict:
+        - Status 9, the probe's changed words (row 175):
+          - It judges the build, not the command, so it would deny every gated command, even after a harmless key reorder.
+          - It does not close the class. The probe holds no single-quoted word, so a change there passes it.
+          - Row 24's answers already accept the dropped key, the first of the class's four kinds.
+          - The `--from-json` round trip, which would check the command itself, is the better fix if the class needs one (Alternatives weighed).
+          - It adds one parse per gate parse, and a chained command can take four in one `deny-private-project-refs.sh` fire. One probe run took about 0.17 s, bash's start and the source of `_lib.sh` included [verified: ten runs in this revision, one machine].
+        - Status 10, the floor compare:
+          - The drift the dropped-key limit exists for is a build newer than the floor, which a floor compare passes.
+          - The strict check already judges each tree, whatever version the build reports.
+          - A build that prints no version cannot be compared (row 34).
+          - Row 77 puts dependency checks at session start.
+          - Its cost is not a reason: one `shfmt --version` call took about 0.01 s [verified: ten runs in this revision, one machine].
     - What the probe catches:
       - A missing or failing shfmt, and a shfmt that exits 1 on valid bash.
       - An unlinked module, and a python3 that fails inside the parse.
@@ -1202,20 +1273,23 @@ Row 32 [assumption]: on an unbalanced quote, shfmt exits 1 with a
   — anchors: row21
 
 Row 33 [mechanism]: install.sh compares a readable `shfmt --version` with
-  3.14.0 and exits 1 below it. When no version is readable it prints a
+  3.14.0 and exits 1 below it. A `--version` call that exits nonzero also
+  exits 1, because that binary cannot run. When the call exits 0 and
+  prints no readable version, as row 34's build does, install.sh prints a
   notice and continues — anchors: row4, row24, row34 — the version compare
   enforces the floor wherever a build reports one, and the strict check
   (row 24) holds every build at run time to the known node types, the
   known keys and the listed always-present keys. A drop of a key a valid
   command can omit is the limit Design item 10 states. Set aside:
-  - An install-time shape probe, which repeated what row 24 checks on
-    every call and needed install.sh to source the hooks' _lib.sh in a
-    child bash.
+  - An install-time shape probe, which needed install.sh to source the
+    hooks' _lib.sh in a child bash.
   - Exiting 1 on an unreadable version, which rejects a working build
     (row 34).
 
 Row 34 [assumption]: a MacPorts build of shfmt 3.14.1 prints an empty line
-  for `--version` [verified: spike] — anchors: row33
+  for `--version` [verified: spike] and exits 0 [verified: `shfmt
+  --version` run on that build in this revision, one machine]
+  — anchors: row33
 
 Row 35 [mechanism]: a missing shfmt denies with a stop-and-ask reason, and
   nothing falls back to the old tokenizers — anchors: row6 — a fallback
@@ -1250,6 +1324,8 @@ Row 38 [mechanism]: CI downloads the floor build's release binary, checks
     not lighter. That judgment is the architect's [unverified], one
     reason per item:
     - It needs a Go toolchain on the runner and a compile in each leg.
+      The toolchain half is weak, because the runner image may already
+      ship Go [unverified], so the next two reasons carry the decision.
     - It makes proxy.golang.org and sum.golang.org network dependencies
       of the required check.
     - The digest freezes shfmt to one artifact.
@@ -1386,15 +1462,17 @@ Row 48 [assumption]: edits under claude/.claude/** go live on `git pull`,
 
 Row 49 [assumption]: the lockout's three text changes are the consult's
   proposal, in the session's wording: widen README.md:134 to a newly
-  required tool, model the CHANGELOG migration note on CHANGELOG.md:673-678
-  with the docs/hooks.md:560 headless caveat, and give per-status recovery
+  required tool, model the CHANGELOG migration note on the bash-floor
+  entry's (row 50) with the docs/hooks.md:560 headless caveat, and give per-status recovery
   in docs/hooks.md § "Gate deadlock recovery" [engineer-verified: "yes,
   keep the architect's approach"] — anchors: row6
 
 Row 50 [assumption]: the precedents for a lockout's text, one fact per
   item:
   - The bash-floor change shipped "Before pulling" and "If you have
-    already pulled" steps [verified: CHANGELOG.md:673-678].
+    already pulled" steps [verified: the Migration bullet of
+    CHANGELOG.md's "macOS system bash 3.2 is no longer supported"
+    entry].
   - It shipped a README line [verified: README.md:134].
   - It shipped a runbook [verified: docs/hooks.md:572-578].
   - A missing jq already hard-blocks every gate [verified:
@@ -1609,6 +1687,9 @@ Row 78 [assumption]: how the plan applies rows 76 and 77 is the session's
   - The self-review evaluator keeps its credit-on-fault path.
   - For the dropped-key class, the engineer's later acceptances govern
     over row 76, which still applies everywhere else (row 24).
+  - For status 9's changes outside that class, no engineer acceptance
+    governs over row 76. Row 175 holds their posture, on the architect's
+    verdict under the engineer's delegation.
   — anchors: row76, row77
 
 Row 79 [mechanism]: one informational SessionStart hook,
@@ -1875,6 +1956,10 @@ Row 103 [mechanism]: _lib_shell_parse_failure_clause returns the cause
   reporting duty. The cause wording keeps one home, and no session-start
   text carries a gate's stop-and-ask instruction, which the notice's
   reporting-only agent text would contradict (check-python-floor.sh:46).
+  One exception: status 9's clause also states its consequence (row 175).
+  Only the shared check returns 9, so no deny carries that clause, and
+  every text that reports 9 gets the consequence with no branch of its
+  own.
 
 Row 104 [mechanism]: the worktree gate's fast-path relocation check
   matches `pushd` and `popd` as well as `cd` — anchors: row85, row88 — a
@@ -1934,7 +2019,9 @@ Row 108 [mechanism]: a differential table compares today's
   — anchors: row18, row56, row113 — the full descent (row 56) emits the
   words of a command nested in a quoted `$(...)` or in an unquoted
   heredoc's backticks, so a source flag inside them now reaches the
-  extractors and can deny. Dropping the fast path (row 18) changes
+  extractors. The gate then denies, or scans the readable file the flag
+  names, and deny-private-project-refs.sh's blocklist deny can quote up
+  to three matched lines of that file. Dropping the fast path (row 18) changes
   which tokenizer judges every command. A changed path string can hide
   behind an unchanged modeled verdict, because the model treats every
   path as missing. Set aside:
@@ -2634,7 +2721,7 @@ Row 130 [assumption]: every member of Design item 10's cut-residual
     - A below-floor bash fails the check, so every gate denies through
       its _lib.sh bootstrap [verified: docs/hooks.md:508-519].
     - The CHANGELOG says macOS system bash 3.2 is no longer supported
-      [verified: CHANGELOG.md:666].
+      [verified: CHANGELOG.md's entry with that lead].
     - bash 3.2 portability is not a review finding, beyond the code
       above a floor check [verified: .claude/rules/shell-floor.md].
   - That a Bash tool whose executing shell is below the floor is
@@ -3088,6 +3175,14 @@ Row 144 [assumption]: row 143's answer decides R514 and R515 of PR 1a's
     the dropped fix (Design item 13).
   - Design item 10's tenth residual records the over-deny, and a
     CHANGELOG bullet gives consumers its way through (Design item 9).
+  - The same shape has a second effect when the nested argument names a
+    readable file: deny-private-project-refs.sh scans that file, and its
+    blocklist deny can quote up to three matched lines of it [verified:
+    that hook's header, "The blocklist deny echoes an entry"]. The
+    question, as this row records it, named the false block alone, so
+    this effect is the session's disclosure, not part of the answer
+    [unverified]. The tenth residual and the header's blocklist-echo
+    bullets record it.
   — anchors: row143, row108
 
 Row 145 [assumption]: the plan accepts the flush-comment class by its
@@ -3543,6 +3638,91 @@ Row 169 [assumption]: a `gh api` field word whose key is a variable, as
     rule to it, as a shape a cooperative agent does not write, is the
     session's application [unverified].
   — anchors: row166
+
+Row 170 [assumption]: `docs/private-project-redaction.md` joins this
+  plan's Critical files.
+  [engineer-verified: "Yes go ahead"]. One fact per item:
+  - The answer was to the session's question whether to add that file,
+    whose lines 28-29 say there is no `--template` or `-T` form.
+  — anchors: root
+
+Row 171 [assumption]: the per-fire timing step stays in this plan's scope.
+  [engineer-verified: "Per-fire timing step"]. One fact per item:
+  - The session asked which of four revision items stay in scope.
+  - The architect's view was to cut this step, and it reached the
+    engineer before the answer.
+  - The engineer also typed "I think all should be kept".
+  — anchors: root
+
+Row 172 [assumption]: the Cursor row-98 precondition stays in this plan's
+  scope. [engineer-verified: "Cursor row-98 precondition"]. One fact per
+  item:
+  - The architect's view was that the repo's existing evidence replaces
+    the lookup.
+  - The session relayed that view to the engineer in prose before the
+    question.
+  - The typed answer quoted in row 171 covers this item.
+  — anchors: root
+
+Row 173 [assumption]: the `tests.yml` bump-list rewrite stays in this
+  plan's scope. [engineer-verified: "tests.yml bump-list rewrite"].
+  — anchors: root
+
+Row 174 [assumption]: the splitter scope note stays in this plan's scope.
+  [engineer-verified: "Splitter scope note"].
+  — anchors: root
+
+Row 175 [assumption]: the three redaction gates do not check for status 9,
+  the probe's changed words, at command time. Only the SessionStart check
+  and the Cursor report name it. The engineer delegated that call
+  [engineer-verified: "Defer to the architect"]. One fact per item:
+  - The quote covers the delegation alone. It neither accepts nor rejects
+    the posture. The question's wording is the session's [unverified:
+    relayed].
+  - The architect's verdict: accepted for now and to be revisited, not
+    accepted as permanent debt [unverified: applied under that
+    delegation; the engineer has not reviewed it]. `docs/hooks.md:20`
+    asks for the engineer's own answer before a gap counts as permanent
+    debt.
+  - Four kinds of shfmt change give status 9 while the strict check
+    passes, one per item [unverified: the architect's reading of the
+    strict check and the probe]:
+    - A dropped key a valid command can omit, such as `DblQuoted.Parts`,
+      `CmdSubst.Stmts` or `CaseItem.Stmts`. Row 24's answers accept this
+      kind.
+    - A changed path value. The gate then denies, because it finds no
+      file at that path.
+    - A changed key order, which hides nothing.
+    - A plain `Lit` text written another way. It is wider than row 24's
+      class, and no engineer answer covers it.
+  - What a miss reaches: the content of a file a command passes by a
+    flag. The gates still scan the command's own text, inline `-m` and
+    `--body` values included, and the staged diff.
+  - The text of the judged command cannot cause status 9, because the
+    build comes from the hooks' PATH. A shim or an earlier PATH entry can
+    still substitute a build, the residual Design item 10 accepts.
+  - The scope is PR 1b's three redaction gates. PR 2's plan revision
+    decides the worktree gate's case before Dispatch 6.
+  - Revisit when any shfmt release yields status 9.
+  - Design item 12 gives the reasons against a check in the gates.
+  — anchors: row24, row76, row78, row80
+
+Row 176 [assumption]: Design item 2's unexpanded-path deny text departs
+  from what row 161's answer covers, in wording the session and the
+  architect chose after it [unverified: no engineer answer covers it]. No
+  verdict changes. One departure per item:
+  - The first remedy, to run the command that owns the flag in its own
+    Bash call. PR 1b's code review added it, because the gate cannot tell
+    which command in the call owns the flag. Row 161's literal-path
+    remedy now comes second.
+  - The lead says the flag was passed in this Bash call, and does not say
+    the gated command passed it.
+  - Row 161 itself records the `$'...'` widening.
+  — anchors: row161
+
+Row 177 [assumption]: the `docs/private-project-redaction.md` edit row 170
+  adds lands in Dispatch 5. The placement is the session's, and row 170's
+  answer does not state it [unverified] — anchors: row170
 ```
 
 ## Critical files
@@ -3579,7 +3759,7 @@ This plan file ships in PR 1a, so its lines count toward PR 1a's review surface,
   - PR bodies and comments cite the digest by file and line, never by value.
   - `TestPinLiterals` keeps the 64-hex expectation.
 - An outcome that contradicts a row stops the session, which then edits this file and re-runs `/plan-review`.
-- PR 1b and PR 2 start with this file committed. Each edits it only through a revision `/plan-review` reviews, as the line above says, and the revision ships in that PR's diff. PR 1b carries one, for rows 138-165.
+- PR 1b and PR 2 start with this file committed. Each edits it only through a revision `/plan-review` reviews, as the line above says, and the revision ships in that PR's diff. PR 1b carries its revisions, which add the rows from 138 on.
 
 What a PR body holds (row 133, staff-platform-engineer round 14 R2), one rule per item:
 - The ceiling: the engineer's answers in their words, each `[unverified]` item's one-line settlement, one line per session-step outcome, and the dependency rationale. Before `gh pr create` or `gh pr edit`, the session measures the assembled body with `wc -m` and keeps it under row 133's cap, leaving room for the blocks `pr-description` manages.
@@ -3616,6 +3796,7 @@ What a PR body holds (row 133, staff-platform-engineer round 14 R2), one rule pe
       - The pending line, while Verification 1 requires it.
     - Row 143's answer in the engineer's words, beside its question's wording as the session's.
     - Row 143's application to R514 and R515, labeled as the session's reading (row 144).
+    - A second effect of the over-deny row 143 kept, as the session's disclosure, because row 143's question did not name it: when a readable file has the nested argument's name, `deny-private-project-refs.sh` scans it, and its blocklist deny can quote lines of that file into the transcript (Design item 10's tenth residual).
     - Row 153's answer and row 165's, each in the engineer's words, beside its question's wording as the session's.
     - Row 166's and row 167's answers, each in the engineer's words, beside its question's wording as the session's. With them, one obligation per item (staff-product-engineer R2 of PR 1b's plan-review after code-review round 2):
       - For row 167, the rationale `docs/hooks.md:20` requires the body to state for a gap kept as permanent debt. The rationale is the session's, and the body labels it so, because the engineer selected the label and the option's description is the session's. It states row 167's facts: the gap pre-dates the change, and the extractors read the same flags in their spaced and `=` forms, so a rewrite gets the file scanned.
@@ -3630,6 +3811,11 @@ What a PR body holds (row 133, staff-platform-engineer round 14 R2), one rule pe
     - The zsh and cut-residual acceptances, the latter for row 128's five classes.
     - The flush-comment and `$\<LF>` answers, with the `docs/hooks.md:47` reading and rows 150 and 152's basis (above).
     - The dropped-key limit's first acceptance, "Accept, revisit later (Recommended)", with the explanation's wording as the session's (row 24).
+    - Status 9's posture, one obligation per item (row 175):
+      - It states the exposure: on a shfmt build whose tree passes the strict check but projects other words, the gates keep running and can miss a file a command passes by a flag, and only the SessionStart check and the Cursor report say so.
+      - It quotes "Defer to the architect" as the engineer's delegation of the question, not as an acceptance.
+      - It labels the acceptance, for now and to be revisited, as the architect's.
+      - It asks the engineer to confirm that acceptance before merging, because `docs/hooks.md:20` counts a gap as permanent debt only on the engineer's own answer.
     - The engineer's bash 3.2 note, with the below-floor statement and the answers quoted beside it (above).
     - Row 124's selection, with the session's inference.
     - Its first CI run's parallel-leg wall time, beside PR 1a's.
@@ -3891,10 +4077,11 @@ Session steps, one per item:
   - Those three fixes are the check's third remedy (`claude/.claude/tests/code_file_size.py:15`, `:337-352`, `:418`). The `code-writer` takes neither the first remedy nor the second, which move or split code (row 140).
   - The re-sync comes at each dispatch's end, because each dispatch ends with `select-tests.py`, which selects the size check for any changed `.py` or `.sh` path (`select-tests.py:1105-1116`). A re-sync left to the PR's end leaves each earlier dispatch red.
 - PR 1b's first commit past 400 changed lines meets `require-diff-size-prompt.sh` for its own branch, and the session asks as PR 1a's size step says, with PR 1b's projected size. The question also states that 656 of those lines are whole-file deletions, `split-command-words.py`'s 171 and `test_split_command_words.py`'s 485 (`Projected diff:`, row 134).
-- Before Dispatch 4, settle row 98 from Cursor's hooks documentation.
+- Before Dispatch 4, settle row 98 from Cursor's hooks documentation, by the outcomes Dispatch 4's precondition gives.
 - Before Dispatch 5, confirm row 101's quoted lines and row 15's two vendor lines on their pages, and record them in PR 1b's body.
 - At PR 1b's first CI run, record the parallel leg's wall time beside PR 1a's, and confirm the 30-minute job cap at `tests.yml:34-43` against it or re-derive it in a fix-up commit. This is the PR whose gate suites start running shfmt and python3 for each command that reaches a parse, where the base ran `xargs -n1` (staff-platform-engineer round 15 R2).
 - Before Dispatch 5, the session runs Verification 8's chain ladder, and Dispatch 5's prompt carries its outcome, because Dispatch 5 writes the recovery entry's chain text and the sixth residual, which depend on it (staff-platform-engineer R2 of PR 1b's plan-review after code-review round 2). The ladder needs only shfmt, a cap tool and PR 1a's module.
+- After the ladder and before Dispatch 5, the session times Verification 8's worst chained command and applies that step's own stop rule.
 - Before PR 1b opens, the session runs Verification 8's other PR 1b timings, some of which need Dispatch 5's hook. PR 1b's body records them and the ladder (staff-platform-engineer code-review round 1 on PR 1b).
 - Once PR 1b's code is ready and before it merges, the session runs Verification 1's comparison, its script review first. After the review clears the script, the session names the script's tools to the engineer and asks them to connect it with an agent on their Linux machine (row 154).
 
@@ -3917,6 +4104,7 @@ Session steps, one per item:
   - `_lib_shell_parse_failure_clause`. Its status-3 clause names invalid bash and a carriage return (row 118), and its status-4 clause names scalar assignments.
   - `_lib_shell_parse_deny_tail`, with its precedence rule, the valid-bash sentence and the no-words sentence.
   - `_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER`, `_lib_is_unscannable_unexpanded_path` and `_lib_unexpanded_path_deny_reason`, which words row 161's deny (Design item 2).
+  - `_LIB_GH_BODY_SOURCE_FLAGS` and `_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS`, the shared extractors' flag labels.
   - `_lib_command_words_deny_reason`'s call to `_lib_shell_parse_deny_tail`, its leads under Design item 1's rules, and its workaround sentence without the "multi-line or nested-quoted" wording.
   - The `_lib_command_words` cutover.
 - `claude/.claude/hooks/shell-syntax-tree.py`: the docstring's two upstream guarantees (Design item 2), the gate wording below, and the `words` widening with its per-kind conservation count and docstring (row 157). Its only other edit in PR 1b is Dispatch 5's `flatten_word` pointer.
@@ -3941,7 +4129,12 @@ Session steps, one per item:
   - Each header's path-disclosure statement excepts a path `_lib_is_unscannable_unexpanded_path` accepts, as at `deny-private-project-refs.sh:87-88`.
   - `deny-private-project-refs.sh:86` says a commit whose staged diff is empty never reaches the parse.
   - `deny-private-project-refs.sh`'s extractor comments at `:516-523` and `:556-558` describe the parsed words the extractors read.
-- Edit the code of `deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` only at their seven unreadable-path sites. Each asks `_lib_is_unscannable_unexpanded_path` ahead of its pseudo-file check and, when it holds, denies with `_lib_unexpanded_path_deny_reason` (Design item 2). The set of paths each site denies does not change.
+- Edit the code of `deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` only at the two kinds of site below. No verdict and no set of denied paths changes at either kind. One kind per item:
+  - The seven unreadable-path sites. Each asks `_lib_is_unscannable_unexpanded_path` ahead of its pseudo-file check and, when it holds, denies with `_lib_unexpanded_path_deny_reason` (Design item 2).
+  - The five parse-failure sites that follow a shared extractor, each a call to `_lib_command_words_deny_reason`: one each in the backticks and PII gates, and one each for `git commit`, `gh pr` and `gh issue` in `deny-private-project-refs.sh`. Each edit replaces the site's literal flag list with its extractor's label.
+- The flag labels in both kinds of deny follow one rule: one label per extractor, naming every flag that extractor reads, used at every site it feeds. One fact per item:
+  - `_lib.sh` holds the two shared extractors' labels beside them, `_LIB_GH_BODY_SOURCE_FLAGS` and `_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS`.
+  - The `gh api` sites are the exception. Their three parse-failure sites keep one union label, `GH_API_SOURCE_FLAGS`, because both `gh api` extractors read one parse, and their two unreadable-path sites each name their own extractor's flags as literals.
 - Tests under `claude/.claude/hooks/tests/`:
   - Create `claude/.claude/hooks/tests/_shell_parse_expectations.py` (row 156). It holds the expected deny texts, the shared stub-setup helpers and the raw-payload runner, one fact per item:
     - `run_hook_reason_for_raw_payload` writes a raw byte payload to the hook's stdin and returns the deny reason as `run_hook_reason` does. `run_hook` and its siblings serialize a `dict` through `json.dumps` with `text=True` (`helpers.py:640-642` in the staged tree), which cannot carry a raw byte.
@@ -4003,13 +4196,16 @@ Session steps, one per item:
   - `_lib_shfmt_dependency_cause`, with its two cap arguments.
 - Create `claude/.claude/hooks/tests/test_lib_shfmt_dependency_cause.py`, which sources `_lib.sh` and calls the two functions directly. It holds the shared check's status matrix of Verification 6, so the hook and adapter tests keep one case per branch. Its probe-coverage case reads the command-holding types from the contract test's matrix table, so the two cannot drift.
 - `claude/.claude/hooks/tests/test_scaled_timeout_shim.py`, only if its exact-count assertions at :351-424 change with the shared check's capped version call.
-- `install.sh`: the `shfmt-floor-check` block, and the cap-tool warning at :1052 (Design item 6).
+- `install.sh`: the `shfmt-floor-check` block, and the cap-tool warning (Design item 6).
 - `claude/.claude/hooks/tests/test_shfmt_floor.py`, which Dispatch 1 created: the pin-equals-floor check, and direct tests of the two `_config.sh` functions, run by sourcing `_config.sh`, over the version spellings of Verification 6.
 - PR 1a's step-name fix-up (row 142): `claude/.claude/tests/helpers.py` gains one constant for the `Install stow and direnv` step name, which `test_shfmt_floor.py:36` and `claude/.claude/tests/test_ci_workflow_gates.py:54` import in place of their copies. Each step lookup in `test_shfmt_floor.py`, at `:74`, `:75` and `:80`, fails with a message naming the missing step instead of a bare `StopIteration`, because the finding's bare-`StopIteration` shape covers all three.
 - `claude/.claude/hooks/tests/test_git_floor.py`: `run_install_sh_in_tmp_repo` gains an optional shfmt stub that reports the floor by default, because the run's PATH is the stub directory plus `/usr/bin:/bin` (`test_git_floor.py:278`). `test_python_floor.py` imports it and needs no change, because the new parameter has a default.
 - Reuse: `_python_version_meets_floor` and `_python3_floor_status` as the model, the git floor block at `install.sh:105-130`, and `run_install_sh_in_tmp_repo` and the INSTALL_TEST_FIXTURE extraction helpers in `test_git_floor.py`, imported rather than copied.
 
 **Dispatch 4 — Cursor adapter parity (Design item 8).**
+- Precondition: the session settles row 98 from Cursor's hooks documentation before this dispatch starts, because the 12-second entry timeout rests on it. One outcome per item:
+  - The page documents the `timeout` field for `sessionStart` entries, or for every hook event, with no maximum below 12 seconds: row 98 holds. The dispatch prompt carries the quoted line, the page's URL and the fetch date, and PR 1b's body records them.
+  - The page gives a maximum below 12 seconds, or does not document the field for `sessionStart`: the page does not support row 98, so the session stops, as this section says of an outcome that contradicts a row.
 - `claude/.claude/scripts/cursor-adapter/cursor_adapter/core.py`, one edit per item:
   - `RECORDED_TOOLS` with `shfmt` last.
   - The shfmt check's fixed bash program, beside `PROBE_BASH_PROGRAM` (:219). The program takes the hooks directory and caps of half `PROBE_BOUND_SECONDS` as positional parameters.
@@ -4030,10 +4226,26 @@ Session steps, one per item:
 - Reuse: `run_probe`, `find_tool`, `stall_text`'s wording pattern, `record_environment`, and Dispatch 3's `_lib_shfmt_dependency_cause`.
 
 **Dispatch 5 — the renamed dependency check, and PR 1b's docs and records.**
+- Code review left these items open for this dispatch, so its prompt names each one and its return says where each landed. The bullets below and the Design items cited hold the content:
+  - The source-flag Known-gaps lines in the three redaction gates' headers (Design item 10, rows 166 to 169).
+  - The mutating-`gh api` bullet that says "any" body flag, in `deny-private-project-refs.sh` (Design item 10, row 168).
+  - The four blocklist-echo bullets in that header, which stay.
+  - The parse-path entry in `docs/hooks.md` § "Gate deadlock recovery", its below-floor item included (Design item 9).
+  - The CHANGELOG entry and its migration note (Design item 9).
+  - The statement, in the recovery entry and the migration note, that the lockout also denies a `--continue` that concludes a commit (Design item 9).
+  - The session-start notice's branch on statuses 9 and 10 (Design item 11).
+  - Status 9's consequence, in its clause, the recovery entry and the decision file (rows 103, 175).
+  - The tripwire that no gate consults the floor or the probe, and the `--continue` and template-name gate cases (Verification 6).
+  - The sentence pins to remove from `test_shfmt_floor.py`'s `install.sh` cases (Verification 6).
+  - The install routes' prerequisites and placement, in the README bullet and `install.sh`'s message (Design item 6).
+  - The README `shfmt` bullet and its floor case (Design item 9).
+  - The `tests.yml` "To bump" list.
+  - The scope note's sentence on the removed splitter (Design item 10).
+  - The `gh issue` sentence in `docs/private-project-redaction.md`.
 - The dispatch's first commit holds two `git mv`s and no other edit, so review and `git log --follow` see the renames:
   - `claude/.claude/hooks/check-python-floor.sh` to `claude/.claude/hooks/check-hook-dependencies.sh`.
   - `claude/.claude/hooks/tests/test_check_python_floor.py` to `claude/.claude/hooks/tests/test_check_hook_dependencies.py`.
-- `claude/.claude/hooks/check-hook-dependencies.sh`: the call to `_lib_shfmt_dependency_cause`, the shfmt notice, the cap-tool line and the header changes (Design item 11).
+- `claude/.claude/hooks/check-hook-dependencies.sh`: the call to `_lib_shfmt_dependency_cause`, the shfmt notice with its branch on statuses 9 and 10, the cap-tool line and the header changes (Design item 11).
 - `claude/.claude/hooks/tests/test_check_hook_dependencies.py`:
   - `HOOK`, `REGISTERED_COMMAND` and the module docstring name the new file and both checks.
   - The module-scoped PATH mirrors also drop shfmt, as the no-timeout mirror drops `timeout` at :84-87, so each case places shfmt itself.
@@ -4042,10 +4254,29 @@ Session steps, one per item:
   - One below-floor python3 case and one no-python3 case place a stub shfmt and assert its call log stays empty.
   - Every case whose check reaches the module links real python3 with `rig.link_real_python3()`, as :190 does, because the rig's stub python3 (:110-111) cannot run the module.
   - The SessionStart cases of Verification 6, written with Dispatch 1's stub-shfmt writer.
-- `claude/.claude/hooks/tests/test_shfmt_floor.py`: the README `shfmt` bullet's floor case, which lands with the bullet.
+- `claude/.claude/hooks/tests/test_shfmt_floor.py`, one edit per item (Verification 6):
+  - The README `shfmt` bullet's floor case, which lands with the bullet.
+  - The `install.sh` cases lose their sentence pins and `_SHFMT_PARSE_CAUSES`, and keep the assertions that decide a branch.
+- `claude/.claude/hooks/_lib.sh`: status 9's clause gains its consequence (Design item 1, row 175). `claude/.claude/hooks/tests/_shell_parse_expectations.py`: `PROBE_MISMATCH_CLAUSE` follows it.
+- `install.sh`, in the shfmt block's messages only (Design item 6), one edit per item:
+  - One placement sentence after the routes covers all three, in place of the clause inside two of them.
+  - The `go install` route names the first entry of a `go env GOPATH` that lists several.
+- `claude/.claude/hooks/tests/test_lib_shfmt_dependency_cause.py`: the tripwire that no gate calls the floor compare, the probe or the shared check (Verification 6).
+- `claude/.claude/hooks/tests/test_deny_pii_in_commits.py` and `claude/.claude/hooks/tests/test_deny_private_project_refs.py`: the `git rebase --continue` cases. The second also takes the `gh issue create -T NAME` pair (Verification 6).
 - PR 1a's fix-ups that wait on this dispatch's last edits (row 142), one per item:
   - `test_shfmt_floor.py:1-9`: the docstring's first line and Sections list cover every section the file then holds, the install-dir seam scan, the sudo stub's install root and PR 1b's floor checks included.
-  - `.github/workflows/tests.yml:214-218`: the "To bump" list's last two steps name what moves with the pin, `_config.sh`'s shfmt floor and the README `shfmt` bullet, which the pin-equals-floor check and the README floor case enforce. The `install.sh` step goes, because its message reads the floor from `_config.sh` (Design item 6). The `gh release verify` step says what Design item 7's comment spec says of a release that does not verify.
+  - `.github/workflows/tests.yml:214-218`: rewrite the "To bump" list, one step per item:
+    - The `gh release verify` and `gh attestation verify` step stays and gives each command's result at v3.14.0, so a person bumping can tell a change from the baseline (row 40). One command per item:
+      - `gh release verify` exits 0 and lists a digest for each asset. When it fails, or lists no digest for an asset, the release-binary route in the README and in `install.sh`'s message has nothing to compare with, so that route changes in the same bump.
+      - `gh attestation verify` on the linux amd64 asset exits 1 with HTTP 404, because the release carries no build provenance. That failure is the baseline and does not stop a bump. When it exits 0, the step comment's "build is unproven" line and the decision file's verification limit are out of date.
+    - The version-and-digest step stays.
+    - The `install.sh` step goes, because its message reads the floor from `_config.sh` (Design item 6).
+    - A step names what moves in the same change: `_config.sh`'s three `_SHFMT_FLOOR_*` assignments, the README `shfmt` bullet, and `SHFMT_FLOOR_VERSION` in `_shell_parse_expectations.py`. The floor checks in `test_shfmt_floor.py` fail when one is missed.
+    - A step says to rewrite every hard-coded version row in `test_shfmt_floor.py`, because each row's expected result is written for the current floor. It names no class, so a row added later is covered. The comment at `test_shfmt_floor.py:530`, which says this of one class's rows, widens to all of them in this dispatch.
+    - A step says to re-derive the tables `shell-syntax-tree.py` takes from `syntax/nodes.go` at the new tag, because `NODE_FIELDS` is read from v3.14.0 (`shell-syntax-tree.py:126`).
+    - A step says what a bump does to consumers, because the pin is the floor. The bump's CHANGELOG migration note says which of these holds, one per item:
+      - Always: with an older shfmt, `install.sh` fails and the SessionStart check reports a build below the floor.
+      - When the tables above change: a command whose tree the older build writes in the old shape also denies until the consumer upgrades.
 - `claude/.claude/settings.json:216`: the registration's command path. Its group, matcher and timeout stay.
 - `claude/.claude/scripts/cursor-adapter/parity-exceptions.json:18`: the `declined` entry re-keyed to `SessionStart|startup|resume|check-hook-dependencies.sh`, and its detail extended to the shared shfmt check (row 93).
 - `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix.py:1374`: the declined set names `check-hook-dependencies.sh`.
@@ -4062,7 +4293,8 @@ Session steps, one per item:
     - A new line in `deny-private-project-refs.sh`, which also names the unmatched `gh api` call.
     - A new line in `deny-escaped-backticks-in-pr-body.sh`.
     - The extended attached-form bullet in `deny-pii-in-commits.sh`.
-  - Outside Known-gaps, `deny-private-project-refs.sh`'s mutating-`gh api` bullet at `:72-84` takes Design item 10's wording (row 168).
+  - Outside Known-gaps, `deny-private-project-refs.sh`'s mutating-`gh api` bullet at `:75-87` takes Design item 10's wording (row 168).
+  - `deny-private-project-refs.sh`'s four bullets on what a blocklist deny echoes (`:220-227`) stay, because the tenth residual cites them (Design item 10).
 - `claude/.claude/hooks/tests/_shell_syntax_tree_runners.py`: the cut-residual fixture list's comment cites the decision file's cut-residual heading.
 - `claude/.claude/hooks/shell-syntax-tree.py`: the `flatten_word` docstring adds a pointer to the decision file this dispatch creates, beside its pointer to the fixture list (Dispatch 1's amendment).
 - `claude/.claude/tests/helpers.py` and `claude/.claude/hooks/tests/conftest.py`: `require_shfmt()`'s skip reason and the report-header line cite the new `README.md` § "Requirements" bullet in place of the pin in `.github/workflows/tests.yml` (Dispatch 1's amendment).
@@ -4094,12 +4326,16 @@ Session steps, one per item:
 - `docs/memory-audit-nudge.md`: the flag-order bullet at :137-142 cites the deleted splitter's docstring. State that the parser finds `--body-file` in any position.
 - `CHANGELOG.md`: an `[Unreleased]` entry with the behavior bullets and migration note Design item 9 lists. It says `check-python-floor.sh` is now `check-hook-dependencies.sh` and also checks shfmt.
 - Create `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md`.
-- `docs/design-decisions/command-text-gates-accept-quoted-text-over-deny.md`
+- `docs/design-decisions/command-text-gates-accept-quoted-text-over-deny.md`: the scope note under its provenance line, which also says the splitter module the entry names is gone (Design item 10). The dated body below the note stays as written.
+- `docs/private-project-redaction.md:26-29`: the `gh issue` sentence. It says these, one per item:
+  - The target is the command's own text plus the contents of a file `--body-file` or `-F` names, read by the extractor `gh pr` uses.
+  - `gh issue create`'s `-T`/`--template` takes a template name, which that extractor reads as a path. So a template name denies unless a readable regular file has that name.
+  - The claim that `gh issue` has no `--template`/`-T` flag goes.
 - Reuse: the hook's own `.source` filter, `_lib_jq` notice and exit-0 shape, the moved test file's rig, payload and registration helpers, Dispatch 1's `require_shfmt()` and stub-shfmt writer, Dispatch 3's `_lib_shfmt_dependency_cause`, and `TestNoRepositoryChosenTextReachesTheNotice` (`test_check_python_floor.py:336-356`) as the hostile-fixture pattern.
 
 ### PR 2 — the worktree gate and the evaluator
 
-PR 2 starts once PR 1b merges, on a new branch from the default tip. Dispatches 6 and 7 run in sequence. One session step sits between them: put every row of Dispatch 6's table that changes a gate verdict, deny-to-allow and allow-to-deny alike, to the engineer. Dispatch 7 edits the moved cases' expectations only after the engineer answers (Verification 3). The dropped-key limit's worktree-gate consequence is already answered (row 24).
+PR 2 starts once PR 1b merges, on a new branch from the default tip. Dispatches 6 and 7 run in sequence. One session step sits between them: put every row of Dispatch 6's table that changes a gate verdict, deny-to-allow and allow-to-deny alike, to the engineer. Dispatch 7 edits the moved cases' expectations only after the engineer answers (Verification 3). The dropped-key limit's worktree-gate consequence is already answered (row 24). Status 9's posture for the worktree gate is not, so PR 2's plan revision decides it before Dispatch 6 (row 175).
 
 PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` for its own branch. The session asks as PR 1a's size step says, with PR 2's projected size (staff-platform-engineer round 13 R3).
 
@@ -4196,7 +4432,7 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
 - `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` and `docs/design-decisions/command-text-gates-accept-quoted-text-over-deny.md`: PR 2's widening (Design item 10).
 - Reuse: `_lib_shell_parse` and `_lib_shell_parse_failure_clause` from PR 1b, the stub-shfmt writer from Dispatch 1, and the `build_path_without` and `write_prewarmed_stub` helpers.
 
-Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 about 2,900, about 9,550 in all (row 72). Row 134's answer was given at about 2,400, 4,100 and 2,850. The plan as first committed on this branch projected PR 1 at about 4,800 and PR 2 at about 2,750. The differential tables are scratch output and add no lines. Each bucket is named by its deliverable, and the dispatch it cites lists what it holds (comment-discipline-reviewer round 12 R5).
+Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,300 and PR 2 about 2,900, about 9,700 in all (row 72). Row 134's answer was given at about 2,400, 4,100 and 2,850. The plan as first committed on this branch projected PR 1 at about 4,800 and PR 2 at about 2,750. The differential tables are scratch output and add no lines. Each bucket is named by its deliverable, and the dispatch it cites lists what it holds (comment-discipline-reviewer round 12 R5).
 - This plan file, one fact per item:
   - Per the plan-it rule, the count leaves out this plan file.
   - The plan file ships in PR 1a, so its lines add to PR 1a's review surface, as the size step states.
@@ -4218,6 +4454,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
   - Install, header and doc text (Dispatches 2, 3 and 5), about 900: the previous 1,380 less about 140 for the deny-text rewords, the skill examples, the six CHANGELOG bullets and the cut recovery items, less about 50 for the pin step moved to PR 1a, plus about 10 for widening PR 1a's wording to the gates, less about 300 for row 141's trim, most of it the decision file.
   - PR 1a's review fix-ups (Dispatches 2, 3 and 5), about 40.
   - PR 1b's code-review round 1 (Dispatches 2 and 5), about 250: row 157's widening and its cases, the two new tail sentences, row 161's deny wording and its cases, and the run-time argument residual's records.
+  - PR 1b's plan-review after Dispatch 3 (Dispatch 5), about 150: the no-gate-caller tripwire, the `--continue` and template-name cases, the sentence pins removed from `test_shfmt_floor.py`, status 9's clause, and the install route text.
 - PR 2's parts, one per item:
   - Deleting `parse-git-command.py`, 356 lines.
   - The `git-records` projection and its tests (Dispatch 6), about 1,000, with row 157's array and `for`-list segments.
@@ -4477,7 +4714,8 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
        - `deny-escaped-backticks-in-pr-body.sh` allows `gh pr create --title t -F<file>` and denies `-F <file>`.
        - `deny-pii-in-commits.sh` allows `git commit -sF <file>` and denies `git commit -s -F <file>`.
      - With real shfmt, each of the seven unreadable-path deny sites denies a source path held in a variable with row 161's wording, one case per site, the private-refs gate's five parametrized by surface. One fact per item:
-       - Each reason names its surface and flag and an earlier Bash call, and holds neither the placeholder nor "Create the file".
+       - Each reason names its surface, its extractor's flag label, the run-it-in-its-own-Bash-call remedy and an earlier Bash call, and holds neither the placeholder nor "Create the file".
+       - In `deny-pii-in-commits.sh`, a `git commit` chained with another command whose `-F` field holds a variable denies this way, and each of the two commands in its own Bash call passes this gate.
        - One site's path has literal text beside the variable, as in `"$DIR/body.md"`.
        - That site's twin with a literal missing path keeps the path and its create-the-file advice, without row 161's wording.
        - Each site also denies a pseudo-file path holding a variable, such as `/dev/fd/$fd`, with row 161's wording, and `test_lib_command_words.py` tests `_lib_is_unscannable_unexpanded_path` directly (Design item 2).
@@ -4495,6 +4733,8 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
        - Each of the three gates denies a command it parses, with the stop-and-ask wording that cites the recovery entry and carries no file workaround.
        - Each gate allows a command it does not parse, such as `gh pr view` or `ls`.
        - `deny-private-project-refs.sh` allows a `git commit` with an empty staged diff, and `deny-pii-in-commits.sh` denies it (row 20).
+       - From Dispatch 5 on, both of those gates deny `git rebase --continue` with a non-empty staged diff, and the reason names `git commit` as the command (Design item 9). With real shfmt and a clean diff, both allow it.
+     - With real shfmt, from Dispatch 5 on, `deny-private-project-refs.sh` denies `gh issue create --title t -T NAME` when no readable file has that name, and allows it when a clean regular file does. The case pins today's verdict on a template name, which the gate reads as a path. It pins no wording.
      - A parse-failure deny reason holds none of the command's text and none of shfmt's stderr.
      - A marker written to stderr by a stub shfmt, by a stub python3, and by a module that crashes appears in neither the stdout nor the stderr of `_lib_command_words`, nor of one gate's run.
      - The three gates' silent-python3 cases use a stub shfmt whose tree holds no command, behind real python3, and deny with the status-4 wording.
@@ -4522,12 +4762,22 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
      - Marked `timing`, a stub that hangs on the parse returns a cap-kill status with the cap-kill clause, and its call log holds no version call. A stub that answers the parse and hangs on `--version` reads as no version under the version cap, so the check yields nothing.
      - Marked `timing`, `assert_cap_engaged` shows each of those calls was capped at the cap passed as its argument, with the 5 and 2 the SessionStart hook passes.
      - A marker in a below-floor version line, in a failing stub's stderr, and in a mismatch tree's words reaches no cause line.
+     - A tripwire for the rule that no gate consults the floor or the probe (Design item 12, row 175), from Dispatch 5 on, one fact per item:
+       - It scans the non-comment lines of every shipped shell file for `_shfmt_floor_status`, `_lib_shell_parse_probe` and `_lib_shfmt_dependency_cause`. It leaves out `_lib.sh` and `_config.sh`, which define them.
+       - The files that name one equal exactly `install.sh` and `check-hook-dependencies.sh`, so a new caller fails the case until a reviewer adds it.
+       - Control: the scanned set holds the three redaction gates by name, so an empty scan cannot pass.
+       - Seeded violation: the same scan over a gate text that calls one of the three reports it, and over a text that names one only in a comment does not.
+       - Its limit: it sees neither a wrapper added inside `_lib.sh` nor the Cursor program, which is Python text and an allowed caller.
    - **SessionStart check, `test_check_hook_dependencies.py`, one case per branch:**
      - With real python3 and real shfmt at or above their floors, the hook prints nothing.
      - Every moved python3 case passes under the new file name. The silent-after-a-passing-probe cases are renamed and assert the shfmt-missing notice instead, as Dispatch 5 says.
      - A below-floor python3, and no python3, each print the python3 notice alone, and a stub shfmt's call log stays empty.
      - A python3 at the floor with shfmt off PATH prints the shfmt-missing notice, which holds no python3 condition.
      - A below-floor shfmt, and an unknown-type tree with real python3, each print one notice on screen and to the agent and exit 0. Each carries the cause line the shared check prints for that state, taken by sourcing `_lib.sh`.
+     - The denial claim, asserted on the one token `deny`, never on a sentence (Design item 11). Each case also asserts its status's cause line, so a notice that never printed cannot pass. One rule per item:
+       - The screen text of the shfmt-missing notice (6) and of the unknown-type-tree notice (5) holds the token.
+       - The screen text of the notice for a valid tree whose words differ (9) and of the below-floor notice (10) does not.
+       - The agent text does not, at any of the four.
      - In each silent case, a stub shfmt's call log holds the parse call.
      - No notice names a gate hook or a command such as `git commit` or `gh pr`, and neither text holds a path or any of shfmt's output.
      - The agent text carries the cause line and no remedy sentence from the screen text.
@@ -4542,13 +4792,15 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
      - The registration names `check-hook-dependencies.sh`, its matcher equals the script's `.source` filter, and the gate-matrix declined set and the parity key name the renamed hook.
      - `git grep -n check-python-floor` matches only this plan file, the new CHANGELOG entry's rename note and the dated records Out of scope names.
    - **Install and CI:**
-     - `install.sh`'s fixture covers the allow path at or above the floor, a missing shfmt, and a version below the floor.
-     - `_shfmt_floor_status`, sourced from `_config.sh`, reads the spellings `v3.14.1`, a pseudo-version, `3.100.0` and `3.13.9`.
-     - An unreadable version prints the notice and does not exit 1.
-     - Each failure names the resolved path, the restart step and `README.md` § "Requirements".
+     - The `install.sh` cases assert what decides a branch, not the wording of its message. The committed cases also pin sentences and the causes of statuses 5 and 8, and Dispatch 5 removes those pins. One branch per item:
+       - At or above the floor: the block goes on, shown by the fixture's sentinel printed after it, with an empty stderr.
+       - A missing shfmt, a version below the floor, and a `--version` that exits nonzero: each exits 1, prints no sentinel, and prints the `shfmt resolved on PATH:` line with the resolved path or "none found".
+       - An unreadable version from a `--version` that exits 0: the block goes on, with the notice on stderr and only the sentinel on stdout.
+       - The placement text says "ahead of" when an older shfmt resolves, and not when none does.
+     - `_shfmt_floor_status`, sourced from `_config.sh`, reads the spellings `v3.14.1`, a pseudo-version, `3.100.0`, `3.13.9` and a prerelease of the floor, which reads as meeting it (Design item 6).
      - With a `_config.sh` whose shfmt floor differs from the real one and shfmt missing, the failure holds both versioned routes, `gh release verify v<floor>` and `go install mvdan.cc/sh/v3/cmd/shfmt@v<floor>`, each naming that fixture floor and no other version, so a version written into `install.sh` or a dropped route fails the case.
      - A whole-script run with a below-floor shfmt stub exits 1 and leaves the temporary `$HOME` empty.
-     - The README's `shfmt` bullet states the floor `_config.sh` holds, checked in `test_shfmt_floor.py` from Dispatch 5 on.
+     - The README's `shfmt` bullet opens with the floor `_config.sh` holds. The case, in `test_shfmt_floor.py` from Dispatch 5 on, finds the bullet with `readme_requirements_bullet`, reads the version its opening states, and compares it with `_config.sh`'s constants, as `test_git_floor.py` does for git. A version elsewhere in the bullet cannot satisfy it.
      - Under `GITHUB_ACTIONS`, `command -v shfmt` is `/usr/local/bin/shfmt` and it reports the pin, from PR 1a. The CI pin equals the floor, from PR 1b.
      - The pin step precedes every pytest step in each leg, from PR 1a.
      - No workflow, job or step env sets `CI_SHFMT_INSTALL_DIR`, from PR 1a.
@@ -4565,7 +4817,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
    - **Cursor:**
      - The adapter's `install` requires and records shfmt, as the last recorded tool.
      - `check` and the sessionStart entry each report a shfmt missing from the hooks' PATH.
-     - They report a below-floor shfmt, and a probe failure for one stubbed status per class, with the cause line `_lib_shfmt_dependency_cause` prints for it and the `install`-and-relaunch sentence.
+     - They report a below-floor shfmt, and a probe failure for one stubbed status per class, with the cause line `_lib_shfmt_dependency_cause` prints for it and the `install`-and-relaunch sentence. No finding holds the token `deny`, at any status (Design item 8).
      - The shfmt finding's citation names a heading `heading_texts` finds in `docs/hooks.md`.
      - A passing shfmt adds no finding.
      - A python3 below its floor or missing, and a bash below its floor, each add their own finding and no shfmt finding, and a stub shfmt's call log stays empty.
@@ -4680,6 +4932,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
    - In PR 1b, one `git commit` with staged changes through both commit gates.
    - In PR 1b, the SessionStart check, and the Cursor adapter's sessionStart entry.
    - In PR 1b, the SessionStart check with a stub shfmt that hangs on the parse and ignores SIGTERM, against the 10-second registration timeout.
+   - In PR 1b, one fire of `deny-private-project-refs.sh` on the worst chained command, which the last part of this step describes.
 
    Report each in that PR's body as a one-machine measurement beside the 100 ms per-fire budget in `plugins/claude-hook-review/skills/claude-hook-review/SKILL.md` § "7. Performance budget". They are not committed tests. The plan claims no time bound from the byte cap.
 
@@ -4717,6 +4970,23 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
    - Every rung finishing with both stages at 0 and within every bound: the residual stands for chains, and the recovery entry gains no chain text.
 
    PR 1b's body states the generator and each rung's record, as a one-machine measurement.
+
+   After the ladder and before Dispatch 5, time one fire of `deny-private-project-refs.sh` on the worst chained command, as a scratch measurement, not a committed test. The gate parses the whole command once per surface it gates, so a command that chains all four costs four parses in sequence, each under its own 5 s cap. One rule per item:
+   - Command: a `git commit -F <file>`, a `gh pr create --title t --body-file <file>`, a `gh issue create --title t --body-file <file>` and a `gh api <endpoint> -f body=x`, joined by `&&`. Each file sits at a literal path outside `$HOME` and holds clean text, so no content deny ends the fire early.
+   - Repository: a scratch one that holds `.claude/private-projects-optin`, because the gate exits before any parse in a repository it does not cover. It has a staged change, without which the commit's parse never runs.
+   - An untimed run comes first, with a wrapper `shfmt` that logs each call and runs the real one. Four logged calls show that the fire reaches all four parses.
+   - Sizes: the command as written, and the same command after a `:` command of two-byte words that brings the whole to just under the 65,536-byte cap, the flat shape row 102 timed.
+   - Each run hands the payload to the branch's own script by path, as Verification 10 does. The gate reads the command and never runs it.
+   - Each run's record gives the command's bytes, the fire's wall time and its outcome. A deny on content voids the time, and the session fixes the input and runs it again. A cap-kill deny is a result, and the session records it.
+   - Runs: three timed fires per size, after the untimed one. The stop rule reads the slowest.
+   - Stop rule, this step's own, because no ledger row bounds a four-parse fire: when the slowest fire at either size takes 8 s or more, the session stops before Dispatch 5 and asks the engineer whether the gate should parse once per fire.
+   - A slowest fire under 8 s changes nothing in the plan.
+   - Rationale for the 8 s, one fact per item:
+     - Under Cursor, a gate that passes its entry's deadline denies, and a retry repeats the deny (`docs/cursor-adapter.md` § "Limitations").
+     - That deadline is 10 s by default, and it covers the adapter's own work as well as the gate's.
+     - The 2 s margin is the session's proposal, because one machine's figure does not bound a slower one.
+     - Under Claude Code the default timeout is 600 s, so the same command would pass there.
+   - Expected result: row 102's 2.35 s for one near-cap parse puts four at about 9.4 s, so the padded size may meet the stop rule. The structural worst is four parses at the 5 s cap, 20 s.
 9. Before PR 1a, look up `mvdan.cc/sh/v3` in a CVE database such as OSV. Record the dependency rationale in PR 1a's description, which PR 1b's body cites, per `claude/.claude/CLAUDE.md` § "Engineering Judgment" ("New third-party dependencies"): vulnerability history, maintenance health, pinning strategy, and why shfmt over the alternatives.
 10. Run the branch's own hook scripts by path, not the stowed ones, because a session runs the hooks its `~/.claude/hooks` link resolves to, and that checkout changes only on `git pull` (row 48). Each run feeds a PreToolUse or SessionStart JSON payload on stdin, once with real shfmt on PATH and once with shfmt off it. Record the outcomes in that PR's body.
     - PR 1b: each redaction gate with a `git commit -F <path>` and a `gh pr create --body-file <path>` payload, each file at a literal path outside `$HOME` holding clean text, and each allows with real shfmt on PATH.
@@ -4748,7 +5018,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
 - **Scoping flag reads to the `gh` or `git` simple command itself.** That would end the `ssh -T` and `tar -T` over-deny and Design item 10's tenth residual, but it changes the gates' behavior beyond swapping the tokenizer. The engineer dropped a narrower fix for the tenth residual (row 143). The full descent changes verdicts too, so Verification 1's table records each such change instead (row 108), and a scoping change can follow from what that table shows.
 - **Patching `parse-git-command.py`'s two gaps and deferring PR 2.** A newline split and a heredoc-tail fix could close row 17's misses inside shlex. "Alternatives weighed" sets aside patching the shlex tokenizers as the wrong foundation, the engineer chose PRs by tokenizer (row 46), which row 131 split further, and PR 2 does not wait for field time (row 107).
 - **The flag-order rule in memory-store-audit Step 4.** The rule loses its reason once the parser lands. Removing it is a skill change with its own review.
-- **A per-call shfmt version check.** A gate's parse never reads shfmt's version. `install.sh` and the SessionStart check (Design item 11) compare it with the floor. On every parse, the strict check holds every build to the known node types, the known keys and the listed always-present keys, with the dropped-key limit Design item 10 states.
+- **A per-call shfmt version check or parse probe.** A gate's parse never reads shfmt's version and never runs the probe. `install.sh` compares the version with the floor, and the SessionStart check and the Cursor report compare it and run the probe (Design items 6, 8 and 11). Design item 12 gives the reasons, and row 175 records status 9's posture. On every parse, the strict check holds every build to the known node types, the known keys and the listed always-present keys, with the dropped-key limit Design item 10 states.
 - **Dependency commentary in hooks this plan does not otherwise edit.** Rows 77 and 84 apply to the four gates this plan edits. Other hooks' headers that describe their own python3 failures stay as they are until a follow-up applies row 77 repo-wide.
 - **An on-screen notice from the evaluator for a parse fault that starts mid-session.** The evaluator logs the cause and credits R5. The engineer wrote "SessionStart notice is the early warning." (row 91).
 - **A decoy file named the placeholder.** A file whose name equals the fixed placeholder, holding clean content, would be scanned in place of a variable's real target, such as `--body-file "$F"`. A literal `$F` path has the same exposure today, and only a steered agent creates such a file. The deny for such a path does not say to create it (row 161). The three redaction gates' tier lines omit `untrusted-input`, so their tiers waive it. Each of their headers' Known gaps records it (Design item 10), as `docs/hooks.md:43` requires of a waived finding.
@@ -4759,7 +5029,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
   - A bundled or attached short source flag, such as `git commit -sF msg.txt`, `git commit -Fmsg.txt`, `gh pr create -Fbody.md` or `gh api -Fbody=@f`. The extractors match a short source flag only as a word of its own or in its `=` form (row 167).
   - A `gh api` call whose only body flags take that form, with no explicit write method. `_lib_gh_api_call_is_mutating` does not match it, so the gate does not gate the call at all, and its inline field values go unscanned too (row 168).
 - **A scheduled job that tests newer shfmt releases.** No job tests a release newer than CI's floor pin, so nothing warns of upstream drift before it reaches a consumer. The strict check then denies a tree with a renamed, retyped or new node or key, and the SessionStart probe names it at the next session start when it touches a construct the probe holds (row 61). A release that drops a key a valid command can omit makes no deny, the limit Design item 10 states. The engineer selected "Cut it (Recommended)" and wrote "Hold on this seems very overengineered" about adding a drift job (row 60).
-- **Mentions of the retired scripts and the old hook name in dated records.** Past `CHANGELOG.md` entries, `docs/case-studies/worktree-enforcement.md`, `docs/reports/2026-08-22-discovery-audit/findings.md` and the dated `docs/design-decisions/git-native-commit-hooks-declined.md` keep them, because each records what held when it was written. For `check-python-floor.sh`, that is the entry at `CHANGELOG.md:649` and the earlier plans `.claude/plans/cursor-adapter.md`, `.claude/plans/hooks-doc-python-floor-list.md` and `.claude/plans/python-floor-3-14.md`.
+- **Mentions of the retired scripts and the old hook name in dated records.** Past `CHANGELOG.md` entries, `docs/case-studies/worktree-enforcement.md`, `docs/reports/2026-08-22-discovery-audit/findings.md` and the dated `docs/design-decisions/git-native-commit-hooks-declined.md` keep them, because each records what held when it was written. For `check-python-floor.sh`, that is the one `CHANGELOG.md` entry that names it and the earlier plans `.claude/plans/cursor-adapter.md`, `.claude/plans/hooks-doc-python-floor-list.md` and `.claude/plans/python-floor-3-14.md`.
 - **An evaluator spawn budget separate from the wrapper's cap.** The prefilter limits spawns to commands that hold both `git` and `diff`, and the first diff ends the scan. A cap kill already logs `allowed-evaluator-exit=124` (`send-back-skipped-self-review.sh:78-82`). A hung shfmt therefore ends the whole evaluator run, not R5 alone.
 - **Bounding shfmt's output or python3's memory for deeply nested input or a long operator chain.** A parse that fails or that the cap kills denies, and a parse that finishes is scanned as usual, so the cost is availability, not a bypass. `_lib_capped` bounds the time where a cap tool exists. Verification 8 measures one nested case's peak memory, and before Dispatch 5 a ladder of `&&` chains, and a figure past that step's bounds puts a byte bound to the engineer (row 117). Within them, Design item 10 records the cost as an accepted residual (rows 66, 115).
 - **Denying a parse when neither `timeout` nor `gtimeout` is on PATH.** `_lib_capped_for` runs every hook's capped calls uncapped then (`_lib.sh:136-138`), and requiring a cap tool for this one parse path would set it apart from every other capped call. The engineer chose a SessionStart warning instead (row 111). Design item 11 and row 82 state their bounds as holding only with a cap tool.
@@ -4781,6 +5051,6 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,150 and PR 2 abou
   - The seven pseudo-file rewords, the fourteen sibling rewords and the `deny-escaped-backticks-in-pr-body.sh:146` reword, with the deny-text route check. Each existed so no deny sent the agent to a heredoc in a substitution, which no gate now denies (row 122).
   - The `respond-pr`, `git-feature-branch-sync` and `git-state-safety` skill edits, the instruction tripwire and the pre-PR instruction searches. No example they touched meets a new deny (row 124). That the cut superseded the scope "Keep all in scope (Recommended)" kept is the session's inference, not an engineer answer [unverified] (row 124).
 - **Repointing the stale `'Backtick hygiene'` citation in `deny-escaped-backticks-in-pr-body.sh`.** It names a heading `ready-for-review/SKILL.md` no longer holds (staff-platform-engineer round 12 R1). The fix rode with the cut rewords, and it pre-dates this change, so it is a follow-up of its own.
-- **A Bash tool that runs a bash below the repo's 5.2 floor.** The repo supports no bash below 5.2 (`README.md:111`, `CHANGELOG.md:666`), and the engineer noted that it does not support bash 3.2 (row 130). That a Bash tool whose executing shell is such a bash is therefore an unsupported environment is the architect's reading, because no source names the Bash tool's executing shell [unverified] (row 130). Under that reading, a difference in how such a bash scans a heredoc body inside `$( )`, `<( )`, `${ }` or `a[ ]` is not a gap this plan records. bash 3.2.57 showed such differences, and 5.3.20 did not (row 122). That no 5.2.x build shows them is [unverified] until the cut-residual fixture list's agreement cases run on CI's bash (Dispatch 1's amendment). So Design item 10's cut-residual list and the gates' Known-gaps lines hold no member for them. The hooks' own bash floor still governs the gates, unchanged (`docs/hooks.md` § "Bash version").
+- **A Bash tool that runs a bash below the repo's 5.2 floor.** The repo supports no bash below 5.2 (`README.md:111`, and `CHANGELOG.md`'s "macOS system bash 3.2 is no longer supported" entry), and the engineer noted that it does not support bash 3.2 (row 130). That a Bash tool whose executing shell is such a bash is therefore an unsupported environment is the architect's reading, because no source names the Bash tool's executing shell [unverified] (row 130). Under that reading, a difference in how such a bash scans a heredoc body inside `$( )`, `<( )`, `${ }` or `a[ ]` is not a gap this plan records. bash 3.2.57 showed such differences, and 5.3.20 did not (row 122). That no 5.2.x build shows them is [unverified] until the cut-residual fixture list's agreement cases run on CI's bash (Dispatch 1's amendment). So Design item 10's cut-residual list and the gates' Known-gaps lines hold no member for them. The hooks' own bash floor still governs the gates, unchanged (`docs/hooks.md` § "Bash version").
 - **Moving PR 1a's new test helpers out of `helpers.py` and splitting `test_shell_syntax_tree_contract.py`, as an intended follow-up.** That is the file-size check's first remedy. `helpers.py`'s row in `code-file-size-exceptions.toml` gives the rule that a helper used by one test tree goes in that tree's local module. For PR 1a the engineer selected "Raise ceilings, mark split pending (Recommended)" instead. The contract file's "split pending" row names the seam its split follows (row 137).
 - **A `docs/hooks.md` clarification of the tier rules for command-construction gaps, as a possible follow-up of its own.** The architect suggested it during PR 1b's plan revision, and the engineer has not answered it.
