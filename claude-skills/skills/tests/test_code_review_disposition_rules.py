@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from _skill_md_helpers import (
     _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR,
-    _CODE_REVIEW_DEFER_CRITERIA_HEADING,
     _CODE_REVIEW_DEFER_INVARIANT_ANCHOR,
     _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
     _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR,
@@ -14,6 +13,10 @@ from _skill_md_helpers import (
     _raw_subsection_text,
     _skill_file,
 )
+
+# pyproject.toml's pythonpath also puts claude/.claude/tests on the import
+# path, where these shared test helpers live.
+from helpers import CODE_REVIEW_DEFER_CRITERIA_HEADING, CODE_REVIEW_INVALID_DEFER_HEADING
 
 _CODE_REVIEW_RECORD_COMPLETION_HEADING = "## Step — Record review completion"
 _CODE_REVIEW_SECURITY_HEADING = "### Security"
@@ -240,7 +243,7 @@ class TestCodeReviewContradictionRouteRegionPin:
         contradiction_route_end = raw_text.find(
             f"<!-- {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} end -->"
         )
-        defer_criteria = raw_text.find(_CODE_REVIEW_DEFER_CRITERIA_HEADING)
+        defer_criteria = raw_text.find(CODE_REVIEW_DEFER_CRITERIA_HEADING)
         defer_invariant_start = raw_text.find(
             f"<!-- {_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} start -->"
         )
@@ -253,7 +256,7 @@ class TestCodeReviewContradictionRouteRegionPin:
         )
         assert -1 not in offsets, (
             f"{skill_md_path}: placement needs the new-primitive-route end anchor, both "
-            f"contradiction-route anchors, {_CODE_REVIEW_DEFER_CRITERIA_HEADING} and the "
+            f"contradiction-route anchors, {CODE_REVIEW_DEFER_CRITERIA_HEADING} and the "
             f"{_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} start anchor; offsets found: {offsets}"
         )
         assert new_primitive_route_end < contradiction_route_start, (
@@ -262,7 +265,7 @@ class TestCodeReviewContradictionRouteRegionPin:
         )
         assert contradiction_route_end < defer_criteria, (
             f"{skill_md_path}: {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} end anchor must "
-            f"fall before {_CODE_REVIEW_DEFER_CRITERIA_HEADING}"
+            f"fall before {CODE_REVIEW_DEFER_CRITERIA_HEADING}"
         )
         assert contradiction_route_end < defer_invariant_start, (
             f"{skill_md_path}: {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} end anchor must "
@@ -430,3 +433,43 @@ class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
             f"{pinned_question!r}; read {_ADDITIVE_FINDINGS_DECISION_RECORD} "
             "before editing this pin"
         )
+
+
+_PRIOR_PROSE_CRITERION_LEAD = "**Prose the reader already has, with the lines quoted**"
+
+_PINNED_PRIOR_PROSE_CRITERION_CLAUSES = (
+    "A loaded project layer's route wins. All of these hold:",
+    "Every fix that would resolve it only adds or restates prose, never a split, "
+    "reorder, deletion, dedupe or non-prose edit.",
+    "No line the finding concerns is false, stale, ambiguous, points to the wrong "
+    "place or misleads a reader who follows it as written, whether or not the "
+    "finding says so.",
+    "No cited rule or loaded project layer requires the text at this site.",
+)
+
+
+class TestCodeReviewProseTheReaderAlreadyHasCriterionPin:
+    """Pin the exclusions that keep the sixth DEFER criterion from deferring a
+    real defect, so a later trim of code-review/SKILL.md fails a test instead of
+    widening DEFER unnoticed. The criterion's conditions are canonical in
+    SKILL.md; see docs/design-decisions/prose-the-reader-already-has-defer-criterion.md.
+    The evidence bullets (the quoted lines and the named rule) are not pinned here.
+    """
+
+    def test_criterion_keeps_exclusion_bullets_and_project_layer_route(self) -> None:
+        skill_md_path = _skill_file("code-review")
+        section_text = _heading_section_text(
+            skill_md_path, _CODE_REVIEW_FINDING_DISPOSITION_HEADING
+        )
+        criteria_text = section_text.split(CODE_REVIEW_DEFER_CRITERIA_HEADING)[-1]
+        criterion_text = criteria_text.split(_PRIOR_PROSE_CRITERION_LEAD)[-1].split(
+            CODE_REVIEW_INVALID_DEFER_HEADING
+        )[0]
+        assert _PRIOR_PROSE_CRITERION_LEAD in criteria_text, (
+            f"{skill_md_path}: the DEFER criteria no longer carry {_PRIOR_PROSE_CRITERION_LEAD!r}"
+        )
+        for pinned_clause in _PINNED_PRIOR_PROSE_CRITERION_CLAUSES:
+            assert pinned_clause in criterion_text, (
+                f"{skill_md_path}: the {_PRIOR_PROSE_CRITERION_LEAD} criterion must still "
+                f"contain {pinned_clause!r}"
+            )

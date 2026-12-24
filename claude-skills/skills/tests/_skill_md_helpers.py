@@ -568,8 +568,6 @@ _CODE_REVIEW_FINDING_DISPOSITION_HEADING = "## Finding disposition"
 _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR = "DISPOSITION_RULE:code-review-new-primitive-route"
 
 
-_CODE_REVIEW_DEFER_CRITERIA_HEADING = "**DEFER criteria (closed list).**"
-_CODE_REVIEW_INVALID_DEFER_HEADING = "**Invalid DEFER rationales.**"
 _CODE_REVIEW_HEAVIER_MECHANISM_RULE_OPENING = (
     "**A fix that would introduce a mechanism heavier, more privileged, or "
     "wider-scope than the surface already under review is a design question, "

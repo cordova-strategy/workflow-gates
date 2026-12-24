@@ -11,17 +11,19 @@ A hand-marked sample of past findings, read privately by the owner, showed revie
 ## Why this shape
 
 - It is one deny-list entry with evidence per finding, and ADDRESS stays the default. The declined exit rule was an allow-list: fix only three classes and defer the rest.
-- The rationale must quote lines that already give the content, and a reader of only those lines would write the requested text. The quote is the evidence, as the `declared:` quote is for criteria 3 and 5.
-- Each excluded shape comes from this repo's own record of what the exit rule missed. A fix that splits, dedupes or deletes, a finding that a line is false, stale or ambiguous, and text another rule requires at that site all stay ADDRESS.
+- The criterion's conditions are in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". Its required quote is the evidence per finding, as the `declared:` quote is for criterion 3.
+- Each excluded shape comes from this repo's own record of what the exit rule missed.
 - Duplication stays ADDRESS, by the owner's choice.
-- Line 414's "small / cosmetic / non-blocking" bullet is unchanged. Size and merge-blocking severity remain non-axes. Line 410 already lets a criterion that genuinely applies override an invalid-rationale bullet.
+- The "Small" / "quick" / "cosmetic" / "non-blocking" / "advisory" bullet in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition" is unchanged, so size and merge-blocking severity remain non-axes. Its "Informational only" / "FYI" bullet already lets a criterion that genuinely applies override it.
 
 ## What it does not do
 
-- It adds no clause for threat-model findings. Criterion 5's "never shown to fire" text landed after the sampled reviews, so the sample cannot show whether criteria 3 and 5 now reach them. That is measured first.
+- It adds no clause for threat-model findings. It is not known whether criteria 3 and 5 now reach them. That is measured first.
 - It does not cover findings that rest only on small harm. A real but minor defect would be deferred with them.
 - It does not make the rows invisible. A deferred row still renders in the PR body, and a repeat at the same unchanged site carries without a stop.
 
 ## Check before relying on it
 
 The challenge step is the backstop against a lenient reading of "the reader already has it". The ledger checks only the criterion's name. A replay of past challenge prompts under the old and new wording is the test, with these stops set before the run: stop if the new text defers any finding the owner marked a fix, and stop if the current text defers about as many rows as the new text.
+
+The replay's outputs follow `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact".

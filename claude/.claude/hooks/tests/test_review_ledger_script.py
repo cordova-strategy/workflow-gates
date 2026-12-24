@@ -1921,7 +1921,7 @@ class TestReviewLedgerEnumParity:
         assert not _ledger_path(isolated_home, git_repo).exists()
 
     def test_the_names_the_script_lists_are_exactly_the_skill_md_names(self, isolated_home, git_repo):
-        """Both directions: a sixth name in the script, or a stale old one, fails here."""
+        """Both directions: a name only the script lists, or one only SKILL.md lists, fails here."""
         _seed_session(isolated_home, SID)
 
         result = _run(_defer_args(defer_criterion="not-a-criterion"), cwd=git_repo, home=isolated_home)

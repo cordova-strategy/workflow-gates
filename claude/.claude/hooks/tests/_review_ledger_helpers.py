@@ -16,7 +16,13 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from helpers import CLAUDE_DIR, SCRIPTS_DIR, SKILLS_DIR
+from helpers import (
+    CLAUDE_DIR,
+    CODE_REVIEW_DEFER_CRITERIA_HEADING,
+    CODE_REVIEW_INVALID_DEFER_HEADING,
+    SCRIPTS_DIR,
+    SKILLS_DIR,
+)
 
 from .conftest import _review_ledger_path, _seed_session
 
@@ -243,7 +249,7 @@ def _skill_defer_criterion_names() -> list[str]:
     collection of every test file that imports this module."""
     skill_text = _code_review_skill_text()
     try:
-        section = skill_text.split("**DEFER criteria (closed list).**")[1].split("**Invalid DEFER rationales.**")[0]
+        section = skill_text.split(CODE_REVIEW_DEFER_CRITERIA_HEADING)[1].split(CODE_REVIEW_INVALID_DEFER_HEADING)[0]
     except IndexError:
         return []
     return [_slug(lead.split(",")[0]) for lead in re.findall(r"^\d\. \*\*(.+?)\*\*", section, re.MULTILINE)]

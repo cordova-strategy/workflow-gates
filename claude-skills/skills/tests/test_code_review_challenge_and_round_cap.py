@@ -6,10 +6,8 @@ import re
 import pytest
 from _skill_md_helpers import (
     _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR,
-    _CODE_REVIEW_DEFER_CRITERIA_HEADING,
     _CODE_REVIEW_DEFER_INVARIANT_ANCHOR,
     _CODE_REVIEW_HEAVIER_MECHANISM_RULE_OPENING,
-    _CODE_REVIEW_INVALID_DEFER_HEADING,
     _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR,
     _CODE_REVIEW_RIPPLE_HEADING,
     _CODE_REVIEW_STEP_0_1_HEADING,
@@ -24,7 +22,12 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import CONSULT_CLASSIFICATION_TABLE, REPO_ROOT
+from helpers import (
+    CODE_REVIEW_DEFER_CRITERIA_HEADING,
+    CODE_REVIEW_INVALID_DEFER_HEADING,
+    CONSULT_CLASSIFICATION_TABLE,
+    REPO_ROOT,
+)
 
 _CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR = "DISPOSITION_RULE:code-review-disposition-challenge"
 _CODE_REVIEW_REVIEW_NARRATIVE_LEDGER_HEADING = "## Review-narrative ledger"
@@ -66,10 +69,11 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "the opening run: the consecutive verdict-shaped lines from the return's "
     "first line, none when that line is not one. A row with a verdict-shaped line "
     "outside the opening run has no verdict. Then, per row of its return: - "
-    "**`<n>. uphold`** keeps the row. When the return gives an upheld DEFER row a "
-    "criterion, log that row's `--defer-criterion` and `--rationale` from it. The "
-    "architect gives it as a `Row <n>:` line after the opening run of verdict "
-    "lines, and you read it only from there. "
+    "**`<n>. uphold`** keeps the row. When a `Row <n>:` line after the opening "
+    "run gives an upheld DEFER row a criterion, re-check the finding against it, "
+    "reading it only from there. If it holds, log the row's `--defer-criterion` "
+    "and `--rationale` from that line. If it fails, the row has no verdict. A "
+    "loaded project layer's route wins over the architect's criterion. "
     "- **`<n>. flip`.** Re-evaluate the row once "
     "under the rules above and a loaded project layer's bar from DEFER, with the "
     "architect's argument in front of you, and concede, applying the flip, only "
@@ -91,7 +95,7 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "the `--rationale` of each "
     "barred and each numbered row with `challenge:<outcome>:<scope>`. `<outcome>` "
     "is `barred` on a barred row, and on a numbered row is: - `upheld` on a row "
-    "the architect upheld. - `conceded` on a flip you conceded. - "
+    "whose uphold stands. - `conceded` on a flip you conceded. - "
     "`disputed-orchestrator` on an ADDRESS row whose flip you did not concede. - "
     "`escalated-architect` when the human, at a flip's stop, chose the flip. - "
     "`escalated-orchestrator` when the human, at a flip's stop, chose the row's "
@@ -117,9 +121,12 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "the row breaks>`. A flip of an ADDRESS also names the closed-list DEFER "
     "criterion the finding meets. Judge a DEFER row by its finding, not its "
     "rationale's wording. When the finding meets a closed-list criterion but the "
-    "rationale names another criterion or an invalid reason, uphold, and after "
-    "the verdict lines give that row as `Row <n>:` with the criterion it meets "
-    "and what that criterion's rationale must quote. "
+    "rationale names another criterion or an invalid reason, uphold. Put a "
+    "`Row <n>:` line for that row after the verdict lines. It names the "
+    "criterion the finding meets and what that criterion's rationale must "
+    "quote. A finding that the enforcement-invariant rule or a loaded project "
+    "layer bars from DEFER meets no criterion, so never uphold it by "
+    "relabelling: flip it. "
     "Then give each flip's argument, concrete "
     "enough for the dispatching session to re-evaluate the row against, and "
     "name what you did not verify. End with no `Stance:` line, because only a "
@@ -200,8 +207,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
             "mandatory **Fix route:** line",
             _CODE_REVIEW_DIFF_ARTIFACT_LEAD,
             _CODE_REVIEW_PROJECT_LAYER_HEADING,
-            _CODE_REVIEW_DEFER_CRITERIA_HEADING,
-            _CODE_REVIEW_INVALID_DEFER_HEADING,
+            CODE_REVIEW_DEFER_CRITERIA_HEADING,
+            CODE_REVIEW_INVALID_DEFER_HEADING,
         ):
             assert skill_phrase in skill_text, (
                 f"{skill_md_path}: the disposition-challenge region cites {skill_phrase!r}, "
