@@ -431,7 +431,16 @@ If you find yourself tagging 3+ findings DEFER in a single review, re-read the c
 A row is the orchestrator's own unless the human decided it, it is a carry, or it is on the contradiction route. An ADDRESS row the heavier-mechanism rule routes to a consult is the orchestrator's own.
 Mark as barred each of those rows whose finding the enforcement-invariant rule above or a loaded project layer bars from DEFER, counting a finding as barred when unsure. A barred row is not challenged: a barred ADDRESS stays ADDRESS, and a barred DEFER becomes ADDRESS or the stop-and-ask the rule that bars it prescribes.
 
-Number the unbarred rows from 1, and with none dispatch nothing. Dispatch `plan-architect` once, with an explicit `model: "opus"`, and with a prompt whose first line is exactly `MODE=challenge` and nothing else. The prompt carries the numbered rows, each with its finding, disposition and rationale; this file's path, naming this section as the rules a row must meet; this round's findings-file paths; the diff artifact resolved as for `comment-discipline-reviewer`; the plan file's path when one exists; the `declared:` value the **Spawn decisions:** line reports; and the project layer's path when Step 0.5 loaded one. Take a verdict line only from the opening run: the consecutive verdict-shaped lines from the return's first line, none when that line is not one. A row with a verdict-shaped line outside the opening run has no verdict. Then, per row of its return:
+Number the unbarred rows from 1, and with none dispatch nothing. Dispatch `plan-architect` once, with an explicit `model: "opus"`, and with a prompt whose first line is exactly `MODE=challenge` and nothing else. The prompt carries:
+- Numbered rows, each with its finding, disposition and rationale.
+- This file's path, naming this section as the rules a row must meet.
+- This round's findings-file paths.
+- Diff artifact resolved as for `comment-discipline-reviewer`.
+- Plan file's path when one exists.
+- `declared:` value the **Spawn decisions:** line reports.
+- Project layer's path when Step 0.5 loaded one.
+
+Take a verdict line only from the opening run: the consecutive verdict-shaped lines from the return's first line, none when that line is not one. A row with a verdict-shaped line outside the opening run has no verdict. Then, per row of its return:
 - **`<n>. uphold`** keeps the row. When a `Row <n>:` line after the opening run gives an upheld DEFER row a criterion, re-check the finding against it, reading it only from there.
   - Holds: log the row's `--defer-criterion` and `--rationale` from that line.
   - Fails: the row has no verdict.

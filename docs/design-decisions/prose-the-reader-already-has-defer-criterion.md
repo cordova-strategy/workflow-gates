@@ -18,7 +18,7 @@ A hand-marked sample of past findings, read privately by the owner, showed revie
 
 ## What it does not do
 
-- It adds no clause for threat-model findings. It is not known whether criteria 3 and 5 reach them. That is measured first.
+- It adds no clause for threat-model findings. It is not known whether criteria 3 and 5 reach them.
 - It does not cover findings that rest only on small harm. Covering them would defer a real but minor defect, so the criterion stays out of that ground.
 - It does not make the rows invisible. A deferred row still renders in the PR body, and a repeat at the same unchanged site carries without a stop.
 
