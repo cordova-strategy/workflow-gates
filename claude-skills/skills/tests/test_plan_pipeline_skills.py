@@ -3,6 +3,8 @@
 It also pins the goal-frame surfaces: plan-it Step 2 and Step 5's carried-entry bullet,
 plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff sections
 1.5, 2.5 and 2.7.
+
+The series-record rules in plan-it Step 2 and handoff section 2.5 are pinned too.
 """
 from __future__ import annotations
 
@@ -297,7 +299,8 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
     "engineer_answers_limit_bullets": (
         "Its limits: - Never edit or renumber an existing row, and change nothing else from `## Approach` down "
         "except an added Critical file's path. - Send every follow-on edit the answer needs to "
-        "`plan-architect`. - An answer to an open decision `plan-architect` returned is not this "
+        "`plan-architect`, except Step 2's `Series:` line: write that yourself once it returns the new "
+        "split. - An answer to an open decision `plan-architect` returned is not this "
         "exception, so re-dispatch with it as above."
     ),
     "superseded_rows_bullet": (
@@ -824,12 +827,13 @@ class TestGoalFrameStructure:
 _CARRIED_MARKER = "`(carried from a handoff)`"
 
 # A row is pinned because another file reads the phrase, because it is a mechanism's
-# main rule, or because it is the anti-license clause of the plan-review and
-# plan-architect goal rules together with the goal-change exception that bounds it.
+# main rule, because it keeps a rule from being misapplied, or because it is the
+# anti-license clause of the plan-review and plan-architect goal rules together with
+# the goal-change exception that bounds it.
 # Phrases are matched whitespace-collapsed, so a hard-wrap does not break a row.
 # A pin checks only its own phrase, so text added before or after it, a contradicting
 # clause included, stays green.
-_GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
+_SECTION_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
     (
         _skill_file("handoff"),
         _HANDOFF_SECTION_1_5_HEADING,
@@ -842,6 +846,19 @@ _GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "is a §2.7 finding, never listed here",
         "handoff-2-5-findings-not-listed",
     ),  # keeps findings out of the incomplete-phases list
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_2_5_HEADING,
+        "When one design ships in several PRs, even before the first PR or between two, give "
+        "the scope and order of every PR still to merge, not just a link, path or label",
+        "handoff-2-5-series-scope-and-order",
+    ),  # holds the trigger, the requirement and the limit on links, paths and labels together
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_2_5_HEADING,
+        'If nothing above applies, write "None."',
+        "handoff-2-5-none-only-when-nothing-applies",
+    ),  # keeps a tidy from matching §2.6's shorter closing line, which invites "None." beside a series list
     (
         _skill_file("plan-it"),
         _PLAN_IT_STEP2_HEADING,
@@ -867,6 +884,21 @@ _GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "before adding it",
         "plan-it-step2-ask-engineer-on-ambiguous-quote",
     ),  # read by handoff section 1.5, plan-review and plan-architect through the goal-change rule they cite
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP2_HEADING,
+        "When one design ships in several PRs, or is split into them at any step, the Context "
+        "carries a `Series:` line giving the scope and order of every PR still to merge, not just "
+        "a link, path or label",
+        "plan-it-step2-series-line",
+    ),  # holds the trigger, the requirement and the limit on links, paths and labels together
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP2_HEADING,
+        "says which PR this plan is for and whether others are still to merge. Update it "
+        "whenever the split changes",
+        "plan-it-step2-series-line-position-and-updates",
+    ),  # the fact /pr-description reads, and the update rule that keeps it current
     (
         _skill_file("plan-it"),
         _PLAN_IT_STEP5_HEADING,
@@ -954,10 +986,10 @@ _GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
     ("doc_path", "section_heading", "phrase"),
     [
         pytest.param(doc_path, section_heading, phrase, id=pin_id)
-        for doc_path, section_heading, phrase, pin_id in _GOAL_FRAME_PHRASE_PINS
+        for doc_path, section_heading, phrase, pin_id in _SECTION_PHRASE_PINS
     ],
 )
-def test_goal_frame_phrase_present_in_section(
+def test_pinned_phrase_present_in_section(
     doc_path: Path, section_heading: str, phrase: str
 ) -> None:
     """Claims presence only, not that any session follows the phrase."""

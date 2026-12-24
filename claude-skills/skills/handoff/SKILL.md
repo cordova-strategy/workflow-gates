@@ -14,7 +14,7 @@ using the structure below.
 ~/.claude/scripts/marker.sh activate handoff
 ```
 
-Run this first, before the warrant check below, as its own Bash call, never chained — `enforce-marker-script-shape.sh` denies it chained to a non-`marker.sh` command such as the warrant check's `--check`. It suppresses `nudge-handoff-near-context-cap.sh`'s hard block for this session from the moment this skill loads, closing the window between skill load and reaching the warrant check itself. Failure is non-fatal; continue to the warrant check regardless. If the block fires anyway, see "Before writing: collect in-flight background dispatches" below. If the warrant check below finds a handoff is not warranted, deactivate the marker before stopping — see that section's closing note.
+Run this first, before the warrant check below, as its own Bash call, never chained — `enforce-marker-script-shape.sh` denies it chained to a non-`marker.sh` command such as the warrant check's `--check`. It suppresses `nudge-handoff-near-context-cap.sh`'s hard block for this session from the moment this skill loads, closing the window between skill load and reaching the warrant check itself. Failure is non-fatal; continue to the warrant check regardless. If the block fires anyway, see "Before writing: collect in-flight background dispatches" below.
 
 ## Before writing: is a handoff warranted?
 
@@ -92,9 +92,11 @@ done / in-flight / blocked.
 
 ## §2.5 Incomplete plan phases and mid-flight work
 
+When one design ships in several PRs, even before the first PR or between two, give the scope and order of every PR still to merge, not just a link, path or label such as "PR 2".
+
 If this session executed one phase of a multi-phase plan, name the plan and the current phase. Enumerate prerequisite phases that were defined earlier and their completion status. If any are incomplete or unverified, list them here explicitly — do not omit them. Only phases of that plan, if any, are prerequisites: a problem found along the way is a §2.7 finding, never listed here. Note what was mid-flight, whatever the handoff reason: open tool calls — including any background subagent dispatch this session spawned, named by its `agent-<agentId>` (never its full transcript path, which embeds this session's own id) — and pending verifications (see §2.6 for task-list state). Record each named dispatch as **collected** (its output was folded into this handoff before writing — see "Before writing: collect in-flight background dispatches" above) or **stranded** (not collected before this file was written, so the resuming session must re-dispatch the work from scratch rather than try to reach it).
 
-If none: write "None."
+If nothing above applies, write "None."
 
 ## §2.6 Task list
 
@@ -174,7 +176,7 @@ bucketing or tagging, not as evidence it's already wrong.
 The script cannot check these — verify them yourself before writing:
 - §2 Status is consistent with §3 Next concrete step and §6 Open questions
 - You are not claiming "done" for any step whose verification is still pending
-- §2.5 is populated; if any prerequisite phases are incomplete or unverified, they are listed there, not silently omitted
+- §2.5 is populated; if any prerequisite phases are incomplete or unverified, they are listed there, not silently omitted; when one design ships in several PRs, §2.5 gives the scope and order of every PR still to merge
 - §2.5 names what was mid-flight at the time of the handoff, regardless of handoff reason — including any background subagent dispatch this session spawned, by its `agent-<agentId>`, marked collected or stranded
 - §1.5 carries every entry of the resumed-from handoff's §1.5 unchanged, plus this session's own quotes, each on one line and placed under Goal or Decisions by §1.5's rule
 - No §2.5 item waits on the engineer deciding whether it is part of the work: that is a §6 question until they make it part of the plan. A plan phase that waits only on §3.5 authorization stays in §2.5 and §3.5
@@ -198,7 +200,7 @@ Once the handoff file is written and verified:
 ~/.claude/scripts/handoff-record-conversion.sh
 ```
 
-Best-effort: silently skips the log append if this session's id can't be resolved — a conversion metric, not a gate. Recipes across this repo route through a dedicated script like this one instead of an inline multi-statement Bash call; see `docs/worktree-bash-guard.md` for why.
+Best-effort: silently skips the log append if this session's id can't be resolved — a conversion metric, not a gate.
 
 ## After writing: deactivate the handoff bypass marker
 

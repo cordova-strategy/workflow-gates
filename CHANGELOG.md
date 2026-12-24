@@ -31,6 +31,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The cross-check now also runs before the extraction, so a live transcript it cannot read stops the run before any raw text is written. The transcript archive is not covered.
   - The change is live on `git pull`.
 - **`pr-cost --record` no longer calls `gh pr view` for a PR it will skip as already captured or merged too recently, when that PR is the only same-repository merged PR on its head name.** A PR skipped this way no longer prints an `enriching PR` line. An already-captured `ok` row under an older review-round rule that the fresh scan reproduces still gets a `gh pr view` call (the re-record exception), and is skipped afterwards if that call fails. Skip lines and exit codes are unchanged.
+- **When one design ships in several PRs, `/plan-it` and `/handoff` now record the scope and order of every PR still to merge.** A link to an issue or a plan does not replace that list.
+  - `/plan-it` puts a `Series:` line in the plan's Context. The line also says which PR the plan is for and whether others are still to merge.
+  - `/handoff` gives the list in §2.5, including in a handoff written before the first PR or between two.
+  - A committed plan for one PR of a series now states the scope of every PR of the series still to merge, with no exception for a scope that must stay private, so in a public repository that scope is published unless the project's own publication rules keep it out.
+  - This change adds no tracker write of the series list; a plan that names no repository file still has its narrative, any `Series:` line included, routed to the project's tracker or documentation tool as before.
+  - Existing plans and handoffs are not changed. The change is live on `git pull`.
 - **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module other than `conftest.py` or `helpers.py`, and the code-file-size and ticket-reference checks. It prints the paths it leaves to CI.
   - One run takes at most 50 selected test files, edited tests first. It refuses a directory argument, a `.py` path that names no file, and more than 50 named files.
   - A run that cannot read git exits non-zero and prints the cause.
