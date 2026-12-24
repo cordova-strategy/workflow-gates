@@ -1,4 +1,4 @@
-"""Loads select-tests.py, and holds the constants and main() stubs its test files share."""
+"""Loads select-tests.py, and holds the constants, subprocess fakes and main() stubs its test files share."""
 from __future__ import annotations
 
 import importlib.util
@@ -33,6 +33,22 @@ _EMPTY_DIFF_MESSAGE = "select-tests: nothing to run (empty-diff)"
 _LEFT_TO_CI_PREFIX = "select-tests: left to CI: "
 
 _MARKED_FILE_STUB = "claude/.claude/scripts/tests/test_marked.py"
+
+
+class _FakeCompletedProcess:
+    def __init__(self, *, returncode: int = 0, stdout: str = "", stderr: str = "") -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def _run_with_outcome(outcome):
+    def fake_run(cmd, **kwargs):
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    return fake_run
 
 
 def _case_test_files(count: int) -> list[str]:
