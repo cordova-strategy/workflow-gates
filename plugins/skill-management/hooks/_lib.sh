@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Trimmed shared helper library for skill-management plugin hooks.
 # Source this file (do NOT invoke it). Contains the helpers needed by
-# require-skill-review.sh: _lib_config_dir, _lib_jq, _lib_capped_for,
-# _lib_parse_tool_input_or_deny, _marker_lib_repo_hash,
+# require-skill-review.sh: _lib_config_dir, _lib_resolve_timeout_binary,
+# _lib_jq, _lib_capped_for, _lib_parse_tool_input_or_deny, _marker_lib_repo_hash,
 # _lib_marker_value_present, _lib_chains_marker_write_before_commit,
 # _lib_capped, _lib_default_branch_from_origin_head,
 # _lib_default_branch_or_guess, _lib_git_inprogress_state,
@@ -93,17 +93,29 @@ _lib_config_dir() {
   printf '%s\n' "$home_norm/.claude"
 }
 
+# A plugin cannot source across the plugin boundary, so this function duplicates claude/.claude/hooks/_config.sh's.
+# test_timeout_binary_lookup.py pins the copies together.
+_lib_resolve_timeout_binary() {
+  if command -v timeout >/dev/null 2>&1; then
+    _LIB_TIMEOUT_BINARY=timeout
+  elif command -v gtimeout >/dev/null 2>&1; then
+    _LIB_TIMEOUT_BINARY=gtimeout
+  else
+    _LIB_TIMEOUT_BINARY=""
+    return 1
+  fi
+}
+
 # Backstop against a hung jq (~5s, not a per-fire latency budget).
-# Cites guard-settings-session-keys.sh's git_capped 5s precedent.
-# Fallback to bare jq when timeout(1) is absent (BSD/macOS default).
-# install.sh warns about missing timeout at onboarding time.
+# Cites guard-settings-session-keys.sh's _lib_capped 5s precedent.
+# Fallback to bare jq when neither timeout(1) nor gtimeout(1) is on PATH (stock macOS with no coreutils).
 # Security implication: on BSD/macOS without coreutils, a stalled or
 # replaced jq binary can hold a gate hook open until the harness's own hook
 # timeout. See _lib_capped_for below for whether that blocks the call,
 # including the effect of `onFailure`.
 _lib_jq() {
-  if command -v timeout >/dev/null 2>&1; then
-    timeout 5 jq "$@"
+  if _lib_resolve_timeout_binary; then
+    "$_LIB_TIMEOUT_BINARY" 5 jq "$@"
   else
     jq "$@"
   fi
@@ -143,10 +155,8 @@ _lib_jq() {
 _lib_capped_for() {
   local seconds="${1:?_lib_capped_for requires a seconds argument}"
   shift
-  if command -v timeout >/dev/null 2>&1; then
-    timeout -k 2 "$seconds" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then
-    gtimeout -k 2 "$seconds" "$@"
+  if _lib_resolve_timeout_binary; then
+    "$_LIB_TIMEOUT_BINARY" -k 2 "$seconds" "$@"
   else
     printf '_lib_capped_for: neither timeout nor gtimeout is on PATH -- running %s uncapped\n' "$1" >&2
     "$@"

@@ -11,6 +11,7 @@ import pytest
 from transcript_analysis import context_composition, corpus, read_scope, scope, subagents
 
 from .conftest import (
+    _NO_TRANSCRIPTS_MARKER,
     _NON_CONVERSATION_CONTENT_RECORD_TYPES,
     _agent_use,
     _api_request_blob_rec,
@@ -162,6 +163,7 @@ class TestRefusalGate:
         out = capsys.readouterr().out
         assert "REFUSED" not in out
         assert "user_text" in out
+        assert "Cache reads are weighted at the default multiplier (0.1) for every model" in out
 
     def test_at_or_above_threshold_refuses(self, capsys):
         """Instability computed as exactly the threshold (0.5) still refuses -- the comparison
@@ -739,7 +741,9 @@ class TestRedaction:
         context_composition.cmd_context_composition(_context_composition_args(extra_config_dirs=[str(acct_b)]))
         out = capsys.readouterr().out
 
-        scan_summary_re = re.compile(r"^(WARNING: )?context-composition: account-\d+: (scanned|cannot scan|no transcripts found)")
+        scan_summary_re = re.compile(
+            rf"^(WARNING: )?context-composition: account-\d+: (scanned|cannot scan|{_NO_TRANSCRIPTS_MARKER})"
+        )
         non_summary_lines = [ln for ln in out.splitlines() if not scan_summary_re.match(ln)]
         assert not any("account-" in ln for ln in non_summary_lines)
 

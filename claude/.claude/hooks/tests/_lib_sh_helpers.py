@@ -263,6 +263,20 @@ def _lines(prefix: str, count: int) -> str:
     return "".join(f"{prefix}-{i}\n" for i in range(count))
 
 
+# A code point that takes two UTF-8 bytes, so a fixture of these has more bytes than characters.
+TWO_BYTE_CHARACTER = "é"
+
+
+def character_lines(character_count: int, *, character: str = TWO_BYTE_CHARACTER) -> bytes:
+    """UTF-8 text of exactly `character_count` characters, newlines included, in 100-character lines.
+    Every character but the newlines is `character`, so a two-byte `character` makes the byte length exceed
+    the character length and a byte count over-reads."""
+    line_characters = 100
+    whole_lines, remainder = divmod(character_count, line_characters)
+    text = (character * (line_characters - 1) + "\n") * whole_lines + character * remainder
+    return text.encode()
+
+
 def _stage_file(repo: Path, relative_path: str, content: str | bytes) -> None:
     target = repo / relative_path
     target.parent.mkdir(parents=True, exist_ok=True)

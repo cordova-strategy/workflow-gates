@@ -103,7 +103,7 @@ Check that skills this branch invoked were executed, not silently abbreviated �
 `skill-invocation` defaults to this repo (omit `--projects`); `review-trace` defaults machine-wide, so `--this-repo` is required — branch names aren't unique across repos, and omitting it leaks another repo's same-named branch in as false spawn evidence.
 
 - Empty list → state no skills were invoked on this branch and continue (an affirmative no-op, not a silent skip).
-- Otherwise, resolve the diff-file artifact, which is the same cumulative diff step 3 reviews. If step 3 ran this turn, reuse the path its `DIFF_FILE:` line already named — do not recompute it; a second invocation resolves a fresh diff that can differ from the one step 3 recorded as the review subject. If step 3 was skipped via the cache-hit branch, nothing was computed this turn: run `~/.claude/scripts/pr-diff-against-base.sh --diff-file > /dev/null` yourself as its own Bash call — it prints `DIFF_FILE: <path>` on stderr and no diff bytes on stdout. Either way, if no `DIFF_FILE:` path is available, halt — do not dispatch and do not fall back to pasted diff text. Quote the script's own stderr line in the halt report when one is present, naming the actual cause: an unresolvable config dir, a failed `mkdir`, or a failed `mv`. Name a likely skill/script version mismatch only when no such line appeared.
+- Otherwise, resolve the diff-file artifact, which is the same cumulative diff step 3 reviews. If this run's latest step 3 was a cache miss, reuse the path its `DIFF_FILE:` line named — do not recompute it; a second invocation resolves a fresh diff that can differ from the one step 3 recorded as the review subject. If that step 3 took the cache-hit branch, nothing was computed: run `~/.claude/scripts/pr-diff-against-base.sh --diff-file > /dev/null` yourself as its own Bash call — it prints `DIFF_FILE: <path>` on stderr and no diff bytes on stdout. Either way, if no `DIFF_FILE:` path is available, halt — do not dispatch and do not fall back to pasted diff text. Quote the script's own stderr line in the halt report when one is present, naming the actual cause: an unresolvable config dir, a failed `mkdir`, or a failed `mv`. Name a likely skill/script version mismatch only when no such line appeared.
 - Otherwise, before dispatch, run `~/.claude/scripts/findings-path-suffix.sh` and take its printed `<suffix>` (the script's last line of output, so ignore any earlier warning line) — the script also adds `agent-reviews/` to the repo's ignore list (see `docs/design-decisions.md` §12 for the append's duplicate-tolerance). Spawn `skill-fidelity-reviewer` **synchronously** with: the list; the path the `DIFF_FILE:` line named, written out as literal text — never a range expression and never the command that produced it, since the agent has `Read` but no `Bash`; the plan path if one exists; the `review-trace` output; and `findings_path: agent-reviews/skill-fidelity-reviewer-<suffix>.md`. `Read` the findings file after it returns.
 
 Name the pipeline's own skills **out of scope** in the prompt (the agent body also excludes them) — `code-review`, `plan-review`, `ready-for-review`, `skill-review`, `agent-review`, plus still-executing invocations — else the reviewer audits the gate running it. Exception: `code-review`'s Ripple effect triage spawn-dispatch obligation, checked only against the `review-trace` timeline, never `code-review`'s own reasoning.
@@ -151,7 +151,7 @@ Skip if PR found in step 1. Halt if no remote tracking — "Branch is not pushed
 
 Confirm the body landed by re-fetching with `gh pr view`, capture the PR number, and once that re-fetch succeeds run the PR-open path in `code-review/SKILL.md` § "Review-findings persistence" with that number. A failed re-fetch, a failed `render`, or a failed or denied `gh pr edit` is a blocking stop per `code-review/SKILL.md` § "Review-narrative ledger": name the PR number, say it exists without the block, and neither launch the CI watch nor report ready. Otherwise launch the CI watch now (see "CI watch (out-of-band)" below).
 
-Create it ready for review, not `--draft`: this gate has already verified the work, and CI running against a non-draft PR is normal. A plan or handoff file saying "open a draft PR" recorded a prior agent's default, not the engineer's instruction — reserve draft for genuinely incomplete work.
+Create it ready for review, not `--draft`: this gate has already verified the work. A plan or handoff file saying "open a draft PR" recorded a prior agent's default, not the engineer's instruction — reserve draft for genuinely incomplete work.
 
 ## 9. Deactivate session
 
@@ -160,13 +160,13 @@ Create it ready for review, not `--draft`: this gate has already verified the wo
 ~/.claude/scripts/marker.sh deactivate ready-for-review
 ```
 
-Removes only this session's file. Only `deactivate` removes the empty run record step 0's `activate` writes, so that record persists until this step. If the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends. The hook checks PID liveness on each gate hit.
+Removes only this session's file. Only `deactivate` removes the empty run record step 0's `activate` writes. If the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends. The hook checks PID liveness on each gate hit.
 
 ## Completion
 
 Summarize for the user, then (and only then) signal that the branch is ready for human review:
 
-- Verification: commands run and their results, or "skipped — cache hit."
+- Verification: commands run and their results, or "skipped — cache hit." If local tests ran only a subset and CI is unresolved, report "local subset passed."
 - Code review: findings fixed, "none," or "skipped — cache hit."
 - PR description: authored for a new PR, or updated / "already in sync."
 - CI: watch still running — it will report when checks resolve. If it already resolved, report that result instead.
@@ -175,7 +175,7 @@ Summarize for the user, then (and only then) signal that the branch is ready for
 
 ## CI watch (out-of-band)
 
-**Launch.** Run `~/.claude/scripts/ci-watch.sh <pr-number>` via `Bash` with `run_in_background: true` and continue the gate immediately. The CI watch is not a gate step, and it can resolve hours after the gate finishes. The script prints `LAUNCH_SHA: <oid>` when it starts and one terminal line the harness returns with its completion notification:
+**Launch.** Run `~/.claude/scripts/ci-watch.sh <pr-number>` via `Bash` with `run_in_background: true` and continue the gate immediately. The CI watch is not a gate step. The script prints `LAUNCH_SHA: <oid>` when it starts and one terminal line the harness returns with its completion notification:
 
 | Terminal line | Do this |
 |---|---|
@@ -194,6 +194,6 @@ Summarize for the user, then (and only then) signal that the branch is ready for
    | `skipping` / `cancel` only | Nothing ran: report neutrally — no diagnosis, no "passed" claim. Done. |
    | *(none — empty array)* | All checks were removed or reconfigured mid-watch: report "no CI checks remain configured for this PR" — not a failure. Done. |
 
-3. **Diagnose.** Per `subagent-delegation/REFERENCES.md` § "Diagnosis-delegation: two variants, not one", dispatch `general-purpose` (`model: sonnet`) to run `/root-cause-analysis` on the failing checks, instructed to check first whether step 2's local run of the same suite passed — a local-pass/CI-fail split is that skill's Stage C asymmetry signal — and to obey step 2's "Test-to-fit is forbidden." If the dispatch fails or never returns, report that and name the failing checks; no retry.
+3. **Diagnose.** Per `subagent-delegation/REFERENCES.md` § "Diagnosis-delegation: two variants, not one", dispatch `general-purpose` (`model: sonnet`) to run `/root-cause-analysis` on the failing checks, instructed to check first whether the failing test ran and passed in step 2's local run — a local-pass/CI-fail split is that skill's Stage C asymmetry signal — and to obey step 2's "Test-to-fit is forbidden." If the dispatch fails or never returns, report that and name the failing checks; no retry.
 4. **Offer, don't act.** Report the diagnosis and offer a fix. Dispatch `code-writer` (`model: sonnet`) only on explicit user confirmation; without it, stop and do not re-offer — the diagnosis stays available if the user raises it again. That dispatch carries step 2's "Test-to-fit is forbidden" — a make-the-check-green prompt is the shape most likely to produce a weakened assertion. Before landing the fix below, act on that dispatch's **Still uncertain** entries per `subagent-delegation/SKILL.md` § "Implementation work → `code-writer`".
 5. **Land the fix.** Step 9 removed this session's active marker and `require-ready-for-review.sh` denies a push without one, so re-run step 0's `marker.sh activate` command, then treat the fix as a step-2 failure's fix under the Overview's fix-loop rule, which carries it through step 9.

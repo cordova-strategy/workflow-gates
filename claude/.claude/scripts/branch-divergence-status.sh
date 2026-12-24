@@ -84,19 +84,12 @@ elif ! BASE_BRANCH=$(_lib_default_branch_from_origin_head "$PWD"); then
   exit 1
 fi
 
-# Portable timeout wrapper: same detection as check-branch-divergence.sh's hook script.
-TIMEOUT_CMD=""
-if command -v timeout >/dev/null 2>&1; then
-  TIMEOUT_CMD="timeout"
-elif command -v gtimeout >/dev/null 2>&1; then
-  TIMEOUT_CMD="gtimeout"
-fi
-
 # This guard must stay before the gh read: _lib_capped_for runs gh uncapped when neither binary exists, and the read's 2>/dev/null discards its note.
-if [[ -z "$TIMEOUT_CMD" ]]; then
+if ! _lib_resolve_timeout_binary; then
   echo "$SCRIPT_NAME: neither 'timeout' nor 'gtimeout' is available to bound the fetch" >&2
   exit 1
 fi
+TIMEOUT_CMD="$_LIB_TIMEOUT_BINARY"
 
 # The call has no -R, so a fork origin whose PR targets an upstream branch reads that base from the upstream repository.
 # pr-diff-against-base.sh reads the PR the same way.

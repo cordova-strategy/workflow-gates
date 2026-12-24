@@ -7,6 +7,7 @@ from transcript_analysis import (
     scope,
 )
 
+from ._transcript_archive_helpers import SECOND_MTIME_NS, SECOND_STAMP, beside_name, build_archive_home, write_archive_file
 from .conftest import (
     _agent_use,
     _asst,
@@ -87,6 +88,27 @@ class TestReviewTrace:
 
         assert "skills=1" in out
         assert "skill        code-review  (branch=feat model=sonnet thread=sidechain)" in out
+
+    def test_the_header_of_an_archived_session_names_the_beside_generation_whose_lines_the_events_index(
+        self, fake_projects, tmp_path, monkeypatch, capsys
+    ):
+        home = build_archive_home(tmp_path, monkeypatch)
+        slug = "-home-user-archivedrepo"
+        plain_records = [_asst("claude-sonnet-4-6", branch="feat", ts=f"2026-05-19T10:0{index}:00.000Z") for index in range(3)]
+        beside_records = [*plain_records[:2], _asst(
+            "claude-sonnet-4-6", branch="feat", ts="2026-05-19T10:02:00.000Z", content=[_skill_use("s1", "code-review")],
+        )]
+        plain = write_archive_file(home, tmp_path, f"{slug}/s.jsonl", plain_records)
+        beside = write_archive_file(
+            home, tmp_path, f"{slug}/{beside_name('s.jsonl', SECOND_STAMP)}", beside_records, SECOND_MTIME_NS,
+        )
+
+        review_trace.cmd_review_trace(_review_trace_args())
+
+        out = capsys.readouterr().out
+        assert f"### {beside}\n" in out
+        assert f"### {plain}\n" not in out
+        assert "line     3  skill        code-review" in out
 
     def test_merged_stream_interleaves_main_and_sidechain_chronologically(self):
         """Main and subagent records are merged into one chronological

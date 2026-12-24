@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import _branch_records
-from transcript_analysis import scope
+from transcript_analysis import archived_sessions, scope
 
 # review-narrative-ledger's own directory name, one level under a Claude
 # Code config-dir root -- mirrors review-ledger.sh's own $LEDGER_DIR.
@@ -29,12 +29,16 @@ _REVIEW_LEDGER_DIRNAME = "review-narrative-ledger"
 def _config_dir_root_for_session(jsonl: Path) -> Path:
     """The Claude Code config-dir root a transcript file lives under.
 
-    jsonl is always <config_dir_root>/projects/<project-slug>/<session_id>.jsonl,
+    A live jsonl is always <config_dir_root>/projects/<project-slug>/<session_id>.jsonl,
     scope.PROJECTS_DIR's own layout. Every other root scope.resolve_scan_roots
     can produce (a --config-dir root) shares that identical <dir>/projects
     layout. The config-dir root is therefore three parents up regardless of
     which root produced this path.
+    An archived path takes its kept archive's config dir, because three parents up is its account directory.
     """
+    archive = archived_sessions.scanned_archive_for(jsonl)
+    if archive is not None:
+        return archive.config_dir
     return jsonl.parent.parent.parent
 
 
@@ -289,11 +293,6 @@ def read_ledger_file(
     )
 
 
-def _archive_home() -> str:
-    """The HOME the archive lookups use. An unset HOME reads as empty, as the writer's `${HOME:-}` does."""
-    return os.environ.get("HOME", "")
-
-
 # Level tag for the gap counter of a copy directory's listing, as scope's own level tags are.
 _GAP_COPY_DIR = "copy-dir"
 
@@ -324,7 +323,7 @@ class LedgerArchive:
     """
 
     def __init__(self, home: str | os.PathLike[str] | None = None):
-        self._home = _archive_home() if home is None else home
+        self._home = scope._archive_home() if home is None else home
         self._lookups: dict[Path, _RootLookup] = {}
         # (copies read, copies unread, whether the stem has no live file), per (root, stem name), last read wins.
         self._stem_reads: dict[tuple[Path, str], tuple[int, int, bool]] = {}

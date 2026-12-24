@@ -739,6 +739,9 @@ class _YieldPass:
     meta_read_errors: int
     transcript_read_errors: int
     completed: bool = True
+    orchestrator_transcripts_read: int = 0
+    orchestrator_transcript_read_errors: int = 0
+    orchestrator_reviewer_dispatches_unresolved: int = 0
 
 
 def _yield_pass(
@@ -767,7 +770,12 @@ def _yield_pass(
         row = rows.setdefault(_agent_type_label(agent_type, tracked_agent_types), Counter())
         for name, value in counts.items():
             row[(bucket, name)] += value
-    return _YieldPass(rows, sum(gaps.values()), data["meta_read_errors"], data["transcript_read_errors"])
+    return _YieldPass(
+        rows, sum(gaps.values()), data["meta_read_errors"], data["transcript_read_errors"],
+        orchestrator_transcripts_read=data["orchestrator_transcripts_read"],
+        orchestrator_transcript_read_errors=data["orchestrator_transcript_read_errors"],
+        orchestrator_reviewer_dispatches_unresolved=data["orchestrator_reviewer_dispatches_unresolved"],
+    )
 
 
 def _bounded_findings(findings: int) -> str:
@@ -777,7 +785,7 @@ def _bounded_findings(findings: int) -> str:
 
 def _print_yield(yield_pass: _YieldPass, until_epoch: float) -> None:
     print(
-        "\n## Reviewer-yield: main-thread reviewer dispatches in the window"
+        "\n## Reviewer-yield: main-thread and review-orchestrator reviewer dispatches in the window"
         " (agent types this repo does not track are folded into one withheld row)"
     )
     print(
@@ -794,6 +802,9 @@ def _print_yield(yield_pass: _YieldPass, until_epoch: float) -> None:
         f"reviewer-yield pass: skipped_input_total={yield_pass.skipped_input_total:,}"
         f" meta_read_errors={yield_pass.meta_read_errors:,}"
         f" reviewer_transcript_read_errors={yield_pass.transcript_read_errors:,}"
+        f" orchestrator_transcripts_read={yield_pass.orchestrator_transcripts_read:,}"
+        f" orchestrator_transcript_read_errors={yield_pass.orchestrator_transcript_read_errors:,}"
+        f" orchestrator_reviewer_dispatches_unresolved={yield_pass.orchestrator_reviewer_dispatches_unresolved:,}"
     )
     for label, row in _ordered_rows(yield_pass.rows):
         print(

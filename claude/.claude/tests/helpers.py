@@ -35,6 +35,9 @@ HOOKS_DIR = CLAUDE_DIR / "hooks"
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
 SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
+# The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
+SKILL_CHARACTER_CAP = 19000
+
 # Placeholder envelope: one element per line, as the harness emits it.
 # The multi-line text crosses the DOTALL span of `transcript_analysis.render._TASK_NOTIFICATION_RE`.
 TASK_NOTIFICATION_TEXT = (
@@ -642,6 +645,23 @@ def install_shell_exec_guard(monkeypatch: pytest.MonkeyPatch) -> None:
         return completed
 
     monkeypatch.setattr(subprocess, "run", guarded_run)
+
+
+# An absolute HOME whose branch-records archive root is absent, which no test creates. The transcript readers read
+# no archive under it, so a test of an unrelated behavior never meets this machine's real archive.
+ARCHIVE_FREE_HOME = "/nonexistent/archive-free-home"
+
+
+def isolate_transcript_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the transcript readers' archive lookups to `ARCHIVE_FREE_HOME` and empty their per-process state.
+
+    The kept archive results and the archived-generation registry are module dicts, so each test starts with fresh ones.
+    """
+    from transcript_analysis import archived_sessions, corpus, scope
+
+    monkeypatch.setattr(scope, "_archive_home", lambda: ARCHIVE_FREE_HOME)
+    monkeypatch.setattr(archived_sessions, "_KEPT_ARCHIVES", {})
+    monkeypatch.setattr(corpus, "_ARCHIVED_GENERATIONS", {})
 
 
 def run_hook(
@@ -1408,6 +1428,10 @@ READY_FOR_REVIEW_DEACTIVATE_COMMAND = "~/.claude/scripts/marker.sh deactivate re
 MARKER_REFUSAL_EXIT_STATUS = 3
 # The suffix of the run record `marker.sh activate ready-for-review` writes beside its active marker.
 READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
+# Starts the stderr line on which `pr-diff-against-base.sh --diff-file` prints the diff file's path.
+DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
+# Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
+DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
 
 
 def ready_for_review_run_record_name(session_id: str) -> str:
@@ -1797,6 +1821,23 @@ def code_span_command(message: str) -> str:
 SLASH_COMMAND_PREFIX = "/resume-context "
 SLASH_COMMAND_BARE = "/resume-context"
 SHELL_COMMAND_PREFIX = "resume-context "
+
+# Spelled out because Claude Code substitutes this token into a skill's injected command.
+SKILL_ARGUMENTS_PLACEHOLDER = "$ARGUMENTS"
+_RESUME_CONTEXT_INJECTED_LINE = re.compile(
+    rf"^!`(?P<command>(?P<script_path>\S+) '{re.escape(SKILL_ARGUMENTS_PLACEHOLDER)}')`$", flags=re.MULTILINE
+)
+
+
+def resume_context_injected_line(skill_text: str) -> re.Match[str]:
+    """The match of `resume-context/SKILL.md`'s injected line in `skill_text`. Group `script_path` is the script
+    path and group `command` is the injected command without its `` !` `` and closing backtick."""
+    found = _RESUME_CONTEXT_INJECTED_LINE.search(skill_text)
+    assert found, (
+        f"resume_context_injected_line: no line of the form !`<script path> '{SKILL_ARGUMENTS_PLACEHOLDER}'` "
+        "in the given SKILL.md text"
+    )
+    return found
 
 
 def announced_route(command: str) -> str:
@@ -4011,6 +4052,19 @@ def locale_that_folds_ascii_capital_i_to_a_non_ascii_letter() -> str:
     return installed_locale_where(
         'folded="${1,,}"; [ "$folded" != "i" ]', "I",
         absent_message="no installed locale lower-cases ASCII I to a non-ASCII letter",
+    )
+
+
+IDEOGRAPHIC_SPACE_LOCALE_PROBE_CONDITION = '[[ "$1" == [[:space:]] ]]'
+IDEOGRAPHIC_SPACE_PROBE_CHARACTER = "\u3000"
+
+
+def locale_that_counts_ideographic_space_as_space() -> str:
+    """An installed UTF-8 locale under which bash's `[[:space:]]` matches U+3000 (ideographic space),
+    the exposure an `LC_ALL=C` pin or a spelled-out ASCII blank set removes."""
+    return installed_locale_where(
+        IDEOGRAPHIC_SPACE_LOCALE_PROBE_CONDITION, IDEOGRAPHIC_SPACE_PROBE_CHARACTER,
+        absent_message="no installed locale makes [[:space:]] match U+3000",
     )
 
 

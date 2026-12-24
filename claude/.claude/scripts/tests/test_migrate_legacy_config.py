@@ -12,10 +12,6 @@ import-on-first-encounter, the import-before-scaffold ordering, the
 enforcement-critical-key-import-gating and per-key-failure-isolation
 machinery, the interactive delete-confirmation phase, and the
 pr_cost_disclosure two-legacy-location precedence tiebreak.
-
-CONFIG_KEYS_PSV and MIGRATE_SCRIPT below are declared as module-level path
-constants (not inline strings) so TestCrossDomainReadCompleteness
-(test_select_tests.py) can see this file's dependency on them.
 """
 from __future__ import annotations
 

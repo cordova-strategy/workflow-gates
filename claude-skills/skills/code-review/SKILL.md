@@ -70,7 +70,7 @@ Question implementation choices, not feature scope. Feature scope is fixed by th
 
 ## Step 1.5 — Judgment-activation pass
 
-Evaluate the diff against CLAUDE.md §Engineering Judgment, §Working Style, and §Durable text — being loaded is not the same as being applied. The tripwires below fire on **diff surface**, not on internal reasoning, so they catch judgment-class defects even when the author's reasoning reads as coherent:
+Load the `durable-text` skill if absent. Check the diff against it and CLAUDE.md §Engineering Judgment and §Working Style: loading is not applying. The tripwires below fire on **diff surface**, not on internal reasoning, so they catch judgment-class defects even when the author's reasoning reads as coherent:
 
 - **Unverified external-state claim** — the diff or its commit message asserts state the author cannot observe (which env vars or secrets exist, CI/config contents, whether a migration was already applied, git blame or authorship, that a referenced file exists on `main`) without tool output or an explicit "unverified" flag. Default to flag — the model cannot observe external state by reading source files.
 - **Out-of-scope file edits** — files changed that the stated task did not require, especially copy, comment, or cosmetic edits on unrelated files. Distinct from item 14 (don't *fix* unchanged code): this is having *edited* what was out of scope. When the plan named for this branch's slug exists under `.claude/plans/`, a changed file its Critical files section does not name as a path to create or modify is a blocking stop-and-ask to the human, even when the change needs the file, which overrides CLAUDE.md Axis 1's required-edit carve-out. A reuse citation is not a listing. A listed directory or glob covers what it contains. The plan itself and a file a merge from the default branch brings in are exempt. Record a yes per `plan-it/SKILL.md` § "Step 5 — Architecture design". A no unstages that file, which stays on disk. Ask the human how to handle what the file served. Do no rework of your own.
@@ -136,7 +136,7 @@ Evaluate the code against each item. Only flag items where there is a concrete i
 
 12. **Stripped WHY comments** — In modified files, were comments documenting a non-obvious constraint, subtle invariant, bug workaround, or surprising behavior deleted? Stripping these regresses documentation that the original author judged worth keeping. A preference for minimal comments governs whether to *add* one; it does not authorize bulk removal during unrelated edits. Apply the same WHY test to existing comments: keep if it meets the standard, remove only if it restates WHAT the code does. Check `git diff` for deleted comment lines in changed hunks.
 
-12a. **Comment/prose discipline on added or modified text** — Does a new or modified comment or durable-doc paragraph violate CLAUDE.md §Durable text, §Prose and Output Format's "Lead with the answer", "Shape follows content", and "One idea per sentence" bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, or §Working Style's "Be precise" bullet?
+12a. **Comment/prose discipline on added or modified text** — Does a new or modified comment or durable-doc paragraph violate `durable-text`, CLAUDE.md §Prose and Output Format's "Lead with the answer", "Shape follows content", and "One idea per sentence" bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, or §Working Style's "Be precise" bullet?
    - Comment verbosity — a multi-paragraph rationale where one line suffices
    - Multi-fact comment structure — several independent facts chained into one run-on instead of split or listed
    - Paragraph readability — parallel rules stacked as sentences, or an instruction placed after its rationale or exception
@@ -150,7 +150,7 @@ Evaluate the code against each item. Only flag items where there is a concrete i
 
 ### Security
 
-13. **Test adequacy for security controls** — For code enforcing security invariants (access control, input validation, privilege boundaries), are there tests for both allow and deny paths? This overrides the general "add tests" exclusion — untested security controls are indistinguishable from absent ones. Check: for each boundary, is the unauthorized caller rejected AND the authorized caller accepted?
+13. **Test adequacy for security controls** — Does each control that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" covers have one allow test and one deny test, however many arms or sites enforce it? This overrides the general "add tests" exclusion — untested security controls are indistinguishable from absent ones.
 
 ### Scope discipline
 
@@ -228,7 +228,7 @@ Apply when changed files match `.lovable/**`. Invoke the `lovable-cloud-knowledg
 
 - Issues that a linter, typechecker, or compiler would catch (imports, type errors, formatting)
 - Stylistic nitpicks in unchanged code (naming conventions, whitespace, comment style)
-- Generic improvement suggestions ("add tests," "add docs," "improve error messages") not tied to a specific finding from the checklist above, **except** for security controls (see item 13)
+- Generic improvement suggestions ("add tests," "add docs," "improve error messages") not tied to a specific finding from the checklist above
 
 ## Output format
 
@@ -251,7 +251,7 @@ For each finding, state:
 2. **File and line**
 3. **What the issue is** (one sentence)
 4. **Why it matters** (one sentence)
-5. **Suggested fix** (concrete, not "consider improving"; for a finding about prose, the replacement text itself, adding no fact the finding does not require). Instead, for prose that restates the code, the fix names the text to delete (CLAUDE.md §Durable text).
+5. **Suggested fix** (concrete, not "consider improving"; for a finding about prose, the replacement text itself, adding no fact the finding does not require). Instead, for prose that restates the code, the fix names the text to delete (`durable-text`).
 
 If no issues are found, say: "No issues found" — do not pad with praise or generic observations.
 
@@ -352,7 +352,7 @@ If implementation-wrong-shape, replace the surface and re-run Step 1. If correla
 
 ## Finding disposition
 
-After Reconciliation, before producing the recommendation, walk every reviewer-spawned finding, plus any break the orchestrator's own pass noticed that the enforcement-invariant rule below covers, and tag it ADDRESS or DEFER. ADDRESS is the default for in-diff, tested code (see `docs/design-decisions.md` §16 for rationale) and needs no rationale; DEFER requires a named criterion from the closed list below.
+After Reconciliation, before producing the recommendation, walk every reviewer-spawned finding, plus any break the orchestrator's own pass noticed that the enforcement-invariant rule below covers, and tag it ADDRESS or DEFER. ADDRESS is the default for in-diff, tested code. A finding that shows no shipped code, test or text wrong and whose fix only adds a test, check or doc coverage the diff did not remove is ADDRESS only when its rationale names a checklist item above requiring the addition at the item's unit, or a real use reaching what it covers. A real use is typical use of the change's code path or of the writer of the data it reads. Otherwise the finding is DEFER under criterion 3, and its rationale says why no real use reaches what the fix covers in place of criterion 3's declared-field rationale.
 
 Format: inline `ADDRESS:` / `DEFER (<criterion>):` tags when there are ≤2 findings, each ending with the finding's lanes; a four-column table — Finding | Lane | Disposition | Rationale — when there are 3+. A Lane value is the full roster `<agent-name>` of the findings file the finding came from, or of the reviewer that returned it inline. Separate the lanes with commas when several raised the finding. Never write a Lane value as an abbreviation (`sdet`), a round-suffixed name (`ciso R1`) or a consult label (`plan-architect consult`). `skill-tool` marks a Skill-tool review's finding, `unrostered-agent` marks a finding a spawned reviewer agent outside the roster raised, and `orchestrator` marks any finding no reviewer agent or Skill-tool review raised. A finding several lanes raised stays one table row. The orchestrator's recommendation that follows can still propose grouping fixes into this PR vs follow-ups, but every finding has been seen, tagged, and either addressed or justified against the closed list.
 
@@ -399,20 +399,24 @@ A finding with no explicit per-finding verdict from the consult (failed dispatch
 2. **Coordinated multi-PR effort, with design-tell test passed** — the fix requires changes across repos, services, or sequenced migrations that exceed this PR's coordination boundary. Before tagging DEFER here, run the design-tell test: if the coordination requirement signals the current PR's design is wrong-shape, re-run Step 1 instead of deferring. If it's pre-existing structural debt, DEFER is valid only when the issue is surfaced to the human in the recommendation. The DEFER row's `--rationale` names where the remediation would land. `review-ledger.sh render` carries that row into the PR body as the documented limit (see "Review-findings persistence" below), so file a ticket only when the engineer asks for one.
 3. **Gold-plating beyond declared user surface** — Step 1's implementation-fitness gate established the user surface and threat model; the finding adds a layer beyond it. The DEFER's rationale quotes the `declared:` value the **Spawn decisions:** line reports and names each field that excludes the finding, or quotes the declaration a loaded project layer states where it routes the finding here. When any field the declaration block requires to exclude the finding reads `undeclared`, the rationale rests on such a route or on Step 1's implementation-fitness answer.
 4. **Contract pinned at another layer** — test coverage suggested for a contract already enforced by another layer's test or invariant.
-5. **Edge case below current scale** — failure mode that doesn't fire at the system's operating scale; mark the boundary with an in-code comment so the future re-evaluation has a hook.
+5. **Edge case below current scale, or never shown to fire** — a failure mode that doesn't fire at operating scale, or one never shown to fire. Mark a below-scale boundary with an in-code comment. A failure mode is never shown to fire when all of these hold:
+   - The rationale names the input, edit or error event it needs and the `declared:` fields that include it, so an `undeclared` field never qualifies.
+   - No hostile agent, other caller or untrusted content the declaration does not exclude could produce it.
+   - No code, test, finding or ledger row shows it occurred, and the only path to it is one the reviewer constructed.
+   - No ordinary caller, reader or editor hits it.
 
 **Invalid DEFER rationales.** These look like dispositions but aren't — do not use them:
 
 - **"Informational only" / "FYI"** — reviewer severity labels are triage signals, not dispositions. The orchestrator runs its own test against the five criteria above. A reviewer's "FYI: X is stale" produces orchestrator disposition ADDRESS unless one of the criteria genuinely applies.
 - **"No correctness impact"** — stale comments, misleading names, and outdated docs cost future readers (often future agent sessions priming on the comment to build context). Mechanical fixes are ADDRESS.
 - **"General skill guidance, not PR scope"** — narrowing the PR boundary to dismiss a finding is scope-shrinking, not disposition. If the guidance has a durable home (header comment, migration note, runbook line in the file), ADDRESS it there.
-- **"Pre-existing gap"** — pre-existing is a fact about the gap's age, not a disposition. A pre-existing gap that closes a correctness or security-invariant hole is ADDRESS; pre-existing alone is not a criterion.
-- **"Small" / "quick" / "cosmetic" / "non-blocking" / "advisory"** — implementation size and merge-blocking severity are not disposition axes. A reviewer's advisory or a one-line cosmetic fix in already-touched, already-tested code is ADDRESS; "it doesn't block merge" is a severity label, not a DEFER criterion.
+- **"Pre-existing gap"** — pre-existing is a fact about the gap's age, not a disposition. A pre-existing gap that closes a correctness or security-invariant hole is ADDRESS.
+- **"Small" / "quick" / "cosmetic" / "non-blocking" / "advisory"** — implementation size and merge-blocking severity are not disposition axes.
 <!-- DISPOSITION_RULE:code-review-defer-invariant start -->
 - **"Enforcement invariant weakened, but disclosed"** — a finding that the diff opens a path around an enforcement invariant (a gate, hook, permission check, required-approval, or marker guarantee some mechanism currently makes unbypassable) is never DEFER-eligible, regardless of which criterion above seems to match. Disposition is ADDRESS (fix the hole) or a blocking stop-and-ask to the human, whose keep is logged with `--enforcement-invariant` and without `--carry-forward`: it is asked again on every re-raise, never carried, and never DEFERred. Approval of a diff or PR does not function as informed consent for an invariant-break buried in the body. The bar applies to an invariant break a round notices anywhere in the PR, not only inside the diff that round enumerates (the staged diff in a staged round, the PR against its base in the cumulative pass). Checklist item 14's informational-only route does not apply to such a break.
 <!-- DISPOSITION_RULE:code-review-defer-invariant end -->
 
-If you find yourself tagging 3+ findings DEFER in a single review, re-read the criteria — the default is ADDRESS, and a heavy DEFER list is usually a sign the criteria are being stretched.
+If you find yourself tagging 3+ findings DEFER in a single review, re-read the criteria.
 
 <!-- DISPOSITION_RULE:code-review-disposition-challenge start -->
 **Once dispositions are tagged, outside a `/review-pr` pass, this rule applies when any ADDRESS or DEFER is the orchestrator's own decision.** A `/review-pr` pass is one run under that skill's standing override to report findings and change nothing. This rule runs after the contradiction route's carries and settled-site stops, and the round's heavier-mechanism consults and any `code-writer` dispatch wait for its result.

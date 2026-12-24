@@ -10,6 +10,10 @@
       "Bash(ruff check claude/.claude/)",
       "Bash(scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py)",
       "Bash(pytest claude/.claude/scripts/tests/test_cleanup_merged_branches.py)"
+    ],
+    "ask": [
+      "Bash(scripts/venv-run.sh pytest claude/.claude/ *)",
+      "Bash(scripts/venv-run.sh pytest)"
     ]
   },
   "attribution": {

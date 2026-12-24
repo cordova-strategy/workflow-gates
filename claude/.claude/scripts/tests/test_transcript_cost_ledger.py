@@ -4,6 +4,8 @@ fidelity, auto-create, idempotence, degenerate corpora, concurrency, and CLI
 wiring -- see test_transcript_cost_ledger_record_gates.py for the --record
 refusal-gate seam this file does not cover.
 """
+import json
+import logging
 import stat
 import threading
 from datetime import UTC, date, datetime
@@ -19,8 +21,19 @@ from transcript_analysis import (
     scope,
 )
 
+from ._review_round_corpus_helpers import (
+    _LEAK_CORPUS_COVERAGE_COUNTS,
+    _expected_coverage_line,
+    _expected_share_line,
+    _NestedCodeWriter,
+    _NestedReviewer,
+    _orchestrator_reviewer_round,
+    _orchestrator_spawn_record,
+    _texts_carrying_leak_sentinel,
+    _write_inline_reviewer,
+    _write_orchestrator_reviewer_leak_corpus,
+)
 from .conftest import (
-    _agent_use,
     _asst,
     _cost_ledger_args,
     _cost_ledger_row,
@@ -30,33 +43,10 @@ from .conftest import (
     _opus,
     _priced,
     _priced_opus,
-    _tool_result,
     _user_msg,
     _write_jsonl,
-    _write_subagent_dispatch,
     _write_subagent_jsonl,
 )
-
-
-def _reviewer_dispatch_records(
-    proj: Path, session_id: str, tool_id: str, subagent_type: str, verdict_text: str,
-    *, dispatch_ts: str, result_ts: str,
-) -> list[dict]:
-    """One reviewer-agent dispatch + its paired tool_result, at explicit
-    caller-chosen timestamps (unlike _n_cited_reviewer_dispatches, which
-    hardcodes 2026-05-19 and so can't be placed inside an arbitrary
-    cost-ledger test week). Writes the paired subagent transcript/meta.json
-    as a side effect."""
-    records = [
-        _asst("claude-opus-4-7", ts=dispatch_ts, content=[_agent_use(tool_id, subagent_type)]),
-        _user_msg([_tool_result(tool_id, "ok")], ts=result_ts),
-    ]
-    _write_subagent_dispatch(
-        proj, session_id, f"agent-{tool_id}", tool_id,
-        [_asst("claude-sonnet-4-6", sidechain=True, content=[{"type": "text", "text": verdict_text}])],
-        agent_type=subagent_type,
-    )
-    return records
 
 
 class TestCostLedgerPathResolution:
@@ -101,8 +91,8 @@ class TestCostLedgerReadMode:
     def test_read_mode_lists_existing_rows_and_flags_unrecorded_live_week(
         self, fake_projects, cost_ledger_file, capsys
     ):
-        """Read mode prints an existing row, plus a live-corpus week with no
-        row for any machine, as a recording gap."""
+        """Read mode prints an existing row, plus a week of the scanned
+        transcripts, a live one here, with no row for any machine, as a recording gap."""
         existing = _cost_ledger_row(week="2026-W20", machine="m1")
         cost_ledger_file.write_text(
             cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(existing) + "\n"
@@ -114,7 +104,7 @@ class TestCostLedgerReadMode:
         out = capsys.readouterr().out
         assert "2026-W20" in out
         assert "m1" in out
-        assert "Weeks present in the live corpus with no ledger row yet:" in out
+        assert "Weeks present in the scanned transcripts with no ledger row yet:" in out
         assert "2026-W23" in out
 
     def test_read_mode_missing_ledger_file_refuses(self, fake_projects, tmp_path, monkeypatch):
@@ -384,6 +374,48 @@ class TestReviewerGapPPFloor:
         assert cost_ledger._reviewer_gap_pp(agg2) is None
 
 
+def _write_orchestrated_parity_corpus(proj: Path, session_id: str) -> None:
+    """One 2026-W23 session with a priced turn and one orchestrator round holding twenty in-week nested reviewers.
+
+    Ten are findings-found with a nested code-writer editing each one's citation, and ten are zero-finding. One
+    later nested edit of an unrelated path makes every one of them Active. The round's spawn, and one more
+    zero-finding dispatch, fall just before the week's start. That dispatch's paired result and an edit of its
+    cited path fall inside the week, so a window leak would make zero-finding Active 11 and Edited 1.
+    """
+    reviewers = [
+        _NestedReviewer(
+            f"f{i}", f"2026-06-01T09:{i:02d}:00.000Z", f"2026-06-01T09:{i:02d}:30.000Z",
+            f"Found 1 issue in /repo/src/foo{i}.py needing a fix",
+        )
+        for i in range(10)
+    ] + [
+        _NestedReviewer(
+            f"z{i}", f"2026-06-01T10:{i:02d}:00.000Z", f"2026-06-01T10:{i:02d}:30.000Z",
+            f"Found 0 issues in /repo/src/other{i}.py after review",
+        )
+        for i in range(10)
+    ] + [
+        _NestedReviewer(
+            "z-before-week", "2026-05-31T23:59:55.000Z", "2026-06-01T00:00:10.000Z",
+            "Found 0 issues in /repo/src/before-week.py after review",
+        ),
+    ]
+    code_writers = [
+        _NestedCodeWriter(f"cwf{i}", f"2026-06-01T09:{i:02d}:40.000Z", f"/repo/src/foo{i}.py") for i in range(10)
+    ] + [
+        _NestedCodeWriter("cw-before-week", "2026-06-01T00:00:30.000Z", "/repo/src/before-week.py"),
+        _NestedCodeWriter("cw-unrelated", "2026-06-01T10:15:00.000Z", "/repo/src/unrelated.py"),
+    ]
+    round_records = _orchestrator_reviewer_round(
+        proj, session_id, "o1", spawn_ts="2026-05-31T23:59:50.000Z", return_ts="2026-06-01T11:00:00.000Z",
+        reviewers=reviewers, code_writers=code_writers,
+    )
+    _write_jsonl(proj / f"{session_id}.jsonl", [
+        _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
+        *round_records,
+    ])
+
+
 class TestCostLedgerRecordParity:
     def test_record_row_matches_the_compute_functions_independently(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
@@ -412,17 +444,17 @@ class TestCostLedgerRecordParity:
         # reports "insufficient" instead of a numeric gap -- this fixture uses ten
         # per arm to clear the floor.
         for i in range(10):
-            records += _reviewer_dispatch_records(
-                proj, session_id, f"f{i}", "staff-backend-engineer",
-                f"Found 1 issue in src/foo{i}.py needing a fix",
+            records += _write_inline_reviewer(
+                proj, session_id, f"f{i}", f"Found 1 issue in src/foo{i}.py needing a fix",
+                agent_type="staff-backend-engineer",
                 dispatch_ts=f"2026-06-01T09:{i:02d}:00.000Z", result_ts=f"2026-06-01T09:{i:02d}:30.000Z",
             )
             records.append(_asst("claude-opus-4-7", ts=f"2026-06-01T09:{i:02d}:40.000Z",
                                   content=[_edit_use(f"ef{i}", path=f"src/foo{i}.py")]))
         for i in range(10):
-            records += _reviewer_dispatch_records(
-                proj, session_id, f"z{i}", "staff-backend-engineer",
-                f"Found 0 issues in src/other{i}.py after review",
+            records += _write_inline_reviewer(
+                proj, session_id, f"z{i}", f"Found 0 issues in src/other{i}.py after review",
+                agent_type="staff-backend-engineer",
                 dispatch_ts=f"2026-06-01T10:{i:02d}:00.000Z", result_ts=f"2026-06-01T10:{i:02d}:30.000Z",
             )
         records.append(_asst("claude-opus-4-7", ts="2026-06-01T10:15:00.000Z",
@@ -483,14 +515,16 @@ class TestCostLedgerRecordParity:
         records = [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ]
-        records += _reviewer_dispatch_records(
-            proj, session_id, "f1", "staff-backend-engineer", "Found 1 issue in src/foo.py needing a fix",
+        records += _write_inline_reviewer(
+            proj, session_id, "f1", "Found 1 issue in src/foo.py needing a fix",
+            agent_type="staff-backend-engineer",
             dispatch_ts="2026-06-01T09:00:00.000Z", result_ts="2026-06-01T09:00:30.000Z",
         )
         records.append(_asst("claude-opus-4-7", ts="2026-06-01T09:05:00.000Z",
                               content=[_edit_use("ef1", path="src/foo.py")]))
-        records += _reviewer_dispatch_records(
-            proj, session_id, "z1", "staff-backend-engineer", "Found 0 issues in src/other.py after review",
+        records += _write_inline_reviewer(
+            proj, session_id, "z1", "Found 0 issues in src/other.py after review",
+            agent_type="staff-backend-engineer",
             dispatch_ts="2026-06-01T09:10:00.000Z", result_ts="2026-06-01T09:10:30.000Z",
         )
         records.append(_asst("claude-opus-4-7", ts="2026-06-01T09:15:00.000Z",
@@ -503,6 +537,119 @@ class TestCostLedgerRecordParity:
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 1
         assert rows[0]["reviewer_gap_pp"] == reviewer_yield._REVIEWER_YIELD_INSUFFICIENT
+
+    def test_record_row_gap_counts_the_reviewers_an_orchestrator_ran_inside_the_week_only(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
+    ):
+        _write_orchestrated_parity_corpus(fake_projects, "sess-orchestrated")
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        capsys.readouterr()
+
+        _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
+        assert len(rows) == 1
+        week_start = datetime(2026, 6, 1, tzinfo=UTC).timestamp()
+        week_end = week_start + 7 * 86400
+        reviewer_iter, _scope = scope._resolve_project_scope(_cost_ledger_args(), "cost-ledger", include_subagents=True)
+        reviewer_data = reviewer_yield.compute_reviewer_yield_data(reviewer_iter, since_ts=week_start, until_ts=week_end)
+        assert rows[0]["reviewer_gap_pp"] == pytest.approx(cost_ledger._reviewer_gap_pp(reviewer_data["agg2"]))
+        assert rows[0]["reviewer_gap_pp"] == pytest.approx(100.0)  # findings-found 10/10 edited vs. zero-finding 0/10
+
+    def test_record_prints_the_share_and_coverage_lines_to_stderr_for_an_operators_note(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
+    ):
+        _write_orchestrated_parity_corpus(fake_projects, "sess-orchestrated")
+        with (fake_projects / "sess-orchestrated.jsonl").open("a") as session_file:
+            session_file.write(json.dumps(_orchestrator_spawn_record("u1", ts="2026-06-02T10:00:00.000Z")) + "\n")
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+
+        stderr_lines = capsys.readouterr().err.splitlines()
+        assert f"cost-ledger: {_expected_share_line((10, 10), (10, 10))}" in stderr_lines
+        assert f"cost-ledger: {_expected_coverage_line(0, 1, 0)}" in stderr_lines
+
+    def test_record_prints_the_share_line_alone_when_the_orchestrator_spawn_falls_before_the_week(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
+    ):
+        _write_orchestrated_parity_corpus(fake_projects, "sess-orchestrated")
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+
+        stderr_lines = capsys.readouterr().err.splitlines()
+        assert [line for line in stderr_lines if line.startswith("cost-ledger: (")] == [
+            f"cost-ledger: {_expected_share_line((10, 10), (10, 10))}"
+        ]
+
+    def test_record_over_an_orchestrated_leak_corpus_prints_no_sentinel_to_any_stream(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys, caplog, recwarn
+    ):
+        _write_orchestrator_reviewer_leak_corpus(fake_projects)
+        caplog.set_level(logging.DEBUG)
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 8, 2))
+
+        captured = capsys.readouterr()
+        ledger_text = cost_ledger_file.read_text()
+        assert _texts_carrying_leak_sentinel(captured.out + captured.err + ledger_text, caplog, recwarn) == []
+        # Positive control: the leak corpus's rounds reached the stderr lines and a row reached the ledger file.
+        assert len(cost_ledger._parse_cost_ledger_file_text(ledger_text)[1]) == 1
+        assert f"cost-ledger: {_expected_coverage_line(*_LEAK_CORPUS_COVERAGE_COUNTS)}" in captured.err.splitlines()
+
+    def test_record_over_a_main_thread_only_corpus_prints_no_population_line(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
+    ):
+        """Guards against printing a None for a population line the corpus does not warrant."""
+        _write_jsonl(fake_projects / "sess-main-only.jsonl", [
+            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
+            *_write_inline_reviewer(
+                fake_projects, "sess-main-only", "m1", "Found 1 issue in src/foo.py needing a fix",
+                agent_type="staff-backend-engineer",
+                dispatch_ts="2026-06-01T09:00:00.000Z", result_ts="2026-06-01T09:00:30.000Z",
+            ),
+        ])
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+
+        stderr = capsys.readouterr().err
+        assert "None" not in stderr
+        assert [line for line in stderr.splitlines() if line.startswith("cost-ledger: (")] == []
+
+    def test_record_prints_the_coverage_line_alone_when_no_orchestrator_dispatch_reached_a_reviewer(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
+    ):
+        _write_jsonl(fake_projects / "sess-main-only.jsonl", [
+            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
+            *_write_inline_reviewer(
+                fake_projects, "sess-main-only", "m1", "Found 1 issue in src/foo.py needing a fix",
+                agent_type="staff-backend-engineer",
+                dispatch_ts="2026-06-01T09:00:00.000Z", result_ts="2026-06-01T09:00:30.000Z",
+            ),
+            _orchestrator_spawn_record("u1", ts="2026-06-02T10:00:00.000Z"),
+        ])
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+
+        stderr_lines = capsys.readouterr().err.splitlines()
+        assert f"cost-ledger: {_expected_coverage_line(0, 1, 0)}" in stderr_lines
+        assert [line for line in stderr_lines if line.startswith("cost-ledger: (")] == [
+            f"cost-ledger: {_expected_coverage_line(0, 1, 0)}"
+        ]
+
+    def test_record_writes_the_week_when_an_earlier_week_holds_a_main_thread_record_with_unreadable_text(
+        self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
+    ):
+        """Guards against a record the round-open detection cannot read aborting the run. A week can be recorded
+        only while it is current, so an abort loses the row."""
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _user_msg([{"type": "text", "text": 7}], ts="2026-05-20T10:00:00.000Z"),
+            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
+        ])
+
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+
+        capsys.readouterr()
+        _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
+        assert [row["week"] for row in rows] == ["2026-W23"]
 
     def test_denial_at_next_weeks_monday_boundary_excluded_from_this_weeks_row(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys

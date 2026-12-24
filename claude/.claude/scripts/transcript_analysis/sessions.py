@@ -45,12 +45,12 @@ def cmd_sessions(args: argparse.Namespace) -> None:
     )
     scope.print_resolved_scope("sessions", scope_label, roots, file=sys.stderr, active_account_only=active_account_only)
     for jsonl, _records in session_iter:
-        print(jsonl)
+        print(corpus.generation_path(jsonl))
         if include_subagents:
             subagent_dir = jsonl.parent / jsonl.stem / corpus.SUBAGENT_SUBDIR
             if subagent_dir.is_dir():
                 for sub_jsonl in sorted(subagent_dir.glob("*.jsonl")):
-                    print(sub_jsonl)
+                    print(corpus.generation_path(sub_jsonl))
 
 
 def _add_sessions_subparser(subparsers: argparse._SubParsersAction) -> None:
@@ -69,6 +69,6 @@ def _add_sessions_subparser(subparsers: argparse._SubParsersAction) -> None:
     )
     p_sessions.add_argument(
         "--include-subagents", action="store_true",
-        help="Also emit split subagent transcript paths under <session>/subagents/*.jsonl.",
+        help="Also emit split subagent transcript paths under <session>/subagents/.",
     )
     p_sessions.set_defaults(func=cmd_sessions)

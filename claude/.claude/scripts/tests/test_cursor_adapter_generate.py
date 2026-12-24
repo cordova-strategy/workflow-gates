@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from pathlib import Path
 
 import pytest
 from helpers import CLAUDE_DIR
+
+from ._cursor_gates_helpers import ATTRIBUTE_START_LABEL, ATTRIBUTE_STOP_LABEL
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -28,6 +31,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     load_json,
     load_shim,
     recorded_tool_paths,
+    recorded_tool_paths_without_wrapper,
     shim_argv,
     write_sh_script,
 )
@@ -37,6 +41,11 @@ SHIM_MODULE = load_shim()
 
 def all_entries(adapter: types.ModuleType) -> list:
     return adapter.generate_entries(python_path="/usr/bin/python3")
+
+
+def copy_with_key(item: object, registration_key: str, label: str) -> types.SimpleNamespace:
+    """An emitted entry's copy that a registration with `registration_key` and `label` would have produced."""
+    return types.SimpleNamespace(**{**vars(item), "registration_key": registration_key, "label": label})
 
 
 def shim_form_entries(adapter: types.ModuleType) -> list:
@@ -261,7 +270,47 @@ class TestGeneratedEntries:
     def test_a_listed_registration_emits_nothing(self, adapter: types.ModuleType) -> None:
         listed = adapter.Registration("Notification", "permission_prompt", "x.sh", None, False)
         emitted = adapter.generate_entries(python_path="/p", registrations=[listed], listed_keys={listed.key})
-        assert [item.label for item in emitted] == ["classify", "pin", "pin-check", "check"]
+        labels = [
+            "classify",
+            "pin",
+            "pin-check",
+            ATTRIBUTE_START_LABEL,
+            ATTRIBUTE_STOP_LABEL,
+            "check",
+            "self-protection",
+            "credential-read",
+            "credential-shell",
+            "credential-grep",
+            "credential-mcp",
+            "credential-output",
+        ]
+        assert [item.label for item in emitted] == labels
+
+    def test_two_adapter_only_entries_with_one_label_fail_generation_and_distinct_labels_pass(
+        self, adapter: types.ModuleType
+    ) -> None:
+        shim = adapter.load_shim()
+        emitted = adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+        adapter.assert_generation_invariants(shim, emitted)
+        duplicate = [*emitted, emitted[-1]]
+        with pytest.raises(adapter.AdapterError, match="credential-output"):
+            adapter.assert_generation_invariants(shim, duplicate)
+
+    @pytest.mark.parametrize("content", [None, "{not json"], ids=["missing", "unparsable"])
+    def test_a_field_table_that_cannot_be_read_ends_generation_naming_the_file(
+        self, adapter: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str | None
+    ) -> None:
+        monkeypatch.setattr(adapter.load_shim(), "shim_directory", lambda: str(tmp_path))
+        if content is not None:
+            (tmp_path / "field-table.json").write_text(content)
+        with pytest.raises(adapter.AdapterError, match=re.escape(f"{tmp_path}/field-table.json cannot be read as JSON")):
+            adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+
+    def test_registrations_may_share_a_label_with_each_other(self, adapter: types.ModuleType) -> None:
+        shim = adapter.load_shim()
+        emitted = adapter.generate_entries(python_path="/p", registrations=[], listed_keys=set())
+        keyed = [copy_with_key(emitted[0], "a|b|c.sh", "shared"), copy_with_key(emitted[0], "d|e|f.sh", "shared")]
+        adapter.assert_generation_invariants(shim, keyed)
 
     def test_every_settings_registration_is_emitted_or_listed_and_no_listed_one_is_emitted(
         self, adapter: types.ModuleType
@@ -319,6 +368,17 @@ class TestGenerationGuards:
 
     def _generate(self, adapter: types.ModuleType, registration) -> list:
         return adapter.generate_entries(python_path="/p", registrations=[registration], listed_keys=set())
+
+    @pytest.mark.parametrize(
+        "script", ["classify.sh", "pin.sh", "pin-check.sh", "attribute-start.sh", "attribute-stop.sh", "check.sh"]
+    )
+    def test_a_registration_whose_label_an_adapter_only_entry_holds_is_refused_naming_it(
+        self, adapter: types.ModuleType, script: str
+    ) -> None:
+        registration = adapter.Registration("PreToolUse", "Bash", script, None, True)
+
+        with pytest.raises(adapter.AdapterError, match=rf"{re.escape(registration.key)} has the label {script[:-3]}"):
+            self._generate(adapter, registration)
 
     @pytest.mark.parametrize("timeout", [1, 61, True, "10"], ids=repr)
     def test_a_timeout_outside_the_shims_deadline_range_or_of_another_type_is_refused_naming_the_registration(
@@ -710,7 +770,7 @@ class TestLaunchGuard:
                     "routed_config_dir": str(config_dir),
                     "contract_version": SHIM_MODULE.CONTRACT_VERSION,
                     "tool_paths": {
-                        **{k: v for k, v in recorded_tool_paths().items() if k not in ("timeout", "gtimeout")},
+                        **recorded_tool_paths_without_wrapper(),
                         "python3": sys.executable,
                         "timeout": str(gone),
                     },

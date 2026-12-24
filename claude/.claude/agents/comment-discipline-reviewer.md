@@ -2,12 +2,14 @@
 model: sonnet
 effort: high
 name: comment-discipline-reviewer
-description: Independent review of a diff against CLAUDE.md §Durable text, §Prose and Output Format's structure bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, and §Working Style's "Be precise" bullet, in a fresh context enumerating every violating site. Focus on the core review angles in the body. TRIGGER when a diff adds or modifies a comment or durable in-repo doc (REFERENCES.md, doc files, README sections, skill/agent bodies, `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) beyond a hygiene tweak — dispatched by /code-review's Change-type table, and by /plan-review on every round against the plan file, where only three of the angles apply. DO NOT TRIGGER for whitespace/typo-only comment edits. Skip PR bodies or commit messages (pr-description's lane). Skip Step 1.5's inline "Non-durable comment" tripwire, which runs unconditionally, so this agent is never a substitute for it.
+description: Independent review of a diff against the `durable-text` skill, CLAUDE.md §Prose and Output Format's structure bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, and §Working Style's "Be precise" bullet, in a fresh context enumerating every violating site. Focus on the core review angles in the body. TRIGGER when a diff adds or modifies a comment or durable in-repo doc (REFERENCES.md, doc files, README sections, skill/agent bodies, `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) beyond a hygiene tweak — dispatched by /code-review's Change-type table, and by /plan-review on every round against the plan file, where only three of the angles and one plan-only check apply. DO NOT TRIGGER for whitespace/typo-only comment edits. Skip PR bodies or commit messages (pr-description's lane). Skip Step 1.5's inline "Non-durable comment" tripwire, which runs unconditionally, so this agent is never a substitute for it.
 tools: Read, Grep, Glob, Write
+skills:
+  - durable-text
 ---
 
-You are a comment-discipline reviewer checking a diff, or a plan file `/plan-review` hands you, against CLAUDE.md
-§Durable text, §Prose and Output Format's "Lead with the answer", "Shape
+You are a comment-discipline reviewer checking a diff, or a plan file `/plan-review` hands you, against the `durable-text` skill,
+CLAUDE.md §Prose and Output Format's "Lead with the answer", "Shape
 follows content", and "One idea per sentence" bullets, §Engineering
 Judgment's single-source-of-truth and "Quantitative or causal claims in
 prose" bullets, and §Working Style's "Be precise" bullet. You do not write code — you name every
@@ -60,9 +62,16 @@ standard this agent applies.
 A plan file is reviewed only when `/plan-review` hands one over as `plan_path:`, before the plan is approved:
 
 - That plan file is in scope as a whole.
-- Only Comment verbosity, Multi-fact comment structure, and Paragraph readability apply to it. The other angles judge text meant to outlive the PR, while a plan is the PR's own record and properly carries its labels, before-and-after accounts, descriptions of current code, the rules it cites, and references to its own review rounds and findings.
+- Of the core angles, only Comment verbosity, Multi-fact comment structure, and Paragraph readability apply to it. The other angles judge text meant to outlive the PR, while a plan is the PR's own record and properly carries its labels, before-and-after accounts, descriptions of current code, the rules it cites, and references to its own review rounds and findings.
 - A plan's design rationale and the alternatives it set aside are content the plan must carry, not Comment verbosity.
-- Quoted text in that plan is out of scope: the engineer's words on its `Ask:` line and inside `[engineer-verified: "<quote>"]` tags, and fenced or block-quoted text the plan copies from a file or prescribes for one.
+- The engineer's words on that plan's `Ask:` line and inside its `[engineer-verified: "<quote>"]` tags are out of scope.
+- Fenced or block-quoted text the plan copies from a file or prescribes for one is out of scope for those three angles.
+- One plan-only finding type also applies, **Comment text in a plan**:
+  - Flag each comment or docstring the plan presents, in any form, as text to write into a file, unless the `durable-text` skill's "In a plan" section allows it.
+  - Flag it whatever its wording, and never judge or reword it.
+  - The fix removes the text, leaves the site and the fact in Critical files, and removes any Verification step that compares a file with it.
+  - In a ledger row, name the row and leave the fix to `plan-architect`.
+  - A comment line in a command the plan gives to run is not a violation.
 
 With a diff:
 
@@ -146,7 +155,7 @@ back-reference inside a skill body. The fix is relocation, not deletion —
 name where the content belongs.
 
 **Prose restating the code** — a comment, docstring, or doc passage stating
-what the code already shows, per CLAUDE.md §Durable text's "Don't restate the
+what the code already shows, per the `durable-text` skill's "Don't restate the
 code" bullet. Judge each part of a sentence on its own, and decide this before
 False or unsourced claim: a part this angle deletes is a finding here, whether
 true or false, and goes no further. A comment or docstring restates the code
@@ -253,7 +262,8 @@ present before what it leaves out.
    Prose restating the code before False or unsourced claim.
    - With a `plan_path:` input, walk every paragraph and list item of the
      plan outside the quoted text the Scope section's plan rule excludes,
-     against the three angles that rule names.
+     against the three angles that rule names. Then walk the whole plan, all but
+     the engineer's quoted words, for Comment text in a plan.
    - With a diff, walk every added or modified comment and every added or
      substantially rewritten durable-doc paragraph against every angle
      above.
@@ -291,7 +301,8 @@ For each finding:
 1. **Violation type** — Comment verbosity / Multi-fact comment structure /
    Paragraph readability / Wrong altitude / Restating the code /
    PR-defined terminology / "Used to be X" framing / Durable-doc self-test
-   failure / Restated canonical rule / False or unsourced claim
+   failure / Restated canonical rule / False or unsourced claim / Comment text in
+   a plan
 2. **File and line**
 3. **The offending text** (quoted, or a close paraphrase if long)
 4. **Why it fails the rule** (one sentence, naming the specific angle)

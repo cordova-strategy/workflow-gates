@@ -24,10 +24,11 @@ from types import SimpleNamespace
 
 import pytest
 import run_review_bench
+from helpers import ARCHIVE_FREE_HOME
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from review_bench import defects, fixture_repo, mine_pr_comments, mine_review_rounds, mine_szz
 from review_bench.defects import Candidate, ConfirmedDefect
-from transcript_analysis import corpus, review_rounds, reviewer_yield
+from transcript_analysis import corpus, review_rounds, reviewer_yield, scope
 
 _SHA_A = "a" * 40
 _SHA_B = "b" * 40
@@ -2283,6 +2284,10 @@ class TestResolveScopedSessionsRootGuard:
         with pytest.raises(SystemExit) as exc_info:
             mine_review_rounds.resolve_scoped_sessions(roots=(root_a, root_b))
         assert exc_info.value.code == 2
+
+    def test_the_evals_conftest_pins_the_transcript_archive_home_the_scope_iterator_reads(self):
+        """`resolve_scoped_sessions` runs the real scope iterator, which reads the archive under this HOME."""
+        assert scope._archive_home() == ARCHIVE_FREE_HOME
 
 
 # --- mine_review_rounds: which round windows become entries -----------------

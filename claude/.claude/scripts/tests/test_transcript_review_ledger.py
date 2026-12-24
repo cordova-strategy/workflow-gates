@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from helpers import HOOKS_DIR
-from transcript_analysis import author_outcome, review_ledger
+from transcript_analysis import author_outcome, review_ledger, scope
 
 from ._branch_records_helpers import LEDGER_DIRNAME
 from ._ledger_reader_helpers import (
@@ -16,6 +16,7 @@ from ._ledger_reader_helpers import (
     init_repo_with_seeded_session,
     run_review_ledger_append,
 )
+from ._transcript_archive_helpers import account_directory_for, build_archive_home, write_archive_file
 from .conftest import _ledger_row, _write_branch_ledger_file, _write_ledger_file
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
@@ -37,6 +38,18 @@ class TestConfigDirRootForSession:
 
         assert review_ledger._config_dir_root_for_session(jsonl_a) == root_a
         assert review_ledger._config_dir_root_for_session(jsonl_b) == root_b
+
+    def test_maps_a_scanned_accounts_archived_path_to_its_config_dir_not_its_account_directory(
+        self, tmp_path, monkeypatch,
+    ):
+        config_dir = tmp_path / "acct-a"
+        (config_dir / "projects").mkdir(parents=True)
+        home = build_archive_home(tmp_path, monkeypatch)
+        archived = write_archive_file(home, config_dir, "-home-user-repo1/sess-a.jsonl", [])
+        scope.classify_transcript_archives([config_dir / "projects"])
+
+        assert archived.parent.parent.parent == account_directory_for(home, config_dir)
+        assert review_ledger._config_dir_root_for_session(archived) == config_dir
 
 
 def _grow_keeping_mtime(ledger_path: Path, before: os.stat_result) -> None:

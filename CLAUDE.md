@@ -5,13 +5,15 @@ This repository is **public**: every commit, branch name, commit message, PR bod
 ## Commands
 
 ```bash
-scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py             # tests for the domains your changes touch
-scripts/venv-run.sh pytest claude/.claude/ claude-skills/ plugins/ evals/      # full test suite
+scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py             # only the part of the suite picked from the changed files
 scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  # lint (Python)
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # lint (shell)
 ```
 
-Run `select-tests.py`, not the full suite, `/ready-for-review` included: CI runs the full suite on every pull request. `select-tests.py` widens to the full suite itself when a diff needs it. Run the full suite by hand only when a plan's Verification step or `/pr-description`'s accuracy check needs a whole-repo claim. A path `select-tests.py` cannot map is a bug in its rule table, not a licence to widen the run by hand.
+- Run `select-tests.py`, not the full suite, `/ready-for-review` included.
+- Cite CI's `tests` check for a whole-repo claim. It runs no test when every changed path matches `SKIP_REGEX` in `.github/workflows/tests.yml`. `SKIP_REGEX` names a few documentation and license files. The check's Linux runners skip the macOS-only and below-floor-bash cases.
+- Do not widen the run by hand for a path that `select-tests.py` prints as left to CI.
+- Pass `-n 2` or fewer, after the paths, to a direct `pytest` run.
 
 ## Working in this repo
 
@@ -19,6 +21,7 @@ Run `select-tests.py`, not the full suite, `/ready-for-review` included: CI runs
 - Never make or recommend a `>>` append to a `~/.claude/` file that links to a tracked file in this repo: it silently modifies this public repo. Edit the committed file in a PR instead. Only a file you have verified is gitignored, such as `.handoff-nudge.log`, is safe to append to.
 - `claude-config` depends on no other repository: `./install.sh` and every documented workflow must work from a fresh clone of this repo alone. An optional integration must be a public, independently installable tool whose absence degrades gracefully. A private repository is never acceptable, optional or not. A repo that consumes this one's layout owns that coupling; it does not constrain changes here.
 - A request for behavior on a trigger ("from now on when X", "whenever X", "each time X", "before/after X") needs a hook in a `settings.json`, because memory and skill text cannot fire on a trigger.
+- Write skill and agent bodies, hook messages, docs and code comments so they hold under any harness: say "the agent", "the harness" or "the session" for behavior every harness has, and name Claude Code only for behavior specific to it, such as a Claude Code setting, tool name, slash command or file-loading rule. The Cursor adapter runs this repo's hooks under Cursor, with the known differences that `docs/cursor-adapter.md` § "Parity with Claude Code" documents. Apply this to text you add or edit, not as a sweep of existing prose.
 
 ## AI agents: don't merge your own PRs
 
@@ -47,7 +50,7 @@ When in doubt, leave it out. The `deny-private-project-refs` hook is a partial b
 
 ### Also redact structural fingerprints and provenance
 
-Generalize an example whose shape alone identifies a project, such as a verbatim RLS policy, a rare column-naming pattern, or an unusual error-code namespace. A fact you know only through private engagement material carries that engagement's fingerprint, whether you quote, compute, or recall it. The test is where the knowledge came from, not what shape it takes.
+Generalize an example whose shape alone identifies a project, such as a verbatim RLS policy, a rare column-naming pattern, or an unusual error-code namespace. A fact you know only through private engagement material carries that engagement's fingerprint, whether you quote, compute, or recall it. The test is where the knowledge came from, not what shape it takes. A test or eval fixture of a private finding, scrubbed to the limits in `docs/private-project-redaction.md` § "Scrubbed fixtures derived from private material", is a further exception. That section is the sole authority.
 
 Never publish a figure carrying a per-project, per-account, or per-engagement dimension, in any artifact, illustrative examples included; this bar is absolute. A measurement of this repo's own tooling is publishable only when computed over this repository's own corpus on a single account, a scope that is not the barred per-account dimension. Anything wider goes to the owner privately, except a pooled review-ledger ratio published under the limits in `docs/private-project-redaction.md` § "Pooled review-ledger ratios". `docs/private-project-redaction.md` § "Publishing a tooling measurement" gives the commands that enforce that scope and the owner's authorization path.
 

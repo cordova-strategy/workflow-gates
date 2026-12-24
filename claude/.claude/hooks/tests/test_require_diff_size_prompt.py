@@ -18,7 +18,7 @@ from helpers import (
     bash_input,
     build_path_without,
     git_toplevel,
-    installed_locale_where,
+    locale_that_counts_ideographic_space_as_space,
     run_hook,
     run_hook_reason,
 )
@@ -400,11 +400,7 @@ class TestRosterBarOnTheBareAckCommand:
     def test_the_trim_stays_ascii_only_under_a_locale_that_counts_ideographic_space_as_space(
         self, tmp_path: Path
     ) -> None:
-        locale_name = installed_locale_where(
-            '[[ "$1" == [[:space:]] ]]',
-            chr(0x3000),
-            absent_message="no installed locale makes [[:space:]] match U+3000",
-        )
+        locale_name = locale_that_counts_ideographic_space_as_space()
         outside = tmp_path / "outside-any-repository"
         outside.mkdir()
         payload = _roster_agent_payload("code-writer", "agent-1", outside, f"{chr(0x3000)}{DIFF_SIZE_ACK_COMMAND}")

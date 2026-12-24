@@ -498,8 +498,19 @@ chmod 600 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/data-file-read-guard.md"
 - has a data-file extension: `.csv`, `.tsv`, `.parquet`, `.avro`, `.xlsx`,
   `.ndjson`, `.jsonl`, `.dump`, `.bak`, `.sqlite`, `.db`, `.dta`, `.sav`,
   `.pkl`; **or**
+- has a name matching `*.jsonl.<suffix>`, the shape of an archived `.jsonl`
+  copy (it also matches names such as `schema.jsonl.md`); **or**
 - sits under a `Downloads/` directory; **or**
 - exceeds 5 MB (a large file of any extension is likely a data dump).
+
+Every built-in rule and every configured glob also judges a symlink's resolved
+target, when the Read path itself is a symlink. A symlink whose target exists
+but that cannot be resolved is denied. A configured glob is matched against the
+path as given and, for a leading `~/`, the path under `$HOME`. A glob line gets
+no tilde, `~user` or variable expansion, so a line starting `~/` matches only a
+path given in `~/` form. To flag a directory, write an absolute glob such as
+`/path/to/exports/**` (narrow) or `**/dir/**` (matches that directory name at
+any depth anywhere on the machine).
 
 Repo-relative data directories (`data/`, `exports/`, `dumps/`) are
 deliberately **not** built-in — a path component named `data/` is common in
@@ -693,6 +704,10 @@ to hold PII/PHI or live credentials:
   — it has no filesystem resolution, so a credential referenced only
   through an earlier symlink or rename under an innocuous name (not by its
   own path token, in the command this hook actually sees) is not caught.
+- The data-file read hook judges the path string and its resolved symlink
+  target at one instant. A link retargeted, or a file grown past the size
+  cap, between that check and the `Read` tool's open is not caught, because a
+  judgment keyed on a path is not atomic.
 - A dispatched subagent's own `Read` is checked by the data-file read hook
   when the guard file is armed. This is verified for a `general-purpose`
   subagent on Claude Code 2.1.318 with one probe:
@@ -966,9 +981,10 @@ to hold PII/PHI or live credentials:
   check and before `onFailure`, and neither can detect it. No gate exists to
   protect user-writable PATH directories such as `~/.local/bin` or Homebrew's
   bin directory. `deny-reviewer-tree-mutation.sh`, a tree-mutation guard, also
-  denies its review-only roster some writes there, but only in the shapes its
-  header lists. Its Known gaps name shapes it leaves open, such as `ln`. Where
-  Homebrew installed the intended `bash`, it sits in that bin directory itself.
+  denies its review-only roster, and a plan-writer agent's `Bash` calls, some
+  writes there, but only in the shapes its header lists. Its Known gaps name
+  shapes it leaves open, such as `ln`. Where Homebrew installed the intended
+  `bash`, it sits in that bin directory itself.
   `install.sh`'s `ensure_local_bin_on_path` can add a shell rc line that
   prepends `~/.local/bin` to PATH.
 
