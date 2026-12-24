@@ -353,6 +353,26 @@ neither nudge message claims one is cheaper.
 |---|---|---|
 | Retuning `HANDOFF_NUDGE_ABS_CAP` from 360,000 to 150,000 | Adopted | `pr-cost --record` populated a 145-row ledger (PRs #278–#698, this repo's own corpus) bucketed by `mean_context_at_turn`: the 100–150k bucket (n=23) is the cheapest bucket with a trustworthy sample, and both $/PR and $/1k output tokens rise monotonically through every larger bucket (150–200k through 300k+). 150,000 is that bucket's upper edge — sessions crossing it roll into the next, more expensive bucket. Supersedes the 2026-08-08 session-share-frequency basis the prior 360,000 default was grounded on (`docs/handoff-nudge.md`'s original "Why this cap" section): that basis measured nudge-dismissal risk, not cost per unit of delivered work, which is the question this retune answers instead. |
 
+**2026-12-24 follow-up: the cap stays at 150,000, and the bucket method above is retired as its test.** Three instruments were run against this repo's own corpus and then put through an adversarial architect review. None found a cap whose cost differs from 150,000 by an amount worth changing, and none can locate an optimum. Figures are withheld under `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact", because none of these reads came from a publication instrument in that section's sense.
+
+| Instrument | Verdict | Why it cannot move the cap |
+|---|---|---|
+| Re-bucketing the `pr-cost` ledger by `mean_context_at_turn` (the method in the table above) | Retired as a test of the cap | The column pools subagent turns with main-thread turns. It is a mean over a PR's turns, not the depth at which a session handed off. The cap also steers sessions away from the depths the comparison needs. Dollar columns captured under different rate stamps are not directly comparable (`docs/pr-cost.md` § "Comparing rows across rate stamps"). |
+| Replaying sessions through `rearm-backtest` with `_HANDOFF_NUDGE_ABS_CAP` overridden per run | Cannot separate caps above 150,000 from 150,000 | The cap and the operator-response lag enter `_simulate_rearm_spacing` only as a sum, so a higher cap acted on at once replays the same as a lower cap acted on late. The replay charges nothing for writing a handoff, which flatters low caps. Its sessions were already shaped by the current cap, which flatters high caps. It prices main-thread turns only. |
+| A closed-form sawtooth model: context grows from a restart floor to the handoff point, and cost per turn is carry cost plus handoff cost spread over the cycle | Does not locate an optimum | The range across defensible inputs is too wide to single out a depth. The model leaves out `/compact`, a repeated subagent dispatch after a restart, and the part of a handoff's cost that grows with depth. |
+
+Two weaker readings survive. Caps well under 150,000 cost more in the replay when acted on at once. Acting at exactly 150,000 looks early in both the replay and the model, but neither supports a specific replacement.
+
+Reopen the cap only when one of these holds:
+
+- The main-thread model's cache-read or cache-write price multiplier (`pricing.py`) changes by a factor of two or more.
+- The main-thread prompt-cache lifetime changes.
+- Something acts on the nudge automatically, so the operator-response lag falls to about zero. Derive the cap again then; do not preset a value from the model above.
+- `/compact` starts resetting the nudge, or the depth at which automatic compaction fires changes.
+- Direct evidence shows output quality falling with context depth.
+
+A merged-PR count, a fresh ledger re-bucket, and drift in realised handoff depth are not reasons to reopen it. A live experiment at another cap is not worth running on cost grounds alone, because the largest difference any instrument showed was too small to act on.
+
 ## From `handoff-threshold-impact-analysis.md` — "Did the 360,000→150,000 handoff-nudge cap retune actually help?"
 
 Full empirical record: [`case-studies/handoff-threshold-impact.md`](case-studies/handoff-threshold-impact.md).
