@@ -985,7 +985,7 @@ Whether a machine should show any prompts or questions at all is the engineer's 
 The command runs unchanged on another machine whose checkout has the `correction-candidates` subcommand (`transcript-analysis.py correction-candidates --help` exits 0), so the engineer can extract from the transcripts held there. Steps 3 and 4 run in one of two ways:
 - The session runs them.
 - The terminal route:
-  - The engineer runs steps 3 and 4 in their own terminal, after running step 1's `python3 --version` there.
+  - The engineer runs the step-3 previews and the step-4 commands in their own terminal, after running step 1's `python3 --version` there.
   - The engineer pastes the stdout and stderr back with whether each command exited 0, since the stops below key on exit status.
   - The session still does step 2.
   - The session hands over the step-3 previews first. Once the engineer pastes their output, the session itself runs step 3's check, then runs the families confirmation, then hands over the step-4 commands.
