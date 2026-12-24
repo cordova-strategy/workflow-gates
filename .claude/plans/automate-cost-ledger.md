@@ -187,7 +187,7 @@ The PRs:
 - **PR 2:** handle a failed `gh` call in an unattended run.
 - **PR 3:** the runner, for the PR-cost ledger only (rows 1 and 2).
 - **PR 4:** `cost-ledger` records weeks that have closed.
-- **PR 5:** the failure notice (row 25).
+- **PR 5:** the failure notice (row 25). It also covers a branch that a run skipped after a failed `gh pr view` call.
 - **PR 6:** the session-start hook that starts the runner, and the corrections to the scheduled-caller passages in `docs/pr-cost.md`.
 - **PR 7:** the weekly ledger joins the runner and the hook (row 3).
 
@@ -199,6 +199,7 @@ The PRs:
   - If it does not, an opted-in account's PRs go unrecorded in a repository whose later sessions all belong to accounts that are not opted in.
   - If it does, that session starts an unattended run that calls `gh` with the session's own sign-in and writes other accounts' ledgers, although its own account never opted in.
 - **PR 3:** which `--plan-file-glob` and `--risk-surface-glob` values does an unattended run use in other repositories? The defaults fit only this repository (`docs/pr-cost.md` § "Schema").
+- **PR 3:** does an unattended run need a limit on its total waiting time? Each branch whose `gh pr view` call keeps failing can wait about 15 minutes on every run.
 - **PR 4:** what replaces the weekly `--note`, which a person adds before the week ends (`docs/cost-ledger.md`)? Today's command cannot add one to a closed week (row 5).
 
 **Excluded from the whole series:**
