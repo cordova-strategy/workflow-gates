@@ -377,7 +377,7 @@ See `_lib.sh`'s own `_lib_acquire_append_lock`/`_lib_append_json_line_locked`
 docstrings for the append-lock mechanism `review-ledger.sh`'s
 write depends on.
 
-Imports `corpus`, `orchestrator_spawns`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
+Imports `corpus`, `input_checks`, `orchestrator_spawns`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
 (attribute access), matching `review_rounds.py`'s own convention.
 `_add_author_outcome_subparser` is the one name `build_parser()` reaches bare. See
 `docs/transcript-analysis.md`'s author-outcome section for the full failure definition, output
@@ -443,7 +443,7 @@ name `build_parser()` reaches bare. `context_composition.py` reads `_READ_SCOPE_
 ### `read_cost.py`
 
 The read-cost command: `cmd_read_cost`, its `_add_read_cost_subparser` registration, and every helper
-used only by it. Imports `corpus`, `pricing`, `publication_scope`, `redaction`, `render`, `scope`, `session_pricing`,
+used only by it. Imports `corpus`, `input_checks`, `pricing`, `publication_scope`, `redaction`, `render`, `scope`, `session_pricing`,
 and `subagent_mix` all by module (attribute access). `cli.py` reads `_add_read_cost_subparser` bare. Cross-module
 private reads include `session_pricing._usage_is_invalid`, `redaction._repo_tracked_agent_type_names`,
 `subagent_mix._WITHHELD_AGENT_TYPE_LABEL`, and the single-account root, scope refusal and scope header from
@@ -782,7 +782,6 @@ transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
 subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
 from the returns for that batch's dispatch sentence.
-Every action's output goes through `_count_fitting`, which holds stdout under the Bash tool's truncation threshold.
 Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
 The label format and the statuses live in `docs/transcript-analysis.md`.
@@ -832,7 +831,7 @@ repository resolver, the per-repository PR join, the Slack report renderer, and 
 The stream assignment runs the PR-cost attribution and pricing primitives per record
 (`pricing.dedup_turns_by_request_id`, `scope._attributed_branch`, `pricing._price_turn`) instead of
 calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports `archived_sessions`, `corpus`, `cost`,
-`gh_cli`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
+`gh_cli`, `input_checks`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
 access), matching `cost.py`'s convention; the `cost` import reaches only `_LIST_PRICE_CAVEAT` and
 `_CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS`. It reads its one root, `scope.config_dir() / "projects"`,
 as `scope.config_dir` by attribute access, per the rule under `scope.py` above, and registers no
@@ -890,7 +889,7 @@ count, and the `_add_duration_subparser` registration. Imports `corpus` and `sco
 The friction-count command: `cmd_friction_count`, one transcript's composite of hook denials, failed
 test runs, and struggle-phrase user turns, its `--checkpoint` incremental byte-offset scan
 (`_read_friction_checkpoint`, `_write_friction_checkpoint`, `_consume_new_transcript_lines`), and the
-`_add_friction_count_subparser` registration. Imports `denials`, `fail_seq`, `render`, and `struggle`
+`_add_friction_count_subparser` registration. Imports `denials`, `fail_seq`, `input_checks`, `render`, and `struggle`
 all by module (attribute access), matching `cost.py`'s convention: it reads `denials.hook_denial_key`,
 `fail_seq.TEST_RUNNER_RE`, `fail_seq.FAILED_RE`, and `struggle.STRUGGLE_PHRASES`. It reads no scope,
 since it takes one transcript path rather than a corpus. `nudge-error-mode-analysis.sh` runs it
@@ -980,7 +979,7 @@ bare.
 ### `routing_guard.py`
 
 The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subparser` registration.
-`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `ledger_common`, `pricing`, `render`, `review_rounds`,
+`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `input_checks`, `ledger_common`, `pricing`, `render`, `review_rounds`,
 `scope`, and `session_pricing` all by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
 

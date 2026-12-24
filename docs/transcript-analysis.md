@@ -882,7 +882,7 @@ After the header, a `--preview` prints the banner, the families line and the zer
 - Stderr names raw project directories, so it carries the repository's `DO NOT PUBLISH` banner. That banner is shared with other subcommands and names only project names and session IDs.
 - The scope record's `do_not_publish` is this subcommand's own notice, which says the file holds raw message text.
 - The file outlives the transcripts it came from, and deleting those transcripts does not delete it.
-- The engineer deletes each file once the classification pass, which is `/correction-labels`, a model pass the engineer runs over the files, has consumed it, or once they decide no follow-up exists. A hidden temp file a killed run left is also the engineer's to delete (see "Run and exit codes"). Deleting the file does not recall a copy that a backup agent or sync client already took.
+- The engineer deletes each file once the classification pass, `/correction-labels`, has consumed it, or once they decide no follow-up exists. A hidden temp file a killed run left is also the engineer's to delete (see "Run and exit codes"). Deleting the file does not recall a copy that a backup agent or sync client already took.
 - The pass must read only the files the engineer names, never a folder listing, since a listing includes hidden entries.
 - This subcommand is not a publication instrument. See `docs/private-project-redaction.md` § "Publishing a tooling measurement" before quoting any figure from its files.
 
@@ -1077,10 +1077,8 @@ The top-level `--config-dir` is refused with exit 2, since the command reads the
 2. No path is given twice. A line repeated across different files is not a refusal (see "Batches").
 3. The file lies in no git work tree, checked on the resolved path, so a symlink into a work tree is refused. A path git cannot rule out is refused too.
 4. Neither place the data-file read hook arms from holds an entry named `data-file-read-guard.md`: the active config directory and `$HOME/.claude`. The refusal names the entry's path, and an unreadable entry counts. An armed guard denies the labeler's Read of a `.jsonl` file, so no action prints candidate text on such a machine.
-5. Reading: a file that cannot be read is refused. Encoding: a non-ASCII byte is refused. A line that is not a JSON object is refused with the line number.
-6. Record shape: a first line that is not a `scope` record, a `schema_version` other than 1, or a later `kind` other than `prompt` or `question` is refused with the line number.
-7. Field types: a field the command reads that has the wrong type is refused with the line number and field name.
-8. A file whose `checks.failed_relations` is non-empty is held back unless `--include-held` is given.
+5. The file can be read, is ASCII, and is in the candidate-file format.
+6. A file whose `checks.failed_relations` is non-empty is held back unless `--include-held` is given.
 
 **Batches.** Lines 2 onward of each file, files in path order, form contiguous runs of at most 20 lines (`MAX_BATCH_LINES`) and 24,000 characters (`MAX_BATCH_CHARS`), newlines not counted.
 - A line whose full text appeared in an earlier file is a `duplicate`. It is dropped, since the runbook's two extractions per machine can write the same exchange to both files. The `id` is not the key, because it can repeat across families.
@@ -1117,7 +1115,7 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
 - `plan` prints a totals line, then one JSON line per listed batch with `file`, `first_line`, `last_line`, `units`, `status` and `dispatch`. The totals line reads `batches: N (missing a, complete b, incomplete c, read_failed d, barred_call e); listed K of M; over-long lines X; duplicate lines Y`. M counts the batches that need a dispatch and K those printed.
 - `report` prints the same batches line without the `listed` clause, a `units:` line, an `acts:` line, `leads: T; quote not found: Q`, a `leads i-j of T` header (`leads 0 of T` when there is no lead), then one line per lead. Acts are counted over the labelled units other than `cannot_judge`, and no problem is counted. A lead line gives its file, line and unit, problems, quote and the engineer's whole reply, and a question lead adds the question text. A page holds up to 10 leads, and `--page K` selects a later one.
 - `sample` draws up to 20 judged units, the ones whose SHA-256 over content key, line and unit sorts lowest, so the draw ignores acts and argument order. It prints `sample: showing S of D drawn units from P judged units`, then the units numbered from 1 with their file, line, reply and any question text, and no act. With `--acts` it recomputes the same draw and prints `act agreement: k of N`, where N is the number of units shown. With no judged unit, N is 0 and every `--acts` list has the wrong length, so it exits 2.
-- Output budget: each action stops adding batch lines, leads or sample units once the next would take stdout past 25,000 bytes, so the output stays under the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead page ends at the budget, and page boundaries are computed from page 1 on that rule.
+- Output budget: each action stops adding batch lines, leads or sample units once the next would take stdout past 25,000 bytes, a budget set below the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead page ends at the budget, and page boundaries are computed from page 1 on that rule.
 
 **Exit codes.**
 - 0: the action finished and every planned batch is `complete`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts.

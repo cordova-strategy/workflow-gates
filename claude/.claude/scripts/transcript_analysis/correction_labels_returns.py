@@ -9,6 +9,7 @@ Failure policy of the scan:
   `LabelerScan.unreadable_file_count` and matches no batch. So is an `Explore` transcript with an unparseable line
   before its prompt, or a prompt record whose text blocks do not carry strings. Unrelated historical files on the
   account may be damaged, so such a file never stops the action.
+- A meta that parses to something other than a labeler's, and a transcript with no prompt, count for nothing.
 - A directory that exists but cannot be listed raises `LabelerListingError`, which stops the action. A directory that is
   absent, or not a directory, is an empty listing.
 - A parse failure past the prompt of a transcript that matched a batch raises, since a skipped line could hide a barred
@@ -247,11 +248,6 @@ def find_labeler_returns(batch_file_paths_by_sentence: Mapping[str, str]) -> Lab
     because `corpus._index_subagent_dispatches` keys on `toolUseId` and aborts on a file whose top level is not an
     object. A transcript is read past its prompt only when it matches, and such a read cannot skip a line, since a
     skipped line could hide the barred call.
-
-    A directory that cannot be listed raises `LabelerListingError`. A meta of any agent type that cannot be read adds one
-    to the scan's `unreadable_file_count`, as does an `Explore` transcript that cannot be read or whose prompt cannot be
-    read from its lines before it. A meta that parses to something other than a labeler's, and a transcript with no
-    prompt, count for nothing.
 
     The caller must have resolved the scan root first, since `config_dir()` raises `ValueError` and this function does
     not catch it.

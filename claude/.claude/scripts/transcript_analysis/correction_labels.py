@@ -459,9 +459,7 @@ def _outcome_of(batch: _Batch, returns: Sequence[correction_labels_returns.Label
 def _batch_outcomes(batches: Sequence[_Batch]) -> tuple[list[_BatchOutcome], int]:
     """The status of each batch, in batch order, and the count of subagent files the scan could not read.
 
-    With no batch planned the account is not scanned, so the count is 0. Otherwise a directory that cannot be listed
-    stops the action with exit 2. An unreadable file is counted, since it may be a labeler's transcript that answered
-    a batch.
+    An unreadable file is counted, since it may be a labeler's transcript that answered a batch.
     """
     if not batches:
         return [], 0

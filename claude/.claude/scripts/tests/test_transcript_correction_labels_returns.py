@@ -44,6 +44,7 @@ from ._correction_labels_helpers import (
     write_labeler_transcript,
     write_raw_labeler_files,
 )
+from .conftest import _two_declared_roots
 
 # The fixtures live once in the helper modules. An import would trip F811 on every test parameter that names one.
 stubbed_git_check = candidates_helpers.stubbed_git_check
@@ -453,6 +454,35 @@ class TestFolderListing:
 
         assert status == 0
         assert f"{batches_text(1, complete=1)};" in stdout
+
+
+class TestActiveAccountOnly:
+    """The scan reads the active config directory alone, even when other account roots are declared."""
+
+    @pytest.mark.parametrize(
+        ("return_root", "expected_exit", "expected_status"),
+        [
+            pytest.param("active", 0, "complete", id="control-return-in-the-active-root"),
+            pytest.param("declared", 3, "missing", id="return-in-another-declared-root"),
+        ],
+    )
+    def test_a_return_under_another_declared_root_leaves_the_batch_missing(
+        self, tmp_path, monkeypatch, capsys, make_single_prompt_file, return_root, expected_exit, expected_status,
+    ):
+        path = make_single_prompt_file()
+        # The helper re-points scope.PROJECTS_DIR, which the candidate-file extractor in the line above reads.
+        _active_projects, declared_projects = _two_declared_roots(tmp_path, monkeypatch)
+        if return_root == "declared":
+            with monkeypatch.context() as declared_account:
+                declared_account.setenv("CLAUDE_CONFIG_DIR", str(declared_projects.parent))
+                write_return(path, _COMPLETE_RETURN)
+        else:
+            write_return(path, _COMPLETE_RETURN)
+
+        status, stdout, _stderr = run_plan(monkeypatch, capsys, path)
+
+        assert status == expected_exit
+        assert f"{batches_text(1, **{expected_status: 1})};" in stdout
 
 
 class TestToolCalls:
