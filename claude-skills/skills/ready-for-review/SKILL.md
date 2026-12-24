@@ -166,7 +166,7 @@ Removes only this session's file. Only `deactivate` removes the empty run record
 
 Summarize for the user, then (and only then) signal that the branch is ready for human review:
 
-- Verification: commands run and their results, or "skipped — cache hit." If local tests ran only a subset and CI is unresolved, report "local subset passed; full suite pending in CI."
+- Verification: commands run and their results, or "skipped — cache hit." If local tests ran only a subset and CI is unresolved, report "local subset passed."
 - Code review: findings fixed, "none," or "skipped — cache hit."
 - PR description: authored for a new PR, or updated / "already in sync."
 - CI: watch still running — it will report when checks resolve. If it already resolved, report that result instead.

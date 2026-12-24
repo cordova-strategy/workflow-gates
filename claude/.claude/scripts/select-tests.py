@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""select-tests.py — runs the test files the changes lead to by name or import, plus two repository-wide checks.
+"""select-tests.py — runs the part of the test suite the changed files lead to, plus two repository-wide checks.
 
-The selector never falls back to the full suite, which is CI's job, and prints each changed path it leaves to CI.
-Among the caller's arguments it refuses a directory, a .py path that names no file, and more than
-MAX_SELECTED_TEST_FILES files. An @file, --pyargs or PYTEST_ADDOPTS can still widen a run. See
-docs/design-decisions/local-test-selection-is-name-and-import-only.md.
+The selector never falls back to the full suite, which is CI's job. An @file, --pyargs or PYTEST_ADDOPTS is not
+inspected and can widen a run. See docs/design-decisions/local-test-selection-is-name-and-import-only.md.
 
 Usage: select-tests.py [pytest args...]
 """
@@ -40,7 +38,7 @@ from pytest import ExitCode
 # Sized between post-crash-sessions.py's 5.0s and 25.0s timeouts.
 _GIT_TIMEOUT_SECONDS = 15.0
 
-# The roots CI's pytest and lint steps name. A test file outside them is never selected.
+# The roots CI's pytest and lint steps name.
 FULL_SUITE_TARGETS: tuple[str, ...] = ("claude/.claude/", "claude-skills/", "plugins/", "evals/")
 
 # Both scan files across the repository, so no file name or import leads from a change to them.
@@ -53,8 +51,7 @@ REPOSITORY_CHECKS: tuple[str, ...] = (CODE_FILE_SIZE_TEST_PATH, TICKET_REFERENCE
 # That is an estimate at the mean, not a bound: the selection log's duration_seconds is what would revise it.
 MAX_SELECTED_TEST_FILES = 50
 
-# Exit status when the selection could not be computed and pytest passed. It is pytest's internal-error code, so it
-# does not read as a test failure.
+# Exit status when the selection could not be computed and pytest passed. Not 1, so it does not read as a test failure.
 _SELECTION_UNAVAILABLE_EXIT_CODE = int(ExitCode.INTERNAL_ERROR)
 
 
@@ -97,30 +94,33 @@ def select_pytest_targets(
 
 
 class GitDiffUnavailable(Exception):
-    """Raised when a git lookup the selection needs fails. The caller then runs only the repository checks and any
-    files the user named, and exits non-zero, rather than make a silent bad selection."""
+    """Raised when a git lookup the selection needs fails, so that no silent bad selection is made."""
 
 
-def _run_git(args: list[str], *, cwd: Path, run) -> str | None:
+def _run_git(args: list[str], *, failure: str, cwd: Path, run) -> str:
     try:
         result = run(
             ["git", *args], cwd=cwd, capture_output=True, text=True,
             timeout=_GIT_TIMEOUT_SECONDS, check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+    except subprocess.TimeoutExpired as exc:
+        raise GitDiffUnavailable(f"{failure}: git timed out after {_GIT_TIMEOUT_SECONDS:g}s") from exc
+    except OSError as exc:
+        raise GitDiffUnavailable(f"{failure}: {exc}") from exc
     if result.returncode != 0:
-        return None
+        cause = result.stderr.strip() or f"git exited {result.returncode}"
+        raise GitDiffUnavailable(f"{failure}: {cause}")
     return result.stdout
 
 
 def resolve_repo_root(*, cwd: Path, run=subprocess.run) -> Path:
     """Return the repo/worktree root containing cwd, or cwd itself if git
     can't resolve one (e.g. not a git checkout at all)."""
-    output = _run_git(["rev-parse", "--show-toplevel"], cwd=cwd, run=run)
-    if output is None or not output.strip():
+    try:
+        output = _run_git(["rev-parse", "--show-toplevel"], failure="git rev-parse failed", cwd=cwd, run=run)
+    except GitDiffUnavailable:
         return cwd
-    return Path(output.strip())
+    return Path(output.strip()) if output.strip() else cwd
 
 
 def compute_changed_paths(repo_root: Path, *, run=subprocess.run) -> list[str]:
@@ -132,21 +132,26 @@ def compute_changed_paths(repo_root: Path, *, run=subprocess.run) -> list[str]:
     commonly: a detached HEAD with no origin remote configured, so
     origin/main can't be found.
     """
-    merge_base_output = _run_git(["merge-base", "HEAD", "origin/main"], cwd=repo_root, run=run)
-    if merge_base_output is None or not merge_base_output.strip():
-        raise GitDiffUnavailable("could not resolve merge-base against origin/main")
-    merge_base = merge_base_output.strip()
+    merge_base_failure = "could not resolve merge-base against origin/main"
+    merge_base = _run_git(
+        ["merge-base", "HEAD", "origin/main"], failure=merge_base_failure, cwd=repo_root, run=run,
+    ).strip()
+    if not merge_base:
+        raise GitDiffUnavailable(merge_base_failure)
 
     # --no-renames lists a rename as a deletion and an addition, so the old name still selects its tests.
-    committed = _run_git(["diff", "--no-renames", "--name-only", f"{merge_base}...HEAD"], cwd=repo_root, run=run)
-    if committed is None:
-        raise GitDiffUnavailable("git diff against the merge-base failed")
-    dirty = _run_git(["diff", "--no-renames", "--name-only", "HEAD"], cwd=repo_root, run=run)
-    if dirty is None:
-        raise GitDiffUnavailable("git diff against HEAD failed")
-    untracked = _run_git(["ls-files", "--others", "--exclude-standard"], cwd=repo_root, run=run)
-    if untracked is None:
-        raise GitDiffUnavailable("git ls-files for untracked files failed")
+    committed = _run_git(
+        ["diff", "--no-renames", "--name-only", f"{merge_base}...HEAD"],
+        failure="git diff against the merge-base failed", cwd=repo_root, run=run,
+    )
+    dirty = _run_git(
+        ["diff", "--no-renames", "--name-only", "HEAD"],
+        failure="git diff against HEAD failed", cwd=repo_root, run=run,
+    )
+    untracked = _run_git(
+        ["ls-files", "--others", "--exclude-standard"],
+        failure="git ls-files for untracked files failed", cwd=repo_root, run=run,
+    )
 
     # git's default core.quotePath=true escapes non-ASCII path bytes in this
     # output, and _run_git does not override it. A non-ASCII changed path
@@ -157,10 +162,11 @@ def compute_changed_paths(repo_root: Path, *, run=subprocess.run) -> list[str]:
 
 def list_repo_files(repo_root: Path, *, run=subprocess.run) -> list[str]:
     """Return every tracked or untracked-and-unignored file that is on disk, relative to repo_root."""
-    listed = _run_git(["ls-files", "--cached", "--others", "--exclude-standard"], cwd=repo_root, run=run)
-    deleted = _run_git(["ls-files", "--deleted"], cwd=repo_root, run=run)
-    if listed is None or deleted is None:
-        raise GitDiffUnavailable("git ls-files for the repository's files failed")
+    failure = "git ls-files for the repository's files failed"
+    listed = _run_git(
+        ["ls-files", "--cached", "--others", "--exclude-standard"], failure=failure, cwd=repo_root, run=run,
+    )
+    deleted = _run_git(["ls-files", "--deleted"], failure=failure, cwd=repo_root, run=run)
     return sorted(set(listed.splitlines()) - set(deleted.splitlines()) - {""})
 
 
@@ -217,11 +223,7 @@ class WorkerSizingResult(NamedTuple):
 
 
 def pytest_subprocess_env(base_env: dict[str, str], *, file_count: int, getloadavg) -> WorkerSizingResult:
-    """Injects XDIST_WORKER_ENV_VAR into base_env, sized from the CPU count, the current 1-minute load average and the
-    number of files handed to pytest, and reports which outcome occurred.
-
-    A non-empty XDIST_WORKER_ENV_VAR in base_env is left as it is (WORKER_SIZING_ALREADY_SET). When the load average
-    can't be read, the count comes from the CPU and file counts alone (WORKER_SIZING_UNAVAILABLE).
+    """Injects XDIST_WORKER_ENV_VAR into base_env and reports which outcome occurred.
 
     getloadavg has no default, since Python binds a default once at
     def-time -- a default of os.getloadavg would capture the pre-monkeypatch
@@ -319,10 +321,7 @@ def _append_log_line(fields: dict) -> None:
 
 
 def record_selection(selection: SelectionResult, size_result: WorkerSizingResult | None = None, *, run_id: str) -> None:
-    """Logs the selection outcome, before any pytest run, so that a killed run still leaves a line.
-
-    worker_count and load_average are logged only when size_result's outcome is WORKER_SIZING_COMPUTED.
-    """
+    """Logs the selection outcome, before any pytest run, so that a killed run still leaves a line."""
     fields = {
         "run_id": run_id,
         "reason": selection.reason,
@@ -338,9 +337,8 @@ def record_selection(selection: SelectionResult, size_result: WorkerSizingResult
     _append_log_line(fields)
 
 
-def record_duration(duration_seconds: float, *, run_id: str) -> None:
-    """Logs how long the pytest run that record_selection announced under run_id took."""
-    _append_log_line({"run_id": run_id, "duration_seconds": round(duration_seconds, 1)})
+def record_duration(duration_seconds: float, *, run_id: str, exit_code: int | None) -> None:
+    _append_log_line({"run_id": run_id, "duration_seconds": round(duration_seconds, 1), "exit_code": exit_code})
 
 
 def _print_worker_sizing(size_result: WorkerSizingResult) -> None:
@@ -429,10 +427,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     record_selection(selection, size_result, run_id=run_id)
     started_at = time.monotonic()
+    # Logged as null when the run raises instead of returning a status, as on Ctrl-C.
+    recorded_exit_code = None
     try:
-        exit_code = run_pass_plan(pass_plan, target_paths, repo_root=repo_root, env=size_result.env)
+        exit_code = recorded_exit_code = run_pass_plan(pass_plan, target_paths, repo_root=repo_root, env=size_result.env)
     finally:
-        record_duration(time.monotonic() - started_at, run_id=run_id)
+        record_duration(time.monotonic() - started_at, run_id=run_id, exit_code=recorded_exit_code)
 
     if selection.reason == "git-unavailable":
         exit_code = exit_code or _SELECTION_UNAVAILABLE_EXIT_CODE

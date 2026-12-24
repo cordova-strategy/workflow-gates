@@ -21,9 +21,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module, and the code-file-size and ticket-reference checks, and prints the paths it leaves to CI.
   - One run takes at most 50 selected test files, edited tests first. It refuses a directory argument, a `.py` path that names no file, and more than 50 named files.
-  - A run that cannot read git exits non-zero.
-  - Worker count is also bounded by the number of files handed to pytest.
-  - The selection log writes one line before pytest and one after, sharing a run id.
+  - A run that cannot read git exits non-zero and prints the cause.
+  - The computed worker count is also bounded by the number of files handed to pytest, with a floor of two on a machine with two or more CPUs. A preset `PYTEST_XDIST_AUTO_NUM_WORKERS` is not bounded.
+  - The selection log writes one line before pytest and one after, sharing a run id. The second records pytest's exit status.
   - The full-suite `pytest` command through `scripts/venv-run.sh` now asks for permission in this repository.
   - A linked worktree keeps the previous selector until its branch syncs with the default branch.
   - `/ready-for-review` now says when only a local subset passed, and checks whether a CI-failing test ran locally before diagnosing it.

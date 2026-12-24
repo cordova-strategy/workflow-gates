@@ -8,7 +8,6 @@ from helpers import REPO_ROOT
 
 
 def _write_tree(root: Path, files: dict[str, str]) -> list[str]:
-    """Writes each repo-relative path under root and returns the paths sorted."""
     for relpath, content in files.items():
         path = root / relpath
         path.parent.mkdir(parents=True, exist_ok=True)

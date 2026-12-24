@@ -2,7 +2,6 @@
 test_select_tests_ceiling.py covers the selection ceiling, test_select_tests_caller_args.py the caller's arguments,
 and test_select_tests_selection_log.py the selection log.
 
-Selection is tested against small trees written under tmp_path, so each case states its own files.
 compute_changed_paths and list_repo_files are tested against throwaway git repos (via conftest's
 _init_repo/_commit/_make_repo_with_remote), since the real git plumbing can't be faked without losing
 the thing under test. main() runs with git and pytest replaced, so no test here starts a pytest run.
@@ -364,7 +363,6 @@ class TestPytestSubprocessEnv:
 
         result = _mod.pytest_subprocess_env(base_env, file_count=50, getloadavg=lambda: (2.0, 1.0, 0.5))
 
-        # cpu_budget=8, load=2.0 -> round(8-2.0)=6, min(8,6,50)=6, floor min(2,8)=2, max(2,6)=6
         assert result.outcome == _mod.WORKER_SIZING_COMPUTED
         assert result.env[_mod.XDIST_WORKER_ENV_VAR] == "6"
         assert result.env["PATH"] == "/usr/bin"
@@ -672,17 +670,32 @@ class TestListRepoFiles:
 
 
 class _FakeCompletedProcess:
-    def __init__(self, *, returncode: int = 0, stdout: str = "") -> None:
+    def __init__(self, *, returncode: int = 0, stdout: str = "", stderr: str = "") -> None:
         self.returncode = returncode
         self.stdout = stdout
+        self.stderr = stderr
+
+
+def _run_with_outcome(outcome):
+    def fake_run(cmd, **kwargs):
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    return fake_run
 
 
 class TestResolveRepoRoot:
-    def test_falls_back_to_cwd_when_git_rev_parse_fails(self, tmp_path):
-        def fake_run(cmd, **kwargs):
-            return _FakeCompletedProcess(returncode=1, stdout="")
-
-        result = _mod.resolve_repo_root(cwd=tmp_path, run=fake_run)
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            pytest.param(_FakeCompletedProcess(returncode=1), id="non-zero-exit"),
+            pytest.param(OSError("git executable not found"), id="oserror"),
+            pytest.param(subprocess.TimeoutExpired(cmd="git", timeout=15.0), id="timeout"),
+        ],
+    )
+    def test_falls_back_to_cwd_when_git_rev_parse_fails(self, tmp_path, outcome):
+        result = _mod.resolve_repo_root(cwd=tmp_path, run=_run_with_outcome(outcome))
 
         assert result == tmp_path
 
@@ -701,24 +714,25 @@ class TestResolveRepoRoot:
 
 
 class TestRunGitFailureModes:
-    """_run_git's own exception-to-None mapping, exercised via the run= DI
-    seam -- no real git subprocess involved."""
+    @pytest.mark.parametrize(
+        ("outcome", "cause"),
+        [
+            pytest.param(
+                _FakeCompletedProcess(returncode=128, stderr="fatal: bad object HEAD\n"),
+                "fatal: bad object HEAD", id="git-stderr",
+            ),
+            pytest.param(_FakeCompletedProcess(returncode=1), "git exited 1", id="empty-stderr"),
+            pytest.param(OSError("git executable not found"), "git executable not found", id="oserror"),
+            pytest.param(
+                subprocess.TimeoutExpired(cmd="git", timeout=15.0), "git timed out after 15s", id="timeout",
+            ),
+        ],
+    )
+    def test_a_failed_call_raises_with_the_lookup_and_its_cause(self, tmp_path, outcome, cause):
+        with pytest.raises(_mod.GitDiffUnavailable) as raised:
+            _mod._run_git(["status"], failure="lookup failed", cwd=tmp_path, run=_run_with_outcome(outcome))
 
-    def test_oserror_from_run_returns_none(self, tmp_path):
-        def fake_run(cmd, **kwargs):
-            raise OSError("git executable not found")
-
-        result = _mod._run_git(["status"], cwd=tmp_path, run=fake_run)
-
-        assert result is None
-
-    def test_timeout_expired_from_run_returns_none(self, tmp_path):
-        def fake_run(cmd, **kwargs):
-            raise subprocess.TimeoutExpired(cmd=cmd, timeout=_mod._GIT_TIMEOUT_SECONDS)
-
-        result = _mod._run_git(["status"], cwd=tmp_path, run=fake_run)
-
-        assert result is None
+        assert str(raised.value) == f"lookup failed: {cause}"
 
 
 class TestComputeChangedPathsFailureModes:
@@ -732,10 +746,10 @@ class TestComputeChangedPathsFailureModes:
             if "merge-base" in cmd:
                 return _FakeCompletedProcess(stdout="deadbeef\n")
             if "diff" in cmd and "HEAD" in cmd:
-                return _FakeCompletedProcess(returncode=1)
+                return _FakeCompletedProcess(returncode=1, stderr="fatal: bad object HEAD\n")
             return _FakeCompletedProcess(stdout="")
 
-        with pytest.raises(_mod.GitDiffUnavailable):
+        with pytest.raises(_mod.GitDiffUnavailable, match="git diff against HEAD failed: fatal: bad object HEAD"):
             _mod.compute_changed_paths(tmp_path, run=fake_run)
 
     def test_untracked_list_failure_raises_git_diff_unavailable(self, tmp_path):
@@ -1002,7 +1016,7 @@ class TestMainWorkerSizingStderr:
         _mod.main(["-k", "foo"])
 
         stderr = capsys.readouterr().err
-        # cpu_budget=8, load=2.0 and 3 targets -> round(8-2.0)=6, min(8,6,3)=3, floor min(2,8)=2, max(2,3)=3
+        # The 3 targets bound the count.
         assert _worker_sizing_line(3, 2.0) in stderr
         assert "already set to" not in stderr
         assert "could not read" not in stderr

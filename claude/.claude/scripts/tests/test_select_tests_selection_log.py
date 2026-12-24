@@ -26,10 +26,12 @@ _RUN_ID = "run-1"
 
 class TestMainSelectionLog:
     @pytest.mark.parametrize(
-        "pytest_outcome", [ExitCode.OK, KeyboardInterrupt()], ids=["completed", "interrupted"],
+        ("pytest_outcome", "logged_exit_code"),
+        [(ExitCode.OK, 0), (ExitCode.TESTS_FAILED, 1), (KeyboardInterrupt(), None)],
+        ids=["completed", "failed", "interrupted"],
     )
-    def test_a_line_precedes_pytest_and_a_second_records_the_duration_even_when_pytest_is_interrupted(
-        self, monkeypatch, tmp_path, pytest_outcome,
+    def test_a_line_precedes_pytest_and_a_second_records_its_duration_and_exit_status(
+        self, monkeypatch, tmp_path, pytest_outcome, logged_exit_code,
     ):
         _stub_main(monkeypatch, tmp_path)
         _enable_tracking(monkeypatch, tmp_path)
@@ -58,6 +60,7 @@ class TestMainSelectionLog:
         assert before["target_count"] == 3
         assert "duration_seconds" not in before
         assert after["duration_seconds"] == 7.5
+        assert after["exit_code"] == logged_exit_code
         assert before["run_id"] == after["run_id"]
 
     def test_two_invocations_get_different_run_ids(self, monkeypatch, tmp_path):
@@ -104,10 +107,7 @@ class TestMainSelectionLog:
 
 
 class TestRecordSelection:
-    """Tests `record_selection` and `record_duration`'s gating, field shape, and best-effort failure handling. Each
-    case calls them directly with a hand-built `SelectionResult` rather than through `main()`, so it isolates one
-    behavior at a time. Every test here points CLAUDE_CONFIG_DIR at tmp_path rather than touching the real config
-    dir."""
+    """Tests `record_selection` and `record_duration`'s gating, field shape, and best-effort failure handling."""
 
     def test_nothing_written_when_key_resolves_false(self, monkeypatch, tmp_path):
         """Default resolution (no claude-config.toml at all) is the
@@ -115,7 +115,7 @@ class TestRecordSelection:
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
 
         _mod.record_selection(_mod.SelectionResult((), "empty-diff"), run_id=_RUN_ID)
-        _mod.record_duration(1.0, run_id=_RUN_ID)
+        _mod.record_duration(1.0, run_id=_RUN_ID, exit_code=ExitCode.OK)
 
         assert not (tmp_path / _mod.SELECTION_LOG_FILENAME).exists()
 
@@ -135,14 +135,17 @@ class TestRecordSelection:
         # .permission-prompt-log.jsonl's own logged_at field name and format.
         datetime.fromisoformat(record["logged_at"].replace("Z", "+00:00"))
 
-    def test_the_duration_line_carries_the_run_id_and_the_rounded_duration(self, monkeypatch, tmp_path):
+    def test_the_duration_line_carries_the_run_id_the_rounded_duration_and_the_exit_status(
+        self, monkeypatch, tmp_path,
+    ):
         _enable_tracking(monkeypatch, tmp_path)
 
-        _mod.record_duration(3.04, run_id=_RUN_ID)
+        _mod.record_duration(3.04, run_id=_RUN_ID, exit_code=-9)
 
         (record,) = _logged_records(tmp_path)
         assert record["run_id"] == _RUN_ID
         assert record["duration_seconds"] == 3.0
+        assert record["exit_code"] == -9
         datetime.fromisoformat(record["logged_at"].replace("Z", "+00:00"))
 
     @pytest.mark.parametrize(

@@ -1,18 +1,20 @@
-"""Tests for _named_tests.py: which test files a changed file leads to.
-
-Each case writes its own small tree under tmp_path. The override table's own checks read the real tree.
-"""
+"""Tests for _named_tests.py: which test files a changed file leads to."""
 from __future__ import annotations
 
 import fnmatch
+import sys
 from pathlib import Path
 
 import _named_tests
 import pytest
-from helpers import REPO_ROOT
+from helpers import CLAUDE_DIR, REPO_ROOT
 
 from ._select_tests_helpers import _mod
 from ._tree_helpers import _real_repo_files, _write_tree
+
+# claude/.claude/ itself, so `hooks.tests...` below resolves, as in conftest.py.
+sys.path.insert(0, str(CLAUDE_DIR))
+from hooks.tests._bash_floor_copies import FLOOR_COPIES  # noqa: E402
 
 # Sources whose override leaves out tests their name matches, mapped to patterns for the tests left out.
 _DELIBERATE_OMISSIONS: dict[str, tuple[str, ...]] = {
@@ -34,6 +36,8 @@ _HOOK_AND_SCRIPT_ROOTS = (
     "claude-skills/skills/",
     "plugins/",
     "scripts/",
+    "install.sh",
+    "install-dev.sh",
 )
 
 
@@ -84,17 +88,17 @@ class TestNameMatching:
             "claude/.claude/scripts/tests/test_records_lib.py",
         }
 
-    @pytest.mark.parametrize("changed", ["claude/.claude/hooks/_config.sh", "claude/.claude/scripts/_config.py"])
+    @pytest.mark.parametrize("changed", ["claude/.claude/hooks/_shared.sh", "claude/.claude/scripts/_shared.py"])
     def test_sources_sharing_a_name_both_own_its_test_file(self, tmp_path, changed):
         files = {
-            "claude/.claude/hooks/_config.sh": "",
-            "claude/.claude/scripts/_config.py": "",
-            "claude/.claude/hooks/tests/test_config_lib.py": "",
+            "claude/.claude/hooks/_shared.sh": "",
+            "claude/.claude/scripts/_shared.py": "",
+            "claude/.claude/hooks/tests/test_shared_lib.py": "",
         }
 
         selected = _selected_by_path(tmp_path, files, [changed])
 
-        assert selected[changed] == {"claude/.claude/hooks/tests/test_config_lib.py"}
+        assert selected[changed] == {"claude/.claude/hooks/tests/test_shared_lib.py"}
 
     @pytest.mark.parametrize(
         ("source", "test_file"),
@@ -366,6 +370,22 @@ class TestOverrides:
 
         assert pinning_test in selected[changed]
 
+    def test_every_file_carrying_the_bash_floor_copy_selects_the_below_floor_tests(self):
+        """CI has no bash below the floor, so only a local run on such a machine checks these files under one."""
+        repo_files = _real_repo_files()
+        floor_copies = [path.relative_to(REPO_ROOT).as_posix() for path in FLOOR_COPIES]
+        assert {"claude/.claude/hooks/_config.sh", "plugins/npm-semver/hooks/_lib.sh"} <= set(floor_copies)
+
+        selected = _named_tests.tests_for_changed_paths(floor_copies, repo_files, repo_root=REPO_ROOT)
+
+        floor_test = "claude/.claude/hooks/tests/test_bash_floor.py"
+        assert [path for path in floor_copies if floor_test not in selected[path]] == [], (
+            "give each file a TEST_OVERRIDES entry in _named_tests.py that names test_bash_floor.py"
+        )
+        # test_install_sh_bash_floor.py runs the real _config.sh under a below-floor bash, and no plugin copy.
+        install_floor_test = "claude/.claude/hooks/tests/test_install_sh_bash_floor.py"
+        assert install_floor_test in selected["claude/.claude/hooks/_config.sh"]
+
     def test_every_hook_registration_adapter_table_and_agent_has_an_override(self):
         """Neither a file name nor an import leads from these to a test."""
         patterns = (
@@ -400,6 +420,8 @@ class TestOverrides:
         assert {
             "claude/.claude/hooks/_lib.sh",
             "claude/.claude/scripts/select-tests.py",
+            "install-dev.sh",
+            "install.sh",
             "plugins/lovable-cloud/scripts/new-migration",
             "scripts/list-shell-files.sh",
         } <= set(sources)

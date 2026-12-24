@@ -18,8 +18,7 @@ PACKAGE_TEST_PREFIXES = {
 
 # The empty suffix covers extensionless shell scripts.
 _SOURCE_SUFFIXES = ("", ".py", ".sh", ".awk")
-# A change to one of these does not select its importers. conftest.py and helpers.py are imported across whole test
-# trees, and __init__.py is not imported by its file name.
+# conftest.py and helpers.py are imported across whole test trees, and __init__.py is not imported by its file name.
 _NO_FAN_OUT_NAMES = frozenset({"conftest.py", "helpers.py", "__init__.py"})
 
 _CLAUDE_TESTS = "claude/.claude/tests"
@@ -67,6 +66,9 @@ _CURSOR_TABLE_TESTS = (
     f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
 )
 
+# Its cases that run each floor-check copy under a bash below the floor skip in CI, which has no such bash.
+_BASH_FLOOR_TEST = f"{_HOOKS_TESTS}/test_bash_floor.py"
+
 # Files whose tests their file name does not lead to, mapped to test-file patterns.
 # An entry replaces the name match. A test that reads the source and is not listed is left to CI.
 # For settings.json that includes most tests of hook registrations.
@@ -86,6 +88,18 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_select_tests.py",
     ),
     **dict.fromkeys((f"claude/.claude/agents/{name}.md" for name in _AGENT_NAMES), _AGENT_TESTS),
+    "claude/.claude/hooks/_config.sh": (
+        f"{_CLAUDE_TESTS}/test_config_rows.py",
+        _BASH_FLOOR_TEST,
+        f"{_HOOKS_TESTS}/test_config_lib.py",
+        f"{_SCRIPTS_TESTS}/test_config_parser_parity.py",
+        f"{_SCRIPTS_TESTS}/test_config_py.py",
+        # Each has a case that runs _config.sh under a bash below the floor and skips in CI.
+        f"{_HOOKS_TESTS}/test_announce_branch_review_history.py",
+        f"{_HOOKS_TESTS}/test_check_python_floor.py",
+        f"{_HOOKS_TESTS}/test_install_sh_bash_floor.py",
+        f"{_HOOKS_TESTS}/test_record_session_config_keys.py",
+    ),
     "claude/.claude/hooks/config-keys.psv": (
         f"{_HOOKS_TESTS}/test_config_lib.py",
         f"{_HOOKS_TESTS}/test_lib_config_gates.py",
@@ -178,12 +192,13 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ),
     # Each plugin's _lib.sh shares its name with the hooks' _lib.sh, so a name match would select the hooks library's
     # tests for it.
-    "plugins/lovable-cloud/hooks/_lib.sh": ("plugins/lovable-cloud/tests/test_*.py",),
-    "plugins/npm-semver/hooks/_lib.sh": (f"{_HOOKS_TESTS}/test_require_npm_version_bump.py",),
-    "plugins/plugin-semver/hooks/_lib.sh": (f"{_HOOKS_TESTS}/test_require_plugin_version_bump.py",),
+    "plugins/lovable-cloud/hooks/_lib.sh": ("plugins/lovable-cloud/tests/test_*.py", _BASH_FLOOR_TEST),
+    "plugins/npm-semver/hooks/_lib.sh": (f"{_HOOKS_TESTS}/test_require_npm_version_bump.py", _BASH_FLOOR_TEST),
+    "plugins/plugin-semver/hooks/_lib.sh": (f"{_HOOKS_TESTS}/test_require_plugin_version_bump.py", _BASH_FLOOR_TEST),
     "plugins/skill-management/hooks/_lib.sh": (
         f"{_HOOKS_TESTS}/test_lib_skill_management_plugin_lib.py",
         f"{_HOOKS_TESTS}/test_require_skill_review.py",
+        _BASH_FLOOR_TEST,
     ),
     "plugins/lovable-cloud/lib/token-path.sh": (
         "plugins/lovable-cloud/tests/test_new_migration.py",
@@ -237,7 +252,6 @@ def _name_keys(source: str) -> set[str]:
 
 
 def longest_name_match(test_stem: str, names: Iterable[str]) -> str | None:
-    """The longest of names that test_stem is, or starts with followed by an underscore."""
     matching_names = [name for name in names if test_stem == name or test_stem.startswith(f"{name}_")]
     return max(matching_names, key=len, default=None)
 
@@ -272,8 +286,7 @@ def matching_test_files(patterns: Iterable[str], repo_files: Iterable[str]) -> s
 
 
 def _imported_module_basenames(source_text: str) -> set[str]:
-    """The last dotted segment of every module and imported name in the import statements. A mention in a comment or
-    string does not count."""
+    """The last dotted segment of every module and imported name in the import statements."""
     basenames: set[str] = set()
     for node in ast.walk(ast.parse(source_text)):
         if isinstance(node, ast.Import):

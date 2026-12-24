@@ -521,7 +521,7 @@ Pytest suite covering hooks (allow, deny, and ask paths) and skill description c
 
 ```bash
 ./install-dev.sh   # from the main checkout's root: creates .venv, installs requirements-dev.txt, offers the pyright-lsp plugin (contributor only)
-scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py  # tests for your changes; CI runs the full suite
+scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py  # tests for your changes; CI runs the rest
 scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  # Python
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # shell
 ```
@@ -559,7 +559,7 @@ Test trees under `claude/.claude/` that carry their own `conftest.py` are Python
 
 CI runs the same pin set on every PR and main push via `.github/workflows/tests.yml`. It runs pytest in two passes, each a matrix leg of one `test-slice` job: a parallel pass for everything not marked `timing`, and a serial pass for the `timing` tests, which flake under sibling-worker load. The required `tests` job passes only when every leg succeeds. To reproduce a serial-pass failure locally, run `scripts/venv-run.sh pytest <file> -m timing -n0`.
 
-For the local dev loop, `select-tests.py` runs only the test files picked by name and by import, and leaves the rest of the suite to CI. It computes the changed-file set as the merge-base diff against `origin/main` unioned with your dirty working tree:
+For the local dev loop, `select-tests.py` runs only part of the suite and leaves the rest to CI. It computes the changed-file set as the merge-base diff against `origin/main` unioned with your dirty working tree:
 
 ```bash
 scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
@@ -570,11 +570,11 @@ scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 - The code-file-size and ticket-reference checks run whenever anything changed.
 - A run takes at most `MAX_SELECTED_TEST_FILES` selected files, besides those two checks. Over that, edited test files are kept first, then the tests a narrower change selected. The rest are left to CI, and the last line says how many ran.
 - When the selector cannot read git, it runs the two checks and any files you named, then exits non-zero.
-- The selector never falls back to the full suite. Among your arguments it refuses a directory, a `.py` path that names no file, and more than `MAX_SELECTED_TEST_FILES` files. It does not inspect an `@file`, `--pyargs` or `PYTEST_ADDOPTS`, which can still widen a run.
+- The selector never falls back to the full suite. Among your arguments it refuses a directory and more than `MAX_SELECTED_TEST_FILES` files.
 - On an empty diff, it runs only the `.py` files you name.
 - It prints as `left to CI` each changed path for which it runs no test, or not all of the tests it selected. A test that reads a file without being selected for it is not reported.
 
-This is the required local command for agents, including in `/ready-for-review`. CI's `tests` check covers the whole suite on every PR and main push — see [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
+This is the required local command for agents, including in `/ready-for-review`. CI's `tests` check runs the suite on every PR and main push, except a change limited to the documentation and license files that `tests.yml` lists. Its Linux runners also skip the macOS-only and below-floor-bash cases. See [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
 
 `select-tests.py` splits a run into two pytest passes, as CI does:
 
@@ -605,7 +605,7 @@ This is the required local command for agents, including in `/ready-for-review`.
 - The serial pass removes only this run's own sibling-worker load, not load from other processes on the machine.
 - The interpreter that runs it must be able to import pytest.
 
-Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log every `select-tests.py` invocation that gets past argument checking to `<config-dir>/.test-selection-log.jsonl`. The first JSON line, written before pytest starts, records a run id, the selection reason, the selected test-file count, the number of pytest targets and the paths left to CI. When the invocation computed a load-aware worker count, it also records that count and the 1-minute load average. When pytest ran, a second line records the same run id and the run's duration. A run killed during pytest leaves only the first line. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern. Its invocation frequency is structurally higher than that log's, since it appends on every `select-tests.py` run rather than only on an interactive permission dialog.
+Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of each `select-tests.py` invocation that gets past argument checking to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern. Its invocation frequency is structurally higher than that log's, since it appends on every `select-tests.py` run rather than only on an interactive permission dialog.
 
 ## Acknowledgments
 

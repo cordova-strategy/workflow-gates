@@ -1031,7 +1031,7 @@ _print_default_contributor_hint() {
   echo ""
   echo "Done. Optional (contributors): set up the tests:"
   echo "  ./install-dev.sh   # creates .venv from requirements-dev.txt"
-  echo "  scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py   # tests for your changes; CI runs the full suite"
+  echo "  scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py   # tests for your changes; CI runs the rest"
 }
 
 # Caller must check `[ -t 0 ]` before invoking this — it has no TTY guard of
@@ -1047,7 +1047,7 @@ _prompt_contributor_intent() {
       echo "(see docs/private-project-redaction.md \"Opt-in: enable the blocklist\"),"
       echo "then:"
       echo "  ./install-dev.sh   # creates .venv from requirements-dev.txt"
-      echo "  scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py   # tests for your changes; CI runs the full suite"
+      echo "  scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py   # tests for your changes; CI runs the rest"
       ;;
     *) _print_default_contributor_hint ;;
   esac

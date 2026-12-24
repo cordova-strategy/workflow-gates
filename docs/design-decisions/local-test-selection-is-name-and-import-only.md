@@ -20,7 +20,7 @@ This supersedes the invariant that `select-tests.py`'s empty-target set must sta
 
 ## Why
 
-The selector it replaces mapped source trees to whole test directories, and ran the full suite for an empty diff, a global-trigger path, an unmapped path or a failed git lookup. A local run could therefore approach the full suite. CI's required `tests` check already covers the full suite on every pull request, so such a run adds little to what CI reports, and concurrent agent sessions multiply its cost.
+The selector it replaces mapped source trees to whole test directories, and ran the full suite for an empty diff, a global-trigger path, an unmapped path or a failed git lookup. A local run could therefore approach the full suite. CI's required `tests` check already runs the suite on every pull request that changes a file outside its `SKIP_REGEX` list of documentation and license files, so such a run adds little to what CI reports, and concurrent agent sessions multiply its cost. The check's Linux runners skip the macOS-only and below-floor-bash cases.
 
 ## Accepted costs
 
