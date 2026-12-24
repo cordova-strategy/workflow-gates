@@ -1,7 +1,7 @@
 """The pr-cost ledger's on-disk format: column schema, status, join-confidence and capture-scope enums, path resolution,
 canonical parser and formatter, append-only upsert, kernel-crash-safe write, and the --record lock.
 
-Imports ledger_common by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why."""
+Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why."""
 from __future__ import annotations
 
 import contextlib
@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from _config_dir import config_dir
-from transcript_analysis import ledger_common
+from transcript_analysis import input_checks, ledger_common
 
 # Exact column order of pre-model_breakdown ledgers; never edit, and never revert to code that lacks it.
 _PR_COST_LEDGER_PRE_MODEL_COLUMNS: tuple[str, ...] = (
@@ -251,10 +251,7 @@ def _model_breakdown_cell_violation(decoded: object) -> str | None:
                 if not isinstance(leaf, dict) or set(leaf) != _MODEL_BREAKDOWN_LEAF_KEYS:
                     return "class value must be a leaf with exactly the keys tokens and usd_micros"
                 for leaf_value in leaf.values():
-                    if (
-                        isinstance(leaf_value, bool) or not isinstance(leaf_value, int)
-                        or not 0 <= leaf_value <= _MODEL_BREAKDOWN_LEAF_VALUE_MAX
-                    ):
+                    if not _is_leaf_integer(leaf_value):
                         return "leaf values must be integers from 0 to 2**63 - 1"
     return None
 
@@ -336,7 +333,7 @@ _REVIEW_ROUNDS_DECODE_RULES: tuple[str, ...] = (
 
 
 def _is_leaf_integer(value: object) -> bool:
-    return not isinstance(value, bool) and isinstance(value, int) and 0 <= value <= _MODEL_BREAKDOWN_LEAF_VALUE_MAX
+    return input_checks.is_integer(value) and 0 <= value <= _MODEL_BREAKDOWN_LEAF_VALUE_MAX
 
 
 def _review_round_token_object_violation(token_object: object) -> str | None:
@@ -372,7 +369,7 @@ def _review_round_violation(review_round: object) -> str | None:
             if violation is not None:
                 return violation
         elif field in _REVIEW_ROUND_FLAG_FIELDS:
-            if isinstance(value, bool) or not isinstance(value, int) or value not in (0, 1):
+            if not _is_leaf_integer(value) or value not in (0, 1):
                 return _REVIEW_ROUNDS_RULE_AFTER_MERGE
         else:
             # A count field or an additive field from a newer writer: both are key-shaped names holding an integer.
@@ -387,7 +384,7 @@ def _review_rounds_cell_violation(decoded: object) -> str | None:
     if not isinstance(decoded, dict) or set(decoded) != {"rule", "rounds"}:
         return _REVIEW_ROUNDS_RULE_TOP_LEVEL
     rule_value = decoded["rule"]
-    if isinstance(rule_value, bool) or not isinstance(rule_value, int) or not 0 <= rule_value <= _MODEL_BREAKDOWN_LEAF_VALUE_MAX:
+    if not _is_leaf_integer(rule_value):
         return _REVIEW_ROUNDS_RULE_RULE_VALUE
     rounds_by_skill = decoded["rounds"]
     if not isinstance(rounds_by_skill, dict):

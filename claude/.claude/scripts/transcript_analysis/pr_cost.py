@@ -26,6 +26,7 @@ from transcript_analysis import (
     corpus,
     cost,
     gh_cli,
+    input_checks,
     ledger_common,
     ledger_rounds,
     pr_cost_ledger,
@@ -66,7 +67,6 @@ _DEFAULT_PR_COST_RISK_SURFACE_GLOBS: tuple[str, ...] = (
 _PR_COST_TEST_FILE_RE = re.compile(
     r"(^|/)tests?/|(^|/)test_[^/]+\.py$|_test\.py$|\.test\.[jt]sx?$|\.spec\.[jt]sx?$"
 )
-
 
 _GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
@@ -161,7 +161,7 @@ def _direct_headref_matches(branch: str, merged_prs: Sequence[dict]) -> list[dic
 def _require_well_formed_merged_prs(merged_prs: object) -> None:
     """Exits 1, as gh_cli's unparseable-JSON exit does, because discovery has no per-row result to degrade into."""
     if not isinstance(merged_prs, list) or not all(
-        isinstance(pr, dict) and type(pr.get("number")) is int and isinstance(pr.get("headRefName"), str)
+        isinstance(pr, dict) and input_checks.is_integer(pr.get("number")) and isinstance(pr.get("headRefName"), str)
         and isinstance(pr.get("mergedAt"), str) and isinstance(pr.get("isCrossRepository"), bool) for pr in merged_prs
     ):
         print(

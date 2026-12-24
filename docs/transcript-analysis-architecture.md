@@ -153,8 +153,9 @@ its frozen result dataclasses `SessionSpend` and `SessionPricingResult`, and `Se
 Each field's meaning is in its dataclass's docstring. It reads each session with
 `corpus._read_session_file_partitioned`, deduplicates it and collects its drift-canary inputs with
 `pricing._dedup_session` (the step `cost.py`'s report loop also calls), checks usage with its own
-strict token-field validator, and prices each turn with `pricing._price_turn`. It imports only
-`corpus` and `pricing` from the package, by module (attribute access), plus the standard library.
+strict token-field validator, built on `input_checks.is_non_negative_integer`, and prices each turn with
+`pricing._price_turn`. It imports only `corpus`, `input_checks` and `pricing` from the package, by module (attribute
+access), plus the standard library.
 It reads each path in `session_paths` as given and derives `<stem>/subagents` from it, so a `sessions --paths` line
 ending in a UTC stamp has no such directory and its subagent spend is silently left out.
 
@@ -376,7 +377,7 @@ See `_lib.sh`'s own `_lib_acquire_append_lock`/`_lib_append_json_line_locked`
 docstrings for the append-lock mechanism `review-ledger.sh`'s
 write depends on.
 
-Imports `corpus`, `orchestrator_spawns`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
+Imports `corpus`, `input_checks`, `orchestrator_spawns`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
 (attribute access), matching `review_rounds.py`'s own convention.
 `_add_author_outcome_subparser` is the one name `build_parser()` reaches bare. See
 `docs/transcript-analysis.md`'s author-outcome section for the full failure definition, output
@@ -442,7 +443,7 @@ name `build_parser()` reaches bare. `context_composition.py` reads `_READ_SCOPE_
 ### `read_cost.py`
 
 The read-cost command: `cmd_read_cost`, its `_add_read_cost_subparser` registration, and every helper
-used only by it. Imports `corpus`, `pricing`, `publication_scope`, `redaction`, `render`, `scope`, `session_pricing`,
+used only by it. Imports `corpus`, `input_checks`, `pricing`, `publication_scope`, `redaction`, `render`, `scope`, `session_pricing`,
 and `subagent_mix` all by module (attribute access). `cli.py` reads `_add_read_cost_subparser` bare. Cross-module
 private reads include `session_pricing._usage_is_invalid`, `redaction._repo_tracked_agent_type_names`,
 `subagent_mix._WITHHELD_AGENT_TYPE_LABEL`, and the single-account root, scope refusal and scope header from
@@ -579,9 +580,9 @@ The period-cost command shares four pieces of this module:
 
 The pr-cost ledger's on-disk format: column schema, status and join-confidence enums, path
 resolution, canonical parser and formatter, append-only upsert, crash-safe write, and the
-`--record` lock. Imports `ledger_common` by module, for `_ledger_path_is_git_tracked` and the
-machine-identity primitives its own writers call before recording. Binds `config_dir` by name from
-`_config_dir`, the same pattern `ledger_common.py` uses, for its own `_pr_cost_ledger_path`.
+`--record` lock. Imports `input_checks` and `ledger_common` by module. `input_checks` supplies the not-bool
+integer test, and `ledger_common` supplies `_ledger_path_is_git_tracked` and the machine-identity primitives its
+own writers call before recording. Binds `config_dir` by name from `_config_dir`, the same pattern `ledger_common.py` uses, for its own `_pr_cost_ledger_path`.
 `pr_cost_ledger_path_overridden` is the predicate the commands outside `pr_cost_ledger.py` call.
 It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_LEDGER_PATH` counts as set.
 `_pr_cost_ledger_path_or_exit` is the one exit for a relative override, and
@@ -592,7 +593,7 @@ It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_
 The pr-cost command family: `cmd_pr_cost` and every helper used only by it — the branch-to-merged-PR
 join, per-PR gh enrichment, mechanical review-surface proxies, and the read/`--record` report. Every
 stdout/stderr path routes branch and repo values through `redaction._assign_root_scoped_redact_label`,
-never raw. Imports `archived_sessions`, `corpus`, `cost`, `gh_cli`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
+never raw. Imports `archived_sessions`, `corpus`, `cost`, `gh_cli`, `input_checks`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
 `redaction`, `render`, `review_rounds`, and `scope` all by module. The `cost` import reaches `cost.py`'s own
 `_compute_pr_cost_branch_totals` and `_new_pr_cost_agg` — the pr-cost command group depending on the
 cost command group, not the reverse. `_add_pr_cost_subparser` is the one name `build_parser()` reaches bare.
@@ -770,6 +771,41 @@ functions of in-memory records, so tests drive it without files: `_prompt_verdic
 convention. The record schema and the typed-prompt rule live in `docs/transcript-analysis.md`.
 `_add_correction_candidates_subparser` is the one name `build_parser()` reaches bare.
 
+### `correction_labels.py`
+
+The correction-labels command: `cmd_correction_labels`, which checks the correction-candidates files it is given,
+splits their lines into batches for read-only `Explore` labelers, and runs one of three nested actions
+(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration. The parent
+parser binds `cmd_correction_labels`, which dispatches on the action and exits 2 when none is given. The command
+joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the active config directory for labeler
+transcripts and the read-guard entry.
+The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
+subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
+from the returns for that batch's dispatch sentence.
+Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
+(attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
+The label format and the statuses live in `docs/transcript-analysis.md`.
+`_add_correction_labels_subparser` is the one name `build_parser()` reaches bare.
+
+### `correction_labels_returns.py`
+
+What the correction-labels command reads from the labelers' own transcripts: `find_labeler_returns`, which scans the
+active config directory's `.meta.json` files itself because `corpus._index_subagent_dispatches` keys on `toolUseId`
+and aborts on a file whose top level is not an object. A return belongs to the batch whose dispatch sentence is exactly
+one line of the transcript's prompt. `_scan_labeler_transcript` also walks the matched transcript's tool calls, for the
+`barred_call` and `read_failed` stop lines, and `labels_of_return` and `parse_label` validate labels per unit. The
+module also holds the act and problem vocabularies, the `Label`, `StopCall` and `LabelerReturn` records and
+`LabelerScan`. Its module docstring states which failures the scan counts, which stop the action and which raise. It
+does not import `correction_labels`, so the batch plan reaches it through a mapping of dispatch sentences to batch file
+paths. Imports `corpus`, `correction_candidates`, `input_checks`, `render` and `reviewer_yield` by module (attribute
+access), and `config_dir` from `_config_dir`.
+
+### `input_checks.py`
+
+The checks several subcommands share when they validate untrusted input: `refuse`, which prints a message to stderr as
+given and exits (2 unless the caller says otherwise), and the not-bool integer tests `is_integer` and
+`is_non_negative_integer`. A caller keeps its own message prefix. It imports nothing from the package.
+
 ### `skill_invocation.py`
 
 The skill-invocation command: `cmd_skill_invocation`, the per-skill tally of top-level, routed, and
@@ -795,7 +831,7 @@ repository resolver, the per-repository PR join, the Slack report renderer, and 
 The stream assignment runs the PR-cost attribution and pricing primitives per record
 (`pricing.dedup_turns_by_request_id`, `scope._attributed_branch`, `pricing._price_turn`) instead of
 calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports `archived_sessions`, `corpus`, `cost`,
-`gh_cli`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
+`gh_cli`, `input_checks`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
 access), matching `cost.py`'s convention; the `cost` import reaches only `_LIST_PRICE_CAVEAT` and
 `_CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS`. It reads its one root, `scope.config_dir() / "projects"`,
 as `scope.config_dir` by attribute access, per the rule under `scope.py` above, and registers no
@@ -853,7 +889,7 @@ count, and the `_add_duration_subparser` registration. Imports `corpus` and `sco
 The friction-count command: `cmd_friction_count`, one transcript's composite of hook denials, failed
 test runs, and struggle-phrase user turns, its `--checkpoint` incremental byte-offset scan
 (`_read_friction_checkpoint`, `_write_friction_checkpoint`, `_consume_new_transcript_lines`), and the
-`_add_friction_count_subparser` registration. Imports `denials`, `fail_seq`, `render`, and `struggle`
+`_add_friction_count_subparser` registration. Imports `denials`, `fail_seq`, `input_checks`, `render`, and `struggle`
 all by module (attribute access), matching `cost.py`'s convention: it reads `denials.hook_denial_key`,
 `fail_seq.TEST_RUNNER_RE`, `fail_seq.FAILED_RE`, and `struggle.STRUGGLE_PHRASES`. It reads no scope,
 since it takes one transcript path rather than a corpus. `nudge-error-mode-analysis.sh` runs it
@@ -943,16 +979,16 @@ bare.
 ### `routing_guard.py`
 
 The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subparser` registration.
-`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `ledger_common`, `pricing`, `render`, `review_rounds`,
+`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `input_checks`, `ledger_common`, `pricing`, `render`, `review_rounds`,
 `scope`, and `session_pricing` all by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
 
 ### `routing_study.py`
 
 The routing-study command: `cmd_routing_study` and the `_add_routing_study_subparser` registration.
-`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports `corpus`, `gh_cli`, `ledger_common`, `ledger_rounds`,
-`pr_cost_ledger`, `pricing`, `review_cost_by_size`, `review_rounds`, `routing_guard`, and `scope` all by module
-(attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
+`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports `corpus`, `gh_cli`, `input_checks`, `ledger_common`,
+`ledger_rounds`, `pr_cost_ledger`, `pricing`, `review_cost_by_size`, `review_rounds`, `routing_guard`, and `scope` all by
+module (attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
 and session config-keys log readers. The logged label, look read, closed-look figures, readout, stdout line and
 `--pool` reader are plain functions, so tests can feed each one literals. `_add_routing_study_subparser` is the one
 name `build_parser()` reaches bare.
@@ -1218,6 +1254,29 @@ The correction-candidates command's tests split at the extraction seam:
 
 `tests/_correction_candidates_helpers.py` holds the shared builders. It is a plain module, not a test file. The args
 builder lives in `tests/conftest.py`; see the helper module's docstring for why.
+
+The correction-labels command's tests split at the labeler-transcript seam and below it:
+
+- `tests/test_transcript_correction_labels.py` covers the code of `correction_labels.py` that sits above a batch's
+  status: the file checks, the read guard, the work-tree check, the `plan` output, plan's output budget, the bare
+  subcommand, retry, the stop lines and exit-status wiring.
+- `tests/test_transcript_correction_labels_batching.py` covers `_capped_runs` and `_plan_batches` over in-memory lines.
+- `tests/test_transcript_correction_labels_paging.py` covers `_count_fitting`, `_lead_pages` and a `report` run's
+  lead pages under a small budget.
+- `tests/test_transcript_correction_labels_report.py` covers the `report` action: act counts, the quote check behind
+  each lead, lead pages and printed text.
+- `tests/test_transcript_correction_labels_sample.py` covers the `sample` action: the draw, scoring and its budget.
+- `tests/test_transcript_correction_labels_returns.py` covers the cases that read a labeler transcript, through the
+  command: which transcript answers which batch, the tool-call and Read-error stops, unreadable subagent files, the
+  folder listing and the labels a return gives.
+- `tests/test_transcript_correction_labels_returns_labels.py` covers the validation of label lines over in-memory
+  returns.
+- `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,
+  its `Labeler rules` section included, with the module.
+
+`tests/_correction_labels_helpers.py` holds the builders these test files share. It is a plain module, not a test
+file, and it builds on `_correction_candidates_helpers.py`. `tests/test_transcript_input_checks.py` covers
+`input_checks.py`.
 
 The session-signal command group splits at command seams, one test file per module:
 `tests/test_transcript_buckets.py`, `tests/test_transcript_fail_seq.py`,
