@@ -11,6 +11,7 @@ import argparse
 import copy
 import fcntl
 import fnmatch
+import functools
 import json
 import re
 import subprocess
@@ -741,6 +742,27 @@ def _print_already_captured(pr_number: int, machine_identity: str, captured_scop
     )
 
 
+def _skip_unrecordable_pr(
+    pr: dict, row_status: str, *, agg: dict | None, existing_rows: list[dict], corpus_host: str, pinned_repo: str,
+    machine_identity: str, force: bool, window_days: float, now: datetime, exit_on_skip: bool,
+) -> bool:
+    if not _pr_cost_asof_window_ok(pr["mergedAt"], window_days, now):
+        message = f"pr-cost:   PR #{pr['number']} merged too recently (as-of window is {window_days:g}d)"
+        if exit_on_skip:
+            print(f"{message} -- refusing", file=sys.stderr)
+            sys.exit(1)
+        print(f"{message} -- skipped", file=sys.stderr)
+        return True
+    # A hint only: the check under the ledger lock stays authoritative and catches a concurrent --record's later row.
+    hint_row = pr_cost_ledger._latest_pr_cost_row(existing_rows, corpus_host, pinned_repo, pr["number"], machine_identity)
+    if hint_row is None or force or _reproduces_older_rule_row(hint_row, agg, row_status):
+        return False
+    _print_already_captured(pr["number"], machine_identity, hint_row["capture_scope"])
+    if exit_on_skip:
+        sys.exit(1)
+    return True
+
+
 def cmd_pr_cost(args: argparse.Namespace) -> None:
     """CLI entry point for the pr-cost subcommand.
 
@@ -1131,6 +1153,16 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 )
                 continue
 
+            skip_unrecordable = functools.partial(
+                _skip_unrecordable_pr, agg=branch_totals.get(branch), existing_rows=existing_rows,
+                corpus_host=corpus_host, pinned_repo=pinned_repo, machine_identity=machine_identity, force=force,
+                window_days=window_days, now=now, exit_on_skip=target_pr is not None and not all_accounts,
+            )
+            # A sole joinable PR is the one the branch resolves to, and the ok status skips the least, so this skips
+            # no PR that the call could make recordable.
+            if len(joinable_matches) == 1 and skip_unrecordable(joinable_matches[0], pr_cost_ledger._PR_COST_STATUS_OK):
+                continue
+
             enrichment_by_pr_number: dict[int, dict] = {}
             degraded_status_by_pr_number: dict[int, str] = {}
             for pr in joinable_matches:
@@ -1162,28 +1194,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 resolved_pr["number"], pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
             )
 
-            if not _pr_cost_asof_window_ok(resolved_pr["mergedAt"], window_days, now):
-                message = (
-                    f"pr-cost:   PR #{resolved_pr['number']} merged too recently"
-                    f" (as-of window is {window_days:g}d)"
-                )
-                if target_pr is not None and not all_accounts:
-                    print(f"{message} -- refusing", file=sys.stderr)
-                    sys.exit(1)
-                print(f"{message} -- skipped", file=sys.stderr)
-                continue
-
-            # A hint only: the locked check below stays authoritative, so a row a concurrent --record appended since is
-            # still caught.
-            hint_row = pr_cost_ledger._latest_pr_cost_row(
-                existing_rows, corpus_host, pinned_repo, resolved_pr["number"], machine_identity
-            )
-            if hint_row is not None and not (
-                force or _reproduces_older_rule_row(hint_row, branch_totals.get(branch), row_status)
-            ):
-                _print_already_captured(resolved_pr["number"], machine_identity, hint_row["capture_scope"])
-                if target_pr is not None and not all_accounts:
-                    sys.exit(1)
+            if skip_unrecordable(resolved_pr, row_status):
                 continue
             # The round pass can outlast the ledger lock timeout, so it runs here, before the per-branch lock.
             if branch in branch_totals:

@@ -33,6 +33,7 @@ from ._pr_cost_helpers import (
     _spy_on_scans,
     _stub_repo_slugs,
 )
+from ._pr_cost_record_helpers import _gh_pr_view_calls, _list_merged_prs, _viewed_pr_numbers
 from .conftest import _priced, _skill_block, _two_declared_roots, _write_jsonl
 
 _FOREIGN_SLUG = scope._path_to_project_slug("/home/user/foreign-repo")
@@ -549,7 +550,24 @@ class TestJoinGuardInTheBranchWalk:
             1, pr_cost_ledger._PR_COST_JOIN_CONFIDENCE_LOW,
         )
         assert "ambiguous branch-to-PR match" not in capsys.readouterr().err
-        assert not any(cmd[:4] == ["gh", "pr", "view", "2"] for cmd in call_log)
+        assert "2" not in _viewed_pr_numbers(call_log)
+
+    def test_a_captured_pr_sharing_its_head_with_an_earlier_listed_fork_pr_is_skipped_without_a_gh_pr_view_call(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "shared-session", [_branch_turn("shared")])
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "shared")]))
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
+        rows_before = _ledger_rows(_ledger_path_of(root))
+        capsys.readouterr()
+        call_log = _list_merged_prs(monkeypatch, _fork_pr(2, "shared"), _merged_pr(1, "shared"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
+
+        assert _gh_pr_view_calls(call_log) == []
+        assert _already_captured_line(1) in capsys.readouterr().err.splitlines()
+        assert _ledger_rows(_ledger_path_of(root)) == rows_before
 
 
 class TestJoinGuardOnAPrTarget:
