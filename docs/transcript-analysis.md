@@ -1018,9 +1018,16 @@ Extraction runs first because transcripts expire. No step moves a file off the m
      python3 -I -c "import argparse, fnmatch, sys; sys.path.append(sys.argv[1]); from transcript_analysis import scope; totals = [sum(path.read_bytes().count(sys.argv[3].encode()) for project in (root.iterdir() if root.is_dir() else ()) if fnmatch.fnmatchcase(project.name, sys.argv[2]) and project.is_dir() for path in project.iterdir() if path.name.endswith('.jsonl')) for root in scope.resolve_scan_roots(argparse.Namespace())]; print(totals, sum(totals))" "$HOME/.claude/scripts" '*-workflow-gates*' '"name":"AskUserQuestion"'
      ```
 
-   - Arguments. The first is the scripts folder the preview ran from, typed as shown, or on the worktree route the worktree's `claude/.claude/scripts` as a literal, where step 2's refusal bullet applies to that path. The second is the preview's glob, unchanged, in the single quotes shown.
-   - Output. The command prints one total per root, then their sum. The number of totals must equal the header's root count, and a mismatch is a stop. The totals pair with the `scanning root` lines by print order, and the number on such a line is not a position. On the terminal route, equal counts do not show that both commands read the same roots, because the engineer's terminal may run under another account's settings.
-   - A total of 0 is neither a question nor a stop: the command read everything under that name in that root and found no such call, or the root has no `projects` folder. A glob that matches nothing also prints 0, so when every total is 0 and the preview's families line is not empty, compare the glob typed here with the preview's. A `declared root <N> unreadable` line on stderr with exit 0 is not a stop either. The sum is compared with nothing until step 5, because a preview prints no count.
+   - Arguments. The first is the scripts folder the preview ran from, typed as shown. On the worktree route it is the worktree's `claude/.claude/scripts` as a literal, and step 2's refusal bullet applies to that path. The second is the preview's glob, unchanged, in the single quotes shown.
+   - Output. The command prints one total per root, then their sum.
+     - The number of totals must equal the header's root count, and a mismatch is a stop.
+     - The totals pair with the `scanning root` lines by print order, and the number on such a line is not a position.
+     - On the terminal route, equal counts do not show that both commands read the same roots, because the engineer's terminal may run under another account's settings.
+   - These are not a stop:
+     - A total of 0, which is not a question either: the command read everything under that name in that root and found no such call, or the root has no `projects` folder.
+     - A `declared root <N> unreadable` line on stderr with exit 0.
+   - When every total is 0 and the preview's families line is not empty, compare the glob typed here with the preview's, because a glob that matches nothing also prints 0. If the globs differ, correct the glob and run the check again. If they match, the 0 stands and the run goes on.
+   - The sum is compared with nothing until step 5, because a preview prints no count.
    - A non-zero exit from this command is a stop, before anything is asked or extracted, because the extractor skips, with no message, an entry it cannot read.
      - Report the stderr in the session only. It names a raw path, so never put it in a commit, PR, issue, comment or handoff file.
      - Never offer deleting a transcript or a folder that holds one, or removing a declared root, as a way past the stop.
@@ -1055,7 +1062,11 @@ Extraction runs first because transcripts expire. No step moves a file off the m
    - The `-I` flag, here and in step 3's command, keeps the session's working directory off the module search path, so a module planted there does not run.
    - After the file check, run step 3's check again with each extracted file's glob, typed unchanged. Step 3's root-count rule, and the stderr and no-deletion rules under its stop, hold for every stop of this run too. A stop on an entry ends only on the engineer's word, as in step 3.
    - If the command now stops on an entry it cannot read, that entry changed or appeared after step 3's check, so the extraction may have skipped it. The engineer deletes every file this run extracted, and step 3 starts over under the same file names, which a preview refuses while an old file remains.
-   - A failure before the command lists any entry, such as an import error from a mistyped first argument, is the general stop under "Stops at any step", not the rule above. Nothing extracted is discarded, and step 3 does not start over. The stop ends on the engineer's word, and the session then runs this check again. Step 3's stderr and no-deletion rules still hold. The two cases differ by when the command failed, not by the exception type: a failure that names an entry under a root, or that comes after the listing began, falls under the rule above.
+   - A failure before the command lists any entry, such as an import error from a mistyped first argument, is the general stop under "Stops at any step", not the rule above.
+     - Nothing extracted is discarded, and step 3 does not start over.
+     - The stop ends on the engineer's word, and the session then runs this check again.
+     - Step 3's stderr and no-deletion rules still hold.
+     - The two cases differ by when the command failed, not by the exception type: a failure that names an entry under a root, or that comes after the listing began, falls under the rule above.
    - The sum is an upper bound on `ask_user_question_calls`, because the literal also matches outside the extractor's population:
      - Records that copy request content, such as `api-request-blob`, and a tool list a record carries.
      - Sidechain and uninterpretable records.

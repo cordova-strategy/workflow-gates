@@ -23,8 +23,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **The `correction-candidates` runbook and `/correction-labels` no longer ask the engineer, on every run, the folder's sync and backup question, whether the read guard is armed, or each transcript root's path.** The runbook reuses `$HOME/correction-candidates` when only its owner can open it.
-  - The runbook's families confirmation and the skill's go-ahead now also accept the folder, and each run says it neither asked nor checked about sync or backup.
+- **`/correction-labels` never asks the folder's sync and backup question, and the `correction-candidates` runbook skips it only for an owner-only default folder.** The runbook also no longer asks, on every run, whether the read guard is armed or each transcript root's path. It reuses `$HOME/correction-candidates` when only its owner can open it.
+  - The runbook's families confirmation and the skill's go-ahead now also accept the folder. The runbook's notice that it neither asked nor checked about sync or backup appears only when step 2 reused the folder.
   - The cross-check now also runs before the extraction, so a live transcript it cannot read stops the run before any raw text is written. The transcript archive is not covered.
   - The change is live on `git pull`.
 - **`pr-cost --record` no longer calls `gh pr view` for a PR it will skip as already captured or merged too recently, when that PR is the only same-repository merged PR on its head name.** A PR skipped this way no longer prints an `enriching PR` line. An already-captured `ok` row under an older review-round rule that the fresh scan reproduces still gets a `gh pr view` call (the re-record exception), and is skipped afterwards if that call fails. Skip lines and exit codes are unchanged.

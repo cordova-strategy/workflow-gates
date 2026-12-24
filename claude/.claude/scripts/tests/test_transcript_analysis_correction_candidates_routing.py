@@ -50,6 +50,7 @@ REUSE_LINE = (
     " If it prints that folder's path, use the folder and skip the question, because step 3's confirmation covers it."
 )
 QUESTION_LINE_START = "   - Otherwise, before the `mkdir`, ask the engineer for the output folder, then end the turn."
+QUESTION_GATE_LINE_START = "   - Once the question was asked, step 2 runs nothing further until"
 FOLDER_NOTICE_LINES = [
     "   - When step 2 reused the folder, the same message also says all of this:",
     "     - the folder's path, its mode, and every entry in this run's latest `ls -la` of it;",
@@ -61,9 +62,9 @@ FOLDER_NOTICE_LINES = [
     " an objection, a report that something tracks, syncs or backs up the folder, or a reply that the engineer does not know.",
 ]
 LABELS_FOLDER_LINE = (
-    "- The folder must lie outside any git work tree. Nothing may track, sync or back it up either,"
-    " and this run does not ask the engineer about that. The folder notice says so instead:"
-    " it names each folder that holds the files, and says that this run neither asked nor checked whether"
+    "- The folder must lie outside any git work tree. Nothing may track, sync or back it up either."
+    " Do not ask the engineer about that."
+    " The folder notice names each folder that holds the files, and says that this run neither asked nor checked whether"
     " a cloud-sync client, a local or cloud backup agent or a dotfile manager tracks, syncs or backs up that folder,"
     " or `$HOME` when the folder is inside it."
 )
@@ -236,6 +237,7 @@ def test_runbook_keeps_the_folder_exclusion_and_confirmation_gates():
 def test_reused_folder_is_put_to_the_engineer_in_step_3_and_in_the_labels_go_ahead():
     reuse_start = RUNBOOK_LINES.index(REUSE_LINE)
     assert RUNBOOK_LINES[reuse_start + 1].startswith(QUESTION_LINE_START)
+    assert RUNBOOK_LINES[reuse_start + 2].startswith(QUESTION_GATE_LINE_START)
     _assert_adjacent_run(RUNBOOK_LINES, FOLDER_NOTICE_LINES)
     assert LABELS_FOLDER_LINE in LABELS_LINES
     _assert_adjacent_run(LABELS_LINES, LABELS_GO_AHEAD_LINES)
