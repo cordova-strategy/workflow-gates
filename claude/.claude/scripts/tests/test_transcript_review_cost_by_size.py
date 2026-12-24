@@ -19,6 +19,7 @@ from ._pr_cost_helpers import (
     _ledger_pr_row,
     _review_rounds_cell,
     _round_with_priced_splits,
+    _write_account_ledger,
 )
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
@@ -145,13 +146,6 @@ def _kept_row(pr_number: int, round_count: int = 1, **overrides) -> dict:
     return _origin_ledger_row(pr_number, cell=cell, **overrides)
 
 
-def _write_account_ledger(account_dir: Path, rows: list[dict]) -> None:
-    """Write `rows` to the ledger the command reads for the account whose `projects` directory is under `account_dir`."""
-    pr_cost_ledger._write_pr_cost_ledger_file(
-        pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account_dir), rows,
-    )
-
-
 def _account_directory_names(roots: list[Path]) -> tuple[str, ...]:
     """The account directory names of roots returned by `_two_declared_roots`, each root being `<account>/projects`."""
     for root in roots:
@@ -260,6 +254,14 @@ def _label_lines_with_figures_masked(report_lines: list[str]) -> list[str]:
         _LABEL_OR_FIGURE_PATTERN.sub(lambda match: match["label"] or "#", line)
         for line in report_lines[: heading_index + 2]
     ]
+
+
+class TestSizeBucketIndex:
+    @pytest.mark.parametrize(("lines", "bucket"), [
+        (-1, None), (0, 0), (149, 0), (150, 1), (399, 1), (400, 2), (799, 2), (800, 3),
+    ])
+    def test_a_count_falls_in_the_bucket_whose_lower_edge_is_inclusive_and_a_negative_one_in_none(self, lines, bucket):
+        assert review_cost_by_size._size_bucket_index(lines) == bucket
 
 
 class TestPrintPrRows:
