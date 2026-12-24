@@ -25,6 +25,7 @@ from transcript_analysis import (
     scope,
 )
 
+from ._ancestor_session_helpers import with_cwd
 from ._pr_cost_helpers import (
     _CAPTURED_AT_FORMAT,
     _COUNT_LINE_STEM,
@@ -60,7 +61,6 @@ from ._pr_cost_helpers import (
     _make_mkstemp_create_0644,
     _merged_pr,
     _not_opted_in_skip_line,
-    _older_rule_row_of,
     _opt_in_pr_cost,
     _parse_pr_cost_export_row,
     _pr_cost_args,
@@ -77,7 +77,6 @@ from ._pr_cost_helpers import (
     _sample_pr_cost_row,
     _sample_review_round,
     _sample_review_rounds,
-    _seed_an_older_rule_row,
     _spy_on_scans,
     _tokens,
     _unforced_refusal_line,
@@ -86,6 +85,16 @@ from ._pr_cost_helpers import (
     _write_ledger_row_on_lock_acquire,
 )
 from ._pr_cost_record_helpers import _too_recently_merged_line, _write_account_session
+from ._pr_cost_round_rule_helpers import (
+    _HIGHER_COMPARABLE_RULE,
+    _OLDER_COMPARABLE_RULE,
+    _REASON_LESS_COMPLETE,
+    _RULE_BELOW_EVERY_COMPARABLE,
+    _older_rule_row_of,
+    _record_then_replace_row,
+    _record_then_restamp,
+    _seed_an_older_rule_row,
+)
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
     _NON_STRING_TIMESTAMP_RECORD,
@@ -3177,7 +3186,6 @@ class TestFailedCellsCountEntry:
 
 _REASON_PASS_FAILED = "the review-round pass failed"
 _REASON_OLDER_RULE = "this checkout's round rule is older than the captured row's"
-_REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under the same round rule"
 
 
 class TestReviewRoundsCellOutcome:
@@ -3319,8 +3327,12 @@ class TestReviewRoundsForceRefusal:
         pytest.param(_cell_of(1, code_review=[1]), _cell_of(1, code_review=[4]), id="higher-agents"),
         pytest.param(_cell_of(1, code_review=[1, 1, 1]), _cell_of(2, code_review=[1]), id="fewer-rounds-under-a-higher-rule"),
         pytest.param(_cell_of(1, code_review=[1]), _cell_of(2, code_review=[]), id="all-empty-lists-under-a-higher-rule"),
+        pytest.param(
+            _cell_of(_OLDER_COMPARABLE_RULE, code_review=[1]), _cell_of(_HIGHER_COMPARABLE_RULE, code_review=[1, 1]),
+            id="more-rounds-under-a-comparable-rule",
+        ),
     ])
-    def test_a_cell_at_least_as_complete_or_under_a_higher_rule_is_allowed(self, prior_cell, new_cell):
+    def test_a_cell_at_least_as_complete_or_under_a_higher_non_comparable_rule_is_allowed(self, prior_cell, new_cell):
         assert _force_refusal_over_equal_scopes(prior_cell, new_cell, None, None) is None
 
     def test_more_dangling_alone_is_allowed(self):
@@ -3356,8 +3368,15 @@ class TestReviewRoundsForceRefusal:
             _cell_of(1, code_review=[1]), _cell_of(1, code_review=[]), _REASON_LESS_COMPLETE,
             id="all-empty-new-under-the-same-rule",
         ),
+        pytest.param(
+            _cell_of(_OLDER_COMPARABLE_RULE, code_review=[1, 1]), _cell_of(_HIGHER_COMPARABLE_RULE, code_review=[1]),
+            _REASON_LESS_COMPLETE,
+            id="shorter-list-under-a-higher-comparable-rule",
+        ),
     ])
-    def test_an_older_rule_or_a_less_complete_cell_under_the_same_rule_is_refused(self, prior_cell, new_cell, expected_reason):
+    def test_an_older_rule_or_a_less_complete_cell_under_a_comparable_rule_is_refused(
+        self, prior_cell, new_cell, expected_reason,
+    ):
         assert _force_refusal_over_equal_scopes(prior_cell, new_cell, None, None) == expected_reason
 
 
@@ -3384,11 +3403,11 @@ _FIGURE_SHIFTS = [
 
 
 def _prior_row_below_the_rule(**overrides) -> dict:
-    """A captured row whose cell sits one rule below the current one and whose seven figures are distinct."""
+    """A captured row whose cell sits below every comparable rule and whose seven figures are distinct."""
     return _sample_pr_cost_row(**{
         "session_count": 2, "turn_count": 5, "cache_read_tokens": 11, "cache_write_5m_tokens": 12,
         "cache_write_1h_tokens": 13, "output_tokens": 14, "input_tokens": 15,
-        "review_rounds": _cell_of(review_rounds.REVIEW_ROUND_RULE - 1, code_review=[1]),
+        "review_rounds": _cell_of(_RULE_BELOW_EVERY_COMPARABLE, code_review=[1]),
         **overrides,
     })
 
@@ -3429,19 +3448,22 @@ class TestReproducesOlderRuleRow:
 
         assert pr_cost._reproduces_older_rule_row(row_argument, agg_argument, "ok") is False
 
-    @pytest.mark.parametrize("cell_rule_offset", [0, 1], ids=["at-the-rule", "above-the-rule"])
-    def test_a_cell_at_or_above_the_rule_fails(self, cell_rule_offset):
-        prior_row = _prior_row_below_the_rule(
-            review_rounds=_cell_of(review_rounds.REVIEW_ROUND_RULE + cell_rule_offset, code_review=[1]),
-        )
+    @pytest.mark.parametrize("cell_rule", [
+        pytest.param(_OLDER_COMPARABLE_RULE, id="older-comparable-rule"),
+        pytest.param(review_rounds.REVIEW_ROUND_RULE, id="at-the-rule"),
+        pytest.param(review_rounds.REVIEW_ROUND_RULE + 1, id="above-the-rule"),
+    ])
+    def test_a_cell_at_a_comparable_or_higher_rule_fails(self, cell_rule):
+        prior_row = _prior_row_below_the_rule(review_rounds=_cell_of(cell_rule, code_review=[1]))
 
         assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is False
 
-    def test_a_cell_at_the_old_rule_holds_once_the_rule_moves_up_by_one(self, monkeypatch):
+    def test_a_cell_at_the_old_rule_holds_once_the_rule_and_its_comparable_set_move_up_by_one(self, monkeypatch):
         prior_row = _prior_row_below_the_rule(
             review_rounds=_cell_of(review_rounds.REVIEW_ROUND_RULE, code_review=[1]),
         )
         monkeypatch.setattr(review_rounds, "REVIEW_ROUND_RULE", review_rounds.REVIEW_ROUND_RULE + 1)
+        monkeypatch.setattr(review_rounds, "COMPARABLE_ROUND_RULES", frozenset({review_rounds.REVIEW_ROUND_RULE}))
 
         assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
 
@@ -3806,15 +3828,11 @@ class TestUnforcedReRecordUnderAnOlderRule:
         ledger_path = _arrange_round_run(
             fake_projects, tmp_path, monkeypatch, write_corpus=self._write_gate_denied_review_corpus,
         )
-        _run_record(fake_projects)
-        (current_row,) = _ledger_rows(ledger_path)
-        seeded_row = {
+        _record_then_replace_row(fake_projects, ledger_path, lambda current_row: {
             **current_row,
             "captured_at": _EARLIER_CAPTURED_AT,
-            "review_rounds": _cell_of(review_rounds.REVIEW_ROUND_RULE - 1, code_review=[1]),
-        }
-        ledger_path.unlink()
-        pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [seeded_row])
+            "review_rounds": _cell_of(_RULE_BELOW_EVERY_COMPARABLE, code_review=[1]),
+        })
         read_before = ledger_rounds.select_ledger_prs([_ledger_rows(ledger_path)], "github.com", "owner/repo")
 
         _run_record(fake_projects)
@@ -3827,6 +3845,161 @@ class TestUnforcedReRecordUnderAnOlderRule:
             "rounds": {"code-review": [], "plan-review": [], "ready-for-review": []},
         }
         assert read_after.excluded[ledger_rounds.EXCLUDED_RULE] == 0
+
+
+_BRANCH_CHECKOUT = "/w/repo"
+
+
+def _write_head_turn_session(
+    proj: Path, branch: str, *, first_turn_content: list | None = None, head_turn_content: list | None = None,
+    head_turn: bool = True, returns_to_branch: bool = False, later_branch: str | None = None,
+) -> None:
+    """One session in `_BRANCH_CHECKOUT`: a turn on `branch`, then unless `head_turn` is False a turn tagged HEAD
+    there. `returns_to_branch` adds a record on `branch` there after it, and `later_branch` a later record naming a
+    second branch. Each call replaces the session."""
+    records = [
+        with_cwd(_priced(
+            "claude-sonnet-5", input=1_000_000, branch=branch, ts=_PRE_MERGE_TS, content=first_turn_content,
+        ), _BRANCH_CHECKOUT),
+        _user_msg("next", branch=branch, ts="2025-12-31T23:10:00.000Z"),
+    ]
+    if head_turn:
+        records.append(with_cwd(_priced(
+            "claude-sonnet-5", input=500_000, branch="HEAD", ts="2025-12-31T23:20:00.000Z", content=head_turn_content,
+        ), _BRANCH_CHECKOUT))
+    if returns_to_branch:
+        records.append(with_cwd(_user_msg("next", branch=branch, ts="2025-12-31T23:25:00.000Z"), _BRANCH_CHECKOUT))
+    if later_branch is not None:
+        records.append(_user_msg("next", branch=later_branch, ts="2025-12-31T23:30:00.000Z"))
+    _write_jsonl(proj / "sess-head.jsonl", records)
+
+
+class TestReviewRoundsAcrossTheHeadRule:
+    """Rows and captures on either side of the rule that counts a detached-HEAD turn toward a branch."""
+
+    def test_a_comparable_older_row_that_reproduces_is_left_byte_identical(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _record_then_restamp(fake_projects, ledger_path, _OLDER_COMPARABLE_RULE)
+        bytes_before = ledger_path.read_bytes()
+        capsys.readouterr()
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+
+    def test_a_row_below_every_comparable_rule_is_skipped_once_its_branch_gains_a_head_turn(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(
+            fake_projects, tmp_path, monkeypatch,
+            write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, head_turn=False),
+        )
+        _record_then_restamp(fake_projects, ledger_path, _RULE_BELOW_EVERY_COMPARABLE)
+        _write_head_turn_session(fake_projects, "feature-a")
+        bytes_before = ledger_path.read_bytes()
+        capsys.readouterr()
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+
+    def test_a_forced_recapture_over_an_older_comparable_row_with_more_rounds_is_refused(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        TestReviewRoundsForceGuardIntegration._seed_captured_rounds(
+            ledger_path, _cell_of(_OLDER_COMPARABLE_RULE, code_review=[1, 1, 1]),
+        )
+        bytes_before = ledger_path.read_bytes()
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_record(fake_projects, pr=1, force=True)
+
+        assert exc_info.value.code == 1
+        refusal_line = _force_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_LESS_COMPLETE)
+        assert refusal_line in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+
+    def test_a_forced_recapture_over_an_older_comparable_row_with_as_many_rounds_appends(
+        self, fake_projects, tmp_path, monkeypatch,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        TestReviewRoundsForceGuardIntegration._seed_captured_rounds(
+            ledger_path, _cell_of(_OLDER_COMPARABLE_RULE, code_review=[0, 1]),
+        )
+
+        _run_record(fake_projects, pr=1, force=True)
+
+        _prior_row, recaptured_row = _ledger_rows(ledger_path)
+        assert recaptured_row["review_rounds"]["rule"] == review_rounds.REVIEW_ROUND_RULE
+        assert len(recaptured_row["review_rounds"]["rounds"]["code-review"]) == 2
+
+    def test_a_second_branch_recorded_later_refuses_a_recapture_that_loses_the_head_opened_round(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        review_call = [_skill_block("s1", "code-review")]
+        ledger_path = _arrange_round_run(
+            fake_projects, tmp_path, monkeypatch,
+            write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, head_turn_content=review_call),
+        )
+        _run_record(fake_projects)
+        (first_row,) = _ledger_rows(ledger_path)
+        _write_head_turn_session(fake_projects, "feature-a", head_turn_content=review_call, later_branch="feature-b")
+        bytes_before = ledger_path.read_bytes()
+        capsys.readouterr()
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_record(fake_projects, pr=1, force=True)
+
+        assert len(first_row["review_rounds"]["rounds"]["code-review"]) == 1
+        assert exc_info.value.code == 1
+        refusal_line = _force_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_LESS_COMPLETE)
+        assert refusal_line in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+
+    def test_a_return_to_the_branch_before_the_second_branch_keeps_the_head_opened_round_in_a_recapture(
+        self, fake_projects, tmp_path, monkeypatch,
+    ):
+        review_call = [_skill_block("s1", "code-review")]
+        ledger_path = _arrange_round_run(
+            fake_projects, tmp_path, monkeypatch,
+            write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, head_turn_content=review_call),
+        )
+        _run_record(fake_projects)
+        _write_head_turn_session(
+            fake_projects, "feature-a", head_turn_content=review_call, returns_to_branch=True,
+            later_branch="feature-b",
+        )
+
+        _run_record(fake_projects, pr=1, force=True)
+
+        first_row, recaptured_row = _ledger_rows(ledger_path)
+        assert (first_row["turn_count"], recaptured_row["turn_count"]) == (2, 2)
+        assert len(first_row["review_rounds"]["rounds"]["code-review"]) == 1
+        assert len(recaptured_row["review_rounds"]["rounds"]["code-review"]) == 1
+
+    def test_a_second_branch_recorded_later_lets_a_recapture_append_lower_totals_when_no_round_is_lost(
+        self, fake_projects, tmp_path, monkeypatch,
+    ):
+        review_call = [_skill_block("s1", "code-review")]
+        ledger_path = _arrange_round_run(
+            fake_projects, tmp_path, monkeypatch,
+            write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, first_turn_content=review_call),
+        )
+        _run_record(fake_projects)
+        _write_head_turn_session(fake_projects, "feature-a", first_turn_content=review_call, later_branch="feature-b")
+
+        _run_record(fake_projects, pr=1, force=True)
+
+        first_row, recaptured_row = _ledger_rows(ledger_path)
+        assert (first_row["turn_count"], recaptured_row["turn_count"]) == (2, 1)
+        assert (first_row["input_tokens"], recaptured_row["input_tokens"]) == (1_500_000, 1_000_000)
+        assert recaptured_row["input_usd"] < first_row["input_usd"]
+        assert len(recaptured_row["review_rounds"]["rounds"]["code-review"]) == 1
 
 
 class TestReviewRoundsCrossAccountCapture:

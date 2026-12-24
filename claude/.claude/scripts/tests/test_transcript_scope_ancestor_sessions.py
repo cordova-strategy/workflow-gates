@@ -1,11 +1,12 @@
 """scope.py's ancestor-directory arm of --this-repo: sessions filed above a worktree are read record by
 record, filtered on each record's cwd, and counted by `_scan_root_transcripts` on the same rule."""
 import argparse
+import json
 import os
 from collections import Counter
 
 import pytest
-from transcript_analysis import scope
+from transcript_analysis import corpus, scope
 
 from ._ancestor_session_helpers import (
     FOREIGN_PATH,
@@ -21,7 +22,7 @@ from ._ancestor_session_helpers import (
     ancestor_scope_for,
     with_cwd,
 )
-from .conftest import _asst, _stub_worktree_paths, _write_session, _write_subagent_jsonl
+from .conftest import _asst, _attr_ts, _stub_worktree_paths, _write_session, _write_subagent_jsonl
 
 # Lines on which json.loads raises something other than the JSONDecodeError the parser skips line by line.
 _UNPARSEABLE_LINES = [
@@ -30,8 +31,9 @@ _UNPARSEABLE_LINES = [
 ]
 
 
-def _turn(cwd: str | None, *, text: str = "t") -> dict:
-    return with_cwd(_asst("claude-sonnet-5", branch="feat", content=[{"type": "text", "text": text}]), cwd)
+def _turn(cwd: str | None, *, text: str = "t", branch: str = "feat", minute: int | None = None) -> dict:
+    ts = None if minute is None else _attr_ts(minute)
+    return with_cwd(_asst("claude-sonnet-5", branch=branch, ts=ts, content=[{"type": "text", "text": text}]), cwd)
 
 
 def _texts(records: list[dict]) -> list[str]:
@@ -113,6 +115,81 @@ class TestAncestorDirectorySubagentFiles:
         _write_session(proj / "s.jsonl", [_turn(WORKTREE_PATH, text="main")])
         _write_subagent_jsonl(proj, "s", "agent-a", [{**_turn(None, text="sub-no-cwd"), "isSidechain": True}])
         assert _texts(_read(tmp_path, include_subagents=True)["s.jsonl"]) == ["main"]
+
+
+def _filtered_head_branches(projects) -> dict[str, str | None]:
+    """The branch of each in-repo HEAD turn, by its text, as a read filtered on cwd attributes it."""
+    ancestor_scope = ancestor_scope_for([WORKTREE_PATH])
+    sessions = scope._iter_scoped_sessions([WORKTREE_SLUG], False, [projects], ancestor_scope=ancestor_scope)
+    branches: dict[str, str | None] = {}
+    for jsonl, records in sessions:
+        context = scope._session_branch_context(records, ancestor_scope, jsonl)
+        branches.update({
+            _texts([rec])[0]: scope._attributed_branch(rec, context)
+            for rec in records if rec["gitBranch"] == "HEAD"
+        })
+    return branches
+
+
+class TestAncestorDirectoryDetachedHeadTurns:
+    """A session's branches and their homes are read from all of its records, those the cwd filter drops included."""
+
+    def test_a_second_branch_recorded_only_outside_the_repo_leaves_head_turns_on_no_branch(self, tmp_path):
+        _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [
+            _turn(WORKTREE_PATH),
+            _turn(FOREIGN_PATH, branch="other"),
+            _turn(WORKTREE_PATH, text="head", branch="HEAD"),
+        ])
+
+        assert _filtered_head_branches(tmp_path) == {"head": "HEAD"}
+
+    def test_a_filtered_read_and_a_whole_read_give_each_in_repo_head_turn_the_same_branch(self, tmp_path):
+        directory = tmp_path / PARENT_SLUG
+        _write_session(directory / "counted.jsonl", [
+            _turn(WORKTREE_PATH), _turn(WORKTREE_PATH, text="counted", branch="HEAD"),
+        ])
+        _write_session(directory / "first-recorded-outside.jsonl", [
+            _turn(FOREIGN_PATH), _turn(WORKTREE_PATH),
+            _turn(WORKTREE_PATH, text="outside-home", branch="HEAD"),
+            _turn(FOREIGN_PATH, text="foreign", branch="HEAD"),
+        ])
+        _write_session(directory / "second-branch-outside.jsonl", [
+            _turn(WORKTREE_PATH), _turn(FOREIGN_PATH, branch="other"),
+            _turn(WORKTREE_PATH, text="two-branches", branch="HEAD"),
+        ])
+        _write_session(directory / "between-two-records.jsonl", [
+            _turn(WORKTREE_PATH, minute=1), _turn(FOREIGN_PATH, branch="other", minute=2),
+            _turn(WORKTREE_PATH, text="between", branch="HEAD", minute=3), _turn(WORKTREE_PATH, minute=4),
+        ])
+        _write_session(directory / "two-branches-first-recorded-outside.jsonl", [
+            _turn(FOREIGN_PATH, minute=1), _turn(FOREIGN_PATH, branch="other", minute=2),
+            _turn(WORKTREE_PATH, minute=3), _turn(WORKTREE_PATH, text="between-foreign-home", branch="HEAD", minute=4),
+            _turn(WORKTREE_PATH, minute=5),
+        ])
+
+        whole_read: dict[str, str | None] = {}
+        for jsonl in sorted(directory.glob("*.jsonl")):
+            records = corpus.read_session_file(jsonl, False)
+            context = scope._session_branch_context(records)
+            whole_read.update({
+                _texts([rec])[0]: scope._attributed_branch(rec, context)
+                for rec in records if rec["gitBranch"] == "HEAD" and rec["cwd"] == WORKTREE_PATH
+            })
+
+        assert _filtered_head_branches(tmp_path) == whole_read
+        assert whole_read == {
+            "counted": "feat", "outside-home": "HEAD", "two-branches": "HEAD", "between": "feat",
+            "between-foreign-home": "HEAD",
+        }
+
+    def test_a_line_that_is_not_an_object_does_not_stop_the_read(self, tmp_path):
+        transcript = tmp_path / PARENT_SLUG / "s.jsonl"
+        _write_session(transcript, [_turn(WORKTREE_PATH)])
+        with transcript.open("a") as lines:
+            lines.write('["not", "an", "object"]\n')
+            lines.write(json.dumps(_turn(WORKTREE_PATH, text="head", branch="HEAD")) + "\n")
+
+        assert _filtered_head_branches(tmp_path) == {"head": "feat"}
 
 
 class TestExactSlugDirectoriesAreUnchanged:

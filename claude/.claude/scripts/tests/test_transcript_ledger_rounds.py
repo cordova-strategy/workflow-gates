@@ -18,6 +18,7 @@ from ._pr_cost_helpers import (
     _priceable_round,
     _review_rounds_cell,
 )
+from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE, _RULE_BELOW_EVERY_COMPARABLE
 from ._review_round_corpus_helpers import _priced_with_classes
 from .conftest import _agent_use, _skill_block, _user_msg, _write_jsonl, _write_subagent_dispatch
 
@@ -144,7 +145,7 @@ class TestSelectLedgerPrsExclusions:
             pytest.param(
                 ledger_rounds.EXCLUDED_RULE,
                 [_row(1, cell={
-                    **_cell_with_an_after_merge_round(), "rule": review_rounds.REVIEW_ROUND_RULE - 1,
+                    **_cell_with_an_after_merge_round(), "rule": _RULE_BELOW_EVERY_COMPARABLE,
                 })],
                 id="older-rule",
             ),
@@ -161,6 +162,17 @@ class TestSelectLedgerPrsExclusions:
         read = _select(rows)
         _assert_only_this_reason_counted(read, reason)
         assert read.pr_count == 1
+
+    def test_a_comparable_older_rule_row_is_kept_and_carries_its_own_rule(self):
+        read = _select([
+            _row(1, cell={**_code_review_cell(), "rule": _OLDER_COMPARABLE_RULE}),
+            _row(2, cell=_code_review_cell()),
+        ])
+
+        assert [(pr.number, pr.rule) for pr in read.prs] == [
+            (1, _OLDER_COMPARABLE_RULE), (2, review_rounds.REVIEW_ROUND_RULE),
+        ]
+        assert read.excluded == dict.fromkeys(ledger_rounds.EXCLUSION_REASONS, 0)
 
     def test_join_confidence_and_rule_together_count_once_under_join_confidence(self):
         row = _row(

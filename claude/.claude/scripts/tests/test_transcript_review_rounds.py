@@ -14,6 +14,7 @@ import pytest
 from helpers import REPO_ROOT, heading_texts, normalize_heading
 from transcript_analysis import corpus, pricing, render, review_rounds, scope, subagent_mix
 
+from ._ancestor_session_helpers import with_cwd
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
     _NON_STRING_TIMESTAMP_RECORD,
@@ -1136,6 +1137,39 @@ def _corpus_denied_calls_inside_an_open_round(fake_projects) -> None:
     )
 
 
+def _one_round_per_minute(rounds: list[tuple[str, str, int]], *, cwd: str, first_minute: int = 0) -> list[dict]:
+    """For each (branch, skill, input tokens), a priced turn that opens that round and a reply, all in `cwd`."""
+    records = []
+    for minute, (branch, skill, input_tokens) in enumerate(rounds, start=first_minute):
+        records.append(_priced(
+            "claude-sonnet-5", input=input_tokens, branch=branch, ts=f"2026-08-01T10:0{minute}:00.000Z",
+            content=[_skill_block(f"s{minute}", skill)],
+        ))
+        records.append(_user_msg("thanks", branch=branch, ts=f"2026-08-01T10:0{minute}:30.000Z"))
+    return [with_cwd(rec, cwd) for rec in records]
+
+
+def _head_opened_round_between_branch_records() -> list[dict]:
+    return _one_round_per_minute([
+        ("feat-x", "code-review", 100_000), ("HEAD", "ready-for-review", 200_000), ("feat-x", "plan-review", 300_000),
+    ], cwd="/w/repo")
+
+
+def _corpus_head_opened_round_between_branch_rounds(fake_projects) -> None:
+    """A round on feat-x, a round opened on detached `HEAD` in the same checkout, then another round on feat-x."""
+    _write_jsonl(fake_projects / "sess-1.jsonl", _head_opened_round_between_branch_records())
+
+
+def _corpus_head_opened_round_between_branch_rounds_beside_a_second_branch(fake_projects) -> None:
+    """The same three rounds, then a round on another branch in another worktree."""
+    _write_jsonl(fake_projects / "sess-1.jsonl", [
+        *_head_opened_round_between_branch_records(),
+        *_one_round_per_minute(
+            [("feat-y", "code-review", 400_000)], cwd="/w/repo/.claude/worktrees/other", first_minute=3,
+        ),
+    ])
+
+
 # Every distinct round shape TestComputeReviewRoundCosts already exercises
 # elsewhere in this file, reused for the bidirectional agreement guard below
 # rather than one new hand-picked corpus.
@@ -1157,6 +1191,11 @@ _ROUND_SHAPE_CORPUS_BUILDERS = [
     ),
     pytest.param(_corpus_records_the_detection_gates_reject, id="records_the_detection_gates_reject"),
     pytest.param(_corpus_denied_calls_inside_an_open_round, id="denied_calls_inside_an_open_round"),
+    pytest.param(_corpus_head_opened_round_between_branch_rounds, id="head_opened_round_between_branch_rounds"),
+    pytest.param(
+        _corpus_head_opened_round_between_branch_rounds_beside_a_second_branch,
+        id="head_opened_round_between_branch_rounds_beside_a_second_branch",
+    ),
 ]
 
 
@@ -1740,7 +1779,43 @@ class TestGoldenRoundProjections:
                 agent_tokens=_standard_input("claude-sonnet-5", 500_000),
             ),
         ],
+        "head_opened_round_between_branch_rounds": [
+            _golden_round("code-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 100_000)),
+            _golden_round("ready-for-review", branch="HEAD", main_tokens=_standard_input("claude-sonnet-5", 200_000)),
+            _golden_round("plan-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 300_000)),
+        ],
+        "head_opened_round_between_branch_rounds_beside_a_second_branch": [
+            _golden_round("code-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 100_000)),
+            _golden_round("ready-for-review", branch="HEAD", main_tokens=_standard_input("claude-sonnet-5", 200_000)),
+            _golden_round("plan-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 300_000)),
+            _golden_round("code-review", branch="feat-y", main_tokens=_standard_input("claude-sonnet-5", 400_000)),
+        ],
     }
+    # Under rule 3 each round opened on detached HEAD goes to the branch of the rounds around it.
+    _GOLDEN_ROUND_PROJECTIONS_BY_RULE[3] = {
+        **_GOLDEN_ROUND_PROJECTIONS_BY_RULE[2],
+        "head_opened_round_between_branch_rounds": [
+            _golden_round("code-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 100_000)),
+            _golden_round("ready-for-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 200_000)),
+            _golden_round("plan-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 300_000)),
+        ],
+        "head_opened_round_between_branch_rounds_beside_a_second_branch": [
+            _golden_round("code-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 100_000)),
+            _golden_round("ready-for-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 200_000)),
+            _golden_round("plan-review", branch="feat-x", main_tokens=_standard_input("claude-sonnet-5", 300_000)),
+            _golden_round("code-review", branch="feat-y", main_tokens=_standard_input("claude-sonnet-5", 400_000)),
+        ],
+    }
+
+    def test_every_named_branch_round_of_a_comparable_rule_is_unchanged_under_the_current_rule(self):
+        current_rule = review_rounds.REVIEW_ROUND_RULE
+        assert current_rule in review_rounds.COMPARABLE_ROUND_RULES
+        current_projections = self._GOLDEN_ROUND_PROJECTIONS_BY_RULE[current_rule]
+        for rule in review_rounds.COMPARABLE_ROUND_RULES:
+            for shape_id, rounds in self._GOLDEN_ROUND_PROJECTIONS_BY_RULE[rule].items():
+                for recorded, current in zip(rounds, current_projections[shape_id], strict=True):
+                    if recorded["branch"] != "HEAD":
+                        assert recorded == current, (rule, shape_id)
 
     @staticmethod
     def _nonzero_token_classes(tokens: dict) -> dict:
@@ -1785,6 +1860,10 @@ class TestGoldenRoundProjections:
         "sibling_reviewers_across_a_task_notification": ["code-review"],
         "records_the_detection_gates_reject": ["code-review"],
         "denied_calls_inside_an_open_round": ["code-review", "code-review"],
+        "head_opened_round_between_branch_rounds": ["code-review", "ready-for-review", "plan-review"],
+        "head_opened_round_between_branch_rounds_beside_a_second_branch": [
+            "code-review", "ready-for-review", "plan-review", "code-review",
+        ],
     }
 
     def test_every_shape_has_a_hand_written_skill_sequence(self):

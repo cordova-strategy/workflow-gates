@@ -3,8 +3,9 @@ package to a classified group, so a new consumer that reads a record's tag
 directly fails here instead of silently bypassing scope's branch attribution.
 
 The literal scan sees every `ast.Constant` equal to "gitBranch" outside a
-docstring. A second scan pins the callers of scope._branch_tag outside scope.py,
-which read the tag without a literal, and requires each to also call
+docstring. A second scan reads calls, which reach the tag without a literal: no
+file outside scope.py may call scope._branch_tag, and the callers of
+scope._main_thread_branch outside scope.py are pinned, each required to also call
 _attribute_carried_branch. That check is name presence only: it cannot show the
 call's result feeds the filter. A consumer that reaches the tag through another
 consumer's output is invisible to both scans. Those derived consumers are pinned
@@ -23,6 +24,7 @@ PACKAGE_RELATIVE_DIR = "transcript_analysis"
 
 GITBRANCH_KEY = "gitBranch"
 BRANCH_TAG_HELPER = "_branch_tag"
+MAIN_THREAD_BRANCH_HELPER = "_main_thread_branch"
 SCOPE_RELATIVE_PATH = "transcript_analysis/scope.py"
 MODULE_QUALNAME = "<module>"
 
@@ -66,16 +68,17 @@ class _GitBranchReadCollector(_QualnameScopedVisitor):
             self.reads[self._current_qualname()] += 1
 
 
-class _BranchTagCallCollector(_QualnameScopedVisitor):
-    """Records the qualname of each def that calls the tag helper, bare or as `module._branch_tag(...)`."""
+class _HelperCallCollector(_QualnameScopedVisitor):
+    """Records the qualname of each def that calls `helper_name`, bare or as `module.helper_name(...)`."""
 
-    def __init__(self):
+    def __init__(self, helper_name: str):
         super().__init__()
+        self._helper_name = helper_name
         self.callers: set[str] = set()
 
     def visit_Call(self, node: ast.Call) -> None:
         called = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", None)
-        if called == BRANCH_TAG_HELPER:
+        if called == self._helper_name:
             self.callers.add(self._current_qualname())
         self.generic_visit(node)
 
@@ -104,9 +107,9 @@ def _collect_gitbranch_reads(source: str, module_key: str) -> Counter[str]:
     return Counter({f"{module_key}:{qualname}": count for qualname, count in collector.reads.items()})
 
 
-def _collect_branch_tag_callers(source: str, module_key: str) -> set[str]:
-    """The `<module_key>:<qualname>` of every def in `source` that calls the tag helper."""
-    collector = _BranchTagCallCollector()
+def _collect_helper_callers(source: str, module_key: str, helper_name: str) -> set[str]:
+    """The `<module_key>:<qualname>` of every def in `source` that calls `helper_name`."""
+    collector = _HelperCallCollector(helper_name)
     collector.visit(ast.parse(source))
     return {f"{module_key}:{qualname}" for qualname in collector.callers}
 
@@ -147,9 +150,9 @@ def _scanned_source_files() -> dict[str, str]:
     return {relative: (SCRIPTS_DIR / relative).read_text(encoding="utf-8") for relative in relative_paths}
 
 
-# Positional consumers carry the last main-thread tag forward, read it through
-# scope._branch_tag, and apply the pre-branch step to the carried value. They
-# are also the exact set of scope._branch_tag callers allowed outside scope.py.
+# Positional consumers carry the last main-thread branch forward, read it through
+# scope._main_thread_branch, and apply the pre-branch step to the carried value. They
+# are also the exact set of scope._main_thread_branch callers allowed outside scope.py.
 _POSITIONAL_CARRY_FORWARD = {
     "transcript_analysis/review_rounds.py:_session_record_branches":
         "round windows carry the main thread's branch forward by position",
@@ -203,27 +206,40 @@ class TestEveryGitBranchReadIsClassified:
             f"missing: {dict(Counter(_EXPECTED_LITERAL_READS) - collected)}"
         )
 
-    def test_branch_tag_callers_outside_scope_equal_the_positional_table_exactly(self):
-        collected: set[str] = set()
-        for module_key, source in _scanned_source_files().items():
-            if module_key != SCOPE_RELATIVE_PATH:
-                collected |= _collect_branch_tag_callers(source, module_key)
+    def test_no_file_outside_scope_calls_the_tag_helper(self):
+        callers = self._callers_outside_scope(BRANCH_TAG_HELPER)
+
+        assert callers == set(), (
+            "scope._branch_tag reads a record's own tag without attribution. Use scope._attributed_branch, or "
+            f"scope._main_thread_branch for a positional consumer.\ncallers: {sorted(callers)}"
+        )
+
+    def test_main_thread_branch_callers_outside_scope_equal_the_positional_table_exactly(self):
+        collected = self._callers_outside_scope(MAIN_THREAD_BRANCH_HELPER)
 
         expected = set(_POSITIONAL_CARRY_FORWARD)
         assert collected == expected, (
-            "an unclassified (or no longer present) scope._branch_tag caller: it reads a record's own "
-            "tag without attribution. Use scope._attributed_branch, or carry the branch forward and apply "
+            "an unclassified (or no longer present) scope._main_thread_branch caller: it reads a branch before the "
+            "pre-branch step. Use scope._attributed_branch, or carry the branch forward and apply "
             "scope._attribute_carried_branch, then classify it in _POSITIONAL_CARRY_FORWARD.\n"
             f"unexpected: {sorted(collected - expected)}\n"
             f"missing: {sorted(expected - collected)}"
         )
+
+    @staticmethod
+    def _callers_outside_scope(helper_name: str) -> set[str]:
+        callers: set[str] = set()
+        for module_key, source in _scanned_source_files().items():
+            if module_key != SCOPE_RELATIVE_PATH:
+                callers |= _collect_helper_callers(source, module_key, helper_name)
+        return callers
 
     @pytest.mark.parametrize("key", sorted(_POSITIONAL_CARRY_FORWARD))
     def test_positional_consumer_applies_the_pre_branch_step_to_its_carried_branch(self, key):
         function_node = self._function_for(key)
         called = _called_names(function_node)
         assert "_attribute_carried_branch" in called
-        assert "_branch_tag" in called
+        assert MAIN_THREAD_BRANCH_HELPER in called
 
     @pytest.mark.parametrize("key", sorted(_RAW_READ_BESIDE_ATTRIBUTION))
     def test_raw_read_beside_attribution_still_attributes_its_branch(self, key):
@@ -298,4 +314,4 @@ class TestCollectorOnSyntheticSnippets:
             "def unrelated(rec):\n"
             "    return rec.get('other')\n"
         )
-        assert _collect_branch_tag_callers(source, "m.py") == {"m.py:outer.inner", "m.py:outer"}
+        assert _collect_helper_callers(source, "m.py", BRANCH_TAG_HELPER) == {"m.py:outer.inner", "m.py:outer"}

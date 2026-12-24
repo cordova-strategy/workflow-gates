@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from transcript_analysis import audit_routing, cost, pricing, redaction, scope
 
+from ._ancestor_session_helpers import with_cwd
 from ._cost_report_helpers import (
     _BRANCH_EXCLUSIONS_HEADING,
     _BY_PROJECT_HEADING,
@@ -3987,6 +3988,24 @@ class TestCostPreBranchAndSubagentAttribution:
         out = capsys.readouterr().out
         # Two priced prefix turns ($2.00 and $0.50) and one unpriced turn: three moved turns, $2.50.
         assert cost._PRE_BRANCH_MOVED_LINE.format(turns=3, dollars=2.50) in out.splitlines()
+
+    def test_moved_line_leaves_out_a_detached_head_turn_counted_toward_the_branch(self, fake_projects, capsys):
+        worktree = "/w/repo/.claude/worktrees/feature-x"
+        _write_jsonl(fake_projects / "sess-head.jsonl", [
+            _priced("claude-sonnet-5", input=1_000_000, branch="main", ts="2026-08-01T10:01:00.000Z"),  # $2.00
+            with_cwd(
+                _priced("claude-sonnet-5", input=500_000, branch="feature-x", ts="2026-08-01T10:02:00.000Z"), worktree,
+            ),  # $1.00
+            with_cwd(
+                _priced("claude-sonnet-5", input=250_000, branch="HEAD", ts="2026-08-01T10:03:00.000Z"), worktree,
+            ),  # $0.50
+        ])
+
+        cost._cost_report(_cost_args(branches="feature-x"), self.TODAY)
+        out = capsys.readouterr().out
+
+        assert _extract_grand_total(out) == pytest.approx(3.50)
+        assert cost._PRE_BRANCH_MOVED_LINE.format(turns=1, dollars=2.00) in out.splitlines()
 
     def test_moved_line_excludes_post_boundary_and_foreign_tagged_sidechain_records_the_total_includes(
         self, fake_projects, capsys,

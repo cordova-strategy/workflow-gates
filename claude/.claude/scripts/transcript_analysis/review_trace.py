@@ -275,7 +275,7 @@ def _review_trace_session_events(
         thread = "sidechain" if bool(rec.get("isSidechain")) else "main"
 
         if not bool(rec.get("isSidechain")):
-            b = scope._branch_tag(rec)
+            b = scope._main_thread_branch(rec, branch_context)
             if b is not None:
                 last_branch = b
             if rec.get("type") == "assistant":

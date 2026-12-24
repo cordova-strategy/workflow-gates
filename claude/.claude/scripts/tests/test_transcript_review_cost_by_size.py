@@ -21,6 +21,7 @@ from ._pr_cost_helpers import (
     _round_with_priced_splits,
     _write_account_ledger,
 )
+from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE, _RULE_BELOW_EVERY_COMPARABLE
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
@@ -712,6 +713,7 @@ class TestCmdArithmeticAndDiagnostics:
         assert _diagnostics_block(out) == [
             f"  PRs with a current row for this repository: {2 + _EXCLUDED_PR_COUNT}",
             "  PRs reported: 2",
+            "  PRs reported under an older comparable review-round rule: 0",
             *(f"  PRs excluded, {reason}: {len(numbers)}" for reason, numbers in _EXCLUDED_PR_NUMBERS.items()),
             "  PRs with no code-review round before merge: 0",
             "  Code-review rounds removed as opened at or after merge: 1",
@@ -742,7 +744,7 @@ class TestCmdArithmeticAndDiagnostics:
         assert _count_line(out, "Code-review rounds removed as opened at or after merge") == 0
 
     def test_a_cell_under_an_older_rule_lands_under_the_rule_reason_alone(self, fake_projects, monkeypatch, capsys):
-        older_rule_cell = {**_excluded_cell(_ledger_round()), "rule": review_rounds.REVIEW_ROUND_RULE - 1}
+        older_rule_cell = {**_excluded_cell(_ledger_round()), "rule": _RULE_BELOW_EVERY_COMPARABLE}
         _write_account_ledger(fake_projects.parent.parent, [_kept_row(11), _origin_ledger_row(27, cell=older_rule_cell)])
         out, _err = _run_report(monkeypatch, capsys, _review_cost_by_size_args(this_repo=True))
         for reason in ledger_rounds.EXCLUSION_REASONS:
@@ -750,6 +752,24 @@ class TestCmdArithmeticAndDiagnostics:
         assert _count_line(out, "PRs with a current row for this repository") == 2
         assert _count_line(out, "PRs reported") == 1
         assert _count_line(out, "Code-review rounds removed as opened at or after merge") == 0
+
+    def test_the_older_rule_line_counts_reported_prs_under_an_older_rule_alone(
+        self, fake_projects, monkeypatch, capsys,
+    ):
+        """PR 14 has no code-review round and PR 24 has low join confidence, so neither counts though both are older."""
+        older_cell = {**_optional_code_review_cell([_ledger_round()]), "rule": _OLDER_COMPARABLE_RULE}
+        _write_account_ledger(fake_projects.parent.parent, [
+            _origin_ledger_row(11, cell=older_cell),
+            _origin_ledger_row(12, cell=older_cell),
+            _kept_row(13),
+            _origin_ledger_row(14, cell={**_optional_code_review_cell([]), "rule": _OLDER_COMPARABLE_RULE}),
+            _origin_ledger_row(24, cell=older_cell, join_confidence=pr_cost_ledger._PR_COST_JOIN_CONFIDENCE_LOW),
+        ])
+
+        out, _err = _run_report(monkeypatch, capsys, _review_cost_by_size_args(this_repo=True))
+
+        assert (_count_line(out, "PRs reported"), _count_line(out, "PRs with no code-review round before merge")) == (3, 1)
+        assert _count_line(out, "PRs reported under an older comparable review-round rule") == 2
 
     @pytest.mark.parametrize("reported_invalid_usage_records", [1_234, 0])
     def test_the_sums_cover_the_reported_code_review_rounds_alone(
@@ -792,7 +812,9 @@ class TestCmdArithmeticAndDiagnostics:
             code_review_round = _ledger_round(
                 unpriced_turns=unpriced_turns, dangling=dangling, invalid_usage_records=invalid_usage_records,
             )
-            return ledger_rounds.LedgerPr(number, 5, {"code-review": [code_review_round]}, {"code-review": [0.3]})
+            return ledger_rounds.LedgerPr(
+                number, 5, {"code-review": [code_review_round]}, {"code-review": [0.3]}, review_rounds.REVIEW_ROUND_RULE,
+            )
 
         reported_prs = [
             reported_pr(1, unpriced_turns=3, dangling=5, invalid_usage_records=7),

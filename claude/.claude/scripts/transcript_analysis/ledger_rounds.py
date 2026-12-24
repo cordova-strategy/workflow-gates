@@ -16,7 +16,7 @@ from transcript_analysis import pr_cost_ledger, pricing, review_rounds, scope
 EXCLUDED_NO_CELL = "no review_rounds cell recorded"
 EXCLUDED_MULTI_ROW = "more than one row with a review_rounds cell"
 EXCLUDED_JOIN_CONFIDENCE_LOW = "join confidence low"
-EXCLUDED_RULE = "review-round rule other than the current one"
+EXCLUDED_RULE = "review-round rule not comparable with the current one"
 EXCLUDED_UNPRICEABLE_ROUND = "a round this checkout cannot price"
 EXCLUSION_REASONS: tuple[str, ...] = (
     EXCLUDED_NO_CELL, EXCLUDED_MULTI_ROW, EXCLUDED_JOIN_CONFIDENCE_LOW, EXCLUDED_RULE, EXCLUDED_UNPRICEABLE_ROUND,
@@ -25,11 +25,12 @@ EXCLUSION_REASONS: tuple[str, ...] = (
 
 class LedgerPr(NamedTuple):
     """One kept PR. `rounds_by_skill` and `usd_by_skill` share keys, and each skill's dollars list runs parallel to
-    its rounds list."""
+    its rounds list. `rule` is the review-round rule its row was captured under."""
     number: int
     lines: int
     rounds_by_skill: dict[str, list[dict]]
     usd_by_skill: dict[str, list[float]]
+    rule: int
 
 
 class LedgerRead(NamedTuple):
@@ -88,7 +89,7 @@ def _row_exclusion_reason(cell_rows: list[dict]) -> str | None:
     row = cell_rows[0]
     if row["join_confidence"] == pr_cost_ledger._PR_COST_JOIN_CONFIDENCE_LOW:
         return EXCLUDED_JOIN_CONFIDENCE_LOW
-    if row["review_rounds"]["rule"] != review_rounds.REVIEW_ROUND_RULE:
+    if row["review_rounds"]["rule"] not in review_rounds.COMPARABLE_ROUND_RULES:
         return EXCLUDED_RULE
     return None
 
@@ -132,6 +133,7 @@ def select_ledger_prs(rows_by_account: Sequence[Sequence[dict]], host: str, repo
             after_merge_rounds[skill] = after_merge_rounds.get(skill, 0) + removed_count
         prs.append(LedgerPr(
             pr_number, row["additions"] + row["deletions"], priced_rounds.rounds_by_skill, priced_rounds.usd_by_skill,
+            row["review_rounds"]["rule"],
         ))
     return LedgerRead(prs, len(rows_by_pr), excluded, after_merge_rounds)
 

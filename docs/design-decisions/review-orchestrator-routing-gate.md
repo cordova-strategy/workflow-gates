@@ -183,6 +183,12 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - A public artifact names none of a run's look name, short-arm phrase or exit code. A figure or result of the study is stated publicly only as `docs/pr-cost.md` § "Redacted cross-account export" and `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case" allow. A readout counts as such a figure, because any published readout shows that each arm reached the first look's count.
 - With `_LOOK_PRS_PER_ARM`'s counts public, each of a run's look name, short-arm phrase and exit code bounds each arm's eligible PR count.
 
+**Added 2026-12-23:** `REVIEW_ROUND_RULE` moved to 3, which credits some rounds opened on a detached `HEAD` to a branch (`docs/transcript-analysis.md`, "Detached-`HEAD` attribution"). The study reads rule-2 and rule-3 rows together.
+- A rule-2 row can lack such rounds and their cost. A PR with no other `code-review` round leaves the study.
+- When rule-2 rows fall mostly in the off arm, both ratios move toward worse. When they fall mostly in the on arm, both move toward better.
+- The run file counts the rule-2 rows of each arm. Once a look has closed, it counts them over the comparable PRs, the ones the ratios read, and until then over the eligible PRs.
+- A `routing-guard` capture written before this change was built without the same rounds, and `_CAPTURE_REVISION` did not move.
+
 ## Withdrawal form
 
 Withdrawing the agent after a failed dogfood touches every surface this change adds:

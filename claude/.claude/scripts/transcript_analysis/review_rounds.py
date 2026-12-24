@@ -9,12 +9,12 @@ shapes: the `Skill` tool_use, the `/slash` tag, and an `Agent`/`Task` spawn of
 an agent type in _ROUND_OPEN_AGENT_SKILLS. It attributes each round's dollars
 recursively, via corpus._index_subagent_dispatches' toolUseId join.
 
-Imports corpus, denials, pricing, redaction, render, scope, and session_pricing by
+Imports corpus, cwd_scope, denials, pricing, redaction, render, scope, and session_pricing by
 module (attribute access, not by name) — see scope.py's own top-of-file comment for why.
 
 This module never imports cost.py. A round's own branch is the opening
-record's own gitBranch, carried forward when absent, then passed through
-scope._attribute_carried_branch so a session's leading default-branch
+record's scope._main_thread_branch, carried forward when absent, then passed
+through scope._attribute_carried_branch so a session's leading default-branch
 records count toward the first branch it enters. A main-thread
 round-opening record is never a worktree-agent-* sidechain record, so
 the sidechain timeline step in scope._attributed_branch is never needed for
@@ -36,7 +36,17 @@ from pathlib import Path
 from typing import NamedTuple
 
 from _config_dir import declared_roots_file_is_overridden
-from transcript_analysis import archived_sessions, corpus, denials, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import (
+    archived_sessions,
+    corpus,
+    cwd_scope,
+    denials,
+    pricing,
+    redaction,
+    render,
+    scope,
+    session_pricing,
+)
 
 # The three review-loop skills a round opens on.
 REVIEW_SKILLS: tuple[str, ...] = ("code-review", "plan-review", "ready-for-review")
@@ -52,10 +62,16 @@ _REVIEW_SKILL_SET: frozenset[str] = frozenset(REVIEW_SKILLS)
 #   - editing denials.py's _HOOK_DENIAL_SIGNATURE or _DENIAL_HOOK_NAME_PATTERNS
 #   - removing or renaming any _DENIAL_HOOK_LABELS entry
 #   - adding a legacy-only _DENIAL_HOOK_LABELS entry
-# ledger_rounds excludes every cell stamped with another value, so a bump drops every older row from its reports.
+# ledger_rounds excludes every cell stamped with a rule outside COMPARABLE_ROUND_RULES, so a bump that leaves an older
+# rule out of that set drops its rows from those reports.
 # A forced re-capture cannot restore a row whose sessions have all aged out, and restores a partly aged one undercounted.
 # See `docs/pr-cost.md` § "The re-record contract".
-REVIEW_ROUND_RULE: int = 2
+REVIEW_ROUND_RULE: int = 3
+
+# The rules whose cells the round reports read together.
+# An older rule stays in the set only while every round it gave a named branch appears with identical figures under
+# the current rule.
+COMPARABLE_ROUND_RULES: frozenset[int] = frozenset({2, 3})
 
 
 # Opens a /slash invocation's <command-name> tag; also the cheap substring pre-check before the pattern below runs.
@@ -259,11 +275,15 @@ def detect_round_windows(
     return windows
 
 
-def _session_record_branches(records: list[dict], windows: list[tuple[int, int, str]]) -> list[str]:
+def _session_record_branches(
+    records: list[dict], windows: list[tuple[int, int, str]], *, ancestor_scope: cwd_scope.AncestorCwdScope | None = None,
+    transcript_path: Path | None = None,
+) -> list[str]:
     """Per-record branch attribution for one session, computed once before
-    pricing as a pure function of (records, windows).
+    pricing. `ancestor_scope` and `transcript_path` are passed to
+    scope._session_branch_context.
 
-    Pass 1 carries forward the last non-empty gitBranch from a
+    Pass 1 carries forward the last scope._main_thread_branch of a
     non-sidechain record at every index, mirroring scope._session_branch_index's
     main-thread-only timeline. A sidechain record's own gitBranch can be an
     isolation:"worktree" dispatch's ephemeral worktree-agent-* branch, not this
@@ -279,12 +299,12 @@ def _session_record_branches(records: list[dict], windows: list[tuple[int, int, 
     changes mid-window. Windows are disjoint and in index order, so this
     never writes one index twice.
     """
-    branch_context = scope._session_branch_context(records)
+    branch_context = scope._session_branch_context(records, ancestor_scope, transcript_path)
     branches: list[str] = [""] * len(records)
     last_branch = ""
     for idx, rec in enumerate(records):
         if not rec.get("isSidechain"):
-            branch = scope._branch_tag(rec)
+            branch = scope._main_thread_branch(rec, branch_context)
             if branch:
                 last_branch = branch
         branches[idx] = scope._attribute_carried_branch(last_branch, rec, branch_context) or ""
@@ -517,7 +537,7 @@ def compute_review_round_costs(
     formula this branch total feeds.
 
     A round's branch is keyed (root_idx, branch). branch is the round's own
-    opening record's gitBranch, carried forward from the last non-empty
+    opening record's scope._main_thread_branch, carried forward from the last non-empty
     main-thread value when absent and credited to the first branch the
     session enters when it is a leading default-branch record
     (_session_record_branches), and every record inside that round's
@@ -600,6 +620,7 @@ def compute_review_round_counts(
     session_iter,
     *,
     branch_filter: set[str] | None = None,
+    ancestor_scope: cwd_scope.AncestorCwdScope | None = None,
 ) -> dict[str, int]:
     """Per-skill round counts across session_iter, main-thread only.
 
@@ -615,22 +636,21 @@ def compute_review_round_counts(
     call's Skill tool_use can appear in more than one record and count as
     two rounds.
 
-    branch_filter matches a round's own opening record's gitBranch, carried
-    forward when absent and attributed by _session_record_branches -- the
-    same attribution compute_review_round_costs uses for branch_key's second
-    element.
+    branch_filter matches a round's own opening record's branch as
+    _session_record_branches attributes it -- the same attribution
+    compute_review_round_costs uses for branch_key's second element.
 
     No pricing, no dispatch index, no recursion: unlike
     compute_review_round_costs, this never opens a dispatched subagent's own
     transcript.
     """
     counts: dict[str, int] = dict.fromkeys(REVIEW_SKILLS, 0)
-    for _jsonl, records in session_iter:
+    for jsonl, records in session_iter:
         records = pricing.dedup_turns_by_request_id(records)  # dedup before detection, not only before pricing -- see pricing.py
         windows = detect_round_windows(records)
         if not windows:
             continue
-        record_branches = _session_record_branches(records, windows)
+        record_branches = _session_record_branches(records, windows, ancestor_scope=ancestor_scope, transcript_path=jsonl)
         for open_idx, _window_end, skill in windows:
             if branch_filter is not None and record_branches[open_idx] not in branch_filter:
                 continue
@@ -1331,9 +1351,9 @@ def cmd_review_round_cost(args: argparse.Namespace) -> None:
     `ready-for-review` counts toward a branch's rounds total uniformly
     with the other two skills, with its own per-skill sub-breakdown.
 
-    Rows are keyed by the round's own opening record's gitBranch, carried
-    forward when absent. A branch with zero rounds in scope is not
-    reported.
+    Rows are keyed by the round's own opening record's branch, as
+    _session_record_branches attributes it. A branch with zero rounds in scope
+    is not reported.
 
     See docs/transcript-analysis.md's review-round-cost section for the
     round/non-round reconciliation-line formula, and for the
