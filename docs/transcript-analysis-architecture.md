@@ -1075,12 +1075,14 @@ round-count columns) in `tests/test_transcript_pr_cost_read_mode.py`, its repo-s
 `capture_scope` and branch-join guard in `tests/test_transcript_pr_cost_capture_scope.py`; `pr_cost_export.py`'s export of the `capture_scope`,
 `earliest_surviving_activity_at` and `review_rounds_absence` columns in
 `tests/test_transcript_pr_cost_export_capture_scope.py`; and its remaining coverage (redaction,
-timestamps, refusals) lives in `tests/test_transcript_pr_cost_export.py`. Every
+timestamps, refusals) lives in `tests/test_transcript_pr_cost_export.py`.
+`tests/test_transcript_pr_cost_enrichment_order.py` covers which PRs a `--record` run calls `gh pr view` for. Every
 pr-cost-family test file named above, plus `tests/_pr_cost_helpers.py` (a plain module, not a test file
 itself — see `.claude/rules/test-tree-packaging.md` for why its own consumers import it as
 `from ._pr_cost_helpers import ...`), share the family-only fixtures the legacy pr-cost tests used:
 `_enable_pr_cost`, `_pr_cost_args`, `_pr_cost_export_args`, `_fake_pr_cost_subprocess_run`,
-`_argv_carries_repo_pin`, `_sample_pr_cost_row`, and `_legacy_row_line`. A test file that reads
+`_argv_carries_repo_pin`, `_sample_pr_cost_row`, and `_legacy_row_line`. `tests/_pr_cost_record_helpers.py`
+holds more `--record` helpers that several of those files share. A test file that reads
 only package-resident names imports those modules directly, unaliased, as `from
 transcript_analysis import <module>`, and reads `<module>.<name>`. A test file that reads
 `build_parser` or `main` imports `cli` like any other package module. A test file that loads its

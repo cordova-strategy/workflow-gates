@@ -23,6 +23,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`pr-cost --record` no longer calls `gh pr view` for a PR it will skip as already captured or merged too recently, when that PR is the only same-repository merged PR on its head name.** A PR skipped this way no longer prints an `enriching PR` line. An already-captured `ok` row under an older review-round rule that the fresh scan reproduces still gets a `gh pr view` call (the re-record exception), and is skipped afterwards if that call fails. Skip lines and exit codes are unchanged.
 - **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module other than `conftest.py` or `helpers.py`, and the code-file-size and ticket-reference checks. It prints the paths it leaves to CI.
   - One run takes at most 50 selected test files, edited tests first. It refuses a directory argument, a `.py` path that names no file, and more than 50 named files.
   - A run that cannot read git exits non-zero and prints the cause.
