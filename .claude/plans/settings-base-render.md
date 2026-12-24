@@ -58,6 +58,7 @@ Line cites in rows 9, 10, 12, 13, 15, 16, 24, 25 and in M1, M2, M8, and the Phas
 25. `GUARDED_KEYS_JSON` (`guard-settings-session-keys.sh:83-92`) has no existing invocation path that surfaces its value to a caller — the variable is assigned only after four sequential early-exit guards (tool name, commit-command match, inside-a-git-repo, `settings.base.json` staged), all of which a direct script invocation from a test or from `render-settings.sh` would have to satisfy or bypass. Round-2 review (`staff-sdet`) flagged the unstated default — regex-extracting the JSON literal from the script's source — as the exact "source-scanning instead of executing it" anti-pattern the SSOT reuse (row 23's Phase 1 M4 disjointness test, and M3's dotted-path preservation below) is meant to avoid: it proves the text has that value, not that the hook's actual guard behavior matches it, and drifts silently if a future edit reformats the literal. `[verified: guard-settings-session-keys.sh:44-92 read this session; test-conventions §9 cited by staff-sdet]`
 26. Superseded by row 20's amendment: the exact-name `env` allowlist refuses every credential-named variable by construction, so no separate credential-suffix check ships.
 27. Whether Claude Code honors `permissions.disableBypassPermissionsMode` when it is set in user-scope `settings.json`, as against managed settings, is not confirmed. Row 5 relies on managed settings for a lock-out that survives a render either way. `[unverified]`
+28. `anchors: root` — `claude/.claude/scripts/tests/test_cursor_adapter_install_unusable_inputs.py` joins this plan's Critical files, in the `helpers.SETTINGS_BASE_JSON` sweep list, as its 32nd entry beside the 31 that list's paragraph counts. Its `_copy_with_neighbours` helper came in from the merge of `origin/main` and copied `settings.json` into a fake checkout, so the adapter, which reads `settings.base.json`, refused on the missing file before it reached the stow-path guard, and three tests failed. The helper copies `helpers.SETTINGS_BASE_JSON` to `settings.base.json` instead. `[engineer-verified: "Yea option A"]`, answering whether to sign off this file or unstage it; the options' descriptions were agent wording, not the engineer's. `[verified: test_cursor_adapter_install_unusable_inputs.py passes, 150 passed and 1 skipped, with the edit]`
 
 ### Mechanisms
 
@@ -248,6 +249,7 @@ The last three are pinned by `test_a_path_the_main_session_gate_asks_git_to_trac
 - `claude/.claude/scripts/tests/_cursor_install_helpers.py`
 - `claude/.claude/scripts/tests/test_claude_enable_tool.py`
 - `claude/.claude/scripts/tests/test_cursor_adapter_install_reports.py`
+- `claude/.claude/scripts/tests/test_cursor_adapter_install_unusable_inputs.py`
 - `claude/.claude/scripts/tests/test_cursor_adapter_install_write_failures.py`
 - `claude/.claude/scripts/tests/test_cursor_adapter_translate.py`
 - `claude/.claude/scripts/tests/test_resume_context_same_session.py`

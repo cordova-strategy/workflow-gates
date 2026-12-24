@@ -16,7 +16,7 @@ import types
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, SETTINGS_BASE_JSON
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -656,12 +656,12 @@ class TestStowPathGuard:
     copy."""
 
     def _copy_with_neighbours(self, world: World, file_name: str = "hook-shim.py", content: str | None = None) -> Path:
-        """A reloaded copy of the adapter, with the `settings.json` and `agents/` its registrations and agents resolve
+        """A reloaded copy of the adapter, with the `settings.base.json` and `agents/` its registrations and agents resolve
         beside its scripts directory. It returns the copy's adapter directory."""
         own_bytes = (ADAPTER_DIR / file_name).read_text() if content is None else content
         load_adapter_copy_with(world, file_name, own_bytes)
         claude_copy = world.tmp_path / "broken" / "claude" / ".claude"
-        shutil.copy(CLAUDE_DIR / "settings.json", claude_copy / "settings.json")
+        shutil.copy(SETTINGS_BASE_JSON, claude_copy / "settings.base.json")
         shutil.copytree(CLAUDE_DIR / "agents", claude_copy / "agents")
         return claude_copy / "scripts" / "cursor-adapter"
 
