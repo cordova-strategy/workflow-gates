@@ -29,7 +29,7 @@ _SCRIPTS_DIR = _REPO_ROOT / "claude" / ".claude" / "scripts"
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from transcript_analysis import corpus, pricing, review_rounds, reviewer_yield, scope  # noqa: E402
+from transcript_analysis import corpus, denials, pricing, review_rounds, reviewer_yield, scope  # noqa: E402
 
 from review_bench import mine_szz  # noqa: E402
 from review_bench.defects import (  # noqa: E402
@@ -224,14 +224,15 @@ def _collect_round_entries(session_iter) -> list[_RoundEntry]:
     """
     entries: list[_RoundEntry] = []
     for jsonl, records in session_iter:
-        windows = review_rounds.detect_round_windows(records)
+        denied_tool_use_ids = denials.hook_denied_tool_use_ids(records)
+        windows = review_rounds.detect_round_windows(records, denied_tool_use_ids=denied_tool_use_ids)
         if not windows:
             continue
         branches = review_rounds._session_record_branches(records, windows)
         kept_windows = [
             (window, branches[window[0]], corpus._parse_ts(records[window[0]].get("timestamp")))
             for window in windows
-            if not review_rounds.round_opened_by_spawn(records[window[0]])
+            if not review_rounds.round_opened_by_spawn(records[window[0]], denied_tool_use_ids=denied_tool_use_ids)
         ]
         # `mine()` never matches a round with an empty branch or no timestamp,
         # so only a window with both pays for the session-wide reads.
