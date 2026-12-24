@@ -174,16 +174,13 @@ def list_repo_files(repo_root: Path, *, run=subprocess.run) -> list[str]:
 
 # --- pytest invocation ----------------------------------------------------
 
-# Below two workers, xdist's own per-worker spawn/IPC overhead outweighs
-# any parallelism gained.
-# A one-line change here if field data contradicts it.
-_MIN_LOAD_AWARE_WORKERS = 2
+# Kept low because concurrent agent sessions each start their own run.
+_MAX_COMPUTED_WORKERS = 2
 
-# Discriminates pytest_subprocess_env's three outcomes, so callers don't have
+# Discriminates pytest_subprocess_env's two outcomes, so callers don't have
 # to infer which one occurred by re-inspecting the returned env dict.
 WORKER_SIZING_ALREADY_SET = "already-set"
 WORKER_SIZING_COMPUTED = "computed"
-WORKER_SIZING_UNAVAILABLE = "unavailable"
 
 
 def _resolve_pytest_executable() -> str:
@@ -198,7 +195,7 @@ def _resolve_pytest_executable() -> str:
 
 def _cpu_budget() -> int:
     # Mirrors pytest-xdist's own `-n auto` count on the non-psutil path, so
-    # an idle machine still gets exactly `-n auto`'s own worker count.
+    # the computed count never exceeds it.
     try:
         from os import sched_getaffinity
     except ImportError:
@@ -208,42 +205,18 @@ def _cpu_budget() -> int:
     return n if n else 1
 
 
-def compute_worker_count(*, cpu_budget: int, load_one_minute: float, file_count: int) -> int:
-    # Every xdist worker collects the whole selection at start-up, so file_count keeps a small run from starting one
-    # per CPU.
-    return max(
-        min(_MIN_LOAD_AWARE_WORKERS, cpu_budget),
-        min(cpu_budget, round(cpu_budget - load_one_minute), file_count),
-    )
-
-
 class WorkerSizingResult(NamedTuple):
     env: dict[str, str]
     outcome: str
     worker_count: int | None = None
-    load_average: float | None = None
 
 
-def pytest_subprocess_env(base_env: dict[str, str], *, file_count: int, getloadavg) -> WorkerSizingResult:
-    """getloadavg has no default, since Python binds a default once at
-    def-time -- a default of os.getloadavg would capture the pre-monkeypatch
-    function and defeat tests that patch os.getloadavg after import.
-    """
+def pytest_subprocess_env(base_env: dict[str, str]) -> WorkerSizingResult:
     if base_env.get(XDIST_WORKER_ENV_VAR):
         return WorkerSizingResult(dict(base_env), WORKER_SIZING_ALREADY_SET)
-    try:
-        load_one_minute = getloadavg()[0]
-        outcome = WORKER_SIZING_COMPUTED
-    except OSError:
-        load_one_minute = None
-        outcome = WORKER_SIZING_UNAVAILABLE
-    workers = compute_worker_count(
-        cpu_budget=_cpu_budget(),
-        load_one_minute=0.0 if load_one_minute is None else load_one_minute,
-        file_count=file_count,
-    )
+    workers = min(_MAX_COMPUTED_WORKERS, _cpu_budget())
     env = {**base_env, XDIST_WORKER_ENV_VAR: str(workers)}
-    return WorkerSizingResult(env, outcome, worker_count=workers, load_average=load_one_minute)
+    return WorkerSizingResult(env, WORKER_SIZING_COMPUTED, worker_count=workers)
 
 
 def run_pytest(
@@ -333,7 +306,6 @@ def record_selection(selection: SelectionResult, size_result: WorkerSizingResult
         fields["left_to_ci_truncated"] = True
     if size_result is not None and size_result.outcome == WORKER_SIZING_COMPUTED:
         fields["worker_count"] = size_result.worker_count
-        fields["load_average"] = size_result.load_average
     _append_log_line(fields)
 
 
@@ -344,16 +316,8 @@ def record_duration(duration_seconds: float, *, run_id: str, exit_code: int | No
 def _print_worker_sizing(size_result: WorkerSizingResult) -> None:
     if size_result.outcome == WORKER_SIZING_ALREADY_SET:
         message = f"{XDIST_WORKER_ENV_VAR} already set to {size_result.env[XDIST_WORKER_ENV_VAR]}; leaving it alone"
-    elif size_result.outcome == WORKER_SIZING_COMPUTED:
-        message = (
-            f"{XDIST_WORKER_ENV_VAR}={size_result.worker_count} "
-            f"(1-minute load average {size_result.load_average})"
-        )
     else:
-        message = (
-            f"could not read the 1-minute load average; {XDIST_WORKER_ENV_VAR}={size_result.worker_count} "
-            "from the CPU and file counts"
-        )
+        message = f"{XDIST_WORKER_ENV_VAR}={size_result.worker_count}"
     print(f"select-tests: {message}", file=sys.stderr)
 
 
@@ -437,8 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     running = target_paths or [os.path.relpath(path, repo_root) for path in named_python_files]
     print(f"select-tests: running {', '.join(running)}", file=sys.stderr)
     pytest_passthrough = _drop_target_arguments(passthrough_args, target_paths, repo_root=repo_root)
-    handed_files = {os.path.normpath(os.path.join(repo_root, path)) for path in target_paths} | named_files
-    size_result = pytest_subprocess_env(dict(os.environ), file_count=len(handed_files), getloadavg=os.getloadavg)
+    size_result = pytest_subprocess_env(dict(os.environ))
     _print_worker_sizing(size_result)
     pass_plan = plan_passes(
         pytest_passthrough,

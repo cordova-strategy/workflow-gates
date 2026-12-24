@@ -547,14 +547,14 @@ The suite runs under `pytest-xdist` (`-n auto`) by default; pass `-n0` to run se
 
 Test trees under `claude/.claude/` that carry their own `conftest.py` are Python packages, so each tree's conftest resolves to a distinct module name. [`.claude/rules/test-tree-packaging.md`](./.claude/rules/test-tree-packaging.md) states what a new tree must add; [`claude/.claude/tests/test_pytest_collection_config.py`](./claude/.claude/tests/test_pytest_collection_config.py) enforces it.
 
-`-n auto` resolves to the machine's logical CPU count. `select-tests.py` sizes `PYTEST_XDIST_AUTO_NUM_WORKERS` itself from the current 1-minute load average and the number of files it hands to pytest, never exceeding what `-n auto` would have picked. A run starting on an already-busy machine takes only the idle headroom, and a small run starts no more workers than it has files, with a floor of two on a machine with two or more CPUs. Check its stderr line for the count it picked. A direct `scripts/venv-run.sh pytest <file>` run has no such sizing; cap it manually:
+`-n auto` resolves to the machine's logical CPU count. `select-tests.py` sets `PYTEST_XDIST_AUTO_NUM_WORKERS` itself, to 2, or 1 on a one-CPU machine. Check its stderr line for the count. A direct `scripts/venv-run.sh pytest <file>` run has no such cap; cap it manually:
 
 - Set `PYTEST_XDIST_AUTO_NUM_WORKERS=<N>` in the environment.
   - Checks ahead of xdist's own core-count detection.
   - Applies to both a direct `scripts/venv-run.sh pytest` run and `select-tests.py`.
   - Wins over `select-tests.py`'s own sizing, which defers whenever the variable is already set.
 - Or pass `-n <N>` on the command line for a single run. It wins over both. In a `select-tests.py` split run, only the parallel pass honors it (see the split-run list below).
-- When running several suites at once, size it as logical cores divided by the number of concurrent runs you expect (e.g. a 16-core machine expecting four concurrent runs → `-n 4`). Check xdist's startup banner to confirm a run picked up the value.
+- Use 2 or fewer, the limit `CLAUDE.md` sets for a direct `pytest` run. Check xdist's startup banner to confirm a run picked up the value.
 - Agents' Bash-tool subprocesses inherit the environment `claude` had at launch rather than reading the shell live, so export it before starting that session — setting it afterward in a running session's terminal won't reach that session's test runs.
 
 CI runs the same pin set on every PR and main push via `.github/workflows/tests.yml`. It runs pytest in two passes, each a matrix leg of one `test-slice` job: a parallel pass for everything not marked `timing`, and a serial pass for the `timing` tests, which flake under sibling-worker load. The required `tests` job passes only when every leg succeeds. To reproduce a serial-pass failure locally, run `scripts/venv-run.sh pytest <file> -m timing -n0`.
@@ -591,7 +591,7 @@ This is the required local command for agents, including in `/ready-for-review`.
 - It runs one unsplit pass instead when:
   - your `-n` is 1 or less, since one worker has no sibling workers for the serial pass to protect;
   - `PYTEST_XDIST_AUTO_NUM_WORKERS` is 1 or less, and your `-n`, if any, is `auto` or `logical`;
-    - When it is unset, `select-tests.py` sizes it from the CPU count, the file count and the load average when readable, so a one-CPU machine runs one pass too.
+    - When it is unset, `select-tests.py` sets it to 1 on a one-CPU machine, so that machine runs one pass too.
   - an argument starts with `@`;
   - an argument is a bare `--`;
   - neither a selected file nor a path you pass contains `mark.timing`.

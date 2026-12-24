@@ -36,6 +36,7 @@ from ._select_tests_helpers import (
     _SOURCE_TARGETS,
     _SOURCE_TEST,
     _UNAVAILABLE_EXIT_STATUS,
+    _WORKER_CAP,
     _FakeCompletedProcess,
     _mod,
     _patch_timing_scan,
@@ -310,77 +311,34 @@ class TestCpuBudget:
         assert _mod._cpu_budget() == 1
 
 
-class TestComputeWorkerCount:
+class TestPytestSubprocessEnv:
     @pytest.mark.parametrize(
-        ("cpu_budget", "load_one_minute", "file_count", "expected"),
+        ("cpu_budget", "expected"),
         [
-            pytest.param(16, 0.4, 50, 16, id="idle-machine-returns-cpu-budget-unchanged"),
-            pytest.param(1, 0.0, 50, 1, id="cpu-budget-one-returns-one-not-the-floor"),
-            pytest.param(2, 0.0, 50, 2, id="floor-and-cap-arms-coincide-at-cpu-budget-two"),
-            pytest.param(8, 3.0, 50, 5, id="mid-range-load-lands-strictly-between-floor-and-cap"),
-            pytest.param(8, 6.5, 50, 2, id="moderate-contention-lands-at-the-floor"),
-            pytest.param(8, 6.9, 50, 2, id="proportional-term-alone-would-land-under-two"),
-            pytest.param(8, 20.0, 50, 2, id="extreme-overload-floors-at-two"),
-            pytest.param(16, 0.0, 3, 3, id="file-count-bounds-an-idle-machine"),
-            pytest.param(16, 0.0, 1, 2, id="one-file-keeps-the-floor-so-the-run-can-still-split"),
-            pytest.param(1, 0.0, 3, 1, id="one-cpu-is-not-raised-by-the-file-count"),
+            pytest.param(1, 1, id="one-cpu-is-not-raised-to-the-cap"),
+            pytest.param(2, _WORKER_CAP, id="cpu-count-at-the-cap"),
+            pytest.param(16, _WORKER_CAP, id="more-cpus-than-the-cap"),
         ],
     )
-    def test_formula_table(self, cpu_budget, load_one_minute, file_count, expected):
-        assert _mod.compute_worker_count(
-            cpu_budget=cpu_budget, load_one_minute=load_one_minute, file_count=file_count,
-        ) == expected
-
-    def test_never_exceeds_cpu_budget(self):
-        """Never more workers than -n auto would have picked is an invariant,
-        not an emergent property of the table above -- checked directly
-        across a spread of budgets and loads."""
-        for cpu_budget in range(1, 17):
-            for load_one_minute in (-5.0, 0.0, cpu_budget / 2, cpu_budget * 2):
-                workers = _mod.compute_worker_count(
-                    cpu_budget=cpu_budget, load_one_minute=load_one_minute, file_count=50,
-                )
-                assert workers <= cpu_budget
-
-    def test_round_half_to_even_boundary_is_pinned(self):
-        """Pins round()'s tie-breaking rule at a .5 boundary so a later
-        change to _MIN_LOAD_AWARE_WORKERS or the formula shape can't
-        silently invert it."""
-        assert round(2.5) == 2
-        assert _mod.compute_worker_count(cpu_budget=8, load_one_minute=5.5, file_count=50) == 2
-
-
-class TestPytestSubprocessEnv:
-    def test_computes_worker_count_from_load_average_when_unset(self, monkeypatch):
-        """_cpu_budget is stubbed so the expected value is a hand-derived
-        literal, independent of the real machine's CPU count.
-        TestComputeWorkerCount already covers the formula; this test covers
-        only the wiring -- base_env preserved, the right key set from the
-        right call."""
-        monkeypatch.setattr(_mod, "_cpu_budget", lambda: 8)
+    def test_computes_at_most_two_workers_when_unset(self, monkeypatch, cpu_budget, expected):
+        monkeypatch.setattr(_mod, "_cpu_budget", lambda: cpu_budget)
         base_env = {"PATH": "/usr/bin"}
 
-        result = _mod.pytest_subprocess_env(base_env, file_count=50, getloadavg=lambda: (2.0, 1.0, 0.5))
+        result = _mod.pytest_subprocess_env(base_env)
 
         assert result.outcome == _mod.WORKER_SIZING_COMPUTED
-        assert result.env[_mod.XDIST_WORKER_ENV_VAR] == "6"
-        assert result.env["PATH"] == "/usr/bin"
-        assert result.worker_count == 6
-        assert result.load_average == 2.0
+        assert result.env == {**base_env, _mod.XDIST_WORKER_ENV_VAR: str(expected)}
+        assert result.worker_count == expected
 
     def test_preset_non_empty_value_passes_through_untouched(self):
         base_env = {_mod.XDIST_WORKER_ENV_VAR: "3", "PATH": "/usr/bin"}
 
-        def fail_getloadavg():
-            raise AssertionError("getloadavg must not be called when the var is already set")
-
-        result = _mod.pytest_subprocess_env(base_env, file_count=50, getloadavg=fail_getloadavg)
+        result = _mod.pytest_subprocess_env(base_env)
 
         assert result.outcome == _mod.WORKER_SIZING_ALREADY_SET
         assert result.env == base_env
         assert result.env is not base_env
         assert result.worker_count is None
-        assert result.load_average is None
 
     def test_empty_string_value_does_not_count_as_set(self):
         """xdist treats an empty-string PYTEST_XDIST_AUTO_NUM_WORKERS as
@@ -388,24 +346,10 @@ class TestPytestSubprocessEnv:
         one."""
         base_env = {_mod.XDIST_WORKER_ENV_VAR: "", "PATH": "/usr/bin"}
 
-        result = _mod.pytest_subprocess_env(base_env, file_count=50, getloadavg=lambda: (1.0, 0.0, 0.0))
+        result = _mod.pytest_subprocess_env(base_env)
 
         assert result.outcome == _mod.WORKER_SIZING_COMPUTED
         assert result.env[_mod.XDIST_WORKER_ENV_VAR] != ""
-
-    def test_oserror_from_getloadavg_still_bounds_the_workers_by_cpu_and_file_counts(self, monkeypatch):
-        monkeypatch.setattr(_mod, "_cpu_budget", lambda: 8)
-        base_env = {"PATH": "/usr/bin"}
-
-        def raising_getloadavg():
-            raise OSError("no load average on this platform")
-
-        result = _mod.pytest_subprocess_env(base_env, file_count=3, getloadavg=raising_getloadavg)
-
-        assert result.outcome == _mod.WORKER_SIZING_UNAVAILABLE
-        assert result.env == {**base_env, _mod.XDIST_WORKER_ENV_VAR: "3"}
-        assert result.worker_count == 3
-        assert result.load_average is None
 
 
 # CI's serial step runs saturates_cpu tests, so this suffix is the one intended difference between select-tests.py's
@@ -581,11 +525,6 @@ class TestMainComposition:
         """pytest with no path argument collects the whole repo."""
         argvs = _stub_main(monkeypatch, tmp_path, changed=())
 
-        def fail_getloadavg():
-            raise AssertionError("getloadavg must not be called when nothing runs")
-
-        monkeypatch.setattr(os, "getloadavg", fail_getloadavg)
-
         exit_code = _mod.main(passthrough)
 
         assert exit_code == ExitCode.OK
@@ -742,7 +681,6 @@ class TestMainPassPlanning:
     def test_a_one_cpu_budget_runs_one_unsplit_pass_without_reading_any_file(self, monkeypatch, tmp_path, capsys):
         argvs = _stub_main(monkeypatch, tmp_path)
         monkeypatch.setattr(_mod, "_cpu_budget", lambda: 1)
-        monkeypatch.setattr(os, "getloadavg", lambda: (0.0, 0.0, 0.0))
         recorded_scans = _patch_timing_scan(monkeypatch)
 
         exit_code = _mod.main([])
@@ -778,70 +716,34 @@ class TestMainPassPlanning:
 
 
 class TestMainWorkerSizingStderr:
-    """main()'s three worker-sizing stderr branches (already-set / computed /
-    unreadable), each pinned against the other two so a copy-paste bug that
-    prints one branch's message from another branch's code path fails a test
-    rather than passing silently. os.getloadavg is monkeypatched directly
-    since main() looks it up fresh at call time and passes it to
-    pytest_subprocess_env explicitly, so the monkeypatch reaches the real
-    code path."""
+    """main()'s two worker-sizing stderr branches (already-set / computed), each pinned against the other."""
 
-    def test_computed_worker_count_names_the_count_and_load_average(self, monkeypatch, tmp_path, capsys):
+    @pytest.mark.parametrize("preset", [None, ""], ids=["unset", "empty-string-preset"])
+    def test_computed_worker_count_is_named(self, monkeypatch, tmp_path, capsys, preset):
         _stub_main(monkeypatch, tmp_path)
-        monkeypatch.setattr(os, "getloadavg", lambda: (2.0, 1.0, 0.5))
+        if preset is not None:
+            monkeypatch.setenv(_mod.XDIST_WORKER_ENV_VAR, preset)
 
         _mod.main(["-k", "foo"])
 
         stderr = capsys.readouterr().err
-        # The 3 targets bound the count.
-        assert _worker_sizing_line(3, 2.0) in stderr
+        assert _worker_sizing_line(_WORKER_CAP) in stderr
         assert "already set to" not in stderr
-        assert "could not read" not in stderr
 
     def test_already_set_value_defers_and_names_it(self, monkeypatch, tmp_path, capsys):
         _stub_main(monkeypatch, tmp_path)
         monkeypatch.setenv(_mod.XDIST_WORKER_ENV_VAR, "3")
 
-        def fail_getloadavg():
-            raise AssertionError("getloadavg must not be called when the var is already set")
-
-        monkeypatch.setattr(os, "getloadavg", fail_getloadavg)
-
         _mod.main(["-k", "foo"])
 
         stderr = capsys.readouterr().err
         assert "select-tests: PYTEST_XDIST_AUTO_NUM_WORKERS already set to 3; leaving it alone" in stderr
-        assert "1-minute load average" not in stderr
-        assert "could not read" not in stderr
-
-    @pytest.mark.parametrize("preset", [None, ""], ids=["unset", "empty-string-preset"])
-    def test_load_average_unavailable_degrades_and_says_so(self, monkeypatch, tmp_path, capsys, preset):
-        """The empty-string preset is falsy, so it routes to the unavailable-load-average message rather than
-        printing a malformed 'PYTEST_XDIST_AUTO_NUM_WORKERS=' line."""
-        _stub_main(monkeypatch, tmp_path)
-        if preset is not None:
-            monkeypatch.setenv(_mod.XDIST_WORKER_ENV_VAR, preset)
-
-        def raising_getloadavg():
-            raise OSError("no load average on this platform")
-
-        monkeypatch.setattr(os, "getloadavg", raising_getloadavg)
-
-        _mod.main(["-k", "foo"])
-
-        stderr = capsys.readouterr().err
-        assert (
-            "select-tests: could not read the 1-minute load average; "
-            "PYTEST_XDIST_AUTO_NUM_WORKERS=3 from the CPU and file counts"
-        ) in stderr
-        assert "already set to" not in stderr
-        assert "(1-minute load average" not in stderr
+        assert "PYTEST_XDIST_AUTO_NUM_WORKERS=" not in stderr
 
     def test_computed_env_reaches_run_pytest_unchanged(self, monkeypatch, tmp_path):
         """main() forwards the sizing decision's own env dict into run_pytest's env kwarg, not the unmodified
         os.environ."""
         _stub_main(monkeypatch, tmp_path)
-        monkeypatch.setattr(os, "getloadavg", lambda: (2.0, 1.0, 0.5))
         recorded_envs = []
 
         def fake_run_pytest(pytest_argv, *, cwd, env):
@@ -855,5 +757,5 @@ class TestMainWorkerSizingStderr:
 
         assert len(recorded_envs) == 2
         for recorded_env in recorded_envs:
-            assert recorded_env[_mod.XDIST_WORKER_ENV_VAR] == "3"
+            assert recorded_env[_mod.XDIST_WORKER_ENV_VAR] == str(_WORKER_CAP)
             assert recorded_env != dict(os.environ)

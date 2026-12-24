@@ -28,9 +28,10 @@ The selector it replaces mapped source trees to whole test directories, and ran 
 - An edit to a document, or to a skill body without an override entry, selects no test of its own. No test pins the `allowed-tools` grant of `code-review`, `review-permissions` or `claude-hook-review`.
 - An override entry need not list every test that reads its file. CI runs the others, and the path is not printed as `left to CI` on their account.
 - The override table holds no `evals/` entry, and the completeness check in `test_named_tests.py` does not scan `evals/`. An `evals/` module whose tests carry another name selects none of them.
-- CI runs on Linux only. Until a scheduled macOS CI job is added later, a macOS-only bug in shared gate code, such as `_lib.sh`, can let a gate allow what it should deny. A change to such code selects the tests named for it, not the tests of the gates built on it.
+- CI runs on Linux only. Until a macOS CI job runs on pull requests that touch gate code, a macOS-only bug in shared gate code, such as `_lib.sh`, can let a gate allow what it should deny. A change to such code selects the tests named for it, not the tests of the gates built on it.
 - `permissions.ask` in this repository prompts for `scripts/venv-run.sh pytest` with no argument, and for one whose first argument is `claude/.claude/` followed by anything else. A command with another first argument, `pytest` with only options, and a direct `.venv/bin/pytest` or `python3 -m pytest` are not matched.
-- Concurrent local runs are not capped or serialized. Each run sizes its workers from the load average and its file count, and a lock would delay runs without making any of them smaller.
+- Concurrent local runs are not capped or serialized. Each run defaults to at most two workers, and a lock would delay runs without making any of them smaller. A preset `PYTEST_XDIST_AUTO_NUM_WORKERS` or an explicit `-n` overrides the default.
+- A large selection runs slower at two workers than at one per CPU, and can need a longer command timeout or a background run.
 
 ## Revisit
 

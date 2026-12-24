@@ -262,16 +262,3 @@ class TestGitUnavailableWithNamedFiles:
         _mod.main([f"{_SIZE_CHECK}::test_a"])
 
         assert argvs == [[*_CHECKS]]
-
-
-class TestWorkerBoundForNamedFiles:
-    def test_named_files_add_to_the_file_count_that_bounds_the_workers(self, monkeypatch, tmp_path, capsys):
-        named = _case_test_files(2)
-        _stub_main(monkeypatch, tmp_path)
-        _write_tree(tmp_path, dict.fromkeys(named, ""))
-        monkeypatch.setattr(_mod.os, "getloadavg", lambda: (0.0, 0.0, 0.0))
-
-        # Three selected targets, two more named files and one repeat of a target, under a CPU budget of 8.
-        _mod.main([*named, _SOURCE_TEST])
-
-        assert f"select-tests: {_mod.XDIST_WORKER_ENV_VAR}=5 " in capsys.readouterr().err

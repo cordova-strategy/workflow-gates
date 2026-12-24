@@ -27,6 +27,7 @@ _SOURCE_TEST = "claude/.claude/scripts/tests/test_mark_terminal.py"
 _SOURCE_TARGETS = [_TICKET_CHECK, _SOURCE_TEST, _SIZE_CHECK]
 # The most selected test files that run.
 _CEILING = 50
+_WORKER_CAP = 2
 # The status a run exits with when the selection could not be computed and pytest passed.
 _UNAVAILABLE_EXIT_STATUS = 3
 _EMPTY_DIFF_MESSAGE = "select-tests: nothing to run (empty-diff)"
@@ -60,8 +61,8 @@ def _select(tmp_path: Path, files: dict[str, str], changed: list[str]):
     return _mod.select_pytest_targets(changed, repo_files=repo_files, repo_root=tmp_path)
 
 
-def _worker_sizing_line(workers: int, load_average: float) -> str:
-    return f"select-tests: PYTEST_XDIST_AUTO_NUM_WORKERS={workers} (1-minute load average {load_average})"
+def _worker_sizing_line(workers: int) -> str:
+    return f"select-tests: PYTEST_XDIST_AUTO_NUM_WORKERS={workers}\n"
 
 
 def _enable_tracking(monkeypatch, config_dir: Path) -> None:

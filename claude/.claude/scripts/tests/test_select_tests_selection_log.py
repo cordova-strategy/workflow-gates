@@ -1,7 +1,6 @@
 """select-tests.py's selection log: one line before pytest and one after it, sharing a run id."""
 from __future__ import annotations
 
-import os
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +11,7 @@ from pytest import ExitCode
 from ._select_tests_helpers import (
     _CHECKS,
     _SOURCE,
+    _WORKER_CAP,
     _enable_tracking,
     _logged_records,
     _mod,
@@ -93,17 +93,14 @@ class TestMainSelectionLog:
 
     def test_computed_worker_sizing_reaches_the_persisted_log_matching_stderr(self, monkeypatch, tmp_path, capsys):
         _stub_main(monkeypatch, tmp_path)
-        monkeypatch.setattr(os, "getloadavg", lambda: (2.0, 1.0, 0.5))
         _enable_tracking(monkeypatch, tmp_path)
         _patch_timing_scan(monkeypatch, marked_files=())
 
         _mod.main(["-k", "foo"])
 
-        # Three targets bound the count below the 6 that cpu_budget=8 and load=2.0 allow.
-        assert _worker_sizing_line(3, 2.0) in capsys.readouterr().err
+        assert _worker_sizing_line(_WORKER_CAP) in capsys.readouterr().err
         record = _logged_records(tmp_path)[0]
-        assert record["worker_count"] == 3
-        assert record["load_average"] == 2.0
+        assert record["worker_count"] == _WORKER_CAP
 
 
 class TestRecordSelection:
@@ -157,18 +154,12 @@ class TestRecordSelection:
                 False, id="already-set",
             ),
             pytest.param(
-                _mod.WorkerSizingResult({"PATH": "/usr/bin"}, _mod.WORKER_SIZING_UNAVAILABLE, worker_count=4),
-                False, id="unavailable",
-            ),
-            pytest.param(
-                _mod.WorkerSizingResult(
-                    {"PATH": "/usr/bin"}, _mod.WORKER_SIZING_COMPUTED, worker_count=4, load_average=1.5,
-                ),
+                _mod.WorkerSizingResult({"PATH": "/usr/bin"}, _mod.WORKER_SIZING_COMPUTED, worker_count=4),
                 True, id="computed",
             ),
         ],
     )
-    def test_worker_sizing_fields_present_only_when_outcome_is_computed(
+    def test_worker_count_is_logged_only_when_computed(
         self, monkeypatch, tmp_path, size_result, expect_present,
     ):
         _enable_tracking(monkeypatch, tmp_path)
@@ -177,10 +168,8 @@ class TestRecordSelection:
 
         record = _logged_records(tmp_path)[0]
         assert ("worker_count" in record) is expect_present
-        assert ("load_average" in record) is expect_present
         if expect_present:
             assert record["worker_count"] == 4
-            assert record["load_average"] == 1.5
 
     @pytest.mark.parametrize(("path_count", "truncated"), [(20, False), (25, True)], ids=["at-cap", "over-cap"])
     def test_left_to_ci_is_capped_at_twenty_paths_and_flagged_only_when_cut(
