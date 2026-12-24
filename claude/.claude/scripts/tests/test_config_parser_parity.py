@@ -4,11 +4,6 @@ corpus. A shared schema data file (config-keys.psv) makes the *schema*
 divergence structurally impossible, but bash and Python are still two
 independently maintained parsers of the same claude-config.toml grammar,
 and this suite is what catches them silently disagreeing.
-
-CONFIG_KEYS_PSV and CONFIG_SH below are declared as module-level path
-constants (not inline strings) so TestCrossDomainReadCompleteness
-(test_select_tests.py) can see this file's dependency on them and enforce
-select-tests.py's own CONFIG_KEYS_PSV cross-domain-exception row.
 """
 from __future__ import annotations
 

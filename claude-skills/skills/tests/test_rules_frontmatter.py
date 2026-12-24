@@ -41,8 +41,6 @@ global CLAUDE.md must name a file in the stowed rules dir.
 Repo-root resolution for project-rule prefixes is a working assumption
 (unverified against a primary source for `paths:` itself; verified only for
 the adjacent `claudeMdExcludes` setting).
-
-Run with: pytest claude/.claude/
 """
 from __future__ import annotations
 
@@ -150,7 +148,6 @@ _PINNED_RULE_LIST_CASES = [
     for rule_file, _candidates, expected_paths in _PINNED_RULES
 ]
 
-# The edges select-tests.py declares into the skills tests.
 _CITING_MARKDOWN_ROOTS = (SKILLS_DIR, _AGENTS_DIR, _STOWED_RULES_DIR)
 _CITING_MARKDOWN_FILES = (_GLOBAL_CLAUDE_MD,)
 # A malformed spelling must reach the resolve check whole instead of going
