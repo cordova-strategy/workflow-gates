@@ -167,7 +167,7 @@ class TestWordsOnHandBuiltTrees:
     def test_multibyte_words_are_utf8_under_a_locale_whose_stdio_is_not_utf8(self, ensure_ascii):
         """CPython coerces `LC_ALL=C` to UTF-8, so only a locale with another charset shows a text-mode stdio.
 
-        Skips when `locale -a` lists no such locale. CI does not generate one today, so it skips there too.
+        Skips when `locale -a` lists no such locale.
         """
         locale_name = _installed_locale_with_non_utf8_stdio()
         tree_text = json.dumps(file_tree(stmt(call_expr("echo", "é日本"))), ensure_ascii=ensure_ascii)

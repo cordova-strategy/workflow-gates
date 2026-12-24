@@ -16,18 +16,25 @@ from __future__ import annotations
 
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 from helpers import (
+    CI_DETECT_STEP_ID,
+    CI_MACOS_GATE_JOB_ID,
     REPO_ROOT,
     ci_test_slice_job,
+    ci_test_slice_step,
+    ci_workflow_step,
+    execute_ci_detect_step,
     extract_ci_detect_step_run_block,
     init_ci_detect_step_test_repo,
     install_shell_exec_guard,
     run_ci_detect_step,
+    write_arg_matching_exit_shim,
 )
 
 
@@ -222,6 +229,50 @@ class TestDetectStepFailOpenSetsChanged:
             "Expected changed=false for a diff touching only deny-listed "
             f"paths, even when there's more than one; got outputs: {outputs}"
         )
+
+    def test_pull_request_event_diffs_the_pull_request_base_and_head(self, tmp_path: Path):
+        """Both push values are the head SHA, so the push arm would see an empty diff and set changed=false."""
+        repo, base_sha, head_sha = init_ci_detect_step_test_repo(
+            tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
+        )
+        outputs = run_ci_detect_step(repo, head_sha, head_sha, pull_request_shas=(base_sha, head_sha))
+        assert outputs.get("changed") == "true", (
+            "Expected changed=true from the pull request's base and head SHAs; "
+            f"got outputs: {outputs}"
+        )
+
+
+    def test_rename_into_a_deny_listed_name_sets_changed_true(self, tmp_path: Path):
+        repo, _base_sha, base_sha = init_ci_detect_step_test_repo(
+            tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
+        )
+        subprocess.run(["git", "mv", "claude/.claude/CLAUDE.md", "SECURITY.md"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "rename"], cwd=repo, check=True)
+
+        outputs = run_ci_detect_step(repo, base_sha, "HEAD")
+
+        assert outputs.get("changed") == "true", (
+            f"Expected changed=true for the renamed source path; got outputs: {outputs}"
+        )
+
+    @pytest.mark.parametrize("failing_grep_flag", ["-E", "-vE"])
+    def test_failing_grep_fails_the_step(self, tmp_path: Path, failing_grep_flag: str):
+        """Each case fails one of the two `grep` calls and runs the other for real."""
+        repo, base_sha, head_sha = init_ci_detect_step_test_repo(
+            tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
+        )
+        stub_dir = tmp_path / "stubs"
+        write_arg_matching_exit_shim(stub_dir / "grep", shlex.quote(shutil.which("grep")), failing_grep_flag, 2)
+
+        result, github_output = execute_ci_detect_step(repo, base_sha, head_sha, path_prefix=stub_dir)
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "changed=" not in github_output.read_text()
+
+def test_the_macos_detect_step_runs_the_linux_detect_body() -> None:
+    """`TestDetectStepFailOpenSetsChanged` executes `test-slice`'s body, so equality extends it to the macOS job."""
+    macos_detect_step = ci_workflow_step(CI_MACOS_GATE_JOB_ID, CI_DETECT_STEP_ID)
+    assert macos_detect_step["run"] == ci_test_slice_step(CI_DETECT_STEP_ID)["run"]
 
 
 def _matching_pytest_line(step: dict, *required_phrases: str) -> str | None:

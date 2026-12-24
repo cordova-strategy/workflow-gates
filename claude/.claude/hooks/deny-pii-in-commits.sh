@@ -137,9 +137,6 @@
 #      SCAN_TARGET_BOTH, never the masked SSN_CC_SCAN_TARGET.
 #    - This is by design: a user-defined pattern belongs to the user who
 #      wrote it, not to this hook.
-#  - mask_thousands_numerals's sed -E expression is exercised only against
-#    GNU sed (this repo's CI and most dev machines). BSD/macOS sed's
-#    behavior on this expression is not independently checked.
 #  - `git -C <path> commit` aimed at a different work tree is still detected as
 #    a commit, but the staged-diff scan reads the session's own work tree.
 #    - A different work tree is another repository or another linked worktree

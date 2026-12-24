@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     BASH_PATH,
+    CI_PIN_GIT_STEP_ID,
     PIN_STEP_LOGGING_STUB,
     REPO_ROOT,
     ci_test_slice_step,
@@ -42,7 +43,6 @@ from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requi
 _output_of = completed_process_output
 
 _INSTALL_SH = REPO_ROOT / "install.sh"
-_PIN_STEP_ID = "pin-git"
 _CONFIG_SH_REPO_PATH = Path("claude") / ".claude" / "hooks" / "_config.sh"
 
 _FIXTURE_START = "# INSTALL_TEST_FIXTURE: git-floor-check — start\n"
@@ -342,7 +342,7 @@ class TestMinimumVersionMatchesTheDocumentedRequirement:
 
 def _pin_step() -> dict:
     """The `pin-git` step of tests.yml's `test-slice` job, located by id."""
-    return ci_test_slice_step(_PIN_STEP_ID)
+    return ci_test_slice_step(CI_PIN_GIT_STEP_ID)
 
 
 def _pin_step_env() -> dict:
@@ -360,7 +360,8 @@ class TestCiGitPinMatchesTheFloor:
         """The pinned build's major.minor is the floor, so a floor change cannot leave CI testing another git."""
         pinned_package_version = _pin_step_env().get("CI_GIT_PACKAGE_VERSION")
         assert isinstance(pinned_package_version, str), (
-            f"tests.yml's {_PIN_STEP_ID} step env CI_GIT_PACKAGE_VERSION must be a quoted string, got {pinned_package_version!r}"
+            f"tests.yml's {CI_PIN_GIT_STEP_ID} step env CI_GIT_PACKAGE_VERSION must be a quoted string, "
+            f"got {pinned_package_version!r}"
         )
 
         upstream_version = _upstream_version_of(pinned_package_version)
@@ -381,7 +382,7 @@ def test_ci_git_equals_the_floor() -> None:
     ).stdout.strip()
     floor_change_sites = (
         'A floor change touches install.sh (GIT_MINIMUM_VERSION), README.md § "Requirements", '
-        f"and the {_PIN_STEP_ID} step's env in .github/workflows/tests.yml."
+        f"and the {CI_PIN_GIT_STEP_ID} step's env in .github/workflows/tests.yml."
     )
 
     assert running_git == f"git version {_upstream_version_of(pinned_package_version)}", (

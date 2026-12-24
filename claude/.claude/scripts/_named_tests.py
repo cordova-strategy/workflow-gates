@@ -66,7 +66,7 @@ _CURSOR_TABLE_TESTS = (
     f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
 )
 
-# Its cases that run each floor-check copy under a bash below the floor skip in CI, which has no such bash.
+# Its cases that run each floor-check copy under a bash below the floor skip on the Ubuntu CI job, which has no such bash.
 _BASH_FLOOR_TEST = f"{_HOOKS_TESTS}/test_bash_floor.py"
 
 # Files whose name does not lead to all of their tests, or leads to another file's tests, mapped to test-file patterns.
@@ -94,7 +94,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_config_lib.py",
         f"{_SCRIPTS_TESTS}/test_config_parser_parity.py",
         f"{_SCRIPTS_TESTS}/test_config_py.py",
-        # Each has a case that runs _config.sh under a bash below the floor and skips in CI.
+        # Each has a case that runs _config.sh under a bash below the floor and skips on the Ubuntu CI job.
         f"{_HOOKS_TESTS}/test_announce_branch_review_history.py",
         f"{_HOOKS_TESTS}/test_check_python_floor.py",
         f"{_HOOKS_TESTS}/test_install_sh_bash_floor.py",

@@ -101,7 +101,7 @@ assert len(ADVERSARIAL_OVER_CEILING_PROMPT) > NOOP_MAX_PROMPT_LEN
 
 NBSP_GLIBC_ONLY_SKIP_REASON = (
     "NBSP-as-non-whitespace under `tr -s '[:space:]'` is verified only "
-    "under glibc locales, matching this repo's Ubuntu-only CI runner -- "
+    "under glibc locales, which this repo's Ubuntu CI job uses -- "
     "see docs/design-decisions/no-op-dispatch-hook-gate.md's Known gaps "
     "section. BSD/macOS `tr` is unverified and may not reproduce this "
     "behavior."

@@ -381,7 +381,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 ## Limitations
 
 - **Locale:** under a C locale, a hook the adapter runs may see a UTF-8 `LC_CTYPE` that the import's copy of it does not. The sessionStart report says whether Cursor's hook environment carries `LANG` or an `LC_` variable, which tells you whether the case applies.
-- **Tests:** CI runs the shim's tests on Linux, and macOS runs them only on a contributor's machine.
+- **Tests:** CI runs the shim's tests on Linux and on macOS. The rows that need `/proc` skip on macOS.
 - **The sessionStart python3 report:** it stands in for `check-python-floor`'s registration, which the adapter declines. Its limits:
   - It probes from `~/.cursor/`, or `$HOME` when `~/.cursor` does not exist yet, while a hook runs in the workspace. A version manager that picks `python3` by directory can pass the probe and give a hook an older one, where `check-python-floor.sh` judges from the session's directory. The hooks' `PATH` holds only recorded directories, python3's first, and the four system directories, so that needs python3's own directory to hold no `python3` and a later recorded tool's path to lie in such a manager's shim directory.
   - It runs once per new conversation, not on each resume.
