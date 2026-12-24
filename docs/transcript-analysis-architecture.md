@@ -986,9 +986,9 @@ The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subpa
 ### `routing_study.py`
 
 The routing-study command: `cmd_routing_study` and the `_add_routing_study_subparser` registration.
-`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports `corpus`, `gh_cli`, `ledger_common`, `ledger_rounds`,
-`pr_cost_ledger`, `pricing`, `review_cost_by_size`, `review_rounds`, `routing_guard`, and `scope` all by module
-(attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
+`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports `corpus`, `gh_cli`, `input_checks`, `ledger_common`,
+`ledger_rounds`, `pr_cost_ledger`, `pricing`, `review_cost_by_size`, `review_rounds`, `routing_guard`, and `scope` all by
+module (attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
 and session config-keys log readers. The logged label, look read, closed-look figures, readout, stdout line and
 `--pool` reader are plain functions, so tests can feed each one literals. `_add_routing_study_subparser` is the one
 name `build_parser()` reaches bare.

@@ -6,7 +6,8 @@ These literals are spelled out, not imported from the module:
 - the dispatch sentence;
 - the labeler's agent type, tool names and prompt;
 - the batch caps and the lead page size, which `docs/transcript-analysis.md` § "correction-labels" documents;
-- the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, leads and `sample` lines.
+- the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, leads and `sample` lines;
+- the Bash tool's truncation threshold and the name of the entry that arms the data-file read guard.
 
 The labeler, the harness and the engineer's terminal carry them in from outside the process.
 """
@@ -33,6 +34,10 @@ STOP_LINE_NOTICE = (
 MOST_BATCH_LINES = 20
 MOST_BATCH_CHARACTERS = 24_000
 MOST_LEADS_PER_PAGE = 10
+# The Bash tool returns only the first 2,000 bytes of an output over this many bytes.
+BASH_TRUNCATION_THRESHOLD_BYTES = 30_000
+# The entry the data-file read guard hook arms from, in the active config directory or in `$HOME/.claude`.
+READ_GUARD_ENTRY_NAME = "data-file-read-guard.md"
 REFUSAL_PREFIX = "correction-labels: "
 BATCHES_PREFIX = "batches: "
 UNITS_PREFIX = "units: "
@@ -343,6 +348,14 @@ def declined_question_records(question: str, *, tool_use_id: str, minute: int) -
             tool_use_id=tool_use_id, tool_use_result="declined", timestamp=candidates_helpers.ts(minute + 1),
         ),
     ]
+
+
+def file_tree(root: Path) -> dict[str, bytes | None]:
+    """Every path under `root`, relative to it, mapped to its bytes, or to None for a folder. A missing `root` is empty."""
+    return {
+        str(path.relative_to(root)): path.read_bytes() if path.is_file() else None
+        for path in sorted(root.rglob("*"))
+    }
 
 
 def file_lines(path: Path) -> list[str]:

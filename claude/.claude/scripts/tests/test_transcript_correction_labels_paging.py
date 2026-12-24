@@ -5,7 +5,14 @@ from transcript_analysis import correction_labels
 
 from . import _correction_candidates_helpers as candidates_helpers
 from . import _correction_labels_helpers as labels_helpers
-from ._correction_labels_helpers import MOST_LEADS_PER_PAGE, lead_lines, output_bytes, page_header, run_action
+from ._correction_labels_helpers import (
+    BASH_TRUNCATION_THRESHOLD_BYTES,
+    MOST_LEADS_PER_PAGE,
+    lead_lines,
+    output_bytes,
+    page_header,
+    run_action,
+)
 
 # The fixtures live once in the helper modules. An import would trip F811 on every test parameter that names one.
 stubbed_git_check = candidates_helpers.stubbed_git_check
@@ -23,6 +30,10 @@ _TEN_BYTE_LINE = "a" * 9
 def small_budget(monkeypatch) -> int:
     monkeypatch.setattr(correction_labels, "_OUTPUT_BUDGET_BYTES", _BUDGET_BYTES)
     return _BUDGET_BYTES
+
+
+def test_the_default_budget_is_below_the_bash_tools_truncation_threshold():
+    assert correction_labels._OUTPUT_BUDGET_BYTES < BASH_TRUNCATION_THRESHOLD_BYTES
 
 
 class TestCountFitting:

@@ -6,8 +6,9 @@ goes to the owner-only run file the run publishes in `~/.local/state/routing-stu
 ledger rows so another machine's run can pool them.
 `docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule.
 
-Imports corpus, gh_cli, ledger_common, ledger_rounds, pr_cost_ledger, pricing, review_cost_by_size, review_rounds,
-routing_guard, and scope by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports corpus, gh_cli, input_checks, ledger_common, ledger_rounds, pr_cost_ledger, pricing, review_cost_by_size,
+review_rounds, routing_guard, and scope by module (attribute access, not by name) -- see scope.py's own top-of-file
+comment for why.
 """
 from __future__ import annotations
 

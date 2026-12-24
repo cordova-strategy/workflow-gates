@@ -24,11 +24,13 @@ from ._correction_labels_helpers import (
     MOST_BATCH_CHARACTERS,
     MOST_BATCH_LINES,
     NOTICE,
+    READ_GUARD_ENTRY_NAME,
     REFUSAL_PREFIX,
     ExtraCall,
     batches_text,
     dropped_lines_text,
     file_lines,
+    file_tree,
     label_batch,
     label_line,
     label_whole_file,
@@ -472,7 +474,7 @@ class TestOutputBudget:
 
 def arm_read_guard(guard_dir: Path) -> Path:
     guard_dir.mkdir(parents=True, exist_ok=True)
-    guard = guard_dir / "data-file-read-guard.md"
+    guard = guard_dir / READ_GUARD_ENTRY_NAME
     guard.write_text("armed\n")
     return guard
 
@@ -489,7 +491,7 @@ class TestReadGuard:
             monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "other-config"))
         label_whole_file(path, label_line(2, 0))
         guard_dir = config_dir() if location == "active-config-dir" else isolated_home / ".claude"
-        guard = arm_read_guard(guard_dir) if armed else guard_dir / "data-file-read-guard.md"
+        guard = arm_read_guard(guard_dir) if armed else guard_dir / READ_GUARD_ENTRY_NAME
 
         status, stdout, stderr = run_action(monkeypatch, capsys, action, path)
 
@@ -511,6 +513,23 @@ class TestReadGuard:
         assert status == 2
         assert stdout == ""
         assert stderr == f"{REFUSAL_PREFIX}cannot resolve the active config directory: check CLAUDE_CONFIG_DIR and HOME\n"
+
+
+class TestWritesNothing:
+    @pytest.mark.parametrize("action", ACTIONS)
+    def test_an_action_leaves_the_candidate_folder_the_config_directory_and_home_unchanged(
+        self, monkeypatch, capsys, isolated_home, out_dir, make_candidate_file, action,
+    ):
+        path = make_candidate_file("a.jsonl", prompt_records(1))
+        label_whole_file(path, label_line(2, 0, "correction", ("wrong",), "ask 1"))
+        watched_roots = [out_dir, config_dir(), isolated_home]
+        trees_before = [file_tree(root) for root in watched_roots]
+
+        status, stdout, _stderr = run_action(monkeypatch, capsys, action, path)
+
+        assert status == 0
+        assert stdout.splitlines()[0] == NOTICE
+        assert [file_tree(root) for root in watched_roots] == trees_before
 
 
 class TestRetryAndStop:

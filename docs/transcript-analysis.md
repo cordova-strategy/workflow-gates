@@ -1119,12 +1119,23 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
 
 **Exit codes.**
 - 0: the action finished and every planned batch is `complete`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts.
-- 1: an uncaught failure while reading a labeler transcript that matched a batch. The engineer finds every `Explore` transcript under the active account's `<config-dir>/projects/*/*/subagents/` whose prompt names any of the candidate files, opens them in their own terminal and rotates any credential a barred call returned, as the exit-4 `barred_call` guidance below says. Renaming a candidate file within its folder is the last step, after all of them are reviewed: a transcript whose prompt names the old path then matches no batch. The scan raises rather than skips, since a skipped line could hide a barred call. An unparsed line may sit beside a barred call and a credential it returned. The traceback names no batch or transcript, and the failing one may come from an earlier session or belong to any named file.
+- 1: an uncaught failure while reading a labeler transcript that matched a batch. The engineer then, in order:
+  1. Finds every `Explore` transcript under the active account's `<config-dir>/projects/*/*/subagents/` whose prompt names any of the candidate files.
+  2. Opens them in their own terminal and rotates any credential a barred call returned, as the exit-4 `barred_call` guidance below says.
+  3. Renames a candidate file within its folder, last, after all of them are reviewed: a transcript whose prompt names the old path then matches no batch.
+  - The scan raises rather than skips, since a skipped line could hide a barred call. An unparsed line may sit beside a barred call and a credential it returned.
+  - The traceback names no batch or transcript, and the failing one may come from an earlier session or belong to any named file.
 - 2: a refusal, a folder on the way to a `subagents` folder that cannot be listed (the condition is in "What it reads"), a missing action, a `--page` below 1 or past the last page, or an `--acts` list whose length is not N or that names something other than one of the seven acts.
 - 3: the action finished, but some batch is `missing` or `incomplete`, or sample found no judged unit.
 - 4: some batch is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch.
 
-An action that exits 4 prints, after the notice and ahead of every other item, one line per file and final status: `<status>: <path> | batches <n> | call: <tool> <path or pattern> | transcript: <path> | DO NOT PUBLISH: this line may carry text and paths the labeler chose, and the transcript path names the project and this machine's folders.`, where a `read_failed` line adds `| error: <first line of the errored result>` before the transcript. The call is the first barred call, or the Read whose result errored, in the earliest transcript among those batches. It names the call's file path or path when it has one, else its pattern. Each item from a transcript record is flattened and cut to 200 characters. The transcript path is flattened and not cut, since a cut path cannot be opened. These lines are not dispatch lines.
+An action that exits 4 prints, after the notice and ahead of every other item, one line per file and final status: `<status>: <path> | batches <n> | call: <tool> <path or pattern> | transcript: <path> | DO NOT PUBLISH: this line may carry text and paths the labeler chose, and the transcript path names the project and this machine's folders.`, where a `read_failed` line adds `| error: <first line of the errored result>` before the transcript. The fields follow these rules:
+- The call is the first barred call, or the Read whose result errored, in the earliest transcript among those batches. It names the call's file path or path when it has one, else its pattern.
+- Each item from a transcript record is flattened and cut to 200 characters.
+- The transcript path is flattened and not cut, since a cut path cannot be opened.
+
+These lines are not dispatch lines.
+
 - The engineer, not the command, judges from the line whether a denial caused it. A denial by the read guard, a permission rule, a declined permission prompt or a hook is the engineer's to resolve in their own terminal. A copy or rename is no way past a denial.
 - On a `barred_call` line, treat any credential the barred call returned as exposed in the transcript the line names, and rotate it. It may also sit in the dispatching session's transcript, since the labeler's whole return reaches that session as the Agent tool's result.
 - A `barred_call` line names only the earliest transcript among its `n` batches. The other labelers' transcripts for those batches, in the same `subagents` folder when one session dispatched them, may hold barred calls and credentials the same way. The session reads none of them.
