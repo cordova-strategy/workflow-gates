@@ -19,6 +19,7 @@ from ._pr_cost_helpers import (
     _sample_pr_cost_row,
     _stub_repo_slugs,
 )
+from ._pr_cost_record_helpers import _stub_merged_prs
 from ._transcript_archive_helpers import (
     UNREADABLE_CAUSE,
     build_archive_home,
@@ -166,10 +167,7 @@ class TestPrCostArchive:
         build_archive_home(tmp_path, monkeypatch, "empty")
         _live_session(roots[0])
         ledger_bytes = _seed_ledger(roots[0].parent)
-        call_log: list[list[str]] = []
-        monkeypatch.setattr(
-            subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")], call_log=call_log),
-        )
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
         parsed_reads = spy_on_parsed_reads(monkeypatch)
         if run_shape == "single-account-record":
             args, scanned_roots = _pr_cost_args(record=True), roots[:1]

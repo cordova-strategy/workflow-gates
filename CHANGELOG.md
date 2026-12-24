@@ -6,6 +6,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A new name-only skill, `/correction-labels`, and a new `transcript-analysis.py correction-labels` subcommand label the exchanges that `correction-candidates` extracted, with read-only `Explore` subagents that follow the skill's own labeler rules.** The skill labels every machine's candidate files in one pass on one machine, and `docs/transcript-analysis.md` § "correction-labels" is its reference. An armed data-file read guard stops it, since the guard would deny the labeler's Read.
+  - The subcommand has three actions. `plan` lists the batches to dispatch, `report` prints act counts and pages of leads, and `sample` runs a small blind check of the labels.
+  - The skill file is live on `git pull`, as `README.md` § "Updating after git pull" says for a new file nested under a directory `~/.claude` already links.
+  - On the legacy per-file stow layout, re-run `./install.sh`, since the `transcript_analysis` package gains modules that `cli.py` and several existing modules import.
 - **`marker.sh resume ready-for-review` re-activates the ready-for-review push release of a `/ready-for-review` run whose active-bypass marker lapsed mid-run, only while this session's run is open and a clean cumulative review matches the current cumulative diff, a review that may predate the run.**
   - `activate ready-for-review` now writes a run record, which `deactivate ready-for-review` removes. While the record exists and the marker is not live, `activate` exits 3 and names `resume`.
   - The push deny of `require-ready-for-review.sh` names `resume` for a run that is mid-way. `enforce-marker-script-shape.sh` accepts the new shape and bars it to the agents it bars from `activate`, and `settings.json` pre-approves it.
@@ -19,6 +23,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`pr-cost --record` no longer calls `gh pr view` for a PR it will skip as already captured or merged too recently, when that PR is the only same-repository merged PR on its head name.** A PR skipped this way no longer prints an `enriching PR` line. An already-captured `ok` row under an older review-round rule that the fresh scan reproduces still gets a `gh pr view` call (the re-record exception), and is skipped afterwards if that call fails. Skip lines and exit codes are unchanged.
 - **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module other than `conftest.py` or `helpers.py`, and the code-file-size and ticket-reference checks. It prints the paths it leaves to CI.
   - One run takes at most 50 selected test files, edited tests first. It refuses a directory argument, a `.py` path that names no file, and more than 50 named files.
   - A run that cannot read git exits non-zero and prints the cause.
