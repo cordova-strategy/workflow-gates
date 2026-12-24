@@ -6,7 +6,7 @@
 
 ## Why
 
-A hand-marked sample of past findings, read privately by the owner, showed review rounds spent on findings the owner would not fix in that PR. One recurring kind asked a text to state what its reader already had. Fixing it would break the repo's own prose rules. No closed-list criterion fit it, so the default ADDRESS applied. The record states direction only: no counts, item text or per-project detail publish, because the sample came from private engagement findings.
+A hand-marked sample of past findings, read privately by the owner, showed review rounds spent on findings the owner would not fix in that PR. One kind asked a text to state what its reader already had. Fixing it would break the repo's own prose rules. No closed-list criterion fit it, so the default ADDRESS applied. The record states direction only: no counts, item text or per-project detail publish, because the sample came from private engagement findings.
 
 ## Why this shape
 
@@ -14,16 +14,16 @@ A hand-marked sample of past findings, read privately by the owner, showed revie
 - The criterion's conditions are in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". Its required quote is the evidence per finding, as the `declared:` quote is for criterion 3.
 - Each excluded shape comes from this repo's own record of what the exit rule missed.
 - Duplication stays ADDRESS, by the owner's choice.
-- The "Small" / "quick" / "cosmetic" / "non-blocking" / "advisory" bullet in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition" is unchanged, so size and merge-blocking severity remain non-axes. Its "Informational only" / "FYI" bullet already lets a criterion that genuinely applies override it.
+- Size and merge-blocking severity are not disposition axes, per the "Small" / "quick" / "cosmetic" / "non-blocking" / "advisory" bullet in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". A criterion that genuinely applies overrides that file's "Informational only" / "FYI" bullet.
 
 ## What it does not do
 
-- It adds no clause for threat-model findings. It is not known whether criteria 3 and 5 now reach them. That is measured first.
+- It adds no clause for threat-model findings. It is not known whether criteria 3 and 5 reach them. That is measured first.
 - It does not cover findings that rest only on small harm. A real but minor defect would be deferred with them.
 - It does not make the rows invisible. A deferred row still renders in the PR body, and a repeat at the same unchanged site carries without a stop.
 
 ## Check before relying on it
 
-The challenge step is the backstop against a lenient reading of "the reader already has it". The ledger checks only the criterion's name. A replay of past challenge prompts under the old and new wording is the test, with these stops set before the run: stop if the new text defers any finding the owner marked a fix, and stop if the current text defers about as many rows as the new text.
+The challenge step is the backstop against a lenient reading of "the reader already has it". The ledger checks only the criterion's name. A replay of past challenge prompts under the closed list without criterion 6 and under the closed list with it is the test, with these stops set before the run: stop if the list with criterion 6 defers any finding the owner wants fixed, and stop if the list without criterion 6 defers about as many rows as the list with it.
 
 The replay's outputs follow `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact".

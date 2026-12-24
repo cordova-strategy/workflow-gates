@@ -40,8 +40,9 @@ _DISPOSITION_CHALLENGE_RECORD_PATH = (
 _PLAN_ARCHITECT_MODE_SELECTION_HEADING = "## Mode selection"
 
 # The whole disposition-challenge region, pinned by exact equality so any edit to it is a
-# visible change to this constant. The mid-sentence "- " tokens are SKILL.md's list markers
-# for the region's verdict and outcome bullets after whitespace collapse, not typos.
+# visible change to this constant. The mid-sentence "- " tokens are SKILL.md's list markers,
+# nested ones included, after whitespace collapse, not typos. The pin is blind to nesting
+# depth, so a dedented sub-bullet passes it.
 _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "**Once dispositions are tagged, outside a `/review-pr` pass, this rule "
     "applies when any ADDRESS or DEFER is the orchestrator's own decision.** "
@@ -71,8 +72,8 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "outside the opening run has no verdict. Then, per row of its return: - "
     "**`<n>. uphold`** keeps the row. When a `Row <n>:` line after the opening "
     "run gives an upheld DEFER row a criterion, re-check the finding against it, "
-    "reading it only from there. If it holds, log the row's `--defer-criterion` "
-    "and `--rationale` from that line. If it fails, the row has no verdict. A "
+    "reading it only from there. - Holds: log the row's `--defer-criterion` "
+    "and `--rationale` from that line. - Fails: the row has no verdict. - A "
     "loaded project layer's route wins over the architect's criterion. "
     "- **`<n>. flip`.** Re-evaluate the row once "
     "under the rules above and a loaded project layer's bar from DEFER, with the "
@@ -124,9 +125,9 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "rationale names another criterion or an invalid reason, uphold. Put a "
     "`Row <n>:` line for that row after the verdict lines. It names the "
     "criterion the finding meets and what that criterion's rationale must "
-    "quote. A finding that the enforcement-invariant rule or a loaded project "
-    "layer bars from DEFER meets no criterion, so never uphold it by "
-    "relabelling: flip it. "
+    "quote. Flip, never uphold by relabelling, a finding that the "
+    "enforcement-invariant rule or a loaded project layer bars from DEFER, "
+    "because it meets no criterion. "
     "Then give each flip's argument, concrete "
     "enough for the dispatching session to re-evaluate the row against, and "
     "name what you did not verify. End with no `Stance:` line, because only a "
