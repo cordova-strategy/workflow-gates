@@ -13,13 +13,12 @@ A hand-marked sample of past findings, read privately by the owner, showed revie
 - It is one deny-list entry with evidence per finding, and ADDRESS stays the default. The declined exit rule was an allow-list: fix only three classes and defer the rest.
 - The criterion's conditions are in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". Its required quote is the evidence per finding, as the `declared:` quote is for criterion 3.
 - Its exclusions follow the four findings that the exit rule would have skipped and the owner wanted fixed, listed in `docs/design-decisions/defect-class-exit-rule.md` § "What the hand check found".
-- Duplication stays ADDRESS, by the owner's choice.
-- Size and merge-blocking severity are not disposition axes, per the "Small" / "quick" / "cosmetic" / "non-blocking" / "advisory" bullet in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition". A criterion that genuinely applies overrides that file's "Informational only" / "FYI" bullet.
+- A finding that asks to remove prose duplicated elsewhere stays ADDRESS: criterion 6 excludes a dedupe fix, by the owner's choice.
 
 ## What it does not do
 
 - It adds no clause for threat-model findings. It is not known whether criteria 3 and 5 reach them.
-- It does not cover findings that rest only on small harm. Covering them would defer a real but minor defect, so the criterion stays out of that ground.
+- It does not cover findings that rest only on small harm (see the "Small" / "quick" bullet in `claude-skills/skills/code-review/SKILL.md` § "Finding disposition"). Covering them would defer a real but minor defect, so the criterion stays out of that ground.
 - It does not make the rows invisible. A deferred row still renders in the PR body, and a repeat at the same unchanged site carries without a stop.
 
 ## Check before relying on it
