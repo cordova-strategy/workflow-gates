@@ -227,9 +227,9 @@ class TestCopyParity:
 
     @pytest.mark.parametrize("copy", _FLOOR_COPY_PARAMS)
     def test_call_line_and_return_are_the_pinned_text(self, copy: Path) -> None:
-        """Only a text pin catches a call site that passes literal numbers or
-        a parsed `$BASH_VERSION`: on the Ubuntu CI job, whose bash equals the
-        floor, no behavioral test can tell those from `BASH_VERSINFO`."""
+        """On the Ubuntu CI job, whose bash equals the floor, a call site
+        passing the floor's literal numbers behaves like one that reads
+        `BASH_VERSINFO`, so only the text pin catches it."""
         text = _normalized(copy.read_text())
         assert text.count(_CALL_LINE) == 1, f"{copy.name}: expected exactly one pinned call line"
         invocations = re.findall(r"\b_bash_version_meets_floor (?!\()", text)
@@ -506,8 +506,8 @@ class TestCallersStopWhenConfigShFails:
 
 @requires_sub_floor_bash
 class TestCopiesUnderARealBelowFloorBash:
-    """A bash below the floor also returns 1 for a syntax error in a sourced file,
-    so `test_sourcing_returns_1` does not show that a copy parses."""
+    """bash 3.2.57 returns 1 for a syntax error in a sourced file,
+    so under it `test_sourcing_returns_1` does not show that a copy parses."""
 
     @pytest.mark.parametrize("copy", _FLOOR_COPY_PARAMS)
     def test_sourcing_returns_1(self, copy: Path) -> None:
