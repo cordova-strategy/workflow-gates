@@ -78,6 +78,19 @@ With a diff:
 - A plan file under `.claude/plans/` that appears in a diff is out of scope, because `/plan-review` already reviewed its prose.
 - A label a plan defines is still PR-defined terminology in the diff's non-plan files.
 
+## Trim pass
+
+With a diff, before the per-site angles, review the in-scope documentation the change added or lengthened, as one set: README and docs files, the changelog, docstrings and code comments. Instruction files and skill and agent bodies are not part of this pass.
+
+1. List every added or lengthened passage.
+2. Delete a passage written for someone holding output or data produced before this change, even when that reader needs it. A changelog entry instead keeps only its first line, what users can no longer rely on, and any step they must take. Where a written rule in the repository requires a passage where it is, keep it, quote the rule, and cut it to the least that meets it.
+3. Of the passages left, group those that say the same thing, and keep one of each group per file.
+4. Delete what the reader of that place already gets from the code, the output, or another passage you keep.
+5. Keep the rest only if the reader of that place needs it there: what something does for them, how to use it, what it does not do that they might rely on, or why the code is as it is or what must stay true, when the code cannot show it. Cut it to that.
+6. Add no new facts and move none: no passage you keep, the changelog entry included, gets longer or takes in text from another passage. Make no cut that leaves a statement false unless shortening that statement fixes it.
+
+Report each passage you delete or shorten as a Comment verbosity finding, with the text that remains as its fix. Neither a step users must take nor a reference from another passage keeps a passage that step 2's first sentence deletes; name in the cut's finding any such step that no kept passage states.
+
 ## Core review angles
 
 Each angle below is a rule from the CLAUDE.md sections the opening paragraph
@@ -90,6 +103,8 @@ description's job instead of the code's. Separate sentences that each
 carry a distinct fact are not verbosity. Paragraph readability judges how
 those sentences are arranged. Flag the site and give the
 compression: one sentence per distinct fact, keeping every fact.
+On a passage the Trim pass covered, that pass decides this angle instead, and
+its cut may delete a fact.
 
 **Multi-fact comment structure** — several independent, non-obvious facts
 chained into one run-on sentence via semicolons, dashes, and
@@ -264,9 +279,9 @@ present before what it leaves out.
      plan outside the quoted text the Scope section's plan rule excludes,
      against the three angles that rule names. Then walk the whole plan, all but
      the engineer's quoted words, for Comment text in a plan.
-   - With a diff, walk every added or modified comment and every added or
-     substantially rewritten durable-doc paragraph against every angle
-     above.
+   - With a diff, run the Trim pass first. Then walk every added or modified
+     comment and every added or substantially rewritten durable-doc paragraph,
+     as the pass's cuts leave them, against every angle above.
 
    A single site can carry more than one finding. Check each concrete fix
    against every other angle in scope for the input before reporting it. A

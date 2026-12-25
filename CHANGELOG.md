@@ -26,6 +26,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The prose reviewer, `comment-discipline-reviewer`, now judges the documentation a diff adds as one set and asks to delete or shorten what each place's reader doesn't need.**
+  - In docs, docstrings and code comments, it also asks to delete text written for someone holding output or data from before the change, even when that reader needs the text, the text holds a step they must take, or another passage refers to it. Where a written rule in the repository requires that text there, it asks to cut it to the least the rule requires.
+  - `/code-review` no longer asks for an in-code comment when it defers an edge case below current scale.
 - **`/correction-labels` never asks the folder's sync and backup question, and the `correction-candidates` runbook skips it only for an owner-only default folder.** The runbook also no longer asks, on every run, whether the read guard is armed or each transcript root's path. It reuses `$HOME/correction-candidates` when only its owner can open it.
   - The runbook's families confirmation and the skill's go-ahead now also accept the folder. The runbook's notice that it neither asked nor checked about sync or backup appears only when step 2 reused the folder.
   - The cross-check now also runs before the extraction, so a live transcript it cannot read stops the run before any raw text is written. The transcript archive is not covered.
