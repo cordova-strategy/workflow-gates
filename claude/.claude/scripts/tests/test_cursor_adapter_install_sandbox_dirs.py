@@ -1,7 +1,4 @@
-"""The directories cursor-adapter.py's sandbox grant lists, written by identity consumers and by ready-for-review-run.py.
-
-ready-for-review-run.py reads no session identity.
-"""
+"""The directories cursor-adapter.py's sandbox grant lists, written by identity consumers and by ready-for-review-run.py."""
 
 from __future__ import annotations
 

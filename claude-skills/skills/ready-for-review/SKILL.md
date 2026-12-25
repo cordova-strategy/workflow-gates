@@ -137,7 +137,10 @@ With a PR open, launch the CI watch now (see "CI watch (out-of-band)" below), wh
 **Do NOT write the completion marker if:**
 
 - Any halt-on-fail step (1, 2, 3, 4, 6) left a finding unresolved this session (a DEFERred or SETTLED finding counts as resolved).
-- Any of steps 1–6 did not run, or ended in an outcome its own text does not define as complete. Short of full execution, only these are complete: `no-executable-code`, `no-commands`, `cache-hit`, `no-skills`, `in-sync`, and `drafted` if `gh pr view --json state`, run now, shows no open PR. On any error but `no pull requests found`, retry once, then withhold. With no PR open, step 5 also needs a reported `BODY_FILE:` path to an existing, non-empty file.
+- Any of steps 1–6 did not run, or ended in an outcome its own text does not define as complete.
+  - Short of full execution, only these are complete: `no-executable-code`, `no-commands`, `cache-hit`, `no-skills`, `in-sync`, and `drafted` if `gh pr view --json state`, run now, shows no open PR.
+  - On any `gh` error but `no pull requests found`, retry once, then withhold.
+  - With no PR open, step 5 also needs a reported `BODY_FILE:` path to an existing, non-empty file.
 - After any `gh` check, directly before the write, `next` does not print `STATE: record`.
 - A dispatched subagent never writes this marker; it reports to its caller.
 - The user asked you to present findings without finishing the gate.
@@ -154,7 +157,7 @@ Otherwise, record the completed gate:
 
 Skip if PR found in step 1 or open in step 7. Halt if no remote tracking — "Branch is not pushed. Push with `git push -u origin <branch>` then re-run." The body is step 5's file; this step composes none of its own. Compose a one-line summary of what the change does, leaving out the `<TICKET-ID>`, which the script prepends. Use only A-Z a-z 0-9 . _ : - and space, and keep the summary within 70 characters together with the `<TICKET-ID>: ` prefix when step 1 found one. Run `python3 ~/.claude/scripts/pr-create-preflight.py create '<path>' '<summary>'`, writing step 5's reported path and the summary each as one single-quoted literal word, with any `'` in the summary written as `'\''` so the shell passes the summary to the script unchanged. It builds the title from the summary and checks the title, the path and the file it names. Rewrite the summary inside that character set and run this command again for a fresh `TITLE` line, instead of halting, when it stops with `not-plain-word` and a sentence that names the title. Unless it exits 0 and prints a `TITLE` line, halt with every `REASON` line, or the command's error if it printed none, and open no PR. Otherwise open the PR with `python3 ~/.claude/scripts/pr-create-preflight.py create '<path>' '<summary>' && gh pr create --title '<title>' --body-file <path>`, as one Bash call, with the same summary literal as the command that printed the title. When step 6 printed `Base branch: <name>`, add `--base "<name>"` to the `gh pr create` half. Write the `TITLE` line's value, the summary, the `--base` name when one is added, and the same path as **literal text** — not a `$VAR` or a command substitution holding any of them. `gh pr create --body-file` is scanned by a redaction gate that resolves the flag's argument statically; a shell variable is opaque to that scan, so it fails closed and refuses the call. Every attempt runs that whole call, never its `gh` half alone, including a retry after a denial, a failure or a rewrite of the body file. A stop it prints halts as above. When the redaction gate denies the chained call by listing tracker IDs or blocklist entries that all appear in the summary, rewrite the summary without them and run the preflight command again for a fresh `TITLE` line. Keep each term that any such denial in this step listed out of every rewrite, rather than respelling it. Halt with any other denial of the preflight command or the chained call.
 
-Confirm the body landed by re-fetching with `gh pr view`, capture the PR number, and once that re-fetch succeeds run the PR-open path in `code-review/SKILL.md` § "Review-findings persistence" with that number. A failed re-fetch, a failed `render`, or a failed or denied `gh pr edit` is a blocking stop per `code-review/SKILL.md` § "Review-narrative ledger": name the PR number, say it exists without the block, and neither launch the CI watch nor report ready. Otherwise launch the CI watch now (see "CI watch (out-of-band)" below).
+Confirm the body landed by re-fetching with `gh pr view`, capture the PR number, and once that re-fetch succeeds run the PR-open path in `code-review/SKILL.md` § "Review-findings persistence" with that number. A failed re-fetch, a failed `render`, or a failed or denied `gh pr edit` is a blocking stop per `code-review/SKILL.md` § "Review-narrative ledger": name the PR number, say it exists without the block, and neither launch the CI watch nor report ready. Otherwise launch the CI watch now.
 
 Create it ready for review, not `--draft`: this gate has already verified the work. A plan or handoff file saying "open a draft PR" recorded a prior agent's default, not the engineer's instruction — reserve draft for genuinely incomplete work.
 
@@ -169,7 +172,7 @@ Removes only this session's file. Only `deactivate` removes the empty run record
 
 ## Completion
 
-Summarize for the user, then signal the branch ready for human review only if `record` is `written`:
+Signal the branch ready for human review only if `record` is `written`. First, summarize for the user:
 
 - Verification: commands run and their results, or "skipped — cache hit." If local tests ran only a subset and CI is unresolved, report "local subset passed."
 - Code review: findings fixed, "none," or "skipped — cache hit."

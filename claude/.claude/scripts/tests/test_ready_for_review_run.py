@@ -1,9 +1,4 @@
-"""Tests for ready-for-review-run.py, the state machine for one /ready-for-review run.
-
-- The table tests call the script's transition and render functions in-process.
-- The command tests run `main` in-process against a scratch git repository.
-- One walk runs the script itself, and the settings tests tie its commands and the skill's path to the allow entries.
-"""
+"""Tests for ready-for-review-run.py, the state machine for one /ready-for-review run."""
 from __future__ import annotations
 
 import hashlib
@@ -190,7 +185,7 @@ def _isolated_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture(scope="module")
 def script():
-    """The script as a module. Loading inside a fixture makes a missing script fail each test, not collection."""
+    """Loading inside a fixture makes a missing script fail each test, not collection."""
     return load_run_script()
 
 
@@ -223,8 +218,6 @@ def invoke(script, config: Path, repo: Path, capfdbinary: pytest.CaptureFixture)
 
 @pytest.fixture
 def succeed(invoke):
-    """Runs one command that must succeed and returns its printed lines."""
-
     def _succeed(*argv: str) -> list[str]:
         status, out, err = invoke(*argv)
         assert (status, err) == (0, ""), out
@@ -235,8 +228,6 @@ def succeed(invoke):
 
 @pytest.fixture
 def reach(succeed):
-    """Opens a new run and reports until it is at `state`."""
-
     def _reach(state: str) -> None:
         lines = succeed("start")
         for reported_state, event in _reports_to(state):
@@ -262,14 +253,12 @@ def _refused(reason: str) -> tuple[int, str, str]:
 
 
 def _step_heading(step: int | None) -> str:
-    """The SKILL.md heading for a step number, or for None the heading after step 9's."""
     headings = re.findall(r"^## (.+)$", _SKILL_MD.read_text(), re.MULTILINE)
     numbered = {int(heading.split(".")[0]): heading for heading in headings if heading[0].isdigit()}
     return headings[headings.index(numbered[9]) + 1] if step is None else numbered[step]
 
 
 def _block(state: str, *outcomes: str) -> list[str]:
-    """Every line the script prints for `state`, with `outcomes` as its earlier states' events."""
     step, events = _EXPECTED_TABLE[state]
     return [
         f"STATE: {state}",

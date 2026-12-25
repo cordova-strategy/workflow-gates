@@ -864,22 +864,17 @@ class TestReadyForReviewStep6BehindBaseRule:
 
 _READY_FOR_REVIEW_STEP7_HEADING = "## 7. Record gate completion"
 
-# Step 7's "Do NOT write the completion marker if" bullets, from
-# ready-for-review/SKILL.md: the halt-on-fail step list, the closed list of
-# events that count as complete without full execution (whose last sentence
-# is the body-file condition), the run-not-at-record case, the
-# dispatched-subagent rule and the nothing-to-gate case.
 _PINNED_COMPLETION_MARKER_HALT_STEP_LIST_CLAUSE = (
     "Any halt-on-fail step (1, 2, 3, 4, 6) left a finding unresolved this "
     "session (a DEFERred or SETTLED finding counts as resolved)."
 )
 _PINNED_COMPLETION_MARKER_CLOSED_COMPLETE_OUTCOMES_CLAUSE = (
     "Any of steps 1–6 did not run, or ended in an outcome its own text does "
-    "not define as complete. Short of full execution, only these are complete: "
+    "not define as complete. - Short of full execution, only these are complete: "
     f"`{_run_script.Event.NO_EXECUTABLE_CODE}`, `{_run_script.Event.NO_COMMANDS}`, "
     f"`{_run_script.Event.CACHE_HIT}`, `{_run_script.Event.NO_SKILLS}`, `{_run_script.Event.IN_SYNC}`, and "
-    f"`{_run_script.Event.DRAFTED}` if `gh pr view --json state`, run now, shows no open PR. On any error but "
-    "`no pull requests found`, retry once, then withhold. With no PR open, step 5 also needs a reported "
+    f"`{_run_script.Event.DRAFTED}` if `gh pr view --json state`, run now, shows no open PR. - On any `gh` error "
+    "but `no pull requests found`, retry once, then withhold. - With no PR open, step 5 also needs a reported "
     "`BODY_FILE:` path to an existing, non-empty file."
 )
 _PINNED_COMPLETION_MARKER_NOT_AT_RECORD_CLAUSE = (
@@ -893,12 +888,7 @@ _PINNED_COMPLETION_MARKER_NOTHING_TO_GATE_CLAUSE = "The branch has no PR and no 
 
 
 class TestReadyForReviewCompletionMarkerHaltStepList:
-    """Pin step 7's "Do NOT write the completion marker if" bullets against
-    the live SKILL.md text: the halt-on-fail step numbers, the closed list of
-    events that count as complete with its body-file condition, the
-    run-not-at-record case, the dispatched-subagent rule and the
-    nothing-to-gate case.
-    """
+    """Pin step 7's "Do NOT write the completion marker if" bullets, all but the one on a user who asks only for findings."""
 
     @pytest.mark.parametrize(
         "pinned_clause",
@@ -936,8 +926,8 @@ _READY_FOR_REVIEW_COMPLETION_HEADING = "## Completion"
 
 def test_completion_signals_ready_only_after_a_written_record() -> None:
     pinned_text = (
-        "Summarize for the user, then signal the branch ready for human review only if "
-        f"`{_run_script.State.RECORD}` is `{_run_script.Event.WRITTEN}`:"
+        "Signal the branch ready for human review only if "
+        f"`{_run_script.State.RECORD}` is `{_run_script.Event.WRITTEN}`. First, summarize for the user:"
     )
     _assert_pinned_clause_right_bounded(
         pinned_text,

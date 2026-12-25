@@ -21,7 +21,7 @@ Output keys: STATE, STEP, EVENT, OUTCOME, REPLACED, REASON
 Reason codes: no-run, unreadable-run, unwritable-run, not-on-branch, git-failed, new-commit, wrong-state,
 wrong-event, dirty-tree. Exit 1 prints the code internal-error, and exit 2 the code usage.
 Every REASON sentence is fixed text, so none echoes a branch name, a path or git's error text. The one exception is
-internal-error, which carries the exception's type name. Git's stderr is captured, never relayed.
+internal-error, which carries the exception's type name.
 
 Exit status:
 - 0: the state prints.
@@ -352,7 +352,6 @@ class Refusal(Exception):
 
 
 def at_commit(run: Run, head: str) -> Run:
-    """The run as it stands at `head`: back at `verify` when `head` has left the run's commit."""
     if run.state == State.PRECONDITIONS or run.commit == head:
         return run
     events = dict(run.events)
@@ -432,7 +431,6 @@ def _run_file() -> Path:
 
 
 def _parse_run(data: object) -> Run | None:
-    """The run `data` describes, or None when any field is outside its closed shape."""
     if not isinstance(data, dict) or data.keys() != _RUN_FIELDS:
         return None
     version, state, commit, events = data["version"], data["state"], data["commit"], data["events"]
