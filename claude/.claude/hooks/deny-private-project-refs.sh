@@ -75,8 +75,9 @@
 # - For mutating `gh api` calls — explicit `-X` / `--method`
 #   POST/PATCH/PUT/DELETE (in any of `-X POST`, `-X=POST`, `-XPOST`,
 #   `--method POST`, `--method=POST` forms) OR an implicit-POST call
-#   that gh auto-promotes whenever any `-f` / `-F` / `--field` /
-#   `--raw-field` / `--input` flag is supplied — scans the command
+#   that gh auto-promotes whenever a `-f` / `-F` / `--field` /
+#   `--raw-field` / `--input` flag is supplied as its own word or in its
+#   `=` form (a bundled or attached spelling does not arm it) — scans the command
 #   string (which already contains any `-f body="..."` /
 #   `-F body="..."` literal field values), reads any `--input <path>`
 #   JSON body file, AND reads any `-f key=@<path>` / `-F key=@<path>`
@@ -228,6 +229,45 @@
 # - A private tracker key equal to any OSS_ALLOWLIST prefix passes the tracker-ID
 #   scan, and the opt-in blocklist is its only backstop; see
 #   `docs/private-project-redaction.md` § "What to put in the file (and what NOT to)".
+# - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+# - The cut residual's classes (odd heredoc delimiters, a heredoc inside backticks,
+#   an extglob holding `${ cmd; }`, standard input fed to an interpreter, the
+#   backslash-newline hides, and the flush-comment class of a `#` with no
+#   whitespace after a word part) can show shfmt's tree a command other than the one
+#   bash runs, so a file or standard input they hide is neither read nor rejected
+#   and its content goes unscanned.
+#   Each is a command construction a cooperative agent does not write, which the cooperative tier waives.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+# - A file whose name equals the fixed placeholder an expansion becomes is scanned
+#   in place of the variable's real target.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
+# - A continuation split of the gated command word or subcommand, such as
+#   `git \<newline>commit` or `gh \<newline>pr create`, allows before the parse runs.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+# - A gated command inside a quoted string a builtin evaluates as shell, such as
+#   `eval` or `bash -c`, sits in a word no parser reads.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+# - A flag and path that bash joins only at run time, such as an array that ends
+#   in the flag, are neither read nor rejected and their content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Run-time argument".
+# - A flag built by brace expansion, such as `{-F,/path}`, stays one word in shfmt's
+#   tree, so its file is neither read nor rejected and its content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+# - A shfmt that stops writing a key a valid command can omit, or that writes the
+#   same words another way, can leave a flag unread without any gate denying.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
+# - These spellings are not matched, so a file passed by one is neither read nor
+#   rejected and its content goes unscanned:
+#     - A `gh api` field key that is not letters, digits and underscores starting
+#       with a letter or underscore, such as a variable, nested, array,
+#       hyphenated or dotted key. Only this gate extracts `gh api` field paths.
+#     - A bundled or attached short source flag on `git commit`, `gh pr`,
+#       `gh issue` and `gh api`, such as `-sF msg.txt` or `-Fbody.md`.
+#     - A `gh api` call whose only body flags are bundled or attached, such as
+#       `gh api -Fbody=@f` with no explicit write method. The gate does not gate it
+#       at all, so its inline field values go unscanned too.
+#   A cooperative agent does not write these field keys or calls, which the cooperative tier waives.
 #
 # Deliberate scope: user-local private-projects blocklist.
 # ---------------------------------------------------------

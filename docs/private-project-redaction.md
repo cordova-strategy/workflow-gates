@@ -24,9 +24,10 @@ and a mutating `gh api` call, the target is the command's own text plus any
 referenced-file contents: `--body-file`/`--template` (or `-F`/`-T`) for
 `gh pr`, `--input` or a `-f`/`-F key=@path` field value for `gh api`. For
 `gh issue create`/`gh issue comment`/`gh issue edit`, the target is the
-command's own text plus any `--body-file` (or `-F`) referenced-file
-contents — the same extractor `gh pr` uses, since `gh issue` shares that
-flag shape but has no `--template`/`-T` flag. Because the command's own
+command's own text plus the contents of a file `--body-file` or `-F` names,
+read by the extractor `gh pr` uses. `gh issue create`'s `-T`/`--template`
+takes a template name, which that extractor reads as a path, so a template
+name denies unless a readable regular file has that name. Because the command's own
 text is in scope, a `cd`-into-a-home-rooted-path prefix chained into the same
 Bash call as the gated command self-matches the home-rooted-path detector
 below even when the diff and message are clean — run the `cd` as its own

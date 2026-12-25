@@ -194,9 +194,10 @@
 #  - GNU grep 3.11 drops an added line holding a byte that is invalid in the
 #    hook's locale encoding, so a credential on such a line is not scanned.
 #    Other greps (BSD/macOS) are unverified.
-#  - Git's attached short form (`-Fpath`, `-F-`) is not recognised as a
-#    message source, so this hook allows it without scanning the file or
-#    rejecting the stdin source. deny-invisible-commit-content.sh allows it too.
+#  - Git's attached short form (`-Fpath`, `-F-`) and bundled short form
+#    (`-sF msg.txt`) are not recognised as a message source, so this hook
+#    allows either without scanning the file or rejecting the stdin source.
+#    deny-invisible-commit-content.sh allows the attached form too.
 #  - Git's unambiguous long-option abbreviations (`--fil=path`, `--fil=-`)
 #    are likewise allowed by both hooks without a scan or a stdin rejection.
 #  - A commit alias (`git config alias.ci commit`, then `git ci -m x`) is not
@@ -214,6 +215,34 @@
 #    that `_lib_commit_fragment_has_worktree_target` does not classify.
 #  - The fix for the command-line-parsing gaps above is to scan the committed
 #    bytes rather than parse the command line.
+#  - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+#  - The cut residual's classes (odd heredoc delimiters, a heredoc inside
+#    backticks, an extglob holding `${ cmd; }`, standard input fed to an
+#    interpreter, the backslash-newline hides, and the flush-comment class of a
+#    `#` with no whitespace after a word part) can show shfmt's tree a command
+#    other than the one bash runs, so a file or standard input they hide is
+#    neither read nor rejected and its content goes unscanned.
+#    Each is a command construction a cooperative agent does not write, which the cooperative tier waives.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+#  - A file whose name equals the fixed placeholder an expansion becomes is
+#    scanned in place of the variable's real target.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
+#  - A continuation split of the gated command word or subcommand, such as
+#    `git \<newline>commit`, allows before the parse runs.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+#  - A gated command inside a quoted string a builtin evaluates as shell, such
+#    as `eval` or `bash -c`, sits in a word no parser reads.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+#  - A flag and path that bash joins only at run time, such as an array that
+#    ends in the flag, are neither read nor rejected and their content goes unscanned.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Run-time argument".
+#  - A flag built by brace expansion, such as `{-F,/path}`, stays one word in
+#    shfmt's tree, so its file is neither read nor rejected and its content goes unscanned.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+#  - A shfmt that stops writing a key a valid command can omit, or that writes
+#    the same words another way, can leave a flag unread without any gate denying.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
 #
 # The `-F`/`--file` unreadable-source and pseudo-file checks below run for every commit, armed or not — fail-closed on content the hook cannot verify, independent of which scan tier triggered the commit-detection path. They cover only the spellings the extractor recognises: spaced `-F path`, `--file path`, and `--file=path`.
 #

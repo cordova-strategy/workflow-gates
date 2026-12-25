@@ -43,6 +43,37 @@
 #   already-existing path.
 #   deny-pii-in-commits.sh's Known gaps bullet on a `-F <path>` message file
 #   holds the example shape.
+# - A bundled or attached short `-F` or `-T` on `gh pr`, such as `-Fbody.md`, is
+#   not matched, so its file is neither read nor rejected and its content goes
+#   unscanned.
+# - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+# - The cut residual's classes (odd heredoc delimiters, a heredoc inside
+#   backticks, an extglob holding `${ cmd; }`, standard input fed to an
+#   interpreter, the backslash-newline hides, and the flush-comment class of a
+#   `#` with no whitespace after a word part) can show shfmt's tree a command
+#   other than the one bash runs, so a file or standard input they hide is
+#   neither read nor rejected and its content goes unscanned.
+#   Each is a command construction a cooperative agent does not write, which the cooperative tier waives.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+# - A file whose name equals the fixed placeholder an expansion becomes is
+#   scanned in place of the variable's real target.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
+# - A continuation split of the gated command word or subcommand, such as
+#   `gh \<newline>pr create`, allows before the parse runs.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+# - A gated command inside a quoted string a builtin evaluates as shell, such
+#   as `eval` or `bash -c`, sits in a word no parser reads.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+# - A flag and path that bash joins only at run time, such as an array that
+#   ends in the flag, are neither read nor rejected and their content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Run-time argument".
+# - A flag built by brace expansion, such as `{-F,/path}`, stays one word in shfmt's
+#   tree, so its file is neither read nor rejected and its content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+# - A shfmt that stops writing a key a valid command can omit, or that writes
+#   the same words another way, can leave a flag unread without any gate denying.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
 
 # grep -q reads a here-string, never a pipe: see test_no_pipe_into_early_exit_grep in hooks/tests/test_hook_alignment.py.
 set -uo pipefail
