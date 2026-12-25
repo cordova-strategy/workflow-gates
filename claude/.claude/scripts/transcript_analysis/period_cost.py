@@ -21,13 +21,14 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
 from transcript_analysis import (
     archived_sessions,
     corpus,
     cost,
+    cwd_scope,
     gh_cli,
     input_checks,
     pr_cost_ledger,
@@ -200,23 +201,6 @@ def _account_source() -> str:
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def _conventional_worktree_main_checkout(path: str) -> str | None:
-    """The main checkout for the last `.claude/worktrees/<name>` segment of an absolute path at or under one, or None."""
-    if not os.path.isabs(path):
-        return None
-    parts = PurePosixPath(path).parts
-    for index in range(len(parts) - 3, 0, -1):
-        if parts[index] == ".claude" and parts[index + 1] == "worktrees":
-            return str(PurePosixPath(*parts[:index]))
-    return None
-
-
-def _valid_cwd(rec: dict) -> str | None:
-    """A record's `cwd` when it is a string holding an absolute path, else None."""
-    cwd = rec.get("cwd")
-    return cwd if isinstance(cwd, str) and os.path.isabs(cwd) else None
-
-
 def _record_blocks(rec: dict) -> list:
     message = rec.get("message")
     content = message.get("content") if isinstance(message, dict) else None
@@ -299,7 +283,7 @@ def _close_review_window(
     window.close_idx = close_idx
     window.fallback_close_kind = None if window.finished else close_kind
     inside = list(_main_thread_records(records, window.open_idx, close_idx))
-    window.window_directory = next((cwd for rec in inside if (cwd := _valid_cwd(rec)) is not None), None)
+    window.window_directory = next((cwd for rec in inside if (cwd := cwd_scope._valid_cwd(rec)) is not None), None)
     window.start_ts = next((ts for rec in inside if (ts := corpus._parse_ts(rec.get("timestamp"))) is not None), None)
     window.end_ts = next(
         (ts for rec in _main_thread_records(records, close_idx) if (ts := corpus._parse_ts(rec.get("timestamp"))) is not None),
@@ -366,7 +350,7 @@ def _session_anchor_index(records: Sequence[dict], ctx: scope._SessionBranchCont
         if bool(rec.get("isSidechain")):
             continue
         branch, timestamp = scope._timeline_entry(rec, ctx)
-        cwd = _valid_cwd(rec)
+        cwd = cwd_scope._valid_cwd(rec)
         if branch is not None and cwd is not None:
             index.setdefault((timestamp, branch), cwd)
     return index
@@ -381,7 +365,7 @@ def _anchor_directories(
     if bool(rec.get("isSidechain")):
         own = anchor_index.get((timeline_ts, timeline_branch)) if timeline_branch is not None else None
     else:
-        own = _valid_cwd(rec)
+        own = cwd_scope._valid_cwd(rec)
     run = ctx.pre_branch_run
     remapped = scope._attribute_pre_branch(timeline_branch, timeline_ts, run) != timeline_branch
     successor = anchor_index.get((run.boundary_ts, run.successor_branch)) if remapped and run is not None else None
@@ -694,7 +678,7 @@ def _resolve_directories(directories: Iterable[str], *, deadline: float) -> dict
         try:
             candidate: str | None = directory
             if not _directory_exists(directory):
-                main_checkout = _conventional_worktree_main_checkout(directory)
+                main_checkout = cwd_scope._conventional_worktree_main_checkout(directory)
                 candidate = main_checkout if main_checkout is not None and _directory_exists(main_checkout) else None
         except (OSError, ValueError):
             candidate = None

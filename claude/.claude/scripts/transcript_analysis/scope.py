@@ -43,7 +43,13 @@ from transcript_analysis.corpus import (
     _read_session_file_partitioned,
     iter_sessions,
 )
-from transcript_analysis.cwd_scope import AncestorCwdScope, ancestor_cwd_scope
+from transcript_analysis.cwd_scope import (
+    AncestorCwdScope,
+    BranchHomes,
+    _valid_cwd,
+    ancestor_cwd_scope,
+    head_turn_ran_in_branch_checkout,
+)
 
 
 def __getattr__(name: str) -> Path:
@@ -445,6 +451,7 @@ def _failed_transcript_read_is_gap(jsonl: Path) -> bool:
 def _iter_project_dir_sessions(
     project_dirs: Iterable[Path], include_subagents: bool, scan_gaps: Counter[str] | None,
     *, record_filter: Callable[[dict], bool] | None = None, prefilter: _BranchPrefilter | None = None,
+    on_unfiltered_records: Callable[[Path, list[dict]], None] | None = None,
 ) -> Iterator[tuple[Path, list[dict]]]:
     """Shared by both multi-root iterators (_iter_scoped_sessions, _iter_glob_scoped_sessions) and
     _scan_root_transcripts' ancestor count: lists each project
@@ -454,6 +461,8 @@ def _iter_project_dir_sessions(
     before the session's records are yielded. A session left with no record is not yielded.
     With a `record_filter`, a session whose read raises ValueError or RecursionError is skipped whole:
     the filtered directories can hold other repos' sessions, which must not abort this repo's run.
+    `on_unfiltered_records`, when given, receives a session's path and all its records, those the filter
+    drops included, just before the session is yielded.
 
     Calls corpus._read_session_file_partitioned directly instead of
     corpus.read_session_file, to tell an unreadable main file from a readable
@@ -487,8 +496,11 @@ def _iter_project_dir_sessions(
                 if scan_gaps is not None and _failed_transcript_read_is_gap(jsonl):
                     scan_gaps[_SCAN_GAP_SESSION_FILE] += 1
                 continue
-            records = [rec for group in groups for rec in group if record_filter is None or record_filter(rec)]
+            all_records = [rec for group in groups for rec in group]
+            records = [rec for rec in all_records if record_filter is None or record_filter(rec)]
             if records:
+                if on_unfiltered_records is not None:
+                    on_unfiltered_records(jsonl, all_records)
                 yield jsonl, records
 
 
@@ -618,6 +630,9 @@ def _iter_admitted_sessions(
         prefilter=prefilter,
     )
     if ancestor_scope is not None:
+        def keep_branch_homes(jsonl: Path, unfiltered_records: list[dict]) -> None:
+            ancestor_scope.branch_homes_by_transcript[jsonl] = _session_branch_homes(unfiltered_records)
+
         ancestor_candidates = [p for p in entries if p.name in ancestor_names]
         # Throwaway counter for a caller that keeps none: an ancestor entry need not hold anything of this repo's,
         # so one that cannot be stat'd is skipped instead of raising.
@@ -625,6 +640,7 @@ def _iter_admitted_sessions(
         yield from _iter_project_dir_sessions(
             _dedup_new_project_dirs(ancestor_candidates, visited_dirs, scan_gaps=stat_gaps),
             include_subagents, scan_gaps, record_filter=ancestor_scope.record_in_repo, prefilter=prefilter,
+            on_unfiltered_records=keep_branch_homes,
         )
 
 
@@ -1466,6 +1482,14 @@ class _PreBranchRun(NamedTuple):
     boundary_ts: float
 
 
+class _NamedRecords(NamedTuple):
+    """The timestamps and recorded names, in timestamp order, of one `cwd`'s main-thread records that carry a name
+    other than detached `HEAD`."""
+
+    timestamps: list[float]
+    names: list[str]
+
+
 class _SessionBranchContext(NamedTuple):
     """Per-session state every per-record --branches consumer attributes
     against; build it with _session_branch_context, once per session."""
@@ -1473,9 +1497,15 @@ class _SessionBranchContext(NamedTuple):
     branch_index: list[tuple[float, str]]
     index_timestamps: list[float]
     pre_branch_run: _PreBranchRun | None
-    # First non-empty main-thread gitBranch in file order; consulted only when
-    # branch_index is empty (no main-thread record carries a parseable timestamp).
+    # _main_thread_branch of the first tagged main-thread record in file order; consulted only
+    # when branch_index is empty (no main-thread record carries a parseable timestamp).
     untimed_main_branch: str | None
+    # The branches a detached-HEAD record can count toward.
+    branch_homes: BranchHomes
+    # Keyed by the `cwd` text exactly as recorded.
+    named_by_cwd: dict[str, _NamedRecords]
+    # A further test a detached-HEAD record must pass to count; None applies none.
+    record_in_repo: Callable[[dict], bool] | None
 
 
 def _branch_tag(rec: dict) -> str | None:
@@ -1485,20 +1515,21 @@ def _branch_tag(rec: dict) -> str | None:
     return tag if tag and isinstance(tag, str) else None
 
 
-def _session_branch_index(records: Sequence[dict]) -> list[tuple[float, str]]:
-    """Build one session's sorted (timestamp, gitBranch) index from its own
-    main-thread (non-sidechain) records — the timeline _timeline_entry
-    resolves every sidechain record's branch against.
+def _session_branch_index(records: Sequence[dict]) -> list[tuple[float, str, dict]]:
+    """Build one session's sorted (timestamp, gitBranch, record) index from its own
+    main-thread (non-sidechain) records — the source of the timeline _timeline_entry
+    resolves every sidechain record's branch against, and of the records
+    _branch_on_both_sides reads.
     Built fresh per session, from that session's records alone. Unlike
     cmd_review_trace's position-based carry-forward (see its docstring), this
     index is timestamp-ordered and per-session, so it can cross the
     main-file/subagents-subdirectory boundary. A record with no parseable
     timestamp cannot be placed in timestamp order and is excluded, and so is
     a record whose gitBranch is not a string.
-    Entries sort by (timestamp, branch name), so entries sharing a timestamp
-    order by branch name, not by file order.
+    Entries sort by (timestamp, recorded branch name), so entries sharing a
+    timestamp order by that name, not by file order.
     """
-    index: list[tuple[float, str]] = []
+    index: list[tuple[float, str, dict]] = []
     for main_rec in records:
         # Skipping sidechain records is a disclosure invariant:
         # every branch this index yields was recorded by the session's main thread.
@@ -1511,8 +1542,8 @@ def _session_branch_index(records: Sequence[dict]) -> list[tuple[float, str]]:
         main_ts = _parse_ts(main_rec.get("timestamp"))
         if main_ts is None:
             continue
-        index.append((main_ts, main_branch))
-    index.sort()
+        index.append((main_ts, main_branch, main_rec))
+    index.sort(key=lambda entry: entry[:2])
     return index
 
 
@@ -1560,27 +1591,116 @@ def _attribute_pre_branch(branch: str | None, ts: float | None, run: _PreBranchR
     return run.successor_branch
 
 
-def _session_branch_context(records: Sequence[dict]) -> _SessionBranchContext:
+def _session_branch_homes(records: Iterable[object]) -> BranchHomes:
+    """Every branch name on the session's main-thread records, setting aside every _branch_never_joins_a_pr name, each
+    with its home (see BranchHomes)."""
+    homes: BranchHomes = {}
+    for rec in records:
+        if not isinstance(rec, dict) or bool(rec.get("isSidechain")):
+            continue
+        tag = _branch_tag(rec)
+        if tag is None or _branch_never_joins_a_pr(tag):
+            continue
+        if homes.get(tag) is None:
+            homes[tag] = _valid_cwd(rec)
+    return homes
+
+
+def _named_records_by_cwd(index_entries: Sequence[tuple[float, str, dict]]) -> dict[str, _NamedRecords]:
+    named_by_cwd: dict[str, _NamedRecords] = {}
+    for entry_ts, tag, rec in index_entries:
+        cwd = _valid_cwd(rec)
+        if tag == _DETACHED_HEAD_BRANCH or cwd is None:
+            continue
+        named = named_by_cwd.setdefault(cwd, _NamedRecords([], []))
+        named.timestamps.append(entry_ts)
+        named.names.append(tag)
+    return named_by_cwd
+
+
+def _branch_on_both_sides(rec: dict, named_by_cwd: dict[str, _NamedRecords]) -> str | None:
+    """The one name carried by the named records nearest a turn, before and after it, in its own `cwd`, and by every
+    named record there sharing a timestamp with the turn or with either of those two. None when a side has no such
+    record, or these records carry more than one name."""
+    cwd = _valid_cwd(rec)
+    turn_ts = _parse_ts(rec.get("timestamp"))
+    if cwd is None or turn_ts is None or cwd not in named_by_cwd:
+        return None
+    timestamps, names = named_by_cwd[cwd]
+    first_at_turn = bisect.bisect_left(timestamps, turn_ts)
+    first_after_turn = bisect.bisect_right(timestamps, turn_ts)
+    if first_at_turn == 0 or first_after_turn == len(timestamps):
+        return None
+    start = bisect.bisect_left(timestamps, timestamps[first_at_turn - 1])
+    end = bisect.bisect_right(timestamps, timestamps[first_after_turn])
+    deciding_names = set(names[start:end])
+    return deciding_names.pop() if len(deciding_names) == 1 else None
+
+
+def _main_thread_branch(rec: dict, ctx: _SessionBranchContext) -> str | None:
+    """A main-thread record's branch before the pre-branch step: its own tag, except that a detached-HEAD record can
+    take a branch (docs/transcript-analysis.md, "Detached-HEAD attribution")."""
+    tag = _branch_tag(rec)
+    if tag != _DETACHED_HEAD_BRANCH:
+        return tag
+    if len(ctx.branch_homes) == 1:
+        (branch,) = ctx.branch_homes
+    else:
+        branch = _branch_on_both_sides(rec, ctx.named_by_cwd)
+    # A set-aside name is never in branch_homes, so it places nothing.
+    home = None if branch is None else ctx.branch_homes.get(branch)
+    if (
+        home is None
+        or not head_turn_ran_in_branch_checkout(_valid_cwd(rec), branch, home)
+        or (ctx.record_in_repo is not None and not ctx.record_in_repo(rec))
+    ):
+        return tag
+    return branch
+
+
+def _session_branch_context(
+    records: Sequence[dict], ancestor_scope: AncestorCwdScope | None = None, transcript_path: Path | None = None,
+) -> _SessionBranchContext:
     """Build the per-session attribution context from the session's records.
     Pass the session's full (deduped) records, before any --since/--until
-    filter, so a window never changes which entry is first."""
-    branch_index = _session_branch_index(records)
-    untimed_main_branch = next(
-        (tag for rec in records if not bool(rec.get("isSidechain")) and (tag := _branch_tag(rec)) is not None),
-        None,
+    filter, so a window never changes which entry is first.
+
+    `ancestor_scope` also limits the detached-HEAD step to records its `record_in_repo` accepts. Where its reader
+    dropped records of the session at `transcript_path`, the branches it kept from all of them replace those read
+    from `records`.
+    """
+    if ancestor_scope is not None and transcript_path in ancestor_scope.branch_homes_by_transcript:
+        branch_homes = ancestor_scope.branch_homes_by_transcript[transcript_path]
+    else:
+        branch_homes = _session_branch_homes(records)
+    index_entries = _session_branch_index(records)
+    recorded_index = [(entry_ts, tag) for entry_ts, tag, _rec in index_entries]
+    recorded_context = _SessionBranchContext(
+        branch_index=recorded_index,
+        index_timestamps=[entry_ts for entry_ts, _tag in recorded_index],
+        # Found from the recorded tags, so a placed HEAD record never starts or ends the leading run.
+        pre_branch_run=_pre_branch_run(recorded_index),
+        untimed_main_branch=None,
+        branch_homes=branch_homes,
+        named_by_cwd=_named_records_by_cwd(index_entries),
+        record_in_repo=None if ancestor_scope is None else ancestor_scope.record_in_repo,
     )
-    return _SessionBranchContext(
-        branch_index=branch_index,
-        index_timestamps=[entry_ts for entry_ts, _entry_branch in branch_index],
-        pre_branch_run=_pre_branch_run(branch_index),
-        untimed_main_branch=untimed_main_branch,
+    first_tagged_main_rec = next(
+        (rec for rec in records if not bool(rec.get("isSidechain")) and _branch_tag(rec) is not None), None,
+    )
+    return recorded_context._replace(
+        # Replaced in place after the sort, so entries sharing a timestamp keep the order of their recorded tags.
+        branch_index=[(entry_ts, _main_thread_branch(rec, recorded_context)) for entry_ts, _tag, rec in index_entries],
+        untimed_main_branch=(
+            None if first_tagged_main_rec is None else _main_thread_branch(first_tagged_main_rec, recorded_context)
+        ),
     )
 
 
 def _timeline_entry(rec: dict, ctx: _SessionBranchContext) -> tuple[str | None, float | None]:
     """Resolve one record to (branch, timestamp) before the pre-branch step.
 
-    A main-thread record keeps its own tag and timestamp. A sidechain record
+    A main-thread record takes _main_thread_branch and keeps its timestamp. A sidechain record
     never uses its own tag: it takes the main-thread timeline entry with the
     largest timestamp <= its own, falling forward to the first entry when
     none precedes it or it carries no parseable timestamp. With an empty
@@ -1589,7 +1709,7 @@ def _timeline_entry(rec: dict, ctx: _SessionBranchContext) -> tuple[str | None, 
     """
     rec_ts = _parse_ts(rec.get("timestamp"))
     if not bool(rec.get("isSidechain")):
-        return (_branch_tag(rec), rec_ts)
+        return (_main_thread_branch(rec, ctx), rec_ts)
     if not ctx.branch_index:
         return (ctx.untimed_main_branch, None)
     position = 0 if rec_ts is None else max(bisect.bisect_right(ctx.index_timestamps, rec_ts) - 1, 0)

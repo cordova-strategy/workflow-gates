@@ -870,6 +870,26 @@ class TestCostCounts:
         assert "| staff-sdet | 1 |" in out
 
 
+class TestCostCountsDetachedHeadTurns:
+    def test_a_review_round_and_a_spawn_recorded_on_head_count_toward_the_branch(self, fake_projects, capsys):
+        worktree = "/w/repo/.claude/worktrees/feat"
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            with_cwd(_asst("claude-opus-4-7", branch="feat", ts=_attr_ts(0)), worktree),
+            with_cwd(_asst(
+                "claude-opus-4-7", branch="HEAD", ts=_attr_ts(1),
+                content=[_skill_use("s1", "code-review"), _agent_use("a1", "staff-sdet")],
+            ), worktree),
+        ])
+
+        subagent_mix.cmd_cost_counts(_cost_counts_args(
+            this_repo=True, branches="feat", this_repo_slugs=["-home-user-testrepo"],
+        ))
+        out = capsys.readouterr().out
+
+        assert "| code-review | 1 |" in out
+        assert "| staff-sdet | 1 |" in out
+
+
 class TestCostCountsAncestorDirectorySessions:
     """A session filed above this repo's worktree is in an ancestor directory's project dir. cost-counts reads
     it record by record, keeping the records whose cwd is in this repo."""

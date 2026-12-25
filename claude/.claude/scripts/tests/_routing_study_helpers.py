@@ -26,6 +26,8 @@ _PROVENANCE_PREFIX = "# routing-study DO-NOT-PUBLISH"
 _CURRENT_PR_COST_HEADER_LINE = _PRE_CAPTURE_SCOPE_HEADER_LINE + _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER
 _RUN_FILE_HEADER_LINE = f"logged\t{_CURRENT_PR_COST_HEADER_LINE}"
 _BELOW_FLOOR_PREFIX = "# size bucket below the floor: "
+# The text every older-rule line carries, for picking those lines out of a run file.
+_OLDER_RULE_LINE_MARKER = "PRs under an older review-round rule"
 # The cells a run file writes empty, spelled out apart from the code that blanks them.
 _RUN_FILE_BLANKED_CELLS = {"review_rounds_absence": "", "earliest_surviving_activity_at": "", "supersedes": ""}
 # Filled values for the same three cells, as a ledger row carries them before a run file blanks them.
@@ -53,8 +55,13 @@ _WORSE_AND_NO_DIFFERENCE = "worse and no meaningful difference"
 _CANT_TELL = "can't tell"
 
 
-def _provenance_line(*, revision: int = 1, host: str = _ORIGIN_HOST, repo: str = _ORIGIN_REPO) -> str:
+def _provenance_line(*, revision: int = 2, host: str = _ORIGIN_HOST, repo: str = _ORIGIN_REPO) -> str:
     return f"{_PROVENANCE_PREFIX} revision={revision} origin={host}/{repo}"
+
+
+def _older_rule_line(arm: str, counted_set: str, count: int) -> str:
+    """`arm` is `on` or `off`, and `counted_set` is `comparable` or `eligible`."""
+    return f"# {arm} arm {counted_set} {_OLDER_RULE_LINE_MARKER}: {count}"
 
 
 def _run_file_name(machine_label: str, number: int) -> str:

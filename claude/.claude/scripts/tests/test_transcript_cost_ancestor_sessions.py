@@ -11,6 +11,7 @@ from ._ancestor_session_helpers import (
     PARENT_SLUG,
     WORKTREE_PATH,
     WORKTREE_SLUG,
+    WORKTREE_SUBDIRECTORY_PATH,
     with_cwd,
 )
 from ._cost_report_helpers import _NO_PRICED_TURNS_MARKER, _TURNS_ON_NO_BRANCH_MARKER, _by_project_section
@@ -111,7 +112,7 @@ class TestCostSummaryAncestorDirectorySessions(_AncestorSessionCorpus):
         assert _extract_md_grand_total(out) == pytest.approx(0.00)
         assert "| 1 | 0 | 0 |" in out
 
-    def test_turns_tagged_head_before_the_worktree_was_entered_join_no_branch(self, capsys):
+    def test_turns_tagged_head_before_the_branch_was_checked_out_in_the_same_worktree_count_toward_it(self, capsys):
         _write_session(self.parent_project_dir / "sess.jsonl", [
             _turn(WORKTREE_PATH, branch="HEAD", ts="2026-05-19T10:00:00.000Z"),
             _turn(WORKTREE_PATH, ts="2026-05-19T10:01:00.000Z"),
@@ -119,8 +120,23 @@ class TestCostSummaryAncestorDirectorySessions(_AncestorSessionCorpus):
 
         out = self._run(capsys)
 
-        assert _extract_md_grand_total(out) == pytest.approx(2.00)
-        assert _TURNS_ON_NO_BRANCH_MARKER in out
+        assert _extract_md_grand_total(out) == pytest.approx(4.00)
+        assert _TURNS_ON_NO_BRANCH_MARKER not in out
+
+    def test_head_turns_in_the_main_checkout_count_toward_the_branch_later_checked_out_in_its_worktree(
+        self, capsys, monkeypatch,
+    ):
+        _stub_worktree_paths(monkeypatch, [WORKTREE_PATH, NESTED_WORKTREE_PATH])
+        _write_session(self.parent_project_dir / "sess.jsonl", [
+            _turn(WORKTREE_PATH, branch="HEAD", ts="2026-05-19T10:00:00.000Z"),
+            _turn(WORKTREE_SUBDIRECTORY_PATH, branch="HEAD", ts="2026-05-19T10:01:00.000Z"),
+            _turn(NESTED_WORKTREE_PATH, ts="2026-05-19T10:02:00.000Z"),
+        ])
+
+        out = self._run(capsys)
+
+        assert _extract_md_grand_total(out) == pytest.approx(6.00)
+        assert _TURNS_ON_NO_BRANCH_MARKER not in out
 
     def test_a_session_that_never_entered_a_worktree_reads_zero_with_only_the_no_priced_turns_warning(self, capsys):
         _write_session(self.parent_project_dir / "sess.jsonl", [_turn(WORKTREE_PATH, branch="HEAD")])

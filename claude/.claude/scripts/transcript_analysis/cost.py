@@ -863,7 +863,9 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
 
         # Only needed when --branches is active. Built from the session's full records,
         # before the --since window, so a window never changes which entry is first.
-        branch_context = scope._session_branch_context(records) if branch_filter is not None else None
+        branch_context = (
+            scope._session_branch_context(records, ancestor_scope, jsonl) if branch_filter is not None else None
+        )
 
         for rec in records:
             if rec.get("type") != "assistant":
@@ -1132,12 +1134,13 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             " subagent-spawn count in this section does not show that none ran. Ask the PR author to run the full"
             " report locally to check the branch exclusions.\n"
         )
-    # Only the detached-HEAD tag triggers this line, because a session holding another branch's turns is ordinary.
+    # A turn left out under a named branch does not trigger this line, because a session holding another branch's
+    # turns is ordinary.
     if summary_mode and priced_session_has_head_exclusion:
         print(
-            "\nTURNS ON NO BRANCH — at least one session in the totals below also has turns recorded on no branch,"
-            " and the totals leave those turns out. Ask the PR author to run the full report locally to check the"
-            " branch exclusions.\n"
+            "\nTURNS ON NO BRANCH — at least one session in the totals below also has turns this report could not"
+            " place on a branch, and the totals leave those turns out. Ask the PR author to run the full report"
+            " locally to check the branch exclusions.\n"
         )
 
     # Early return, not a flag threaded through the printers below — keep this immediately after the

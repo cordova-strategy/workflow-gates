@@ -26,6 +26,7 @@ import pytest
 from helpers import REPO_ROOT, add_linked_worktree, heading_texts, normalize_heading
 from transcript_analysis import ledger_common, pricing, routing_guard, scope
 
+from ._ancestor_session_helpers import with_cwd
 from ._pr_cost_helpers import _enable_pr_cost, _revoke_pr_cost_opt_in
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
@@ -296,6 +297,17 @@ class TestFirstCapture:
         assert outcome.code == 0, outcome.err
         assert [p.name for p in _published_files(world)] == [_digest_name(branch)]
         assert "ünï" not in outcome.out + outcome.err
+
+    def test_a_round_opened_on_a_detached_head_is_captured_under_its_branch(self, world, capsys):
+        records = [_priced(_SONNET, input=1_000, branch=_BRANCH, ts=_ts(0)), *_clean_loop("HEAD", start=1)]
+        _write_session(world, [with_cwd(record, str(world.repo)) for record in records], log=_KEYS_OFF)
+        _write_note(world, _note_line(world.config_dir, _BRANCH))
+
+        outcome = _run(capsys, world)
+
+        assert outcome.code == 0, outcome.err
+        (loop,) = _stored_loops(world, _BRANCH)
+        assert loop["overhead_tokens"][_SONNET]["standard"]["input"] == 110_000
 
     def test_capture_file_name_matches_the_hashlib_digest_and_revision(self):
         assert routing_guard._capture_file_name("feat/ünï", 3) == _digest_name("feat/ünï", 3)
