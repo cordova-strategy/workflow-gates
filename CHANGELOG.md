@@ -12,8 +12,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     - A line that is not valid UTF-8 now costs only that line, instead of ending the read of the transcript.
     - A `scheduled_tasks.lock` in a newly found directory is now read, and an unparsable one adds `unparsed_lock_files` to `refuse_reasons`.
   - Surrogate code points are now stripped along with control characters.
-  - `--json` now gives a null `cwd` for a recorded directory holding a C0 control, DEL or surrogate, instead of a stripped path.
-  - The text report now strips C1 and bidirectional control characters from the session values it prints. Without `--redact`, it prints no resume command for a row whose recorded working directory holds a C0 control, DEL, surrogate, C1 or bidirectional control character, or whose session id holds a C1 or bidirectional one.
+  - `--json` now gives a null `cwd`, instead of a path, for a recorded directory holding a C0 control, DEL or surrogate.
+  - The text report now strips C1 and bidirectional control characters from the session values it prints. Without `--redact`, it prints no resume command when printing would strip a character from the row's recorded working directory or session id.
 - **A new name-only skill, `/correction-labels`, and a new `transcript-analysis.py correction-labels` subcommand label the exchanges that `correction-candidates` extracted, with read-only `Explore` subagents that follow the skill's own labeler rules.** The skill labels every machine's candidate files in one pass on one machine, and `docs/transcript-analysis.md` § "correction-labels" is its reference. An armed data-file read guard stops it, since the guard would deny the labeler's Read.
   - The subcommand has three actions. `plan` lists the batches to dispatch, `report` prints act counts and pages of leads, and `sample` runs a small blind check of the labels.
   - The skill file is live on `git pull`, as `README.md` § "Updating after git pull" says for a new file nested under a directory `~/.claude` already links.
