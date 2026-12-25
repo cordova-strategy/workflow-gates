@@ -230,8 +230,8 @@ class TestDetectStepFailOpenSetsChanged:
         )
 
     def test_pull_request_event_diffs_the_pull_request_base_and_head(self, tmp_path: Path):
-        """`github.event.before` is the head SHA and `github.sha` names no commit, and the changed
-        file is asserted in the diff listing, so a misread cannot pass through the fail-open exit."""
+        """`github.event.before` is the head SHA, and `github.sha` names no commit.
+        The changed file is asserted in the diff listing because the fail-open exit also sets `changed=true` but lists no file."""
         repo, base_sha, head_sha = init_ci_detect_step_test_repo(
             tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
         )
@@ -272,7 +272,7 @@ class TestDetectStepFailOpenSetsChanged:
         assert "changed=" not in github_output.read_text()
 
 def test_the_macos_detect_step_runs_the_linux_detect_body() -> None:
-    """`TestDetectStepFailOpenSetsChanged` executes `test-slice`'s body, so equality extends it to the macOS job."""
+    """No test the macOS job collects executes the detect body."""
     macos_detect_step = ci_workflow_step(CI_MACOS_GATE_JOB_ID, CI_DETECT_STEP_ID)
     assert macos_detect_step["run"] == ci_test_slice_step(CI_DETECT_STEP_ID)["run"]
 

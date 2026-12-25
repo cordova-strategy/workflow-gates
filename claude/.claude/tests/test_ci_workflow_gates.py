@@ -59,15 +59,15 @@ from helpers import (
     CI_SHFMT_SHA256_ENV,
     CI_SHFMT_VERSION_ENV,
     CI_TEST_SLICE_JOB_ID,
-    PIN_STEP_LOGGING_STUB,
     REPO_ROOT,
+    STEP_LOGGING_STUB,
     ci_test_slice_job,
     ci_tests_workflow_jobs,
     completed_process_output,
     install_shell_exec_guard,
-    pin_step_call_arguments,
-    pin_step_calls_to,
-    run_pin_step_script,
+    run_step_script_with_stubs,
+    step_stub_call_arguments,
+    step_stub_calls_to,
 )
 
 
@@ -674,7 +674,7 @@ def test_the_macos_step_check_rejects_a_job_that_could_report_green_without_test
 
 
 _BREW_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """case "$1" in
   --prefix) echo "$STUB_BREW_ROOT/$2" ;;
   install) [ -z "${STUB_BREW_INSTALL_FAILS:-}" ] || exit 1 ;;
@@ -692,7 +692,7 @@ def _run_tool_step(
         real_tool = shutil.which(tool)
         assert real_tool, f"no {tool} on PATH"
         (stub_dir / tool).symlink_to(real_tool)
-    return run_pin_step_script(
+    return run_step_script_with_stubs(
         tmp_path,
         _step_with_name(_macos_job(), _TOOL_STEP_NAME)["run"],
         stub_dir=stub_dir,
@@ -712,7 +712,7 @@ def test_the_macos_tool_step_puts_only_bash_timeout_and_sha256sum_first_on_path(
     result, call_log = _run_tool_step(tmp_path)
 
     assert result.returncode == 0, completed_process_output(result)
-    brew_calls = [pin_step_call_arguments(line) for line in pin_step_calls_to(call_log, "brew")]
+    brew_calls = [step_stub_call_arguments(line) for line in step_stub_calls_to(call_log, "brew")]
     assert [call for call in brew_calls if call[0] == "install"] == [["install", "bash", "coreutils"]]
     tool_dir = Path((tmp_path / "github-path").read_text().strip())
     brew_root = tmp_path / "brew"
@@ -742,11 +742,11 @@ def _run_version_step(
         real_tool = shutil.which(tool)
         assert real_tool, f"no {tool} on PATH"
         (stub_dir / tool).symlink_to(real_tool)
-    stub_texts = {command: PIN_STEP_LOGGING_STUB for command in ("bash", "git", "gh", "sysctl")}
+    stub_texts = {command: STEP_LOGGING_STUB for command in ("bash", "git", "gh", "sysctl")}
     for tool in ("timeout", "sha256sum"):
         vendor = "uutils" if tool == non_gnu_tool else "GNU"
-        stub_texts[tool] = PIN_STEP_LOGGING_STUB + f"echo '{tool} ({vendor} coreutils) 9.0'\n"
-    result, _ = run_pin_step_script(
+        stub_texts[tool] = STEP_LOGGING_STUB + f"echo '{tool} ({vendor} coreutils) 9.0'\n"
+    result, _ = run_step_script_with_stubs(
         tmp_path,
         _step_with_name(_macos_job(), _VERSION_STEP_NAME)["run"],
         stub_dir=stub_dir,
@@ -788,7 +788,7 @@ _CURSOR_ADAPTER_TEST_FILES = (
 )
 
 _PYTEST_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """previous=""
 for argument in "$@"; do
   [ "$previous" = "-m" ] && [ "$argument" = "${STUB_PYTEST_FAILING_PASS:-}" ] && exit 1
@@ -811,7 +811,7 @@ def _run_gate_test_step(
     env = {"PATH": str(stub_dir)}
     if failing_pass is not None:
         env["STUB_PYTEST_FAILING_PASS"] = failing_pass
-    return run_pin_step_script(
+    return run_step_script_with_stubs(
         tmp_path,
         f"cd {shlex.quote(str(work_dir))}\n{step_run}",
         stub_dir=stub_dir,
@@ -831,7 +831,7 @@ def test_the_macos_job_runs_a_parallel_then_a_serial_pass_over_the_gate_tests(tm
         *_CURSOR_ADAPTER_TEST_FILES,
         *(word for node_id in _UBUNTU_IMAGE_CHECKS for word in ("--deselect", node_id)),
     ]
-    assert [pin_step_call_arguments(line) for line in call_log] == [
+    assert [step_stub_call_arguments(line) for line in call_log] == [
         [*selection, "-v", "-m", "not timing"],
         [*selection, "-v", "-m", "timing", "-n0"],
     ]
@@ -842,7 +842,7 @@ def test_the_macos_test_step_fails_when_either_pass_fails_and_still_runs_both(tm
     result, call_log = _run_gate_test_step(tmp_path, failing_pass=failing_pass)
 
     assert result.returncode == 1, completed_process_output(result)
-    assert len(pin_step_calls_to(call_log, "pytest")) == 2, call_log
+    assert len(step_stub_calls_to(call_log, "pytest")) == 2, call_log
 
 
 def test_every_check_the_macos_job_deselects_is_a_collected_test() -> None:

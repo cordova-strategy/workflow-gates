@@ -6,7 +6,7 @@
 
 - a changed test file, and the tests that import a changed test or helper module other than `conftest.py` or `helpers.py`;
 - the tests named for each changed source file;
-- the entries of an override table, for files whose tests carry another name. An override entry replaces the name match. These include gate arming markers, plugin hook registrations, the Cursor adapter's JSON tables, agent files, and the skills whose tool grant a test pins.
+- the entries of an override table, for files whose tests carry another name. These include gate arming markers, plugin hook registrations, the Cursor adapter's JSON tables, agent files, and the skills whose tool grant a test pins. An override entry replaces the name match.
 - the entries of an added-tests table, on top of what a name or override selects. It adds `test_hook_alignment.py` for each `.sh` file in a `hooks/` directory.
 
 The two repository-wide checks, code file size and ticket references, run whenever anything changed. A changed path that runs no test, or not all of the tests selected for it, is printed as `left to CI`.

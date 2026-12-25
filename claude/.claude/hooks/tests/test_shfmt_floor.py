@@ -25,16 +25,16 @@ from helpers import (
     CI_SHFMT_PLATFORM_ENV,
     CI_SHFMT_SHA256_ENV,
     CI_SHFMT_VERSION_ENV,
-    PIN_STEP_LOGGING_STUB,
+    STEP_LOGGING_STUB,
     StubShfmt,
     ci_test_slice_job,
     ci_test_slice_step,
     ci_tests_workflow,
     ci_workflow_step,
-    pin_step_call_arguments,
-    pin_step_calls_to,
     pin_step_sudo_stub,
-    run_pin_step_script,
+    run_step_script_with_stubs,
+    step_stub_call_arguments,
+    step_stub_calls_to,
     write_stub_shfmt,
 )
 from helpers import completed_process_output as _output_of
@@ -186,7 +186,7 @@ _OTHER_DIGEST = hashlib.sha256(b"other bytes").hexdigest()
 # The `curl` stub writes STUB_CURL_BODY to the path after `--output`.
 # It exits 22 after an error line of its own when STUB_CURL_FAILS is set.
 _CURL_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """if [ -n "${STUB_CURL_FAILS:-}" ]; then
   echo "curl: (22) stub fetch failed" >&2
   exit 22
@@ -203,7 +203,7 @@ printf '%s' "$STUB_CURL_BODY" > "$output"
 # It then runs the real `install` on that file, or on STUB_INSTALL_ALTERNATE_SOURCE when that is set,
 # so the installed bytes are checkable.
 _INSTALL_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """read -r installed_digest _ < <(sha256sum "$3")
 printf 'installed-digest <%s>\\n' "$installed_digest" >> "$STUB_LOG"
 [ -z "${STUB_INSTALL_ALTERNATE_SOURCE:-}" ] || set -- "$1" "$2" "$STUB_INSTALL_ALTERNATE_SOURCE" "$4"
@@ -292,7 +292,7 @@ def _run_pin_step(
     if not default_install_dir:
         env[_INSTALL_DIR_SEAM] = str(install_dir)
     env.update(env_overrides or {})
-    result, call_log = run_pin_step_script(
+    result, call_log = run_step_script_with_stubs(
         tmp_path,
         _pin_step()["run"],
         stub_dir=stub_dir,
@@ -317,12 +317,12 @@ class TestPinStepRunBody:
 
         assert run.result.returncode == 0, _output_of(run.result)
         assert [line.split(" ", 1)[0] for line in run.call_log] == ["curl", "sudo", "installed-digest"], run.call_log
-        install_calls = pin_step_calls_to(run.call_log, "install")
+        install_calls = step_stub_calls_to(run.call_log, "install")
         assert len(install_calls) == 1, run.call_log
-        install_arguments = pin_step_call_arguments(install_calls[0])
+        install_arguments = step_stub_call_arguments(install_calls[0])
         assert install_arguments[:2] == ["-m", "0755"], install_calls
         assert install_arguments[3] == str(run.install_dir / "shfmt")
-        assert pin_step_call_arguments(run.call_log[2]) == [run.asset_digest]
+        assert step_stub_call_arguments(run.call_log[2]) == [run.asset_digest]
         assert [call.argv for call in run.asset_shfmt.calls()] == [["--version"]]
         assert f"shfmt resolved on PATH: {run.install_dir / 'shfmt'}" in run.result.stdout, _output_of(run.result)
 
@@ -330,7 +330,7 @@ class TestPinStepRunBody:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = pin_step_call_arguments(pin_step_calls_to(run.call_log, "curl")[0])
+        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
         for flag in ("--retry", "--retry-max-time", "--max-time"):
             assert flag in curl_arguments, curl_arguments
             assert curl_arguments[curl_arguments.index(flag) + 1].isdigit(), (flag, curl_arguments)
@@ -341,7 +341,7 @@ class TestPinStepRunBody:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = pin_step_call_arguments(pin_step_calls_to(run.call_log, "curl")[0])
+        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
         retry_window_seconds = int(curl_arguments[curl_arguments.index("--retry-max-time") + 1])
         attempt_cap_seconds = int(curl_arguments[curl_arguments.index("--max-time") + 1])
         assert retry_window_seconds > attempt_cap_seconds, curl_arguments
@@ -350,7 +350,7 @@ class TestPinStepRunBody:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = pin_step_call_arguments(pin_step_calls_to(run.call_log, "curl")[0])
+        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
         for flag in ("--fail", "--location", "--silent", "--show-error"):
             assert flag in curl_arguments, (flag, curl_arguments)
 
@@ -360,7 +360,7 @@ class TestPinStepRunBody:
         assert run.result.returncode == 1, _output_of(run.result)
         assert _RESOLVED_PATH_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
         assert str(tmp_path / "other-shfmt" / "shfmt") in run.result.stderr, _output_of(run.result)
-        assert len(pin_step_calls_to(run.call_log, "install")) == 1, run.call_log
+        assert len(step_stub_calls_to(run.call_log, "install")) == 1, run.call_log
         assert run.asset_shfmt.calls() == []
         assert run.other_shfmt is not None
         assert run.other_shfmt.calls() == []
@@ -371,22 +371,22 @@ class TestPinStepRunBody:
         assert run.result.returncode == 1, _output_of(run.result)
         assert _RESOLVED_PATH_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
         assert "shfmt resolves to 'none found'" in run.result.stderr, _output_of(run.result)
-        assert len(pin_step_calls_to(run.call_log, "install")) == 1, run.call_log
+        assert len(step_stub_calls_to(run.call_log, "install")) == 1, run.call_log
         assert run.asset_shfmt.calls() == []
 
     def test_the_default_install_dir_is_usr_local_bin(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path, default_install_dir=True)
 
-        install_calls = pin_step_calls_to(run.call_log, "install")
+        install_calls = step_stub_calls_to(run.call_log, "install")
         assert len(install_calls) == 1, (run.call_log, _output_of(run.result))
-        assert pin_step_call_arguments(install_calls[0])[3] == _CI_SHFMT_INSTALL_PATH
+        assert step_stub_call_arguments(install_calls[0])[3] == _CI_SHFMT_INSTALL_PATH
 
     def test_the_fetch_url_holds_the_version_from_the_env_and_not_the_workflow_pin(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
         fetched_urls = [
-            argument for argument in pin_step_call_arguments(pin_step_calls_to(run.call_log, "curl")[0]) if "://" in argument
+            argument for argument in step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0]) if "://" in argument
         ]
         assert fetched_urls == [
             f"https://github.com/mvdan/sh/releases/download/v{_FIXTURE_VERSION}/shfmt_v{_FIXTURE_VERSION}_{_FIXTURE_PLATFORM}"
@@ -398,8 +398,8 @@ class TestPinStepRunBody:
 
         assert run.result.returncode != 0, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
-        assert pin_step_calls_to(run.call_log, "curl"), run.call_log
-        assert pin_step_calls_to(run.call_log, "install") == [], run.call_log
+        assert step_stub_calls_to(run.call_log, "curl"), run.call_log
+        assert step_stub_calls_to(run.call_log, "install") == [], run.call_log
         assert run.asset_shfmt.calls() == []
 
     def test_installed_bytes_that_differ_from_the_checked_bytes_exit_1_naming_the_installed_file(
@@ -416,7 +416,7 @@ class TestPinStepRunBody:
         assert _INSTALLED_DIGEST_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
         assert str(run.install_dir / "shfmt") in run.result.stderr, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE not in run.result.stderr, _output_of(run.result)
-        assert len(pin_step_calls_to(run.call_log, "install")) == 1, run.call_log
+        assert len(step_stub_calls_to(run.call_log, "install")) == 1, run.call_log
         assert alternate_shfmt.calls() == []
 
     def test_a_failed_fetch_exits_1_names_the_fetch_and_makes_no_install_call(self, tmp_path: Path) -> None:
@@ -427,7 +427,7 @@ class TestPinStepRunBody:
         assert "re-run the job first" in run.result.stderr, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE not in run.result.stderr, _output_of(run.result)
         assert "curl: (22) stub fetch failed" in run.result.stderr, _output_of(run.result)
-        assert pin_step_calls_to(run.call_log, "install") == [], run.call_log
+        assert step_stub_calls_to(run.call_log, "install") == [], run.call_log
         assert run.asset_shfmt.calls() == []
 
     @pytest.mark.parametrize("missing_key", [CI_SHFMT_VERSION_ENV, CI_SHFMT_PLATFORM_ENV, CI_SHFMT_SHA256_ENV])
@@ -454,7 +454,7 @@ class TestSudoStubInstallRoot:
         (tmp_path / "outside").mkdir()
         source_file = tmp_path / "source"
         source_file.write_text("payload")
-        return run_pin_step_script(
+        return run_step_script_with_stubs(
             tmp_path,
             f"sudo install -m 0755 {shlex.quote(str(source_file))} {shlex.quote(destination)}\n",
             stub_dir=stub_dir,
@@ -487,4 +487,4 @@ class TestSudoStubInstallRoot:
         assert result.returncode == 2, _output_of(result)
         assert "refusing to install" in result.stderr, _output_of(result)
         assert not (tmp_path / "outside" / "shfmt").exists()
-        assert len(pin_step_calls_to(call_log, "install")) == 1, call_log
+        assert len(step_stub_calls_to(call_log, "install")) == 1, call_log

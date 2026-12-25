@@ -59,7 +59,7 @@ _XARGS_FAILING_BODY_COMMAND = 'gh pr create --title "a\nb" --body-file /x'
 # _LIB_COMMAND_WORDS_NO_WORDS_STATUS in _lib.sh: the fallback tokenizer exited 0 with no words.
 _NO_WORDS_STATUS = int(_sourced_value("_LIB_COMMAND_WORDS_NO_WORDS_STATUS"))
 
-# The past-limit command exceeds GNU xargs's per-argument limit, and BSD xargs accepts it.
+# BSD xargs accepts the past-limit command.
 _GNU_ONLY_FAILING_COMMAND_NAME = "word-past-the-xargs-limit"
 
 # Every xargs-failing command the shell-side tests use; the retry-stream layout must hold for each.

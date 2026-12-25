@@ -2982,10 +2982,10 @@ def ci_test_slice_step(step_id: str) -> dict:
     return ci_workflow_step(CI_TEST_SLICE_JOB_ID, step_id)
 
 
-# The base of every stub a pin-step run-body test runs: it appends one line per call to the file STUB_LOG names.
+# A logging base for the stubs a step's `run:` body test runs: it appends one line per call to the file STUB_LOG names.
 # The line holds `sudo ` when STUB_VIA_SUDO is set, then the command name, then each argument wrapped in `<` `>`,
 # so a space inside one argument stays visible and the log does not depend on the shebang bash's quoting rules.
-PIN_STEP_LOGGING_STUB = """#!/bin/bash
+STEP_LOGGING_STUB = """#!/bin/bash
 { printf '%s%s' "${STUB_VIA_SUDO:+sudo }" "${0##*/}"; printf ' <%s>' "$@"; printf '\\n'; } >> "$STUB_LOG"
 """
 
@@ -3030,12 +3030,12 @@ esac
 """
 
 
-def pin_step_calls_to(call_log: list[str], command: str) -> list[str]:
-    """The lines of a pin-step stub log for `command`, whether or not `sudo` ran it."""
+def step_stub_calls_to(call_log: list[str], command: str) -> list[str]:
+    """The lines of a step's stub log for `command`, whether or not `sudo` ran it."""
     return [line for line in call_log if line.startswith((f"{command} ", f"sudo {command} "))]
 
 
-def pin_step_call_arguments(call_line: str) -> list[str]:
+def step_stub_call_arguments(call_line: str) -> list[str]:
     return re.findall(r"<([^>]*)>", call_line)
 
 
@@ -3048,7 +3048,7 @@ def completed_process_output(result: subprocess.CompletedProcess) -> str:
     return f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
 
-def run_pin_step_script(
+def run_step_script_with_stubs(
     tmp_path: Path,
     step_run: str,
     *,
@@ -3057,7 +3057,7 @@ def run_pin_step_script(
     env: dict[str, str],
     timeout_seconds: float,
 ) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """Run a pin step's `run:` body under bash and return the result and the lines the stubs logged.
+    """Run a step's `run:` body under bash and return the result and the lines the stubs logged.
 
     Each of `stub_texts` is written into the existing `stub_dir` as a prewarmed stub named for its key.
     `env` is the whole environment except HOME, which is `tmp_path`, and STUB_LOG, the log the stubs append to.
@@ -3066,7 +3066,7 @@ def run_pin_step_script(
         write_prewarmed_stub(stub_dir / command, text)
     call_log = tmp_path / "stub-calls.log"
     call_log.touch()
-    script_path = tmp_path / "pin-step.sh"
+    script_path = tmp_path / "step.sh"
     script_path.write_text(step_run)
     result = subprocess.run(
         [BASH_PATH, str(script_path)],
