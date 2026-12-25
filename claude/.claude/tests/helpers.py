@@ -3168,12 +3168,8 @@ def execute_ci_detect_step(
     return result, github_output
 
 
-def run_ci_detect_step(
-    repo: Path, base_sha: str, head_sha: str, *, pull_request_shas: tuple[str, str] | None = None
-) -> dict[str, str]:
-    result, github_output = execute_ci_detect_step(
-        repo, base_sha, head_sha, pull_request_shas=pull_request_shas
-    )
+def run_ci_detect_step(repo: Path, base_sha: str, head_sha: str) -> dict[str, str]:
+    result, github_output = execute_ci_detect_step(repo, base_sha, head_sha)
     assert result.returncode == 0, (
         f"detect step exited nonzero: {result.stdout}\n{result.stderr}"
     )
