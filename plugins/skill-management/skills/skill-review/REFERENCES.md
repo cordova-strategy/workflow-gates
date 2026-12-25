@@ -22,8 +22,12 @@ you genuinely can't tell whether a wording change improves accuracy
 without measuring it.
 
 `skill-creator` stays disabled: its 500-line-body convention (its L92, L96)
-and first-person voice conflict with `check-skill-length.sh`'s 200-line cap
-and this repo's voice rules. Trigger-fidelity evals instead run via
+allows a body past SKILL.md § 4's character target, and its first-person
+voice conflicts with this repo's voice rules. That target sits a margin
+below the point where Claude Code cuts a re-attached skill. The skills page
+(https://code.claude.com/docs/en/skills) says Claude Code keeps the first 5,000
+tokens of each re-attached skill. Claude Code 2.1.337 cut a copy at exactly
+20,000 UTF-16 units. Trigger-fidelity evals instead run via
 `evals/run_skill_evals.py`, a local adaptation of `run_eval.py`'s
 stream-json detection, without using `skill-creator`'s `run_loop.py`
 optimizer or enabling the plugin. The skill set has grown to ~23 skills

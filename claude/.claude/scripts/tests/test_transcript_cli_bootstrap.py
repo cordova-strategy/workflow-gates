@@ -26,7 +26,17 @@ from helpers import REPO_ROOT, init_git_repo_with_commit, project_slug
 from ._pr_cost_helpers import _opt_in_pr_cost
 from ._review_round_helpers import _marker_write_use
 from ._routing_guard_helpers import _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL, _capture_file_text, _note_line
-from .conftest import _asst, _bash_use, _priced, _skill_block, _table_cols, _tool_result, _user_msg, _write_jsonl
+from .conftest import (
+    _asst,
+    _bash_use,
+    _priced,
+    _skill_block,
+    _table_cols,
+    _tool_result,
+    _user_msg,
+    _write_jsonl,
+    archive_free_env,
+)
 
 SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
 
@@ -35,7 +45,7 @@ def _run(
     *args: str, cwd: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
     # PYTHONPATH dropped: these tests claim the package resolves through sys.path[0] alone.
-    subprocess_env = {name: value for name, value in (os.environ if env is None else env).items() if name != "PYTHONPATH"}
+    subprocess_env = {name: value for name, value in archive_free_env(env).items() if name != "PYTHONPATH"}
     return subprocess.run(
         [sys.executable] + list(args),
         cwd=cwd or SCRIPTS_DIR,
@@ -251,6 +261,7 @@ def test_transcript_analysis_pr_cost_help_exits_zero():
     assert result.returncode == 0, result.stderr
     assert "--asof-window-days" in result.stdout
     assert "default: 3" in result.stdout
+    assert "capture_scope=glob" in result.stdout
 
 
 def _seed_pr_cost_export_account(config_dir: Path) -> None:

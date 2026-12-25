@@ -1,4 +1,4 @@
-"""Unit tests for _lib.sh's _lib_missing_plugin_ids, _lib_file_exceeds_size_cap and _lib_read_guarded_settings."""
+"""Unit tests for _lib.sh's _lib_missing_plugin_ids, _lib_file_size, _lib_file_exceeds_size_cap and _lib_read_guarded_settings."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     _sourced_value,
+    real_binary_shim_env,
     v2_registry_entry,
     write_plugin_registry,
 )
@@ -28,12 +29,125 @@ def _missing_plugin_ids(settings_file: Path, registry_file: Path) -> subprocess.
     )
 
 
+# A `stat` shim body that fails every call, so _lib_file_size falls through to its `wc -c` rung.
+FAILING_STAT_BODY = "exit 1"
+
+
+class TestLibFileSize:
+    @staticmethod
+    def _file_size(file_path: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        return _run_lib_call(f"_lib_file_size {shlex.quote(str(file_path))}", env=env or dict(os.environ))
+
+    def test_prints_a_regular_files_byte_size(self, tmp_path: Path) -> None:
+        sized_file = tmp_path / "sized.json"
+        sized_file.write_bytes(b"x" * 37)
+
+        result = self._file_size(sized_file)
+
+        assert result.returncode == 0, repr(result)
+        assert result.stdout == "37"
+
+    def test_prints_the_targets_size_through_a_symlink(self, tmp_path: Path) -> None:
+        target = tmp_path / "target.json"
+        target.write_bytes(b"x" * 37)
+        link = tmp_path / "link.json"
+        link.symlink_to(target)
+
+        assert self._file_size(link).stdout == "37"
+
+    def test_prints_nothing_on_stdout_or_stderr_for_a_missing_file(self, tmp_path: Path) -> None:
+        result = self._file_size(tmp_path / "no-such-file.json")
+
+        assert result.returncode == 0, repr(result)
+        assert result.stdout == ""
+        assert result.stderr == ""
+
+    def test_prints_the_targets_size_through_a_symlink_when_stat_fails(self, tmp_path: Path) -> None:
+        """The `wc -c` rung opens the file, so it reads through a link too."""
+        target = tmp_path / "target.json"
+        target.write_bytes(b"x" * 37)
+        link = tmp_path / "link.json"
+        link.symlink_to(target)
+        shim_env = {**os.environ, **real_binary_shim_env(tmp_path / "failing-stat-bin", {"stat": FAILING_STAT_BODY})}
+
+        assert self._file_size(link, env=shim_env).stdout == "37"
+
+    def test_bsd_stat_rung_measures_through_a_symlink_when_gnu_stat_fails(self, tmp_path: Path) -> None:
+        """The shim answers only the exact BSD call `-L -f%z -- <path>`, so a dropped `-L` or a wrong format fails."""
+        target = tmp_path / "target.json"
+        target.write_bytes(b"x" * 37)
+        link = tmp_path / "link.json"
+        link.symlink_to(target)
+        bsd_stat_size = "4321"
+        bsd_stat_body = (
+            'for argument in "$@"; do case "$argument" in -c*) exit 1;; esac; done\n'
+            'if [ "$#" -eq 4 ] && [ "$1" = "-L" ] && [ "$2" = "-f%z" ] && [ "$3" = "--" ]'
+            f' && [ "$4" = {shlex.quote(str(link))} ]; then\n'
+            f"  printf '%s\\n' {bsd_stat_size}\n"
+            "  exit 0\n"
+            "fi\n"
+            "exit 1"
+        )
+        shim_env = {**os.environ, **real_binary_shim_env(tmp_path / "bsd-stat-bin", {"stat": bsd_stat_body})}
+
+        assert self._file_size(link, env=shim_env).stdout == bsd_stat_size
+
+    def test_wc_rung_strips_the_padding_some_wc_builds_print(self, tmp_path: Path) -> None:
+        sized_file = tmp_path / "sized.json"
+        sized_file.write_bytes(b"x" * 37)
+        padded_wc_body = "printf '   12345  \\n'"
+        shim_env = {
+            **os.environ,
+            **real_binary_shim_env(
+                tmp_path / "padded-wc-bin", {"stat": FAILING_STAT_BODY, "wc": padded_wc_body}
+            ),
+        }
+
+        assert self._file_size(sized_file, env=shim_env).stdout == "12345"
+
+    def test_bare_call_on_a_missing_file_does_not_end_a_set_e_pipefail_caller(self, tmp_path: Path) -> None:
+        """Under `set -e` with `pipefail`, the failed `wc` redirection must not escape as the call's status."""
+        missing_file = tmp_path / "no-such-file.json"
+
+        result = _run_lib_call(
+            f"set -eo pipefail; ( _lib_file_size {shlex.quote(str(missing_file))}; echo still-running )",
+            env=dict(os.environ),
+        )
+
+        assert result.returncode == 0, repr(result)
+        assert result.stdout == "still-running\n"
+
+
 class TestLibFileExceedsSizeCap:
     @staticmethod
-    def _exceeds_size_cap(file_path: Path) -> subprocess.CompletedProcess:
+    def _exceeds_size_cap(file_path: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
         return _run_lib_call(
-            f"_lib_file_exceeds_size_cap {shlex.quote(str(file_path))}", env=dict(os.environ)
+            f"_lib_file_exceeds_size_cap {shlex.quote(str(file_path))}", env=env or dict(os.environ)
         )
+
+    def test_symlink_to_an_over_cap_file_is_not_exceeded_so_its_target_is_never_emptied(self, tmp_path: Path) -> None:
+        """The audit-log writers empty a log this predicate reports as over the cap, and `: >` writes through a link."""
+        threshold_bytes = int(_sourced_value("_LIB_SIZE_THRESHOLD_BYTES"))
+        target = tmp_path / "over-threshold.json"
+        target.write_bytes(b"x" * (threshold_bytes + 1))
+        link = tmp_path / "link.json"
+        link.symlink_to(target)
+
+        assert self._exceeds_size_cap(link).returncode == 1
+
+    def test_symlink_to_an_over_cap_file_is_not_exceeded_when_stat_fails(self, tmp_path: Path) -> None:
+        """Pins the predicate's symlink return under a failing `stat`.
+
+        A later move of the symlink policy into `_lib_file_size` cannot then lose it.
+        """
+        threshold_bytes = int(_sourced_value("_LIB_SIZE_THRESHOLD_BYTES"))
+        target = tmp_path / "over-threshold.json"
+        target.write_bytes(b"x" * (threshold_bytes + 1))
+        link = tmp_path / "link.json"
+        link.symlink_to(target)
+        shim_env = {**os.environ, **real_binary_shim_env(tmp_path / "failing-stat-bin", {"stat": FAILING_STAT_BODY})}
+
+        assert self._exceeds_size_cap(link, env=shim_env).returncode == 1
 
     def test_file_of_exactly_the_threshold_is_not_exceeded(self, tmp_path: Path) -> None:
         threshold_bytes = int(_sourced_value("_LIB_SIZE_THRESHOLD_BYTES"))

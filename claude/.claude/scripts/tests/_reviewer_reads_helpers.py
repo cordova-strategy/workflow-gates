@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from transcript_analysis import corpus, reviewer_reads, scope
+from transcript_analysis import corpus, reviewer_reads
 
 from ._read_cost_helpers import _HUNDRED_TOKEN_TEXT, _TRACKED_AGENT_TYPE, _file_record
 from .conftest import (
@@ -10,6 +10,7 @@ from .conftest import (
     _read_result,
     _read_use,
     _skill_block,
+    _stub_worktree_paths,
     _user_msg,
     _write_subagent_dispatch,
 )
@@ -136,22 +137,12 @@ def _next_prompt(ts: str | None = _IN_WINDOW) -> dict:
     return _user_msg("next prompt", ts=ts)
 
 
-class _WorktreeListCalls(list):
-    """Each command label `scope._repo_worktree_paths` was called with."""
-
-
 def _reviewer_reads_args(
     monkeypatch, *, since: object = _SINCE, until: object = _UNTIL, this_repo: bool = True, projects: str = "*",
     worktree_paths: tuple[str, ...] = (_WORKTREE_PATH,),
-) -> tuple[argparse.Namespace, _WorktreeListCalls]:
+) -> tuple[argparse.Namespace, list[str]]:
     """Args for the report, with `scope._repo_worktree_paths` stubbed to return `worktree_paths` and record its calls."""
-    calls = _WorktreeListCalls()
-
-    def stub_worktree_paths(command_label: str) -> list[str]:
-        calls.append(command_label)
-        return list(worktree_paths)
-
-    monkeypatch.setattr(scope, "_repo_worktree_paths", stub_worktree_paths)
+    calls = _stub_worktree_paths(monkeypatch, worktree_paths)
     args = argparse.Namespace(this_repo=this_repo, projects=projects, since=since, until=until)
     return args, calls
 

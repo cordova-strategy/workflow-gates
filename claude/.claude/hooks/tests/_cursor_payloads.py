@@ -586,18 +586,28 @@ class ShimEnv:
         return self.state_dir / "shim.log"
 
 
+# The adapter's preference order; the names are the install record's `tool_paths` keys.
+WRAPPER_NAMES = ("timeout", "gtimeout")
+
+
 def recorded_tool_paths() -> dict:
     paths = {}
-    for name in ("bash", "jq", "git", "timeout", "gtimeout", "gh", "python3"):
+    for name in ("bash", "jq", "git", *WRAPPER_NAMES, "gh", "python3"):
         found = shutil.which(name)
         if found:
             paths[name] = found
     return paths
 
 
+def recorded_tool_paths_without_wrapper() -> dict:
+    """`recorded_tool_paths()` without any `WRAPPER_NAMES` key: a record the shim refuses for a hook run and still reads
+    for `classify`, which no `install` run writes."""
+    return {name: path for name, path in recorded_tool_paths().items() if name not in WRAPPER_NAMES}
+
+
 def wrapper_name() -> str:
-    """The first of `timeout` and `gtimeout` that resolves on this host, which is the order the adapter prefers them in."""
-    name = next((name for name in ("timeout", "gtimeout") if shutil.which(name)), None)
+    """The first of `WRAPPER_NAMES` that resolves on this host, which is the order the adapter prefers them in."""
+    name = next((name for name in WRAPPER_NAMES if shutil.which(name)), None)
     assert name, "no timeout or gtimeout resolves on this host"
     return name
 

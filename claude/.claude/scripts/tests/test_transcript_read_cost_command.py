@@ -4,6 +4,7 @@ import argparse
 import pytest
 from transcript_analysis import read_cost, scope
 
+from ._publication_scope_helpers import scope_header
 from ._read_cost_helpers import (
     _PROJECT_SLUG,
     _read_cost_args,
@@ -121,7 +122,4 @@ class TestScopeRefusal:
         stub_repo_tracked_agent_types()
         read_cost.cmd_read_cost(_read_cost_args())
 
-        assert capsys.readouterr().out.splitlines()[0] == (
-            "READ COST SOURCES (this repo (1 project dirs); reads one account (the active account),"
-            " the working directory's repository only; ~/.claude/transcript-config-dirs not consulted)"
-        )
+        assert capsys.readouterr().out.splitlines()[0] == scope_header("read-cost", "this repo (1 project dirs)")

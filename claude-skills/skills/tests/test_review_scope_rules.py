@@ -18,7 +18,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import SCRIPTS_DIR
+from helpers import DIFF_EMPTY_LINE_PREFIX, SCRIPTS_DIR
 
 _INVALID_SKIP_HEADING = "**Invalid skip rationales.**"
 _SKIP_RATIONALE_LABEL_RE = re.compile(r'^[-*] \*\*"(?P<label>[^"]+)"\*\*')
@@ -559,7 +559,7 @@ def test_code_review_staged_diff_instruction_lives_in_its_own_note_only() -> Non
     )
 
     for literal in (
-        "DIFF_EMPTY:",
+        DIFF_EMPTY_LINE_PREFIX,
         "pasted-snippet or ad-hoc review with no git diff behind it at all",
         "quote the script's own stderr line",
         "halt the review",
@@ -628,18 +628,35 @@ def test_comment_discipline_row_states_its_whole_diff_lane() -> None:
 
 
 def test_step_0_6_narrowing_keys_lanes_by_change_not_file_type() -> None:
-    """Step 0.6 keeps its statements that lanes key on what a change does and
+    """Step 0.6 keeps its statements that rows and lanes key on what a change does and
     that the comment/prose row is exempt from per-spawn narrowing, the guard
     against narrowing by file type dropping a reviewer's in-lane files.
     """
     skill_md_path = _skill_file("code-review")
     section_text = _heading_section_text(skill_md_path, _CODE_REVIEW_STEP_0_6_HEADING)
     for literal in (
-        "Judge a lane by what each file's change does, the way the Change type "
-        "column keys its rows, never by file type.",
+        "Match rows and judge lanes by what each file's change does, never by "
+        "file type: a markdown-only diff that restructures how operators "
+        "provision secrets or find deploy targets matches the runtime-config "
+        "or CI/CD row.",
         "The comment-discipline row's spawn instruction exempts that row from "
         "this per-spawn narrowing.",
     ):
         assert literal in section_text, (
             f"{skill_md_path}: Step 0.6 no longer carries the exact literal {literal!r}"
         )
+
+
+def test_unnarrowed_context_list_yields_to_the_staged_diff_boundary() -> None:
+    """The unnarrowed-context list keeps its condition, the guard against
+    reading a listed trigger as overriding the staged-diff boundary.
+    """
+    skill_md_path = _skill_file("code-review")
+    section_text = _heading_section_text(skill_md_path, _CODE_REVIEW_STEP_0_6_HEADING)
+    lead_in = (
+        "Every other context enumerates and is responsible for the full diff, "
+        "unnarrowed, as these do unless the boundary applies:"
+    )
+    assert lead_in in section_text, (
+        f"{skill_md_path}: Step 0.6 no longer carries the exact literal {lead_in!r}"
+    )

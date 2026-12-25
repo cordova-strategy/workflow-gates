@@ -38,6 +38,11 @@ _WORKERS_SHORT_FLAG = "-n"
 _WORKERS_LONG_FLAG = "--numprocesses"
 _SERIAL_WORKERS_OPTION = "-n0"
 _DOUBLE_DASH = "--"
+# pytest options whose separate value is a path or node id that pytest does not collect from.
+_PATH_VALUE_FLAGS = (
+    "--ignore", "--ignore-glob", "--deselect", "--confcutdir", "--rootdir", "--basetemp", "-c", "--config-file",
+    "--junitxml", "--junit-xml", "--log-file",
+)
 
 _AUTO_WORKER_COUNTS = ("auto", "logical")
 # One worker has no sibling workers for the serial pass to protect, and a split would pay a second whole-selection
@@ -82,7 +87,7 @@ def _match_option(args: Sequence[str], index: int, flag: str) -> _OptionOccurren
 def _find_option_occurrences(args: Sequence[str], flags: Iterable[str]) -> list[_OptionOccurrence]:
     """Finds every occurrence of a value-taking option, in token order, with its token span and value.
 
-    The arguments must hold no bare `--`: plan_passes collapses such a run before any caller of this reads them.
+    The arguments must hold no bare `--`.
     A bare flag takes the next token only when it exists and does not start with `-`; otherwise the flag is not
     an occurrence, and pytest decides what it does. That is a usage error, except that pytest takes a
     negative-number-shaped next token as the value.
@@ -134,25 +139,45 @@ def one_or_fewer_workers_reason(caller_args: list[str], *, auto_num_workers: str
     return None
 
 
-def _caller_paths(caller_args: Sequence[str], repo_root: Path) -> list[str]:
-    """Normalized paths of the caller arguments that name an existing path under repo_root."""
-    value_flags = (_KEYWORD_FLAG, _MARKER_FLAG, _WORKERS_SHORT_FLAG, _WORKERS_LONG_FLAG)
+def indexed_path_arguments(caller_args: Sequence[str]) -> list[tuple[int, str]]:
+    """The index and path part of each caller argument that pytest may read as a path, whether or not that path
+    exists.
+
+    The separate value of an option this module does not list counts as one.
+    """
+    args = list(caller_args)
+    separator_index = args.index(_DOUBLE_DASH) if _DOUBLE_DASH in args else len(args)
+    before_separator = args[:separator_index]
+    value_flags = (_KEYWORD_FLAG, _MARKER_FLAG, _WORKERS_SHORT_FLAG, _WORKERS_LONG_FLAG, *_PATH_VALUE_FLAGS)
     option_value_indexes = {
         index
-        for occurrence in _find_option_occurrences(caller_args, value_flags)
+        for occurrence in _find_option_occurrences(before_separator, value_flags)
         for index in range(occurrence.start, occurrence.end)
     }
+    positional_indexes = [
+        index for index, arg in enumerate(before_separator)
+        if index not in option_value_indexes and not arg.startswith("-")
+    ]
+    # pytest cuts an argument at its first `[` before splitting it on `::`.
+    # An empty path stays in, because pytest reads it as the invocation directory.
+    # An argument starting with `::` is left out, because pytest rejects it as a usage error.
+    # Source: resolve_collection_argument in pytest 8.4.2's _pytest/main.py.
+    return [
+        (index, args[index].partition("[")[0].split(_NODE_ID_SEPARATOR, 1)[0])
+        for index in [*positional_indexes, *range(separator_index + 1, len(args))]
+        if not args[index].startswith(("@", _NODE_ID_SEPARATOR))
+    ]
+
+
+def path_arguments(caller_args: Sequence[str]) -> list[str]:
+    return [path for _index, path in indexed_path_arguments(caller_args)]
+
+
+def caller_paths(caller_args: Sequence[str], repo_root: Path) -> list[str]:
+    """Normalized paths of the caller arguments that name an existing path under repo_root."""
     root = os.path.normpath(repo_root)
-    paths = []
-    for index, arg in enumerate(caller_args):
-        path_part = arg.split(_NODE_ID_SEPARATOR, 1)[0]
-        # Pytest reads an empty argument as the invocation directory, and an argument starting with `::` as a usage error.
-        if index in option_value_indexes or arg.startswith("-") or arg.startswith(_NODE_ID_SEPARATOR):
-            continue
-        candidate = os.path.normpath(os.path.join(repo_root, path_part))
-        if Path(candidate).is_relative_to(root) and os.path.exists(candidate):
-            paths.append(candidate)
-    return paths
+    candidates = [os.path.normpath(os.path.join(repo_root, path)) for path in path_arguments(caller_args)]
+    return [path for path in candidates if Path(path).is_relative_to(root) and os.path.exists(path)]
 
 
 def _holds_timing_mark(path: str) -> bool:
@@ -178,7 +203,7 @@ def scan_timing_marks(
     def repo_relative(path: str) -> str:
         return Path(os.path.relpath(path, repo_root)).as_posix()
 
-    for scanned_path in [*target_paths, *_caller_paths(caller_args, repo_root)]:
+    for scanned_path in [*target_paths, *caller_paths(caller_args, repo_root)]:
         absolute = os.path.join(repo_root, scanned_path)
         if os.path.isfile(absolute):
             if _holds_timing_mark(absolute):

@@ -10,6 +10,14 @@ import pytest
 from transcript_analysis import author_outcome as ao
 from transcript_analysis import corpus, review_ledger
 
+from ._review_round_corpus_helpers import (
+    _ORCHESTRATOR_AGENT_TYPE,
+    _OTHER_ROUND_AGENT_TYPE,
+    _map_another_agent_type_to_another_round_skill,
+    _spy_on_dispatch_index_builds,
+    _spy_on_sidecar_parses,
+    _write_orchestrator_transcript,
+)
 from ._review_round_helpers import _MARKER_WRITE_COMMAND, _marker_write_use
 from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
@@ -2327,26 +2335,8 @@ class TestCmdAuthorOutcomeReport:
         assert "Failure share: 0 of 0 resolved dispatches (0.0%)" in out
 
 
-_ORCHESTRATOR_AGENT_TYPE = "review-orchestrator"
-
-
 def _orchestrator_spawn(tool_id: str, ts: str) -> dict:
     return _dispatch_start(tool_id, ts, agent_type=_ORCHESTRATOR_AGENT_TYPE)
-
-
-def _write_orchestrator_transcript(
-    fake_projects: Path, session_id: str, tool_use_id: str, records: list[dict],
-    *, description: str = "review",
-) -> None:
-    """Write one review-orchestrator dispatch's transcript and sidecar in the
-    session's flat subagents/ directory. Every record is stamped isSidechain
-    the way the harness writes a subagent transcript, so no caller can omit it."""
-    for rec in records:
-        rec["isSidechain"] = True
-    _write_subagent_dispatch(
-        fake_projects, session_id, f"agent-{tool_use_id}", tool_use_id, records,
-        agent_type=_ORCHESTRATOR_AGENT_TYPE, description=description,
-    )
 
 
 class TestOrchestratorDispatchIsARoundOpen:
@@ -2666,6 +2656,79 @@ class TestOrchestratorTranscriptProjection:
         assert result["data_quality"][ao._DQ_MARKER_WRITE_WITHOUT_LEDGER_ROW] == 1
         assert result["outcomes"][ao._OUTCOME_UNATTRIBUTED] == 1
         assert sum(result["outcomes"].values()) == 1
+
+    @staticmethod
+    def _session_whose_code_review_round_record_holds_another_skills_spawn(
+        fake_projects: Path, *, sidecar_present: bool,
+    ) -> None:
+        """A `Skill` code-review record that also holds a spawn block mapped to another skill. The
+        sidecar, when present, holds a clean marker write."""
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _sonnet_asst("2026-08-01T10:00:00.000Z", [
+                _skill_block("s1", "code-review"), _agent_use("p1", _OTHER_ROUND_AGENT_TYPE),
+            ]),
+            _user_msg("thanks", branch="feat", ts="2026-08-01T10:05:00.000Z"),
+        ])
+        if sidecar_present:
+            _write_orchestrator_transcript(
+                fake_projects, "sess-1", "p1", [_sonnet_asst("2026-08-01T10:00:30.000Z", [_marker_write_use("m1")])],
+                agent_type=_OTHER_ROUND_AGENT_TYPE,
+            )
+
+    @pytest.mark.parametrize("sidecar_present", [False, True], ids=["sidecar-absent", "sidecar-present"])
+    def test_spawn_mapped_to_another_skill_on_a_code_review_round_record_adds_no_counter_or_marker_fact(
+        self, fake_projects, monkeypatch, sidecar_present,
+    ):
+        """The caller keeps only code-review spawns. A spawn of another skill's agent type on a
+        code-review round-open record is neither counted unreadable when its sidecar is absent nor
+        read for a marker write when it is present."""
+        _map_another_agent_type_to_another_round_skill(monkeypatch)
+        self._session_whose_code_review_round_record_holds_another_skills_spawn(
+            fake_projects, sidecar_present=sidecar_present,
+        )
+
+        spawns = _collect_orchestrator_spawns(fake_projects)
+        result = ao.compute_author_outcomes(_session_iter(fake_projects), now=_NOW_INSIDE_SWEEP_FLOOR)
+
+        assert spawns == []
+        assert result["data_quality"][ao._DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE] == 0
+        assert result["data_quality"][ao._DQ_MARKER_WRITE_WITHOUT_LEDGER_ROW] == 0
+
+    def test_other_skills_spawn_sidecar_is_parsed_before_the_caller_drops_it(self, fake_projects, monkeypatch):
+        """The generator reads every mapped spawn's sidecar and the caller filters afterwards, so
+        the parse is a cost the filter does not avoid."""
+        _map_another_agent_type_to_another_round_skill(monkeypatch)
+        self._session_whose_code_review_round_record_holds_another_skills_spawn(fake_projects, sidecar_present=True)
+        other_skill_sidecar = fake_projects / "sess-1" / "subagents" / "agent-p1.jsonl"
+        parsed = _spy_on_sidecar_parses(monkeypatch)
+
+        _collect_orchestrator_spawns(fake_projects)
+
+        assert other_skill_sidecar in parsed
+
+    def test_orchestrator_spawn_after_another_skills_spawn_on_one_record_is_still_collected(
+        self, fake_projects, monkeypatch,
+    ):
+        """Dropping the other skill's spawn must not end the walk of the record's later spawns."""
+        _map_another_agent_type_to_another_round_skill(monkeypatch)
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _sonnet_asst("2026-08-01T10:00:00.000Z", [
+                _skill_block("s1", "code-review"), _agent_use("p1", _OTHER_ROUND_AGENT_TYPE),
+                _agent_use("o1", _ORCHESTRATOR_AGENT_TYPE),
+            ]),
+            _user_msg("thanks", branch="feat", ts="2026-08-01T10:05:00.000Z"),
+        ])
+        sidecar_content = {"p1": [{"type": "text", "text": "findings"}], "o1": [_marker_write_use("m1")]}
+        for tool_use_id, agent_type in (("p1", _OTHER_ROUND_AGENT_TYPE), ("o1", _ORCHESTRATOR_AGENT_TYPE)):
+            _write_orchestrator_transcript(
+                fake_projects, "sess-1", tool_use_id, [_sonnet_asst("2026-08-01T10:00:30.000Z", sidecar_content[tool_use_id])],
+                agent_type=agent_type,
+            )
+
+        spawns = _collect_orchestrator_spawns(fake_projects)
+        result = ao.compute_author_outcomes(_session_iter(fake_projects), now=_NOW_INSIDE_SWEEP_FLOOR)
+        assert [(spawn.spawn_idx, spawn.has_clean_marker_write) for spawn in spawns] == [(0, True)]
+        assert result["data_quality"][ao._DQ_ORCHESTRATOR_TRANSCRIPT_UNREADABLE] == 0
 
     def test_orchestrator_spawn_on_a_sidechain_main_file_record_is_not_collected(self, fake_projects):
         """_round_open_skill never opens a round on a sidechain record, and the
@@ -3228,24 +3291,12 @@ class TestFewerLedgerBlocksThanRoundOpensCounter:
 
 class TestOrchestratorDispatchIndexBuiltOncePerSession:
     """The first two tests pin how often the private corpus._index_subagent_dispatches
-    runs, as a deliberate cost tripwire: each build lists and parses every sidecar
-    in the session, so a per-spawn rebuild is a performance regression. The third
-    test is the behavioral one."""
-
-    @staticmethod
-    def _spy_on_dispatch_index_builds(monkeypatch) -> list[Path]:
-        real_index = corpus._index_subagent_dispatches
-        built_for: list[Path] = []
-
-        def _counting_index(jsonl):
-            built_for.append(jsonl)
-            return real_index(jsonl)
-
-        monkeypatch.setattr(corpus, "_index_subagent_dispatches", _counting_index)
-        return built_for
+    runs, as a deliberate cost tripwire: each build lists and parses every `.meta.json`
+    in the session's subagents/ directory, so a per-spawn rebuild is a performance
+    regression. The third test is the behavioral one."""
 
     def test_session_with_no_orchestrator_spawn_builds_no_index(self, fake_projects, monkeypatch):
-        built_for = self._spy_on_dispatch_index_builds(monkeypatch)
+        built_for = _spy_on_dispatch_index_builds(monkeypatch)
         _write_jsonl(fake_projects / "sess-1.jsonl", [
             _dispatch_start("a1", "2026-08-01T10:00:00.000Z"),
             _dispatch_complete("a1", "2026-08-01T10:00:30.000Z"),
@@ -3258,7 +3309,7 @@ class TestOrchestratorDispatchIndexBuiltOncePerSession:
         assert built_for == []
 
     def test_two_spawns_on_separate_records_build_the_index_once(self, fake_projects, monkeypatch):
-        built_for = self._spy_on_dispatch_index_builds(monkeypatch)
+        built_for = _spy_on_dispatch_index_builds(monkeypatch)
         _write_jsonl(fake_projects / "sess-1.jsonl", [
             _orchestrator_spawn("o1", "2026-08-01T10:01:00.000Z"),
             _dispatch_complete("o1", "2026-08-01T10:02:00.000Z"),
@@ -3277,7 +3328,7 @@ class TestOrchestratorDispatchIndexBuiltOncePerSession:
         """Both sessions name their spawn "o1". Only sess-1's transcript holds a
         clean-marker write, so an index shared across sessions would give both
         or neither sessions' rounds a marker write."""
-        built_for = self._spy_on_dispatch_index_builds(monkeypatch)
+        built_for = _spy_on_dispatch_index_builds(monkeypatch)
         for session_id in ("sess-1", "sess-2"):
             _write_jsonl(fake_projects / f"{session_id}.jsonl", [
                 _dispatch_start("a1", "2026-08-01T10:00:00.000Z"),

@@ -132,6 +132,8 @@ Every ratio above prints its own numerator and denominator, and every bucket cle
 
 **Numeric revisit trigger.** Re-run this battery once claude-config's after-era merged-PR population reaches 160 — matching the before era's own captured sample size, so the two Tier 1 medians and IQRs are compared at comparable statistical power rather than 26-against-160. As of this writing the after-era population is 34 (2026-08-29).
 
+**Addendum (2026-12-24): this trigger is retired.** The population passed 160 without a re-run. A later re-validation kept the cap and replaced this trigger with a list of reopen conditions that does not include a PR count. See [`cost-levers-considered.md`](../cost-levers-considered.md), the "handoff-nudge-cap-recalibration.md" entry's 2026-12-24 follow-up.
+
 ## Update to `docs/handoff-nudge.md`
 
 The Known-limitations section's session-share risk bullet cited the 1.25x–4x figures from the earlier flat-percent-to-`min(pct, absolute_cap)` transition (`absolute-token-handoff-threshold.md`) and flagged the 360,000→150,000 drop as unmeasured. This study measures it: session-share whose peak context crosses the fire threshold rose from 53.1% to 89.7% (a 1.69x increase) between the immediately-prior window (at its own real cap of 360,000) and the after era (at its own real cap of 150,000) — see Tier 0 above. The bullet is updated in place with this figure and a link to this case study.

@@ -11,6 +11,7 @@ config, so that config decides no upstream, hook or background maintenance.
 """
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -290,6 +291,39 @@ def test_status_probe_does_not_run_a_populated_submodules_own_fsmonitor(tmp_path
 
     assert _imported(peer_worktree, "with-submodule", clones.live) in result.stdout.splitlines(), result.stderr
     assert not marker.exists()
+
+
+def _started_command_lines(trace_file: Path) -> list[list[str]]:
+    """The argv of every process a GIT_TRACE2_EVENT file records starting, child processes included."""
+    events = [json.loads(line) for line in trace_file.read_text().splitlines()]
+    return [event["argv"] for event in events if event["event"] == "start"]
+
+
+def _is_maintenance_run(argv: list[str]) -> bool:
+    return argv[1:3] == ["maintenance", "run"]
+
+
+def test_import_fetch_starts_no_background_maintenance(tmp_path):
+    """Pins that the import's fetch passes the flag that stops auto maintenance. It cannot test that no
+    maintenance outlives the run, because the detach overrides below make a started run finish in the foreground."""
+    fixture = _make_import_fixture(tmp_path)
+    live, peer = fixture.clones.live, fixture.clones.peer
+    for key, value in (("maintenance.auto", "true"), ("maintenance.autoDetach", "false"), ("gc.autoDetach", "false")):
+        _git(live, "config", key, value)
+    import_trace, control_trace = tmp_path / "import-trace.json", tmp_path / "control-trace.json"
+
+    result = _run_import(fixture, {**fixture.run_env, "GIT_TRACE2_EVENT": str(import_trace)})
+    # Positive control: a plain fetch in the same clone starts the maintenance run the import's fetch must not.
+    plain_fetch = ["git", "-C", str(live), "fetch", "--quiet", str(peer), "refs/heads/main:refs/remotes/peer/main"]
+    control_env = {**fixture.clones.env, "GIT_TRACE2_EVENT": str(control_trace)}
+    subprocess.run(plain_fetch, env=control_env, check=True, capture_output=True)
+
+    # The fetch ran to its end, because a failed fetch prints a `fetch failed` line in place of `imported`.
+    assert _imported(fixture.feat, "feat", live) in result.stdout.splitlines(), result.stderr
+    import_commands = _started_command_lines(import_trace)
+    assert any("fetch" in argv and "refs/heads/feat:refs/heads/feat" in argv for argv in import_commands)
+    assert not any(_is_maintenance_run(argv) for argv in import_commands)
+    assert any(_is_maintenance_run(argv) for argv in _started_command_lines(control_trace))
 
 
 def test_live_checkout_hook_run_by_the_import_sees_the_c_locale_whatever_the_caller_sets(tmp_path):

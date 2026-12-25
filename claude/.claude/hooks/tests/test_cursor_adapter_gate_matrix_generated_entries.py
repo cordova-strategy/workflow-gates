@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from helpers import REPO_ROOT
 
+from ._cursor_active_set import STALE_ENTRY_HEADING_TEXT, UNATTRIBUTED_HEADING_TEXT
 from ._cursor_gate_matrix_helpers import ALL_REGISTRATIONS, EXCEPTIONS, Registration
 from ._cursor_identity_fixtures import HOST_PROCESS_ID
 from ._cursor_payloads import (
@@ -29,6 +30,12 @@ from ._cursor_payloads import (
 
 
 RECOVERY_DOC = REPO_ROOT / "docs" / "cursor-adapter.md"
+# The Recovery entry a deny from a check run as an active subagent, and a marked call's multi-run timeout, point to. The
+# unreadable-entry deny's way out sits in that entry's body.
+STALE_ENTRY_HEADING_PART = STALE_ENTRY_HEADING_TEXT
+# Literal phrases of that entry's body: the test that tells an own-type deny from a sibling's, and the cause that follows it.
+OWN_TYPE_TEST_PHRASE = "whether the named type is the denied subagent's own"
+RUNNING_SIBLING_CAUSE_PHRASE = "Another type, with the running-sibling sentence"
 # The Cursor tool names each Claude tool name must reach, written here so the generator is not its own oracle. An overwrite's
 # `Edit` is a Cursor `Write`, and the shim names it by the file's state (hook-shim.py `write_overwrites`).
 CLAUDE_TO_CURSOR_NAMES = {
@@ -233,11 +240,30 @@ class TestRecoverySectionResolves:
             "A worktree held by a live process",
             "A marker write that the sandbox denies",
             "`SESSION_ID empty`",
+            STALE_ENTRY_HEADING_PART,
+            UNATTRIBUTED_HEADING_TEXT,
         ],
     )
     def test_the_section_holds_the_entries_the_adapters_own_texts_point_to(self, heading_part: str) -> None:
         _, entries = self._recovery_section()
         assert any(heading_part in heading for heading in entries), heading_part
+
+    @staticmethod
+    def _stale_entry_entry() -> str:
+        _, entries = TestRecoverySectionResolves._recovery_section()
+        return next(part for heading, part in entries.items() if STALE_ENTRY_HEADING_PART in heading)
+
+    def test_the_stale_entry_entry_tells_the_own_type_cause_apart_before_the_running_sibling_cause(self) -> None:
+        entry = self._stale_entry_entry()
+        assert OWN_TYPE_TEST_PHRASE in entry
+        assert RUNNING_SIBLING_CAUSE_PHRASE in entry
+        assert entry.index(OWN_TYPE_TEST_PHRASE) < entry.index(RUNNING_SIBLING_CAUSE_PHRASE)
+
+    def test_the_shims_attribution_texts_name_recovery_entries_that_exist(self) -> None:
+        shim = load_shim()
+        _, entries = self._recovery_section()
+        assert shim.STALE_ENTRY_HEADING in entries
+        assert shim.UNATTRIBUTED_HEADING in entries
 
     def test_the_host_walk_report_and_the_status_flag_name_a_recovery_entry_that_exists(self, adapter: types.ModuleType) -> None:
         """Both messages quote `HOST_WALK_NOT_FOUND_ENTRY`; the install suite's `status` row checks the flag's printed text."""

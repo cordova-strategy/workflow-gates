@@ -29,6 +29,7 @@ from transcript_analysis.context_distribution import (
     _add_context_distribution_subparser,
 )
 from transcript_analysis.correction_candidates import _add_correction_candidates_subparser
+from transcript_analysis.correction_labels import _add_correction_labels_subparser
 from transcript_analysis.cost import _add_cost_subparser, _add_cost_trend_subparser
 from transcript_analysis.cost_ledger import _add_cost_ledger_subparser
 from transcript_analysis.duration import (
@@ -72,6 +73,7 @@ from transcript_analysis.reviewer_yield import _add_reviewer_yield_subparser
 from transcript_analysis.routing_guard import (
     _add_routing_guard_subparser,
 )
+from transcript_analysis.routing_study import _add_routing_study_subparser
 from transcript_analysis.scope import _SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR
 from transcript_analysis.sessions import (
     _add_sessions_subparser,
@@ -135,6 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_review_trace_subparser(sub)
     _add_judgment_pair_subparser(sub)
     _add_correction_candidates_subparser(sub)
+    _add_correction_labels_subparser(sub)
     _add_audit_routing_subparser(sub)
     _add_cost_subparser(sub)
     _add_context_distribution_subparser(sub)
@@ -169,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_sessions_subparser(sub)
     _add_friction_count_subparser(sub)
     _add_routing_guard_subparser(sub)
+    _add_routing_study_subparser(sub)
 
     return parser
 

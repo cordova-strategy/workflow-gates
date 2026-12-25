@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # hook-class: gate
 # tier-threat-model: cooperative, untrusted-input, irreversible
-# Gate: deny Claude's Read tool on credential-shaped file paths (SSH private keys, .netrc/_netrc, .git-credentials, cloud credential stores, non-template .env variants, credentials.json). Always on, no arming file, no bypass valve -- unlike deny-env-reads.sh's allowlist-and-symlink-defense design (built for .env.example-style safe templates), none of these path shapes has a legitimate secret-free variant.
+# Gate: deny Claude's Read tool on credential-shaped file paths (SSH private keys, .netrc/_netrc, .git-credentials, cloud credential stores, the non-template `.env` forms `_LIB_CREDENTIAL_PATH_REGEX` names, credentials.json). Always on, no arming file, no bypass valve -- unlike deny-env-reads.sh's allowlist-and-symlink-defense design (built for .env.example-style safe templates), none of these path shapes has a legitimate secret-free variant.
 # Resolves symlinks via readlink -f before allowing, same fail-closed-on-unresolvable posture as deny-env-reads.sh; since this hook carries no allowlist, every symlinked Read target is resolved and checked, not just ones whose own name looks credential-shaped. Requires GNU coreutils (greadlink on macOS pre-12.3).
+# Known gaps, documented, not closed; the list is not exhaustive:
+#  - The gate resolves a path only when its own last component is a symlink, after which readlink -f resolves every symlink in the path.
+#  - A regular file reached through a symlinked directory under another name is never resolved, so the gate allows a shape _LIB_CREDENTIAL_PATH_REGEX names only with its directory, such as .aws/credentials or .kube/config, and a custom-named key under .ssh.
+#  - Closing that gap needs the path's existing ancestors resolved whether or not the last component is a link.
+#  - An agent that can create a symlink through Bash reaches that gap.
+#  - The link check reads the path as given, so it assumes the harness expanded a leading `~/`.
+#  - Under Claude Code a credential-file-guard.md line starting `~/` never matches a Read path, and it still matches Bash command text spelled with `~/`.
+#  - Whether Claude Code passes a path with a doubled slash or a dot segment through unnormalized is unverified, and that spelling of a directory-qualified shape matches no _LIB_CREDENTIAL_PATH_REGEX form. If a harness does pass one through, closing it needs the path normalized lexically before the match.
 #
 # Scope: Read tool only; deny-credential-bash-reads.sh covers Bash.
 # This zero-allowlist, no-bypass-valve design is deliberate against a steered agent, not only an accidental Read.
@@ -78,7 +86,7 @@ _matches_credential_path() {
 }
 
 if _matches_credential_path "$FILE_PATH"; then
-  emit_deny "Read of '${FILE_PATH}' — the path is credential-shaped (an SSH private key, .netrc/_netrc, .git-credentials, a cloud credential store, a non-template .env variant, credentials.json, or a path flagged in ~/.claude/credential-file-guard.md). Reading it pulls a live secret into Claude's conversation context. No bypass valve — the \`!\` shell escape does not avoid this either, since Claude Code adds shell-mode output to the conversation transcript. If the human needs to inspect this file's content, ask them to run a command against it in a separate terminal window outside this session."
+  emit_deny "Read of '${FILE_PATH}' — the path is credential-shaped (an SSH private key, .netrc/_netrc, .git-credentials, a cloud credential store, a non-template .env form _LIB_CREDENTIAL_PATH_REGEX names, credentials.json, or a path flagged in ~/.claude/credential-file-guard.md). Reading it pulls a live secret into Claude's conversation context. No bypass valve — the \`!\` shell escape does not avoid this either, since Claude Code adds shell-mode output to the conversation transcript. If the human needs to inspect this file's content, ask them to run a command against it in a separate terminal window outside this session."
   exit 0
 fi
 

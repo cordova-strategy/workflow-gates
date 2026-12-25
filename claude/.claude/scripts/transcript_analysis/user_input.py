@@ -159,7 +159,7 @@ def cmd_user_input(args: argparse.Namespace) -> None:
     earliest_ts: float | None = None
     latest_ts: float | None = None
 
-    for jsonl, records in corpus.iter_sessions(scope.PROJECTS_DIR, projects_glob):
+    for jsonl, records in scope.iter_root_sessions(scope.PROJECTS_DIR, projects_glob, False):
         proj_label = redaction._derive_proj_label(jsonl)
         total_projects_seen.add(redaction._project_family(jsonl.parent.name))
 

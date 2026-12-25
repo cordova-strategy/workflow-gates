@@ -67,7 +67,7 @@ Two independent axes. The capability axis needs all three conditions:
 
 The performance axis has one condition: a profile of the CI `-m "not timing"` pass attributes the majority of its time to pytest's own per-test overhead rather than to subprocess fork and exec. A wall-clock threshold is deliberately not the trigger, because absolute time grows with test count and would fire for a cause bats cannot address.
 
-If adoption is ever pursued, `claude/.claude/scripts/select-tests.py` needs to learn a second runner first. `select_pytest_targets` and `build_pytest_argv` only construct pytest argv, and an unmatched `.bats` path falls open to the full pytest suite without ever executing it. Issue #1043 tracks that work, gated on this trigger, and it closes unread if the trigger never fires.
+If adoption is ever pursued, `claude/.claude/scripts/select-tests.py` needs to learn a second runner first. It only constructs pytest argv, so a `.bats` file selects no test and is left to CI, which does not run it either. Issue #1043 tracks that work, gated on this trigger, and it closes unread if the trigger never fires.
 
 ## Related findings and guards
 

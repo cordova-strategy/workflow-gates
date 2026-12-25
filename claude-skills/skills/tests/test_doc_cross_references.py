@@ -374,6 +374,33 @@ def test_owner_authorized_figure_citation_resolves_to_real_heading() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        "CLAUDE.md",
+        ".claude/skills/code-review-claude-config/SKILL.md",
+    ],
+)
+def test_pooled_ledger_ratio_citation_resolves_to_real_heading(relative_path: str) -> None:
+    """CLAUDE.md and the claude-config code-review layer each cite
+    `docs/private-project-redaction.md` § "Pooled review-ledger ratios" as
+    the limit on the exception to the wider-corpus rule — resolves to a real
+    heading there.
+
+    A heading rename or a deleted citation would orphan the exception to the
+    wider-corpus rule with no reader-visible symptom. Each parametrized entry
+    pins both that the citation is present and that the heading exists,
+    because the citation-resolution sweep only checks that existing citations
+    resolve, and CLAUDE.md is outside that sweep.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / relative_path,
+        "docs/private-project-redaction.md",
+        "Pooled review-ledger ratios",
+        repo_root=REPO_ROOT,
+    )
+
+
 def test_pr_cost_export_aggregate_citation_resolves_to_real_heading() -> None:
     """docs/pr-cost.md cites `docs/private-project-redaction.md` § "The
     owner can authorize one figure, case by case" somewhere — resolves to a
@@ -429,14 +456,50 @@ def test_routing_gate_design_record_cites_routing_guard_section() -> None:
     )
 
 
+def test_routing_gate_design_record_cites_routing_study_section() -> None:
+    """The routing-gate design record's routing-study entry points to
+    `docs/transcript-analysis.md` § "routing-study" for how to run, pool and
+    read the study.
+
+    The record defers to that section instead of restating the procedure,
+    and docs/*.md sits outside the generic skill-citation sweep, so a heading
+    rename would otherwise orphan the pointer with no reader-visible symptom.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / "docs" / "design-decisions" / "review-orchestrator-routing-gate.md",
+        "docs/transcript-analysis.md",
+        "routing-study",
+        repo_root=REPO_ROOT,
+    )
+
+
+def test_transcript_analysis_doc_cites_data_file_read_hook_heading() -> None:
+    """docs/transcript-analysis.md cites `docs/security-hardening.md`
+    § "Arming the data-file read hook" somewhere — it resolves to a real
+    heading there.
+
+    The `correction-candidates` and `routing-study` sections point there for
+    the hook whose extension rule covers `correction-candidates`' `--out`
+    files and `routing-study`'s run files. docs/*.md sits outside the generic
+    skill-citation sweep, so a heading rename there would otherwise orphan
+    the pointer with no reader-visible symptom.
+    """
+    _assert_citation_resolves_to_heading(
+        REPO_ROOT / "docs" / "transcript-analysis.md",
+        "docs/security-hardening.md",
+        "Arming the data-file read hook",
+        repo_root=REPO_ROOT,
+    )
+
+
 @pytest.mark.parametrize(
     "pr_cost_heading",
-    ["Data", "Residual replication paths the git-tree check doesn't close"],
+    ["Data", "Residual replication paths the git-tree check doesn't close", "Combining exports"],
 )
 def test_transcript_analysis_doc_cites_real_pr_cost_headings(pr_cost_heading: str) -> None:
-    """docs/transcript-analysis.md cites `docs/pr-cost.md` § "Data" and
-    § "Residual replication paths the git-tree check doesn't close" somewhere
-    — each resolves to a real heading there.
+    """docs/transcript-analysis.md cites `docs/pr-cost.md` § "Data",
+    § "Residual replication paths the git-tree check doesn't close" and
+    § "Combining exports" somewhere — each resolves to a real heading there.
 
     The doc defers to pr-cost's ledger rules instead of restating them, and
     docs/*.md sits outside the generic skill-citation sweep, so a heading

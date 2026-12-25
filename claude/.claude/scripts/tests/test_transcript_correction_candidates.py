@@ -30,6 +30,7 @@ from ._correction_candidates_helpers import (
     ts,
     written_lines,
 )
+from ._transcript_archive_helpers import zero_match_refusal_head
 from .conftest import _two_declared_roots
 
 _SCOPE_ERROR = "correction-candidates: pass --projects GLOB or --this-repo (--projects '*' reads every project on this machine)\n"
@@ -388,7 +389,7 @@ class TestRefusals:
         )
 
         self._assert_refused(status, stdout, stderr, expected_status=1)
-        assert stderr.startswith("correction-candidates: --this-repo matched zero project directories under --config-dir")
+        assert stderr.startswith(zero_match_refusal_head("correction-candidates"))
         assert not out.exists()
 
     def test_a_multi_level_projects_glob_under_two_roots_exits_2_with_scopes_own_line(

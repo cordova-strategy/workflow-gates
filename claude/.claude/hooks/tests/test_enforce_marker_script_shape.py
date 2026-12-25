@@ -28,6 +28,7 @@ from helpers import edit_input as _edit_input
 from helpers import multiedit_input as _multiedit_input
 from helpers import write_input as _write_input
 
+from ._review_ledger_helpers import _clean_args
 from .conftest import _review_ledger_path, _seed_session
 
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
@@ -821,8 +822,8 @@ MARKER_SPLIT_BY_QUOTES = '~/.claude/scripts/mark""er.sh'
 # Representative members of _LIB_NO_GATE_RELEASE_AGENTS. The full-roster
 # coverage lives in test_lib_payload_matchers.py against the array itself; these exercise the
 # hook end-to-end for an implementer, a stack specialist, the security
-# reviewer, and a harness built-in.
-NO_GATE_RELEASE_AGENTS = ["code-writer", "staff-sdet", "ciso-reviewer", "Explore"]
+# reviewer, a plan-writer, and a harness built-in.
+NO_GATE_RELEASE_AGENTS = ["code-writer", "staff-sdet", "ciso-reviewer", "plan-architect", "Explore"]
 
 # Agent types that may release a review gate. general-purpose/claude keep the
 # documented delegation escape hatch: both carry the full tool set, so they
@@ -2894,11 +2895,12 @@ class TestReviewLedgerAppendAuthority:
         }
         assert script_ops == set(LEDGER_SCRIPT_OPS_GATED_FOR_ROSTER)
 
+    @pytest.mark.parametrize("agent_type", NO_GATE_RELEASE_AGENTS)
     @pytest.mark.parametrize(("op", "gated"), sorted(LEDGER_SCRIPT_OPS_GATED_FOR_ROSTER.items()))
-    def test_roster_decision_for_each_script_op_matches_its_classification(self, op, gated):
+    def test_roster_decision_for_each_script_op_matches_its_classification(self, op, gated, agent_type):
         assert run_hook(
             ENFORCE_MARKER_SCRIPT_SHAPE_HOOK,
-            bash_input(f"{LEDGER} {op}", agent_type="code-writer"),
+            bash_input(f"{LEDGER} {op}", agent_type=agent_type),
         ) == ("deny" if gated else "allow")
 
 
@@ -2926,10 +2928,7 @@ class TestReviewLedgerStatePaths:
         env = {**os.environ, "HOME": str(isolated_home)}
         env.pop("CLAUDE_CONFIG_DIR", None)
         subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"),
-                "append", "code-review", "--disposition", "CLEAN", "--round", "1",
-            ],
+            ["bash", str(SCRIPTS_DIR / "review-ledger.sh"), *_clean_args()],
             cwd=git_repo, env=env, check=True, capture_output=True,
         )
         written = _review_ledger_path(isolated_home, git_repo, "sess-ledger-test")

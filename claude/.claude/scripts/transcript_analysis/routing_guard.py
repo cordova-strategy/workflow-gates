@@ -43,9 +43,11 @@ from typing import NamedTuple, NoReturn
 
 import _config
 from transcript_analysis import (
+    archived_sessions,
     author_outcome,
     corpus,
     denials,
+    input_checks,
     ledger_common,
     pricing,
     render,
@@ -81,7 +83,6 @@ _CAPTURE_TEMP_SUFFIX = ".tmp"
 
 # require-review-orchestrator-routing.sh's DENY_GATE_LABEL, which denials._denial_hook_label returns for its denials.
 _ROUTING_DENY_LABEL = "review-orchestrator routing"
-_WORKTREE_SLUG_INFIX = "--claude-worktrees-"
 
 _UNAUTHENTICATED_INPUTS_STATEMENT = (
     "the key state behind PASSED and FAILED comes from log rows any process running as the account can write,"
@@ -170,9 +171,8 @@ _RECORDER_HOOK_BASENAME = "record-session-config-keys.sh"
 _RECORDER_HOOK_PATH = f"~/.claude/hooks/{_RECORDER_HOOK_BASENAME}"
 _HOOK_SUCCESS_ATTACHMENT_TYPE = "hook_success"
 
-_CONFIG_READER_NOTICE = (
-    "routing-guard: the config reader reported a problem; its message is withheld because it can name a path"
-)
+_CONFIG_READER_NOTICE_TAIL = "the config reader reported a problem; its message is withheld because it can name a path"
+_CONFIG_READER_NOTICE = f"{_COMMAND}: {_CONFIG_READER_NOTICE_TAIL}"
 _LOOPS_ONLY_NOTE = (
     "the file holds loops and no key states; delete it and capture again while the branch's sessions are inside retention"
 )
@@ -469,11 +469,6 @@ class _CaptureScope(NamedTuple):
     project_dir_count: int
 
 
-def _refuse(message: str, exit_code: int) -> NoReturn:
-    print(message, file=sys.stderr)
-    sys.exit(exit_code)
-
-
 # --- the note ---------------------------------------------------------------
 
 
@@ -523,25 +518,25 @@ def _parse_note(text: str) -> list[_NoteRow]:
 
 def _load_note_rows(note_arg: str) -> list[_NoteRow]:
     if not os.path.isabs(note_arg):
-        _refuse(f"{_COMMAND}: --note must be an absolute path", 2)
+        input_checks.refuse(f"{_COMMAND}: --note must be an absolute path", 2)
     note_path = Path(note_arg)
     try:
         resolved_note_path = note_path.resolve()
     except (OSError, ValueError, RuntimeError):
-        _refuse(f"{_COMMAND}: --note cannot be resolved to a path", 2)
+        input_checks.refuse(f"{_COMMAND}: --note cannot be resolved to a path", 2)
     if ledger_common._ledger_path_is_git_tracked(resolved_note_path, _COMMAND):
-        _refuse(f"{_COMMAND}: --note is inside a git working tree; keep the note outside any git working tree", 2)
+        input_checks.refuse(f"{_COMMAND}: --note is inside a git working tree; keep the note outside any git working tree", 2)
     try:
         text = note_path.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError):
-        _refuse(f"{_COMMAND}: the note could not be read as a UTF-8 text file", 2)
+        input_checks.refuse(f"{_COMMAND}: the note could not be read as a UTF-8 text file", 2)
     with contextlib.suppress(OSError):
         if note_path.stat().st_mode & 0o077:
             print(_PERMISSIVE_NOTE_NOTICE, file=sys.stderr)
     try:
         return _parse_note(text)
     except _NoteRefusal as refusal:
-        _refuse(str(refusal), 2)
+        input_checks.refuse(str(refusal), 2)
 
 
 # --- the opt-in --------------------------------------------------------------
@@ -562,13 +557,13 @@ def _read_opt_in(config_dir: Path) -> _OptInOutcome:
     return _OptInOutcome.OPTED_IN if enabled else _OptInOutcome.NOT_OPTED_IN
 
 
-def _classify_capture_opt_in(config_dir: Path) -> _OptInOutcome:
+def _classify_capture_opt_in(config_dir: Path, reader_notice: str = _CONFIG_READER_NOTICE) -> _OptInOutcome:
     """`_config` prints the config file's path and part of a rejected line to stderr, so one fixed notice stands in for it."""
     reader_stderr = io.StringIO()
     with contextlib.redirect_stderr(reader_stderr):
         outcome = _read_opt_in(config_dir)
     if reader_stderr.getvalue():
-        print(_CONFIG_READER_NOTICE, file=sys.stderr)
+        print(reader_notice, file=sys.stderr)
     return outcome
 
 
@@ -614,10 +609,6 @@ def _reject_non_finite_constant(_constant: str) -> NoReturn:
     raise ValueError("non-finite number")
 
 
-def _is_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 _REASON_NOT_AN_OBJECT = "the file is not a JSON object"
 _REASON_LOOPS_ONLY = "the file holds loops and no key states"
 _REASON_WRONG_KEYS = "the file does not hold exactly the loops and the three key states"
@@ -638,7 +629,7 @@ def _validate_overhead_tokens(overhead_tokens: object) -> None:
             for token_class, tokens in by_class.items():
                 if token_class not in pricing._TOKEN_CLASSES:
                     raise _InvalidCapture("unknown token class")
-                if not _is_count(tokens):
+                if not input_checks.is_non_negative_integer(tokens):
                     raise _InvalidCapture("a token count is not a non-negative integer")
 
 
@@ -647,10 +638,12 @@ def _validate_loop(loop: object) -> None:
         raise _InvalidCapture("a loop does not hold exactly the four loop keys")
     _validate_overhead_tokens(loop["overhead_tokens"])
     growth_tokens = loop["growth_tokens"]
-    if growth_tokens is not None and (not isinstance(growth_tokens, int) or isinstance(growth_tokens, bool)):
+    if growth_tokens is not None and not input_checks.is_integer(growth_tokens):
         raise _InvalidCapture("growth_tokens is neither an integer nor null")
     later_turns = loop["later_turns"]
-    if not isinstance(later_turns, dict) or not all(_is_count(count) for count in later_turns.values()):
+    if not isinstance(later_turns, dict) or not all(
+        input_checks.is_non_negative_integer(count) for count in later_turns.values()
+    ):
         raise _InvalidCapture("later_turns is not an object of non-negative integers")
     if not isinstance(loop["degraded"], bool):
         raise _InvalidCapture("degraded is not a boolean")
@@ -940,21 +933,27 @@ def _branch_key_states(
 def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
     """The slugs come from `git worktree list` in the cwd, so a cwd outside this checkout's worktrees would read
     that repo's transcripts.
+
+    An orphaned worktree's slug is taken from the live listing and from the account's transcript archive.
     """
     worktree_paths = scope._repo_worktree_paths(_COMMAND)
     if _CHECKOUT_ROOT not in {Path(path).resolve() for path in worktree_paths}:
-        _refuse(
+        input_checks.refuse(
             f"{_COMMAND}: --capture must run from a worktree of the checkout holding this script;"
             " run it from a worktree of that checkout",
             1,
         )
     slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
-    orphan_prefix = slugs[0] + _WORKTREE_SLUG_INFIX
+    (archive,) = scope.resolve_transcript_archives([root])
+    # Recording an unreadable root here is what refuses a root under an unsearchable parent.
+    # `_scan_sessions` lists the root again through `scope._iter_scoped_sessions` and records it a second time.
+    # The scan-gap counter is read only for truthiness, so that double count is harmless.
     on_root = scope._list_dir_recording_gaps(root, scan_gaps, scope._SCAN_GAP_ROOT)
-    orphan_slugs = [entry.name for entry in on_root if entry.name.startswith(orphan_prefix) and entry.name != orphan_prefix]
-    scoped_slugs = list(dict.fromkeys([*slugs, *orphan_slugs]))
+    listed_names = [*(entry.name for entry in on_root), *archive.slug_dirs]
+    scoped_slugs = scope._with_removed_worktree_slugs(slugs, listed_names)
     wanted = set(scoped_slugs)
-    return _CaptureScope(scoped_slugs, sum(1 for entry in on_root if entry.name in wanted))
+    # A slug held both live and archived counts twice, because `_scan_sessions` announces each directory separately.
+    return _CaptureScope(scoped_slugs, sum(1 for name in listed_names if name in wanted))
 
 
 def _main_thread_turns(records: list[dict]) -> list[tuple[int, str, int]]:
@@ -1326,7 +1325,7 @@ def _reconcile_denies(
             f"{_COMMAND}: a routing deny at {_utc_minute(earliest_ts)} falls on a branch the note does not list;"
             " in a terminal outside any agent session, run review-trace with the same top-level --config-dir"
             " given to capture and --deny-only, once with --this-repo and, if no row matches that minute,"
-            f" once with --projects='<main-project-slug>{_WORKTREE_SLUG_INFIX}*' for a removed worktree's"
+            f" once with --projects='<main-project-slug>{scope._WORKTREE_SLUG_INFIX}*' for a removed worktree's"
             " sessions; match the row at that minute, then add a note row for its branch:"
             f" {_STATUS_MERGED} if the branch belongs in the sample, else {_STATUS_EXCLUDED};"
             ' see docs/transcript-analysis.md routing-guard "Deny reconciliation"'
@@ -1409,7 +1408,7 @@ def _exit_publish_failed(outcome: ledger_common._PublishOutcome, published_count
         ledger_common._PublishOutcome.LINK_FAILED: "linked into place "
         + ledger_common._hard_link_requirement("the captures directory"),
     }.get(outcome, "published")
-    _refuse(
+    input_checks.refuse(
         f"{_COMMAND}: a capture file could not be {action}; {_published_files_text(published_count)}",
         4,
     )
@@ -1418,20 +1417,20 @@ def _exit_publish_failed(outcome: ledger_common._PublishOutcome, published_count
 def _refuse_unsafe_captures_dir(captures_dir: Path) -> None:
     """Runs before the scan and again just before the first publish, since the scan can run long."""
     if ledger_common._ledger_path_is_git_tracked(captures_dir.resolve() / _GIT_TREE_CHECK_LEAF, _COMMAND):
-        _refuse(
+        input_checks.refuse(
             f"{_COMMAND}: the captures directory is inside a git working tree; capture files are never"
             " written inside one",
             2,
         )
     if captures_dir.is_symlink():
-        _refuse(f"{_COMMAND}: the captures directory is a symlink; capture files are never written through one", 2)
+        input_checks.refuse(f"{_COMMAND}: the captures directory is a symlink; capture files are never written through one", 2)
 
 
 def _refuse_unless_still_opted_in(account_dir: Path) -> None:
     """Runs again just before the first publish, since the scan can run long and the owner can revoke consent meanwhile."""
     opt_in = _classify_capture_opt_in(account_dir)
     if opt_in is not _OptInOutcome.OPTED_IN:
-        _refuse(_OPT_IN_REFUSALS[opt_in], 1)
+        input_checks.refuse(_OPT_IN_REFUSALS[opt_in], 1)
 
 
 class _RowKind(enum.Enum):
@@ -1484,7 +1483,7 @@ def _capture_account_rows(
             try:
                 _parse_capture_bytes(text_bytes)
             except _InvalidCapture:
-                _refuse(
+                input_checks.refuse(
                     f"{_COMMAND}: internal error: the built row failed validation; "
                     f"{_published_files_text(published_count)}",
                     4,
@@ -1554,13 +1553,15 @@ def _summary_lines(
 def _run_capture(args: argparse.Namespace) -> None:
     print(_DO_NOT_PUBLISH_BANNER)
     if not args.config_dir:
-        _refuse(f"{_COMMAND}: --capture needs the top-level --config-dir (before `{_COMMAND}`) naming the account to capture", 2)
+        input_checks.refuse(
+            f"{_COMMAND}: --capture needs the top-level --config-dir (before `{_COMMAND}`) naming the account to capture", 2,
+        )
     note_rows = _load_note_rows(args.note)
     account_dir = Path(args.config_dir)
     resolved_account_dir = account_dir.resolve()
     account_rows = [row for row in note_rows if row.resolved_config_dir == resolved_account_dir]
     if not account_rows:
-        _refuse(f"{_COMMAND}: the --config-dir account is not listed in the note", 2)
+        input_checks.refuse(f"{_COMMAND}: the --config-dir account is not listed in the note", 2)
 
     _refuse_unless_still_opted_in(account_dir)
     captures_dir = account_dir / _CAPTURES_DIR_NAME
@@ -1570,9 +1571,9 @@ def _run_capture(args: argparse.Namespace) -> None:
     root = account_dir / "projects"
     scan = _scan_sessions(root, _capture_scope(root, scan_gaps), scan_gaps)
     if scan_gaps:
-        _refuse(
+        input_checks.refuse(
             f"{_COMMAND}: part of the scan root could not be read, so a capture could silently miss records;"
-            " restore read access and re-run. Nothing was published",
+            f" restore read access and re-run. Nothing was published. {archived_sessions.ARCHIVE_GAP_NOTE}",
             2,
         )
 
@@ -1966,7 +1967,7 @@ def _print_compute_notices(
 
 def _run_compute(args: argparse.Namespace) -> None:
     if args.config_dir:
-        _refuse(_COMPUTE_CONFIG_DIR_MESSAGE, 2)
+        input_checks.refuse(_COMPUTE_CONFIG_DIR_MESSAGE, 2)
     if args.out:
         ledger_common._refuse_unusable_out_path(args.out, _COMMAND)
     note_rows = _load_note_rows(args.note)
@@ -2024,10 +2025,10 @@ def cmd_routing_guard(args: argparse.Namespace) -> None:
     """Every exit goes through sys.exit, because main() ignores a handler's return value."""
     try:
         if args.out == "":
-            _refuse(_EMPTY_OUT_MESSAGE, 2)
+            input_checks.refuse(_EMPTY_OUT_MESSAGE, 2)
         if args.capture:
             if args.out:
-                _refuse(_OUT_WITH_CAPTURE_MESSAGE, 2)
+                input_checks.refuse(_OUT_WITH_CAPTURE_MESSAGE, 2)
             _run_capture(args)
         else:
             _run_compute(args)

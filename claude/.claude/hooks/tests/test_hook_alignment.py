@@ -95,6 +95,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
+from ._bash_floor_copies import PLUGIN_LIBS
 from ._lib_sh_helpers import DIFF_SIZE_ACK_COMMAND
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 from .test_block_gh_pr_merge import BLOCK_GH_PR_MERGE_HOOK
@@ -982,8 +983,9 @@ def test_version_bump_plugin_gate_keeps_its_commit_if_matcher(
 # fails loudly instead of outliving its reason.
 _BARE_JQ_EXEMPT_HOOKS: dict[str, str] = {
     "check-branch-divergence.sh": (
-        "does not source _lib.sh; carries its own TIMEOUT_CMD probe applied "
-        "to the network call only"
+        "emits its advisory with one bare `jq -n --arg`, which reads no "
+        "stdin or file, so it has no blocking read for the timeout "
+        "backstop to bound"
     ),
 }
 
@@ -3084,7 +3086,7 @@ _BELOW_FLOOR_CHAINS = [
 def test_below_floor_chains_cover_every_plugin_with_a_floor_copy() -> None:
     """The chains are derived from the plugin gates, so a plugin that gains a
     `_lib.sh` floor copy but no gate chain (or the reverse) fails here by name."""
-    plugins_with_floor_copy = {p.parent.parent.name for p in _PLUGINS_DIR.glob("*/hooks/_lib.sh")}
+    plugins_with_floor_copy = {p.parent.parent.name for p in PLUGIN_LIBS}
     plugins_with_gate_chain = {gate.parent.parent.name for gate in _BELOW_FLOOR_PLUGIN_GATES}
     assert plugins_with_gate_chain == plugins_with_floor_copy
     assert len(plugins_with_gate_chain) == 4

@@ -95,9 +95,11 @@ provenance" rule states the bar this section gates.
 
 A measurement of this repo's own tooling in use is publishable when it
 is computed over this repository's own corpus on a single
-`CLAUDE_CONFIG_DIR` account. That corpus holds no private-engagement
-record, so a figure drawn from it carries no engagement's fingerprint
-to redact.
+`CLAUDE_CONFIG_DIR` account. Work on this repository holds no
+private-engagement record, so a figure drawn from it carries no
+engagement's fingerprint to redact. A command that selects that work by
+directory path does not see which repository each turn worked on, so
+it can admit another repository's work.
 
 Scope it with a command that *refuses* a wider corpus, and cite that
 command beside the figure. Avoiding a wider corpus by choosing flags
@@ -107,7 +109,10 @@ re-run and check.
 - `transcript-analysis.py cost --this-repo --summary` is the worked
   case. `--summary` requires `--this-repo`, refuses every other scope
   flag, resolves to the active config dir alone, and exits 2 if more
-  than one root is ever in scope.
+  than one root is ever in scope. It also reads sessions filed above
+  the repository. Its figures can include another repository's context
+  and work, as the `cwd` limits in the `pr-cost-section.sh`
+  pre-clearance below describe.
 - `pr-cost --record` refuses differently, to the same effect. It
   unions every declared root, then exits 2 rather than write or report
   a blended total when more than one resolves. `--all-accounts` opts
@@ -133,9 +138,10 @@ re-run and check.
     its repository itself.
   - Its `--all-accounts` output is never proposed for publication — see
     the next section.
-  - The reason: it reads pr-cost ledger rows, which do not record the
-    project scope their rounds were read from, so it refuses no wider
-    corpus.
+  - The reason: it selects ledger rows by this checkout's origin
+    repository, applies no filter on the capture scope a row records,
+    and refuses no wider project-directory scope
+    for the reads behind its rows.
 - `transcript-analysis.py read-cost --this-repo`, run from this
   repository's checkout, refuses `--projects` and a top-level
   `--config-dir` and reads the active config directory alone, without
@@ -201,17 +207,99 @@ so there is nothing for a reviewer to approve per PR — the review
 question is answered once, here, rather than re-litigated on every
 merge. The dollar block's `Scope:` caption echoes the branch name the
 wrapper passes; the `--branches` echo note in `docs/transcript-analysis.md`
-lists what that echo can carry. The pre-clearance
+lists what that echo can carry.
+
+The dollar block can also print either of two fixed lines, and neither
+names a branch or a count:
+
+- `NO PRICED TURNS`, when it prices no turn and the `--branches` filter
+  left turns out.
+  It tells a reader that the scanned sessions hold turns outside the filter.
+  It also says that a zero review-round or subagent-spawn count does not
+  show that none ran.
+- `TURNS ON NO BRANCH`, when a session counted in its totals also has turns
+  tagged `HEAD` that the filter left out.
+  It tells a reader that such a session exists.
+
+The pre-clearance
 covers the wrapper path only, and a change to what the block prints
 reopens this bar. A diff that widens either call's scope, or weakens a
 refusal a publication instrument depends on, is a P1 finding.
 
-Within that scope nothing further is withheld. A total, a rate, a
-median, a share, a pool size, a per-day series, a before/after split
-at any pivot — all publishable. This repository's own commit and PR
-history is already public, so neither a calendar axis nor a volume
-count over it discloses anything the repository does not already
-disclose, and the dollars are the owner's own spend on public work.
+Both calls also read the active account's branch-records archive, only
+under the project slugs of this checkout's current worktrees (see
+`docs/transcript-analysis.md` § "Archived transcripts"). That corpus is the
+same account's own, and this pre-clearance covers it.
+Nothing prunes the archive (see `docs/agent-branch-records.md` § "Known limits"),
+so the block can count a session of any age filed under one of those slugs.
+That covers a worktree re-created at its old path.
+The match is by slug, not by repository, so it also covers another checkout
+whose path maps to the same slug.
+That checkout may once have used the same path, or use a path that differs
+only in a character the slug replaces, as `a.b` and `a-b` do
+(`scope._path_to_project_slug`).
+The `cost` call's "Transcript files scanned" cell, and its "Of those,
+unreadable" cell when that prints, count every live session file under those
+slugs and every archived session that no opened live copy shadows, with no
+branch or age filter.
+The block's other figures count only records attributed to the PR's branch.
+Sessions filed under those slugs, live or archived, are read whole, with no
+`cwd` test.
+Their records count even when `cwd` is outside every one of these
+worktrees, a dispatched subagent's included.
+A session started above the repository is assumed to be filed under a
+worktree's slug while it is inside that worktree (see
+`docs/transcript-analysis.md` § "Terms"), so it too is read whole.
+
+Both calls also read the active account's live project directories named for
+an ancestor directory of those worktrees, which hold the sessions filed
+above the repository.
+This pre-clearance covers them.
+The calls parse every transcript there, but count a record, main thread or
+subagent, only when its `cwd` is at or under one of those worktrees.
+The `cost` call's files-scanned cell adds each session there that keeps at
+least one record.
+The `cwd` test reads a record's directory, not the repository the record
+worked on, so it does not exclude:
+
+- A session that works across several repositories carries context from one
+  into the next, so this repository's token counts and dollars can include
+  context loaded from another.
+- Work on another repository done while `cwd` stays inside one of those
+  worktrees counts in full: its turns, tokens, dollars, review rounds and
+  subagent spawns.
+  That covers work reached by absolute path, by `git -C`, or through a
+  dispatched subagent.
+- Another repository checked out inside one of those worktrees counts,
+  because the test is by path.
+- Another repository's checkout counts if it occupied a listed worktree
+  path before this worktree did.
+  So does one that reuses a deleted worktree's path while
+  `git worktree list` still lists it.
+
+`claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
+pins the sessions the two calls parse, so a change that lets either call
+parse another slug's or another account's sessions, live or archived,
+fails that test.
+It also pins that an ancestor directory's sessions count only their in-repo
+records.
+Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
+above says.
+The test does not pin the files-scanned count for the worktree slugs, because
+the probe behind that count opens files without parsing them.
+
+Within that scope nothing further is withheld, with one exception. The
+permission in this section does not cover a per-day series, a `--since`
+window figure or a before/after split from `cost` or `cost-counts`,
+because those two commands also read sessions filed above the
+repository, which can span several repositories. A calendar figure from
+`reviewer-reads` or `skill-reinjection` stays covered, with the path
+limits their bullets above state. Otherwise a total, a rate, a median,
+a share, a pool size, a per-day series and a before/after split at any
+pivot are all publishable. This repository's own commit and PR history
+is already public, so neither a calendar axis nor a volume count over
+its own work discloses anything the repository does not already
+disclose, and the dollars are the owner's own spend.
 
 Doubt about whether a given repository or account genuinely carries no
 private-engagement record goes to the owner. Doubt is never a reason
@@ -240,7 +328,7 @@ A public artifact may record that the read happened and what it
 decided: which lever was adopted or declined, and which way the
 reading pointed. It names no figure from it. The withholding sites in
 `docs/cost-levers-considered.md` and `docs/design-decisions/` are the
-worked shape.
+worked shape. Two sections below make exceptions to this bar: the next one, figure by figure, and "Pooled review-ledger ratios", for one class of ratio.
 
 ### The owner can authorize one figure, case by case
 
@@ -342,6 +430,104 @@ This exemption covers what a figure is, not what it combines with —
 see "New figures against the grandfathered set" below for the
 composition check every new figure clears, own-history or not.
 
+### Pooled review-ledger ratios
+
+A ratio read from the review ledger's whole directory is a standing exception to the corpus-scope bar above: it needs no per-figure authorization. Every other bar in this document still applies to it, including the dimension bar, the calendar-time axis bar and "Account cardinality".
+
+The exception covers:
+
+- a share of findings, rounds or reviews read from ledger rows, a review being the rounds of one ledger file;
+- a labeler-agreement statistic;
+- a split of either by review length, class or labeler.
+
+It does not cover:
+
+- any `transcript-analysis.py`, `--share-only` or `review-round-cost --pooled` output;
+- a ratio of dollars or tokens;
+- a ratio of rounds that overlaps a grandfathered share, which takes the check in "New figures against the grandfathered set".
+
+The owner accepted what such a ratio can reveal about the size of the account's review work.
+
+Publish a share as a whole percent. Publish agreement as a whole percent or a coefficient at two decimals. Name the corpus as the unfiltered ledger directory, and the run date, in the artifact's scope paragraph and under every table of such ratios. A published ratio stands as published; the next measurement goes to the owner privately.
+
+Before publishing, have the script that computes a ratio check that no one ledger file supplies more than half of the ratio's denominator, per stratum when the ratio is split. Withhold the ratio if one does. The artifact's Sources must record that this check ran and passed.
+
+Five things stay out of the artifact, whatever the ratio:
+
+- a count or a denominator from the pooled read;
+- a project, account, or engagement name, or a split by any of them;
+- finding text, a quoted rationale, or a file name from the read;
+- the account cardinality barred below;
+- a second run of a ratio the repository already published, or two runs side by side, in a later artifact. A before/after split stays barred under the calendar-time bullet in the list under "The owner can authorize one figure, case by case".
+
+### Scrubbed fixtures derived from private material
+
+A test or eval fixture may carry a real finding from private material, scrubbed to the limits below. A scrubbed finding keeps the weight of the real example. This section accepts the risk that costs: a free-text finding can leak through its meaning, and no check proves a scrub complete.
+
+`check_description_provenance` in `evals/review_bench/defects.py` documents the same limit for a phrase-reuse check. The controls below therefore rest on the owner reading each record, not on a tool.
+
+A finding here means a reviewer's recorded finding on a diff. A log line, transcript snippet, or schema is not one.
+
+Keep the unscrubbed findings and their labels in `~/.local/share/review-bench-data/`, as `.claude/rules/local-bench-data.md` describes, outside every checkout and worktree.
+
+A fixture record may carry:
+
+- the label a person gave the finding, from the fixed label set the test defines;
+- a record ID, an opaque random string generated fresh and shorter than 32 characters;
+- a defect class, which is a reviewer lens name from `KNOWN_LENSES` in `evals/review_bench/defects.py`;
+- the finding's description and code excerpt, scrubbed as below.
+
+Scrub a record this way:
+
+- Replace every project, organization, person and product name, path, file name, identifier (function, table, column, route, environment variable, error code), tracker ID, URL, and plan-internal label with a neutral placeholder. Choose placeholders fresh per record, so no two records share one. A placeholder is unrelated to the token it replaces in meaning, spelling, length and casing, and is chosen without reference to it.
+- Replace or remove by default every string literal, comment, log and error message text, configuration key, numeric business constant, vendor and dependency name and version, date, and email or host string.
+- Generalize structure that identifies a project on its own, such as a directory layout, a schema shape, an error-code namespace, or the product's domain vocabulary. Keep only what the defect needs.
+- Replace or remove line numbers, hunk headers, offsets, and commit or blob SHAs.
+- Carry nothing computed from the source: no ID, date, timestamp, labeler, ordinal, hash, or source order. Generate IDs fresh and shuffle the set independently of the source.
+
+Drop a finding outright, never scrub it, in two cases:
+
+- It accurately describes an exploitable security weakness in a private product, whatever its label. Authentication, authorization, injection, cryptography, secret handling, rate-limiting, timing, and data exposure are examples, not a closed list.
+- Scrubbing leaves nothing of the defect, because it makes sense only against the project's own design.
+
+The fixture set is a curated sample, not a measurement of the source:
+
+- Fix each cell's target count, one cell per class and label pair, from the test's need before reading the source. Never revise a target after reading it.
+- Omit a cell that cannot reach its target, whole, instead of publishing it short.
+- Targets live only in the test, never in a plan or other text. A test's own fixed targets are the only counts the set may state. Any count presented as read from the source is a barred figure under "The owner can authorize one figure, case by case" and "Pooled review-ledger ratios".
+- Do not choose records in proportion to the source.
+- No public artifact states how many findings were dropped, why, or which cell fell short, including the fixture file, a commit message and a PR body. The owner's ask does not state them either.
+- Report drops to the owner in a separate in-session message.
+- The test's cell list names only the cells the set holds. An absent cell is still observable against the closed label and class sets, which bounds the source weakly, and this section accepts that.
+
+Complete steps 1 to 4 before the first push of the set. Make no commit holding any byte of the set before the owner's yes at step 3. A push carries every earlier commit.
+
+1. Scan the fixture file directly.
+   - Fail a record on any identifier-shaped token, path, or hex or numeric run it shares with its source finding, unless the token is on a fixed common-word list of the text's natural language. Fix that list before reading the source, and never add a token to it for a record.
+   - A failure means re-scrub and re-run.
+   - Run the scan only after the blocklist file the commit-time hook reads for the committing account names the source project. The owner adds the name, because an agent must not edit that file.
+   - Do not place a fixture under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`.
+   - The scan and its token lists are not committed.
+   - The scan is a best-effort aid, not a control. It does not see a paraphrase or a synonym, so it does not replace step 2.
+2. The owner reads each scrubbed record alone and drops it on any doubt that someone who knows the private project would recognize it. An agent cannot make that call, because only the owner knows the project.
+3. Show the owner the whole set as the raw file bytes the digest below covers, every record in full with its label and class.
+   - Ask whether the set together identifies the project, and whether the owner has authority to publish derived excerpts of that engagement's material.
+   - A set draws on exactly one engagement. The owner confirms for that engagement that the set does not identify the project, and that no record accurately describes an exploitable security weakness in a private product, fixed or not.
+   - Get an explicit in-session yes, as "The owner can authorize one figure, case by case" describes.
+   - The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Write the digest as four groups of 16 hex digits separated by spaces, in the yes, the PR body and the test, so the commit-time scan for long hex runs accepts it.
+   - Any change to any record, including an edit, a relabel, or an added record, is a fresh ask.
+   - Cite the yes in the PR body by its timestamp and digest only. That text, and every other public text that mentions the set (commit message, branch name, PR title, plan file, test names and comments, docs, fixture paths), carries no name, domain, period, size or stack of the engagement.
+   - The merge reviewer compares the digest quoted in the owner's yes, the one cited in the PR body, and the one the test pins.
+   - For a fork contributor's own engagement, the contributor is the owner here, and the upstream owner is shown nothing.
+4. Commit a test that loads the set and rejects each of the following:
+   - a field outside the carry list;
+   - a label outside the test's label set;
+   - a class outside `KNOWN_LENSES`;
+   - an ID that is not a string shorter than 32 characters;
+   - a digest that differs from the approved one;
+   - a fixture path under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`;
+   - any file in the fixture directory outside the approved set.
+
 ### Account cardinality
 
 How many accounts or declared config-dir roots exist is never
@@ -363,7 +549,8 @@ judgment call in this section.
 
 Figures published before this bar stay published (see "Remediation"
 below). A new figure — own-history, drawn from this repository on one
-account, or an owner-authorized wider-corpus figure — can still newly
+account, a pooled review-ledger ratio, or an owner-authorized
+wider-corpus figure — can still newly
 disclose something private if it lets a reader subtract it from one of
 those down to its non-this-repo remainder. Before publishing, check
 the new figure against Remediation's named list. If it could narrow
@@ -649,6 +836,14 @@ The hook has two limits:
 For content that cannot be reworded, such as a lockfile, the agent stops and
 asks the human. The agent never removes the marker to get past a deny; see
 [Opt out](#opting-in-another-repository) below.
+
+**When git refuses the repo.** The hook denies a gated command in every
+repository, opted in or not, when `git rev-parse --show-toplevel` fails, unless
+git reports no repository at or above the cwd. The deny text states the remedy
+for the cause. A few cases still pass where a repository is nearby but git
+words the failure as "no repository", such as a corrupt `.git` directory. The
+header of `_lib_git_reports_no_repository` in `claude/.claude/hooks/_lib.sh`
+lists them.
 
 **Suitability.** Opt in only a repo whose commits and PRs don't cite its own
 tracker IDs or carry hex digests, unless you accept rewording them. The tracker

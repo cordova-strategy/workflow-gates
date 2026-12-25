@@ -14,17 +14,21 @@ import pytest
 from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
 
 from ._pr_cost_helpers import (
+    _NO_ACTIVITY_ACCOUNT_SKIP_STEM,
     _SEEDED_MACHINE_IDENTITY,
+    _all_accounts_summary_line,
     _already_captured_line,
     _argv_carries_repo_pin,
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
+    _not_opted_in_skip_line,
     _opt_in_pr_cost,
     _pr_cost_args,
     _sample_pr_cost_row,
     _spy_on_scans,
     _write_ledger_row_on_lock_acquire,
 )
+from ._pr_cost_record_helpers import _gh_pr_view_calls, _too_recently_merged_line
 from .conftest import _priced, _two_declared_roots, _write_jsonl
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
@@ -177,7 +181,7 @@ class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
         gh_pr_list_calls = [c for c in call_log if c[:3] == ["gh", "pr", "list"]]
-        gh_pr_view_calls = [c for c in call_log if c[:3] == ["gh", "pr", "view"]]
+        gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert len(gh_pr_list_calls) == 1
         assert len(gh_pr_view_calls) == 2
         for cmd in [*gh_pr_list_calls, *gh_pr_view_calls]:
@@ -224,7 +228,7 @@ class TestPrCostGheHostQualifiesGhRepoCalls:
         assert ["gh", "auth", "status", "--hostname", "acme-corp.ghe.com"] in call_log
 
         gh_pr_list_calls = [c for c in call_log if c[:3] == ["gh", "pr", "list"]]
-        gh_pr_view_calls = [c for c in call_log if c[:3] == ["gh", "pr", "view"]]
+        gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert len(gh_pr_list_calls) == 1
         assert len(gh_pr_view_calls) == 1
         for cmd in [*gh_pr_list_calls, *gh_pr_view_calls]:
@@ -542,8 +546,8 @@ class TestPrCostAllAccounts:
         assert not (acct_b / "pr-cost-ledger.tsv").exists()
 
         captured = capsys.readouterr()
-        assert "account-2 is not opted in (pr_cost_recording)" in captured.err
-        assert "recorded 1 of 2 declared accounts (1 not opted in, 0 skipped)" in captured.out
+        assert _not_opted_in_skip_line(2) in captured.err
+        assert _all_accounts_summary_line(1, 2, 1, 0) in captured.out
 
     def test_record_with_zero_sentinels_present_records_nothing_and_exits_cleanly(
         self, tmp_path, monkeypatch, capsys,
@@ -558,7 +562,7 @@ class TestPrCostAllAccounts:
         assert not (acct_a / "pr-cost-ledger.tsv").exists()
         assert not (acct_b / "pr-cost-ledger.tsv").exists()
         out = capsys.readouterr().out
-        assert "recorded 0 of 2 declared accounts (2 not opted in, 0 skipped)" in out
+        assert _all_accounts_summary_line(0, 2, 2, 0) in out
 
     def test_recorded_counter_counts_accounts_not_rows(self, tmp_path, monkeypatch, capsys):
         """One account writing two rows in one run (two branches) must still
@@ -587,7 +591,7 @@ class TestPrCostAllAccounts:
         rows_a = pr_cost_ledger._parse_pr_cost_ledger_file_text((acct_a / "pr-cost-ledger.tsv").read_text())
         assert len(rows_a) == 2
         out = capsys.readouterr().out
-        assert "recorded 1 of 2 declared accounts (1 not opted in, 0 skipped)" in out
+        assert _all_accounts_summary_line(1, 2, 1, 0) in out
 
     def test_full_sweep_account_with_no_matchable_branch_counts_as_skipped_not_omitted(
         self, tmp_path, monkeypatch, capsys,
@@ -615,7 +619,7 @@ class TestPrCostAllAccounts:
         assert not (acct_a / "pr-cost-ledger.tsv").exists()
         assert not (acct_b / "pr-cost-ledger.tsv").exists()
         out = capsys.readouterr().out
-        assert "recorded 0 of 2 declared accounts (1 not opted in, 1 skipped)" in out
+        assert _all_accounts_summary_line(0, 2, 1, 1) in out
 
     def test_targeted_pr_branch_absent_from_one_accounts_corpus_is_skipped_not_zero_recorded(
         self, tmp_path, monkeypatch, capsys,
@@ -649,8 +653,8 @@ class TestPrCostAllAccounts:
         assert not (acct_b / "pr-cost-ledger.tsv").exists()
 
         captured = capsys.readouterr()
-        assert "account-2 has no local corpus activity for this branch" in captured.err
-        assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+        assert _NO_ACTIVITY_ACCOUNT_SKIP_STEM in captured.err
+        assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
 
     def test_all_accounts_renamed_branch_mismatch_hits_the_skip_not_the_new_warning(
         self, tmp_path, monkeypatch, capsys,
@@ -689,7 +693,7 @@ class TestPrCostAllAccounts:
         assert rows_a[0]["turn_count"] > 0
         assert not (acct_b / "pr-cost-ledger.tsv").exists()  # skipped, not zero-recorded
         err = capsys.readouterr().err
-        assert "account-2 has no local corpus activity for this branch" in err  # the pre-existing skip fires
+        assert _NO_ACTIVITY_ACCOUNT_SKIP_STEM in err  # the pre-existing skip fires
         assert "has no matching local corpus activity" not in err  # the new warning must not also fire
         assert "old-name" not in err
         assert "new-name" not in err
@@ -727,7 +731,7 @@ class TestPrCostAllAccounts:
         assert len(rows_after_second) == 1  # no correcting row appended without --force
         captured = capsys.readouterr()
         assert "is already captured" in captured.err
-        assert "recorded 0 of 2 declared accounts (1 not opted in, 1 skipped)" in captured.out
+        assert _all_accounts_summary_line(0, 2, 1, 1) in captured.out
 
     def test_targeted_pr_captured_by_a_concurrent_record_after_the_pre_lock_read_skips_that_account_not_the_run(
         self, tmp_path, monkeypatch, capsys,
@@ -752,7 +756,9 @@ class TestPrCostAllAccounts:
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=merged_prs))
         _write_ledger_row_on_lock_acquire(
             monkeypatch, acct_a / "pr-cost-ledger.tsv",
-            _sample_pr_cost_row(pr_number=1, machine=_SEEDED_MACHINE_IDENTITY),
+            _sample_pr_cost_row(
+                pr_number=1, machine=_SEEDED_MACHINE_IDENTITY, capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO,
+            ),
         )
         spy = _spy_on_scans(monkeypatch)
         args = _pr_cost_args(record=True, pr=1, all_accounts=True)
@@ -765,7 +771,7 @@ class TestPrCostAllAccounts:
         rows_b = pr_cost_ledger._parse_pr_cost_ledger_file_text((acct_b / "pr-cost-ledger.tsv").read_text())
         assert len(rows_b) == 1
         assert rows_b[0]["turn_count"] > 0
-        assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+        assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
         assert len(spy.round_scans) == 2  # account-1 scanned before its locked re-check; a pre-lock catch would skip it
 
     def test_targeted_pr_merged_inside_asof_window_converts_to_per_account_skip_not_hard_abort(
@@ -795,9 +801,8 @@ class TestPrCostAllAccounts:
 
         assert not (acct_a / "pr-cost-ledger.tsv").exists()
         captured = capsys.readouterr()
-        assert "merged too recently" in captured.err
-        assert "skipped" in captured.err
-        assert "recorded 0 of 2 declared accounts (1 not opted in, 1 skipped)" in captured.out
+        assert _too_recently_merged_line(9, refused=False) in captured.err.splitlines()
+        assert _all_accounts_summary_line(0, 2, 1, 1) in captured.out
 
     def test_all_accounts_on_a_single_declared_account_machine_is_a_no_op(
         self, fake_projects, tmp_path, monkeypatch, capsys,
@@ -888,7 +893,7 @@ class TestPrCostAllAccounts:
         assert (acct_a / "pr-cost-ledger.tsv").exists()
         assert (acct_b / "pr-cost-ledger.tsv").exists()
         out = capsys.readouterr().out
-        assert "recorded 2 of 2 declared accounts (0 not opted in, 0 skipped)" in out
+        assert _all_accounts_summary_line(2, 2, 0, 0) in out
 
     def test_two_opted_in_accounts_record_distinct_machine_identities(
         self, tmp_path, monkeypatch, capsys,
@@ -995,6 +1000,10 @@ class TestCmdPrCostEndToEndViaRealArgparse:
         }]
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=merged_prs))
 
+        # A bare run takes the repo scope, which resolves this checkout's worktrees through git.
+        monkeypatch.setattr(
+            scope, "_repo_scoped_project_slugs", lambda command_label="skill-invocation": [fake_projects.name],
+        )
         parser = _mod.build_parser()
         args = parser.parse_args(["pr-cost", "--all-accounts", "--record"])
         assert args.all_accounts is True
@@ -1004,5 +1013,6 @@ class TestCmdPrCostEndToEndViaRealArgparse:
 
         rows = pr_cost_ledger._parse_pr_cost_ledger_file_text(ledger_path.read_text())
         assert len(rows) == 1
+        assert rows[0]["capture_scope"] == pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO
         out = capsys.readouterr().out
-        assert "recorded 1 of 1 declared accounts (0 not opted in, 0 skipped)" in out
+        assert _all_accounts_summary_line(1, 1, 0, 0) in out
