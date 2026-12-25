@@ -100,11 +100,11 @@ ADVERSARIAL_OVER_CEILING_PROMPT = (
 assert len(ADVERSARIAL_OVER_CEILING_PROMPT) > NOOP_MAX_PROMPT_LEN
 
 NBSP_GLIBC_ONLY_SKIP_REASON = (
-    "NBSP-as-non-whitespace under `tr -s '[:space:]'` is verified only "
+    "NBSP-as-non-whitespace under `tr -s '[:space:]'` is verified "
     "under glibc locales, which this repo's Ubuntu CI job uses -- "
     "see docs/design-decisions/no-op-dispatch-hook-gate.md's Known gaps "
-    "section. On macOS, BSD `tr` under a UTF-8 locale turns U+00A0 into a "
-    "space, so these allow assertions do not hold there."
+    "section. On macOS, `/usr/bin/tr` (BSD) under en_US.UTF-8 turns U+00A0 "
+    "into a space, so these allow assertions do not hold with it."
 )
 
 

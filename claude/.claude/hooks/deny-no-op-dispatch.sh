@@ -30,9 +30,9 @@
 #     substitution that builds COLLAPSED_PROMPT fails and yields an empty
 #     string. An empty COLLAPSED_PROMPT no-matches both grep arms below,
 #     reaching the same fail-open outcome by a different mechanism.
-#   - On macOS, BSD `tr` under a UTF-8 locale turns U+00A0 into a space, so
-#     NBSP-padded or NBSP-separated no-op prompts that Linux allows are also
-#     denied.
+#   - With macOS's `/usr/bin/tr` (BSD) under en_US.UTF-8, U+00A0 becomes a
+#     space, so NBSP-padded or NBSP-separated no-op prompts are denied. With
+#     GNU `tr` they stay allowed.
 #   - `tr` and `grep` are wrapped in _lib_capped (5s timeout), matching
 #     this file's other external-process calls and the repo's established
 #     pattern for guarding against an environmental hang (stale mount,
@@ -120,10 +120,10 @@ COLLAPSED_PROMPT=$(printf '%s' "$PROMPT" | _lib_capped tr -s '[:space:]' ' ')
 COLLAPSED_PROMPT="${COLLAPSED_PROMPT# }"
 COLLAPSED_PROMPT="${COLLAPSED_PROMPT% }"
 
-# On glibc, `tr -s '[:space:]'` and the trim above operate on ASCII
-# whitespace only. A stub token or phrase padded or separated with non-ASCII
-# whitespace (e.g. U+00A0 NBSP) passes through both untouched there, an
-# accepted scope limit rather than a bug to fix -- see
+# With GNU `tr` on glibc, `tr -s '[:space:]'` and the trim above operate on
+# ASCII whitespace only. A stub token or phrase padded or separated with
+# non-ASCII whitespace (e.g. U+00A0 NBSP) passes through both untouched there,
+# an accepted scope limit rather than a bug to fix -- see
 # docs/design-decisions/no-op-dispatch-hook-gate.md's Known gaps section.
 
 if _lib_capped grep -qiE "$NOOP_STUB_TOKEN_RE" <<< "$COLLAPSED_PROMPT" || _lib_capped grep -qiE "$NOOP_PHRASE_RE" <<< "$COLLAPSED_PROMPT"; then

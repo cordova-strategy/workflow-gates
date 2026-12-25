@@ -2,18 +2,9 @@
 
 The required `tests` check does not include it, which test_ci_workflow_gates.py's job literal for tests.yml holds.
 Structural checks read the parsed workflow, and behavior tests execute `run:` bodies against stubs.
-The invariants:
 
-- the job's keys, apart from its steps, equal one expected literal;
-- the steps equal one expected list, so a removed step, an added `if:`, an edited test step `run:` or an added
-  `env:`, `shell:`, `working-directory:` or `continue-on-error:` fails;
-- the tool step puts only bash, `timeout` and `sha256sum` ahead of the system's tools;
-- the version step fails unless `timeout` and `sha256sum` are GNU's builds;
-- the test step runs both passes, deselects only tests that require what test-slice's Ubuntu setup provides,
-  and fails when either pass fails.
-
-The literals are change detectors: a deliberate edit to the job's keys, a step's keys or a `run:` body the
-step list compares updates them in the same change.
+_EXPECTED_JOB_WITHOUT_STEPS and _EXPECTED_STEPS are change detectors: a deliberate edit to the job's keys, a
+step's keys or a `run:` body the step list compares updates them in the same change.
 Each structural check also runs against permanent negative fixtures, which show that the check reads
 the real workflow and can fail.
 
@@ -28,7 +19,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -38,7 +28,6 @@ from helpers import (
     CI_SHFMT_PLATFORM_ENV,
     CI_SHFMT_SHA256_ENV,
     CI_SHFMT_VERSION_ENV,
-    REPO_ROOT,
     STEP_LOGGING_STUB,
     ci_macos_gate_job,
     ci_step_with_name,
@@ -48,6 +37,7 @@ from helpers import (
     step_stub_call_arguments,
     step_stub_calls_to,
 )
+from pytest_node_ids import collected_node_ids
 
 
 @pytest.fixture(autouse=True)
@@ -411,12 +401,6 @@ def test_every_check_the_job_deselects_is_a_collected_test() -> None:
     `_pytest/main.py`), so a renamed test would fail only on the macOS runner."""
     test_files = sorted({node_id.split("::")[0] for node_id in _UBUNTU_SETUP_CHECKS})
 
-    # Bounds a hung collection; no vendor value applies.
-    completed = subprocess.run(
-        [sys.executable, "-m", "pytest", *test_files, "-n0", "--collect-only", "--verbosity=-1"],
-        cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=120,
-    )
+    node_ids = set(collected_node_ids([*test_files, "-n0"]))
 
-    assert completed.returncode == 0, completed_process_output(completed)
-    collected_node_ids = {line.strip() for line in completed.stdout.splitlines() if "::" in line}
-    assert set(_UBUNTU_SETUP_CHECKS) <= collected_node_ids, set(_UBUNTU_SETUP_CHECKS) - collected_node_ids
+    assert set(_UBUNTU_SETUP_CHECKS) <= node_ids, set(_UBUNTU_SETUP_CHECKS) - node_ids

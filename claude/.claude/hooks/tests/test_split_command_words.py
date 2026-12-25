@@ -23,6 +23,8 @@ import sys
 import pytest
 from helpers import HEREDOC_BODY_WITH_GAP_APOSTROPHE, HOOKS_DIR, heredoc_substitution, xargs_is_gnu
 
+from ._lib_sh_helpers import requires_gnu_xargs
+
 SPLITTER_PATH = HOOKS_DIR / "split-command-words.py"
 
 _spec = importlib.util.spec_from_file_location("split_command_words", SPLITTER_PATH)
@@ -35,7 +37,6 @@ MAX_STDIN_BYTES = _split_command_words_module.MAX_STDIN_BYTES
 
 
 requires_xargs = pytest.mark.skipif(shutil.which("xargs") is None, reason="xargs not on PATH")
-requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 
 
 def test_ci_runner_has_gnu_xargs():

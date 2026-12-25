@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import pytest
 from helpers import (
+    CI_INSTALL_STOW_STEP_NAME,
     CI_PIN_SHFMT_STEP_ID,
     CI_SHFMT_PLATFORM_ENV,
     CI_SHFMT_SHA256_ENV,
@@ -43,7 +44,6 @@ from helpers import (
 )
 from helpers import completed_process_output as _output_of
 
-_STOW_STEP_NAME = "Install stow and direnv"
 _INSTALL_DIR_SEAM = "CI_SHFMT_INSTALL_DIR"
 _INSTALL_SCRIPT = "scripts/ci-install-pinned-shfmt.sh"
 
@@ -106,7 +106,7 @@ class TestPinStepPlacement:
     def test_the_step_runs_after_the_stow_step(self) -> None:
         step_ids_and_names = [(step.get("id"), step.get("name")) for step in ci_test_slice_job()["steps"]]
         pin_position = next(i for i, (step_id, _) in enumerate(step_ids_and_names) if step_id == CI_PIN_SHFMT_STEP_ID)
-        stow_position = next(i for i, (_, name) in enumerate(step_ids_and_names) if name == _STOW_STEP_NAME)
+        stow_position = next(i for i, (_, name) in enumerate(step_ids_and_names) if name == CI_INSTALL_STOW_STEP_NAME)
         assert stow_position < pin_position
 
     def test_the_step_precedes_every_pytest_step(self) -> None:

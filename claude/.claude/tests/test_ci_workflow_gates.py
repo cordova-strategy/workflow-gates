@@ -43,6 +43,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     CI_DETECT_STEP_ID,
+    CI_INSTALL_STOW_STEP_NAME,
     CI_PIN_GIT_STEP_ID,
     CI_TEST_SLICE_JOB_ID,
     ci_job_step,
@@ -60,7 +61,6 @@ def _guard_shell_exec(monkeypatch):
 
 
 _AGGREGATE_JOB_ID = "tests"
-_INSTALL_STEP_NAME = "Install stow and direnv"
 _JQ_STEP_IDENTITY = "jq"
 _BASH = shutil.which("bash") or "bash"
 
@@ -105,9 +105,9 @@ _EXPECTED_JOBS_WITHOUT_STEP_BODIES = {
 # (identity, step), sorted by identity.
 _EXPECTED_WORK_STEPS = [
     (
-        _INSTALL_STEP_NAME,
+        CI_INSTALL_STOW_STEP_NAME,
         {
-            "name": _INSTALL_STEP_NAME,
+            "name": CI_INSTALL_STOW_STEP_NAME,
             "if": _SHARED_GATE_CONDITION,
         },
     ),
@@ -182,8 +182,8 @@ def _work_step_identity(step: dict) -> str | None:
 
     A jq, pytest or lint step is found by its command, not its name, so a rename cannot hide one.
     """
-    if step.get("name") == _INSTALL_STEP_NAME:
-        return _INSTALL_STEP_NAME
+    if step.get("name") == CI_INSTALL_STOW_STEP_NAME:
+        return CI_INSTALL_STOW_STEP_NAME
     words = str(step.get("run", "")).split()
     if words[:1] == ["jq"]:
         return _JQ_STEP_IDENTITY
@@ -195,7 +195,7 @@ def _work_step_identity(step: dict) -> str | None:
 
 
 def _step_as_compared(identity: str, step: dict) -> dict:
-    if identity != _INSTALL_STEP_NAME:
+    if identity != CI_INSTALL_STOW_STEP_NAME:
         return step
     return {key: value for key, value in step.items() if key != "run"}
 
@@ -311,11 +311,11 @@ def _gate_jq_step_to_the_timing_leg(job: dict) -> None:
 
 
 def _set_shell_on_install_step(job: dict) -> None:
-    ci_step_with_name(job, _INSTALL_STEP_NAME)["shell"] = "bash"
+    ci_step_with_name(job, CI_INSTALL_STOW_STEP_NAME)["shell"] = "bash"
 
 
 def _change_install_step_run_body(job: dict) -> None:
-    ci_step_with_name(job, _INSTALL_STEP_NAME)["run"] = "sudo apt-get install -y stow direnv\n"
+    ci_step_with_name(job, CI_INSTALL_STOW_STEP_NAME)["run"] = "sudo apt-get install -y stow direnv\n"
 
 
 def _add_third_leg_without_a_step(job: dict) -> None:

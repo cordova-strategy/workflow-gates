@@ -23,6 +23,7 @@ from helpers import (
     set_origin_head,
     transcript_line,
     write_prewarmed_stub,
+    xargs_is_gnu,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
@@ -36,6 +37,8 @@ REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working d
 # The clause of that deny reason that bounds an agent's retries.
 REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
 
+
+requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 
 READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
 

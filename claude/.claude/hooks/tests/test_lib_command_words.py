@@ -21,10 +21,9 @@ from helpers import (
     scaled_shim_sleep,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
-    xargs_is_gnu,
 )
 
-from ._lib_sh_helpers import _LIB_SH, _run_lib_call
+from ._lib_sh_helpers import _LIB_SH, _run_lib_call, requires_gnu_xargs
 
 # --- _lib_command_words and the extractors built on it -----------------
 #
@@ -37,7 +36,6 @@ from ._lib_sh_helpers import _LIB_SH, _run_lib_call
 _SPLITTER = HOOKS_DIR / "split-command-words.py"
 
 _GNU_XARGS_ASSUMPTION = "this case assumes GNU xargs behavior, which BSD xargs does not share"
-requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 
 # Each command makes plain `xargs -n1` fail after it has printed the early flag's path.
 _XARGS_FAILING_COMMANDS_WITH_EARLY_FLAG = {

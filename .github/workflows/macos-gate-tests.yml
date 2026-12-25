@@ -1,8 +1,9 @@
-# Runs the gate tests on macOS against main, so a macOS-only gate failure shows after it merges.
+# Runs the gate tests on macOS against main, so a gate test that fails only on macOS shows after the change merges.
 # It does not gate pull requests, and the required `tests` check does not include it.
 # Hosted macOS arm64 jobs can fail without ever acquiring a runner (https://github.com/actions/runner-images/issues/15291), which would block a merge for a reason unrelated to the change.
 # This workflow configures no alert of its own, for a red run or for a day with no run.
-# GitHub's docs on notifications for workflow runs say a scheduled run notifies one user, if that user enabled Actions notifications: the workflow's creator, or whoever later changed its cron syntax or re-enabled it.
+# GitHub's docs on notifications for workflow runs say a scheduled run notifies one user: the workflow's creator, or whoever later changed its cron syntax or re-enabled it.
+# The same docs say this happens only if that user enabled Actions notifications.
 
 name: macOS gate tests
 
