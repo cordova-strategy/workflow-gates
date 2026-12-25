@@ -36,7 +36,7 @@ from .conftest import (
     _write_subagent_jsonl,
 )
 
-# The fixture lives once in the helper module. An import would trip F811 on every test parameter that names it.
+# An import would trip F811 on every test parameter that names it.
 recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 
 
@@ -452,7 +452,6 @@ def _run_check_pr_status(fake_projects, monkeypatch) -> None:
 
 
 def _write_live_removed_and_foreign_sessions(projects_root, monkeypatch) -> None:
-    """One session each in the main tree, a removed worktree and another project, each on its own branch."""
     for slug, branch in (
         (_MAIN_SLUG, "main-tree-branch"),
         (_REMOVED_SLUG, "removed-worktree-branch"),
@@ -465,13 +464,12 @@ def _write_live_removed_and_foreign_sessions(projects_root, monkeypatch) -> None
 
 
 def _no_pr_match_ages(out: str) -> list[float]:
-    header = "Branches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:"
+    header = "Branches with no merged or closed PR, by last-activity age (days), oldest first:"
     section = out.split(header, 1)[1]
     return [float(line) for line in section.split() if line != "(none)"]
 
 
 def _stopped_check_pr_status(fake_projects, monkeypatch, capsys) -> str:
-    """Run --check-pr-status over one session, require exit 1, and return stderr."""
     _write_jsonl(fake_projects / "sess-1.jsonl", [
         _priced("claude-sonnet-5", input=500_000, branch=_DISTINCTIVE_BRANCH, ts="2026-08-01T10:00:00.000Z"),
     ])
@@ -740,7 +738,7 @@ class TestCmdWorkstreamCostCheckPrStatus:
     ):
         """Three branches, one per PR-status category: a branch with a merged
         PR, one with only a closed-unmerged PR, and one with neither -- only
-        the third appears in the "no PR match at all" listing."""
+        the third appears in the "no merged or closed PR" listing."""
         _write_jsonl(fake_projects / "merged-sess.jsonl", [
             _priced("claude-sonnet-5", input=500_000, branch="merged-branch", ts="2026-08-01T10:00:00.000Z"),
         ])
@@ -758,11 +756,11 @@ class TestCmdWorkstreamCostCheckPrStatus:
         out = capsys.readouterr().out
 
         assert "Branches: 3" in out
-        header = "Branches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:"
+        header = "Branches with no merged or closed PR, by last-activity age (days), oldest first:"
         assert header in out
         section = out.split(header, 1)[1]
         age_lines = [ln for ln in section.splitlines() if ln.strip() and ln.strip() != "(none)"]
-        assert len(age_lines) == 1  # only no-match-branch has no PR match at all
+        assert len(age_lines) == 1  # only no-match-branch has no merged or closed PR
         # No-PR-match listing prints ages only, never branch names -- a real
         # data-exposure control since a branch name can carry sensitive content.
         assert "no-match-branch" not in out

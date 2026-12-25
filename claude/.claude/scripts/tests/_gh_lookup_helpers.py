@@ -90,7 +90,6 @@ def _lookup_stopped_line(command_name: str) -> str:
 
 
 def _lookup_failure_line_start(command_name: str, kind: str, *, pr_number: int | None = None) -> str:
-    """How the line for a failed lookup call starts. `pr_number` is set for the lookup of one PR by number."""
     target = "" if pr_number is None else f" for PR #{pr_number}"
     return f"{command_name}: pr lookup{target} failed {kind}"
 
@@ -115,7 +114,6 @@ def _assert_nothing_distinctive_printed(printed: str) -> None:
 
 
 def _failed_gh_call(cmd: list[str], stderr: str | None, kwargs: dict) -> subprocess.CompletedProcess:
-    """What subprocess.run does for one of the failure shapes above: a hang raises, anything else exits 1."""
     if stderr is None:
         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
     return subprocess.CompletedProcess(cmd, 1, "", stderr)

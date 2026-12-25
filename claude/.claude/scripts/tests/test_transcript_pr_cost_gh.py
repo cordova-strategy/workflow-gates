@@ -75,7 +75,7 @@ _UNUSABLE_VIEW_REPLY_REASON = (
     "returned no usable reply (not a JSON object with a list for each of commits, reviews and files)"
     " -- the run stopped; see docs/pr-cost.md"
 )
-# The fixture lives once in the helper module. An import would trip F811 on every test parameter that names it.
+# An import would trip F811 on every test parameter that names it.
 recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 _UNUSABLE_VIEW_REPLIES = [
     pytest.param("", id="empty-output"),
@@ -170,6 +170,20 @@ class TestPrCostFailedGhPrViewStopsTheRun:
         (row,) = _ledger_rows(ledger_path)
         assert row["status"] == "ok"
         assert (row["commit_count"], row["review_comment_count"]) == (0, 0)
+
+    def test_the_call_asks_for_each_of_the_three_lists_the_reply_check_requires(
+        self, fake_projects, tmp_path, monkeypatch,
+    ):
+        _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
+        call_log: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
+            merged_prs=[_merged_pr(1, "feature-a")], call_log=call_log,
+        ))
+
+        _run_record(fake_projects)
+
+        (view_call,) = _gh_pr_view_calls(call_log)
+        assert set(view_call[view_call.index("--json") + 1].split(",")) == set(_EMPTY_PR_VIEW_REPLY)
 
     def test_a_failure_on_the_second_of_three_branches_keeps_the_first_row_and_a_rerun_records_the_rest(
         self, fake_projects, tmp_path, monkeypatch, recorded_sleeps,
@@ -347,11 +361,9 @@ class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
     def test_every_post_resolution_gh_call_carries_repo_pin(self, fake_projects, tmp_path, monkeypatch):
         """Every PR lookup and `gh pr view` call this run makes after
         _resolve_pinned_gh_repo resolves the identity must name that
-        repository -- the fake itself raises AssertionError on a `gh pr view`
-        missing the pin (enforce_repo_pin), so a regression that drops it
-        fails loud rather than returning a stale canned response; the
-        assertions below are a second, explicit check against the captured
-        call log."""
+        repository. The fake raises AssertionError on a `gh pr view` missing
+        the pin (enforce_repo_pin). A regression that drops the pin therefore
+        fails loud rather than returning a stale canned response."""
         _enable_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
@@ -679,7 +691,7 @@ class TestPrCostAllAccounts:
     `pr_cost_recording` opt-in still individually gating whether
     that account's row is durably written. gh auth and identity are
     resolved once for the whole run, shared across every account's iteration,
-    and the PR lookup runs once per account.
+    and the PR lookup runs per account.
 
     Every --record test here uses per-account config dirs, not the file's
     usual PR_COST_LEDGER_PATH monkeypatch idiom -- that path is refused

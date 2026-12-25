@@ -394,7 +394,7 @@ verdict = "split pending"
 seam = "Test-class families: label helpers (`TestDropDenialCommandFlagValues`, `TestIsNongateFrictionKind`, `TestFrictionKindLabel`), hook-label enumeration (`TestDenialHookLabelEnumeration`, `TestDenialHookLabelEnumerationRealHooks`), gate conformance (`TestDenyGateLabelConformance`), cause classification (`TestDenialCauseKind`)"
 
 ["claude/.claude/scripts/tests/test_transcript_gh_cli.py"]
-ceiling = 2179
+ceiling = 2174
 verdict = "split pending"
 seam = "Test-class families by helper: lookup and list (`TestGhLookupBatches`, `TestGhLookupPaging`, `TestGhPrList`), backoff (`TestGhCallWithBackoffFailureClassBehavior`, `TestGhCallWithBackoffMaxAttempts`), repo identity (`TestResolvePinnedGhRepoIdentity`, `TestGhHostQualifiedRepo`), origin parsing (`TestGitRemoteOriginHostAndOwnerRepoRegex`, `TestOriginIdentityFromUrl`, `TestOriginIdentityAtRealGit`)"
 
@@ -409,7 +409,7 @@ verdict = "split pending"
 seam = "Test-class families by ledger cell: branch totals (`TestComputePrCostBranchTotals`, `TestPrCostBranchTotalsByModel`), branch-to-PR resolution (`TestResolveBranchPrTieBreak`, `TestResolveBranchPrJoinConfidence`), report and recording (`TestPrCostReportOrchestration`, `TestPrCostRecordWritesAndReportsTheBreakdown`), model-breakdown cell (`TestCheckModelBreakdownCell`, `TestSeededBreakdownSweep`), review-rounds cell (`TestReviewRoundsCellCapture`, `TestCheckReviewRoundsCell`, `TestReviewRoundsForceRefusal`)"
 
 ["claude/.claude/scripts/tests/test_transcript_pr_cost_gh.py"]
-ceiling = 1214
+ceiling = 1226
 verdict = "split pending"
 seam = "Test-class families: gh call failures (`TestPrCostFailedGhPrViewStopsTheRun`, `TestPrCostFailedLookupStopsTheRun`), pinning and host (`TestPrCostGhCallsPinnedAfterRepoIdentityResolution`, `TestPrCostGheHostQualifiesGhRepoCalls`), ledger isolation (`TestPrCostCrossRepoLedgerIsolation`, `TestPrCostCrossHostLedgerIsolation`), refusal redaction (`TestPrCostMultiRootRefusalRedaction`, `TestPrCostReadModeRedaction`), all accounts and end to end (`TestPrCostAllAccounts`, `TestCmdPrCostEndToEndViaRealArgparse`)"
 
@@ -459,7 +459,7 @@ verdict = "split pending"
 seam = "Review-window detection (`_review_pr_windows`, `_ReviewWindow`), pull-request lookup (`_fetch_pr_lists`, `_validated_pr_list`), group assembly (`_assemble_groups`), Slack rendering (`_render_slack_report`), report notices (`_notice_lines`)"
 
 ["claude/.claude/scripts/transcript_analysis/pr_cost.py"]
-ceiling = 1486
+ceiling = 1484
 verdict = "split pending"
 seam = "Model-breakdown cell (`_build_model_breakdown_cell`, `_check_model_breakdown_cell`), review-rounds cell (`_build_review_rounds_cell`, `_check_review_rounds_cell`), branch-to-PR resolution (`_resolve_branch_pr`, `_gh_pr_view_enrichment`) apart from the report body (`_pr_cost_report`)"
 

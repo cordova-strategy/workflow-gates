@@ -33,12 +33,12 @@ def _environ_without_gh_tokens() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name not in _GH_TOKEN_ENV_VARS}
 
 
-# Either one makes gh color its output even into a pipe, which breaks every JSON read.
+# Per `gh help environment`, either one keeps terminal-style or colored output even into a pipe.
+# Colored `--json` output was observed in a run, and it breaks every JSON read.
 _GH_COLOR_FORCING_ENV_VARS = ("GH_FORCE_TTY", "CLICOLOR_FORCE")
 
 
 def _environ_without_gh_color_forcing(env: Mapping[str, str] | None = None) -> dict[str, str]:
-    """A copy of `env`, or of os.environ when `env` is None, without any of _GH_COLOR_FORCING_ENV_VARS."""
     source = os.environ if env is None else env
     return {name: value for name, value in source.items() if name not in _GH_COLOR_FORCING_ENV_VARS}
 
@@ -63,15 +63,15 @@ _PR_COST_RATE_LIMIT_MAX_ELAPSED_S = 15 * 60  # Operational default, not
 # generous enough to ride out one secondary-rate-limit window. It does not bound
 # the time each gh attempt itself runs.
 _PR_COST_GH_PR_LIST_LIMIT = 1000  # gh pr list's own default (30) silently
-# truncates any larger population with no error. A fixed ceiling on
-# period-cost's list, which reports a list that reaches it -- --limit is a
+# truncates any larger population with no error. Only period-cost's list uses
+# this ceiling. period-cost reports a list that reaches it. --limit is a
 # pagination bound, not a network timeout, so no vendor citation applies here
 # the way it does to the backoff constants above.
 
 # GitHub ends a GraphQL request after 10 seconds (GitHub docs, "Rate limits and query limits for the GraphQL API").
-# A request for 50 names at 100 PRs per page took 4.96 s. Requests of 1 to 20 fields at 100 PRs each took 1.26 to
-# 4.38 s, the one returning 2,000 PRs 1.82 s, and those fields did not filter by branch name. Smaller requests leave
-# room for a slower repository.
+# Timed with `gh api graphql` on this repository, a request with 50 `pullRequests` fields, one per branch name, at 100
+# PRs per page took 4.96 s. Requests with 1 to 20 `pullRequests` fields at 100 PRs per page and no branch-name filter
+# took 1.26 to 4.38 s. The one returning 2,000 PRs took 1.82 s. Smaller requests leave room for a slower repository.
 _GH_LOOKUP_NAMES_PER_REQUEST = 20
 _GH_LOOKUP_PRS_PER_PAGE = 100  # GitHub's documented maximum for `first`
 _GH_LOOKUP_PR_FIELDS = "number headRefName additions deletions changedFiles mergedAt isCrossRepository"
@@ -257,8 +257,8 @@ _GH_ERROR_KIND_NOT_FOUND = "not_found"
 
 
 def _gh_kind_text(kind: str) -> str:
-    """The text a message prints for a _classify_gh_error kind. Every error text it does not recognize classifies as
-    network, a wrong repo slug included, so that kind does not print as a network failure alone."""
+    """Every error text _classify_gh_error does not recognize classifies as network, a wrong repo slug included, so
+    that kind does not print as a network failure alone."""
     return "network or unrecognized" if kind == _GH_ERROR_KIND_NETWORK else kind
 
 
@@ -305,11 +305,11 @@ def _gh_call_with_backoff(
     retried: gh auth status already ran as a preflight, and a local
     shell-config mismatch doesn't self-resolve by waiting either way. A
     `max_attempts` below 1 raises ValueError.
-    `command_name` prefixes every message this function prints. `env` is the
-    child's environment; None means this process's. Either way the child gets
-    it without _GH_COLOR_FORCING_ENV_VARS. `timeout_s` bounds each
-    attempt's gh process (None reads _GH_CALL_TIMEOUT_S at call time). A
-    timeout counts as a network failure and follows the same attempt limit.
+    `command_name` prefixes every message this function prints. `env` is what
+    the child's environment is built from; None means this process's.
+    `timeout_s` bounds each attempt's gh process (None reads
+    _GH_CALL_TIMEOUT_S at call time). A timeout counts as a network failure
+    and follows the same attempt limit.
 
     Returns (proc, "") on success. On exhaustion, returns (None, status)
     with status one of _GH_CALL_DEGRADED_AUTH, _GH_CALL_DEGRADED_HOST_MISMATCH,
@@ -377,8 +377,7 @@ def _gh_call_with_backoff(
 
 
 def _pr_cost_abort_on_gh_failure(label: str, command_name: str = "pr-cost", *, doc_pointer: str = "") -> None:
-    """Print that the run stopped and exit(1), for a gh call that failed.
-    Names no failure kind, because _gh_call_with_backoff has just printed it.
+    """Names no failure kind, because _gh_call_with_backoff has just printed it.
     Never echoes gh's own raw stderr text (the underlying diagnostic gh emits,
     which can itself echo the queried repo verbatim).
     """
@@ -421,7 +420,7 @@ def _resolve_pinned_gh_repo(
     redact label to use for this call's own mismatch-refusal message --
     this resolution happens once per run, before any single account is
     "the" account under --all-accounts, so the caller supplies it rather
-    than this function hardcoding one. `command_name` prefixes every message.
+    than this function hardcoding one.
     """
     # The mismatch check below folds a gh-side parse failure into gh_host=""
     # and relies on that never coincidentally equaling corpus_host -- true
@@ -509,10 +508,9 @@ def _gh_lookup_reply(
     corpus_host: str, pinned_repo: str, *, declarations: Sequence[str], selections: Sequence[str],
     string_variables: Mapping[str, str], int_variables: Mapping[str, int], label: str, command_name: str,
 ) -> dict:
-    """One `gh api graphql` request on `pinned_repo`, tried once. Returns the reply's `repository` object, and exits 1
-    on a failed call or a reply that is empty, is not JSON, carries an `errors` entry or has no `repository` object.
-    Every value goes in a variable, never in the query text. -f sends a plain string, so a name that starts with `@`
-    stays itself, and -F sends the integer an `Int!` declaration requires."""
+    """The owner, repository name, branch names, cursors and PR number travel as variables, never in the query text.
+    Per gh-api(1), -f adds a string parameter, so a name that starts with `@` stays itself.
+    Also per gh-api(1), -F converts an integer to a JSON number, which an `Int!` declaration requires."""
     owner, name = pinned_repo.split("/", 1)
     query = (
         f"query({', '.join(['$owner: String!', '$name: String!', *declarations])})"
@@ -548,8 +546,7 @@ def _gh_lookup_prs_by_branch(
     one_per_branch: bool = False, command_name: str = "pr-cost",
 ) -> list[dict]:
     """Every PR in `states` whose head branch is one of `branches`, or at most one per branch when `one_per_branch`.
-    Sends one request per _GH_LOOKUP_NAMES_PER_REQUEST names, a name with more PRs than a page holds rejoining the
-    queue for its next page, and no request for no names. Exits 1 rather than return part of the answer."""
+    Exits 1 rather than return part of the answer."""
     page_size = 1 if one_per_branch else _GH_LOOKUP_PRS_PER_PAGE
     pending: list[tuple[str, str | None]] = [(branch, None) for branch in branches]
     prs: list[dict] = []

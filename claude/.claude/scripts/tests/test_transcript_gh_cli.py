@@ -48,7 +48,7 @@ from ._pr_cost_helpers import _enable_pr_cost, _fake_pr_cost_subprocess_run, _me
 from ._pr_cost_record_helpers import _write_account_session
 from .conftest import _commit, _init_repo
 
-# The fixture lives once in the helper module. An import would trip F811 on every test parameter that names it.
+# An import would trip F811 on every test parameter that names it.
 recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 
 
@@ -738,9 +738,7 @@ class TestResolvePinnedGhRepoHostMismatchAbort:
         mismatch-shaped failure on `gh repo view` itself aborts the whole run
         (exit 1) before ever reaching the identity comparison, and without
         retrying (a local shell-config mismatch doesn't self-resolve by
-        waiting). Mirrors
-        TestResolvePinnedGhRepoSingleTry's cases above for this call site's
-        other failure kind."""
+        waiting)."""
         gh_repo = "gh-side-owner/gh-side-repo"
         corpus_repo = "git-side-owner/git-side-repo"
         call_log: list[list[str]] = []
@@ -1267,9 +1265,6 @@ class TestGhCallWithBackoffTimeout:
 
 
 class TestGhCallWithBackoffEnvironment:
-    """The gh child gets `env`, or this process's environment when `env` is None, without the two variables that
-    force colored output."""
-
     def test_env_argument_reaches_subprocess_run(self, monkeypatch):
         recorded_kwargs: list[dict] = []
 

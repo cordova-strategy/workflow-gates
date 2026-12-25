@@ -105,7 +105,7 @@ The default differs by subcommand: `skill-invocation` defaults to repo-scoped, r
   `workstream-cost --check-pr-status` refuses this fallback, as it refuses any run without `--this-repo`.
 
   The trailing `*` picks up both per-worktree project dirs and sessions started in a subdirectory. A stricter `<slug>-*` prefix match is not used because it still collides with a sibling clone like `<repo>-fork`. Because it is a prefix, it also over-includes rows for any other sibling sharing that prefix; for `buckets` that shows up as extra rows in the output, visibly, rather than silently returning nothing. On a narrowed command the fallback glob reads the active account only. Adding `--all-accounts` reads it in every declared account, under the one-level glob rule that applies above one root. Under `pr-cost`, the glob also decides which branch names reach GitHub (see `docs/pr-cost.md` § "`--record`'s capture").
-- **A session started in a directory above the repo.** While it is filed above the repo (see "Terms"), its project directory is named for its startup directory, which is no worktree's slug. Under `--this-repo`, only `cost` and `cost-counts`, the two calls of the PR cost block, read it. Every other command's `--this-repo` scope misses it, `pr-cost` included, and so does the prefix glob above. A `--projects` value naming that directory reads it with no per-record test, other repositories' records included, and `workstream-cost --check-pr-status` refuses it. Under `pr-cost`, that value also decides which branch names reach GitHub (see `docs/pr-cost.md` § "`--record`'s capture"). For `cost` and `cost-counts`:
+- **A session started in a directory above the repo.** While it is filed above the repo (see "Terms"), its project directory is named for its startup directory, which is no worktree's slug. Under `--this-repo`, only `cost` and `cost-counts`, the two calls of the PR cost block, read it. Every other command's `--this-repo` scope misses it, `pr-cost` included, and so does the prefix glob above. A `--projects` value naming that directory reads it with no per-record test, other repositories' records included. `workstream-cost --check-pr-status` refuses that value. Under `pr-cost`, that value also decides which branch names reach GitHub (see `docs/pr-cost.md` § "`--record`'s capture"). For `cost` and `cost-counts`:
   - They read the live project directory of each ancestor of a worktree path, matched by exact name.
   - From it they keep only the records, main thread and subagent alike, whose `cwd` resolves to a path at or under one of this repository's worktrees. A record with no usable `cwd` is dropped.
   - Under `--branches`, a subagent record takes its branch from the kept main-thread records. A session whose main thread stays outside the repository therefore contributes nothing, subagents that ran inside it included.
@@ -536,7 +536,7 @@ feat-TICKET-202                      none      0       5         —          �
 - `rate_limit`
 - `timeout`
 - `gh not found`
-- `unparseable gh output` (empty output included)
+- `unparseable gh output` (empty `gh pr list` output included)
 - `network or unrecognized` (the catch-all, which includes a wrong repo slug)
 
 Each label is this module's own classification of `gh`'s stderr, not `gh`'s own vocabulary. The raw stderr is never echoed, because it can repeat the queried repo verbatim. `pr-link` does not retry a failed call.
@@ -1853,7 +1853,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 - It sends the branch names from this repository's sessions in every declared account to the repository's GitHub host. The same cases send another project's names as for `pr-cost`; see `docs/pr-cost.md` § "`--record`'s capture".
 - A failed or incomplete lookup exits 1 and is not retried.
 
-**When to reach for it.** Run the default mode alongside `pr-cost`/`cost-trend` to see whether a cost change coincided with a shift in session/branch shape (more sessions per branch, more startup burn) rather than a genuine reduction in total spend. Run `--check-pr-status --this-repo` to spot old branches with local activity and no merged or closed PR, those whose only PR is still open included.
+**When to reach for it.** Run the default mode alongside `pr-cost`/`cost-trend` to see whether a cost change coincided with a shift in session/branch shape (more sessions per branch, more startup burn) rather than a genuine reduction in total spend. Run `--check-pr-status --this-repo` to spot old branches with local activity and no merged or closed PR.
 
 ---
 
@@ -2091,7 +2091,7 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 - Each account's ledger lives beside its `projects` directory, at the `pr-cost` default path. A non-empty `PR_COST_LEDGER_PATH` replaces every account's path with that one file, so the command honors it at one root and exits 2 across several.
 - Only a row whose `host` and `repo` equal this checkout's `origin` remote is read. A row superseded by a later capture of the same PR on the same machine is ignored, so a newer degraded row over an older `ok` row is the row read.
 - A row with an empty `review_rounds` cell is set aside before any other check. It counts only when no other row of that PR carries a cell.
-- A degraded `status` excludes nothing. A row's size and rounds come from the merged-PR list and the local corpus pass, not from the per-PR enrichment call that `status` reports on.
+- A degraded `status` excludes nothing. A row's size and rounds do not come from the per-PR enrichment call that `status` reports on.
 - A round flagged `after_merge` is removed and counted, because its window opened at or after the PR's merge. A round with no `after_merge` flag stays, because the writer omits the flag only when it cannot place the round against the merge.
 - A PR is excluded and counted under the first reason it meets:
   - No row of the PR carries a `review_rounds` cell.
@@ -2133,7 +2133,7 @@ A scope-unverified notice follows the header on every run. In default mode a one
 - Treat the dollars as stale once today is past the earliest `_MODEL_RATE_EXPIRES` re-verify-by date in `transcript_analysis/pricing.py`. They come from the rate table as it stands at read time, and unlike `cost` the command prints no `STALE PRICING` banner.
 - Only recorded PRs appear, and a PR is recorded only after its merge, the as-of window and a `pr-cost --record` run. A PR with no row is absent.
 - A rule-2 row can lack rounds opened on `HEAD` that the current rule credits to the branch (see "Detached-`HEAD` attribution" under `cost`). Its rounds per PR and total dollars per PR can read low, and its mean dollars per round can move either way. A missing earlier round also shifts the positions of later rounds in the within-PR trend.
-- A row written from a merged-PR list cut at 1,000 PRs is not repaired. Where a PR past the cut shared the row's head branch name, the row can carry that PR's rounds. The writer's PR lookup by branch name has no such limit.
+- A row written from a merged-PR list cut at 1,000 PRs is not repaired. Where a PR past the cut shared the row's head branch name, the row can carry that PR's rounds.
 - A row captured after some of its sessions aged out of Claude Code's retention undercounts its rounds, unless the archive held the session and the capturing pass's scope read it (see "Archived transcripts"). The row's `earliest_surviving_activity_at` bears on this and the report does not read it (see `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity"). A row captured by a checkout whose scope did not read the archive keeps its undercount until a `--record --force --pr N` re-capture replaces it (see `docs/pr-cost.md` § "The `review_rounds` cell"). A row recorded before the `review_rounds` column existed is excluded.
 - The report does not filter on `capture_scope`. The capture joins a round to a PR by head-branch name alone, so a PR's rounds can include another repository's session on a same-named branch. That holds for a `glob` row and for a row recorded before `capture_scope` existed, whose review-round pass read every project directory unless its run passed `--this-repo` or `--projects`, and it can hold for a `repo` row (see `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity").
 - A row recorded before the writer's join guard can hold a fork PR whose head name equals a local branch name, which inherits that branch's rounds, paired with the PR's size. The writer records nothing for a cross-repository PR (see `docs/pr-cost.md` § "`--record`'s capture"). A same-repository PR whose head name a merged fork PR also used records as `low`, which the report excludes (`docs/pr-cost.md` § "Join confidence").

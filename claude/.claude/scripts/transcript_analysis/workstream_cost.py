@@ -109,7 +109,7 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
         ),
         reverse=True,
     )
-    print("\nBranches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:")
+    print("\nBranches with no merged or closed PR, by last-activity age (days), oldest first:")
     if not no_match_ages_days:
         print("  (none)")
     for age_days in no_match_ages_days:
@@ -138,7 +138,7 @@ def _add_workstream_cost_subparser(subparsers: argparse._SubParsersAction) -> No
         help=(
             "Also check every branch for a merged or closed PR via gh, pinned to this invocation's own repo identity"
             " like pr-cost, and list the ones with none, those whose only PR is still open included."
-            " Requires gh and --this-repo."
+            " Requires gh and --this-repo, and sends the branch names in scope to that repository's GitHub host."
         ),
     )
     p_workstream_cost.set_defaults(func=cmd_workstream_cost)
