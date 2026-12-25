@@ -83,7 +83,8 @@ def cmd_pr_link(args: argparse.Namespace) -> None:
                 ],
                 capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S, env=gh_env,
             )
-            # A branch with no PR prints `[]`, so empty output is a failure, not "none".
+            # A `gh pr list --json` run matching no PR printed `[]` (observed with gh 2.103.3),
+            # so empty output is a failure, not "none".
             prs = json.loads(pr_result.stdout)
         except (
             subprocess.CalledProcessError, json.JSONDecodeError, OSError, subprocess.TimeoutExpired,

@@ -339,7 +339,7 @@ A run that reaches a row write for a branch with local transcript activity, a re
 **A failed `gh pr view` call stops the run.** So does an unusable reply. The call is not retried. The run exits 1 and writes no row for that PR, and rows already written stay.
 - While one PR's call keeps failing, every `--record` run without `--pr` that reaches it stops there. The branches after it, and under `--all-accounts` the later accounts, are not recorded by waiting, and their spend is lost once their transcripts are deleted. `--record --pr N`, with the blocked run's scope and account flags, records one of them now.
 - To find those PRs' numbers, run without `--record`, under the same scope and account flags. That run lists uncaptured PR numbers and makes no `gh pr view` call, so a failing one cannot stop it. The list omits a head name that several same-repository merged PRs share, and can name a PR that `--record` skips as merged too recently (see "Default (read) output").
-- On a head name that several merged PRs share, a run calls `gh pr view` for every joinable PR on it, recorded ones included, and any one failure stops the run. `--pr N` does not get past that, and there is no override.
+- On a head name that several same-repository merged PRs share, a run calls `gh pr view` for every joinable PR on it, recorded ones included, and any one failure stops the run. `--pr N` does not get past that, and there is no override.
 - Repeat a stopped `--pr` run by hand, because a run without `--pr` does not always come back to its PR.
 
 **Which branch names reach GitHub.** Read mode and `--record` without `--pr` send the branch names recorded in the transcripts in the run's scope to the `origin` host, those of branches never pushed or since deleted included.

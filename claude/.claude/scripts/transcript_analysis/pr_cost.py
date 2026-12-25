@@ -913,10 +913,8 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         print("pr-cost: gh auth status failed -- run `gh auth login` before pr-cost", file=sys.stderr)
         sys.exit(1)
 
-    # gh auth and repo identity are account-independent, so they're resolved
-    # once for the whole run rather than once per account below. redact_ordinals
-    # is computed first so gh_cli._resolve_pinned_gh_repo's own mismatch-refusal
-    # message has an ordinal to label with.
+    # redact_ordinals is computed first so gh_cli._resolve_pinned_gh_repo's own
+    # mismatch-refusal message has an ordinal to label with.
     redact_ordinals = scope._redaction_ordinals(roots)
     pinned_repo, repo_map = gh_cli._resolve_pinned_gh_repo(corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()])
     branch_map: dict[tuple[int, str], str] = {}  # shared across accounts; key already includes ordinal

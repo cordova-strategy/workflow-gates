@@ -480,10 +480,10 @@ def _gh_pr_list(
 ) -> tuple[object | None, str]:
     """One bulk `gh pr list` for `repo` in `state` with an explicit --limit, host-qualified (see
     _gh_host_qualified_repo). Returns (payload, "") on success, (None, <degraded status>) when the shared backoff
-    gave up, or (None, _GH_PR_LIST_UNPARSEABLE) when gh's stdout is empty or not JSON. A repository with no PRs prints
-    `[]`. Applies no shape check to the payload and prints nothing itself; the backoff prints its own messages under
-    `command_name`. `env` is forwarded to the call. Each attempt is bounded by _GH_PR_LIST_TIMEOUT_S rather than the
-    shorter default."""
+    gave up, or (None, _GH_PR_LIST_UNPARSEABLE) when gh's stdout is empty or not JSON. Empty stdout is a failure
+    because a `gh pr list --json` run matching no PR printed `[]` (observed with gh 2.103.3). Applies no shape check to
+    the payload and prints nothing itself; the backoff prints its own messages under `command_name`. `env` is forwarded
+    to the call. Each attempt is bounded by _GH_PR_LIST_TIMEOUT_S rather than the shorter default."""
     argv = [
         "gh", "pr", "list", "--repo", _gh_host_qualified_repo(corpus_host, repo), "--state", state,
         "--limit", str(_PR_COST_GH_PR_LIST_LIMIT), "--json", json_fields,
