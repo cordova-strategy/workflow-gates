@@ -1,15 +1,12 @@
 """macos-gate-tests.yml runs the gate tests on a schedule, and must report a failure when they do not run and pass.
 
 The required `tests` check does not include it, which test_ci_workflow_gates.py's job literal for tests.yml holds.
-Structural checks read the parsed workflow, and behavior tests execute `run:` bodies against stubs.
 
 _EXPECTED_JOB_WITHOUT_STEPS and _EXPECTED_STEPS are change detectors: a deliberate edit to the job's keys, a
 step's keys or a `run:` body the step list compares updates them in the same change.
-Each structural check also runs against permanent negative fixtures, which show that the check reads
-the real workflow and can fail.
 
-These tests prove the job's parsed structure and the `run:` bodies' behavior against stubs. Whether GitHub
-runs the schedule, and whether a hosted macOS runner acquires the job, is covered only by observing real runs.
+Whether GitHub runs the schedule, and whether a hosted macOS runner acquires the job, is covered only by observing
+real runs.
 """
 from __future__ import annotations
 

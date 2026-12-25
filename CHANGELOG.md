@@ -11,8 +11,6 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The skill file is live on `git pull`, as `README.md` § "Updating after git pull" says for a new file nested under a directory `~/.claude` already links.
   - On the legacy per-file stow layout, re-run `./install.sh`, since the `transcript_analysis` package gains modules that `cli.py` and several existing modules import.
 - **CI also runs the gate tests on macOS, daily against `main`.** The new `macos-gate-tests` workflow runs the hook tests, the `plugins/lovable-cloud` tests and the Cursor adapter tests on `macos-15`. It does not gate pull requests, and the required `tests` check does not include it.
-  - The job leaves out four tests that require the Ubuntu runner's git, bash or GNU xargs.
-  - On macOS, a test of a locale behaviour declared absent from macOS locales is skipped under CI rather than failed.
 - **`marker.sh resume ready-for-review` re-activates the ready-for-review push release of a `/ready-for-review` run whose active-bypass marker lapsed mid-run, only while this session's run is open and a clean cumulative review matches the current cumulative diff, a review that may predate the run.**
   - `activate ready-for-review` now writes a run record, which `deactivate ready-for-review` removes. While the record exists and the marker is not live, `activate` exits 3 and names `resume`.
   - The push deny of `require-ready-for-review.sh` names `resume` for a run that is mid-way. `enforce-marker-script-shape.sh` accepts the new shape and bars it to the agents it bars from `activate`, and `settings.json` pre-approves it.
