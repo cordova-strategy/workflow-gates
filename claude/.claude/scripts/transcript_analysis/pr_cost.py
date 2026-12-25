@@ -909,9 +909,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         account_archives = None
 
     corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo()
-    if not gh_cli._gh_auth_preflight_ok(corpus_host):
-        print("pr-cost: gh auth status failed -- run `gh auth login` before pr-cost", file=sys.stderr)
-        sys.exit(1)
+    gh_cli._require_gh_auth_preflight(corpus_host, "pr-cost", before="pr-cost")
 
     # redact_ordinals is computed first so gh_cli._resolve_pinned_gh_repo's own
     # mismatch-refusal message has an ordinal to label with.

@@ -386,22 +386,36 @@ def _pr_cost_abort_on_gh_failure(label: str, command_name: str = "pr-cost", *, d
     sys.exit(1)
 
 
-def _gh_auth_preflight_ok(hostname: str) -> bool:
-    """A single, non-retried `gh auth status --hostname` check, run before
-    anything else in this subcommand -- an auth failure caught here is
-    cheaper than one surfacing mid-run after a local corpus scan and a PR
-    lookup. Scoped to one host because a bare `gh auth status`
-    evaluates every host it has ever held credentials for and fails
-    aggregate-wide on any one of them, including hosts irrelevant to this
-    run (e.g. a GHE-only token still triggers a github.com check)."""
+def _gh_auth_preflight_ok(hostname: str) -> bool | None:
+    """A single, non-retried `gh auth status --hostname` check. Scoped to one
+    host because a bare `gh auth status` evaluates every host it has ever held
+    credentials for and fails aggregate-wide on any one of them, including
+    hosts irrelevant to this run (e.g. a GHE-only token still triggers a
+    github.com check)."""
     try:
         proc = subprocess.run(
             ["gh", "auth", "status", "--hostname", hostname], capture_output=True, text=True,
             timeout=_GH_CALL_TIMEOUT_S, encoding="utf-8", errors="replace",
         )
     except (subprocess.TimeoutExpired, OSError):
-        return False
+        return None
     return proc.returncode == 0
+
+
+def _require_gh_auth_preflight(hostname: str, command_name: str, *, before: str) -> None:
+    """Exits 1 on a failed preflight. A timeout or OSError says nothing about the login, so it gets no login advice."""
+    preflight_ok = _gh_auth_preflight_ok(hostname)
+    if preflight_ok:
+        return
+    if preflight_ok is None:
+        print(f"{command_name}: gh auth status timed out or could not start -- the run stopped", file=sys.stderr)
+    else:
+        print(
+            f"{command_name}: gh auth status failed -- check the network connection or run `gh auth login`"
+            f" before {before}",
+            file=sys.stderr,
+        )
+    sys.exit(1)
 
 
 def _resolve_pinned_gh_repo(

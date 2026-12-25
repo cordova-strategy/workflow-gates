@@ -17,14 +17,19 @@ from transcript_analysis import (
 
 from . import _gh_lookup_helpers as gh_lookup_helpers
 from ._gh_lookup_helpers import (
+    _AUTH_STATUS_ARGV_PREFIX,
     _DISTINCTIVE_BRANCH,
     _DISTINCTIVE_GH_ERROR,
+    _GH_LOGIN_ADVICE,
     _HOST_AND_REPO,
     _assert_nothing_distinctive_printed,
+    _auth_preflight_failed_line,
+    _auth_preflight_unanswered_line,
     _branches_asked,
     _lookup_arguments,
     _lookup_calls,
     _lookup_targets,
+    _raise_on_gh_auth_status,
 )
 from ._pr_cost_helpers import _MAIN_SLUG, _REMOVED_SLUG, _fake_pr_cost_subprocess_run, _stub_repo_slugs
 from ._pr_cost_record_helpers import _stub_merged_prs
@@ -599,6 +604,7 @@ class TestCmdWorkstreamCostCheckPrStatusScopeAndLookup:
 
         _run_check_pr_status(fake_projects, monkeypatch)
 
+        assert [*_AUTH_STATUS_ARGV_PREFIX, "--hostname", "acme-corp.ghe.com"] in call_log
         assert _lookup_targets(call_log) == [("acme-corp.ghe.com", "owner", "repo")]
 
     def test_a_branch_with_two_prs_is_asked_for_one_of_them_and_no_next_page(self, fake_projects, monkeypatch):
@@ -784,9 +790,27 @@ class TestCmdWorkstreamCostCheckPrStatus:
 
         assert exc_info.value.code == 1
         err = capsys.readouterr().err
-        assert "gh auth login" in err
+        assert _auth_preflight_failed_line("workstream-cost", "--check-pr-status") in err.splitlines()
         assert not any(c[:3] == ["gh", "repo", "view"] for c in call_log)
         assert not _lookup_calls(call_log)
+
+    def test_gh_auth_status_that_cannot_start_exits_1_without_login_advice(
+        self, fake_projects, capsys, monkeypatch,
+    ):
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch="feature-a", ts="2026-08-01T10:00:00.000Z"),
+        ])
+        call_log = _stub_merged_prs(monkeypatch)
+        _raise_on_gh_auth_status(monkeypatch, FileNotFoundError("gh"))
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_check_pr_status(fake_projects, monkeypatch)
+
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert _auth_preflight_unanswered_line("workstream-cost") in err.splitlines()
+        assert _GH_LOGIN_ADVICE not in err
+        assert not any(c[0] == "gh" for c in call_log)
 
     def test_no_match_ages_sorted_oldest_first_with_multiple_branches(
         self, fake_projects, capsys, monkeypatch,

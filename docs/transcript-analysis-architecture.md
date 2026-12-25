@@ -559,7 +559,7 @@ module — `pr_cost_ledger` for the two degraded-status constants `_gh_call_with
 status enum a single source of truth rather than a duplicated pair of strings. `pr_link.py` reads six of its names by attribute access
 (`gh_cli.<name>`): `_classify_gh_error`, `_gh_kind_text`, `_environ_without_gh_color_forcing`,
 `_git_remote_origin_host_and_owner_repo`, `_gh_host_qualified_repo`, and `_GH_CALL_TIMEOUT_S`.
-`workstream_cost.py` reads `_git_remote_origin_host_and_owner_repo`, `_gh_auth_preflight_ok`,
+`workstream_cost.py` reads `_git_remote_origin_host_and_owner_repo`, `_require_gh_auth_preflight`,
 `_resolve_pinned_gh_repo`, and `_gh_lookup_prs_by_branch`
 by attribute access (`gh_cli.<name>`), matching every other package module's cross-module
 discipline.

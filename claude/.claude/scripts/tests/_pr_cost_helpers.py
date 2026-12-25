@@ -13,7 +13,7 @@ from typing import NamedTuple
 from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost, pr_cost_export, pr_cost_ledger, pricing, review_rounds, scope
 
-from ._gh_lookup_helpers import _AUTH_FAILURE_STDERR, _GRAPHQL_ARGV_PREFIX, _answer_gh_lookup
+from ._gh_lookup_helpers import _AUTH_FAILURE_STDERR, _DISTINCTIVE_GH_ERROR, _GRAPHQL_ARGV_PREFIX, _answer_gh_lookup
 from .conftest import _agent_use, _priced, _skill_block, _slash_user, _user_msg, _write_jsonl, _write_subagent_dispatch
 
 # Frozen ledger header lines, oldest first, hand-written: the single test-side source for every older header.
@@ -519,7 +519,8 @@ def _fake_pr_cost_subprocess_run(
         elif cmd[:2] == ["gh", "auth"]:
             if gh_auth_status_failure:
                 proc.returncode = 1
-                proc.stderr = f"error: {_AUTH_FAILURE_STDERR}"
+                proc.stdout = f"{_DISTINCTIVE_GH_ERROR}\n"
+                proc.stderr = f"{_DISTINCTIVE_GH_ERROR}: {_AUTH_FAILURE_STDERR}"
             else:
                 proc.stdout = ""
         elif cmd[:3] == ["gh", "repo", "view"]:

@@ -83,12 +83,7 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
         return
 
     corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo(subcommand="workstream-cost")
-    if not gh_cli._gh_auth_preflight_ok(corpus_host):
-        print(
-            "workstream-cost: gh auth status failed -- run `gh auth login` before --check-pr-status",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    gh_cli._require_gh_auth_preflight(corpus_host, "workstream-cost", before="--check-pr-status")
     redact_ordinals = scope._redaction_ordinals(roots)
     pinned_repo, _repo_map = gh_cli._resolve_pinned_gh_repo(
         corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()], command_name="workstream-cost",

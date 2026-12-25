@@ -35,6 +35,7 @@ _RATE_LIMIT_KIND = f"({_RATE_LIMIT_KIND_TEXT})"
 _HOST_MISMATCH_KIND_TEXT = "host_mismatch"
 _HOST_MISMATCH_KIND = f"({_HOST_MISMATCH_KIND_TEXT})"
 _FAILED_AND_STOPPED = "failed -- the run stopped"
+_GH_LOGIN_ADVICE = "gh auth login"
 
 _LOOKUP_NAMES_PER_REQUEST = 20
 _ONE_TRY_TIMEOUT_S = 30
@@ -63,6 +64,7 @@ _SIGN_IN_AND_HOST_GH_FAILURES = [
 ]
 
 _GRAPHQL_ARGV_PREFIX = ["gh", "api", "graphql"]
+_AUTH_STATUS_ARGV_PREFIX = ["gh", "auth", "status"]
 _QUERY_RE = re.compile(
     r"query\((?P<declarations>[^)]*)\) \{ repository\(owner: \$owner, name: \$name\) \{ (?P<selections>.*) \} \}"
 )
@@ -92,6 +94,29 @@ def _lookup_stopped_line(command_name: str) -> str:
 def _lookup_failure_line_start(command_name: str, kind: str, *, pr_number: int | None = None) -> str:
     target = "" if pr_number is None else f" for PR #{pr_number}"
     return f"{command_name}: pr lookup{target} failed {kind}"
+
+
+def _auth_preflight_failed_line(command_name: str, before: str) -> str:
+    return (
+        f"{command_name}: gh auth status failed -- check the network connection or run `{_GH_LOGIN_ADVICE}`"
+        f" before {before}"
+    )
+
+
+def _auth_preflight_unanswered_line(command_name: str) -> str:
+    return f"{command_name}: gh auth status timed out or could not start -- the run stopped"
+
+
+def _raise_on_gh_auth_status(monkeypatch, error: Exception) -> None:
+    """Call after the gh double is installed, because this wraps it."""
+    installed_run = subprocess.run
+
+    def run_or_raise(cmd, *args, **kwargs):
+        if cmd[:3] == _AUTH_STATUS_ARGV_PREFIX:
+            raise error
+        return installed_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run_or_raise)
 
 
 @pytest.fixture

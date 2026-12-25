@@ -21,6 +21,7 @@ from . import _gh_lookup_helpers as gh_lookup_helpers
 from ._gh_lookup_helpers import (
     _AUTH_FAILURE_STDERR,
     _AUTH_KIND,
+    _AUTH_STATUS_ARGV_PREFIX,
     _COLOR_FORCING_ENVIRONMENT,
     _DISTINCTIVE_BRANCH,
     _DISTINCTIVE_HOST,
@@ -259,7 +260,7 @@ class TestGhAuthPreflightOkHostnameScoping:
 
         monkeypatch.setattr(subprocess, "run", fake_run)
         assert gh_cli._gh_auth_preflight_ok("acme-corp.ghe.com") is True
-        assert call_log == [["gh", "auth", "status", "--hostname", "acme-corp.ghe.com"]]
+        assert call_log == [[*_AUTH_STATUS_ARGV_PREFIX, "--hostname", "acme-corp.ghe.com"]]
 
     def test_nonzero_exit_returns_false(self, monkeypatch):
         monkeypatch.setattr(
@@ -269,15 +270,15 @@ class TestGhAuthPreflightOkHostnameScoping:
         assert gh_cli._gh_auth_preflight_ok("github.com") is False
 
     @pytest.mark.parametrize("raised", [
-        subprocess.TimeoutExpired(cmd=["gh", "auth", "status"], timeout=1),
+        subprocess.TimeoutExpired(cmd=_AUTH_STATUS_ARGV_PREFIX, timeout=1),
         OSError("gh not found"),
     ])
-    def test_timeout_or_os_error_returns_false(self, monkeypatch, raised):
+    def test_timeout_or_os_error_is_unknown(self, monkeypatch, raised):
         def fake_run(cmd, *a, **kw):
             raise raised
 
         monkeypatch.setattr(subprocess, "run", fake_run)
-        assert gh_cli._gh_auth_preflight_ok("github.com") is False
+        assert gh_cli._gh_auth_preflight_ok("github.com") is None
 
 
 class TestGhCallWithBackoffFailureClassBehavior:

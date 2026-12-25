@@ -342,7 +342,7 @@ A run that reaches a row write for a branch with local transcript activity, a re
 - On a head name that several same-repository merged PRs share, a run calls `gh pr view` for every joinable PR on it, recorded ones included, and any one failure stops the run. `--pr N` does not get past that, and there is no override.
 - Repeat a stopped `--pr` run by hand, because a run without `--pr` does not always come back to its PR.
 
-**Which branch names reach GitHub.** Read mode and `--record` without `--pr` send the branch names recorded in the transcripts in the run's scope to the `origin` host, those of branches never pushed or since deleted included.
+**Which branch names reach GitHub.** Read mode and `--record` without `--pr` send the branch names recorded in the transcripts in the run's scope to the `origin` host, those of branches never pushed or since deleted included. Under `--record`, names are sent only for opted-in accounts.
 - The repo scope matches directory names, not repository identity, so it can send another project's names. The "Read as this repository's" list under "Capture scope, rounds absence and earliest activity" names directories that match this way.
 - A session that started in this repository and moved into another one can still be filed under this one (`docs/transcript-analysis.md` § "Terms"), so the branches it worked on there are sent too.
 - An explicit `--projects` glob sends the names of every project it matches, in every account under `--all-accounts`.

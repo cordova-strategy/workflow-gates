@@ -16,6 +16,7 @@ from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
 from . import _gh_lookup_helpers as gh_lookup_helpers
 from ._gh_lookup_helpers import (
     _AUTH_FAILURE_STDERR,
+    _AUTH_STATUS_ARGV_PREFIX,
     _DISTINCTIVE_BRANCH,
     _DISTINCTIVE_GH_ERROR,
     _FAILED_AND_STOPPED,
@@ -25,12 +26,15 @@ from ._gh_lookup_helpers import (
     _SIGN_IN_AND_HOST_GH_FAILURES,
     _TRANSIENT_GH_FAILURES,
     _assert_nothing_distinctive_printed,
+    _auth_preflight_failed_line,
+    _auth_preflight_unanswered_line,
     _branches_asked,
     _failed_gh_call,
     _lookup_arguments,
     _lookup_calls,
     _lookup_stopped_line,
     _lookup_targets,
+    _raise_on_gh_auth_status,
 )
 from ._pr_cost_helpers import (
     _EMPTY_PR_VIEW_REPLY,
@@ -433,7 +437,7 @@ class TestPrCostGheHostQualifiesGhRepoCalls:
         args = _pr_cost_args(record=True)
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
-        assert ["gh", "auth", "status", "--hostname", "acme-corp.ghe.com"] in call_log
+        assert [*_AUTH_STATUS_ARGV_PREFIX, "--hostname", "acme-corp.ghe.com"] in call_log
 
         gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert _lookup_targets(call_log) == [("acme-corp.ghe.com", "owner", "repo")]
@@ -678,9 +682,24 @@ class TestPrCostAuthPreflightFailureAbortRedaction:
             pr_cost._pr_cost_report(_pr_cost_args(), datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
         assert exc_info.value.code == 1
 
-        err = capsys.readouterr().err
-        assert "gh auth login" in err
+        captured = capsys.readouterr()
+        assert captured.err == _auth_preflight_failed_line("pr-cost", "pr-cost") + "\n"
+        assert _DISTINCTIVE_GH_ERROR not in captured.out
         assert not any(c[:3] == ["gh", "repo", "view"] for c in call_log)
+
+    def test_a_hung_gh_auth_status_stops_the_run_without_login_advice(
+        self, fake_projects, monkeypatch, capsys,
+    ):
+        call_log: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(call_log=call_log))
+        _raise_on_gh_auth_status(monkeypatch, subprocess.TimeoutExpired(cmd="gh", timeout=_ONE_TRY_TIMEOUT_S))
+
+        with pytest.raises(SystemExit) as exc_info:
+            pr_cost._pr_cost_report(_pr_cost_args(), datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
+        assert exc_info.value.code == 1
+
+        assert capsys.readouterr().err == _auth_preflight_unanswered_line("pr-cost") + "\n"
+        assert not any(c[0] == "gh" for c in call_log)
 
 
 class TestPrCostAllAccounts:
