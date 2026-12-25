@@ -332,6 +332,11 @@ Sequence: 0 0 5 0 0 0 3 0 0 0 0 0
 
 **When to reach for it.** After a branch completes: verify the debugging loop converged. Compare two branches side by side with a comma-separated `--branches` list.
 
+**Limit.** Check the runs in the transcript before reading a sequence as convergence or a streak as thrashing. Checks whose output goes to a file skew the sequence. `claude/.claude/CLAUDE.md` § "Working Style" tells agents to send it there.
+
+- A failing run whose output went to a file reads as 0.
+- Each later Bash search of a log whose path names the test runner as a whole word, such as `pytest.log`, counts as its own run. One failing run searched twice can print `0 1 1`, a streak of 2.
+
 ---
 
 ## struggle

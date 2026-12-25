@@ -101,6 +101,14 @@ class TestCodeWriterEditMethodRule:
             in self._charter()
         )
 
+    def test_check_redirect_allowance_keeps_its_outside_the_repository_limit(self):
+        """A check may redirect only outside the repository, since the self-review hook misses files Bash writes."""
+        assert (
+            "Redirecting a check's output to a scratch file outside the repository"
+            " is not a file change under this rule."
+            in self._charter()
+        )
+
     def test_self_review_scope_covers_the_exception(self):
         """Self-review step 1's scope sentence must include the Charter's exception."""
         section = self._section("## Self-review pass")
