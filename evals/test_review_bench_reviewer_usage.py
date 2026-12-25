@@ -61,8 +61,12 @@ class TestReviewerUsageTotals:
     def test_adjacent_records_of_one_call_count_once_with_the_later_output(self, session_jsonl: Path) -> None:
         _write_transcript(
             subagent_transcript_path(session_jsonl, "agent-1.jsonl"),
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=5)),
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=40)),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=5, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=40, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
         )
 
         assert _extracted(session_jsonl) == expected_usage_fields(1, 10, 40, 1, 1, 1)
@@ -79,9 +83,13 @@ class TestReviewerUsageTotals:
     ) -> None:
         _write_transcript(
             subagent_transcript_path(session_jsonl, "agent-1.jsonl"),
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=5)),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=5, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
             _TOOL_RESULT_RECORD,
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=later_output)),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=later_output, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
         )
 
         assert _extracted(session_jsonl) == expected
@@ -89,11 +97,15 @@ class TestReviewerUsageTotals:
     def test_two_transcripts_are_summed(self, session_jsonl: Path) -> None:
         _write_transcript(
             subagent_transcript_path(session_jsonl, "agent-1.jsonl"),
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=20)),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=20, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
         )
         _write_transcript(
             subagent_transcript_path(session_jsonl, "agent-2.jsonl"),
-            usage_record("req_2", token_usage(input_tokens=1, output_tokens=2)),
+            usage_record("req_2", token_usage(
+                input_tokens=1, output_tokens=2, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
         )
 
         assert _extracted(session_jsonl) == expected_usage_fields(2, 11, 22, 2, 2, 2)
@@ -106,9 +118,13 @@ class TestReviewerUsageTotals:
         message = {"model": record_fields.pop("model", "claude-sonnet-5"), "content": []}
         _write_transcript(
             subagent_transcript_path(session_jsonl, "agent-1.jsonl"),
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=20)),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=20, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
             {"type": "assistant", "message": message, **record_fields},
-            usage_record("req_2", token_usage(input_tokens=1, output_tokens=2)),
+            usage_record("req_2", token_usage(
+                input_tokens=1, output_tokens=2, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
         )
 
         assert _extracted(session_jsonl) == expected_usage_fields(2, 11, 22, 2, 2, 2)
@@ -123,7 +139,9 @@ class TestReviewerUsageTotals:
     def test_a_torn_last_line_keeps_the_counts_before_it(self, session_jsonl: Path, torn_tail: bytes) -> None:
         _write_transcript(
             subagent_transcript_path(session_jsonl, "agent-1.jsonl"),
-            usage_record("req_1", token_usage(input_tokens=10, output_tokens=20)),
+            usage_record("req_1", token_usage(
+                input_tokens=10, output_tokens=20, cache_read=1, cache_write_5m=1, cache_write_1h=1,
+            )),
             tail=torn_tail,
         )
 
