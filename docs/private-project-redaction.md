@@ -218,7 +218,8 @@ names a branch or a count:
   It also says that a zero review-round or subagent-spawn count does not
   show that none ran.
 - `TURNS ON NO BRANCH`, when a session counted in its totals also has turns
-  tagged `HEAD` that the filter left out.
+  tagged `HEAD` that the "Detached-`HEAD` attribution" block of
+  `docs/transcript-analysis.md` leaves on no branch.
   It tells a reader that such a session exists.
 
 The pre-clearance
@@ -243,9 +244,9 @@ unreadable" cell when that prints, count every live session file under those
 slugs and every archived session that no opened live copy shadows, with no
 branch or age filter.
 The block's other figures count only records attributed to the PR's branch.
-Sessions filed under those slugs, live or archived, are read whole, with no
-`cwd` test.
-Their records count even when `cwd` is outside every one of these
+Sessions filed under those slugs, live or archived, are read whole, with a
+`cwd` test on one kind of record only, a main-thread record tagged `HEAD`.
+Every other record counts even when `cwd` is outside every one of these
 worktrees, a dispatched subagent's included.
 A session started above the repository is assumed to be filed under a
 worktree's slug while it is inside that worktree (see
@@ -276,6 +277,86 @@ worked on, so it does not exclude:
   path before this worktree did.
   So does one that reuses a deleted worktree's path while
   `git worktree list` still lists it.
+
+Both calls apply the "Detached-`HEAD` attribution" block of
+`docs/transcript-analysis.md`, which counts some `HEAD`-tagged records
+toward the PR's branch.
+This `HEAD` rule changes which records the calls count and not which sessions
+they parse.
+This pre-clearance covers what it counts:
+
+- A main-thread `HEAD` turn that the `HEAD` rule places on the branch, in either
+  of its two ways, only when its `cwd` is at or under a listed worktree, the
+  main checkout included. It adds to the dollars, tokens, models, turn and
+  session counts, review rounds and subagent spawns.
+- A subagent record written while such a turn is the latest main-thread turn
+  among the records the call keeps. The match is by time, so a background
+  subagent started during an uncounted turn can be counted.
+  - In a session read whole, the call keeps every main-thread turn, and no test
+    covers a subagent's `cwd`, so that subagent can have worked in another
+    repository. The listed-worktree test in the first bullet covers main-thread
+    `HEAD` turns only.
+  - In a session filed above the repository, the call keeps only records whose
+    `cwd` is at or under a listed worktree, a subagent's included. A subagent
+    record can therefore count even when the latest main-thread turn before it
+    ran outside those worktrees.
+- The `TURNS ON NO BRANCH` line above, which names no branch and no count.
+
+Under `.claude/worktrees/`, a `HEAD` turn counts in the branch's own worktree.
+Below, "first recorded" means first recorded in the turn's own session, so a
+worktree left out in one session can count in another.
+The branch's own worktree is one of these:
+
+- The worktree where the branch was first recorded. A subfolder beside the one
+  where it was first recorded is left out.
+- The folder `.claude/worktrees/<branch>`, when the branch was first recorded in
+  the main checkout. Turns there count whenever in the session they ran, before
+  the branch was checked out there included.
+
+A `HEAD` turn stays uncounted in these cases:
+
+- It ran outside every listed worktree (the main checkout is one), in another
+  repository or in a parent directory.
+- It ran in any other worktree under `.claude/worktrees/`, except one nested
+  with a directory that counts, as below. That includes two that can hold the
+  branch:
+  - A worktree of a branch first recorded in the main checkout, in a folder that
+    is not named for it.
+  - A second worktree of a branch first recorded in another worktree under
+    `.claude/worktrees/`, or in a linked worktree outside the main checkout,
+    whatever its folder is named.
+- Its session's main thread recorded a second branch, in this repository or
+  another, and the PR's branch is not recorded both just before and just after
+  the turn in the turn's own directory. `main`, `master`, `develop` and a
+  `worktree-agent-*` name are never that second branch. "Just before" and "just
+  after" mean the nearest records in that directory that name a branch. The two
+  can be any time apart, and work in other directories between them, another
+  repository's included, does not stop the turn from counting.
+
+Some `HEAD` work that was not for the PR's branch is counted with no warning:
+
+- Work on another branch whose name the session never recorded, or on `main`,
+  `master` or `develop` even when it did, when the `HEAD` rule places it on the
+  PR's branch in one of these places:
+  - the main checkout;
+  - the worktree where the branch was first recorded;
+  - the folder `.claude/worktrees/<branch>`, when the branch was first recorded
+    in the main checkout. That includes a detached look at another ref there,
+    and work done while the folder held something else;
+  - another worktree inside the main checkout but outside `.claude/worktrees/`.
+- Work in another worktree whose directory is in one of these places, a further
+  `.claude/worktrees/` inside them excepted:
+  - below the folder `.claude/worktrees/<branch>`, when the branch was first
+    recorded in the main checkout;
+  - below the directory under `.claude/worktrees/` where the branch was first
+    recorded;
+  - holding that directory, under the same `.claude/worktrees/`.
+- Work on any other ref, a branch the session recorded elsewhere included, when
+  it passes the `HEAD` rule's directory test. In a session whose main thread
+  recorded a second branch, the work must also sit between two stretches of the
+  PR's branch in the same directory.
+
+The limits of the `cwd` test above apply to these turns too.
 
 `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
 pins the sessions the two calls parse, so a change that lets either call

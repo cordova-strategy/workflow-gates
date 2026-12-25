@@ -22,6 +22,7 @@ from ._pr_cost_helpers import (
     _pre_capture_scope_row_line,
     _write_account_ledger,
 )
+from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE
 from ._routing_guard_helpers import (
     _NOISY_CONFIG_MALFORMED_TOKEN,
     _NOISY_CONFIG_UNKNOWN_KEY,
@@ -36,6 +37,7 @@ from ._routing_study_helpers import (
     _FINAL_LOOK_LEVEL,
     _FLOOR,
     _NO_DIFFERENCE,
+    _OLDER_RULE_LINE_MARKER,
     _ORIGIN_HOST,
     _ORIGIN_REPO,
     _RUN_FILE_BLANKED_CELLS,
@@ -48,6 +50,7 @@ from ._routing_study_helpers import (
     _kept_row,
     _labelled_line,
     _no_look_line,
+    _older_rule_line,
     _pool_format_refusal,
     _pool_row_refusal,
     _pool_text,
@@ -439,6 +442,48 @@ class TestRoundTrip:
         assert "# look read: final" in pooled_lines
         assert levels == [_FINAL_LOOK_LEVEL, _FINAL_LOOK_LEVEL]
 
+    def test_a_closed_look_counts_each_arms_older_rule_prs_over_its_comparable_prs(
+        self, tmp_path, monkeypatch, capsys, lowered_schedule, state_folder, copies_folder,
+    ):
+        """PRs 201, 301 and 302 are comparable and under the older rule. PR 203 sits in a size bucket below the
+        floor, PR 204 has no code-review round and PR 205 merged after the look closed."""
+        lowered_schedule(3, 50, 60)
+        monkeypatch.setattr(routing_study, "_MIN_PRS_PER_BUCKET_AND_ARM", 2)
+        monkeypatch.setattr(routing_study, "_BOOTSTRAP_REPLICATES", 50)
+        older_cell = {**_rounds_cell(2), "rule": _OLDER_COMPARABLE_RULE}
+        (account,) = _use_machine(tmp_path, monkeypatch, "machine-b", 1, label=_MACHINE_B_LABEL)
+        _opt_in_pr_cost(account)
+        _write_log(account, _study_log_row("sb", "2026-08-01T09:00:00Z", routing="false"))
+        _write_account_ledger(account, [
+            _kept_row(301, machine="zqmb", merged_at="2026-08-02T10:30:00Z", cell=older_cell),
+            _kept_row(302, machine="zqmb", merged_at="2026-08-02T11:30:00Z", cell=older_cell),
+            _kept_row(303, machine="zqmb", merged_at="2026-08-02T12:30:00Z"),
+        ])
+        assert _run(capsys).code == 3
+        b_copy = self._copy_of(state_folder / _run_file_name(_MACHINE_B_LABEL, 1), copies_folder, "b-copy.tsv")
+        (account,) = _use_machine(tmp_path, monkeypatch, "machine-a", 1, label=_MACHINE_A_LABEL)
+        _opt_in_pr_cost(account)
+        _write_log(account, _study_log_row("sa", "2026-08-01T09:00:00Z", routing="true"))
+        _write_account_ledger(account, [
+            _kept_row(201, machine="zqma", merged_at="2026-08-02T10:00:00Z", cell=older_cell),
+            _kept_row(202, machine="zqma", merged_at="2026-08-02T11:00:00Z"),
+            _kept_row(203, machine="zqma", merged_at="2026-08-02T10:45:00Z", lines=200, cell=older_cell),
+            _kept_row(
+                204, machine="zqma", merged_at="2026-08-02T10:15:00Z",
+                cell={**_rounds_cell(0, ready_for_review=2), "rule": _OLDER_COMPARABLE_RULE},
+            ),
+            _kept_row(205, machine="zqma", merged_at="2026-08-02T13:00:00Z", cell=older_cell),
+        ])
+
+        pooled = _run(capsys, b_copy)
+
+        assert pooled.code == 0
+        pooled_lines = (state_folder / _run_file_name(_MACHINE_A_LABEL, 1)).read_text().splitlines()
+        assert [line for line in pooled_lines if _OLDER_RULE_LINE_MARKER in line] == [
+            _older_rule_line("on", "comparable", 1),
+            _older_rule_line("off", "comparable", 2),
+        ]
+
     def test_a_duplicate_names_the_later_of_two_pool_files(
         self, tmp_path, monkeypatch, capsys, state_folder, copies_folder,
     ):
@@ -476,7 +521,7 @@ class TestPoolRefusals:
 
     def test_a_file_in_another_format(self, opted_in_account, state_folder, copies_folder, capsys):
         pool = copies_folder / "pool.tsv"
-        pool.write_text(_pool_text(provenance=_provenance_line(revision=2)))
+        pool.write_text(_pool_text(provenance=_provenance_line(revision=1)))
 
         self._assert_refused(_run(capsys, pool), _pool_format_refusal(str(pool)), state_folder)
 

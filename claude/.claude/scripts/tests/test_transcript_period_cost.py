@@ -892,25 +892,6 @@ class TestReviewWindowCommandShapes:
 # ---------------------------------------------------------------------------
 
 
-class TestConventionalWorktreeMainCheckout:
-    @pytest.mark.parametrize(
-        "path,expected",
-        [
-            pytest.param("/w/widgets/.claude/worktrees/feat-b/src", "/w/widgets", id="below_the_worktree_root"),
-            pytest.param("/w/widgets/.claude/worktrees/feat-b", "/w/widgets", id="the_worktree_root"),
-            pytest.param(
-                "/w/widgets/.claude/worktrees/b/.claude/worktrees/c", "/w/widgets/.claude/worktrees/b", id="last_segment_wins"
-            ),
-            pytest.param("/w/widgets/.claude/worktrees", None, id="the_worktrees_folder_itself"),
-            pytest.param("/w/widgets/src", None, id="no_segment"),
-            pytest.param("/.claude/worktrees/x", "/", id="directly_under_the_filesystem_root"),
-            pytest.param("w/.claude/worktrees/x", None, id="relative_path"),
-        ],
-    )
-    def test_returns_the_main_checkout_for_the_last_worktrees_segment(self, path, expected):
-        assert period_cost._conventional_worktree_main_checkout(path) == expected
-
-
 class TestAnchorDirectories:
     @staticmethod
     def _anchor(rec, records):
@@ -3803,6 +3784,24 @@ class TestAnchorOracle:
             period_cost._BranchKey(_DIR_A, _DIR_B, "feat"): frozenset({1}),
             period_cost._BranchKey(_DIR_B, None, "feat"): frozenset({2}),
         }
+
+    def test_a_detached_head_turn_in_the_main_checkout_keys_under_the_branch_checked_out_in_its_worktree(self):
+        main_checkout = "/srv/head/widgets"
+        worktree = f"{main_checkout}/.claude/worktrees/feat"
+        records = [
+            _signed(1, 1, branch="HEAD", cwd=main_checkout),
+            _signed(2, 2, branch="HEAD", cwd="/srv/head"),
+            _signed(4, 3, branch="feat", cwd=worktree),
+        ]
+        key = period_cost._BranchKey
+
+        totals = _totals(records)
+
+        assert _decoded(totals.branch_dollars) == {
+            key(main_checkout, None, "feat"): frozenset({1}),
+            key(worktree, None, "feat"): frozenset({4}),
+        }
+        assert _decoded(totals.default_dollars) == {"/srv/head": frozenset({2})}
 
     def test_no_anchor_shapes_all_decode_to_the_no_anchor_part(self):
         main_without_cwd = _signed(1, 1, branch=_FEATURE_BRANCH, cwd=None)

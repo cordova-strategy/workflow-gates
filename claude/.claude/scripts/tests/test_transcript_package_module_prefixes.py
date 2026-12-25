@@ -169,6 +169,7 @@ TEST_FILES = (
     "test_transcript_read_cost_report.py",
     "test_transcript_scope.py",
     "test_transcript_scope_scan.py",
+    "test_transcript_scope_head_attribution.py",
     "test_transcript_scope_absolute_projects.py",
     "test_transcript_publication_scope.py",
     "test_transcript_ledger_dispositions.py",

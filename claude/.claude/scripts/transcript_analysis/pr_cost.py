@@ -494,15 +494,16 @@ def _review_rounds_force_refusal(
         and new_capture_scope == pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO
     ):
         return None
-    # A higher-rule --force re-record over partly aged transcripts can shrink the captured series. That is deliberately
-    # unguarded; see docs/pr-cost.md.
-    if new_cell["rule"] == prior_cell["rule"]:
+    # A --force re-record over partly aged transcripts can shrink the captured series under a higher rule that is not
+    # comparable with the prior one. That is deliberately unguarded; see docs/pr-cost.md.
+    comparable_rules = review_rounds.COMPARABLE_ROUND_RULES
+    if new_cell["rule"] == prior_cell["rule"] or {new_cell["rule"], prior_cell["rule"]} <= comparable_rules:
         for skill, prior_rounds in prior_cell["rounds"].items():
             new_rounds = new_cell["rounds"].get(skill, [])
             if len(prior_rounds) > len(new_rounds) or (
                 sum(r["agents"] for r in prior_rounds) > sum(r["agents"] for r in new_rounds)
             ):
-                return "the new cell shows fewer rounds or agents for a skill under the same round rule"
+                return "the new cell shows fewer rounds or agents for a skill under a comparable round rule"
     return None
 
 
@@ -511,7 +512,7 @@ def _reproduces_older_rule_row(prior_row: dict | None, agg: dict | None, fresh_s
     if prior_row is None or agg is None:
         return False
     prior_cell = prior_row["review_rounds"]
-    if prior_cell is None or prior_cell["rule"] >= review_rounds.REVIEW_ROUND_RULE:
+    if prior_cell is None or prior_cell["rule"] >= min(review_rounds.COMPARABLE_ROUND_RULES):
         return False
     if prior_row["session_count"] != len(agg["sessions"]) or prior_row["turn_count"] != agg["turn_count"]:
         return False

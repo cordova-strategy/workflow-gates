@@ -140,10 +140,8 @@ def _sanitize_for_terminal(value) -> str | None:
     escape/control-injection prevention, not full invisible-character
     moderation: a zero-width-but-non-Cf codepoint (e.g. a variation
     selector) passes through unstripped, since it carries no
-    escape-sequence risk. Duplicated from
-    post-crash-sessions.py rather than imported — a small, self-contained
-    piece of logic with no existing shared home; extracting one would mean
-    also touching post-crash-sessions.py for no behavior change of its own.
+    escape-sequence risk. Adapted from _post_crash_transcript.py rather than
+    imported.
     A non-string value (schema drift, or a hostile field of the wrong JSON
     type) degrades to None rather than raising."""
     if not isinstance(value, str):
@@ -213,7 +211,7 @@ def _read_registry_entry(config_dir: Path, pid: int, *, ps_lstart=_ps_lstart) ->
     path = config_dir / "sessions" / f"{pid}.json"
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None

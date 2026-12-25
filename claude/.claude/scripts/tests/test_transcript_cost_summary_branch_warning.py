@@ -1,10 +1,11 @@
 """cost --summary's two warnings about turns the --branches filter left out: a block that prices no turn, and a
-counted session that also has turns tagged HEAD."""
+counted session that also has detached-HEAD turns left on no branch."""
 from datetime import date
 
 import pytest
 from transcript_analysis import cost
 
+from ._ancestor_session_helpers import with_cwd
 from ._cost_report_helpers import (
     _BRANCH_EXCLUSIONS_HEADING,
     _NO_PRICED_TURNS_LINE,
@@ -14,6 +15,7 @@ from ._cost_report_helpers import (
 )
 from .conftest import (
     _EXCLUDED_SPEND_MARKER,
+    _attr_ts,
     _cost_args,
     _extract_md_grand_total,
     _priced,
@@ -21,10 +23,11 @@ from .conftest import (
 )
 
 _TODAY = date(2026, 8, 2)
+_BRANCH_WORKTREE = "/w/repo/.claude/worktrees/feat"
 
 
-def _turn(branch: str, *, model: str = "claude-sonnet-5") -> dict:
-    return _priced(model, input=1_000_000, branch=branch)
+def _turn(branch: str, *, model: str = "claude-sonnet-5", cwd: str | None = None, minute: int = 0) -> dict:
+    return with_cwd(_priced(model, input=1_000_000, branch=branch, ts=_attr_ts(minute)), cwd)
 
 
 class _SummaryWarningCorpus:
@@ -82,6 +85,45 @@ class TestCostTurnsOnNoBranchWarning(_SummaryWarningCorpus):
         out = self._run(capsys, [_turn("HEAD"), _turn("feat")], [_turn("feat")])
 
         assert _extract_md_grand_total(out) == pytest.approx(4.00)
+        assert f"\n\n{_TURNS_ON_NO_BRANCH_LINE}\n\n" in out
+
+    @pytest.mark.parametrize("other_turns", [
+        pytest.param([], id="one-branch"),
+        pytest.param([_turn("other-branch", cwd="/w/repo/.claude/worktrees/other")], id="with-a-second-branch"),
+    ])
+    def test_summary_prices_a_rebases_head_turn_in_the_branchs_worktree_without_warning(self, capsys, other_turns):
+        out = self._run(capsys, [
+            *other_turns,
+            _turn("feat", cwd=_BRANCH_WORKTREE, minute=1),
+            _turn("HEAD", cwd=_BRANCH_WORKTREE, minute=2),
+            _turn("feat", cwd=_BRANCH_WORKTREE, minute=3),
+        ])
+
+        assert _extract_md_grand_total(out) == pytest.approx(6.00)
+        assert _TURNS_ON_NO_BRANCH_MARKER not in out
+
+    def test_summary_prices_a_head_turn_in_the_folder_named_for_a_branch_first_recorded_in_the_main_checkout(
+        self, capsys,
+    ):
+        out = self._run(capsys, [_turn("feat", cwd="/w/repo", minute=1), _turn("HEAD", cwd=_BRANCH_WORKTREE, minute=2)])
+
+        assert _extract_md_grand_total(out) == pytest.approx(4.00)
+        assert _TURNS_ON_NO_BRANCH_MARKER not in out
+
+    @pytest.mark.parametrize(("other_turns", "head_cwd"), [
+        pytest.param([], "/w", id="above-the-main-checkout"),
+        pytest.param([], "/w/repo/.claude/worktrees/review", id="another-worktree"),
+        pytest.param(
+            [_turn("other-branch", cwd=_BRANCH_WORKTREE, minute=2)], _BRANCH_WORKTREE,
+            id="two-branches-and-no-return-to-the-first",
+        ),
+    ])
+    def test_summary_still_warns_about_a_head_turn_the_rule_leaves_alone(self, capsys, other_turns, head_cwd):
+        out = self._run(capsys, [
+            _turn("feat", cwd=_BRANCH_WORKTREE, minute=1), *other_turns, _turn("HEAD", cwd=head_cwd, minute=3),
+        ])
+
+        assert _extract_md_grand_total(out) == pytest.approx(2.00)
         assert f"\n\n{_TURNS_ON_NO_BRANCH_LINE}\n\n" in out
 
     def test_summary_does_not_warn_when_only_a_named_branch_was_left_out(self, capsys):

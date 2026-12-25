@@ -1,4 +1,4 @@
-"""cwd_scope.py's ancestor-directory enumeration and per-record cwd containment predicate."""
+"""cwd_scope.py's ancestor-directory enumeration and per-record cwd tests."""
 from pathlib import Path
 
 import pytest
@@ -42,6 +42,108 @@ class TestAncestorCwdScope:
         assert ancestor_scope.slugs == {"/W/PARENT", "/W", "/"}
         assert ancestor_scope.record_in_repo({"cwd": WORKTREE_PATH}) is True
         assert ancestor_scope.record_in_repo({"cwd": FOREIGN_PATH}) is False
+
+
+class TestConventionalWorktreeMainCheckout:
+    @pytest.mark.parametrize(
+        "path,expected",
+        [
+            pytest.param("/w/widgets/.claude/worktrees/feat-b/src", "/w/widgets", id="below_the_worktree_root"),
+            pytest.param("/w/widgets/.claude/worktrees/feat-b", "/w/widgets", id="the_worktree_root"),
+            pytest.param(
+                "/w/widgets/.claude/worktrees/b/.claude/worktrees/c", "/w/widgets/.claude/worktrees/b", id="last_segment_wins"
+            ),
+            pytest.param("/w/widgets/.claude/worktrees", None, id="the_worktrees_folder_itself"),
+            pytest.param("/w/widgets/src", None, id="no_segment"),
+            pytest.param("/.claude/worktrees/x", "/", id="directly_under_the_filesystem_root"),
+            pytest.param("w/.claude/worktrees/x", None, id="relative_path"),
+        ],
+    )
+    def test_returns_the_main_checkout_for_the_last_worktrees_segment(self, path, expected):
+        assert cwd_scope._conventional_worktree_main_checkout(path) == expected
+
+
+class TestHeadTurnRanInBranchCheckout:
+    @pytest.mark.parametrize(
+        "turn_cwd,branch_home,expected",
+        [
+            pytest.param("/w/widgets", "/w/widgets/.claude/worktrees/feat", True, id="main_checkout_of_its_worktree"),
+            pytest.param("/w/widgets/src", "/w/widgets", True, id="below_a_main_checkout_home"),
+            pytest.param(
+                "/w/widgets/.claude/worktrees/feat", "/w/widgets/.claude/worktrees/feat/src", True,
+                id="above_a_home_in_its_own_worktree",
+            ),
+            pytest.param(
+                "/w/widgets/.claude/worktrees/review", "/w/widgets/.claude/worktrees/feat", False, id="another_worktree",
+            ),
+            pytest.param("/w", "/w/widgets/.claude/worktrees/feat", False, id="above_the_main_checkout"),
+            pytest.param("/w/widgets-fork", "/w/widgets", False, id="sibling_sharing_a_name_prefix"),
+            pytest.param(None, "/w/widgets", False, id="no_usable_cwd"),
+        ],
+    )
+    def test_reads_the_two_paths_segment_by_segment(self, turn_cwd, branch_home, expected):
+        assert cwd_scope.head_turn_ran_in_branch_checkout(turn_cwd, "feat", branch_home) is expected
+
+
+class TestHeadTurnInTheFolderNamedForTheBranch:
+    """A branch first recorded in the main checkout has one worktree of its own, `.claude/worktrees/<branch>` there."""
+
+    @pytest.mark.parametrize("branch_home", ["/w/widgets", "/w/widgets/src"], ids=["home-at-root", "home-below-root"])
+    @pytest.mark.parametrize("subfolder", ["", "/src"], ids=["the-folder", "below-the-folder"])
+    @pytest.mark.parametrize("branch", ["feat", "feature/a"])
+    def test_a_turn_at_or_under_the_folder_counts(self, branch, subfolder, branch_home):
+        turn_cwd = f"/w/widgets/.claude/worktrees/{branch}{subfolder}"
+
+        assert cwd_scope.head_turn_ran_in_branch_checkout(turn_cwd, branch, branch_home) is True
+
+    @pytest.mark.parametrize(
+        "folder",
+        [
+            pytest.param("feature", id="only-the-first-segment"),
+            pytest.param("a", id="only-the-last-segment"),
+            pytest.param("feature/b", id="another-last-segment"),
+            pytest.param("feature/a-2", id="a-longer-last-segment"),
+            pytest.param("other/feature/a", id="the-name-one-level-down"),
+            pytest.param("other/.claude/worktrees/feature/a", id="in-a-worktree-of-another-worktree"),
+        ],
+    )
+    def test_a_turn_in_a_folder_not_named_for_the_branch_does_not_count(self, folder):
+        turn_cwd = f"/w/widgets/.claude/worktrees/{folder}"
+
+        assert cwd_scope.head_turn_ran_in_branch_checkout(turn_cwd, "feature/a", "/w/widgets") is False
+
+    @pytest.mark.parametrize(
+        "branch_home",
+        [
+            pytest.param("/w/other", id="another-repository"),
+            pytest.param("/w/linked", id="linked-worktree-outside-the-main-checkout"),
+            pytest.param("/w/widgets/.claude/worktrees/first", id="another-worktree-of-the-same-checkout"),
+        ],
+    )
+    def test_a_branch_first_recorded_outside_the_main_checkout_gets_no_folder(self, branch_home):
+        turn_cwd = "/w/widgets/.claude/worktrees/feat"
+
+        assert cwd_scope.head_turn_ran_in_branch_checkout(turn_cwd, "feat", branch_home) is False
+
+    @pytest.mark.parametrize(
+        ("turn_cwd", "branch_home"),
+        [
+            pytest.param(
+                "/w/widgets/.claude/worktrees/feat/.worktrees/other", "/w/widgets", id="below-the-branchs-folder",
+            ),
+            pytest.param(
+                "/w/widgets/.claude/worktrees/feature/b", "/w/widgets/.claude/worktrees/feature",
+                id="below-the-directory-first-recorded",
+            ),
+            pytest.param(
+                "/w/widgets/.claude/worktrees/outer", "/w/widgets/.claude/worktrees/outer/inner",
+                id="the-worktree-holding-the-directory-first-recorded",
+            ),
+        ],
+    )
+    def test_a_turn_in_another_worktree_nested_with_a_counted_directory_counts(self, turn_cwd, branch_home):
+        """A path does not show where a worktree begins."""
+        assert cwd_scope.head_turn_ran_in_branch_checkout(turn_cwd, "feat", branch_home) is True
 
 
 class TestCwdWithinWorktrees:

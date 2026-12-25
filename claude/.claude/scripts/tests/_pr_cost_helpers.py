@@ -6,7 +6,7 @@ import os
 import subprocess
 import tempfile
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -967,33 +967,3 @@ def _arrange_round_run(fake_projects, tmp_path, monkeypatch, write_corpus=_write
     write_corpus(fake_projects, branch)
     monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, branch)]))
     return ledger_path
-
-
-def _older_rule_row_of(current_row: dict, row_changes=lambda current_row: {}) -> dict:
-    """A copy of `current_row` whose cell sits one rule below the current one and holds an extra code-review
-    round, so only a re-record can correct it."""
-    current_rounds = current_row["review_rounds"]["rounds"]
-    older_rate_stamp = date.fromisoformat(current_row["rate_stamp"]) - timedelta(days=1)
-    older_captured_at = datetime.strptime(current_row["captured_at"], _CAPTURED_AT_FORMAT) - timedelta(days=1)
-    return {
-        **current_row,
-        "captured_at": older_captured_at.strftime(_CAPTURED_AT_FORMAT),
-        "rate_stamp": older_rate_stamp.isoformat(),
-        "cache_read_usd": current_row["cache_read_usd"] + 1.0,
-        "review_rounds": {
-            "rule": review_rounds.REVIEW_ROUND_RULE - 1,
-            "rounds": {**current_rounds, "code-review": [*current_rounds["code-review"], current_rounds["code-review"][0]]},
-        },
-        **row_changes(current_row),
-    }
-
-
-def _seed_an_older_rule_row(fake_projects, ledger_path: Path, row_changes=lambda current_row: {}) -> dict:
-    """Records the four-round corpus through a real run, then replaces that row with an older-rule one. The
-    writer refuses to change a row already on disk, so the ledger file is replaced rather than rewritten."""
-    _run_record(fake_projects)
-    (current_row,) = _ledger_rows(ledger_path)
-    seeded_row = _older_rule_row_of(current_row, row_changes)
-    ledger_path.unlink()
-    pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [seeded_row])
-    return seeded_row
