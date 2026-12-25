@@ -79,8 +79,7 @@ def test_skill_citations_resolve_to_real_headings() -> None:
 
     Scanned corpus: every SKILL.md (`_all_skill_md_files`) plus every
     auxiliary sibling (SKILL_AUXILIARY_MD_NAMES) in those same skill
-    directories — widened past SKILL.md alone because a stale citation this
-    test guards against lives in review-permissions/REFERENCES.md.
+    directories.
 
     Reports every violation at once rather than failing on the first, so a
     contributor fixes the whole set in one pass — same convention as
