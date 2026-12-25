@@ -519,7 +519,6 @@ def _iter_scoped_sessions(
 
     `slugs` keeps the order `_repo_scoped_project_slugs` returns, because the first one anchors the matcher's
     worktrees-directory prefix.
-    `roots` defaults to PROJECTS_DIR alone.
 
     `branch_prefilter` skips a session unparsed only when no `gitBranch` field of its files holds one of its names.
     It covers the live, ancestor and archived arms alike.

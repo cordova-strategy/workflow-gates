@@ -681,6 +681,8 @@ class TestCostCounts:
         out = capsys.readouterr().out
         assert "(withheld — untracked agent type)" in out
         assert "totally-untracked-agent" not in out
+        # The output feeds the pre-cleared public PR-body block, which must not print the scope label's live/unlisted count.
+        assert "unlisted" not in out
 
     def test_withheld_row_stays_last_even_when_its_total_exceeds_a_disclosed_row(
         self, fake_projects, tmp_path, monkeypatch, capsys,

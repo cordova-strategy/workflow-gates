@@ -32,7 +32,12 @@ python3 ~/.claude/scripts/transcript-analysis.py sessions --paths --this-repo --
 
 `sessions --paths` prints its resolved-scope header (`SESSIONS SOURCES (...)`) to stderr — record that line. This invocation passes `--this-repo`, so its scope label then reads `this repo (...)` and the root-count clause says how many accounts were read. Step 2 reads the project directories `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`" says `--this-repo` admits; for sessions outside them, see that section's subdirectory-session fallback.
 
-Read each returned path directly with the Read tool. If you did not read every one of them in full, say so in the case study. Do not vendor a script or hand-roll a shell expression or glob for this step — `sessions --paths` is the single source of the file set. Check the `SESSIONS SOURCES (...)` line from Step 2: if its root-count clause reads "1 root (no ~/.claude/transcript-config-dirs declared)", the corpus covers only the active account — say so in the case study rather than assuming every declared account was scanned. From the records you read, filter to turns where:
+1. Read each returned path directly with the Read tool, in full.
+2. If you did not read every one of them in full, say so in the case study.
+3. Do not vendor a script or hand-roll a shell expression or glob for this step — `sessions --paths` is the single source of the file set.
+4. Check the `SESSIONS SOURCES (...)` line from Step 2: if its root-count clause reads "1 root (no ~/.claude/transcript-config-dirs declared)", the corpus covers only the active account — say so in the case study rather than assuming every declared account was scanned.
+
+From the records you read, filter to turns where:
 - `role == "user"`
 - `isSidechain` is absent or `false` — exclude subagent/sidechain turns entirely
 
