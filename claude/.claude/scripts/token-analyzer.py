@@ -10,7 +10,7 @@ from pathlib import Path
 
 from _config_dir import config_dir
 from transcript_analysis import scope
-from transcript_analysis.corpus import read_session_file
+from transcript_analysis.corpus import CODE_WRITE_TOOLS, read_session_file
 from transcript_analysis.pricing import dedup_turns_by_request_id
 from transcript_analysis.render import _content_text, _fam
 
@@ -35,7 +35,6 @@ def _projects_dir() -> Path:
     return _projects_dir_cache
 
 
-EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 JUDGMENT_SKILLS = frozenset({
     "code-review", "plan-review", "security-review",
     "skill-review", "respond-pr", "ultrareview",
@@ -104,7 +103,7 @@ def _walk(since: float | None = None, roots: Sequence[Path] | None = None):
                             fam_out_main[fam] += out
                     if not is_side:
                         content = msg.get("content", []) or []
-                        if not edits and any(isinstance(b, dict) and b.get("name") in EDIT_TOOLS for b in content):
+                        if not edits and any(isinstance(b, dict) and b.get("name") in CODE_WRITE_TOOLS for b in content):
                             edits = True
                         if not task and any(isinstance(b, dict) and b.get("name") == "Task" for b in content):
                             task = True

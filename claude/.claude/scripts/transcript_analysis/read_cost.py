@@ -36,8 +36,6 @@ from transcript_analysis import (
 # recalibrating one report's figures does not silently move the other's.
 _READ_COST_CHARS_PER_TOKEN = 4
 
-_EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
-
 _LINE_THRESHOLDS = (350, 800)
 
 _LARGE_READ_TOKENS = 2000
@@ -392,7 +390,7 @@ def _scan_window(
                             "allow_large": read_call.tool_input.get("allow_large") is True,
                             "call_order": call_order_by_tool_id.setdefault(tool_id, len(call_order_by_tool_id)),
                         }
-                elif block.get("name") in _EDIT_TOOLS and (edited_path := _tool_use_path(block)):
+                elif block.get("name") in corpus.CODE_WRITE_TOOLS and (edited_path := _tool_use_path(block)):
                     edited_at_turn[edited_path] = turn_index
             elif block.get("type") == "tool_result":
                 result_tool_id = block.get("tool_use_id")

@@ -55,7 +55,7 @@ def _classify_opus_turn(
         return "orchestration"
     if in_judgment_span or plan_mode_active:
         return "judgment"
-    if tool_names & corpus._CODE_WRITE_TOOLS:
+    if tool_names & corpus.CODE_WRITE_TOOLS:
         return "code-write"
     if tool_use_blocks and tool_names <= _CODE_READ_TOOLS:
         return "code-read"
