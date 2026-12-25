@@ -94,6 +94,36 @@ class TestFrictionCount:
         signals = json.loads(capsys.readouterr().out)
         assert signals["failed_test_runs"] == 1
 
+    def test_redirected_failing_run_is_not_counted(self, fake_projects, capsys):
+        """Pins the limit `docs/error-mode-nudge.md` § "Known limitations" states."""
+        path = fake_projects / "sess.jsonl"
+        _write_jsonl(path, [
+            _asst("claude-sonnet-4-6", branch="feat",
+                  content=[_bash_use("t1", "pytest > /tmp/checks/pytest.log 2>&1")]),
+            _user_msg([{**_tool_result("t1", "Exit code 1"), "is_error": True}], branch="feat"),
+        ])
+        friction_count.cmd_friction_count(_friction_count_args(str(path), json_output=True))
+        signals = json.loads(capsys.readouterr().out)
+        assert signals["failed_test_runs"] == 0
+
+    def test_each_search_of_a_runner_named_log_is_counted(self, fake_projects, capsys):
+        """Pins the limit `docs/error-mode-nudge.md` § "Known limitations" states."""
+        path = fake_projects / "sess.jsonl"
+        _write_jsonl(path, [
+            _asst("claude-sonnet-4-6", branch="feat",
+                  content=[_bash_use("t1", "pytest > /tmp/checks/pytest.log 2>&1")]),
+            _user_msg([{**_tool_result("t1", "Exit code 1"), "is_error": True}], branch="feat"),
+            _asst("claude-sonnet-4-6", branch="feat",
+                  content=[_bash_use("t2", "grep failed /tmp/checks/pytest.log")]),
+            _user_msg([_tool_result("t2", "1 failed, 19 passed")], branch="feat"),
+            _asst("claude-sonnet-4-6", branch="feat",
+                  content=[_bash_use("t3", "grep passed /tmp/checks/pytest.log")]),
+            _user_msg([_tool_result("t3", "1 failed, 19 passed")], branch="feat"),
+        ])
+        friction_count.cmd_friction_count(_friction_count_args(str(path), json_output=True))
+        signals = json.loads(capsys.readouterr().out)
+        assert signals["failed_test_runs"] == 2
+
     def test_struggle_phrase_match_counted(self, fake_projects, capsys):
         """A user turn containing a STRUGGLE_PHRASES entry counts as one struggle turn."""
         path = fake_projects / "sess.jsonl"

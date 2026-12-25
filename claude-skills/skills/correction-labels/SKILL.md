@@ -17,7 +17,7 @@ Every command below repeats the same file list, and `--include-held` when it app
 - Take each file's absolute path from the engineer.
 - Label in a session on the account that extracted the files, or ask which account is meant to see their text. The labelers' transcripts stay on the account that runs them.
 - Run from a working directory whose project ships no `.claude/agents/Explore.md`, so the labeler is the active config directory's `Explore`, which the script's tool check assumes.
-- Everything the skill prints is raw message text, which may include credentials. It stays in the session: never in a commit, PR, issue, comment, handoff file or memory entry. Act counts and the agreement figure span machines, so `docs/private-project-redaction.md` § "Publishing a tooling measurement" governs any figure.
+- Everything the skill prints is raw message text, which may include credentials. It stays in the session: never in a commit, PR, issue, comment, handoff file or memory entry. Every figure the actions print spans machines, so `docs/private-project-redaction.md` § "Publishing a tooling measurement" governs any figure.
 
 ## Step 1 — Plan
 
@@ -60,15 +60,16 @@ Read only that file and the lines the sentence below names, and call no other to
 ## Step 3 — Report
 
 ```
-python3 ~/.claude/scripts/transcript-analysis.py correction-labels report <file>...
+python3 ~/.claude/scripts/transcript-analysis.py correction-labels report <file>... --page 0
 python3 ~/.claude/scripts/transcript-analysis.py correction-labels report <file>... --page <K>
 ```
 
-Show the counts, then the leads page by page as the engineer asks, up to the page that ends at the lead total. The output has these parts after the notice:
+Show the counts from the `--page 0` run first, then the leads as the engineer asks, page by page from `--page 1` up to the page that ends at the lead total. A lead names its unit's problems, so a unit the engineer has seen as a lead is no longer blind in Step 4's `sample`. The script still prints leads on `--page 1` or a bare `report`, so keeping the counts first is the session's to do. The output has these parts after the notice:
 
 - a batches line, which carries the over-long and duplicate line counts;
 - a `units:` line, which counts labelled units (`cannot_judge` among them) and unlabelled ones, and an `acts:` line, which counts the labelled units other than `cannot_judge`;
 - a `leads: T; quote not found: Q` line;
+- a `problems:` line, which counts leads per problem name and counts a lead that names two problems under both;
 - a `leads i-j of T` header, then one line per lead with its file, line, unit, problems, the quote and the engineer's whole reply. A question lead adds the question text.
 
 A lead's quote matched words the engineer typed in that unit. A labelled problem whose quote did not match counts under `quote not found` and makes no lead.
