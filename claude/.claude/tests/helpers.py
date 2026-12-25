@@ -1733,7 +1733,7 @@ def worktree_state_record(
 
 
 def transcript_line(record: object) -> str:
-    """One transcript record as the compact JSON line Claude Code writes."""
+    """One transcript record as a compact JSON line, with non-ASCII text escaped where Claude Code writes it raw."""
     return json.dumps(record, separators=(",", ":"))
 
 
