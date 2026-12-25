@@ -903,3 +903,22 @@ class TestExtGlobPatternBoundary:
     def test_a_parameter_expansion_in_the_pattern_exits_0(self, command):
         projected = project_words(command)
         assert projected.returncode == 0, projected.stderr
+
+
+# Long enough to nest the tree to the depth a long command reaches, and short enough to stay cheap in CI.
+LONG_CHAIN_LENGTH = 500
+LONG_CHAINS = {
+    "and-chain": " && ".join(["true"] * LONG_CHAIN_LENGTH + [FLAG_AND_PATH]),
+    "pipe-chain": " | ".join(["cat"] * LONG_CHAIN_LENGTH + [FLAG_AND_PATH]),
+    "elif-chain": "if true; then true; "
+    + "elif true; then true; " * (LONG_CHAIN_LENGTH - 1)
+    + f"else {FLAG_AND_PATH}; fi",
+}
+
+
+@pytest.mark.parametrize("command", LONG_CHAINS.values(), ids=LONG_CHAINS.keys())
+def test_a_parse_that_finishes_on_a_long_chain_projects_the_flag_and_path_of_its_last_command(command):
+    """A parse that finishes is scanned at depth, so the last command of a long chain reaches the words."""
+    commands = simple_commands(command)
+
+    assert any(holds_flag_and_path(command_words) for command_words in commands)

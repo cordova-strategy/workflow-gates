@@ -3290,7 +3290,7 @@ def require_shfmt() -> None:
         return
     if os.environ.get("GITHUB_ACTIONS"):
         pytest.fail("shfmt missing in CI — .github/workflows/tests.yml must install it")
-    pytest.skip("shfmt not installed; install the build that .github/workflows/tests.yml pins")
+    pytest.skip('shfmt not installed; install it by a route in the shfmt bullet of README.md § "Requirements"')
 
 
 def decode_shfmt_argv(printed_words: bytes) -> list[str]:

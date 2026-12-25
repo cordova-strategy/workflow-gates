@@ -59,7 +59,7 @@ def pytest_report_header(config):
         return (
             "shfmt: not on PATH; the shell-syntax-tree tests skip without it,"
             " and the hooks that parse Bash commands with it deny every command they parse."
-            " Install the build that .github/workflows/tests.yml pins."
+            ' Install it by a route in the shfmt bullet of README.md § "Requirements".'
         )
     return None
 

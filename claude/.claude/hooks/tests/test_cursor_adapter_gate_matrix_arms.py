@@ -478,7 +478,7 @@ class TestGateMatrix:
         assert set(DECLINED_SESSION_WRITES) == {"capture-session-id.sh", "record-session-end.sh"}
         assert {e["key"].rsplit("|", 1)[-1] for e in EXCEPTIONS.values() if e["reason"] == "declined"} == {
             *DECLINED_SESSION_WRITES,
-            "check-python-floor.sh",
+            "check-hook-dependencies.sh",
         }
 
     def test_the_trigger_classes_are_the_five_gate_deny_classes_and_delete_is_listed_with_a_reason(self) -> None:

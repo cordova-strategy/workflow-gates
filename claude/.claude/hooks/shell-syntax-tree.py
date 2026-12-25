@@ -436,6 +436,7 @@ def flatten_word(word):
     A backslash-newline that bash removes before it reads an expansion can leave a word here that differs from bash's.
     The `backslash-newline-` entries in UNGUARDED_DIVERGENCE_FIXTURES, in tests/_shell_syntax_tree_runners.py,
     list those placements.
+    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual" records why the gates accept them.
     """
     pieces = []
     for part in word.get("Parts", ()):

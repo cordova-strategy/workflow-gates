@@ -18,7 +18,7 @@ PYTHON_FLOOR = (3, 14)
 # The bash floor of hooks/_config.sh, which the hooks' `#!/usr/bin/env bash` needs.
 BASH_FLOOR = (5, 2)
 # A project choice: how long one version or floor probe may run. The same bound ends every probe in every entry point.
-# It equals the 2-second probe cap in claude/.claude/hooks/check-python-floor.sh.
+# It equals the 2-second probe cap in claude/.claude/hooks/check-hook-dependencies.sh.
 PROBE_BOUND_SECONDS = 2
 # The exit statuses a capped child ends with when its cap or a signal kills it. `_lib_status_consistent_with_cap_kill` in
 # claude/.claude/hooks/_lib.sh holds the same set.

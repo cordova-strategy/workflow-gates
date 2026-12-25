@@ -2687,8 +2687,11 @@ _lib_command_words() {
 
 # _lib_shell_parse_failure_clause STATUS
 # Prints one clause saying why a parse or extraction step returned STATUS.
-# It states the cause only, so each caller adds its own instruction.
-# The classification only picks the wording: every caller denies on any nonzero status.
+# Every clause but status 9's states the cause only, so each caller adds its own instruction.
+# Status 9's clause also states a consequence: the hooks keep running on that build.
+# The classification only picks the wording.
+# A denying caller (_lib_command_words_deny_reason) denies on any nonzero status.
+# An advisory caller (_lib_shfmt_dependency_cause, for the SessionStart hook and the Cursor report) prints the clause and denies nothing.
 _lib_shell_parse_failure_clause() {
   local status="${1-}"
   if [ ! -r "$(_lib_shell_syntax_tree_path)" ]; then
@@ -2708,7 +2711,7 @@ _lib_shell_parse_failure_clause() {
     "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS") printf 'shfmt is not on PATH' ;;
     "$_LIB_SHELL_PARSE_OVERSIZE_STATUS") printf 'the command is over the %s-byte parse cap' "$_LIB_SHELL_PARSE_MAX_BYTES" ;;
     "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS") printf 'the parse step failed: shfmt exited with an error, or the parse rejected a command known to be valid bash' ;;
-    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against' ;;
+    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against, and the hooks keep running on this build and can miss a file a command passes by a flag' ;;
     "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS") printf 'python3 or awk is not on PATH or not runnable' ;;
     *) printf "a tool in the parse or extraction step failed (exit %s): python3, its cap wrapper, awk, or the temp file that awk's here-string can need" "$status" ;;
   esac

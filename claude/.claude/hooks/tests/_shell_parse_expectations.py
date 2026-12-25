@@ -38,7 +38,8 @@ PARSE_STEP_FAILED_CLAUSE = (
 )
 PROBE_MISMATCH_CLAUSE = (
     "the parse of a fixed valid command printed other words than expected,"
-    " so shfmt or the projection module differs from the build the hooks were written against"
+    " so shfmt or the projection module differs from the build the hooks were written against,"
+    " and the hooks keep running on this build and can miss a file a command passes by a flag"
 )
 MODULE_OR_AWK_FAULT_CLAUSE = "the projection module or awk faulted (exit 2)"
 NO_PYTHON3_OR_AWK_CLAUSE = "python3 or awk is not on PATH or not runnable"

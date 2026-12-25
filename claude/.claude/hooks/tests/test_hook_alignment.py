@@ -47,6 +47,12 @@ shape checks:
   claude/.claude/settings.json carries an integer `timeout` between 10 and
   60 — catches a deleted or corrupted `timeout` field silently
   reintroducing the "Hook cancelled" regression it exists to fix.
+- deny-private-project-refs.sh's PreToolUse registration carries the integer
+  `timeout` 60, which docs/hooks.md and docs/cursor-adapter.md state.
+- Every heading a hook script's comments or docstrings cite from
+  docs/design-decisions/tokenizing-gates-parse-with-shfmt.md exists in that
+  file. The scan covers the `.sh` hooks and helper libraries and the `.py`
+  scripts beside them.
 
 The first two carry a small, named exemption dict for a structural holdout
 that resisted conversion. The `\\s` check, the early-exit-grep check, and the
@@ -78,9 +84,11 @@ from helpers import (
     assert_cap_engaged,
     bash_input,
     build_path_without,
+    heading_texts,
     helper_libraries,
     init_git_repo_with_commit,
     is_helper_library,
+    normalize_heading,
     pretooluse_matcher_groups_for,
     pretooluse_wired_entries,
     run_hook,
@@ -346,6 +354,115 @@ def test_nudge_memory_store_audit_timeout_stays_within_bounds() -> None:
     assert 8 <= timeout <= 20, (
         f"nudge-memory-store-audit.sh's SessionStart 'timeout' {timeout} is outside the [8, 20] range"
     )
+
+
+def test_deny_private_project_refs_timeout_is_exactly_60() -> None:
+    """The declared config-value that bounds a wedged fire of deny-private-project-refs.sh.
+
+    Pins the declaration, not the harness's runtime behavior: exactly one
+    PreToolUse entry ends in `deny-private-project-refs.sh`, and it carries
+    the integer `timeout` 60, so a later settings edit cannot drop the field
+    and restore the 600 s command-hook default. The pin is exact, not a
+    range, because docs/hooks.md and docs/cursor-adapter.md state the number.
+    """
+    settings = json.loads(_SETTINGS_PATH.read_text())
+    pre_tool_use_entries = [
+        entry
+        for group in settings.get("hooks", {}).get("PreToolUse", [])
+        if isinstance(group, dict)
+        for entry in group.get("hooks", [])
+        if isinstance(entry, dict)
+    ]
+    matching_entries = [
+        entry
+        for entry in pre_tool_use_entries
+        if entry.get("command", "").endswith("deny-private-project-refs.sh")
+    ]
+    assert len(matching_entries) == 1, (
+        "expected exactly one PreToolUse entry with a command ending in "
+        f"'deny-private-project-refs.sh', found {len(matching_entries)}"
+    )
+    timeout = matching_entries[0].get("timeout")
+    # bool is an int subclass in Python, so a corrupted "timeout": true would
+    # otherwise pass a bare isinstance(x, int) check.
+    assert isinstance(timeout, int) and not isinstance(timeout, bool), (
+        f"deny-private-project-refs.sh's PreToolUse 'timeout' is not an int: {timeout!r}"
+    )
+    assert timeout == 60, (
+        f"deny-private-project-refs.sh's PreToolUse 'timeout' is {timeout}, not 60. "
+        "docs/hooks.md and docs/cursor-adapter.md state the 60 s value, so change them in the same edit."
+    )
+
+
+_TOKENIZING_DECISION_FILE = _REPO_ROOT / "docs" / "design-decisions" / "tokenizing-gates-parse-with-shfmt.md"
+_TOKENIZING_DECISION_CITATION = re.compile(r'tokenizing-gates-parse-with-shfmt\.md § "([^"]+)"')
+
+
+def _tokenizing_decision_headings_cited_in(hook_text: str) -> list[str]:
+    """The headings a hook script's text, comment or docstring prose alike, cites from the tokenizing decision file."""
+    return _TOKENIZING_DECISION_CITATION.findall(hook_text)
+
+
+def _hook_scripts_that_may_cite_the_tokenizing_decision() -> list[Path]:
+    """Every shipped hook script: the `.sh` hooks and helper libraries, plus the `.py` scripts beside them."""
+    non_shell_scripts = [
+        script
+        for hooks_dir in [_MAIN_HOOKS_DIR, *_PLUGIN_HOOKS_DIRS]
+        for script in sorted(hooks_dir.glob("*.py"))
+    ]
+    return [*ALL_HOOKS_AND_LIBS, *non_shell_scripts]
+
+
+def _tokenizing_decision_citations_in_shipped_hooks() -> set[tuple[str, str]]:
+    """The (repo-relative script path, heading) pair of each citation in a shipped hook script."""
+    return {
+        (str(script.relative_to(_REPO_ROOT)), heading)
+        for script in _hook_scripts_that_may_cite_the_tokenizing_decision()
+        for heading in _tokenizing_decision_headings_cited_in(script.read_text())
+    }
+
+
+def test_the_citation_reader_finds_a_comment_form_and_a_docstring_form_citation() -> None:
+    """Control: the reader sees a citation in either form, so an empty result is not a reader that matches nothing."""
+    comment_form = '# Cut residual: docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".'
+    docstring_form = '    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual" records why.'
+
+    assert _tokenizing_decision_headings_cited_in(comment_form) == ["Cut residual"]
+    assert _tokenizing_decision_headings_cited_in(docstring_form) == ["Cut residual"]
+
+
+def test_the_scan_covers_a_python_hook_script_and_finds_its_docstring_citation() -> None:
+    """Control: the real scan is not vacuous, and its set includes a hook script that is not a `.sh` file."""
+    scanned = _hook_scripts_that_may_cite_the_tokenizing_decision()
+    cited = _tokenizing_decision_citations_in_shipped_hooks()
+
+    assert _MAIN_HOOKS_DIR / "shell-syntax-tree.py" in scanned
+    assert ("claude/.claude/hooks/shell-syntax-tree.py", "Cut residual") in cited
+
+
+def test_a_docstring_citation_of_a_missing_heading_is_reported_as_missing() -> None:
+    """Control: the resolver reports a docstring-form citation whose heading the decision file lacks."""
+    docstring_form = '    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Gone heading" records why.'
+    headings_in_file = heading_texts("# Title\n\n## Cut residual\n")
+
+    cited = _tokenizing_decision_headings_cited_in(docstring_form)
+    missing = [heading for heading in cited if normalize_heading(heading) not in headings_in_file]
+
+    assert missing == ["Gone heading"]
+
+
+def test_every_tokenizing_decision_citation_in_a_hook_names_a_heading_in_that_file() -> None:
+    """A deleted or retyped heading fails here, so a hook never cites a section that is gone.
+
+    The decision file is required whenever a shipped hook script cites it.
+    """
+    cited = _tokenizing_decision_citations_in_shipped_hooks()
+    assert _TOKENIZING_DECISION_FILE.is_file(), (
+        f"hooks cite {_TOKENIZING_DECISION_FILE.relative_to(_REPO_ROOT)}, which does not exist: {sorted(cited)!r}"
+    )
+    headings_in_file = heading_texts(_TOKENIZING_DECISION_FILE.read_text())
+    missing = sorted((name, heading) for name, heading in cited if normalize_heading(heading) not in headings_in_file)
+    assert not missing, f"hook citations naming no heading in {_TOKENIZING_DECISION_FILE.name}: {missing!r}"
 
 
 # Review skills whose descriptions advertise a gate, paired with the hook that

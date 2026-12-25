@@ -67,7 +67,7 @@ if ! _bash_version_meets_floor "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"; then
   return 1
 fi
 
-# install.sh and check-python-floor.sh compare python3 with this floor, and test_python_floor.py ties it to CI's pin.
+# install.sh and check-hook-dependencies.sh compare python3 with this floor, and test_python_floor.py ties it to CI's pin.
 # Assigned unconditionally, so an inherited value cannot move the floor.
 # Not readonly, so a second source does not fail.
 _PYTHON_FLOOR_MAJOR=3

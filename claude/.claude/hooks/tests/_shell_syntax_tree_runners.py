@@ -327,6 +327,7 @@ class UnguardedDivergenceFixture(NamedTuple):
 
 
 # Closing a member flips its case in every suite that reads this list.
+# docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual" records why the gates accept the members.
 # An agreement case is no member: it is the floor-build check, which a bash that hides its flag-and-path call fails.
 UNGUARDED_DIVERGENCE_FIXTURES = [
     UnguardedDivergenceFixture(

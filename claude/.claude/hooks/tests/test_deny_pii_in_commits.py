@@ -1505,6 +1505,24 @@ class TestDenyPiiInCommits:
         )
         assert decision == "allow"
 
+    def test_shfmt_absent_denies_a_rebase_continue_and_names_git_commit_as_the_command(
+        self, isolated_home, git_repo, tmp_path
+    ):
+        """`_lib_command_concludes_commit` makes the gate treat a `--continue` as a commit, so a failed parse denies it."""
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input("git rebase --continue"),
+            cwd=git_repo,
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead("git commit") in reason
+        assert NO_SHFMT_CLAUSE in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_rebase_continue_with_a_clean_staged_diff_is_allowed_when_shfmt_parses(self, isolated_home, git_repo):
+        assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input("git rebase --continue"), cwd=git_repo) == "allow"
+
     @pytest.mark.parametrize(
         ("shfmt_options", "clause"),
         [

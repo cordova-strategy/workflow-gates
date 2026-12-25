@@ -39,7 +39,7 @@ from helpers import (
 from ._shell_parse_expectations import path_without_shfmt
 from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requirements_bullet
 
-# test_python_floor.py and test_check_python_floor.py import this name from here.
+# test_python_floor.py and test_check_hook_dependencies.py import this name from here.
 _output_of = completed_process_output
 
 _INSTALL_SH = REPO_ROOT / "install.sh"
@@ -78,7 +78,7 @@ def _git_minimum_version() -> str:
     return match.group(1)
 
 
-# Imported by test_python_floor.py and test_check_python_floor.py.
+# Imported by test_python_floor.py and test_check_hook_dependencies.py.
 def _write_executable(path: Path, text: str) -> None:
     path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IEXEC)

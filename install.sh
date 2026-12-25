@@ -163,8 +163,9 @@ else
 fi
 shfmt_install_routes=(
   "- Homebrew: \`brew install shfmt\` installs Homebrew's current shfmt, so if a hook later reports $shfmt_parse_causes, use the v$shfmt_floor release binary instead."
-  "- The mvdan/sh release binary at v$shfmt_floor: download the asset for this machine's OS and architecture, compare its SHA-256 with the digest \`gh release verify v$shfmt_floor -R mvdan/sh\` lists for that asset, save it as \`shfmt\`, make it executable, and put its directory $shfmt_path_placement."
-  "- \`go install mvdan.cc/sh/v3/cmd/shfmt@v$shfmt_floor\`, never \`@latest\`, writes to the directory \`go env GOBIN\` prints, or to \`\$(go env GOPATH)/bin\` when that prints nothing: put that directory $shfmt_path_placement."
+  "- The mvdan/sh release binary at v$shfmt_floor: download the asset for this machine's OS and architecture, compare its SHA-256 with the digest \`gh release verify v$shfmt_floor -R mvdan/sh\` lists for that asset, save it as \`shfmt\`, and make it executable."
+  "- \`go install mvdan.cc/sh/v3/cmd/shfmt@v$shfmt_floor\`, never \`@latest\`, writes to the directory \`go env GOBIN\` prints, or when that prints nothing to the \`bin\` directory under \`go env GOPATH\`, or under its first entry when that lists several."
+  "Whichever route you use, put the directory that holds the new shfmt $shfmt_path_placement."
 )
 if (( shfmt_floor_status == 2 )) && [ -n "$shfmt_resolved_path" ] && (( shfmt_cannot_run == 0 )); then
   # A build that prints no version, such as a MacPorts one, may still work, so the install goes on.

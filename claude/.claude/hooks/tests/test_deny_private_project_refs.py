@@ -4736,6 +4736,47 @@ class TestDenyPrivateProjectRefs:
         )
         assert decision == "allow"
 
+    def test_shfmt_absent_denies_a_rebase_continue_with_a_staged_diff_and_names_git_commit_as_the_command(
+        self, claude_config_repo, tmp_path
+    ):
+        """`_lib_command_concludes_commit` makes the gate treat a `--continue` as a commit, so a failed parse denies it."""
+        _stage_clean_file(claude_config_repo)
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("git rebase --continue"),
+            cwd=claude_config_repo,
+            extra_env={"PATH": path_without_shfmt(tmp_path / "farm")},
+        )
+        assert reason is not None
+        assert could_not_be_checked_lead("git commit") in reason
+        assert NO_SHFMT_CLAUSE in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_rebase_continue_with_a_clean_staged_diff_is_allowed_when_shfmt_parses(self, claude_config_repo):
+        _stage_clean_file(claude_config_repo)
+        assert run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input("git rebase --continue"), cwd=claude_config_repo) == "allow"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_gh_issue_template_name_denies_when_no_readable_file_has_that_name(self, claude_config_repo):
+        """Pins today's verdict: the extractor reads `-T`'s template name as a path, and the gate denies a path it cannot read."""
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("gh issue create --title t -T bug-report.md"),
+            cwd=claude_config_repo,
+        )
+        assert reason is not None
+        assert "bug-report.md" in reason, "the deny must come from the template name, not another cause"
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_gh_issue_template_name_is_allowed_when_a_clean_regular_file_has_that_name(self, claude_config_repo):
+        (claude_config_repo / "bug-report.md").write_text("A clean template.\n")
+        decision = run_hook(
+            DENY_PRIVATE_PROJECT_REFS_HOOK,
+            bash_input("gh issue create --title t -T bug-report.md"),
+            cwd=claude_config_repo,
+        )
+        assert decision == "allow"
+
     @pytest.mark.parametrize(
         ("shfmt_options", "clause"),
         [

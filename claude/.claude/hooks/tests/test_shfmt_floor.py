@@ -1,4 +1,4 @@
-"""Tests for the shfmt floor in `_config.sh` and tests.yml's shfmt pin.
+"""Tests for the shfmt floor in `_config.sh`, tests.yml's shfmt pin, README.md's shfmt requirement and install.sh's floor check.
 
 The pin is the CI step that installs the shfmt build the shell-syntax-tree tests run on.
 
@@ -6,10 +6,14 @@ Sections:
 
 - the pin's literals: a dotted version and a SHA-256 digest;
 - the pin equals the floor `_config.sh` holds;
-- the step's place: it runs in both legs, after the stow step;
+- README.md's shfmt bullet opens with that floor;
+- the step's place: it runs in both legs, after the stow step, and no env sets the install-dir seam;
+- the scan for that seam, run over workflows built for the purpose;
 - the runner's shfmt is the pin, which shows the step ran;
 - the step's `run:` body, executed against stub `curl` and `sudo`, a stub shfmt asset, the real `install` and `sha256sum`;
-- the floor functions in `_config.sh`, run by sourcing it, over the spellings of a shfmt version.
+- the sudo stub's install root, which refuses a destination outside it;
+- the floor functions in `_config.sh`, run by sourcing it, over the spellings of a shfmt version;
+- install.sh's floor-check block, run under a stub shfmt, and its place before the script's first change to `$HOME`.
 """
 from __future__ import annotations
 
@@ -40,7 +44,7 @@ from helpers import (
 from helpers import completed_process_output as _output_of
 
 from ._shell_parse_expectations import SHFMT_BELOW_FLOOR_VERSION, SHFMT_FLOOR_VERSION, path_without_shfmt
-from .test_bash_floor import README_REQUIREMENTS, _run_in_bash
+from .test_bash_floor import _run_in_bash, readme_requirements_bullet
 from .test_git_floor import python_floor_fields, run_install_sh_in_tmp_repo, shfmt_floor_version
 from .test_install_sh_claude_code_version_check import _extract_marked_block
 
@@ -88,6 +92,18 @@ class TestPinEqualsTheFloor:
         assert shfmt_floor_version() == SHFMT_FLOOR_VERSION, (
             f"_config.sh's floor is {shfmt_floor_version()} but SHFMT_FLOOR_VERSION in _shell_parse_expectations.py"
             f" is {SHFMT_FLOOR_VERSION}. A floor change moves both, with the pin and its digest."
+        )
+
+
+class TestReadmeBulletOpensWithTheFloor:
+    def test_the_shfmt_bullet_in_requirements_states_the_floor_config_sh_holds(self) -> None:
+        """A version elsewhere in the bullet cannot satisfy this, because the match anchors on the bullet's opening."""
+        bullet = readme_requirements_bullet("- **`shfmt` version:**")
+        stated_floor = re.match(r"- \*\*`shfmt` version:\*\* shfmt ([0-9]+\.[0-9]+\.[0-9]+) or newer", bullet)
+        assert stated_floor, f"README Requirements shfmt bullet does not open with 'shfmt X.Y.Z or newer': {bullet!r}"
+        assert stated_floor.group(1) == shfmt_floor_version(), (
+            f"README Requirements states shfmt {stated_floor.group(1)} but _config.sh's floor is {shfmt_floor_version()}."
+            " A floor change moves the bullet with the pin and its digest."
         )
 
 
@@ -527,7 +543,7 @@ def _floor_status_of(tmp_path: Path, **stub_options) -> tuple[int, str]:
     return int(status_text), printed
 
 
-# These spellings and results follow a 3.14.0 floor, so a floor change updates them with the pin.
+# Every hard-coded version row in this file follows a 3.14.0 floor, so a floor change updates each one with the pin.
 class TestShfmtFloorStatus:
     @pytest.mark.parametrize(
         ("version_line", "expected_status", "expected_version"),
@@ -697,13 +713,6 @@ _FIXTURE_START = "# INSTALL_TEST_FIXTURE: shfmt-floor-check — start\n"
 _FIXTURE_END = "# INSTALL_TEST_FIXTURE: shfmt-floor-check — end"
 _AFTER_BLOCK_SENTINEL = "reached the line after the block"
 
-# The causes of a failed shared check that a shfmt newer than the floor can raise: statuses 5, 8 and 9.
-_SHFMT_PARSE_CAUSES = (
-    "a syntax tree the projection module does not recognize",
-    "the parse step failing",
-    "the parse of a fixed valid command printing other words than expected",
-)
-
 
 def _floor_assignments(version: str) -> str:
     """The three lines of `_config.sh` that set the floor to X.Y.Z, in the form the fixture floor replaces."""
@@ -756,18 +765,12 @@ class TestInstallShfmtFloorCheckBlock:
             pytest.param("v4.0.0", id="higher-major"),
         ],
     )
-    def test_at_or_above_the_floor_prints_one_line_naming_the_shfmt_and_the_restart_and_goes_on(
-        self, tmp_path: Path, reported_version: str
-    ) -> None:
+    def test_at_or_above_the_floor_goes_on_with_an_empty_stderr(self, tmp_path: Path, reported_version: str) -> None:
         result = _run_shfmt_floor_check(tmp_path, version_line=reported_version)
 
         assert result.returncode == 0, _output_of(result)
         assert result.stderr == "", _output_of(result)
-        assert result.stdout.splitlines() == [
-            f"shfmt floor check passed for shfmt {reported_version.removeprefix('v')} ({tmp_path / 'bin' / 'shfmt'});"
-            " restart Claude Code so its hooks resolve the same shfmt.",
-            _AFTER_BLOCK_SENTINEL,
-        ], _output_of(result)
+        assert result.stdout.splitlines()[-1] == _AFTER_BLOCK_SENTINEL, _output_of(result)
 
     @pytest.mark.parametrize(
         "reported_version",
@@ -777,29 +780,19 @@ class TestInstallShfmtFloorCheckBlock:
             pytest.param("2.99.99", id="lower-major"),
         ],
     )
-    def test_below_the_floor_exits_1_naming_the_version_the_floor_the_resolved_path_the_restart_and_the_readme(
-        self, tmp_path: Path, reported_version: str
-    ) -> None:
+    def test_below_the_floor_exits_1_naming_the_resolved_path(self, tmp_path: Path, reported_version: str) -> None:
         result = _run_shfmt_floor_check(tmp_path, version_line=reported_version)
 
         assert result.returncode == 1, _output_of(result)
         assert _AFTER_BLOCK_SENTINEL not in result.stdout, _output_of(result)
-        assert f"reported shfmt {reported_version.removeprefix('v')}," in result.stderr, _output_of(result)
-        assert shfmt_floor_version() in result.stderr, _output_of(result)
         assert f"shfmt resolved on PATH: {tmp_path / 'bin' / 'shfmt'}\n" in result.stderr, _output_of(result)
-        assert "restart Claude Code so its hooks resolve the same shfmt" in result.stderr, _output_of(result)
-        assert README_REQUIREMENTS.text in result.stderr, _output_of(result)
 
-    def test_a_missing_shfmt_exits_1_saying_none_was_found_with_the_restart_and_the_readme(self, tmp_path: Path) -> None:
+    def test_a_missing_shfmt_exits_1_saying_none_was_found(self, tmp_path: Path) -> None:
         result = _run_shfmt_floor_check(tmp_path, version_line=None)
 
         assert result.returncode == 1, _output_of(result)
         assert _AFTER_BLOCK_SENTINEL not in result.stdout, _output_of(result)
-        assert "shfmt is not on PATH" in result.stderr, _output_of(result)
         assert "shfmt resolved on PATH: none found\n" in result.stderr, _output_of(result)
-        assert "restart Claude Code so its hooks resolve the same shfmt" in result.stderr, _output_of(result)
-        assert README_REQUIREMENTS.text in result.stderr, _output_of(result)
-        assert "can be older than the floor" in result.stderr, _output_of(result)
 
     def test_a_shfmt_whose_version_flag_exits_nonzero_fails_the_install_naming_the_resolved_path(
         self, tmp_path: Path
@@ -809,11 +802,7 @@ class TestInstallShfmtFloorCheckBlock:
 
         assert result.returncode == 1, _output_of(result)
         assert _AFTER_BLOCK_SENTINEL not in result.stdout, _output_of(result)
-        assert "exited with an error, so the shfmt on PATH cannot run" in result.stderr, _output_of(result)
         assert f"shfmt resolved on PATH: {tmp_path / 'bin' / 'shfmt'}\n" in result.stderr, _output_of(result)
-        assert "restart Claude Code so its hooks resolve the same shfmt" in result.stderr, _output_of(result)
-        assert README_REQUIREMENTS.text in result.stderr, _output_of(result)
-        assert "printed no version this check can read" not in result.stderr, _output_of(result)
 
     @pytest.mark.parametrize(
         "missing_or_below",
@@ -834,64 +823,30 @@ class TestInstallShfmtFloorCheckBlock:
         assert "never `@latest`" in result.stderr, _output_of(result)
         assert shfmt_floor_version() not in result.stderr, _output_of(result)
 
-    def test_an_older_shfmt_gets_routes_that_put_the_new_binary_ahead_of_it(self, tmp_path: Path) -> None:
-        """A route that leaves the new binary misnamed, not executable or behind the old one ends in the same failure."""
-        result = _run_shfmt_floor_check(tmp_path, version_line=SHFMT_BELOW_FLOOR_VERSION)
+    @pytest.mark.parametrize(
+        ("version_line", "an_older_shfmt_resolves"),
+        [pytest.param(SHFMT_BELOW_FLOOR_VERSION, True, id="an-older-shfmt"), pytest.param(None, False, id="none-found")],
+    )
+    def test_the_placement_goes_ahead_of_the_resolved_shfmt_only_when_one_resolves(
+        self, tmp_path: Path, version_line: str | None, an_older_shfmt_resolves: bool
+    ) -> None:
+        """An older binary found first ends in the same failure, and with none resolved there is nothing to go ahead of."""
+        result = _run_shfmt_floor_check(tmp_path, version_line=version_line)
 
         assert result.returncode == 1, _output_of(result)
-        assert "save it as `shfmt`, make it executable, and put its directory ahead of the shfmt on the" in result.stderr
-        assert "put that directory ahead of the shfmt on the" in result.stderr, _output_of(result)
-        assert "`shfmt resolved on PATH:` line" in result.stderr, _output_of(result)
-        assert "download the asset for this machine's OS and architecture" in result.stderr, _output_of(result)
-
-    def test_a_missing_shfmt_gets_routes_that_put_the_new_binary_on_the_path_claude_code_starts_with(
-        self, tmp_path: Path
-    ) -> None:
-        """No shfmt resolves, so there is no older one to go ahead of, and the directory must reach PATH."""
-        result = _run_shfmt_floor_check(tmp_path, version_line=None)
-
-        assert result.returncode == 1, _output_of(result)
-        assert "make it executable, and put its directory on the PATH Claude Code starts with." in result.stderr
-        assert "put that directory on the PATH Claude Code starts with." in result.stderr, _output_of(result)
-        assert "ahead of" not in result.stderr, _output_of(result)
-
-    def test_the_go_install_route_names_the_go_env_gobin_directory_and_otherwise_the_gopath_bin(self, tmp_path: Path) -> None:
-        result = _run_shfmt_floor_check(tmp_path, version_line=SHFMT_BELOW_FLOOR_VERSION)
-
-        assert (
-            "writes to the directory `go env GOBIN` prints, or to `$(go env GOPATH)/bin` when that prints nothing"
-            in result.stderr
-        ), _output_of(result)
-
-    def test_the_homebrew_route_says_it_installs_the_current_shfmt_and_names_the_floor_binary_as_the_fix(
-        self, tmp_path: Path
-    ) -> None:
-        result = _run_shfmt_floor_check(tmp_path, version_line=SHFMT_BELOW_FLOOR_VERSION)
-
-        assert "installs Homebrew's current shfmt" in result.stderr, _output_of(result)
-        for cause in _SHFMT_PARSE_CAUSES:
-            assert cause in result.stderr, (cause, _output_of(result))
-        assert f"use the v{shfmt_floor_version()} release binary instead" in result.stderr, _output_of(result)
+        assert ("ahead of" in result.stderr) is an_older_shfmt_resolves, _output_of(result)
 
     @pytest.mark.parametrize(
         "version_line",
         [pytest.param("", id="empty-line"), pytest.param("(devel)", id="no-version-in-output")],
     )
-    def test_a_version_that_cannot_be_read_prints_the_notice_with_its_next_step_and_goes_on(
+    def test_a_version_that_cannot_be_read_prints_a_notice_on_stderr_and_goes_on(
         self, tmp_path: Path, version_line: str
     ) -> None:
         result = _run_shfmt_floor_check(tmp_path, version_line=version_line)
 
         assert result.returncode == 0, _output_of(result)
         assert f"shfmt resolved on PATH: {tmp_path / 'bin' / 'shfmt'}\n" in result.stderr, _output_of(result)
-        assert "printed no version this check can read" in result.stderr, _output_of(result)
-        assert "Run `shfmt --version` yourself. If it errors or shows a version below" in result.stderr, _output_of(result)
-        assert "Otherwise restart Claude Code so its hooks resolve the same shfmt." in result.stderr, _output_of(result)
-        assert "brew install shfmt" in result.stderr, _output_of(result)
-        assert "`git commit` and the gated `gh` commands" in result.stderr, _output_of(result)
-        for cause in _SHFMT_PARSE_CAUSES:
-            assert cause in result.stderr, (cause, _output_of(result))
-        assert "Bash commands" not in result.stderr, _output_of(result)
         assert result.stdout == f"{_AFTER_BLOCK_SENTINEL}\n", _output_of(result)
 
 
@@ -908,7 +863,7 @@ class TestShfmtFloorCheckPrecedesEveryMutation:
         )
 
         assert result.returncode == 1, _output_of(result)
-        assert "reported shfmt 3.13.9," in result.stderr, _output_of(result)
+        assert "shfmt resolved on PATH:" in result.stderr, _output_of(result)
         left_in_home = list(home.iterdir())
         assert left_in_home == [], (
             f"install.sh changed HOME before the shfmt floor check ended it: {left_in_home!r} {_output_of(result)}"

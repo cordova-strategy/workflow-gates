@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 from helpers import (
     BASH_PATH,
+    HOOKS_DIR,
+    REPO_ROOT,
     assert_cap_engaged,
     build_path_without,
     production_shfmt_argv,
@@ -44,6 +46,7 @@ from ._shell_parse_expectations import (
     path_without_shfmt,
 )
 from ._shell_syntax_tree_runners import COMMAND_HOLDING_TYPES, MODULE_PATH, iter_objects, run_shfmt, shell_syntax_tree
+from .test_shell_dialect import _read_text, _shipped_shell_files
 
 # Bounds a hung local bash run; no vendor value applies.
 _BASH_RUN_TIMEOUT_SECONDS = 60
@@ -491,3 +494,57 @@ def test_a_shfmt_that_answers_the_parse_and_hangs_on_the_version_reads_as_no_ver
 
     assert (cause.returncode, cause.stdout) == (0, ""), cause.stderr
     assert [call.argv for call in stub.calls()] == [production_shfmt_argv()[1:], ["--version"]]
+
+
+# --- No gate consults the floor or the probe ---------------------------------------
+
+_SHARED_SHFMT_CHECK_NAMES = ("_shfmt_floor_status", "_lib_shell_parse_probe", "_lib_shfmt_dependency_cause")
+_DEFINING_FILES = frozenset(
+    (HOOKS_DIR / file_name).relative_to(REPO_ROOT).as_posix() for file_name in ("_lib.sh", "_config.sh")
+)
+# install.sh enforces the floor when a human runs it, and the SessionStart hook only reports.
+# The scan is a text match, so it sees neither the Cursor adapter's Python call to the check nor a wrapper added inside _lib.sh.
+_ALLOWED_CALLERS = frozenset(
+    ["install.sh", (HOOKS_DIR / "check-hook-dependencies.sh").relative_to(REPO_ROOT).as_posix()]
+)
+_REDACTION_GATES = tuple(
+    (HOOKS_DIR / gate).relative_to(REPO_ROOT).as_posix()
+    for gate in ("deny-pii-in-commits.sh", "deny-private-project-refs.sh", "deny-escaped-backticks-in-pr-body.sh")
+)
+
+
+def _files_naming_a_shfmt_check(texts_by_path: dict[str, str]) -> set[str]:
+    """The paths whose non-comment lines name one of the shared shfmt checks, leaving out the files that define them."""
+    return {
+        path
+        for path, text in texts_by_path.items()
+        if path not in _DEFINING_FILES
+        and any(
+            name in line
+            for line in text.splitlines()
+            if not line.lstrip().startswith("#")
+            for name in _SHARED_SHFMT_CHECK_NAMES
+        )
+    }
+
+
+class TestNoGateConsultsTheFloorOrTheProbe:
+    """A gate that denied on status 9 or 10 would deny every command on a build the strict check accepts (Design item 12)."""
+
+    def test_only_install_sh_and_the_session_start_check_call_the_floor_the_probe_or_the_shared_check(self) -> None:
+        texts_by_path = {path: _read_text(path) for path in _shipped_shell_files()}
+
+        assert set(_REDACTION_GATES) <= set(texts_by_path), "the scan no longer covers the three redaction gates"
+        assert _files_naming_a_shfmt_check(texts_by_path) == _ALLOWED_CALLERS
+
+    @pytest.mark.parametrize("name", _SHARED_SHFMT_CHECK_NAMES)
+    def test_the_scan_reports_a_gate_text_that_calls_a_check_and_not_one_that_names_it_in_a_comment(
+        self, name: str
+    ) -> None:
+        gate_path = _REDACTION_GATES[0]
+
+        calling = {gate_path: f'#!/usr/bin/env bash\n{name} 5 2 || exit 0\n'}
+        commenting = {gate_path: f"#!/usr/bin/env bash\n  # {name} is not called here\nexit 0\n"}
+
+        assert _files_naming_a_shfmt_check(calling) == {gate_path}
+        assert _files_naming_a_shfmt_check(commenting) == set()
