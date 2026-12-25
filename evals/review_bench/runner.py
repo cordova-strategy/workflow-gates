@@ -35,7 +35,7 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -51,6 +51,7 @@ from review_bench.fixture_repo import (
     refuse_executable_project_config_at_commit,
 )
 from review_bench.identifiers import InvalidIdentifierError, validate_session_id
+from review_bench.reviewer_usage import ReviewerUsage, extract_reviewer_usage, is_synthesized_record
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 # config_dir imported directly from _config_dir, not through
@@ -276,6 +277,15 @@ class RunRecord:
     attempts: int = 1
     # Why the run is missing, beyond missing_reason's category; None for an ok run.
     missing_detail: str | None = None
+    # `reviewer_usage.extract_reviewer_usage` reads these from the reviewers' own transcripts, not from the stream's result event.
+    reviewer_turns: int | None = None
+    reviewer_input_tokens: int | None = None
+    reviewer_output_tokens: int | None = None
+    reviewer_cache_read_tokens: int | None = None
+    reviewer_cache_write_5m_tokens: int | None = None
+    reviewer_cache_write_1h_tokens: int | None = None
+    # None when the six counts above are set, on a judge's record, and on a loaded record that lacks the key.
+    reviewer_usage_missing_cause: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -287,7 +297,6 @@ class RunRecord:
         data["out_of_session_paths"] = tuple(data.get("out_of_session_paths") or ())
         # A record without over_read_cap defaults it to False.
         data["over_read_cap"] = data.get("over_read_cap", False)
-        # cost, token, attempts, and missing_detail keys are optional and take the dataclass defaults.
         return cls(**data)
 
 
@@ -591,10 +600,24 @@ def _sum_optional(values: Sequence[int | float | None]) -> int | float | None:
     return sum(present) if present else None
 
 
+def _combine_reviewer_usage(records: Sequence[RunRecord]) -> dict:
+    """Unlike the stream's figures, a count is None when any attempt's is None.
+    A killed attempt that has counts adds only what reached its transcript."""
+    combined: dict = {}
+    for usage_field in fields(ReviewerUsage):
+        values = [getattr(record, usage_field.name) for record in records]
+        if usage_field.name == "reviewer_usage_missing_cause":
+            combined[usage_field.name] = next((cause for cause in values if cause is not None), None)
+        else:
+            combined[usage_field.name] = None if None in values else sum(values)
+    return combined
+
+
 def combine_attempt_records(records: Sequence[RunRecord]) -> RunRecord:
     """The last attempt's record, carrying attempts=len(records) and the
     cost and token usage summed over every attempt, so a discarded first
-    attempt's spend still counts. Only the final attempt's out-of-session
+    attempt's spend still counts. Reviewer usage combines as
+    _combine_reviewer_usage describes. Only the final attempt's out-of-session
     reads are recorded."""
     final = records[-1]
     return replace(
@@ -604,6 +627,7 @@ def combine_attempt_records(records: Sequence[RunRecord]) -> RunRecord:
         output_tokens=_sum_optional([r.output_tokens for r in records]),
         cache_read_input_tokens=_sum_optional([r.cache_read_input_tokens for r in records]),
         cache_creation_input_tokens=_sum_optional([r.cache_creation_input_tokens for r in records]),
+        **_combine_reviewer_usage(records),
     )
 
 
@@ -733,9 +757,7 @@ def extract_final_text(subagent_jsonl: Path) -> str | None:
             rec = _parse_transcript_record(raw)
             if rec is None or rec.get("type") != "assistant":
                 continue
-            message = rec.get("message")
-            model = message.get("model") if isinstance(message, dict) else None
-            final_record_is_synthetic = bool(rec.get("isApiErrorMessage") or model == msmr.SYNTHETIC_MODEL_ID)
+            final_record_is_synthetic = is_synthesized_record(rec)
             if final_record_is_synthetic:
                 continue
             for block in _content_blocks(rec):
@@ -766,7 +788,7 @@ def extract_assistant_efforts(session_jsonl: Path) -> frozenset[str | None]:
     every real-model assistant record."""
     efforts: set[str | None] = set()
     for rec in msmr._iter_assistant_records(session_jsonl):
-        if rec.get("isApiErrorMessage") or rec["message"].get("model") == msmr.SYNTHETIC_MODEL_ID:
+        if is_synthesized_record(rec):
             continue
         effort = rec.get("effort")
         efforts.add(effort if isinstance(effort, str) else None)
@@ -1680,6 +1702,7 @@ def execute_run(
     status = STATUS_OK if validity.ok else STATUS_MISSING
     stats = validity.stats
     usage = extract_result_usage(lines)
+    reviewer_usage = extract_reviewer_usage(session_jsonl)
     record = RunRecord(
         campaign_id=ctx.campaign_id, defect_id=ctx.defect_id, arm=arm, run_index=run_index,
         opaque_run_id=uuid.uuid4().hex[:12], status=status, missing_reason=validity.failure_reason,
@@ -1693,7 +1716,7 @@ def execute_run(
         total_cost_usd=usage.total_cost_usd, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
         cache_read_input_tokens=usage.cache_read_input_tokens,
         cache_creation_input_tokens=usage.cache_creation_input_tokens,
-        attempts=1, missing_detail=validity.failure_detail,
+        attempts=1, missing_detail=validity.failure_detail, **asdict(reviewer_usage),
     )
     return record
 

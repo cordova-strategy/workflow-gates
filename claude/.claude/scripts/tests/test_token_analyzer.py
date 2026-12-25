@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
 from .conftest import _write_subagent_jsonl
 
 # Load token-analyzer as a module without it being on sys.path as a package.
@@ -566,7 +567,7 @@ def test_main_discloses_resolved_scope_at_one_root(monkeypatch, tmp_path, capsys
     _mod.main()
 
     out = capsys.readouterr().out
-    assert "TOKEN ANALYZER SOURCES (*; 1 root (no ~/.claude/transcript-config-dirs declared))" in out
+    assert f"TOKEN ANALYZER SOURCES (*; {ROOT_NOTE_NO_DECLARED_FILE})" in out
 
 
 def test_main_discloses_resolved_scope_at_two_roots(monkeypatch, tmp_path, capsys):

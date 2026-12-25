@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import run_skill_evals
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 AGENTS_DIR = REPO_ROOT / "claude" / ".claude" / "agents"
@@ -28,6 +29,10 @@ ARM_TOOLS: tuple[str, ...] = ("Read", "Grep", "Glob")
 # explicit model parameter. Only the judge agent files pin a literal model ID
 # instead.
 ARM_MODEL_FRONTMATTER_VALUE = "inherit"
+
+# A `tools:` allowlist names tools only. Claude Code ignores `hooks`, `mcpServers` and `permissionMode`
+# for plugin subagents alone (https://code.claude.com/docs/en/sub-agents), so a key outside this set is refused.
+_ALLOWED_FRONTMATTER_KEYS: frozenset[str] = frozenset({"name", "description", "model", "effort", "tools", "skills"})
 
 # The seven lenses with a read clause to substitute, each mapped to the exact
 # clause verified to occur exactly once in that lens's current production
@@ -56,16 +61,9 @@ FUNCTION_CONTEXT_CLAUSE = (
 
 
 class ArmSnapshotError(ValueError):
-    """Raised when a production lens file fails one of snapshot_arm's loud-failure checks.
+    """Raised when a production agent file fails one of the renderers' loud-failure checks.
 
-    The checks are:
-    - The file is not valid UTF-8.
-    - The frontmatter cannot be split or parsed.
-    - The production `tools:` lacks an ARM_TOOLS entry.
-    - The rendered frontmatter does not read back as the arm's name, model and tools.
-    - For the function-context arm, the lens's read clause does not match exactly once.
-
-    Every message is prefixed with the lens.
+    Every message is prefixed with the agent name.
     """
 
 
@@ -94,14 +92,14 @@ def _replace_frontmatter_field(frontmatter: str, field: str, value: str) -> str:
     return frontmatter + f"\n{field}: {value}"
 
 
-def _check_rendered_frontmatter(frontmatter: str, lens: str) -> None:
-    """Raise ArmSnapshotError unless the rendered frontmatter parses and reads back as this arm's
+def _check_rendered_frontmatter(frontmatter: str, agent_name: str) -> None:
+    """Raise ArmSnapshotError unless the rendered frontmatter parses and reads back as the bench's
     name, model and tools."""
     try:
         rendered_fields = run_skill_evals.parse_frontmatter_block(frontmatter)
     except ValueError as exc:
-        raise ArmSnapshotError(f"{lens}: rendered frontmatter does not read back: {exc}") from exc
-    expected_fields = {"name": f"bench-{lens}", "model": ARM_MODEL_FRONTMATTER_VALUE, "tools": ", ".join(ARM_TOOLS)}
+        raise ArmSnapshotError(f"{agent_name}: rendered frontmatter does not read back: {exc}") from exc
+    expected_fields = {"name": f"bench-{agent_name}", "model": ARM_MODEL_FRONTMATTER_VALUE, "tools": ", ".join(ARM_TOOLS)}
     differing_fields = [
         f"{field} read back as {rendered_fields.get(field)!r}, expected {expected_value!r}"
         for field, expected_value in expected_fields.items()
@@ -109,8 +107,35 @@ def _check_rendered_frontmatter(frontmatter: str, lens: str) -> None:
     ]
     if differing_fields:
         raise ArmSnapshotError(
-            f"{lens}: rendered frontmatter does not read back as the arm's name, model and tools: "
+            f"{agent_name}: rendered frontmatter does not read back as the arm's name, model and tools: "
             + "; ".join(differing_fields)
+        )
+
+
+def _check_frontmatter_keys(frontmatter: str, agent_name: str) -> None:
+    """`frontmatter` must already load as a mapping."""
+    # Read as a node tree because the mapping PyYAML loads hides a repeated key. Which of two equal keys
+    # Claude Code keeps is unverified, so a repeat is refused.
+    key_nodes = [key_node for key_node, _value_node in yaml.compose(frontmatter, Loader=yaml.SafeLoader).value]
+    # PyYAML's `SafeConstructor.flatten_mapping` merges a `!!merge` key's value into the top level, whatever the key's text.
+    # `SafeConstructor.construct_scalar` loads a mapping tagged `!!str` that holds a `=` key as that key's value.
+    refused_key_tags = sorted({
+        node.tag for node in key_nodes
+        if not isinstance(node, yaml.ScalarNode) or node.tag != yaml.resolver.BaseResolver.DEFAULT_SCALAR_TAG
+    })
+    if refused_key_tags:
+        raise ArmSnapshotError(
+            f"{agent_name}: rendered frontmatter holds a key that is not a string scalar, tagged {refused_key_tags}"
+        )
+    keys = [node.value for node in key_nodes]
+    repeated_keys = sorted({key for key in keys if keys.count(key) > 1})
+    if repeated_keys:
+        raise ArmSnapshotError(f"{agent_name}: rendered frontmatter repeats the key(s) {repeated_keys}")
+    disallowed_keys = sorted(set(keys) - _ALLOWED_FRONTMATTER_KEYS)
+    if disallowed_keys:
+        raise ArmSnapshotError(
+            f"{agent_name}: rendered frontmatter holds the disallowed key(s) {disallowed_keys}, "
+            f"allowed are {sorted(_ALLOWED_FRONTMATTER_KEYS)}"
         )
 
 
@@ -129,11 +154,47 @@ def _production_agent_text(lens: str, agents_dir: Path) -> str:
     return (agents_dir / f"{lens}.md").read_text(encoding="utf-8")
 
 
+def _join_agent_text(frontmatter: str, body: str) -> str:
+    # body already retains the closing fence's own trailing newline (see
+    # _split_frontmatter) -- no "\n" is inserted here, or the reconstructed
+    # text would gain a byte-for-byte extra blank line production never had.
+    return f"---\n{frontmatter}\n---{body}"
+
+
+def render_bench_agent(agent_name: str, production_text: str) -> str:
+    """A caller may change the body before or after rendering.
+    Raises ArmSnapshotError when a frontmatter, tools or closing-line check fails.
+    """
+    try:
+        frontmatter, body = _split_frontmatter(production_text)
+        declared_tools = _parse_tools_field(frontmatter)
+    except ValueError as exc:
+        raise ArmSnapshotError(f"{agent_name}: production frontmatter is unreadable: {exc}") from exc
+    if body.split("\n", 1)[0].strip():
+        raise ArmSnapshotError(f"{agent_name}: production frontmatter's closing --- is not alone on its line")
+    missing_tools = set(ARM_TOOLS) - declared_tools
+    if missing_tools:
+        raise ArmSnapshotError(
+            f"{agent_name}: production tools: {sorted(declared_tools)} is missing {sorted(missing_tools)} -- "
+            f"an arm can never gain a tool its lens lacks"
+        )
+
+    frontmatter = _replace_frontmatter_field(frontmatter, "name", f"bench-{agent_name}")
+    frontmatter = _replace_frontmatter_field(frontmatter, "model", ARM_MODEL_FRONTMATTER_VALUE)
+    frontmatter = _replace_frontmatter_field(frontmatter, "tools", ", ".join(ARM_TOOLS))
+    # The field edits are line-level, so a multi-line, nested or repeated production field
+    # can render a value other than the one written.
+    _check_rendered_frontmatter(frontmatter, agent_name)
+    _check_frontmatter_keys(frontmatter, agent_name)
+
+    return _join_agent_text(frontmatter, body)
+
+
 def render_arm_agent(arm: str, lens: str, *, agents_dir: Path = AGENTS_DIR) -> str:
     """Render one lens's `bench-<lens>.md` text for `arm` from its
     production agent file under `agents_dir`.
 
-    Raises ArmSnapshotError for the failures that class lists.
+    Raises ArmSnapshotError when a check on the file or the rendered text fails.
     """
     if arm not in KNOWN_ARMS:
         raise ValueError(f"unknown arm {arm!r}, expected one of {sorted(KNOWN_ARMS)}")
@@ -144,32 +205,12 @@ def render_arm_agent(arm: str, lens: str, *, agents_dir: Path = AGENTS_DIR) -> s
         text = _production_agent_text(lens, agents_dir)
     except UnicodeDecodeError as exc:
         raise ArmSnapshotError(f"{lens}: production agent file is not valid UTF-8: {exc}") from exc
-    try:
-        frontmatter, body = _split_frontmatter(text)
-        declared_tools = _parse_tools_field(frontmatter)
-    except ValueError as exc:
-        raise ArmSnapshotError(f"{lens}: production frontmatter is unreadable: {exc}") from exc
-    missing_tools = set(ARM_TOOLS) - declared_tools
-    if missing_tools:
-        raise ArmSnapshotError(
-            f"{lens}: production tools: {sorted(declared_tools)} is missing {sorted(missing_tools)} -- "
-            f"an arm can never gain a tool its lens lacks"
-        )
+    rendered = render_bench_agent(lens, text)
 
-    if arm == ARM_FUNCTION_CONTEXT:
-        body = _substitute_read_clause(body, lens)
-
-    frontmatter = _replace_frontmatter_field(frontmatter, "name", f"bench-{lens}")
-    frontmatter = _replace_frontmatter_field(frontmatter, "model", ARM_MODEL_FRONTMATTER_VALUE)
-    frontmatter = _replace_frontmatter_field(frontmatter, "tools", ", ".join(ARM_TOOLS))
-    # The field edits are line-level, so a multi-line, nested or repeated production field
-    # can render a value other than the one written.
-    _check_rendered_frontmatter(frontmatter, lens)
-
-    # body already retains the closing fence's own trailing newline (see
-    # _split_frontmatter) -- no "\n" is inserted here, or the reconstructed
-    # text would gain a byte-for-byte extra blank line production never had.
-    return f"---\n{frontmatter}\n---{body}"
+    if arm != ARM_FUNCTION_CONTEXT:
+        return rendered
+    frontmatter, body = _split_frontmatter(rendered)
+    return _join_agent_text(frontmatter, _substitute_read_clause(body, lens))
 
 
 def snapshot_arm(arm: str, lenses: list[str] | None = None, *, agents_dir: Path = AGENTS_DIR) -> dict[str, str]:

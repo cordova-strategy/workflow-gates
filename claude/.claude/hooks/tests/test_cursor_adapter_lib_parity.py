@@ -2,8 +2,7 @@
 
 The shim cannot call _lib.sh, so two helpers need their own checks: the session-id grammar, and path resolution, where the
 shim's os.path.realpath stands in for `_lib_realpath_m`. cursor-adapter.py holds its own Python and bash floor constants, which
-further checks tie to hooks/_config.sh, and its own copy of the shim's tool-path rule, which a check ties to the shim's.
-The classes sit under hooks/tests/ so an edit to _lib.sh or _config.sh selects them."""
+further checks tie to hooks/_config.sh, and its own copy of the shim's tool-path rule, which a check ties to the shim's."""
 
 from __future__ import annotations
 

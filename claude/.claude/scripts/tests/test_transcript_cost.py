@@ -19,6 +19,7 @@ from ._cost_report_helpers import (
     _TOP_HEADING_PREFIX,
     _by_project_section,
 )
+from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
 from ._transcript_archive_helpers import cost_earliest_turn_warning
 from .conftest import (
     _EXCLUDED_SPEND_MARKER,
@@ -615,10 +616,7 @@ class TestCost:
 
         cost._cost_report(_cost_args(this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        assert (
-            "COST SOURCES (this repo (1 project dirs); "
-            "1 root (no ~/.claude/transcript-config-dirs declared))"
-        ) in out
+        assert f"COST SOURCES (this repo (1 project dirs); {ROOT_NOTE_NO_DECLARED_FILE})" in out
         cols = _table_cols(out, header_contains="Class", row_contains="input", row_startswith=True)
         assert cols["$"] == "2.00"
 

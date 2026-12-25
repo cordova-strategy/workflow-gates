@@ -30,6 +30,8 @@ Restate the problem, why now, and the intended outcome in one short paragraph. I
 
 The `Ask:` line holds the goal, never a decision on how to reach it. When this session resumed from a handoff that has a §1.5, start the line with the Goal entries of its `handoff` §1.5, verbatim, each marked `(carried from a handoff)`, joined onto one line so no carried quote starts a heading line. A later quote changes the goal only when it names that change: the engineer's own directive that drops, adds or replaces part of the goal or its scope, or their selected label or typed answer to a question whose shown text named the change. Only such a quote joins the line. When a quote might change the goal without naming the change, ask the engineer before adding it. Any other later quote is a decision: record it as its own `[engineer-verified: "<quote>"]` ledger row.
 
+**Series.** When one design ships in several PRs, or is split into them at any step, the Context carries a `Series:` line giving the scope and order of every PR still to merge, not just a link, path or label such as "PR 2". It says which PR this plan is for and whether others are still to merge. Update it whenever the split changes.
+
 ## Step 2.5 — Load project-specific layer
 
 If a project-specific layer exists for this skill, load it now. Glob for `.claude/skills/plan-it-*/SKILL.md` from the repo root (resolved via `git rev-parse --show-toplevel`); if exactly one matches, read it with the Read tool — the layer's rules apply to the steps below. If multiple match, list them and stop — that's a config error in the project, not something you can resolve. If none match, proceed without a layer.
@@ -51,7 +53,7 @@ List every underspecified decision (edge cases, error handling, scope boundaries
 Dispatch `plan-architect` with an explicit `model: "opus"` override to author this section — on every `/plan-it` run, regardless of what model the session itself is anchored to. Pass no `isolation: "worktree"` — the session is already anchored in the implementation branch's worktree, and `plan-architect`'s edits must land in this worktree's plan file.
 
 The dispatch prompt carries:
-- `MODE=plan-sections` as the prompt's first line, on every Step 5 dispatch including revision re-dispatches. This literal selects the plan-section grammar — `plan-architect` also serves ad hoc consults, so the mode can no longer be inferred from context.
+- `MODE=plan-sections` as the prompt's first line, on every Step 5 dispatch including revision re-dispatches.
 - The plan file's absolute path as the prompt's second line, on every Step 5 dispatch.
 - The Context paragraph from Step 2 and the answers gathered in Step 4, verbatim. Relay each answer as the selected label or the engineer's typed text; mark any option description you relay as your own proposal (CLAUDE.md §Working Style).
 - Every Step 3 subagent's findings, framed as evidence rather than conclusions, plus the absolute path of every file it flagged.
@@ -106,7 +108,7 @@ Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to t
 
 **Engineer answers.** The one exception is the session recording an answer it asked the engineer for: a `/plan-review` Step 4 answer, or an after-approval addition under **Critical files** below. Append one row per answer after the ledger's last row, with the next row number, `anchors: root`, the claim the asking step gives, and the answer quoted byte for byte in the `[engineer-verified: "<quote>"]` tag. Its limits:
 - Never edit or renumber an existing row, and change nothing else from `## Approach` down except an added Critical file's path.
-- Send every follow-on edit the answer needs to `plan-architect`.
+- Send every follow-on edit the answer needs to `plan-architect`, except Step 2's `Series:` line. Write that yourself once it returns the new split.
 - An answer to an open decision `plan-architect` returned is not this exception, so re-dispatch with it as above.
 
 `claude/.claude/agents/plan-architect.md` § "Design principles" governs how the approach is chosen; the rules below govern what the plan records. Consult `code-review`, `test-conventions`, `verify-sources`, and `ai-instruction-and-memory-files` if their domains are implicated.
@@ -192,8 +194,8 @@ where implementation runs, and there is none.
 - If the push fails or a hook denies it, report the error or denial, give no URL, and make no further push attempt.
 - If `SHARE_COMMAND` fails or was not printed, say the push landed on the remote branch the question named, and report gh's error when there is one.
 
-Then choose the session. **Continue in this one by default.** A fresh session is not free: it re-pays for context this session already holds, and that rebuild dominates its first several turns, so handing off early costs more than it saves. Run `~/.claude/hooks/nudge-handoff-near-context-cap.sh --check`, following `handoff/SKILL.md` § "Before writing: is a handoff warranted?" for how to read its result: hand off when it says the session is past its threshold. When the check can't resolve a measurement (`"status":"cannot-resolve"` or `"status":"schema-drift"`), say the estimate is unavailable, name the `reason`, and fall back to judgment: the plan boundary is itself a natural seam, weighed against how much of the plan remains.
+Then choose the session. **Continue in this one by default.** Run `~/.claude/hooks/nudge-handoff-near-context-cap.sh --check`, following `handoff/SKILL.md` § "Before writing: is a handoff warranted?" for how to read its result: hand off when it says the session is past its threshold. When the check can't resolve a measurement (`"status":"cannot-resolve"` or `"status":"schema-drift"`), say the estimate is unavailable, name the `reason`, and fall back to judgment: the plan boundary is itself a natural seam, weighed against how much of the plan remains.
 
 These are a floor, not the only signal: hand off regardless when any of these apply: the engineer asked; the session is ending anyway; or a `handoff` §2 reason applies on its own terms. Do not quote the raw `session_id` into prose that may reach a commit, PR body, or plan file.
 
-Delegating implementation to `code-writer` is a separate axis, not a tiebreaker: a subagent starts from a fresh context either way, so it neither argues for handing off nor for staying. Whichever session implements, dispatch `code-writer` per phase by default — the plan already fixed scope and approach, so `subagent-delegation`'s decision-made test is satisfied by construction. See `subagent-delegation`'s "Implementation work → `code-writer`" section for the two carve-outs.
+Delegating implementation to `code-writer` is a separate axis, not a tiebreaker: a subagent starts from a fresh context either way, so it neither argues for handing off nor for staying. Whichever session implements, dispatch `code-writer` per phase by default. See `subagent-delegation`'s "Implementation work → `code-writer`" section for what stays with the parent.

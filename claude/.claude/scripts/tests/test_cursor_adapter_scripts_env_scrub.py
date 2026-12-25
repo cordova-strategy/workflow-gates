@@ -6,8 +6,7 @@ a probe under the real conftest. The probe asserts that the environment builders
 environment through lack all three. The same probe under `--noconftest` must fail naming all three, which shows
 they reached the nested run.
 
-claude/.claude/hooks/tests/test_cursor_adapter_hooks_env_scrub.py holds the hooks tree's own copy,
-so an edit to either conftest selects its own check.
+claude/.claude/hooks/tests/test_cursor_adapter_hooks_env_scrub.py holds the hooks tree's own copy.
 """
 
 from __future__ import annotations

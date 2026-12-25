@@ -201,11 +201,7 @@ class TestCountersAndChecks:
             "questions": 3,
             "ask_user_question_calls": 97,
             "skipped": {
-                **{kind: _WINDOWED_SKIPPED[kind] + 1 for kind in (
-                    "interrupt", "slash_command", "local_command", "bash_mode", "non_human_origin", "headless",
-                    "no_origin_after_origin", "notification_text", "malformed_question", "unanswered_question",
-                    "duplicate_prompt", "duplicate_question",
-                )},
+                **{kind: count + 1 for kind, count in _WINDOWED_SKIPPED.items()},
                 "undated": 0,
                 "uninterpretable": 34,
             },

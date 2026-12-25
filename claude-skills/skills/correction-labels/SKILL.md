@@ -13,7 +13,7 @@ Every command below repeats the same file list, and `--include-held` when it app
 - A run starts only from an engineer request that names the candidate files.
 - The engineer extracts on each machine by `docs/transcript-analysis.md` § "Running on each machine". An engineer with no files yet follows that runbook first, and this skill stops here.
 - The engineer copies each machine's files into one folder on this machine by a direct local route they control. Never mail, a chat attachment or a cloud drive, which keep copies elsewhere that no check here can undo. Each machine's copies need distinct names, since the runbook names a file by repo and date only.
-- Ask the runbook's step-2 sync and backup exclusion question for that folder, unless the engineer already answered it for that folder. The folder must lie outside any git work tree.
+- The folder must lie outside any git work tree. Nothing may track, sync or back it up either. Do not ask the engineer about that. The folder notice names each folder that holds the files, and says that this run neither asked nor checked whether a cloud-sync client, a local or cloud backup agent or a dotfile manager tracks, syncs or backs up that folder, or `$HOME` when the folder is inside it.
 - Take each file's absolute path from the engineer.
 - Label in a session on the account that extracted the files, or ask which account is meant to see their text. The labelers' transcripts stay on the account that runs them.
 - Run from a working directory whose project ships no `.claude/agents/Explore.md`, so the labeler is the active config directory's `Explore`, which the script's tool check assumes.
@@ -30,7 +30,8 @@ Pass `--include-held` only after a later engineer message explains each file the
 
 Plan prints the notice, a totals line, then one JSON line per batch it lists, with `file`, `first_line`, `last_line`, `units`, `status` and `dispatch`. The totals line reads `batches: N (missing a, complete b, incomplete c, read_failed d, barred_call e); listed K of M; over-long lines X; duplicate lines Y`, where M counts the batches that need a dispatch and K those printed.
 
-- When plan lists a batch, show the totals line and wait for the engineer's go-ahead. The batch count sets the spend, and the main context grows by one return per batch.
+- When plan lists a batch, show the totals line and Step 0's folder notice in one message, which also says that the go-ahead accepts each folder the notice names. Wait for a later engineer message that gives the go-ahead. The batch count sets the spend, and the main context grows by one return per batch.
+  - A reply that objects to a folder, reports that something tracks, syncs or backs it up, or says that the engineer does not know is not a go-ahead, even when it also says to go ahead. It is a stop: dispatch nothing. The run starts again at Step 0 once the engineer names the files in a folder they accept.
 - When the totals count no batch at all, the files hold nothing to label. Say so, and go to Step 5.
 - Otherwise, when plan lists none and exits 0 or 3, go to Step 3.
 
@@ -90,7 +91,7 @@ It prints `act agreement: k of N`, where N is the number of units shown. A list 
 
 ## Step 5 — Keep and delete
 
-At the end, and at any stop, list the candidate files for the engineer to delete, and every copy or renamed file this run used. The session deletes nothing. The labelers' subagent transcripts hold each batch's raw lines and labels, outlive the files, and are not deleted with them.
+At the end, and at any stop, list the candidate files for the engineer to delete, and every copy or renamed file this run used. The session deletes nothing. Give Step 0's folder notice with that list, and say that deleting a file does not recall a copy one of those tools already took. The labelers' subagent transcripts hold each batch's raw lines and labels, outlive the files, and are not deleted with them.
 
 ## Exit codes
 

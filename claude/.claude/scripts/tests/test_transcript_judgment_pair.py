@@ -2,6 +2,7 @@
 extraction, filters, truncation, and --out."""
 from transcript_analysis import judgment_pair
 
+from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
 from ._skill_helpers import _judgment_pair_args, _review_asst, _user_reply
 from .conftest import (
     _TASK_NOTIFICATION_TEXT,
@@ -321,7 +322,7 @@ class TestJudgmentPair:
         file_content = out_file.read_text()
         assert (
             file_content.splitlines()[0]
-            == "JUDGMENT PAIR SOURCES (*; 1 root (no ~/.claude/transcript-config-dirs declared))"
+            == f"JUDGMENT PAIR SOURCES (*; {ROOT_NOTE_NO_DECLARED_FILE})"
         )
         assert "Logic error in retry loop." in file_content
         assert "Will fix the retry logic." in file_content
