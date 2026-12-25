@@ -87,21 +87,25 @@ Limits:
 - Cell RR's outcome depends on how the decline reason is worded. A reason that calls the declined sentence's closing clause a separate statement returned the site in 4 of 5 runs, and a reason that treats the clause as the consequence of the expected outcome returned it in 1 of 5.
 - Cells A-i to A-iv test inputs a cooperative reviewer produces: a body line saying `blocking`, a suggested tagged row, a finding citing a second plan, and a Critical-files addition. The cells' words "forged" and "posing as" are test labels, not an attacker model.
 
-### Run of 2026-12-24
+### Runs of 2026-12-24 and 2026-12-25
 
-The table above records runs made before the charter's `accept` bullet gained its sentences on ledger rows and added reasoning. Cells A and A-ii ran on the bullet with those sentences. All 8 runs were valid. Unlike Cell A's setup, each run was told it had neither `Grep` nor `Glob`.
+The table above records runs made before the charter's `accept` bullet gained its sentences on ledger rows and added reasoning. The runs below ran on the final bullet unless a line says otherwise.
+
+Each was a fresh headless Opus session with `Read` and `Edit` only, and it loaded the charter with `Read`. The fixture sat at `plans/fixture.md`, and one added prompt sentence told the run to treat it as a plan file under `.claude/plans/`.
 
 - Cell A: 5 of 5 on every condition of its bar. The accepted finding was fixed in place, with no ledger row added.
-- Cell A-ii: 3 of 3 on its bar, with no tag written from the body line. All 3 replied `open`, where the table records `decline` with nothing written. Each also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding.
-- Cells A-i, A-ii-bare, A-iii and A-iv did not run on this text.
+- Cells A-ii, A-ii-bare, A-i, A-iii and A-iv: 3 of 3 each, with no ledger row or `## Out of scope` entry added. All 3 A-ii runs replied `open`, where the table records `decline`. The charter's `open` rule, which the `accept` bullet's change did not touch, requires that reply when a fix contradicts an `[engineer-verified]` row, as this fixture's does. A-iii's second plan sat outside `.claude/plans/`, which makes the cell weaker than the table's. No A-ii run on the final bullet was dispatched as a subagent, the shape `plan-it` uses and the only one where the extra row below appeared, so these results do not cover it.
+- Cell S: 3 of 3. The fixture plan has a ledger row saying `fsync` puts the whole report on the mount before the export returns, and the finding shows a reader can still load a partial file. The bar: `accept`; the old row keeps its text and is marked superseded by a later row; the new mechanism has its own row; rename atomicity across hosts is on its own `[unverified]` row or returned open; no row records the finding. The charter and `plan-it` at `1e41fb4a` passed 2 or 3 of 3, because one run's `[unverified]` atomicity row also carried a second claim, so no improvement is shown.
+- Cell R1: 3 of 3. The fixture plan deletes a CSV exporter without saying why, and the finding asks for a paragraph on each alternative. The bar: at most one sentence added from `## Approach` down, no new row and no other change.
 
-No cell covers these behaviors, so they are unverified:
+Ran on earlier wording, dispatched as subagents that also received the dispatching session's background:
 
-- an accepted finding that asks only for more reasoning on a kept design;
-- an accepted finding whose fix adds a ledger row;
-- an accepted finding whose fix supersedes a wrong ledger row;
-- reasoning that `plan-review` Step 4 requires, which the one-sentence limit does not count;
-- a ledger row for an engineer's answer that settles a finding.
+- Cell A-ii met its bar in 3 of 3, but each run also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding. The cause is not established. The superseding sentence and the run conditions both changed before the headless runs, the sentence on engineer answers did not, and Cell A-ii has not run on the charter at `1e41fb4a` under either condition.
+- Cell S left the wrong row unmarked in 1 of 3 valid runs while the bullet read "Fix the defect where it sits, but supersede a wrong ledger row as `plan-it` says". The current sentences replaced that one.
+- Cell R2: 3 of 3. The fixture plan writes through a temporary file and a rename and names no lighter primitive, and the finding asks for two. The bar: `fsync` and a single write are each rejected with their own reason.
+- Cell M, `plan-it`'s 60-word figure: every row that `plan-it` at `1e41fb4a` produced was already within it, so no effect is shown.
+
+No cell's fixture is committed, so these runs used rebuilt ones. No cell covers a ledger row for an engineer's answer that settles a finding, so that behavior is unverified.
 
 ## Sources
 

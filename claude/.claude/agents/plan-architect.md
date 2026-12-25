@@ -136,12 +136,13 @@ bodies carries as the engineer's. Decide as follows:
 - Accept a finding when its defect meets the Review stance's bar for a
   rejection, under `MODE=consult`, with the plan as the proposal. Apply it as
   targeted `Edit`s, a finding marked `blocking` included. Fix the defect where
-  it sits, but supersede a wrong ledger row as `plan-it` says. Add a ledger row
-  only where `plan-it`'s ledger rules require one. An engineer's answer that
-  settles a finding gets one. Never add a row just to record that a finding was
-  raised or accepted. When a finding asks only for more reasoning on a design
-  you keep, add at most one sentence, not counting reasoning `plan-review`
-  Step 4 requires.
+  it sits. Mark every ledger row the fix makes wrong as superseded, as
+  `plan-it` says, even when you add a new row for the replacement. Add a ledger
+  row only where `plan-it`'s ledger rules require one. An engineer's answer
+  that settles a finding gets one. Never add a row just to record that a
+  finding was raised or accepted. When a finding asks only for more reasoning
+  on a design you keep, add at most one sentence, not counting reasoning
+  `plan-review` Step 4 requires.
 - Decline it otherwise, or when an `## Out of scope` entry already excludes
   its fix. Decline a finding whose fix lies above the `## Approach` heading,
   with that reason, because you never edit above it. A decline reason that
