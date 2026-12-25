@@ -12,7 +12,7 @@ Today `pr-cost --record` and `cost-ledger --record` are the only writers of thei
 
 When a branch has exactly one pull request the ledger could join, this PR makes `pr-cost --record` check first whether that pull request can still be recorded. If it is already recorded or merged too recently, the command skips it without a `gh pr view` call.
 
-This PR makes nothing automatic by itself. It is the first of seven PRs. When PR 7, listed under Out of scope, merges, the two ledgers are covered. Whether the Ask covers more than the two ledgers is an open question listed there.
+This PR makes nothing automatic by itself. It is the first of eight PRs. When PR 7, listed under Out of scope, merges, the two ledgers are covered. Whether the Ask covers more than the two ledgers is an open question listed there.
 
 **Why this slice is first.** An automatic run will repeat, and today every run calls `gh pr view` for each merged PR that still has local transcripts, recorded or not (row 9). The fix already helps anyone who runs the command by hand. It adds no flag, no trigger and no unattended run, and it changes no recorded value, so it is safe to merge alone. The later change to degraded results (PR 2) edits the same loop, and the two together would likely pass 400 lines, so it follows separately.
 
@@ -53,7 +53,7 @@ Givens:
 
 - Claude Code deletes transcripts after `cleanupPeriodDays`. The vendor sets that behavior.
 - `gh` availability, sign-in and rate limits. GitHub and the consumer's own setup control them.
-- The ledger columns and the re-record contract. Recorded rows and their readers depend on both, so changing either needs a decision outside this plan.
+- The ledger columns and the re-record contract. Recorded rows and their readers depend on both, so changing either needs a decision outside this plan. That decision is made for the seven columns `gh pr view` fills (PR 2b below).
 
 Rows:
 
@@ -178,18 +178,67 @@ Tests 10 to 12 pin that a `--pr` run on a shared head name takes its result from
 
 **Later PRs, in this order.** Each gets its own plan, which sets its own requirements and asks the engineer its own questions. This list names only what each PR delivers. Three rules bind the order:
 
-- No trigger lands before PR 2, because a failed `gh` call can leave an incomplete row that later runs skip as captured (row 8), or put a branch's spend in the wrong PR's row (row 29).
+- No trigger lands before PR 2a and PR 2b, because a failed `gh` call can leave an incomplete row that later runs skip as captured (row 8), or put a branch's spend in the wrong PR's row (row 29).
 - No trigger lands before PR 5, because later runs also skip a row with a failed cell (row 8), and without the notice nobody sees that an unattended run wrote one.
 - The weekly ledger does not join the runner before PR 4, because an automatic plain run would freeze the current week while it is still partial (row 5), and nothing labels a row that holds only part of a week (row 7).
 
 The PRs:
 
-- **PR 2:** handle a failed `gh` call in an unattended run.
+- **PR 2a:** say when the merged-PR list is cut short or cannot be read (`.claude/plans/pr-cost-gh-failure.md`).
+- **PR 2b:** record PR cost with no `gh pr view` call (requirements below).
 - **PR 3:** the runner, for the PR-cost ledger only (rows 1 and 2).
 - **PR 4:** `cost-ledger` records weeks that have closed.
-- **PR 5:** the failure notice (row 25). It also covers a branch that a run skipped after a failed `gh pr view` call.
+- **PR 5:** the failure notice (row 25). It also covers a run that exits 1 over a cut merged-PR list, and one that exits 1 over a shared head name whose newest PR is too recent.
 - **PR 6:** the session-start hook that starts the runner, and the corrections to the scheduled-caller passages in `docs/pr-cost.md`.
 - **PR 7:** the weekly ledger joins the runner and the hook (row 3).
+
+**A follow-up outside this order:** `period-cost` lists at most 1,000 PRs of a repository, whatever the period. It prints a notice when the list is cut, but its figures can still miss older PRs. In this repository the list goes back to 2026-05-28, so reports on recent months are complete. The follow-up decides whether to raise the limit, and its evidence is in rows 32, 55 and 56 of `.claude/plans/pr-cost-gh-failure.md`.
+
+**PR 2b's requirements.** Row numbers in this list are rows of `.claude/plans/pr-cost-gh-failure.md`, not of this plan.
+
+- **Decided by the engineer:**
+  - No `--record` run calls `gh pr view` (row 24 for a branch with one PR, row 41 for a shared head name), so there is no failure handling and no repair step.
+  - On a shared head name, the most recently merged PR gets the row (row 41).
+  - When that PR merged too recently to record, the run warns and exits 1 (row 50).
+- **Which PR gets the row, by this design:**
+  - A branch with one joinable PR gets status `ok` and grade `medium`. `high` stays only on older rows, and no code treats the two differently (row 29).
+  - On a shared name, the row is graded `low`, and the higher number wins an equal `mergedAt`. The run prints a line only when it goes on to write that row. The line says that the name is shared, which PR gets the row, and that the row holds all of the branch's local spend.
+  - The too-recent warning says that the cost of a shared branch name is not recorded yet and can be lost (row 51). It prints whether or not an older PR on the name has a row. A run without `--pr` still finishes its other branches, then exits 1 and says why at the end.
+  - Both lines give PR numbers, with no repository, host or branch value and nothing else that `gh` printed. The redacted label that the run already prints says which branch it is. A test checks both lines for this.
+  - One skip check replaces today's two.
+  - PR 2b builds nothing more for shared names, because the engineer does not allow them as a convention (row 50).
+- **The seven columns the call filled** are `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag`:
+  - New rows leave them empty, which means "not collected". The header does not change, and an empty cell stays refused in every other integer column.
+  - A row that supersedes an `ok` row, forced or not, copies its seven values from the row read under the ledger lock (row 37). One that supersedes a degraded row leaves them empty.
+  - Existing rows stay as they are, and the parser still accepts the degraded statuses (row 11).
+- **Removed flags:** `--plan-file-glob` and `--risk-surface-glob`. Passing either one exits 2.
+- **No full revert.** Once a run has written an empty cell, a checkout without PR 2b refuses the whole ledger (row 36), and reverting PR 2b gives everyone that checkout. To recover from a defect, turn `pr_cost_recording` off, then fix forward or revert only the part that writes rows. The parser must keep accepting the empty cells. The docs and the changelog say so.
+- **What the docs must say:**
+  - Where GitHub keeps the data, and that no command here fetches it. `gh pr view --json commits,files` stops at 100 of each without saying so, and GitHub's own API has caps too, which that plan looks up.
+  - When any row in a combined export leaves its four fingerprint columns empty, the match leaves those four out for every row (row 40). A total skips empty cells and says how many rows it covers.
+  - An older checkout refuses an empty cell. The fix is to update it, never to fill the cell by hand (row 36).
+  - `review_comment_count` holds the number of reviews. An older `ok` row can hold zeros, counts cut at 100 or another PR's spend (rows 5 and 6).
+  - Rows on one shared name each hold all the spend seen so far, so they are never added up.
+- **Accepted costs:**
+  - The commit, review and file data is lost if access to a repository is lost first (row 24).
+  - A late recording still understates (row 10).
+  - The newest PR on a reused name can be the wrong owner (row 41).
+  - A shared name whose newest PR is always too recent gets no row until merges on it pause. Every run says so and exits 1 (row 50).
+- **Set aside, with reasons:**
+  - Accepting empty cells in a release before the one that writes them adds a third PR, and a revert that keeps the parser change is just as safe.
+  - Zeros with a degraded status read as measurements.
+  - A new status value breaks older checkouts just as an empty cell does.
+  - Dropping the columns loses what existing rows hold.
+  - Calling only for shared names keeps all the failure handling for a guess graded `low`.
+  - Giving a shared name's row to the newest PR past the as-of window would include the unfinished newer PR's spend.
+- **Not built:** a command that fetches the data for a study, a repair of existing rows, a split of a shared name's spend, and shared names in read mode's uncaptured list (row 21).
+- **Sites that are easy to miss:**
+  - The test double in `_pr_cost_helpers.py` loses its `gh pr view` and `git cat-file` answers. It raises on an unknown command, so every `--record` test then proves that no such call is made. The four tests that make the call fail go (row 13).
+  - `test_transcript_pr_cost_enrichment_order.py` needs a new name, in `TEST_FILES` too.
+  - `ledger_rounds.py` and four comments or docstrings in `gh_cli.py` explain a degraded status by the call.
+  - `review-loop-cost-audit/SKILL.md` ties its default glob to a removed flag, and the command table in `transcript-analysis/SKILL.md` promises the seven columns' data.
+  - The unreleased changelog entry about calling `gh pr view` less often is replaced.
+- **Size:** about 1,010 changed lines, two-thirds of them removals. This is an estimate, not a measurement.
 
 **Open questions.** The engineer has answered none of these. The plan for the PR named asks each one:
 
@@ -198,15 +247,15 @@ The PRs:
 - **PR 3:** does a session in an account that is not opted in start a run for the accounts that are? Until the engineer answers, row 4 assumes it does not.
   - If it does not, an opted-in account's PRs go unrecorded in a repository whose later sessions all belong to accounts that are not opted in.
   - If it does, that session starts an unattended run that calls `gh` with the session's own sign-in and writes other accounts' ledgers, although its own account never opted in.
-- **PR 3:** which `--plan-file-glob` and `--risk-surface-glob` values does an unattended run use in other repositories? The defaults fit only this repository (`docs/pr-cost.md` § "Schema").
-- **PR 3:** does an unattended run need a limit on its total waiting time? Each branch whose `gh pr view` call keeps failing can wait about 15 minutes on every run.
+- **PR 3:** does an unattended run need a limit on its total waiting time? The merged-PR list call can take about 90 minutes to give up.
+- **PR 3:** does an unattended run need a faster listing? Every run lists every merged PR, which took about 48 seconds in this repository. Listing only the head names with local activity is one option. PR 2a's plan sets it aside and says why.
 - **PR 4:** what replaces the weekly `--note`, which a person adds before the week ends (`docs/cost-ledger.md`)? Today's command cannot add one to a closed week (row 5).
 
 **Excluded from the whole series:**
 
 - `routing-study`, `--force` refills of rows whose `review_rounds` cell is empty, and opting more accounts in. The briefing excludes all three.
 - Filing or commenting on a GitHub issue about this defect, which needs the engineer's go-ahead.
-- Fewer `gh pr view` calls for a head name that several joinable PRs share. The Approach gives the reason under "Set aside".
+- Fewer `gh pr view` calls for a head name that several joinable PRs share. The Approach gives the reason under "Set aside". PR 2b removes those calls, which settles this.
 - Repositories no session opens in time. If no later session starts in a repository after a PR passes the as-of window and before its transcripts are deleted, that PR is not recorded. This follows from row 1.
 - Weeks already lost or already recorded as partial. Neither can be rebuilt from the remaining transcripts.
 - Old PRs whose sessions were partly deleted before they were archived. `pr-cost --record` already records these with an undercount no field marks (`docs/pr-cost.md` § "Upgrading an existing ledger"), and an automatic first run does the same.
