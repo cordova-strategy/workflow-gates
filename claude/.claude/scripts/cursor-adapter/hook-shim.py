@@ -5,7 +5,7 @@ Usage: hook-shim.py --contract-version V --claude-event CLAUDE_EVENT [--mode hoo
   [--matcher REGEX] [--script PATH] [--label NAME] [--deadline SECONDS] [--fail-closed|--fail-open]
 
 Cursor's payload arrives on stdin and Cursor's output leaves on stdout as one JSON document.
-The launch guard that `cursor-adapter.py generate` writes runs this file with the recorded python3 under
+Where the shell runs it, the launch guard that `cursor-adapter.py generate` writes runs this file with the recorded python3 under
 `-I -S` and turns a missing document into the entry's deny or `{}`. A test can load the module in-process. The install record at
 $HOME/.cursor/cursor-adapter/install.json fixes the routed config dir, the tool paths and the tool map.
 """

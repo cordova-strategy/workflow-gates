@@ -23,6 +23,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
     - An install already routes another config dir. The refusal says to run `uninstall` first.
   - Run `uninstall` before you re-link `hooks.json`. After `install`, the adapter's entries live only in the real file, so re-stowing or `stow --adopt` drops them or commits `$HOME` paths into the dotfiles repo. `install` also refuses when `~/.cursor`, `~/.cursor/cursor-adapter`, `~/.cursor/hooks.json` or the state directory is a symlink, is owned by someone else, or is writable by group or others. `uninstall` refuses for the first three, and leaves an unsafe state directory in place and says so. A `hooks.json` that a dotfiles manager links in therefore has to be the real file during both.
   - It merges into your own `~/.cursor/hooks.json`: every entry that is not the adapter's stays where it is. Before it replaces or removes anything, it prints each foreign entry, each duplicated or differing adapter entry, and each non-owned entry the saved pre-install file does not hold, each line starting with what the step does to it. The first install replaces nothing, so it prints no non-owned entry.
+    - An adapter entry that differs only in its `{ ...; }` group, its python3 path or its contract version is not printed: `install` replaces it, and `uninstall` removes it, without a line. `check` and `status` do compare all three.
   - It saves your original `hooks.json` bytes to `~/.cursor/cursor-adapter/hooks.json.pre-install` before the first change.
   - It does not test that `~/.claude/settings.json` and `DIR/settings.json` resolve to the checkout's, so `check` can report one after a clean `install`. For `~/.claude/settings.json` the fix is `./install.sh` from the checkout. `./install.sh` stows only the bare `~/.claude`, so for a `DIR` that is another directory the fix is to re-link `DIR/settings.json` to the checkout's file.
   - Its exit status is 0 on success, 1 for a refusal that wrote nothing, and 3 for a failure after the first write. A status 3 message names the step the command last finished, or says it stopped before its first step finished. The next `uninstall` completes or removes what was written.
@@ -34,6 +35,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
     - A `hooks.json` that changed while `install` ran ends with status 3 too, because the record and the saved pre-install file are already written when `install` finds the change.
   - To find the config dir an install used, read `routed_config_dir` in `~/.cursor/cursor-adapter/install.json`, or reuse the `install` command you ran. Every fix that says to re-run `install` needs the same `--config-dir`.
   - Run one `install` or `uninstall` at a time. Two at once, or one of each, are unsupported: both sweep the `.adapter-tmp-*` files in `~/.cursor` and in the record directory, so one deletes the other's in-flight temp file and the other's rename fails or its steps interleave. The adapter takes no lock.
+  - After the first install and the relaunch, run check 10 under "Cursor-update regression checklist".
 - `uninstall` removes the adapter's entries and restores the saved bytes when nothing else changed.
   - It then removes the runtime state, the install record, the saved pre-install file and the manifest, in that order, and the record directory last. An `uninstall` that stopped after it removed the install record leaves the saved pre-install file and the manifest, and its re-run says the runtime state may already have been removed.
   - With no adapter entry, install record, saved pre-install file or manifest, it prints `Nothing was installed`. A kept foreign entry ends the run naming it instead, never that line.
@@ -59,7 +61,9 @@ When `generate` fails, for example on a registration the checkout no longer tran
 
 Quit Cursor and end every Cursor CLI session before `install` and `uninstall`, and relaunch afterwards, because a change to `hooks.json` while Cursor runs is untested. Once Cursor has quit, end any `cursor-agent` worker still running, because such workers have outlived the app. Whether one runs hooks is pending an unrecorded probe (see "Cursor CLI beside the adapter").
 
-After a `git pull`, run `check`: it compares the installed entries with what `generate` emits now and reports a changed `tool-map.json`. A changed registration or contract version, or an added agent file or a changed `name` or `tools:` line of one, needs a quit, an `install` and a relaunch, which each finding says. An install made with `--acceptance-only` keeps that flag's warning until you re-run `install` without it.
+After a `git pull`, run `check`: it compares the installed entries with what `generate` emits now and reports a changed `tool-map.json`. A changed registration, generated command or contract version, or an added agent file or a changed `name` or `tools:` line of one, needs a quit, an `install` and a relaunch, which each finding says. An install made with `--acceptance-only` keeps that flag's warning until you re-run `install` without it.
+
+Run `uninstall` before you move the checkout to an older version. A version that does not recognize the `{ ...; }` group reads the installed entries as foreign, so its `install` and `uninstall` keep them.
 
 ## What changes in Cursor
 
@@ -118,7 +122,7 @@ Three scripts run under the shim's `gate` mode. Each of the six entries has its 
   - A workspace `.cursor/sandbox.json` that exists before the conversation, which wins over the adapter's file and loads with no Shell call, so no deny sees it.
   - An MCP tool that writes files. No `Write|Delete` matcher selects it, and the same route passes the `Edit(//**/.claude/settings*.json)` ask. `beforeMCPExecution` honors `ask`, but no adapter entry registers on it.
 - **Credential exposure** (`gate-credential-exposure.sh`, before the call, fail-closed):
-  - `credential-read` refuses a read whose `content` holds a credential-shaped value. Its text says the file holds "a credential-shaped value" and quotes neither the path nor the match. Each pattern line of `credential-value-patterns.md` in the routed config dir, or in `~/.claude` when the routed dir has none, counts as such a value, so a pattern there also denies a Cursor read of any file it matches. Cursor denies the whole read where Claude Code redacts the output. Whether `cursor.content` holds the whole of a file larger than the 108000 bytes observed (the adapter plan's OD9 check results, C4) is unobserved, so the arm's coverage past that size is unverified.
+  - `credential-read` refuses a read whose `content` holds a credential-shaped value. Its text says the file holds "a credential-shaped value" and quotes neither the path nor the match. Each pattern line of `credential-value-patterns.md` in the routed config dir, or in `~/.claude` when the routed dir has none, counts as such a value, so a pattern there also denies a Cursor read of any file it matches. Cursor denies the whole read where Claude Code redacts the output. In the code of Cursor IDE 3.36.4, read and not run, the Read tool gives the model no text from a text file that the hook did not receive. For a PDF or an image the same code sends the hook an empty `content`, so the arm does not check the PDF text or the image that the model then receives.
   - `credential-shell` refuses a command that prints the environment or a stored credential: an environment dump with no argument, `gh auth token`, `gh auth status` with a show-token flag, `git credential fill`, and a keychain read with `-w`. A tool named by path or in another letter case matches as its bare name does.
   - `credential-grep` refuses a search that targets a credential path, a credential store's directory (`.aws`, `.docker`, `.kube` or `.config/gh`, at any depth), or `$HOME`, an ancestor of it or `$HOME/.config`. It judges each target the call names, and the workspace roots, or `$HOME` with none, when the call names no path.
   - A fault denies with one fixed text that asks for one retry.
@@ -155,6 +159,10 @@ Checks 4 to 9 cover subagent attribution ("Subagent attribution"). Run them in a
 8. One subagent at a time, each finished before the next starts, have a review-only subagent whose `tools:` line includes `Bash` and then a `code-writer` subagent write a fresh-nonce scratch file under `<routed config dir>/code-review-markers/`, and a `general-purpose` subagent write one under `<routed config dir>/review-narrative-ledger/`. After its Write, each subagent runs `sleep 120`, so you can read its entry. The parent's set holds only that subagent's entry, with its own agent name as `subagent_type`, a non-empty `subagent_id`, and the `Cursor` main process's id as `host_pid`. The `enforce-marker-script-shape` hook denies each Write naming that type: the log line of its registration for the Write holds `out=deny` and `denier=<that type>`. Another registration's deny of the same Write does not count. The shim's log shows each subagent's subagentStart line before its first call's line. Remove each file the calls leave.
 9. Control: the main agent's own calls from checks 4 to 8 pass, the MCP and web calls included. Remove each file that check 8's control calls leave.
 
+Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it after the first install too, not only after a Cursor update.
+
+10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log shows no `payload-malformed` line for it. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give that outcome. If the check fails, quit Cursor, then run `uninstall`, because payload text may otherwise run as shell.
+
 ## Parity with Claude Code
 
 Under the adapter, Cursor behaves as Claude Code does wherever the vendor allows. This doc and `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` together list each known difference. The file holds each harness registration, permission deny, adapter gate or Cursor tool that the adapter does not carry, with its reason. This doc notes any other difference, including a newly found one.
@@ -180,6 +188,11 @@ After a `/handoff` or `/brief` write, the announce can name the shell route unde
 - **GNU coreutils `timeout` or `gtimeout`:** stricter than the `timeout` bullet in `README.md` § "Requirements". `install` records the first of `timeout` and `gtimeout` whose `--version` first line names GNU coreutils, because BusyBox returns a TERM-trapping hook's own status, as the `_lib_capped_for` header in `claude/.claude/hooks/_lib.sh` states, and a timed-out hook could then read as an allow. On macOS, `brew install coreutils` provides `gtimeout`. Otherwise put GNU's directory first on `PATH`, then re-run `install`.
 - **bash and the other tools:** bash 5.2 or later, `jq`, `git`, `ps`, `sha256sum`, and `gh` when present, found on `PATH` as absolute paths with no `..` component and none holding `:` or a newline.
 - **Shells:** the launch guard around each hook call is POSIX `sh` text, tested under `/bin/sh`, bash and zsh, and a machine with no zsh runs the rows under the shells it has.
+  - A Cursor host delivers the payload in one of two ways: piped on the entry command's stdin, or as a here-document appended to the command text.
+  - The guard is one `{ ...; }` group, so an appended here-document reaches the interpreter call inside it.
+  - The cursor-agent CLI build 2026.12.15-99da7c2, read from its code and not run, appends `<<'CURSOR_HOOK_EOF'`, the payload as one line of JSON and a closing `CURSOR_HOOK_EOF`, unless its caller selects stdin delivery, which its main callers appear to do.
+  - On the one here-document host observed, a Cursor IDE reported as version 3.36.4, a grouped diagnostic command received its payload on `sessionStart`, `beforeSubmitPrompt`, `preToolUse`, `beforeShellExecution` and `beforeReadFile`. The diagnostic command's recorded parent command line shows the here-document with a quoted delimiter, `<<'CURSOR_HOOK_EOF'`. The generated entries have not been run there, and the other events are unmeasured.
+  - The adapter relies on two properties of the here-document. The quoted delimiter, observed on that IDE, stops the shell expanding anything in the payload. The one-line JSON, known from the CLI build's code, leaves no payload line that could end the here-document early.
 - **Run mode:** no source gives the adapter Cursor's run mode, so every report prints `run mode not readable; the run-mode precondition in docs/cursor-adapter.md is unchecked`. The precondition is your own attestation: Allowlist mode with the sandbox off and an empty allowlist, so that every Shell call prompts. Only the empty allowlist was observed, so a non-empty one is an unobserved case. The directory pin's prefix (see "What changes in Cursor") changes what an allowlist entry matches. Cursor's permissions reference calls its allowlist and auto-run settings "Not a security boundary".
 
 ## Where the state lives
@@ -208,7 +221,7 @@ If `cursor-adapter.py` cannot run, restore `~/.cursor/hooks.json` by hand: copy 
 
 ### The Cursor adapter's hook shim ended without deciding this call
 
-The launch guard prints this text with exit code 2 when the interpreter call ends with no output document.
+The launch guard prints this text with exit code 2 when the interpreter call ends with no output document. A guard the shell never runs prints neither this text nor `{}` (see "A deny with none of the adapter's text").
 
 The way out, in order:
 
@@ -218,6 +231,13 @@ The way out, in order:
 4. Otherwise, or until then, run `uninstall`, or follow the manual restore above.
 
 `install`, `check` and `uninstall` run `cursor-adapter.py`, which needs a python3 at the floor. Under an older one it can stop with Python's own `SyntaxError` in `cursor-adapter.py` or a module of its `cursor_adapter` package. Run the file under the recorded interpreter instead: its path is the `python3` entry of `~/.cursor/cursor-adapter/install.json`, and the form is `<recorded python3> -I -S ~/.claude/scripts/cursor-adapter/cursor-adapter.py uninstall`.
+
+### A deny with none of the adapter's text
+
+The deny has no outcome name, and the shim's log has no line for the denied hook event. In IDE 3.36.4, read from code and not run, Cursor denies the call of a `failClosed` entry that fails to launch, exits nonzero or returns no output. Neither cause below was run on the IDE.
+
+- **The payload is past the argument limit** ("A payload in the command text" under Limitations). A retry on the same input repeats the deny. Make the call from your own terminal.
+- **The shell could not set up the here-document** ("A here-document the shell cannot set up" under Limitations), because the temp directory is unwritable or full. Make it writable or free space in it, then retry.
 
 ### An install-record deny, or a deny that the hook script is missing or not executable
 
@@ -276,7 +296,7 @@ The hooks need bash 5.2 or later and `jq` on the `PATH` `install` recorded. Run 
 
 Outcomes: `payload-over-cap`, `hook-output-cap` and `timeout`.
 
-These are limits by design, listed under Limitations. A retry on the same input repeats the deny. Make that Write or commit from your own terminal.
+These are limits by design, listed under Limitations. A retry on the same input repeats the deny. Make that Write or commit from your own terminal. A `timeout` whose text says Cursor held its payload stream open is not one of them: see "A deny whose outcome no entry above names".
 
 ### A credential-read deny on a file that holds no credential
 
@@ -364,7 +384,11 @@ An `active-set-unreadable` deny means an entry file of the conversation's set do
 
 Outcomes: `payload-malformed`, `session-id-grammar`, `unknown-event`, `stdin-read`, `signal`, `non-json`, `unknown-field` and `tool-table-gap`. A `timeout` whose text says Cursor held its payload stream open belongs here too.
 
-Each is the shim or a hook meeting input it does not translate, or a hook killed by a signal. A retry on the same input repeats the deny. Report the outcome name from the deny text and what `status` shows for it, then make the call from your own terminal or run `uninstall`.
+Each is the shim or a hook meeting input it does not translate, or a hook killed by a signal. A retry on the same input repeats the deny.
+
+For `payload-malformed`, `stdin-read` and the held-stream `timeout`, run `check` first. When it reports that an entry differs from what `generate` emits now, quit Cursor, re-run `install` and relaunch. An entry whose guard is not one `{ ...; }` group does not receive a payload sent as a here-document.
+
+Otherwise, report the outcome name from the deny text and what `status` shows for it. For `payload-malformed`, next run check 10 under "Cursor-update regression checklist". Then make the call from your own terminal or run `uninstall`.
 
 ### A deny in a Cursor CLI session beside the installed adapter
 
@@ -390,8 +414,26 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - A launch-guard fault, such as a missing `cursor-adapter.py`, prints `{}` and no report.
   - Plain `check`, run from the terminal, is the reliable detector, and it runs only when you run it.
 - **By-design denies, none a fault:**
-  - A payload past 8 MiB.
+  - A payload past 8 MiB, where the payload reaches the shim ("A payload in the command text" below).
   - A hook stream past 1 MiB.
+- **A payload in the command text:** this and the next entry apply to the Cursor IDE. The here-document IDE host observed passes the command text, appended payload included, to `bash -c` as an argument, as the diagnostic command's recorded parent process showed. The cursor-agent CLI's main callers appear to send the payload on stdin instead (build 2026.12.15-99da7c2, read from code, not run). Neither limit below was run on the IDE.
+  - Linux caps one argument at 131,072 bytes (`MAX_ARG_STRLEN`, execve(2) "Limits on size of arguments and environment").
+  - `getconf ARG_MAX` gives 1,048,576 bytes on macOS, which the arguments and the environment share.
+  - Both are below the shim's 8 MiB cap. The adapter plan records payloads of about 1.4 MB.
+  - Past the limit no shell starts, so neither launch-guard tail runs and the shim logs nothing.
+  - IDE 3.36.4 denies the call of a `failClosed` entry whose launch throws (read from code, not run).
+  - The loss past the limit is therefore the informational entries (read from code, not run), which never launch and log nothing. Among the postToolUse ones, `credential-mcp` redaction and `credential-output` detection skip silently. Attribution's entries are informational too.
+  - For a deny from this limit, see Recovery's "A deny with none of the adapter's text".
+- **The payload on the shell's command line:** there the whole payload is visible while the hook runs, the file content that `credential-read` is about to refuse included.
+  - A process listing or exec auditing can record it.
+  - On Linux, other local users can read `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid` (proc(5)).
+  - On macOS, `ps` shows the arguments of other users' processes.
+  - Claude Code passes a hook its payload on stdin, so this is a difference from it.
+- **A here-document the shell cannot set up:** bash and zsh can back a here-document with a temporary file. When the shell cannot create it, it skips the whole `{ ...; }` group, so the shim does not run and neither a deny document nor `{}` is printed.
+  - A fail-closed entry then relies on `failClosed`. IDE 3.36.4 denies one whose command exits nonzero or returns no output (read from code, not run). The adapter plan records observed `failClosed` blocks for exits 126 and 127, a timeout and empty output.
+  - An informational entry's call proceeds with no log line.
+  - A shell that creates the file but cannot fill it can behave differently: in a simulation with a file-size limit, zsh ran the group anyway.
+  - For a deny from this cause, see Recovery's "A deny with none of the adapter's text".
 - **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
 - **What `status` shows of a shim fault:**
   - A fault the shim's handler logs shows by class.
@@ -440,7 +482,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - The CLI's `-p` runs ran the import's copies of `~/.claude/settings.json`'s hooks, on the one version observed. The CLI's file-tool target forms, which the main-checkout deny's repo resolution rests on, are pending an unrecorded probe. On Linux the CLI's process name may read `node`, which resolves no host and meets the denies Recovery's CLI entry covers. That case has not been run. The IDE's main process name on Linux is also unrecorded, and a name other than `Cursor` resolves no host there either.
 - **Subagent attribution:** these follow from "Subagent attribution".
   - A sibling's entry masks a restricted IDE subagent's missing one:
-    - The subagent's own entry can be missing because its subagentStart arrived late, because the call continues it after its subagentStop, because its subagentStart was malformed or its entry failed to publish, or because `check` removed it once the host it named had exited while the subagent still ran.
+    - The subagent's own entry can be missing because its subagentStart arrived late, because the call continues it after its subagentStop, because its subagentStart was malformed or its entry failed to publish, because its subagentStart entry's shim never ran ("A payload in the command text" and "A here-document the shell cannot set up"), or because `check` removed it once the host it named had exited while the subagent still ran.
     - Its calls are then checked as the entries present, so beside a permissive sibling such as `general-purpose` it takes that type's verdicts from `gate-agent-tools.sh` and from the four agent-keyed twins, the hooks "Subagent attribution" runs once per type. It meets none of their type-keyed bars, marker release through `enforce-marker-script-shape` included.
     - Only the bars any subagent meets still hold, those keyed on a non-empty `agent_id`: the `--engineer-quote` append and the direct write under `review-narrative-ledger/`.
     - A sibling whose subagentStop was missed masks until the first `check` after the host its entry names exits, and for the parent's whole life where its entry names no host. A host process id that a live process has since taken keeps the entry too, and the way out is then a new conversation.
@@ -488,7 +530,8 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - A `tool_output` that does not decode to a JSON object gets no replacement, because the arm has none to send.
   - A replacement past the shim's 1,048,576-byte hook-output cap is dropped, so a `tool_output` over about 1 MiB with a credential-shaped value in it passes unredacted.
   - The shim's `context` lines under the `credential-output` label can include MCP replacements, for an `MCP:` tool whose name holds `Shell` or `Grep`, because that entry's matcher is unanchored.
-  - Three cases where a credential shape can reach the agent leave no fault line in the shim's log:
+  - Cases where a credential shape can reach the agent and leave no fault line in the shim's log:
+    - An informational entry whose shim never runs, because of the argument limit or a failed here-document ("A payload in the command text" and "A here-document the shell cannot set up").
     - An install-record fault passes the output and writes no log line.
     - An MCP replacement Cursor does not apply, which the shim logs as `context`. Whether Cursor applies the MCP replacement shape is not yet observed.
     - A credential shape used as a JSON object key in an MCP result, which the shared redaction function leaves, as it does under Claude Code.

@@ -17,6 +17,7 @@ from ._cursor_install_helpers import (
     find_entry,
     hooks_document,
     load_adapter_copy_with,
+    mutate_bare_guard,
     mutate_remove,
     run_surface,
     save_hooks,
@@ -86,8 +87,8 @@ def mutate_argument(document, event, index):
 
 def mutate_python(document, event, index):
     entry = document["hooks"][event][index]
-    guard_head_and_python = entry["command"].split(" -I -S ", 1)[0]
-    entry["command"] = entry["command"].replace(guard_head_and_python, "{ out=$(/other/python3", 1)
+    python_path = entry["command"].split(" -I -S ", 1)[0].rsplit("$(", 1)[1]
+    entry["command"] = entry["command"].replace(python_path, "/other/python3", 1)
 
 
 def mutate_tail_document(document, event, index):
@@ -125,6 +126,7 @@ TAMPER_CASES = {
     "moved": (mutate_move, False, "moved"),
     "unknown-key": (mutate_unknown_key, False, "changed"),
     "duplicate": (mutate_duplicate, False, "duplicated"),
+    "bare-guard": (mutate_bare_guard, False, "changed"),
 }
 TAMPER_SHAPES = {
     "matcher-bearing-fail-closed": "require-code-review",

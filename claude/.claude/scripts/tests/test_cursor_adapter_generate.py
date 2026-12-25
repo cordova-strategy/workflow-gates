@@ -23,13 +23,13 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     ADAPTER_DIR,
     IS_ROOT,
     SHIM_INTERPRETER_FLAGS,
-    TOOL_MAP_JSON,
     adapter_under_empty_home,  # noqa: F401 (the `adapter` fixture)
     build_spec,
     file_tool_payload,
     load_adapter,
     load_json,
     load_shim,
+    make_shim_env,
     recorded_tool_paths,
     recorded_tool_paths_without_wrapper,
     shim_argv,
@@ -489,6 +489,9 @@ class TestReadGateBothEvents:
 
 SHELLS = {name: shutil.which(name) for name in ("sh", "bash", "zsh")}
 SHELL_PARAMS = [pytest.param(name, id=name) for name in SHELLS]
+PIPE_DELIVERY = "pipe"
+HERE_DOCUMENT_DELIVERY = "here-document"
+DELIVERIES = (PIPE_DELIVERY, HERE_DOCUMENT_DELIVERY)
 ODD_HOME_NAME = "home it's here"
 
 
@@ -508,10 +511,33 @@ class GuardWorld:
         item = next(item for item in emitted if item.label == label)
         return item
 
+    def install_read_gate(self, hook_script: str) -> tuple[str, Path]:
+        """Writes an install record and `hook_script` as the `deny-env-reads.sh` hook.
+
+        Returns the generated preToolUse command that runs that hook through the real shim, and an empty workspace root."""
+        make_shim_env(self.tmp_path, home=self.home, tool_paths={**recorded_tool_paths(), "python3": sys.executable})
+        hook = self.home / ".claude" / "hooks" / "deny-env-reads.sh"
+        hook.write_text(hook_script)
+        hook.chmod(0o755)
+        root = self.tmp_path / "workspace"
+        root.mkdir()
+        item = next(
+            item
+            for item in self.adapter.generate_entries(python_path=sys.executable, only_key="PreToolUse|Read|deny-env-reads.sh")
+            if item.event == "preToolUse"
+        )
+        return item.entry["command"], root
+
     def run(
-        self, shell: str, command: str, *, payload: bytes = b"{}", extra_env: dict | None = None
+        self, shell: str, command: str, *, payload: bytes = b"{}", delivery: str = PIPE_DELIVERY, extra_env: dict | None = None
     ) -> subprocess.CompletedProcess:
+        """Runs `command` as a Cursor host does: the payload piped on stdin, or appended to the command as a here-document."""
         environment = {"HOME": str(self.home), "PATH": os.environ["PATH"], **(extra_env or {})}
+        if delivery == HERE_DOCUMENT_DELIVERY:
+            command = f"{command} <<'CURSOR_HOOK_EOF'\n{payload.decode()}\nCURSOR_HOOK_EOF"
+            payload = b""
+        elif delivery != PIPE_DELIVERY:
+            raise ValueError(f"unknown delivery: {delivery!r}")
         return subprocess.run(
             [SHELLS[shell], "-c", command],
             input=payload,
@@ -565,8 +591,9 @@ class TestLaunchGuard:
         assert guard_world.adapter.ownership(item.entry) == "owned"
 
     @pytest.mark.parametrize("shell", SHELL_PARAMS)
+    @pytest.mark.parametrize("delivery", DELIVERIES)
     def test_an_informational_shim_form_entry_hands_the_shim_its_exact_arguments_and_stdin_under_a_home_with_a_space_and_a_quote(
-        self, guard_world: GuardWorld, tmp_path: Path, shell: str
+        self, guard_world: GuardWorld, tmp_path: Path, shell: str, delivery: str
     ) -> None:
         # The real shim prints `{}` for this form on a fault and on a real run, so only a recording shim tells them apart.
         if SHELLS[shell] is None:
@@ -581,14 +608,16 @@ class TestLaunchGuard:
         emitted = guard_world.adapter.generate_entries(python_path=sys.executable, shim_path=str(scratch))
         item = next(item for item in emitted if item.label == LABELS["informational"])
 
-        result = guard_world.run(shell, item.entry["command"], payload=b'{"payload": 1}')
+        result = guard_world.run(shell, item.entry["command"], payload=b'{"payload": 1}', delivery=delivery)
 
         assert json.loads(result.stdout) == {"observed": True}
         observed = json.loads(observed_file.read_text())
         parsed = guard_world.adapter._parse_command(item.entry["command"], str(scratch), guard_world.adapter.stow_adapter_path())
         assert observed["argv"] == parsed.arguments
         assert any(ODD_HOME_NAME in argument for argument in observed["argv"])
-        assert observed["stdin"] == '{"payload": 1}'
+        # The shell adds the newline that ends a here-document's last line, so the call reads one byte more than a pipe carries.
+        added_by_the_shell = "\n" if delivery == HERE_DOCUMENT_DELIVERY else ""
+        assert observed["stdin"] == '{"payload": 1}' + added_by_the_shell
 
     @pytest.mark.parametrize("shell", SHELL_PARAMS)
     @pytest.mark.parametrize("kind", ["fail-closed", "informational"])
@@ -702,51 +731,45 @@ class TestLaunchGuard:
                 assert document == SHIM_MODULE.deny_document(item.event, guard_world.adapter.FAULT_TEXT), item.label
 
     @pytest.mark.parametrize("shell", SHELL_PARAMS)
+    @pytest.mark.parametrize("delivery", DELIVERIES)
     def test_the_real_shim_through_the_real_generated_command_returns_a_deny_whose_text_holds_non_ascii_and_a_newline(
-        self, guard_world: GuardWorld, tmp_path: Path, shell: str
+        self, guard_world: GuardWorld, shell: str, delivery: str
     ) -> None:
         if SHELLS[shell] is None:
             pytest.skip(f"absent: {shell}")
-        world = guard_world
-        record_dir = world.home / ".cursor" / "cursor-adapter"
-        record_dir.mkdir(parents=True)
-        config_dir = tmp_path / "config"
-        (config_dir / "cursor-adapter-state").mkdir(parents=True, mode=0o700)
-        (record_dir / "install.json").write_text(
-            json.dumps(
-                {
-                    "routed_config_dir": str(config_dir),
-                    "contract_version": SHIM_MODULE.CONTRACT_VERSION,
-                    "tool_paths": {**recorded_tool_paths(), "python3": sys.executable},
-                    "tool_map": load_json(TOOL_MAP_JSON),
-                }
-            )
-        )
         reason = "résumé ☃\nsecond line"
-        hook = world.home / ".claude" / "hooks" / "deny-env-reads.sh"
-        hook.write_text(
+        command, root = guard_world.install_read_gate(
             "#!/usr/bin/env bash\ncat >/dev/null\n"
             f'python3 -c \'import json; print(json.dumps({{"hookSpecificOutput": {{"hookEventName": "PreToolUse", '
             f'"permissionDecision": "deny", "permissionDecisionReason": "{reason.encode("unicode_escape").decode()}"}}}}))\'\n'
         )
-        hook.chmod(0o755)
-        root = tmp_path / "workspace"
-        root.mkdir()
-        item = next(
-            item
-            for item in world.adapter.generate_entries(python_path=sys.executable, only_key="PreToolUse|Read|deny-env-reads.sh")
-            if item.event == "preToolUse"
-        )
         payload = file_tool_payload(root, "Read", str(root / ".env"))
         assert build_spec("read_pre", root).cursor["hook_event_name"] == "preToolUse"
 
-        result = world.run(shell, item.entry["command"], payload=json.dumps(payload).encode())
+        result = guard_world.run(shell, command, payload=json.dumps(payload).encode(), delivery=delivery)
 
         assert result.returncode == 0, result.stderr
         document = json.loads(result.stdout)
         assert document["permission"] == "deny"
         assert reason in document["agent_message"]
         assert document["agent_message"] == document["user_message"]
+
+    @pytest.mark.parametrize("shell", SHELL_PARAMS)
+    @pytest.mark.parametrize("delivery", DELIVERIES)
+    def test_the_real_shim_through_the_real_generated_fail_closed_command_allows_a_call_the_hook_does_not_deny(
+        self, guard_world: GuardWorld, tmp_path: Path, shell: str, delivery: str
+    ) -> None:
+        if SHELLS[shell] is None:
+            pytest.skip(f"absent: {shell}")
+        hook_ran = tmp_path / "hook-ran"
+        command, root = guard_world.install_read_gate(f"#!/usr/bin/env bash\ncat >/dev/null\n: > '{hook_ran}'\n")
+        payload = file_tool_payload(root, "Read", str(root / "notes.txt"))
+
+        result = guard_world.run(shell, command, payload=json.dumps(payload).encode(), delivery=delivery)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {}
+        assert hook_ran.exists()
 
     @pytest.mark.parametrize("shell", SHELL_PARAMS)
     @pytest.mark.parametrize("state_dir_writable", [True, False], ids=["writable-state-dir", "unwritable-state-dir"])
@@ -758,26 +781,12 @@ class TestLaunchGuard:
         if not state_dir_writable and IS_ROOT:
             pytest.skip("absent: root writes to a read-only directory")
         world = guard_world
-        record_dir = world.home / ".cursor" / "cursor-adapter"
-        record_dir.mkdir(parents=True)
-        config_dir = tmp_path / "config"
-        state_dir = config_dir / "cursor-adapter-state"
-        state_dir.mkdir(parents=True, mode=0o700)
         gone = tmp_path / "gone" / "timeout"
-        (record_dir / "install.json").write_text(
-            json.dumps(
-                {
-                    "routed_config_dir": str(config_dir),
-                    "contract_version": SHIM_MODULE.CONTRACT_VERSION,
-                    "tool_paths": {
-                        **recorded_tool_paths_without_wrapper(),
-                        "python3": sys.executable,
-                        "timeout": str(gone),
-                    },
-                    "tool_map": load_json(TOOL_MAP_JSON),
-                }
-            )
-        )
+        state_dir = make_shim_env(
+            tmp_path,
+            home=world.home,
+            tool_paths={**recorded_tool_paths_without_wrapper(), "python3": sys.executable, "timeout": str(gone)},
+        ).state_dir
         if not state_dir_writable:
             state_dir.chmod(0o500)
         try:

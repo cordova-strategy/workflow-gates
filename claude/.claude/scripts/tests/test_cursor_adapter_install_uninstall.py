@@ -11,12 +11,15 @@ import pytest
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
+    COMMAND_GROUP_CLOSER,
+    COMMAND_GROUP_OPENER,
     ORIGINAL_HOOKS,
     SURFACES,
     Result,
     World,
     hooks_document,
     load_adapter_copy_with,
+    mutate_bare_guard,
     run_surface,
     save_hooks,
 )
@@ -69,23 +72,60 @@ class TestEngineerEntriesOnEventsTheAdapterWrites:
 
 
 class TestUninstallOwnership:
+    def _frozen_bare_guard(self, call: str, tail: str) -> str:
+        return (
+            f"{{ out=$({call}); }} 2>/dev/null; rc=$?; "
+            f"if [ \"$rc\" -eq 0 ] && [ -n \"$out\" ]; then printf '%s' \"$out\"; exit 0; fi; {tail}"
+        )
+
     def _frozen_check_command(self, world: World, python_path: str) -> str:
         adapter_path = world.adapter.stow_adapter_path()
-        return (
-            f"{{ out=$({python_path} -I -S {adapter_path} check --hook-env); }} 2>/dev/null; rc=$?; "
-            "if [ \"$rc\" -eq 0 ] && [ -n \"$out\" ]; then printf '%s' \"$out\"; exit 0; fi; printf '%s' '{}'; exit 0"
+        return self._frozen_bare_guard(f"{python_path} -I -S {adapter_path} check --hook-env", "printf '%s' '{}'; exit 0")
+
+    def _frozen_fail_closed_command(self, world: World, python_path: str) -> str:
+        # The fault text as it stands inside single quotes in sh, where each apostrophe is written '"'"'.
+        quoted_fault_text = (
+            """The Cursor adapter'"'"'s hook shim ended without deciding this call. """
+            "See the Recovery section of docs/cursor-adapter.md in the claude-config repository. "
+            "The engineer, not the agent, follows the Recovery section. An agent runs no command from that section, "
+            """retries only where this deny'"'"'s own text says to, and otherwise stops and reports this deny in chat."""
         )
+        deny_document = f'{{"permission":"deny","user_message":"{quoted_fault_text}","agent_message":"{quoted_fault_text}"}}'
+        call = (
+            f"{python_path} -I -S {world.adapter.stow_shim_path()} --contract-version 1 --claude-event PreToolUse "
+            f"--mode classify --script {world.adapter.stow_agent_tools_gate_path()} "
+            "--label classify --deadline 10 --fail-closed"
+        )
+        return self._frozen_bare_guard(
+            call, f"printf '%s' '{deny_document}'; printf '%s' '{quoted_fault_text}' >&2; exit 2"
+        )
+
+    def test_the_frozen_bare_fail_closed_entry_literal_parses_as_owned(self, world: World) -> None:
+        """An installed `hooks.json` can hold this command.
+
+        A change to the guard grammar or the fault text that stops it parsing would leave that entry foreign, which
+        `install` and `uninstall` keep."""
+        command = self._frozen_fail_closed_command(world, "/usr/bin/python3")
+
+        parsed = world.adapter.parse_command(command)
+
+        assert parsed is not None, command
+        assert parsed.form == "shim"
+        assert parsed.fail_closed
+        assert world.adapter.ownership({"command": command}) == "owned"
 
     @pytest.mark.parametrize("python_path", ["/usr/bin/python3", "/opt/py/bin/python3.14"])
     def test_the_frozen_check_entry_literal_parses_as_owned_under_any_recorded_python_path(
         self, world: World, python_path: str
     ) -> None:
-        command = self._frozen_check_command(world, python_path)
-        parsed = world.adapter.parse_command(command)
-        assert parsed is not None
-        assert parsed.form == "check"
-        assert world.adapter.ownership({"command": command}) == "owned"
-        assert command == world.adapter.render_command(
+        bare_command = self._frozen_check_command(world, python_path)
+        grouped_command = f"{COMMAND_GROUP_OPENER}{bare_command}{COMMAND_GROUP_CLOSER}"
+        for command in (bare_command, grouped_command):
+            parsed = world.adapter.parse_command(command)
+            assert parsed is not None, command
+            assert parsed.form == "check"
+            assert world.adapter.ownership({"command": command}) == "owned"
+        assert grouped_command == world.adapter.render_command(
             python_path, world.adapter.stow_adapter_path(), world.adapter.CHECK_ARGUMENTS
         )
 
@@ -118,9 +158,42 @@ class TestUninstallOwnership:
         shapes["adapter-with-the-shims-arguments"] = adapter.render_command(python_path, adapter_path, shim_arguments)
         shapes["shim-with-check-hook-env"] = adapter.render_command(python_path, shim_path, ["check", "--hook-env"])
         shapes["shim-tail-exit-changed"] = closed_shim.replace("exit 2", "exit 0")
+        shapes["shim-with-an-or-true-suffix-inside-the-group"] = (
+            closed_shim.removesuffix(COMMAND_GROUP_CLOSER) + " || true" + COMMAND_GROUP_CLOSER
+        )
         shapes["check-with-an-or-true-suffix"] = check + " || true"
+        shapes["check-with-the-group-opener-only"] = check.removesuffix(COMMAND_GROUP_CLOSER)
+        shapes["check-with-the-group-closer-only"] = check.removeprefix(COMMAND_GROUP_OPENER)
         shapes["shim-with-an-unknown-flag"] = adapter.render_command(python_path, shim_path, [*shim_arguments, "--unknown"])
         return shapes
+
+    @pytest.mark.parametrize("reinstall", [True, False], ids=["reinstall-then-uninstall", "uninstall-alone"])
+    def test_bare_guard_entries_are_replaced_or_removed_and_uninstall_restores_the_original_bytes(
+        self, fast_world: World, reinstall: bool
+    ) -> None:
+        world = fast_world
+        world.hooks_path.write_bytes(ORIGINAL_HOOKS)
+        world.install()
+        installed = hooks_document(world)
+        bare = hooks_document(world)
+        for event, items in bare["hooks"].items():
+            for index, item in enumerate(items):
+                if world.adapter.ownership(item) == "owned":
+                    mutate_bare_guard(bare, event, index)
+        assert bare != installed
+        save_hooks(world, bare)
+
+        if reinstall:
+            again = world.install()
+
+            assert again.status == 0, again.err
+            assert "entry" not in again.out.split("Installed")[0]
+            assert hooks_document(world) == installed
+        uninstalled = world.run("uninstall")
+
+        assert uninstalled.status == 0, uninstalled.err
+        assert "owned entry" not in uninstalled.out
+        assert world.hooks_path.read_bytes() == ORIGINAL_HOOKS
 
     def test_each_foreign_shape_is_named_foreign_printed_and_kept_by_install_and_by_uninstall(self, fast_world: World) -> None:
         world = fast_world

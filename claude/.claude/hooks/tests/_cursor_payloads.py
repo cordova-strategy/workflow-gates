@@ -613,14 +613,19 @@ def wrapper_name() -> str:
 
 
 def make_shim_env(
-    tmp_path: Path, *, tool_map: dict | None = None, record: dict | None = None, tool_paths: dict | None = None
+    tmp_path: Path,
+    *,
+    tool_map: dict | None = None,
+    record: dict | None = None,
+    tool_paths: dict | None = None,
+    home: Path | None = None,
 ) -> ShimEnv:
-    """Create home/.cursor/cursor-adapter/install.json and the routed config dir under tmp_path.
+    """Create .cursor/cursor-adapter/install.json under `home` and the routed config dir under tmp_path.
 
     `record`, when given, replaces the whole record, so a test builds a malformed one.
     `tool_paths` replaces the recorded tool paths, so a test can put stubs on the PATH the shim fixes.
     """
-    home = tmp_path / "home"
+    home = tmp_path / "home" if home is None else home
     config_dir = tmp_path / "config"
     record_dir = home / ".cursor" / "cursor-adapter"
     record_dir.mkdir(parents=True)

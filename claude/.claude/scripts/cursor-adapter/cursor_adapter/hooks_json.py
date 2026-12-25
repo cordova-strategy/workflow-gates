@@ -163,21 +163,27 @@ def cursor_entries_for(registration):
 
 
 def render_command(python_path, script_path, arguments, fail_closed_event=None):
-    """The launch guard: POSIX sh text around one call of the recorded python3, with the entry's fault tail.
+    """The launch guard: POSIX sh text around one call of the recorded python3, with the entry's fault tail, as one `{ }` group.
 
+    A Cursor host can append a here-document holding the payload to the command text. The group makes that redirect cover
+    the call, where on bare statements it would bind to the last one only. A redirect the shell fails can skip the
+    whole group, which then prints no deny document and no `{}`.
     `fail_closed_event` is the Cursor event of a fail-closed entry, whose tail prints that event's deny document. None
     renders the informational tail."""
     call = f"{shlex.quote(python_path)} -I -S {shlex.quote(script_path)}"
     for argument in arguments:
         call += " " + shlex.quote(argument)
-    head = f"{GUARD_HEAD}{call}{GUARD_MIDDLE}"
     if fail_closed_event is None:
-        return head + INFORMATIONAL_TAIL
-    shim = load_shim()
-    document = shim.serialize(shim.deny_document(fail_closed_event, FAULT_TEXT)).decode("ascii").rstrip("\n")
-    return head + f"printf '%s' {shlex.quote(document)}; printf '%s' {shlex.quote(FAULT_TEXT)} >&2; exit 2"
+        tail = INFORMATIONAL_TAIL
+    else:
+        shim = load_shim()
+        document = shim.serialize(shim.deny_document(fail_closed_event, FAULT_TEXT)).decode("ascii").rstrip("\n")
+        tail = f"printf '%s' {shlex.quote(document)}; printf '%s' {shlex.quote(FAULT_TEXT)} >&2; exit 2"
+    return f"{GROUP_OPENER}{GUARD_HEAD}{call}{GUARD_MIDDLE}{tail}{GROUP_CLOSER}"
 
 
+GROUP_OPENER = "{ "
+GROUP_CLOSER = "; }"
 GUARD_HEAD = "{ out=$("
 GUARD_MIDDLE = '); } 2>/dev/null; rc=$?; if [ "$rc" -eq 0 ] && [ -n "$out" ]; then printf \'%s\' "$out"; exit 0; fi; '
 INFORMATIONAL_TAIL = "printf '%s' '{}'; exit 0"
@@ -244,8 +250,14 @@ def _parse_command(command, shim_path, adapter_path):
 
     The grammar is the launch guard around the recorded python3 with `-I -S`, then either the shim's stow path with the
     shim's arguments, or the adapter's stow path with exactly `check --hook-env` under the informational tail. A command
-    parses whatever contract version or python3 path it carries."""
-    if not isinstance(command, str) or not command.startswith(GUARD_HEAD):
+    parses whatever contract version or python3 path it carries.
+    The guard stands either bare or inside one `{ }` group with both delimiters. A bare guard is owned too, so `install` and
+    `uninstall` replace and remove an installed one."""
+    if not isinstance(command, str):
+        return None
+    if command.startswith(GROUP_OPENER + GUARD_HEAD) and command.endswith(GROUP_CLOSER):
+        command = command[len(GROUP_OPENER) : -len(GROUP_CLOSER)]
+    if not command.startswith(GUARD_HEAD):
         return None
     position = len(GUARD_HEAD)
     python_path, position = _read_token(command, position)
@@ -510,16 +522,18 @@ def entry_identity(item):
 
 
 def entry_signature(item, tolerant):
-    """A comparable form of an owned entry. `tolerant` leaves out the contract-version token and the python3 path."""
+    """A comparable form of an owned entry.
+
+    `tolerant` compares the command's parsed parts without the contract-version token and the python3 path. Otherwise the
+    command string itself is compared, so two spellings that parse to the same parts still differ."""
+    rest = {key: value for key, value in item.items() if key != "command"}
+    if not tolerant:
+        return json.dumps([item["command"], rest], sort_keys=True)
     parsed = parse_command(item["command"])
     arguments = list(parsed.arguments)
-    python_path = parsed.python_path
-    if tolerant:
-        python_path = ""
-        if "--contract-version" in arguments:
-            arguments[arguments.index("--contract-version") + 1] = ""
-    command_part = [python_path, parsed.script_path, arguments, parsed.fail_closed, parsed.deny_document]
-    rest = {key: value for key, value in item.items() if key != "command"}
+    if "--contract-version" in arguments:
+        arguments[arguments.index("--contract-version") + 1] = ""
+    command_part = [parsed.script_path, arguments, parsed.fail_closed, parsed.deny_document]
     return json.dumps([command_part, rest], sort_keys=True)
 
 
