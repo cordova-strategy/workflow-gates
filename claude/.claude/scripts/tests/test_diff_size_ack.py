@@ -218,7 +218,7 @@ class TestWriteFailures:
         assert _entries(latch_path) == []
 
     def test_a_mktemp_that_refuses_a_call_without_a_template_does_not_stop_the_write(self, tmp_path: Path) -> None:
-        # BSD mktemp needs a template; this shim fails unless an argument ends in the template's X run.
+        # This shim fails unless an argument ends in the template's X run.
         clone = _clone_with_staged_lines(tmp_path, _THRESHOLD_LINES)
         real_mktemp = shutil.which("mktemp")
         assert real_mktemp is not None
