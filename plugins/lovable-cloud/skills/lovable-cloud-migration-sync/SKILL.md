@@ -104,20 +104,25 @@ An "already exists" failure on reset is a local timestamp-ordering artifact (ori
 
 Fix: delete the original (step 6) first, then re-run reset with only the duplicate present — never edit the duplicate to add DROP IF EXISTS guards, even as a harmless no-op, since it must match exactly what Lovable Cloud executed.
 
-Once the reset succeeds, run your project's verify entry point inline, with its
-output in a log file. First make a directory outside the repo with `mktemp -d`.
-`<log file>` is a new file in that directory for each run, written as a literal
-path:
+Once the reset succeeds:
+
+1. Make a directory outside the repo with `mktemp -d`.
+2. Choose a new file in that directory for each run as `<log file>`, written as
+   a literal path.
+3. Run your project's verify entry point inline, with its output in that file:
 
 ```bash
 cd <absolute repo path> && npm run verify > <log file> 2>&1   # or pytest / make verify / etc.
 ```
 
-Decide pass or fail by the exit code, and put no pipe or `;` after the command,
-which would replace that code. If verify fails, search the log for the failures.
-Do not proceed to step 6 (delete originals) until verify itself has exited 0.
-The one exception is the "already exists" reset case above: there, verify must
-exit 0 after the re-run reset and before step 7.
+Then:
+
+- Decide pass or fail by the exit code.
+- Put no pipe or `;` after the command, which would replace that code.
+- If verify fails, search the log for the failures.
+- Do not proceed to step 6 (delete originals) until verify itself has exited 0.
+  - The one exception is the "already exists" reset case above: there, verify
+    must exit 0 after the re-run reset and before step 7.
 
 ### 6. Delete originals
 

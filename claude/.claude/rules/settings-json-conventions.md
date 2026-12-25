@@ -18,9 +18,10 @@ paths:
   chaining, and shell-expansion attacks — see
   `~/.claude/skills/review-permissions/SKILL.md` checklist items 1–9.
   Use exact-match rules (`Bash(pytest)`, `Bash(npm run verify)`) instead.
-  In default and acceptEdits modes, an exact allow rule for a test command does
-  not cover its redirected form (`<command> > <file> 2>&1`) when `<file>` is
-  outside the working directory.
+  In default mode, an exact allow rule for a test command does not cover its
+  redirected form (`<command> > <file> 2>&1`). In acceptEdits mode, it does not
+  cover that form when `<file>` is outside the working directory. Both were
+  probed on one rule on Claude Code 2.1.354. Auto mode was not probed.
 - A `permissions.deny` rule blocks only the command or tool-call shape it
   names. Verify each other route to the same capability is closed, or accept
   it as open (e.g. a `Bash(cat X)` deny leaves `Read(X)`, `head X`, and
