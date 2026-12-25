@@ -299,7 +299,7 @@ After an exit 1 for a `review_rounds` check failure:
 
 `status` is a fixed enum, deliberately carrying no embedded `gh` diagnostic text — any error detail goes to stderr, never into a ledger cell:
 
-- `ok` — enrichment (`gh pr view`) succeeded.
+- `ok` — enrichment (`gh pr view`) succeeded. `gh pr view` returns at most 100 commits and 100 files, and still exits 0 when it leaves some out. An `ok` row for a PR over the commit limit can therefore hold a `commit_count` that is too low. On a head name that several PRs share, the missing commits can also put the row on the wrong PR. An `ok` row for a PR over the file limit can hold `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag` values that are too low or false. `changed_files` comes from the PR lookup, so a value above 100 shows a row over the file limit.
 - `degraded_rate_limit` — the per-PR enrichment call had exhausted its retry budget on a rate-limit response. The row's `commit_count`, `review_comment_count` and mechanical proxies are zero-valued. Its `additions`, `deletions` and `changed_files` do not come from the enrichment call, so they stay accurate. Recapture with `--force --pr N`, within the limits in "The re-record contract" below.
 - `degraded_network` — the same, for any other failed enrichment call. Same recapture path and limits.
 

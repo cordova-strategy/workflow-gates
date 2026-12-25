@@ -317,7 +317,7 @@ class TestPrCostFailedLookupStopsTheRun:
 
     def test_an_account_that_is_not_opted_in_sends_no_lookup(self, tmp_path, monkeypatch):
         roots = _two_declared_roots(tmp_path, monkeypatch)
-        _opt_in_pr_cost(roots[0].parent)  # the second account is left without an opt-in
+        _opt_in_pr_cost(roots[0].parent)
         _write_account_session(roots[0])
         _write_account_session(roots[1], branch="only-in-the-second-account")
         call_log = _stub_merged_prs(monkeypatch)

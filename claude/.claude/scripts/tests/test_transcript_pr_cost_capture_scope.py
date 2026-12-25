@@ -728,6 +728,20 @@ class TestBranchNamesAndPrTargetsOfALookup:
         assert _branches_asked(call_log) == []
         assert not _ledger_path_of(root).exists()
 
+    def test_a_read_run_lists_two_uncaptured_merged_prs_without_a_gh_pr_view_call(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
+            _branch_turn("feature-a"), _branch_turn("feature-b"),
+        ])
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"), _merged_pr(2, "feature-b"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
+
+        assert _listed_pr_numbers(capsys.readouterr().out) == [1, 2]
+        assert _gh_pr_view_calls(call_log) == []
+
     def test_a_read_run_with_a_pr_target_lists_the_same_uncaptured_prs_as_one_without(
         self, tmp_path, monkeypatch, capsys,
     ):
