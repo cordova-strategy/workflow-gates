@@ -1902,8 +1902,6 @@ def _give_reviewer_usage(scenario: Path, usage: dict) -> None:
 
 
 class TestExecuteRunReviewerUsage:
-    """A run's record carries its reviewer's usage whether or not the run passes its checks."""
-
     @pytest.mark.parametrize(
         ("timed_out", "status", "missing_reason"),
         [

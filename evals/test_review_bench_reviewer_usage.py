@@ -1,4 +1,3 @@
-"""Tests for evals/review_bench/reviewer_usage.py, over transcripts each case writes."""
 from __future__ import annotations
 
 import json
@@ -20,14 +19,12 @@ _TOOL_RESULT_RECORD = {"type": "user", "message": {"content": [{"type": "tool_re
 
 @pytest.fixture
 def session_jsonl(tmp_path: Path) -> Path:
-    """A session transcript path beside an empty `subagents/` directory."""
     session_jsonl = tmp_path / "session-1.jsonl"
     subagent_transcript_path(session_jsonl, "agent-1.jsonl").parent.mkdir(parents=True)
     return session_jsonl
 
 
 def _write_transcript(path: Path, *entries: dict | bytes, tail: bytes = b"") -> None:
-    """One newline-terminated line per entry (bytes verbatim), then `tail` unterminated."""
     lines = (entry if isinstance(entry, bytes) else json.dumps(entry).encode() for entry in entries)
     path.write_bytes(b"".join(line + b"\n" for line in lines) + tail)
 
@@ -134,7 +131,6 @@ class TestReviewerUsageTotals:
 
 
 def _turn_lacking(*key_path: str) -> dict:
-    """A usable turn's record with the key at `key_path` removed."""
     record = usage_record("req_1", token_usage())
     holder = record
     for key in key_path[:-1]:

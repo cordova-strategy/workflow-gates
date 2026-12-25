@@ -1767,12 +1767,12 @@ class TestRenderBenchAgent:
                 "tools: Read, Grep, Glob\nunheard-of-key: 1\n", r"disallowed key\(s\) \['unheard-of-key'\]",
                 id="invented key",
             ),
-            # The key's text is an allowed one, but loading the block merges `hooks` into the top level.
+            # The key's text is an allowed one, but PyYAML merges `hooks` into the top level when it loads the block.
             pytest.param(
                 "tools: Read, Grep, Glob\n!!merge effort: {hooks: {}}\n",
                 r"not a string scalar, tagged \['tag:yaml\.org,2002:merge'\]", id="merge-tagged allowed key",
             ),
-            # The key is a mapping that carries the string tag, and it loads as `hooks`.
+            # PyYAML loads this key as `hooks`.
             pytest.param(
                 "tools: Read, Grep, Glob\n? !!str {=: hooks}\n: {}\n",
                 r"not a string scalar, tagged \['tag:yaml\.org,2002:str'\]", id="string-tagged mapping key",

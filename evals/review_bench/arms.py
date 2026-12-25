@@ -63,16 +63,6 @@ FUNCTION_CONTEXT_CLAUSE = (
 class ArmSnapshotError(ValueError):
     """Raised when a production agent file fails one of the renderers' loud-failure checks.
 
-    The checks are:
-    - The file is not valid UTF-8.
-    - The frontmatter cannot be split or parsed.
-    - The closing `---` is not alone on its line.
-    - The production `tools:` lacks an ARM_TOOLS entry.
-    - The rendered frontmatter does not read back as the bench's name, model and tools.
-    - The rendered frontmatter has a key that is not a scalar tagged as a string.
-    - The rendered frontmatter repeats a key, or holds one outside _ALLOWED_FRONTMATTER_KEYS.
-    - For the function-context arm, the lens's read clause does not match exactly once.
-
     Every message is prefixed with the agent name.
     """
 
@@ -124,11 +114,11 @@ def _check_rendered_frontmatter(frontmatter: str, agent_name: str) -> None:
 
 def _check_frontmatter_keys(frontmatter: str, agent_name: str) -> None:
     """`frontmatter` must already load as a mapping."""
-    # Read as a node tree because a loaded mapping hides a repeated key. Which of two equal keys
+    # Read as a node tree because the mapping PyYAML loads hides a repeated key. Which of two equal keys
     # Claude Code keeps is unverified, so a repeat is refused.
     key_nodes = [key_node for key_node, _value_node in yaml.compose(frontmatter, Loader=yaml.SafeLoader).value]
-    # A key tagged `!!merge` merges its value into the top level on load, whatever the key's text.
-    # A mapping tagged `!!str` that holds a `=` key loads as that key's value.
+    # PyYAML's `SafeConstructor.flatten_mapping` merges a `!!merge` key's value into the top level, whatever the key's text.
+    # `SafeConstructor.construct_scalar` loads a mapping tagged `!!str` that holds a `=` key as that key's value.
     refused_key_tags = sorted({
         node.tag for node in key_nodes
         if not isinstance(node, yaml.ScalarNode) or node.tag != yaml.resolver.BaseResolver.DEFAULT_SCALAR_TAG
@@ -172,11 +162,8 @@ def _join_agent_text(frontmatter: str, body: str) -> str:
 
 
 def render_bench_agent(agent_name: str, production_text: str) -> str:
-    """Render the bench copy of any agent file, in or outside the lens set, with the body unchanged.
-
-    Every refusal concerns the frontmatter or its closing line, so a caller may change
-    the body before or after rendering. Raises ArmSnapshotError for that class's
-    frontmatter, tools and closing-line failures.
+    """A caller may change the body before or after rendering.
+    Raises ArmSnapshotError when a frontmatter, tools or closing-line check fails.
     """
     try:
         frontmatter, body = _split_frontmatter(production_text)
@@ -207,7 +194,7 @@ def render_arm_agent(arm: str, lens: str, *, agents_dir: Path = AGENTS_DIR) -> s
     """Render one lens's `bench-<lens>.md` text for `arm` from its
     production agent file under `agents_dir`.
 
-    Raises ArmSnapshotError for the failures that class lists.
+    Raises ArmSnapshotError when a check on the file or the rendered text fails.
     """
     if arm not in KNOWN_ARMS:
         raise ValueError(f"unknown arm {arm!r}, expected one of {sorted(KNOWN_ARMS)}")

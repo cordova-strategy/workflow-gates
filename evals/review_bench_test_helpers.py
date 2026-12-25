@@ -1,4 +1,4 @@
-"""Transcript records, record shapes, transcript paths and usage-field helpers that review bench test files share."""
+"""Helpers that review bench test files share."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,7 +21,6 @@ def subagent_transcript_path(session_jsonl: Path, name: str) -> Path:
 def token_usage(
     *, input_tokens: int = 1, output_tokens: int = 1, cache_read: int = 1, cache_write_5m: int = 1, cache_write_1h: int = 1,
 ) -> dict:
-    """A transcript record's `usage` block."""
     return {
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -32,7 +31,6 @@ def token_usage(
 
 
 def usage_record(request_id: str, usage: object) -> dict:
-    """One assistant record of the API call `request_id`."""
     return {
         "type": "assistant", "requestId": request_id,
         "message": {"model": "claude-sonnet-5", "content": [], "usage": usage},

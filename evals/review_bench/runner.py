@@ -277,16 +277,14 @@ class RunRecord:
     attempts: int = 1
     # Why the run is missing, beyond missing_reason's category; None for an ok run.
     missing_detail: str | None = None
-    # The dispatched reviewers' own turns and tokens, read from their transcripts
-    # (reviewer_usage.ReviewerUsage), separate from the stream's result-event figures above.
+    # `reviewer_usage.extract_reviewer_usage` reads these from the reviewers' own transcripts, not from the stream's result event.
     reviewer_turns: int | None = None
     reviewer_input_tokens: int | None = None
     reviewer_output_tokens: int | None = None
     reviewer_cache_read_tokens: int | None = None
     reviewer_cache_write_5m_tokens: int | None = None
     reviewer_cache_write_1h_tokens: int | None = None
-    # Why the six values above are None. None when they are set, on a judge's record,
-    # or on a record written before this field existed.
+    # None when the six counts above are set, on a judge's record, and on a loaded record that lacks the key.
     reviewer_usage_missing_cause: str | None = None
 
     def to_dict(self) -> dict:
@@ -299,7 +297,6 @@ class RunRecord:
         data["out_of_session_paths"] = tuple(data.get("out_of_session_paths") or ())
         # A record without over_read_cap defaults it to False.
         data["over_read_cap"] = data.get("over_read_cap", False)
-        # cost, token, attempts, missing_detail, and reviewer_* keys are optional and take the dataclass defaults.
         return cls(**data)
 
 
@@ -604,8 +601,8 @@ def _sum_optional(values: Sequence[int | float | None]) -> int | float | None:
 
 
 def _combine_reviewer_usage(records: Sequence[RunRecord]) -> dict:
-    """The ReviewerUsage fields over every attempt. Unlike the stream's figures, a count is None
-    when any attempt's is None. A killed attempt that has counts adds only what reached its transcript."""
+    """Unlike the stream's figures, a count is None when any attempt's is None.
+    A killed attempt that has counts adds only what reached its transcript."""
     combined: dict = {}
     for usage_field in fields(ReviewerUsage):
         values = [getattr(record, usage_field.name) for record in records]

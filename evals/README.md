@@ -1111,7 +1111,8 @@ harness's own import closure, both arm directories, the judge agent files,
 The import closure is walked from `runner`, `adjudicate` and `analysis`, so
 edits to `run_review_bench.py` and the `mine_*.py` miners after freeze go
 undetected. Edits to `transcript_analysis/pricing.py` after a freeze also go
-undetected, although they can change a run's recorded turns and tokens.
+undetected, although they can change a run's recorded reviewer turns and
+reviewer token counts.
 `analysis.GATING_RULE` is in the closure and is the authority for
 gate membership, so editing it after freeze changes the manifest. `freeze`
 prints each gate's fixture and defect counts, and names any gate below

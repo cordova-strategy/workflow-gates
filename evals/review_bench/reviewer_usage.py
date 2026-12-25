@@ -1,9 +1,6 @@
 """What a run's dispatched reviewers spent, read from their own transcripts:
 turns and the five token classes `pricing` counts.
 
-Every transcript in the run's `subagents/` directory counts, and the dispatcher's
-own does not. A run whose transcripts are missing or cannot all be trusted carries
-no counts. It carries a fixed cause name, or an exception's type name, instead.
 Output counts are summed as the transcript records give them and are not verified
 to be each call's final count.
 """
@@ -54,7 +51,6 @@ def is_synthesized_record(record: dict) -> bool:
 
 
 def _read_records(transcript: Path) -> list[dict]:
-    """Every line's object. A torn last line, one with no newline that does not parse, is skipped."""
     lines = transcript.read_bytes().split(b"\n")
     records: list[dict] = []
     for line_index, line in enumerate(lines):
@@ -74,7 +70,6 @@ def _read_records(transcript: Path) -> list[dict]:
 
 
 def _turn_token_counts(turn: dict) -> tuple[int, int, int, int, int]:
-    """One turn's input, output, cache read, 5-minute cache write and 1-hour cache write counts."""
     # The merge treats each record with no requestId as its own turn, so one API call could count several times.
     if not turn.get("requestId"):
         raise _UntrustedTranscript(CAUSE_MISSING_REQUEST_ID)
@@ -115,8 +110,7 @@ def _sum_reviewer_turns(subagent_dir: Path) -> ReviewerUsage:
 
 
 def extract_reviewer_usage(session_jsonl: Path | None) -> ReviewerUsage:
-    """The turns and token counts of every reviewer the session dispatched. Pass None
-    for a run that left no session transcript. A bad transcript never raises."""
+    """Pass None for a run that left no session transcript. A bad transcript never raises."""
     if session_jsonl is None:
         return ReviewerUsage(reviewer_usage_missing_cause=CAUSE_NO_SESSION_TRANSCRIPT)
     try:

@@ -264,6 +264,8 @@ Rows 8 to 15, 17 to 21, 27, 29, 33 and 35 hold evidence for the study design, an
 79. The hold comment is posted on #1114. It says that #1712 lists #1114's baseline as a blocker, that only the study's campaign waits for it, and that the smoke run does not. `[verified: gh issue view 1114, as review round 7's product reviewer read it]` That the engineer approved its text before it was posted is the posting session's report. `[unverified]` anchors: row40
 80. A mapping used as a key gets past a check of the key's tag alone. `!!str {=: hooks}` has the plain-string tag, and PyYAML loads it as the top-level key `hooks`. An untagged mapping key fails to load at all, so the unreadable-frontmatter refusal stops it first. `[verified: yaml.compose and yaml.safe_load run on both shapes]` anchors: row75
 81. The helper module holds a fifth function, `subagent_transcript_path`, which the reviewer-usage and runner test files import. It keeps the `subagents/` layout that this PR's new test code relies on in one place. A code-review fix decided after row 73's check adds it, so this row was written before the function existed. `[unverified]` anchors: row64, row73
+82. Dropping the requirement that the `from_dict` comment listing the optional keys cover the cause field stays in this plan's scope. `[engineer-verified: "Keep the deletion (Recommended)"]` anchors: root
+83. Narrowing the `evals/README.md` sentence to a run's recorded reviewer turns and reviewer tokens stays in this plan's scope. `[engineer-verified: "Keep the narrower claim (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -280,10 +282,9 @@ These are PR 1's files. None is stowed onto a contributor's machine. One `code-w
   - `RunRecord` gains the seven fields, each defaulting to None. A comment on the cause field says when it is None: the values are set, the record is a judge's, or it was written before the field existed.
   - `execute_run` fills them whether or not the run passes its validity checks.
   - `combine_attempt_records` combines them over the dataclass's own field list, so none can be left out. It sums the six counts and keeps the first cause.
-  - The `from_dict` comment that lists the optional keys covers the cause field too.
   - `extract_final_text` and `extract_assistant_efforts` call `is_synthesized_record` in place of their own checks.
 - `evals/review_bench/adjudicate.py`: extract `run_judge_and_clean_up` from the two copies in `run_defect_judges`.
-- `evals/README.md`: in the review bench's "Frozen conditions and invalidation" section, say that edits to `transcript_analysis/pricing.py` after a freeze also go undetected, although they can change a run's recorded turns and tokens.
+- `evals/README.md`: in the review bench's "Frozen conditions and invalidation" section, say that edits to `transcript_analysis/pricing.py` after a freeze also go undetected, although they can change a run's recorded reviewer turns and reviewer tokens.
 
 **Tests and the file-size table:**
 

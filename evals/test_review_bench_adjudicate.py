@@ -3289,8 +3289,6 @@ class TestRunDefectJudgesEnvironmentChecks:
 
 
 class TestRunDefectJudgesCleanUp:
-    """Each judge runs through the caller's launch, write-ahead recorded first, and leaves nothing behind."""
-
     def test_both_judges_launch_recorded_and_delete_their_directory_and_session_store(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
