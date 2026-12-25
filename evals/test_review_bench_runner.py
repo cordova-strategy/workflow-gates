@@ -32,6 +32,7 @@ from review_bench.defects import ConfirmedDefect
 from review_bench_test_helpers import (
     API_ERROR_RECORD_FIELDS,
     expected_usage_fields,
+    set_call_usage,
     subagent_transcript_path,
     token_usage,
     usage_fields,
@@ -1896,8 +1897,7 @@ def _give_reviewer_usage(scenario: Path, usage: dict) -> None:
     records = [json.loads(line) for line in subagent_jsonl.read_text().splitlines()]
     for record in records:
         if record["type"] == "assistant":
-            record["requestId"] = "req_1"
-            record["message"]["usage"] = usage
+            set_call_usage(record, "req_1", usage)
     subagent_jsonl.write_text("".join(json.dumps(record) + "\n" for record in records))
 
 

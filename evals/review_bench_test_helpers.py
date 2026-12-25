@@ -30,11 +30,14 @@ def token_usage(
     }
 
 
+def set_call_usage(record: dict, request_id: str, usage: object) -> dict:
+    record["requestId"] = request_id
+    record["message"]["usage"] = usage
+    return record
+
+
 def usage_record(request_id: str, usage: object) -> dict:
-    return {
-        "type": "assistant", "requestId": request_id,
-        "message": {"model": "claude-sonnet-5", "content": [], "usage": usage},
-    }
+    return set_call_usage({"type": "assistant", "message": {"model": "claude-sonnet-5", "content": []}}, request_id, usage)
 
 
 def expected_usage_fields(
