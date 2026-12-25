@@ -5140,13 +5140,27 @@ def test_boot_history_times_do_not_depend_on_the_ambient_timezone(monkeypatch):
 # --details: CLI
 # ---------------------------------------------------------------------------
 
-def test_main_json_details_prints_the_detail_fields(tmp_path, monkeypatch, capsys):
+def _point_main_at_a_config_dir(tmp_path: Path, monkeypatch) -> Path:
     config_dir_path = tmp_path / "config"
     (config_dir_path / "sessions").mkdir(parents=True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir_path))
     monkeypatch.setenv(_mod._FIND_ROOT_ENV_VAR, str(tmp_path / "home"))
+    return config_dir_path
+
+
+def test_main_json_details_prints_the_detail_fields(tmp_path, monkeypatch, capsys):
+    _point_main_at_a_config_dir(tmp_path, monkeypatch)
     assert _mod.main(["--json", "--details"]) == 0
     assert set(json.loads(capsys.readouterr().out)) == _DOCUMENT_KEYS | {"boot_history"}
+
+
+def test_main_json_without_details_prints_no_detail_field(tmp_path, monkeypatch, capsys):
+    config_dir_path = _point_main_at_a_config_dir(tmp_path, monkeypatch)
+    _write_session(config_dir_path, "s1", str(tmp_path))
+    assert _mod.main(["--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert set(document) == _DOCUMENT_KEYS
+    assert [set(session) for session in document["sessions"]] == [_SESSION_KEYS]
 
 
 def test_main_details_without_json_is_a_usage_error(monkeypatch, capsys):

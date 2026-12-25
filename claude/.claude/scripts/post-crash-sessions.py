@@ -16,7 +16,9 @@ stdout/stderr. Five evidence sources are cross-referenced per session id:
      */*/subagents/*.jsonl) — resolves whether a session id has any
      transcript at all, and supplies its cwd/gitBranch/last-activity.
      With --details it also supplies the session's name, Remote Control id,
-     branches (workflow-agent transcripts too) and last work time (_post_crash_transcript.py).
+     branches and last work time. _post_crash_transcript.py reads these.
+     Of these, only branches also draws on subagent transcripts. Those
+     include workflow-agent transcripts.
   D. capture-session-id.sh's <config-dir>/sessions/<pid> bare lookup files —
      a session_id/pid mapping written at every SessionStart/SubagentStart
      and never swept on a clean exit. Admitted as evidence only when the
