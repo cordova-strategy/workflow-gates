@@ -64,7 +64,7 @@ python3 ~/.claude/scripts/transcript-analysis.py correction-labels report <file>
 python3 ~/.claude/scripts/transcript-analysis.py correction-labels report <file>... --page <K>
 ```
 
-Show the counts from the `--page 0` run first, then the leads as the engineer asks, page by page from `--page 1` up to the page that ends at the lead total. A lead names its unit's problems, so a unit the engineer has seen as a lead is no longer blind in a later check. The script still prints leads on `--page 1` or a bare `report`, so keeping the counts first is the session's to do. The output has these parts after the notice:
+Show the counts from the `--page 0` run first, then the leads as the engineer asks, page by page from `--page 1` up to the page that ends at the lead total. A lead names its unit's problems, so a unit the engineer has seen as a lead is no longer blind in Step 4's `sample`. The script still prints leads on `--page 1` or a bare `report`, so keeping the counts first is the session's to do. The output has these parts after the notice:
 
 - a batches line, which carries the over-long and duplicate line counts;
 - a `units:` line, which counts labelled units (`cannot_judge` among them) and unlabelled ones, and an `acts:` line, which counts the labelled units other than `cannot_judge`;
