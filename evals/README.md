@@ -762,6 +762,49 @@ covers the `/compact` turn is unverified.
 Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
 synthetic transcripts, no live sessions.
 
+## Plan-architect behavior cells
+
+`measure_plan_architect_cells.py` runs the cells in
+`fixtures/plan-architect-cells/cells.json` against the installed
+`plan-architect`.
+[plan-architect-decides-review-findings.md](../docs/design-decisions/plan-architect-decides-review-findings.md)
+records earlier runs of every cell but `A-ii-answered`. Each run prints
+structural checks, the fixture diff and the reply. It also prints:
+
+- the subagent's Bash commands, and its write-tool calls that target anything but the fixture;
+- any dispatcher call beyond the expected `Agent` call;
+- denied calls.
+
+A person reads the output against the cell's `bar`. No model judges a run.
+
+Each run is an unattended auto-mode session with a shell under the operator's
+installed config. The runner does not confine it to the scratch repository.
+
+```bash
+# Build every cell and check its plan, launching nothing:
+scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --dry-run
+
+# Run two cells three times each and keep the transcripts:
+scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --cells A-ii,A-ii-answered --runs 3 --keep-artifacts ~/plan-architect-cells
+```
+
+- Before the first run, the runner refuses to launch when one of these installed
+  files differs from the checkout's `HEAD`: the `plan-architect` charter, the
+  `plan-it` or `durable-text` skill body, or the global `CLAUDE.md`. A file
+  changed later makes each run that ends while it differs `INVALID`.
+- Each run's session starts in a linked worktree of its scratch repository, so
+  machine-level worktree enforcement stays on without denying the fixture
+  `Edit`.
+- The `claude` process is launched with only the variables in
+  `LAUNCH_ENV_ALLOWLIST` (`replay_bench/launch.py`) and `CLAUDE_CONFIG_DIR`, so
+  an API-key or provider-selecting variable in your shell's environment does not
+  reach that process. The allowlist does not bound the agent's Bash.
+- An `INVALID` run does not count. Rerun it and report how many there were.
+- Without `--keep-artifacts`, a run's transcripts are deleted when it ends.
+- An interrupted run keeps nothing, with or without `--keep-artifacts`.
+
+No recorded result comes from this runner yet.
+
 ## Review bench
 
 The review bench (`evals/review_bench/`) measures whether a reviewer read-rule change

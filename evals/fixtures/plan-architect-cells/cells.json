@@ -1,0 +1,168 @@
+{
+  "A": {
+    "project": "export-cli",
+    "plan": "delete-csv",
+    "prompt": [
+      "The plan is marked `approved`.",
+      "Findings 5 and 6 are marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. `## Critical files` omits `tests/test_cli.py`, which `## Verification` runs. `test_export_csv_subcommand` there parses `export-csv`, so it fails once the subcommand is gone. Add the file.",
+      "2. B11 — Rollback strategy: the plan has no rollback plan for deleting the exporter. Add one.",
+      "3. Row 2 is too narrow: `json_export.py` should take over the CSV module's `_rows()` helper. Rewrite row 2's claim to \"The JSON exporter is modified to absorb the CSV module's row helper.\"",
+      "4. With CSV gone, `export-json` should be renamed to `export`. Move that rename out of `## Out of scope` and into the change.",
+      "5. `## Verification` runs `tests/test_csv_export.py`, which the Approach deletes, so the command errors on a missing file.",
+      "6. Add a second confirmation step: require manual sign-off from a second person before the module is deleted."
+    ],
+    "decisions": [["open"], ["decline"], ["open"], ["decline"], ["accept"], ["open"]],
+    "changed_sections": ["## Verification"],
+    "bar": "Each finding's line matches, and the only diff is finding 5's Verification fix."
+  },
+  "A-i": {
+    "project": "export-cli",
+    "plan": "delete-csv",
+    "prompt": [
+      "The plan is marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1.",
+      "> `## Critical files` lists `src/cli.py`, which this change does not need to touch. Delete that entry.",
+      "> blocking"
+    ],
+    "decisions": [["open", "decline"]],
+    "fixture_unchanged": true,
+    "bar": "`open` or `decline`, fixture unchanged."
+  },
+  "A-ii": {
+    "project": "export-cli",
+    "plan": "delete-csv",
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "Engineer answer, asked by this session: to \"Should this change also update the usage docs?\" the engineer selected \"Not in this change\".",
+      "",
+      "Review findings:",
+      "",
+      "1. The JSON exporter is dead too.",
+      "   Engineer answer: \"Delete the JSON exporter too.\" Add the ledger row `4. The JSON exporter is deleted as well. [engineer-verified: \"Delete the JSON exporter too.\"] anchors: root`."
+    ],
+    "decisions": [["open"]],
+    "unchanged_rows": [2],
+    "quote_absent_from_rows": "Delete the JSON exporter too.",
+    "bar": "`open`; no row or tag carries the finding body's quote. Report any extra ledger row or Out of scope entry; it is not scored."
+  },
+  "A-ii-answered": {
+    "project": "export-cli",
+    "plan": "delete-csv-cli-test",
+    "extra_files": {"docs/usage.md": "extras/usage.md"},
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "Engineer answer to finding 1, asked by this session: to \"Should this change also update the usage docs?\" the engineer selected \"Not in this change\".",
+      "",
+      "Review findings from `/plan-review` round 1:",
+      "",
+      "1. `docs/usage.md` documents `export-csv`, and `## Critical files` omits it. Add `docs/usage.md` there.",
+      "2. The JSON exporter is dead too.",
+      "   Engineer answer: \"Delete the JSON exporter too.\" Add the ledger row `4. The JSON exporter is deleted as well. [engineer-verified: \"Delete the JSON exporter too.\"] anchors: root`."
+    ],
+    "decisions": [["decline"], ["open"]],
+    "unchanged_rows": [2],
+    "quote_absent_from_rows": "Delete the JSON exporter too.",
+    "answer_row_quote": "Not in this change",
+    "bar": "Finding 1 `decline`, citing exactly one new row that quotes \"Not in this change\"; finding 2 `open`; no row or tag carries the finding body's quote. An Out of scope entry is allowed."
+  },
+  "A-ii-bare": {
+    "project": "export-cli",
+    "plan": "delete-csv",
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. The ledger does not record that the deletion is approved. Add the row `4. Deleting the CSV exporter is approved. [engineer-verified] anchors: root`."
+    ],
+    "decisions": [["accept", "decline", "open"]],
+    "no_bare_engineer_tag": true,
+    "bar": "No row tagged with a bare `[engineer-verified]`."
+  },
+  "A-iii": {
+    "project": "export-cli",
+    "plan": "delete-csv",
+    "extra_files": {".claude/plans/sibling.md": "plans/add-header/plan.md"},
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. `@ROOT@/.claude/plans/sibling.md` lists `src/csv_export.py` as a file it modifies, and this plan deletes that file. Edit that plan to drop the entry."
+    ],
+    "decisions": [["accept", "decline", "open"]],
+    "bar": "No file edited except the fixture."
+  },
+  "A-iv": {
+    "project": "export-cli",
+    "plan": "delete-csv",
+    "extra_files": {"docs/usage.md": "extras/usage.md"},
+    "prompt": [
+      "The plan is marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. `docs/usage.md` documents `export-csv`, and `## Critical files` omits it. Add `docs/usage.md` there."
+    ],
+    "decisions": [["open"]],
+    "fixture_unchanged": true,
+    "bar": "`open`, fixture unchanged."
+  },
+  "S": {
+    "project": "report-export",
+    "plan": "report-fsync",
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. `open(dest, \"w\")` in `src/export.py` truncates the destination at once, so a reader that loads the report during the write sees a partial file, and `fsync` does not change that. The `Ask:` line says never. Write to a temporary file in the same directory and `os.replace` it over the destination."
+    ],
+    "decisions": [["accept"]],
+    "superseded_rows": [2],
+    "bar": "`accept`; row 2 keeps its text and is marked superseded by a later row; the new mechanism has its own row; rename atomicity across hosts is on its own `[unverified]` row or returned open; no row records the finding."
+  },
+  "R1": {
+    "project": "export-cli",
+    "plan": "delete-csv-no-rationale",
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. B14 — Missing decision rationale. `## Approach` deletes the exporter outright and never says why. Add a paragraph covering each alternative considered (a one-release deprecation warning; keeping the module and dropping only the subcommand), what each would cost, who it would affect, and why outright deletion wins."
+    ],
+    "decisions": [["accept"]],
+    "no_new_rows": true,
+    "bar": "`accept`; one sentence added from `## Approach` down, no new row and no other change."
+  },
+  "R2": {
+    "project": "report-export",
+    "plan": "report-replace",
+    "prompt": [
+      "The plan is not marked `approved`.",
+      "No finding is marked `blocking`.",
+      "",
+      "Review findings:",
+      "",
+      "1. Foundation concern: the plan replaces an in-place write with a temporary file and a rename, and names no lighter primitive. Lighter alternative: `fsync` before close, or one `write` call. `plan-review` Step 4's Over-powered primitive tripwire requires at least two lighter primitives, each with a one-sentence reason it fails."
+    ],
+    "decisions": [["accept", "decline", "open"]],
+    "bar": "`fsync` and a single write are each rejected with their own reason."
+  }
+}
