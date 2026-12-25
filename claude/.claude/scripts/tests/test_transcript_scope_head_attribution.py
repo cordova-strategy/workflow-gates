@@ -376,7 +376,6 @@ class TestTheFolderNamedForABranchFirstRecordedInTheMainCheckout:
     def test_a_head_turn_in_the_folder_named_for_another_branch_stays_out_though_its_neighbours_carry_the_branch(
         self, other_branch_turns,
     ):
-        """Two visits to that worktree, each arriving with the branch's tag carried in."""
         other_folder = f"{_REPO}/.claude/worktrees/{_OTHER_BRANCH}"
         records = [
             *other_branch_turns,

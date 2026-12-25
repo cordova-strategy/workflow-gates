@@ -20,8 +20,7 @@ BranchHomes = dict[str, str | None]
 
 
 class AncestorCwdScope(NamedTuple):
-    """The project-dir names to read under per-record filtering, that filter, and what the reader keeps about each
-    session before filtering it."""
+    """The project-dir names to read under per-record filtering, and that filter."""
 
     slugs: frozenset[str]
     record_in_repo: Callable[[dict], bool]
@@ -91,8 +90,8 @@ def head_turn_ran_in_branch_checkout(turn_cwd: str | None, branch: str, branch_h
     if turn_checkout is None:
         return turn_path.is_relative_to(home_checkout or branch_home)
     if home_checkout is None:
-        # A home outside every worktrees folder gives the branch the folder named for it in the main checkout. A home
-        # below that checkout's root does not show where the root is, so the turn's path names it.
+        # A home at or under the main checkout, outside every worktrees folder, gives the branch the folder named for
+        # it there. A home below that checkout's root does not show where the root is, so the turn's path names it.
         return home_path.is_relative_to(turn_checkout) and turn_path.is_relative_to(
             PurePosixPath(turn_checkout, ".claude", "worktrees", branch)
         )

@@ -98,7 +98,7 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 
 - The default scope of `fail-seq`, `subagents`, `pr-link` and the other commands that read every declared account union all config dirs in `~/.claude/transcript-config-dirs`. `docs/transcript-analysis.md`'s "Corpus scope: the declared-roots file" section lists the narrowed commands, which read the active account unless `--this-repo` or `--all-accounts` widens them.
 - Redaction differs by subcommand. Treat a subcommand's output as unredacted unless `docs/transcript-analysis.md` documents its redaction.
-- `--branches` matches the attributed branch (`docs/transcript-analysis.md`), not project dir or root. `commit-gate` and `rearm-backtest` match the raw tag. Roots pool same-named branches with no per-account signal.
+- `--branches` matches the attributed branch (`docs/transcript-analysis.md`) by name only, so a same-named branch in any project or account in scope matches. `commit-gate` and `rearm-backtest` match the raw tag.
 - Treat the sequence view as the primary read; the aggregate rate is corroborating. The `N failed` count is a coarse proxy: it matches any `N failed` in tool output, including pre-existing failures and intentional baseline runs. A failing run redirected to a file reads as 0. Each Bash search of a log whose path names the test runner as a word counts as a run.
 - Subagent (`isSidechain`) turns are excluded from `fail-seq` and `struggle` — reviewer, `Explore`, and `code-writer` agents are not the debugging surface these subcommands measure.
 - Durations from `duration` are wall-clock dominated by idle gaps. Look at `Active(min)`, not `Span(min)`.

@@ -405,7 +405,7 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
   - A session transcript is gone: a skill's list gets shorter.
   - A dispatch transcript is gone: a skill's summed `agents` falls.
   - The re-run scope is narrower: both.
-  - A later record on another branch takes a `HEAD` round back from the row's branch: a skill's list gets shorter. This does not happen when the row's branch is recorded on both sides of the round in the round's own directory.
+  - A second branch recorded later takes a `HEAD` round back from the row's branch: a skill's list gets shorter. This does not happen when the row's branch is recorded on both sides of the round in the round's own directory.
 
   A later session that adds rounds raises the round count and lowers neither figure, so this check never refuses it.
 - Otherwise allowed. A higher N `rule` that is not comparable with P's is allowed whatever its counts.
@@ -434,7 +434,7 @@ Each `<reason>` has a next step, and none is a hand edit (see "Data"). The `--fo
 - `this branch has no local transcript activity in this run's scope`: either the sessions aged out or ran on another machine, so a re-capture here would understate the scalars too and the captured row should stay, or this run's scope is narrower than the original capture's. For a row whose `capture_scope` is empty, `--projects '*'` reproduces the original scan only after a bare original run, and a row from any other run needs that run's flags repeated. For a row recorded with explicit scope flags, repeat them.
 - `this checkout does not record review rounds`: update to a checkout that does.
 - `this checkout's round rule is older than the captured row's`: update this checkout.
-- `the new cell shows fewer rounds or agents for a skill under a comparable round rule`: keep the row unless this run's scope is narrower than the original capture's; then repeat its flags. Keep the row also when a later record on another branch caused this, which can happen with every transcript present (see "Detached-`HEAD` attribution" in [`docs/transcript-analysis.md`](transcript-analysis.md)). For a row whose `capture_scope` is empty, `--projects '*'` reproduces the original scan only after a bare original run, and a row from any other run needs that run's flags repeated.
+- `the new cell shows fewer rounds or agents for a skill under a comparable round rule`: keep the row unless this run's scope is narrower than the original capture's; then repeat its flags. Keep the row also when a second branch recorded later caused this, which can happen with every transcript present (see "Detached-`HEAD` attribution" in [`docs/transcript-analysis.md`](transcript-analysis.md)). For a row whose `capture_scope` is empty, `--projects '*'` reproduces the original scan only after a bare original run, and a row from any other run needs that run's flags repeated.
 
 ### Comparing rows across rate stamps
 

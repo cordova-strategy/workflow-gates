@@ -470,9 +470,7 @@ def _signed_turn(
 class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
     """One session opens on the default branch (a plan-review round and an architect
     dispatch whose subagent file holds a prefix turn, a post-boundary turn tagged
-    `main` and a turn tagged with a foreign branch), enters feature-x, records
-    detached-HEAD turns in feature-x's checkout (a ready-for-review round and a
-    reviewer spawn) and one in that checkout's parent directory, and later
+    `main` and a turn tagged with a foreign branch), enters feature-x, and later
     records a turn back on `main`. Every priced record carries a distinct
     power-of-two output-token count. Each consumer reports which records it put
     under feature-x; any record two consumers both observe must land on the same

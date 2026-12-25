@@ -764,7 +764,7 @@ def cmd_review_trace(args: argparse.Namespace) -> None:
     surfaces report — only the default timeline and --deny-summary's own
     friction breakout render friction events.
 
-    Branch and model are resolved per event from the record that produced it,
+    Branch and model are resolved per event,
     not from the session's first record: each is the last non-empty value
     carried forward up to that point, so a session that moves from one branch
     (or model) to another attributes each event correctly instead of labelling

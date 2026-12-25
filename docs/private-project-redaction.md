@@ -279,7 +279,7 @@ worked on, so it does not exclude:
   `git worktree list` still lists it.
 
 Both calls apply the "Detached-`HEAD` attribution" block of
-`docs/transcript-analysis.md`, which counts records that carry no branch name
+`docs/transcript-analysis.md`, which counts some `HEAD`-tagged records
 toward the PR's branch.
 This `HEAD` rule changes which records the calls count and not which sessions
 they parse.

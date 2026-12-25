@@ -545,7 +545,7 @@ def compute_review_round_costs(
     round's dollars always land in the branch_totals bucket the round
     itself is keyed to even when the session's own gitBranch changes
     mid-window. A record outside every window still carries forward the
-    last non-empty gitBranch, unaffected by any window. root_idx is None
+    last main-thread branch, unaffected by any window. root_idx is None
     under a single scan root, else the 0-based index into resolved_roots
     the session's own jsonl resolves under (scope._root_index_for_path).
     This keying keeps two different roots' identically-named branches from
