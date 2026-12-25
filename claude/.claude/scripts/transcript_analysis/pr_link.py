@@ -24,10 +24,7 @@ def _pr_link_gh_failure_kind(exc: Exception) -> str:
         return "unparseable gh output"
     if isinstance(exc, subprocess.TimeoutExpired):
         return "timeout"
-    kind = gh_cli._classify_gh_error(getattr(exc, "stderr", None) or "")
-    # _classify_gh_error falls through to "network" for any stderr it does
-    # not recognize, a wrong repo slug included.
-    return "network or unrecognized" if kind == gh_cli._GH_ERROR_KIND_NETWORK else kind
+    return gh_cli._gh_kind_text(gh_cli._classify_gh_error(getattr(exc, "stderr", None) or ""))
 
 
 def _pr_link_report_gh_failure(branch: str, step: str, exc: Exception) -> None:
@@ -57,6 +54,7 @@ def cmd_pr_link(args: argparse.Namespace) -> None:
     author: str = getattr(args, "author", None) or ""
     roots = scope.resolve_scan_roots(args)
     session_iter, scope_label = scope._resolve_project_scope(args, "pr-link", roots=roots)
+    gh_env = gh_cli._environ_without_gh_color_forcing()
 
     branch_models: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for _jsonl, records in session_iter:
@@ -83,9 +81,10 @@ def cmd_pr_link(args: argparse.Namespace) -> None:
                     "gh", "pr", "list", "--head", branch, "--repo", pr_list_repo,
                     "--state", "all", "--json", "number", "--limit", "1",
                 ],
-                capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S,
+                capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S, env=gh_env,
             )
-            prs = json.loads(pr_result.stdout or "[]")
+            # A branch with no PR prints `[]`, so empty output is a failure, not "none".
+            prs = json.loads(pr_result.stdout)
         except (
             subprocess.CalledProcessError, json.JSONDecodeError, OSError, subprocess.TimeoutExpired,
         ) as exc:
@@ -106,7 +105,7 @@ def cmd_pr_link(args: argparse.Namespace) -> None:
                     "gh", "api", *api_host_args, f"repos/{repo}/issues/{pr_number}/comments",
                     "--paginate", "--jq", ".[].user.login",
                 ],
-                capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S,
+                capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S, env=gh_env,
             )
             issue_logins = [ln.strip() for ln in ic.stdout.splitlines() if ln.strip()]
             issue_comments = sum(1 for ln in issue_logins if not author or ln == author)
@@ -116,7 +115,7 @@ def cmd_pr_link(args: argparse.Namespace) -> None:
                     "gh", "api", *api_host_args, f"repos/{repo}/pulls/{pr_number}/comments",
                     "--paginate", "--jq", ".[].user.login",
                 ],
-                capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S,
+                capture_output=True, text=True, check=True, timeout=gh_cli._GH_CALL_TIMEOUT_S, env=gh_env,
             )
             review_logins = [ln.strip() for ln in rc.stdout.splitlines() if ln.strip()]
             review_comments = sum(1 for ln in review_logins if not author or ln == author)

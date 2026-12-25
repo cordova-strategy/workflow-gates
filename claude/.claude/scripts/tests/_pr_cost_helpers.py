@@ -13,6 +13,7 @@ from typing import NamedTuple
 from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost, pr_cost_export, pr_cost_ledger, pricing, review_rounds, scope
 
+from ._gh_lookup_helpers import _AUTH_FAILURE_STDERR, _GRAPHQL_ARGV_PREFIX, _answer_gh_lookup
 from .conftest import _agent_use, _priced, _skill_block, _slash_user, _user_msg, _write_jsonl, _write_subagent_dispatch
 
 # Frozen ledger header lines, oldest first, hand-written: the single test-side source for every older header.
@@ -442,6 +443,9 @@ def _pr_cost_export_args(*, out: str | None, extra_config_dirs: list[str] | None
     })()
 
 
+_EMPTY_PR_VIEW_REPLY = {"commits": [], "reviews": [], "files": []}
+
+
 def _fake_pr_cost_subprocess_run(
     *,
     repo: str = "owner/repo",
@@ -454,6 +458,7 @@ def _fake_pr_cost_subprocess_run(
     gh_auth_status_failure: bool = False,
     gh_repo_view_failure_stderr: str | None = None,
     gh_pr_view_failure_stderr: str | None = None,
+    gh_pr_view_stdout: str | None = None,
     call_log: list[list[str]] | None = None,
     enforce_repo_pin: str | None = None,
     git_tracked: bool = False,
@@ -465,7 +470,7 @@ def _fake_pr_cost_subprocess_run(
     GHE-pinned repo), the git-tracked-ledger check (answers "not a git
     repository" unless git_tracked=True, so --record never trips the
     git-tracked refusal against a tmp_path ledger by default), gh
-    auth/repo-view/pr-list/pr-view, and cat-file --batch-check (answers from
+    auth/repo-view/pr-lookup/pr-view, and cat-file --batch-check (answers from
     local_git_shas). Raises AssertionError on any other command shape, so an
     untested call path fails loud instead of silently returning "".
 
@@ -479,12 +484,12 @@ def _fake_pr_cost_subprocess_run(
     stderr text instead of succeeding (rate-limit/network/auth-shaped
     classification, retry-exhaustion); call_log, when given, collects every
     matched command's argv; enforce_repo_pin, when given, raises
-    AssertionError on any post-resolution `gh pr list`/`gh pr view` call
-    whose argv doesn't carry `--repo <enforce_repo_pin>` contiguously;
-    git_tracked, when True, makes the git-tracked-ledger check answer as if
-    the ledger path sits inside a tracked git working tree; withheld_fields
-    drops those fields from every PR `gh pr list` returns, which models a
-    payload lacking them, whatever the cause.
+    AssertionError on any `gh pr view` call whose argv doesn't carry
+    `--repo <enforce_repo_pin>` contiguously; git_tracked, when True, makes
+    the git-tracked-ledger check answer as if the ledger path sits inside a
+    tracked git working tree; withheld_fields drops those fields from every
+    PR the lookup returns, which models a payload lacking them, whatever the
+    cause.
     """
     merged_prs = merged_prs if merged_prs is not None else []
     enrichment_by_pr = enrichment_by_pr or {}
@@ -514,7 +519,7 @@ def _fake_pr_cost_subprocess_run(
         elif cmd[:2] == ["gh", "auth"]:
             if gh_auth_status_failure:
                 proc.returncode = 1
-                proc.stderr = "error: not logged into any GitHub hosts\n"
+                proc.stderr = f"error: {_AUTH_FAILURE_STDERR}"
             else:
                 proc.stdout = ""
         elif cmd[:3] == ["gh", "repo", "view"]:
@@ -537,28 +542,18 @@ def _fake_pr_cost_subprocess_run(
                 proc.stdout = json.dumps({
                     key: value for key, value in full_payload.items() if key in requested_fields
                 })
-        elif cmd[:3] == ["gh", "pr", "list"]:
-            if enforce_repo_pin is not None and not _argv_carries_repo_pin(cmd, enforce_repo_pin):
-                raise AssertionError(f"gh pr list call missing --repo {enforce_repo_pin!r} pin: {cmd}")
-            requested_fields = set(cmd[cmd.index("--json") + 1].split(",")) if "--json" in cmd else set()
-            listed_prs = []
-            for merged_pr in merged_prs:
-                listed_pr = dict(merged_pr)
-                if "isCrossRepository" in requested_fields:
-                    listed_pr.setdefault("isCrossRepository", False)
-                for withheld_field in withheld_fields:
-                    listed_pr.pop(withheld_field, None)
-                listed_prs.append(listed_pr)
-            proc.stdout = json.dumps(listed_prs)
+        elif cmd[:3] == _GRAPHQL_ARGV_PREFIX:
+            proc = _answer_gh_lookup(cmd, merged_prs, withheld_fields=withheld_fields)
         elif cmd[:3] == ["gh", "pr", "view"]:
             if enforce_repo_pin is not None and not _argv_carries_repo_pin(cmd, enforce_repo_pin):
                 raise AssertionError(f"gh pr view call missing --repo {enforce_repo_pin!r} pin: {cmd}")
             if gh_pr_view_failure_stderr is not None:
                 proc.returncode = 1
                 proc.stderr = gh_pr_view_failure_stderr
+            elif gh_pr_view_stdout is not None:
+                proc.stdout = gh_pr_view_stdout
             else:
-                pr_number = int(cmd[3])
-                proc.stdout = json.dumps(enrichment_by_pr.get(pr_number, {}))
+                proc.stdout = json.dumps({**_EMPTY_PR_VIEW_REPLY, **enrichment_by_pr.get(int(cmd[3]), {})})
         else:
             raise AssertionError(f"unexpected subprocess.run call in pr-cost test: {cmd}")
         if call_log is not None:

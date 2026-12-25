@@ -1,6 +1,6 @@
 """gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size: origin
-host/owner/repo parsing, gh stderr classification, rate-limit backoff, auth preflight, effective-repo pinning, and
-merged/closed PR discovery.
+host/owner/repo parsing, gh stderr classification, rate-limit backoff, auth preflight, effective-repo pinning, the PR
+lookup by branch name or number, and period-cost's PR list.
 
 Imports pr_cost_ledger and redaction by module (attribute access, not by name) -- see scope.py's own top-of-file comment for
 why."""
@@ -18,12 +18,11 @@ from transcript_analysis import pr_cost_ledger, redaction
 
 # The gh-call-level outcomes _gh_call_with_backoff itself returns on an
 # auth-shaped or local-misconfiguration-shaped failure -- never ledger
-# status values; every caller folds them into pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
-# before they reach a row (see pr_cost_ledger.py's status enum).
+# status values (see pr_cost_ledger.py's status enum).
 _GH_CALL_DEGRADED_AUTH = "degraded_auth"
 _GH_CALL_DEGRADED_HOST_MISMATCH = "degraded_host_mismatch"
-# _gh_pr_list's status when gh succeeded but its stdout was not JSON; distinct from every degraded status above
-# and from pr_cost_ledger's status values, so a caller can tell "gh failed" from "gh answered unparseably".
+# _gh_pr_list's status when gh succeeded but its stdout was empty or not JSON; distinct from every degraded status
+# above and from pr_cost_ledger's status values, so a caller can tell "gh failed" from "gh answered unparseably".
 _GH_PR_LIST_UNPARSEABLE = "unparseable_json"
 # gh reads these as auth tokens; a child that must not send an ambient gh token gets an environment without them.
 _GH_TOKEN_ENV_VARS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
@@ -34,9 +33,19 @@ def _environ_without_gh_tokens() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name not in _GH_TOKEN_ENV_VARS}
 
 
+# Either one makes gh color its output even into a pipe, which breaks every JSON read.
+_GH_COLOR_FORCING_ENV_VARS = ("GH_FORCE_TTY", "CLICOLOR_FORCE")
+
+
+def _environ_without_gh_color_forcing(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """A copy of `env`, or of os.environ when `env` is None, without any of _GH_COLOR_FORCING_ENV_VARS."""
+    source = os.environ if env is None else env
+    return {name: value for name, value in source.items() if name not in _GH_COLOR_FORCING_ENV_VARS}
+
+
 _GH_CALL_TIMEOUT_S = 30.0  # Operational default: gh publishes no single
 # per-call timeout recommendation, so this is a considered guess generous
-# enough for one REST round trip, not a network SLA citation. It does not cover
+# enough for one API round trip, not a network SLA citation. It does not cover
 # the bulk `gh pr list`, which has _GH_PR_LIST_TIMEOUT_S.
 _GH_PR_LIST_TIMEOUT_S = 90.0  # Operational default, not vendor-specified: one
 # manual run of `gh pr list --state merged --limit 1000` took about 34 s (the
@@ -54,11 +63,18 @@ _PR_COST_RATE_LIMIT_MAX_ELAPSED_S = 15 * 60  # Operational default, not
 # generous enough to ride out one secondary-rate-limit window. It does not bound
 # the time each gh attempt itself runs.
 _PR_COST_GH_PR_LIST_LIMIT = 1000  # gh pr list's own default (30) silently
-# truncates any larger population with no error. This repo's own population
-# is a few hundred merged PRs; 1000 is a generous fixed ceiling, not a
-# per-run population count -- --limit is a
+# truncates any larger population with no error. A fixed ceiling on
+# period-cost's list, which reports a list that reaches it -- --limit is a
 # pagination bound, not a network timeout, so no vendor citation applies here
 # the way it does to the backoff constants above.
+
+# GitHub ends a GraphQL request after 10 seconds (GitHub docs, "Rate limits and query limits for the GraphQL API").
+# A request for 50 names at 100 PRs per page took 4.96 s. Requests of 1 to 20 fields at 100 PRs each took 1.26 to
+# 4.38 s, the one returning 2,000 PRs 1.82 s, and those fields did not filter by branch name. Smaller requests leave
+# room for a slower repository.
+_GH_LOOKUP_NAMES_PER_REQUEST = 20
+_GH_LOOKUP_PRS_PER_PAGE = 100  # GitHub's documented maximum for `first`
+_GH_LOOKUP_PR_FIELDS = "number headRefName additions deletions changedFiles mergedAt isCrossRepository"
 
 _GIT_REMOTE_ORIGIN_TIMEOUT_S = 10  # Matches this file's other local git
 # calls (_ledger_path_is_git_tracked, _repo_scoped_project_slugs): no
@@ -91,6 +107,8 @@ _GH_AUTH_ERROR_RE = re.compile(r"not logged into|gh auth login|authentication fa
 _GH_HOST_MISMATCH_ERROR_RE = re.compile(r"GH_HOST environment variable", re.IGNORECASE)
 _GH_RATE_LIMIT_ERROR_RE = re.compile(r"rate limit|http\s?429|http\s?403", re.IGNORECASE)
 _GH_RETRY_AFTER_RE = re.compile(r"retry.{0,3}after[:\s]+(\d+)", re.IGNORECASE)
+# Matches the missing-PR text only: "Could not resolve host" is a network failure.
+_GH_PR_NOT_FOUND_ERROR_RE = re.compile(r"Could not resolve to a PullRequest", re.IGNORECASE)
 
 
 def _origin_url_match(url: str) -> re.Match[str] | None:
@@ -235,6 +253,13 @@ _GH_ERROR_KIND_AUTH = "auth"
 _GH_ERROR_KIND_HOST_MISMATCH = "host_mismatch"
 _GH_ERROR_KIND_RATE_LIMIT = "rate_limit"
 _GH_ERROR_KIND_NETWORK = "network"
+_GH_ERROR_KIND_NOT_FOUND = "not_found"
+
+
+def _gh_kind_text(kind: str) -> str:
+    """The text a message prints for a _classify_gh_error kind. Every error text it does not recognize classifies as
+    network, a wrong repo slug included, so that kind does not print as a network failure alone."""
+    return "network or unrecognized" if kind == _GH_ERROR_KIND_NETWORK else kind
 
 
 def _classify_gh_error(stderr: str) -> str:
@@ -246,6 +271,8 @@ def _classify_gh_error(stderr: str) -> str:
         return _GH_ERROR_KIND_HOST_MISMATCH
     if _GH_RATE_LIMIT_ERROR_RE.search(stderr):
         return _GH_ERROR_KIND_RATE_LIMIT
+    if _GH_PR_NOT_FOUND_ERROR_RE.search(stderr):
+        return _GH_ERROR_KIND_NOT_FOUND
     return _GH_ERROR_KIND_NETWORK
 
 
@@ -274,29 +301,25 @@ def _gh_call_with_backoff(
     _PR_COST_RATE_LIMIT_MAX_ELAPSED_S of accumulated backoff sleep time. The
     time each gh attempt runs is not counted. This budget is local to one call
     (attempt, elapsed, and backoff are function-local state) and is not shared
-    across the run. A --record sweep over many PRs can therefore spend up to
-    that budget on each PR in the worst case. An auth-shaped or
-    GH_HOST-mismatch-shaped failure is never retried: gh auth status already
-    ran as a preflight, and a local shell-config mismatch doesn't self-resolve
-    by waiting either way. A `max_attempts` below 1 raises ValueError.
+    across the run. An auth-shaped or GH_HOST-mismatch-shaped failure is never
+    retried: gh auth status already ran as a preflight, and a local
+    shell-config mismatch doesn't self-resolve by waiting either way. A
+    `max_attempts` below 1 raises ValueError.
     `command_name` prefixes every message this function prints. `env` is the
-    child's environment; None inherits this process's. `timeout_s` bounds each
+    child's environment; None means this process's. Either way the child gets
+    it without _GH_COLOR_FORCING_ENV_VARS. `timeout_s` bounds each
     attempt's gh process (None reads _GH_CALL_TIMEOUT_S at call time). A
     timeout counts as a network failure and follows the same attempt limit.
 
     Returns (proc, "") on success. On exhaustion, returns (None, status)
     with status one of _GH_CALL_DEGRADED_AUTH, _GH_CALL_DEGRADED_HOST_MISMATCH,
-    pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT, pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK --
-    callers with no row yet to degrade (repo-identity resolution, discovery)
-    abort the whole run on any non-empty status; per-PR enrichment instead
-    marks that row's own status column (folding _GH_CALL_DEGRADED_AUTH and
-    _GH_CALL_DEGRADED_HOST_MISMATCH into pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
-    there -- see _PR_COST_STATUS_VALUES).
+    pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT, pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK.
     """
     if max_attempts is not None and max_attempts < 1:
         raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
     attempts_allowed = _PR_COST_RATE_LIMIT_MAX_ATTEMPTS if max_attempts is None else max_attempts
     attempt_timeout_s = _GH_CALL_TIMEOUT_S if timeout_s is None else timeout_s
+    child_env = _environ_without_gh_color_forcing(env)
     attempt = 0
     elapsed = 0.0
     backoff = _PR_COST_RATE_LIMIT_MIN_BACKOFF_S
@@ -305,7 +328,7 @@ def _gh_call_with_backoff(
         try:
             proc = subprocess.run(
                 argv, capture_output=True, text=True, timeout=attempt_timeout_s,
-                encoding="utf-8", errors="replace", env=env,
+                encoding="utf-8", errors="replace", env=child_env,
             )
         except (subprocess.TimeoutExpired, OSError):
             kind = _GH_ERROR_KIND_NETWORK
@@ -332,7 +355,10 @@ def _gh_call_with_backoff(
             )
             return None, _GH_CALL_DEGRADED_HOST_MISMATCH
         if attempt >= attempts_allowed or elapsed >= _PR_COST_RATE_LIMIT_MAX_ELAPSED_S:
-            print(f"{command_name}: {label} failed ({kind}), giving up after {attempt} attempt(s)", file=sys.stderr)
+            print(
+                f"{command_name}: {label} failed ({_gh_kind_text(kind)}), giving up after {attempt} attempt(s)",
+                file=sys.stderr,
+            )
             return None, (
                 pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT if kind == _GH_ERROR_KIND_RATE_LIMIT
                 else pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
@@ -341,30 +367,31 @@ def _gh_call_with_backoff(
         # "retry after" hint from gh's own stderr must not let one sleep
         # jump past _PR_COST_RATE_LIMIT_MAX_ELAPSED_S in a single call.
         sleep_for = min(_parse_gh_retry_after_seconds(stderr) or backoff, _PR_COST_RATE_LIMIT_MAX_ELAPSED_S - elapsed)
-        print(f"{command_name}: {label} failed ({kind}), retrying in {sleep_for:g}s (attempt {attempt})...", file=sys.stderr)
+        print(
+            f"{command_name}: {label} failed ({_gh_kind_text(kind)}), retrying in {sleep_for:g}s (attempt {attempt})...",
+            file=sys.stderr,
+        )
         time.sleep(sleep_for)
         elapsed += sleep_for
         backoff *= 2
 
 
-def _pr_cost_abort_on_gh_failure(label: str, degraded: str) -> None:
-    """Print a run-abort message and exit(1) for a gh call that has no row
-    yet to degrade into (repo-identity resolution, or discovery) -- only
-    these two calls abort the whole run; every later per-PR `gh pr view`
-    failure degrades that row's status instead (see _pr_cost_report's main
-    loop). Never echoes gh's own raw stderr text (the underlying diagnostic
-    gh emits, which can itself echo the queried repo verbatim) -- only this
-    module's own `degraded` classification reaches stdout/stderr.
+def _pr_cost_abort_on_gh_failure(label: str, command_name: str = "pr-cost", *, doc_pointer: str = "") -> None:
+    """Print that the run stopped and exit(1), for a gh call that failed.
+    Names no failure kind, because _gh_call_with_backoff has just printed it.
+    Never echoes gh's own raw stderr text (the underlying diagnostic gh emits,
+    which can itself echo the queried repo verbatim).
     """
-    print(f"pr-cost: {label} failed ({degraded}) before any row could be captured", file=sys.stderr)
+    pointer_suffix = f"; {doc_pointer}" if doc_pointer else ""
+    print(f"{command_name}: {label} failed -- the run stopped{pointer_suffix}", file=sys.stderr)
     sys.exit(1)
 
 
 def _gh_auth_preflight_ok(hostname: str) -> bool:
     """A single, non-retried `gh auth status --hostname` check, run before
     anything else in this subcommand -- an auth failure caught here is
-    cheaper than one surfacing mid-run after a local corpus scan and gh
-    discovery call. Scoped to one host because a bare `gh auth status`
+    cheaper than one surfacing mid-run after a local corpus scan and a PR
+    lookup. Scoped to one host because a bare `gh auth status`
     evaluates every host it has ever held credentials for and fails
     aggregate-wide on any one of them, including hosts irrelevant to this
     run (e.g. a GHE-only token still triggers a github.com check)."""
@@ -378,7 +405,9 @@ def _gh_auth_preflight_ok(hostname: str) -> bool:
     return proc.returncode == 0
 
 
-def _resolve_pinned_gh_repo(corpus_host: str, corpus_repo: str, ordinal: int) -> tuple[str, dict]:
+def _resolve_pinned_gh_repo(
+    corpus_host: str, corpus_repo: str, ordinal: int, command_name: str = "pr-cost",
+) -> tuple[str, dict]:
     """Resolve gh's effective repo identity once, refuse (exit 2) if its
     host or owner/name (case-folded) disagrees with corpus_host/corpus_repo
     (this repo's own git remote identity, resolved by the caller), and
@@ -392,7 +421,7 @@ def _resolve_pinned_gh_repo(corpus_host: str, corpus_repo: str, ordinal: int) ->
     redact label to use for this call's own mismatch-refusal message --
     this resolution happens once per run, before any single account is
     "the" account under --all-accounts, so the caller supplies it rather
-    than this function hardcoding one.
+    than this function hardcoding one. `command_name` prefixes every message.
     """
     # The mismatch check below folds a gh-side parse failure into gh_host=""
     # and relies on that never coincidentally equaling corpus_host -- true
@@ -403,16 +432,17 @@ def _resolve_pinned_gh_repo(corpus_host: str, corpus_repo: str, ordinal: int) ->
     if not corpus_host or not corpus_repo:
         raise ValueError("_resolve_pinned_gh_repo requires a non-empty corpus_host and corpus_repo")
     proc, degraded = _gh_call_with_backoff(
-        ["gh", "repo", "view", "--json", "nameWithOwner,url"], label="repo view"
+        ["gh", "repo", "view", "--json", "nameWithOwner,url"], label="repo view",
+        command_name=command_name, max_attempts=1,
     )
     if degraded:
-        _pr_cost_abort_on_gh_failure("gh repo view", degraded)
+        _pr_cost_abort_on_gh_failure("gh repo view", command_name)
     try:
         payload = json.loads(proc.stdout or "{}")
         gh_repo = str(payload["nameWithOwner"]).lower()
         gh_url = str(payload["url"])
     except (json.JSONDecodeError, KeyError, TypeError):
-        print("pr-cost: gh repo view returned unparseable JSON -- no row was captured", file=sys.stderr)
+        print(f"{command_name}: gh repo view returned unparseable JSON", file=sys.stderr)
         sys.exit(1)
     # url is the same https://host/owner/repo shape _GIT_REMOTE_HOST_OWNER_REPO_RE
     # already parses for the local git remote, so reuse it here instead of a
@@ -423,7 +453,7 @@ def _resolve_pinned_gh_repo(corpus_host: str, corpus_repo: str, ordinal: int) ->
     repo_map: dict[tuple[int, str], str] = {}
     if gh_host != corpus_host or gh_repo != corpus_repo:
         print(
-            "pr-cost: gh's effective target repo does not match this repo's own git remote identity"
+            f"{command_name}: gh's effective target repo does not match this repo's own git remote identity"
             f" ({redaction._assign_root_scoped_redact_label('repo', ordinal, f'{gh_host}/{gh_repo}', repo_map)} vs."
             f" {redaction._assign_root_scoped_redact_label('repo', ordinal, f'{corpus_host}/{corpus_repo}', repo_map)}) --"
             " check GH_REPO, `gh repo set-default`, or an ambient cwd mismatch",
@@ -451,9 +481,10 @@ def _gh_pr_list(
 ) -> tuple[object | None, str]:
     """One bulk `gh pr list` for `repo` in `state` with an explicit --limit, host-qualified (see
     _gh_host_qualified_repo). Returns (payload, "") on success, (None, <degraded status>) when the shared backoff
-    gave up, or (None, _GH_PR_LIST_UNPARSEABLE) when gh's stdout is not JSON. Applies no shape check to the payload
-    and prints nothing itself; the backoff prints its own messages under `command_name`. `env` is forwarded to the call.
-    Each attempt is bounded by _GH_PR_LIST_TIMEOUT_S rather than the shorter default."""
+    gave up, or (None, _GH_PR_LIST_UNPARSEABLE) when gh's stdout is empty or not JSON. A repository with no PRs prints
+    `[]`. Applies no shape check to the payload and prints nothing itself; the backoff prints its own messages under
+    `command_name`. `env` is forwarded to the call. Each attempt is bounded by _GH_PR_LIST_TIMEOUT_S rather than the
+    shorter default."""
     argv = [
         "gh", "pr", "list", "--repo", _gh_host_qualified_repo(corpus_host, repo), "--state", state,
         "--limit", str(_PR_COST_GH_PR_LIST_LIMIT), "--json", json_fields,
@@ -464,49 +495,117 @@ def _gh_pr_list(
     if degraded:
         return None, degraded
     try:
-        return json.loads(proc.stdout or "[]"), ""
+        return json.loads(proc.stdout or ""), ""
     except json.JSONDecodeError:
         return None, _GH_PR_LIST_UNPARSEABLE
 
 
-def _gh_discover_merged_prs(corpus_host: str, pinned_repo: str) -> list[dict]:
-    """Bulk-discover every merged PR for the pinned repo in one call, with
-    an explicit --limit -- never gh's own 30-item default, which would
-    silently truncate a larger population with no error. Auth/config-shaped
-    failures abort the whole run immediately (no retry); rate-limit/network
-    failures retry under the shared backoff budget before aborting the same
-    way -- discovery has no per-row granularity to degrade into. `--repo` is
-    host-qualified (see _gh_host_qualified_repo) so a GHE-pinned repo is
-    queried on its own host rather than on api.github.com.
-    """
-    payload, degraded = _gh_pr_list(
-        corpus_host, pinned_repo, state="merged",
-        json_fields="number,headRefName,additions,deletions,changedFiles,mergedAt,isCrossRepository",
-        label="pr list",
-    )
-    if degraded == _GH_PR_LIST_UNPARSEABLE:
-        print("pr-cost: gh pr list returned unparseable JSON -- no row was captured", file=sys.stderr)
-        sys.exit(1)
-    if degraded:
-        _pr_cost_abort_on_gh_failure("gh pr list", degraded)
-    return payload
+def _abort_on_unusable_lookup_reply(command_name: str, problem: str) -> None:
+    print(f"{command_name}: gh api graphql {problem} -- the run stopped", file=sys.stderr)
+    sys.exit(1)
 
 
-def _gh_discover_closed_unmerged_pr_branches(corpus_host: str, pinned_repo: str) -> set[str]:
-    """Bulk-discover the headRefName of every closed-but-unmerged PR for the
-    pinned repo -- same call shape as _gh_discover_merged_prs, --state
-    closed instead of --state merged. gh's own PR state model keeps "merged"
-    and "closed" disjoint (a merged PR's state is MERGED, never CLOSED), so
-    this tells workstream-cost's abandoned-branch check "had a PR that was
-    closed without merging" apart from "never had a PR at all" -- a branch
-    absent from both this set and _gh_discover_merged_prs' own result.
-    """
-    payload, degraded = _gh_pr_list(
-        corpus_host, pinned_repo, state="closed", json_fields="headRefName", label="pr list (closed)",
+def _gh_lookup_reply(
+    corpus_host: str, pinned_repo: str, *, declarations: Sequence[str], selections: Sequence[str],
+    string_variables: Mapping[str, str], int_variables: Mapping[str, int], label: str, command_name: str,
+) -> dict:
+    """One `gh api graphql` request on `pinned_repo`, tried once. Returns the reply's `repository` object, and exits 1
+    on a failed call or a reply that is empty, is not JSON, carries an `errors` entry or has no `repository` object.
+    Every value goes in a variable, never in the query text. -f sends a plain string, so a name that starts with `@`
+    stays itself, and -F sends the integer an `Int!` declaration requires."""
+    owner, name = pinned_repo.split("/", 1)
+    query = (
+        f"query({', '.join(['$owner: String!', '$name: String!', *declarations])})"
+        f" {{ repository(owner: $owner, name: $name) {{ {' '.join(selections)} }} }}"
     )
-    if degraded == _GH_PR_LIST_UNPARSEABLE:
-        print("pr-cost: gh pr list (closed) returned unparseable JSON", file=sys.stderr)
-        sys.exit(1)
+    argv = ["gh", "api", "graphql", "--hostname", corpus_host]
+    for variable, value in {"query": query, "owner": owner, "name": name, **string_variables}.items():
+        argv += ["-f", f"{variable}={value}"]
+    for variable, number in int_variables.items():
+        argv += ["-F", f"{variable}={number}"]
+    proc, degraded = _gh_call_with_backoff(argv, label=label, command_name=command_name, max_attempts=1)
     if degraded:
-        _pr_cost_abort_on_gh_failure("gh pr list (closed)", degraded)
-    return {pr["headRefName"] for pr in payload if pr.get("headRefName")}
+        _pr_cost_abort_on_gh_failure("gh api graphql", command_name)
+    if not proc.stdout:
+        _abort_on_unusable_lookup_reply(command_name, "printed nothing")
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        _abort_on_unusable_lookup_reply(command_name, "printed text that is not JSON")
+    if not isinstance(payload, dict):
+        _abort_on_unusable_lookup_reply(command_name, "returned no answer")
+    if "errors" in payload:
+        _abort_on_unusable_lookup_reply(command_name, "returned a reply with errors")
+    data = payload.get("data")
+    repository = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(repository, dict):
+        _abort_on_unusable_lookup_reply(command_name, "returned no answer")
+    return repository
+
+
+def _gh_lookup_prs_by_branch(
+    corpus_host: str, pinned_repo: str, branches: Sequence[str], *, states: Sequence[str],
+    one_per_branch: bool = False, command_name: str = "pr-cost",
+) -> list[dict]:
+    """Every PR in `states` whose head branch is one of `branches`, or at most one per branch when `one_per_branch`.
+    Sends one request per _GH_LOOKUP_NAMES_PER_REQUEST names, a name with more PRs than a page holds rejoining the
+    queue for its next page, and no request for no names. Exits 1 rather than return part of the answer."""
+    page_size = 1 if one_per_branch else _GH_LOOKUP_PRS_PER_PAGE
+    pending: list[tuple[str, str | None]] = [(branch, None) for branch in branches]
+    prs: list[dict] = []
+    while pending:
+        batch, pending = pending[:_GH_LOOKUP_NAMES_PER_REQUEST], pending[_GH_LOOKUP_NAMES_PER_REQUEST:]
+        declarations: list[str] = []
+        selections: list[str] = []
+        string_variables: dict[str, str] = {}
+        for position, (branch, cursor) in enumerate(batch):
+            declarations.append(f"$b{position}: String!")
+            string_variables[f"b{position}"] = branch
+            after = ""
+            if cursor is not None:
+                declarations.append(f"$c{position}: String")
+                string_variables[f"c{position}"] = cursor
+                after = f", after: $c{position}"
+            selections.append(
+                f"b{position}: pullRequests(headRefName: $b{position}, states: [{', '.join(states)}],"
+                f" first: {page_size}{after}) {{ nodes {{ {_GH_LOOKUP_PR_FIELDS} }}"
+                " pageInfo { hasNextPage endCursor } }"
+            )
+        repository = _gh_lookup_reply(
+            corpus_host, pinned_repo, declarations=declarations, selections=selections,
+            string_variables=string_variables, int_variables={}, label="pr lookup", command_name=command_name,
+        )
+        for position, (branch, _cursor) in enumerate(batch):
+            answer = repository.get(f"b{position}")
+            nodes = answer.get("nodes") if isinstance(answer, dict) else None
+            page_info = answer.get("pageInfo") if isinstance(answer, dict) else None
+            if (
+                not isinstance(nodes, list) or not all(isinstance(node, dict) for node in nodes)
+                or not isinstance(page_info, dict) or not isinstance(page_info.get("hasNextPage"), bool)
+            ):
+                _abort_on_unusable_lookup_reply(command_name, "returned an incomplete answer")
+            prs.extend(nodes)
+            if page_info["hasNextPage"] and not one_per_branch:
+                next_cursor = page_info.get("endCursor")
+                if not isinstance(next_cursor, str):
+                    _abort_on_unusable_lookup_reply(command_name, "returned an incomplete answer")
+                pending.append((branch, next_cursor))
+    return prs
+
+
+def _gh_lookup_pr_head_branch(
+    corpus_host: str, pinned_repo: str, pr_number: int, *, command_name: str = "pr-cost",
+) -> str:
+    """The head branch name of PR `pr_number`, whatever its state. A number GitHub does not know exits 1 with the
+    not_found kind."""
+    repository = _gh_lookup_reply(
+        corpus_host, pinned_repo, declarations=["$number: Int!"],
+        selections=["pullRequest(number: $number) { headRefName }"],
+        string_variables={}, int_variables={"number": pr_number}, label=f"pr lookup for PR #{pr_number}",
+        command_name=command_name,
+    )
+    pull_request = repository.get("pullRequest")
+    head_branch = pull_request.get("headRefName") if isinstance(pull_request, dict) else None
+    if not isinstance(head_branch, str):
+        _abort_on_unusable_lookup_reply(command_name, "returned an incomplete answer")
+    return head_branch

@@ -553,25 +553,32 @@ through this one binding. `cost_ledger.py` reads the other six names by attribut
 
 gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size:
 origin host/owner/repo parsing, gh stderr classification, rate-limit backoff, auth preflight,
-effective-repo pinning, and merged/closed PR discovery. Imports `pr_cost_ledger` and `redaction` by
+effective-repo pinning, and PR lookup by branch name or number. Imports `pr_cost_ledger` and `redaction` by
 module — `pr_cost_ledger` for the two degraded-status constants `_gh_call_with_backoff` returns
 (`_PR_COST_STATUS_DEGRADED_RATE_LIMIT`/`_PR_COST_STATUS_DEGRADED_NETWORK`), keeping the ledger's own
-status enum a single source of truth rather than a duplicated pair of strings. `pr_link.py` reads five of its names by attribute access
-(`gh_cli.<name>`): `_classify_gh_error`, `_GH_ERROR_KIND_NETWORK`,
+status enum a single source of truth rather than a duplicated pair of strings. `pr_link.py` reads six of its names by attribute access
+(`gh_cli.<name>`): `_classify_gh_error`, `_gh_kind_text`, `_environ_without_gh_color_forcing`,
 `_git_remote_origin_host_and_owner_repo`, `_gh_host_qualified_repo`, and `_GH_CALL_TIMEOUT_S`.
 `workstream_cost.py` reads `_git_remote_origin_host_and_owner_repo`, `_gh_auth_preflight_ok`,
-`_resolve_pinned_gh_repo`, `_gh_discover_merged_prs`, and `_gh_discover_closed_unmerged_pr_branches`
+`_resolve_pinned_gh_repo`, and `_gh_lookup_prs_by_branch`
 by attribute access (`gh_cli.<name>`), matching every other package module's cross-module
 discipline.
+
+- **`_gh_lookup_prs_by_branch`** asks GitHub for the PRs on each named head branch with `gh api graphql`,
+  and **`_gh_lookup_pr_head_branch`** asks for one PR's head branch by number. Each request gets one try,
+  and a failed call or an unusable reply exits 1.
+- **The command name.** `_resolve_pinned_gh_repo`, `_pr_cost_abort_on_gh_failure` and both lookups take
+  `command_name`, which prefixes their messages and defaults to `pr-cost`.
+- **The environment `gh` receives.** Each call through `_gh_call_with_backoff` runs without
+  `GH_FORCE_TTY` and `CLICOLOR_FORCE`, so a forced color setting cannot make `gh`'s JSON unreadable.
 
 The period-cost command shares four pieces of this module:
 
 - **`_gh_pr_list`** is the one bulk `gh pr list` call. It returns `(payload, status)` and aborts
   nothing: an empty status is success, and `_GH_PR_LIST_UNPARSEABLE` is gh answering with stdout that
-  is not JSON. It takes `max_attempts` (period-cost passes 1, so a failing call never sleeps),
+  is empty or not JSON. It takes `max_attempts` (period-cost passes 1, so a failing call never sleeps),
   `env`, which it forwards to the call, and `command_name`, which prefixes every message
-  `_gh_call_with_backoff` prints. The merged and closed
-  discovery helpers go through it and keep their own abort messages. Each attempt is bounded by
+  `_gh_call_with_backoff` prints. Each attempt is bounded by
   `_GH_PR_LIST_TIMEOUT_S`, not the shorter `_GH_CALL_TIMEOUT_S` that every other gh call uses. The values are in `docs/transcript-analysis.md` § "period-cost".
 - **`_is_plain_owner_repo`** is the Python copy of the owner/repo grammar in `_lib_parse_pr_identity`
   (`claude/.claude/hooks/_lib.sh`), with parity tests against the bash parser.
