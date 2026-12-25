@@ -53,9 +53,8 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
     last-activity age to sort by and is silently omitted from that listing.
     It pins one gh repo identity the same way pr-cost pins one
     (_resolve_pinned_gh_repo, from this invocation's own git remote).
-    It needs --this-repo, because it sends the scope's branch names to that
-    repository's GitHub host. With both flags the scope also reads removed
-    worktrees, so every printed figure covers them.
+    With --check-pr-status, which needs --this-repo, the scope also reads
+    removed worktrees, so every printed figure covers them.
     """
     check_pr_status = bool(getattr(args, "check_pr_status", False))
     if check_pr_status and not getattr(args, "this_repo", False):
