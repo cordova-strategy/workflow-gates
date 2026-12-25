@@ -4,7 +4,7 @@ the public-PR-body review-round and spawn counts of cmd_cost_counts, which
 share the _UNKNOWN_SUBAGENT_TYPE fallback and the agent-type disclosure
 allowlist.
 
-Imports corpus, pricing, redaction, render, review_rounds, and scope by
+Imports corpus, cwd_scope, pricing, redaction, render, review_rounds, and scope by
 module (attribute access, not by name) -- see scope.py's own top-of-file
 comment for why.
 """
@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, redaction, render, review_rounds, scope
+from transcript_analysis import corpus, cwd_scope, pricing, redaction, render, review_rounds, scope
 
 # subagent-mix's model-mix table bucket for a dispatch whose meta.json carries
 # no "model" key at all (no explicit model was requested).
@@ -332,7 +332,7 @@ def cmd_subagent_mix(args: argparse.Namespace) -> None:
 
 
 def _spawn_counts_by_agent_type(
-    session_iter, branch_filter: set[str] | None,
+    session_iter, branch_filter: set[str] | None, *, ancestor_scope: cwd_scope.AncestorCwdScope | None = None,
 ) -> dict[str, int]:
     """Raw (undisclosed) subagent_type spawn counts across session_iter,
     for cost-counts.
@@ -350,8 +350,8 @@ def _spawn_counts_by_agent_type(
     counts: dict[str, int] = defaultdict(int)
     # Counted per tool_use block with no id dedup. Assumes tool_use ids
     # are not repeated across a session's transcript files.
-    for _jsonl, records in session_iter:
-        branch_context = scope._session_branch_context(records)
+    for jsonl, records in session_iter:
+        branch_context = scope._session_branch_context(records, ancestor_scope, jsonl)
         for rec in records:
             if rec.get("type") != "assistant":
                 continue
@@ -530,12 +530,15 @@ def cmd_cost_counts(args: argparse.Namespace) -> None:
     session_iter, _scope_label = scope._resolve_project_scope(
         args, "cost-counts", include_subagents=True, roots=roots, include_ancestor_sessions=True,
     )
+    ancestor_scope = getattr(args, "_this_repo_ancestor_scope", None)
     round_counts = dict.fromkeys(review_rounds.REVIEW_SKILLS, 0)
     raw_spawn_counts: dict[str, int] = defaultdict(int)
     for session in session_iter:
-        for skill, n in review_rounds.compute_review_round_counts([session], branch_filter=branch_filter).items():
+        for skill, n in review_rounds.compute_review_round_counts(
+            [session], branch_filter=branch_filter, ancestor_scope=ancestor_scope,
+        ).items():
             round_counts[skill] += n
-        for stype, n in _spawn_counts_by_agent_type([session], branch_filter).items():
+        for stype, n in _spawn_counts_by_agent_type([session], branch_filter, ancestor_scope=ancestor_scope).items():
             raw_spawn_counts[stype] += n
     spawn_rows = _partition_spawn_counts_by_disclosure(raw_spawn_counts)
 

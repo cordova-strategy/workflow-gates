@@ -54,10 +54,11 @@ Scan-root and project-scope resolution: `PROJECTS_DIR`, `resolve_scan_roots`,
 `_SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`). Also owns `_redaction_ordinals` — kept here instead of
 `redaction.py` so `redaction.py`'s dependency on it stays one-directional, not circular. Also owns the
 per-record branch attribution that the consumers listed under "Pre-branch default-branch attribution" in `docs/transcript-analysis.md` share: `_session_branch_context` (built once
-per session), `_attributed_branch` (the timeline step for sidechain records, then the pre-branch step) and
+per session), `_main_thread_branch` (a main-thread record's branch after the detached-`HEAD` step, which positional
+consumers carry forward), `_attributed_branch` (the timeline step for sidechain records, then the pre-branch step) and
 `_attribute_carried_branch` (the pre-branch step alone, for positional consumers).
-The rule itself is documented in `docs/transcript-analysis.md` under "Subagent attribution" and
-"Pre-branch default-branch attribution".
+The rules themselves are documented in `docs/transcript-analysis.md` under "Subagent attribution",
+"Detached-`HEAD` attribution" and "Pre-branch default-branch attribution".
 
 `scope.py` also owns `_add_project_scope_args`, which registers the mutually exclusive
 `--projects`/`--this-repo` flags on a subparser. `_resolve_project_scope` reads the `this_repo`
@@ -96,8 +97,13 @@ The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry
 ### `cwd_scope.py`
 
 The `--this-repo` arm for sessions filed above this repo's worktrees. `ancestor_cwd_scope` returns the project-dir
-names of the ancestor directories and the per-record `cwd` containment filter. It imports no other package module,
-and `scope.py` passes it the slug rule.
+names of the ancestor directories and the per-record `cwd` containment filter. The same result keeps each filtered
+session's branches with their homes, which `scope.py`'s reader reads from all the session's records before the filter
+drops any.
+`cwd_scope.py` also owns the path tests of
+detached-`HEAD` attribution (`head_turn_ran_in_branch_checkout`), the `.claude/worktrees/` path helper that test shares
+with `period_cost.py`, and the `cwd` helper that `scope.py` and `period_cost.py` call. It imports no other package
+module, and `scope.py` passes it the slug rule.
 
 ### `redaction.py`
 
@@ -309,12 +315,12 @@ per-branch review-round-window detection across three invocation shapes (the `Sk
 subagent dollar attribution via `corpus._index_subagent_dispatches`' toolUseId join (`compute_review_round_costs`). Also exports `compute_review_round_counts`, a
 count-only sibling reusing the same detection helpers to produce per-skill round counts with no
 pricing, no dispatch index, and no recursion — `subagent_mix.py`'s `cmd_cost_counts` calls it as
-`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `archived_sessions`, `corpus`, `denials`, `pricing`, `redaction`, `render`,
+`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `archived_sessions`, `corpus`, `cwd_scope`, `denials`, `pricing`, `redaction`, `render`,
 `scope`, and `session_pricing` all by module (attribute access), matching `cost.py`'s convention — deliberately no
-`cost.py` import: a round's own branch is its opening record's own `gitBranch`, carried forward
+`cost.py` import: a round's own branch is its opening record's `scope._main_thread_branch`, carried forward
 when absent and passed through `scope._attribute_carried_branch`, and every record inside that round's
 window is attributed to it, never `scope._attributed_branch`'s sidechain timeline step, which a
-main-thread round-opening record never needs. `REVIEW_SKILLS`, `REVIEW_ROUND_RULE`, `compute_review_round_costs`, `compute_review_round_counts`, `detect_round_windows`,
+main-thread round-opening record never needs. `REVIEW_SKILLS`, `REVIEW_ROUND_RULE`, `COMPARABLE_ROUND_RULES` (the rules whose cells `ledger_rounds.py`, `pr_cost.py` and their consumers read together), `compute_review_round_costs`, `compute_review_round_counts`, `detect_round_windows`,
 `spawn_round_skill`, and `round_opened_by_spawn` are the public names here. `compute_review_round_costs`
 is read by `pr_cost.py`. `spawn_round_skill` maps a spawn block to the
 review skill it opens (`orchestrator_spawns.py` is its consumer), and `round_opened_by_spawn` reports
@@ -680,7 +686,7 @@ The subagent-mix and cost-counts commands: `cmd_subagent_mix` and `cmd_cost_coun
 only they use — `_dispatch_usage_summary` (one dispatch's modal observed model and priced dollar
 totals), the `--this-repo` disclosure partition (`_partition_spawn_counts_by_disclosure`), and
 `_UNKNOWN_SUBAGENT_TYPE`, which both commands' spawn counting reads so the two never disagree on the
-fallback `subagent_type`. Imports `corpus`, `pricing`, `redaction`, `render`, `review_rounds`, and
+fallback `subagent_type`. Imports `corpus`, `cwd_scope`, `pricing`, `redaction`, `render`, `review_rounds`, and
 `scope` all by module (attribute access), matching `cost.py`'s convention.
 `cmd_cost_counts` reads its one root, `config_dir() / "projects"`, as `scope.config_dir()` by
 attribute access, per the rule under `scope.py` above, so `fake_projects`' existing
@@ -1036,7 +1042,8 @@ scan-traversal, scan-gap, glob-selection, and removed-worktree-slug classes are 
 `tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
 `tests/test_transcript_scope_no_redact.py`, the `--projects` keywords of `_add_project_scope_args` and the
 `_branch_never_joins_a_pr` predicate in `tests/test_transcript_scope_repo_scope.py`, its archive merge, attribution and
-per-root scan count in `tests/test_transcript_scope_archive.py`, and the rest of `scope.py` in
+per-root scan count in `tests/test_transcript_scope_archive.py`, its detached-`HEAD` attribution in
+`tests/test_transcript_scope_head_attribution.py`, and the rest of `scope.py` in
 `tests/test_transcript_scope.py`. `archived_sessions.py`'s tests live in `tests/test_transcript_archived_sessions.py`.
 The archive refusal of every enumeration entry point is tested in `tests/test_transcript_analysis_archive_wiring.py`,
 `pr_cost.py`'s archive skip in `tests/test_transcript_pr_cost_archive.py`, `cost.py`'s coverage warnings in
@@ -1082,7 +1089,9 @@ itself — see `.claude/rules/test-tree-packaging.md` for why its own consumers 
 `from ._pr_cost_helpers import ...`), share the family-only fixtures the legacy pr-cost tests used:
 `_enable_pr_cost`, `_pr_cost_args`, `_pr_cost_export_args`, `_fake_pr_cost_subprocess_run`,
 `_argv_carries_repo_pin`, `_sample_pr_cost_row`, and `_legacy_row_line`. `tests/_pr_cost_record_helpers.py`
-holds more `--record` helpers that several of those files share. A test file that reads
+holds more `--record` helpers that several of those files share.
+`tests/_pr_cost_round_rule_helpers.py`, also a plain module, holds the older-`rule` literals and seeds a ledger row
+under an older rule, for the pr-cost tests and the reports that read its ledger. A test file that reads
 only package-resident names imports those modules directly, unaliased, as `from
 transcript_analysis import <module>`, and reads `<module>.<name>`. A test file that reads
 `build_parser` or `main` imports `cli` like any other package module. A test file that loads its
