@@ -85,7 +85,7 @@ class BranchLocation(NamedTuple):
 class ConversationFacts:
     name: str | None
     remote_control_id: str | None
-    # None when a transcript was not read in full, so a branch may be missing.
+    # None means a branch may be missing.
     branches: list[BranchLocation] | None
     last_worked_at: float | None
 

@@ -2972,9 +2972,6 @@ def test_build_report_sanitizes_hostile_control_bytes_in_transcript_filename_ses
 
 
 def test_build_report_keeps_control_bytes_in_cwd_branch_and_session_id_out_of_the_text_report(tmp_path):
-    """Integration-level: a control/escape byte embedded in cwd, gitBranch,
-    and sessionId across the registry and transcript sources must not reach the
-    text report when both go through real ingestion, not a hand-built row."""
     hostile_session_id = "s1\x1b]0;pwned\x07"
     hostile_cwd = "/tmp/evil\x1b]0;proj\x07"
     hostile_branch = "feature\x1b]0;branch\x07"

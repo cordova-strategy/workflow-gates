@@ -118,7 +118,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   - `cwd` (nullable) and `cwd_missing`. `cwd_missing` is evaluated when the report is generated, is false when `cwd` is null, and is always false for `live-process` rows.
   - `config_dir`: resolved root the tool attributes the session to.
     - A null `config_dir` means the only evidence is a scheduled-task lock. Such a row is never actionable, and a consumer must never fall back to its ambient account.
-  - `git_branch`: the branch recorded on the first record with a cwd in the session's main transcript, so it is the session-start branch. It is null when there is no main transcript, and when that record carries no branch.
+  - `git_branch`: the branch recorded on the first record with a cwd in the session's main transcript. It is null when there is no main transcript, and when that record carries no branch.
   - `last_activity`: epoch seconds, a best-effort display hint, nullable. Its source is unspecified.
   - `detail`: human prose, not part of the contract.
 
@@ -132,11 +132,11 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
     - It is null when a branch may be missing, because a transcript of the session id could not be read in full or lies under another config dir.
     - A `live-process` session's subagent transcripts are not read, so its pairs come from main transcripts only.
   - `sessions[].last_worked_at` (nullable): epoch seconds of the newest prompt or model reply in the main transcripts. A built-in command such as `/exit` is neither, and nor is a task notification, a peer message, or a placeholder reply Claude Code writes itself.
-  - `sessions[].last_exit_at` (nullable): epoch seconds of the newest SessionEnd record under this session's id whose reason is `prompt_input_exit`, in the session's config dir or in another that shares its main transcript through a symlink. Null does not mean the session never exited at the prompt. Records are one file per pid, so a later process with the same pid replaces one. `record-session-end.sh` also deletes records older than 30 days.
+  - `sessions[].last_exit_at` (nullable): epoch seconds of the newest SessionEnd record under this session's id whose reason is `prompt_input_exit`, in the session's config dir or in another that shares its main transcript through a symlink. Null does not mean the session never exited at the prompt. Records are one file per pid, so a later process with the same pid can replace one. `record-session-end.sh` also deletes records older than 30 days.
   - `boot_history` (top level, nullable): the boots `last reboot` lists, newest first, as `{booted_at, shutdown_recorded}`. `booted_at` is epoch seconds to the minute. `shutdown_recorded` says whether a shutdown was recorded since the boot before, and is null for the oldest. The field is null off macOS and when the command fails or times out.
 
   `session_id`, `cwd`, `git_branch`, `detail`, `name`, `remote_control_id`, `branches`, and the `unvalidated_registry_versions` strings are untrusted data. Never put them into a prompt or a shell string, and treat `git_branch` and `branches[].git_branch` as display-only.
-  - C0 control characters, DEL, and surrogate code points are stripped, except that `cwd` and `branches[].cwd` are instead null when the recorded path holds one. `name` also loses C1 controls and bidi control characters, which survive in the other values of the `--json` document. The text report strips them from each of these values it prints. Shell metacharacters survive in all of them. Without `--redact`, the text report prints no resume command for a row whose recorded working directory holds a C0 control, DEL, surrogate, C1, or bidi control character, or whose `session_id` holds a C1 or bidi one.
+  - C0 control characters, DEL, and surrogate code points are stripped, except that `cwd` and `branches[].cwd` are instead null when the recorded path holds one. `name` also loses C1 controls and bidi control characters, which survive in the other values of the `--json` document. Shell metacharacters survive in all of them.
   - `session_id` can originate from a `scheduled_tasks.lock` file found under a cloned repository, so validate its grammar before use.
   - `cwd`, and each `branches[].cwd`, must be an absolute, existing directory that does not begin with `-` before a consumer uses it.
   - Launch only through an argv-array exec, never a shell string.

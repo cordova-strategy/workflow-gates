@@ -1701,7 +1701,6 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
         return account_labels.get(str(config_dir.resolve()))
 
     def render_resume_section(class_key: str, title: str) -> None:
-        """Shared layout for Resumable, Possible-crash, and Transcript-only rows."""
         rows = sorted(
             (r for r in report.rows if r.classification == class_key),
             key=lambda r: r.last_activity or 0.0, reverse=True,
