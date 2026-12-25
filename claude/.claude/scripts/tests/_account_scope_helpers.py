@@ -1,6 +1,6 @@
 """Helpers shared by the tests of which accounts a narrowed command reads: test_transcript_analysis_listing_scope.py,
-test_transcript_analysis_multi_root_scope.py, test_transcript_scope_active_account.py,
-test_transcript_skill_invocation.py and test_transcript_handoff_signal_response.py."""
+test_transcript_analysis_multi_root_scope.py, test_transcript_skill_invocation.py and
+test_transcript_handoff_signal_response.py."""
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,11 +13,6 @@ DECLARED_ROOT_SENTINEL = "bbbb2222"
 NAMED_ACCOUNT_SENTINEL = "cccc3333"
 SHARED_PROJECT_SLUG = "-home-user-sharedrepo"
 SESSION_TS = "2026-05-20T10:00:00.000Z"
-
-# A literal, not derived from scope._root_count_desc, so it stays an independent pin on the header wording.
-ACTIVE_ACCOUNT_CLAUSE = (
-    "1 root (active account only; --this-repo or --all-accounts also reads ~/.claude/transcript-config-dirs)"
-)
 
 
 def _sessions_args() -> object:

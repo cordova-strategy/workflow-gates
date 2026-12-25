@@ -1,8 +1,8 @@
 """The period-cost command: cmd_period_cost and every helper used only by it -- per-PR and per-review Claude Code
 spend for an inclusive UTC date range across every repository the active account worked in, as Slack mrkdwn.
 
-Imports corpus, cost, gh_cli, pr_cost_ledger, pricing, render, review_rounds, and scope by module
-(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file
+comment for why.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from transcript_analysis import (
     corpus,
     cost,
     gh_cli,
+    input_checks,
     pr_cost_ledger,
     pricing,
     render,
@@ -144,8 +145,7 @@ class _PeriodWindow(NamedTuple):
 
 
 def _refuse(message: str) -> NoReturn:
-    print(f"period-cost: {message}", file=sys.stderr)
-    sys.exit(2)
+    input_checks.refuse(f"period-cost: {message}")
 
 
 def _utc_day(epoch: float) -> date:
@@ -782,7 +782,7 @@ def _validated_pr_list(payload: object, status: str) -> _PrListResult:
         head_ref_name = entry.get("headRefName")
         is_cross_repository = entry.get("isCrossRepository")
         if (
-            not isinstance(number, int) or isinstance(number, bool)
+            not input_checks.is_integer(number)
             or not isinstance(head_ref_name, str) or not isinstance(is_cross_repository, bool)
         ):
             return _PrListResult(unavailable_kind=_GH_KIND_UNEXPECTED_PAYLOAD)
