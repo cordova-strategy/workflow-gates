@@ -16,7 +16,7 @@ Intended outcome: every agent, subagents included, follows one rule that sends c
 
 One new Agent Core rule in the global `CLAUDE.md` has every agent that loads it run a check as `<check> > <file> 2>&1`, take the exit code from the tool result, and search the file for the failure. The run-inline section of `subagent-delegation` defers to that rule. In a permission mode that prompts, the redirected check needs an approval even where a rule allows the bare check, and the engineer accepted that cost (rows 21 and 22). When the redirected check or `mktemp -d` is denied, the agent asks the engineer how to proceed. It does not retry the denied call or run the check, in any form, unless the answer allows it. Where it cannot ask, the check stays unrun (rows 33, 34, 43 and 46).
 
-That denial behavior lands last. Critical files lists its two edits apart from the ones committed before them.
+The run-inline section also has each command lead with its `cd` in the same call, joined with `&&`. A check then cannot pass in a tree its path does not name (rows 52 to 54).
 
 Two other sets of texts change:
 - `code-writer`'s file-writing rule changes, because the new rule would contradict it.
@@ -32,14 +32,14 @@ Two other sets of texts change:
 **Mechanisms:**
 - **M1.** Add the rule bullet to `claude/.claude/CLAUDE.md`, Agent Core § Working Style. It is the only full statement of the rule.
   anchors: root, row1, row2, row3, row4, row5, row6, row7, row8, row10, row21, row22, row23, row24, row25, row29, row33, row34, row35, row38, row42, row43, row46, row47, row48
-- **M2.** Rework the "Heavy command output — run inline" section of `subagent-delegation/SKILL.md` so it defers to M1. The heading and the "never delegate" rule stay.
-  anchors: row2, row11, row12, row30
+- **M2.** Rework the "Heavy command output — run inline" section of `subagent-delegation/SKILL.md` so it defers to M1 and gives a command and its `cd` one call. The heading and the "never delegate" rule stay.
+  anchors: row2, row11, row12, row30, row49, row50, row52, row53, row54, row55
 - **M3.** Add one sub-bullet to `code-writer.md` saying a check's redirect is not a file change under its Edit/Write rule, and one test that pins it.
   anchors: row13, row28
 - **M4.** Add one `_PLACEMENTS` row that fails if the rule leaves Agent Core.
   anchors: row2, row14
 - **M5.** State in three reading guides how redirected runs skew the failed count, point one more skill at that caveat, and pin the stated behavior with fixtures.
-  anchors: row15, row16, row20, row26, row27, row39
+  anchors: row15, row16, row20, row26, row27, row39, row50, row55
 - **M6.** Add a CHANGELOG entry that states the permission cost and what a denial leads to.
   anchors: row17, row21, row22, row32, row33, row34, row36, row43, row46
 
@@ -112,7 +112,7 @@ Two other sets of texts change:
     anchors: row15, row20
 28. The `code-writer` sub-bullet needs its own pin. No existing test fails if a later trim drops it or its "outside the repository" limit, and an in-repository redirect would escape the self-review hook. [verified: `claude-skills/skills/tests/test_agent_body_pins.py`:65-118; row 13's hook lines] anchors: row13
 29. Check logs stay on disk until the operating system clears its temp directory, and no step deletes them. `mktemp -d` creates the directory with mode 0700, so other local users cannot read them. The harness already leaves overflowing output on disk. [verified: `claude-skills/skills/transcript-narrative/SKILL.md`:99; G1] anchors: row8
-30. A `cd` and a redirect belong in separate calls. The harness carries the message "Commands that change directories and write via output redirection require explicit approval". The combined form was denied in row 22's probe, but so was the redirect alone, so the `cd`'s own effect is not isolated. A subagent whose `cd` does not carry over still has to combine them when it works outside its starting directory, and row 21 accepts that prompt. [verified: the Claude Code 2.1.354 binary; row 22] anchors: row11, row22
+30. A `cd` and a redirect belong in separate calls. The harness carries the message "Commands that change directories and write via output redirection require explicit approval". The combined form was denied in row 22's probe, but so was the redirect alone, so the `cd`'s own effect is not isolated. A subagent whose `cd` does not carry over still has to combine them when it works outside its starting directory, and row 21 accepts that prompt. [verified: the Claude Code 2.1.354 binary; row 22] anchors: row11, row22 — superseded by row49: a subagent as the only case that combines them — superseded by row52: the separate call
 31. Whether agents follow the rule is left to the later re-count by choice. A headless trial could load an unmerged `CLAUDE.md`, as `evals/measure_main_session_rule_adherence.py` does. That harness scores Main session rules, so this rule would need its own prompt, scorer and baseline. [verified: `evals/measure_main_session_rule_adherence.py`:1-4, :1358-1377, :2977] anchors: row3
 32. This repository's own settings do lose coverage. Its project settings allow three bare checks by exact match, and none of those rules covers the redirected form. The CHANGELOG entry says so, and no allow rule changes. [verified: `.claude/settings.json`:9-13; row 22, whose probed rule has the same exact-match form] [unverified: the three rules were not probed themselves] anchors: row21, row22
 33. The design is the redirect, and an agent whose call is denied asks. [engineer-verified: "Yes go ahead with redirect plus asking when denied"] anchors: root
@@ -131,7 +131,7 @@ Two other sets of texts change:
     - The global `CLAUDE.md` is 175 lines and 30,301 bytes, against 200 and 31,872. Row 34's text adds 128 bytes and no line.
     - `subagent-delegation/SKILL.md` is 17,789 characters and `transcript-analysis/SKILL.md` is 18,993, each against 19,000.
 
-    [verified: `wc` on the committed files, and on the old and new denial lines] anchors: row2, row34 — superseded by row48: the 128 bytes that row 34's text adds
+    [verified: `wc` on the committed files, and on the old and new denial lines] anchors: row2, row34 — superseded by row48: the 128 bytes that row 34's text adds — superseded by row50: the character counts of the two skills
 39. Both readers match the runner's name only as a whole word. A log named `pytest.log` counts as a run, and one named `pytest_run.log` does not. The committed docs say "as a whole word", and a regex test covers both sides of the name. [verified: `fail_seq.py`:17-19; `claude/.claude/scripts/tests/test_transcript_fail_seq.py`:54-56] anchors: row15
 40. `select-tests.py` runs only part of the evidence for this diff.
     - It picks the four changed test files, `test_agent_roster.py`, `test_review_dispatch_contracts.py` and its two repository checks.
@@ -160,19 +160,38 @@ Two other sets of texts change:
 46. After a denial, the agent does not retry the denied call or run the check, in any form, unless the engineer's answer allows it. [engineer-verified: "Fix it (Recommended)"] anchors: root
 47. Under row 46, an answer frees only the call or form it allows. A refusal, a question back or an unrelated reply allows nothing, so the hold stays. [verified: `claude/.claude/CLAUDE.md`:85, "in any form, unless their answer allows it"] anchors: row34, row46
 48. With row 46's wording, the global `CLAUDE.md` is 175 lines and 30,441 bytes. That is 140 bytes more than row 38's committed count, and no more lines. [verified: `wc -l -c` on the edited file; `git cat-file -s` on the committed one] anchors: row38, row46
+49. Row 30's split applies only where a `cd` carries over to the next call. Where it does not, the `cd` and the redirected check share one call, and row 21 accepts the prompt that form can cause. A split there would run the check in the starting directory, where a pass says nothing about the changed tree. Three cases lose the `cd`:
+    - A dispatched agent in Claude Code. [verified: a `cd` into a subdirectory and then `pwd`, as separate calls from a dispatched agent, printed the starting directory]
+    - A Claude Code main session whose `cd` leaves its working directories. [verified: the Claude Code Bash tool's description, "Outside them the shell returns to the start folder"; read, not run]
+    - Any agent under the Cursor adapter. [verified: `docs/cursor-adapter.md`:67; read, not run]
+
+    anchors: row11, row21, row30 — superseded by row52: the split where a `cd` carries over, and the shared call as an exception to it
+50. With row 49's exception, `subagent-delegation/SKILL.md` is 17,907 characters. `transcript-analysis/SKILL.md` is now 19,000, exactly at the cap, so it has no room to grow. The length hook denies only a file over the cap. [verified: `wc -m` on the committed files; `claude/.claude/hooks/check-skill-length.sh`:6, :143] anchors: row38, row49 — superseded by row55: 17,907 as the final count of `subagent-delegation/SKILL.md`, and `wc -m` as the way to count
+51. The working-directory exception in `subagent-delegation/SKILL.md` stays in this plan's scope. [engineer-verified: "Keep it (Recommended)"] anchors: root — superseded by row52: the exception, which the one-call form replaces
+52. A redirected check and its `cd` always share one call, `cd <path> && <check> > <file> 2>&1`. [engineer-verified: "Always one call (Recommended)"] anchors: root
+53. Row 52's form cannot pass in a tree its path does not name.
+    - It works whether or not a `cd` carries over, so the agent does not have to know which case it is in.
+    - A failed `cd` stops the check. A redirected command led by a `cd` into a missing directory did not run and created no log. The tool result showed the `cd` error and `Exit code 1`. [verified: run this session from a dispatched agent]
+    - A `;` or a newline in place of `&&` would run the check after a failed `cd`, so the skill allows only `&&`.
+    - Row 22's two modes denied the redirect to a temp directory even without a `cd`, so sharing the call adds no denial there. Whether the `cd` can need an approval of its own is still not isolated (row 30).
+
+    anchors: row21, row22, row49, row52
+54. The section's commands with no redirect, such as setup commands, lead with their `cd` the same way, because a separate `cd` is lost for them too. The skill's text on `main` already offers `Bash(cd ... && ...)` for any command, so this drops the separate call and permits nothing new. This extension is the plan's own, since row 52's answer covers only redirected checks. [verified: `git show origin/main:claude-skills/skills/subagent-delegation/SKILL.md`, lines 90-91] anchors: row49, row52
+55. Row 52's edit changes the length of `subagent-delegation/SKILL.md`, which had 1,093 characters of room before it. Verification step 1 counts the result as the length hook does, because `wc -m` counts bytes when the locale is not UTF-8. The hook's method also gives row 50's two numbers. [verified: that method run on both committed files; `claude/.claude/hooks/_lib.sh`:3163-3164] anchors: row50, row52
 
 **Alternatives set aside.**
 - **A background run, as the method or as a fallback after a denial.** Row 33 settles on the redirect plus asking.
   - As the method, it costs a turn and names a harness-specific parameter (row 25). Row 25's third reason, that it does not stop a pipe to `tail`, does not separate the two, because the redirect does not stop one either.
   - As a fallback, it would retry the denied check another way, which row 46 rules out unless the engineer's answer allows it.
   - It leaves the command text unchanged, so an allow rule for the plain check might still cover it. [unverified: this plan records no result for that]
+- **A separate `cd` call, with a one-call exception where the `cd` is lost.** The exception helps only an agent that knows its `cd` is lost. Any other agent can get a pass from the wrong tree (row 49). Row 52 settles the question.
 - **The full rule in the skill.** Agents that never load the skill would miss it, and row 2 settles the question.
 - **A `.claude/rules/` file.** A path-scoped rule loads when a matching file is read, not when a check runs. A rule with no `paths:` key loads at launch, so it gains nothing over the global `CLAUDE.md` that row 2 chose. [verified: `docs/rules-references.md`:697-698]
 - **Logs inside the working directory.** Row 22 shows this avoids the prompt only in acceptEdits mode. It would also leave untracked files in every consumer's repository, and row 24's hook denies it to reviewer agents.
 
 ## Critical files
 
-Two edits carry the denial behavior, for rows 33, 34, 43 and 46. Every other edit was committed before them, in `4826f0ee` and `cb13b82c`. The files are the authority for their own wording, so this section gives each one's site and content without a copy of its text.
+Two edits carry the denial behavior, for rows 33, 34, 43 and 46. The files are the authority for their own wording, so this section gives each one's site and content without a copy of its text.
 
 **The denial edits.** One `code-writer` dispatch covers both files, because they state the same behavior.
 
@@ -181,7 +200,7 @@ Two edits carry the denial behavior, for rows 33, 34, 43 and 46. Every other edi
   - The agent asks the engineer how to proceed.
   - It does not retry the denied call or run the check, in any form, unless the answer allows it.
   - An agent that cannot ask reports the denial and leaves the check unrun.
-- `CHANGELOG.md`: in this change's entry, the first under `## [Unreleased]` → `### Changed`, one sub-bullet after the cost sub-bullet (line 23). The rest of the entry stays as committed. The sub-bullet states three facts, the first two as what the rule tells an agent to do (row 45):
+- `CHANGELOG.md`: in this change's entry, the first under `## [Unreleased]` → `### Changed`, one sub-bullet after the cost sub-bullet. The rest of the entry stays as committed. The sub-bullet states three facts, the first two as what the rule tells an agent to do (row 45):
   - An agent whose redirected check or `mktemp -d` is denied asks how to proceed. It does not retry the denied call or run the check, in any form, unless the answer allows it.
   - Where it cannot ask, as in an unattended session, it reports the denial and leaves the check unrun, even where an allow rule covers the plain check.
   - No setting that restores the check in such a session has been verified.
@@ -190,14 +209,17 @@ No other file needs an edit for this behavior:
 - `subagent-delegation/SKILL.md` and `code-writer.md` cite the rule by its headline.
 - The eight reviewer agent files treat a hook denial as final. They exempt a call denied over an unresolved variable in a `/tmp` path, which the agent may send again with the path spelled out (`claude/.claude/agents/staff-sdet.md`:71). For a denied check, the sub-bullet is stricter than that exemption, so the difference loosens nothing.
 
-**Already committed.** Line numbers cite the committed file.
+**The other edits.** Line numbers cite the committed file.
 
 - `claude/.claude/CLAUDE.md`:83-86: the rule bullet, after the "Script-first" bullet. Its **File:** sub-bullet carries row 35's limit.
 - `claude/.claude/hooks/tests/test_global_claude_md_groups.py`:99: the `_PLACEMENTS` row that keeps the bullet's headline in Agent Core. It reuses the parametrized `test_pinned_bullet_sits_in_its_group`.
-- `claude-skills/skills/subagent-delegation/SKILL.md`:80-101, section "Heavy command output — run inline":
+- `claude-skills/skills/subagent-delegation/SKILL.md`:80-103, section "Heavy command output — run inline":
   - The opening paragraph defers to the rule.
   - Each check in a chain gets its own redirect and its own file.
-  - A redirected check's `cd` is its own call (row 30).
+  - The working-directory bullet gives one form, which replaces the committed text's separate `cd` call and its exception. This edit is still to be made. The bullet states:
+    - Every command leads with `cd <absolute path> &&` in the same call (rows 52 and 54). A redirected check is `cd <absolute path> && <check> > <file> 2>&1`.
+    - The `cd` never gets a call of its own, because where it does not carry over, the check runs in another tree and can pass there.
+    - The join is `&&`, never `;` or a newline, so a failed `cd` stops the check (row 53).
   - The overflow bullet covers only commands the agent did not redirect. It carries the `REFERENCES.md` citation.
 - `claude/.claude/agents/code-writer.md`:37-39: the sub-bullet saying a check's redirect to a scratch file outside the repository is not a file change.
 - `claude-skills/skills/tests/test_agent_body_pins.py`: the pin on that sub-bullet and its limit, in `TestCodeWriterEditMethodRule`. It reuses `_charter()`.
@@ -207,23 +229,30 @@ No other file needs an edit for this behavior:
 - `claude-skills/skills/transcript-narrative/SKILL.md`:80: the pointer to that caveat.
 - `docs/transcript-analysis.md`, section "fail-seq": the **Limit.** block.
 - `docs/error-mode-nudge.md`, "Known limitations": the last bullet.
-- `CHANGELOG.md`:22-26: the entry, with the redirect's approval cost, the `mktemp -d` approval (row 36) and this repository's three allow rules (row 32).
+- `CHANGELOG.md`: the rest of that entry, with the redirect's approval cost, the `mktemp -d` approval (row 36) and this repository's three allow rules (row 32).
 
 Projected diff: about 120 lines.
 
 ## Verification
 
-With the two denial edits in place, run each command below the way the new rule says: output to a file, exit code from the tool result.
+With the denial edits and the one-call `cd` form in place, run the checks in steps 2 to 4 the way the new rule says: output to a file, exit code from the tool result.
 
-1. `wc -l -c claude/.claude/CLAUDE.md` reports 175 lines and at most 31,872 bytes. Row 48 measured 30,441. The denial edits do not touch the two skills that row 38 measures. If the file is over, shorten other text this change added. Keep the **Denial:** sub-bullet and the working-tree limit whole, because no test pins either.
+1. Measure the three files that have a length limit. Repeat this after every sync with `main`, so the counts hold on the tree the PR offers for merge.
+   - `wc -l -c claude/.claude/CLAUDE.md` reports at most 200 lines and 31,872 bytes. Row 48 measured 175 and 30,441.
+   - `LC_ALL=C tr -d '\200-\277' < <file> | wc -c` reports at most 19,000 for `claude-skills/skills/subagent-delegation/SKILL.md` and for `claude-skills/skills/transcript-analysis/SKILL.md`. This is the length hook's count in any locale (row 55).
+   - If a file is over, delete text that the same file states elsewhere. If that is not enough, ask the engineer what to cut.
+   - Never cut the text an engineer decision keeps and no test pins: the **Denial:** sub-bullet (rows 43 and 46), the working-tree limit (row 42), the redirected-run warnings (row 20) and the one-call `cd` form (row 52).
+   - The PR body says that `transcript-analysis/SKILL.md` is at its cap, so a merge after another PR adds to that file needs a recount.
 2. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes. It covers the bullet's placement pin, the `code-writer` pin, the four counter fixtures and the whole-word regex test. The fixtures pass without a code change, because they pin what the counters already do. It does not run the citation-grammar tests or the doc checks (row 40), so the PR body cites CI's `tests` check for those.
 3. `scripts/venv-run.sh ruff check` passes on the four changed test files.
 4. Try the recipe live from the worktree session, as separate Bash calls:
    - `mktemp -d` prints a path and is not refused.
+   - Each check below leads with `cd <worktree path> &&` in its own call and is not refused.
    - A passing check redirected into that directory puts none of its output in the tool result and reports no error.
    - A scratch test file in that directory holds one failing assertion between passing tests. A run of `scripts/venv-run.sh pytest <file> -v -n 2`, redirected the same way, reports exit code 1 and none of its output.
    - A `grep` of that run's file returns the failing test's name and its assertion.
-5. During `/code-review`, read the final bullet against these cases and record each verdict in the PR body:
+   - The passing check, led by a `cd` into a directory that does not exist and given a new file name, does not run. The tool result shows the `cd` error, and no log file appears.
+5. During `/code-review`, read the final `CLAUDE.md` bullet against these cases and record each verdict in the PR body:
    - Covered: a single-test re-run while debugging.
    - Covered for its last stage only: `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`. The redirect and the exit code belong to `shellcheck`, so a failure of the file lister shows only as its error text in the tool result.
    - Not covered: `git diff | head`, or fetching a finished CI run's log.
@@ -235,11 +264,18 @@ With the two denial edits in place, run each command below the way the new rule 
    - Either denial in an unattended session: the agent reports it and the check stays unrun, even where an allow rule covers the plain check.
    - The engineer's reply allows nothing, whether it refuses, asks "why was it denied?" or gives an unrelated instruction: the hold stays. The agent does not retry the denied call or run the check in any form.
    - The engineer answers that the plain check may run: the agent may then run it plain. That answer does not allow a retry of the denied call.
+
+   Also read the final working-directory bullet in `subagent-delegation/SKILL.md` against these cases, and record each verdict in the PR body. A missing bullet, or one that allows a separate `cd` call, fails them.
+   - A check where a separate `cd` would carry over, as in a main session inside its working directories: the `cd` and the check share one call.
+   - A check where a separate `cd` would be lost, as in a dispatched agent or under Cursor: the form is the same, and the bullet does not ask the agent to know which case it is in.
+   - The `cd` fails: the check does not run, so nothing passes.
+   - Two chained checks: one `cd` leads the chain, and each check keeps its own redirect and file.
+   - A setup command with no redirect: it leads with its `cd` the same way (row 54).
 6. Read the CHANGELOG entry and confirm that it states the three facts Critical files lists and repeats none of the cost sub-bullet.
-7. Before the PR opens, confirm that `/skill-review` ran on the three changed `SKILL.md` files and `/agent-review` on `code-writer.md`, as `.claude/rules/review-pipeline-dispatch.md` requires. The denial edits change none of the four.
+7. Before the PR opens, confirm that `/skill-review` ran on the three changed `SKILL.md` files and `/agent-review` on `code-writer.md`, as `.claude/rules/review-pipeline-dispatch.md` requires. Confirm that the `/skill-review` of `subagent-delegation/SKILL.md` covered the one-call `cd` form. The denial edits change none of the four files, and the one-call form changes only that one.
 8. Confirm that no entry in `docs/design-decisions/global-claude-md-agent-core-and-main-session-groups.md` § "Open residuals and re-review triggers" concerns check commands or scratch files, and note the result in the PR body. A read for this revision found none.
 9. The PR body also records what was and was not probed:
-   - Probed: the `ask` and `deny` result (row 37) and the `mktemp -d` result (row 36).
+   - Probed: the `ask` and `deny` result (row 37), the `mktemp -d` result (row 36), the lost `cd` in a dispatched agent (row 49), and a failed `cd` in front of a redirected command (row 53).
    - Observed, not probed: the recipe in a dispatched agent, from a session in auto mode (row 44).
    - Inferred and not probed: that this repository's three allow rules do not cover the redirected form (row 32).
    - Not probed:
@@ -247,6 +283,9 @@ With the two denial edits in place, run each command below the way the new rule 
      - the recipe in a dispatched agent in a mode that prompts (row 44);
      - the log search in a mode that prompts, and the macOS sandbox (row 41);
      - what an agent does after a denial (row 45);
+     - the lost `cd` in a main session outside its working directories, and under Cursor (row 49);
+     - how an `ask` or `deny` rule treats a redirected check led by a `cd`, this repository's two `ask` rules included (row 37 covers only the redirect alone);
+     - whether a `cd` in front of a redirect needs an approval of its own (row 30);
      - any setting that restores an unattended check (row 34).
 
 These steps check the text, the recipe and the counters. They do not check whether agents follow the rule, which row 31 leaves to the re-count.
