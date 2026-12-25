@@ -158,12 +158,7 @@ def _max_optional_float(a: float | None, b: float | None) -> float | None:
 # ---------------------------------------------------------------------------
 
 def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, str | None]:
-    """Extracts only cwd, gitBranch, and timestamp — sessionId is taken from the
-    filename stem (this toolkit's existing convention: transcript-analysis.py
-    treats jsonl.stem as the canonical session id throughout).
-
-    Returns (any_record_parsed, cwd, git_branch, timestamp).
-    """
+    """Returns (any_record_parsed, cwd, git_branch, timestamp)."""
     try:
         if jsonl.stat().st_size == 0:
             return False, None, None, None
