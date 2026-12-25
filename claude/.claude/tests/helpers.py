@@ -2969,7 +2969,6 @@ def ci_test_slice_job() -> dict:
 
 
 def ci_workflow_step(job_id: str, step_id: str) -> dict:
-    """The step with `id: step_id` of tests.yml's job `job_id`, located by id."""
     matching_steps = [step for step in ci_tests_workflow_jobs()[job_id]["steps"] if step.get("id") == step_id]
     assert len(matching_steps) == 1, (
         f"Expected exactly one step with id: {step_id} in tests.yml's {job_id} job -- did the step move or get renamed?"
@@ -2978,7 +2977,6 @@ def ci_workflow_step(job_id: str, step_id: str) -> dict:
 
 
 def ci_test_slice_step(step_id: str) -> dict:
-    """The step of tests.yml's `test-slice` job with `id: step_id`, located by id."""
     return ci_workflow_step(CI_TEST_SLICE_JOB_ID, step_id)
 
 
@@ -3080,8 +3078,6 @@ def run_step_script_with_stubs(
 
 
 def extract_ci_detect_step_run_block() -> str:
-    """Pull the `run:` script for the step with `id: detect` in tests.yml's `test-slice` job
-    via pyyaml, locating the step by id rather than regexing the YAML."""
     return ci_test_slice_step(CI_DETECT_STEP_ID)["run"]
 
 

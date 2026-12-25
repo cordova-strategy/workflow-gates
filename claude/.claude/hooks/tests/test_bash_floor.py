@@ -506,7 +506,7 @@ class TestCallersStopWhenConfigShFails:
 
 @requires_sub_floor_bash
 class TestCopiesUnderARealBelowFloorBash:
-    """bash 3.2.57 returns 1 for a syntax error in a sourced file,
+    """bash 3.2.57 returns 1 for a syntax error in a sourced file (observed with macOS `/bin/bash`),
     so under it `test_sourcing_returns_1` does not show that a copy parses."""
 
     @pytest.mark.parametrize("copy", _FLOOR_COPY_PARAMS)

@@ -46,6 +46,7 @@ jobs:
       # during a flake incident) without a PR. Unset/empty falls through to
       # xdist's own auto-detection (psutil physical-core count if psutil is
       # importable, else os.cpu_count() logical cores).
+      # A low value also slows the macos-gate-tests job toward its own time cap.
       PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -412,8 +413,9 @@ jobs:
           sysctl -n hw.ncpu
 
       # The serial pass runs even when the parallel pass fails, so one run reports both.
-      # The deselected tests compare the runner with the Ubuntu image test-slice runs on, and none runs a gate hook:
-      # - test_ci_git_equals_the_floor and test_ci_bash_equals_the_floor require that image's git and bash versions.
+      # The deselected tests require what test-slice's Ubuntu setup provides, and none runs a gate hook:
+      # - test_ci_git_equals_the_floor requires the git package that test-slice's pin-git step installs over the image's git.
+      # - test_ci_bash_equals_the_floor requires the major.minor of the Ubuntu image's bash.
       # - test_ci_runner_has_gnu_xargs and test_xargs_zero_composition_exits_nonzero_on_empty_input require GNU xargs, and macOS has BSD xargs.
       - name: Run gate tests (parallel, then serial timing)
         if: steps.detect.outputs.changed == 'true'
