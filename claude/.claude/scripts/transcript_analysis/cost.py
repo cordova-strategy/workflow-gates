@@ -1087,8 +1087,8 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             " subagent-spawn count in this section does not show that none ran. Ask the PR author to run the full"
             " report locally to check the branch exclusions.\n"
         )
-    # Only a HEAD-tagged turn that attribution left on no branch triggers this line, because a session holding
-    # another branch's turns is ordinary.
+    # A turn left out under a named branch does not trigger this line, because a session holding another branch's
+    # turns is ordinary.
     if summary_mode and priced_session_has_head_exclusion:
         print(
             "\nTURNS ON NO BRANCH — at least one session in the totals below also has turns this report could not"
