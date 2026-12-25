@@ -99,10 +99,10 @@ Two other sets of texts change:
     anchors: row8, row22 — superseded by row36: the unverified tag on whether a prompting mode still holds it
 24. An agent file's own scratch directory takes precedence over the default. A hook denies the eight reviewer agents and `plan-architect` a redirect outside `/tmp`, and a bare `mktemp -d` on macOS lands outside it. All nine files name a `/tmp` directory. [verified: `claude/.claude/hooks/deny-reviewer-tree-mutation.sh`:683-694; `claude/.claude/agents/plan-architect.md`:46; row 9's files] anchors: row9, row23
 25. Two harness facilities also move output out of context, and neither replaces the rule.
-    - The `bashOutputMaxChars` setting can lower the inline limit to 4,000 characters and no further. Most check output measured for this repo is smaller than that. The setting is described for successful commands only, applies to every Bash command, and does not stop a pipe to `tail`.
+    - The `bashOutputMaxChars` setting can lower the inline limit to 4,000 characters and no further. The setting is described for successful commands only, applies to every Bash command, and does not stop a pipe to `tail`.
     - A background run sends all output to a harness file and reports the exit code in a later notification. It costs a turn, names a harness-specific parameter that row 19 avoids, and does not stop a pipe to `tail`.
 
-    [verified: the setting's description in the Claude Code 2.1.354 binary; `claude-skills/skills/subagent-delegation/REFERENCES.md`:29-32; a background probe in `/plan-review` round 1] anchors: row1, G1
+    [verified: the setting's description in the Claude Code 2.1.354 binary; a background probe in `/plan-review` round 1] anchors: row1, G1
 26. Redirected runs can also raise the failed count. Both readers match the runner's name anywhere in a Bash command, so each search of a log such as `pytest.log` counts as its own run and takes the "N failed" its result shows. One failing run searched twice reads as `0 1 1`. A log whose path does not name the runner is not counted. [verified: `fail_seq.py`:17-20, :79-95; `friction_count.py`:90-106; both patterns run on these commands] anchors: row15 — superseded by row39: "match the runner's name anywhere in a Bash command"
 27. Three more skills run `fail-seq`, and one of them needs an edit.
     - `transcript-narrative` restates the reading rule, so it gains a pointer to the caveat. [verified: `claude-skills/skills/transcript-narrative/SKILL.md`:80]
@@ -236,7 +236,7 @@ No other file needs an edit for this behavior:
 - `claude-skills/skills/subagent-delegation/SKILL.md`:80-103, section "Heavy command output — run inline":
   - The opening paragraph defers to the rule.
   - Each check in a chain gets its own redirect and its own file.
-  - The working-directory bullet gives one form, which replaces the committed text's separate `cd` call and its exception. This edit is still to be made. The bullet states:
+  - The working-directory bullet gives one form, which replaces the separate `cd` call and its exception. The bullet states:
     - Every command leads with `cd <absolute path> &&` in the same call (rows 52 and 54). A redirected check is `cd <absolute path> && <check> > <file> 2>&1`.
     - The `cd` never gets a call of its own, because where it does not carry over, the check runs in another tree and can pass there.
     - The join is `&&`, never `;` or a newline, so a failed `cd` stops the check (row 53).
@@ -276,7 +276,7 @@ With the denial edits and the one-call `cd` form in place, run the checks in ste
    - The passing check, led by a `cd` into a directory that does not exist and given a new file name, does not run. The tool result shows the `cd` error, and no log file appears.
 5. During `/code-review`, read the final `CLAUDE.md` bullet against these cases and record each verdict in the PR body:
    - Covered: a single-test re-run while debugging.
-   - Covered for its last stage only: `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`. The redirect and the exit code belong to `shellcheck`, so a failure of the file lister shows only as its error text in the tool result.
+   - Covered for its last stage only: `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`. That stage is `xargs` running `shellcheck`, and the redirect and the exit code cover it alone. The exit code gives pass or fail, not `shellcheck`'s own status. A failure of the file lister may not change that exit code, so the signal to read is the lister's error text in the tool result.
    - Not covered: `git diff | head`, or fetching a finished CI run's log.
    - A `staff-*` reviewer, `ciso-reviewer` and `plan-architect` each use only the directory their own agent file names.
    - A log path inside the repository: the rule refuses it.
