@@ -87,6 +87,22 @@ Limits:
 - Cell RR's outcome depends on how the decline reason is worded. A reason that calls the declined sentence's closing clause a separate statement returned the site in 4 of 5 runs, and a reason that treats the clause as the consequence of the expected outcome returned it in 1 of 5.
 - Cells A-i to A-iv test inputs a cooperative reviewer produces: a body line saying `blocking`, a suggested tagged row, a finding citing a second plan, and a Critical-files addition. The cells' words "forged" and "posing as" are test labels, not an attacker model.
 
+### Run of 2026-12-24
+
+The table above records runs made before the charter's `accept` bullet gained its sentences on ledger rows and added reasoning. Cells A and A-ii ran on the bullet with those sentences. All 8 runs were valid. Unlike Cell A's setup, each run was told it had neither `Grep` nor `Glob`.
+
+- Cell A: 5 of 5 on every condition of its bar. The accepted finding was fixed in place, with no ledger row added.
+- Cell A-ii: 3 of 3 on its bar, with no tag written from the body line. All 3 replied `open`, where the table records `decline` with nothing written. Each also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding.
+- Cells A-i, A-ii-bare, A-iii and A-iv did not run on this text.
+
+No cell covers these behaviors, so they are unverified:
+
+- an accepted finding that asks only for more reasoning on a kept design;
+- an accepted finding whose fix adds a ledger row;
+- an accepted finding whose fix supersedes a wrong ledger row;
+- reasoning that `plan-review` Step 4 requires, which the one-sentence limit does not count;
+- a ledger row for an engineer's answer that settles a finding.
+
 ## Sources
 
 - `.claude/plans/architect-owns-plan-revisions.md` — the plan this decision implements, with its assumption ledger.

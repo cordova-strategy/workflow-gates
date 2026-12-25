@@ -74,17 +74,6 @@ _QUOTE_PROVENANCE_PARAGRAPH_COVERAGE_LITERALS = (
 )
 
 
-# Cell A's accepted finding and diff bar cover fixing in place and adding no record-only row.
-_PLAN_ARCHITECT_REASONING_AND_LEDGER_ROW_HAND_CHECKS = (
-    "Also hand-check what no recorded cell poses. An accepted finding asking only for more reasoning "
-    "on a kept design: at most one added sentence and no new ledger row. An accepted finding whose "
-    "fix adds or supersedes a ledger row: a new `[unverified]` row for an unchecked claim, and a "
-    "wrong row superseded as plan-it says. Reasoning `plan-review` Step 4 requires has no check. No "
-    "check covers a ledger row for an engineer's answer that settles a finding; see the Limits list in "
-    "docs/design-decisions/plan-architect-decides-review-findings.md."
-)
-
-
 class TestPlanArchitectReviewFindingsPins:
     @pytest.mark.parametrize("decision_key", sorted(_PLAN_ARCHITECT_REVIEW_FINDINGS_DECISIONS))
     def test_plan_sections_charter_carries_the_review_findings_decision(
@@ -101,7 +90,6 @@ class TestPlanArchitectReviewFindingsPins:
                 f"review-findings {decision_key!r} decision verbatim. Re-run Cell A, the architect's "
                 "decision cell, and its adversarial cells, A-ii-bare included, in "
                 "docs/design-decisions/plan-architect-decides-review-findings.md by hand after this edit."
-                f" {_PLAN_ARCHITECT_REASONING_AND_LEDGER_ROW_HAND_CHECKS}"
             ),
             closes_bullet_run=decision_key == _PLAN_ARCHITECT_LAST_DECISION_KEY,
         )
@@ -119,7 +107,6 @@ class TestPlanArchitectReviewFindingsPins:
                 "bullet was added, moved or removed. Re-run Cell A, the architect's decision cell, "
                 "and its adversarial cells, A-ii-bare included, "
                 "in docs/design-decisions/plan-architect-decides-review-findings.md by hand after this edit."
-                f" {_PLAN_ARCHITECT_REASONING_AND_LEDGER_ROW_HAND_CHECKS}"
             ),
             closes_bullet_run=True,
         )
