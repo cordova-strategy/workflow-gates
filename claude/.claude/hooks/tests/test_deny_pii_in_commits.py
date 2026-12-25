@@ -57,6 +57,7 @@ from ._shell_parse_expectations import (
     could_not_be_tokenized_lead,
     no_command_words_lead,
     path_with_stub_shfmt,
+    path_without_python3,
     path_without_python3_and_shfmt,
     path_without_shfmt,
 )
@@ -1357,13 +1358,11 @@ class TestDenyPiiInCommits:
         _stage(git_repo, "f.txt", "x\nclean\n")
         msg_file = git_repo / "msg.txt"
         msg_file.write_text("a clean commit summary\n")
-        farm_dir = tmp_path / "path-without-python3"
-        farm_dir.mkdir()
         reason = run_hook_reason(
             DENY_PII_IN_COMMITS_HOOK,
             bash_input(f"{command_prefix}git commit -F {msg_file}"),
             cwd=git_repo,
-            extra_env={"PATH": build_path_without("python3", farm_dir)},
+            extra_env={"PATH": path_without_python3(tmp_path / "path-without-python3")},
         )
         assert reason is not None
         assert could_not_be_checked_lead("git commit") in reason

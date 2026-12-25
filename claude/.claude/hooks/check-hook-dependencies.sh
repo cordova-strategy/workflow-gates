@@ -39,7 +39,7 @@ if ! _lib_resolve_timeout_binary; then
   cap_tool_line="Neither timeout nor gtimeout is on the PATH Claude Code started with, so a hung shfmt or python3 stalls each command a hook parses until the harness's hook timeout, 600 seconds by default, with a deny that names no cause."
 fi
 
-# The first three values are chosen ceilings, not measured shim cold starts.
+# These three values are chosen ceilings, not measured shim cold starts.
 python3_probe_cap_seconds=2
 shfmt_parse_cap_seconds=5
 shfmt_version_cap_seconds=2
@@ -72,7 +72,8 @@ else
   if [ "$shfmt_cause_status" -ne 0 ]; then
     shfmt_condition="The shfmt check of claude-config's hooks, run on the PATH Claude Code started with and in the session's working directory, found this: $shfmt_cause."
     screen_lead="$shfmt_condition"
-    # 9 and 10 are verdicts no gate acts on, so only the other statuses claim a denial (_lib_shfmt_dependency_cause).
+    # Statuses 9 and 10 claim no denial, because no gate runs the probe or compares versions (_lib_shfmt_dependency_cause).
+    # The version verdict (10) outranks any probe failure except a cap kill, so a below-floor build whose parse fails some other way claims no denial here, because each gate's own deny names the parse failure.
     case "$shfmt_cause_status" in
       "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS" | "$_LIB_SHFMT_BELOW_FLOOR_STATUS") ;;
       *) screen_lead="$screen_lead Hooks that parse commands deny a command whose parse fails this way until the cause is fixed." ;;

@@ -47,6 +47,8 @@ from ._shell_parse_expectations import (
     TREE_WITH_AN_UNKNOWN_TYPE,
     UNRECOGNIZED_TREE_CLAUSE,
     cap_kill_clause,
+    probe_command,
+    tree_real_shfmt_prints_for,
 )
 from .conftest import requires_jq
 from .test_bash_floor import (
@@ -57,7 +59,6 @@ from .test_bash_floor import (
     requires_sub_floor_bash,
 )
 from .test_git_floor import _output_of, _write_executable
-from .test_lib_shfmt_dependency_cause import _probe_command, _tree_real_shfmt_prints_for
 from .test_python_floor import (
     _floor_version,
     _link_real_python3,
@@ -254,7 +255,7 @@ def _place_shfmt(rig: _HookRig, stub_options: dict | None) -> StubShfmt | None:
 
 def _passing_shfmt_stub_options(tmp_path: Path) -> dict:
     """Stub options whose parse prints the tree real shfmt prints for the probe command, so the shared check passes."""
-    return {"tree": _tree_real_shfmt_prints_for(_probe_command(tmp_path)), "version_line": SHFMT_FLOOR_VERSION}
+    return {"tree": tree_real_shfmt_prints_for(probe_command(tmp_path)), "version_line": SHFMT_FLOOR_VERSION}
 
 
 @requires_jq

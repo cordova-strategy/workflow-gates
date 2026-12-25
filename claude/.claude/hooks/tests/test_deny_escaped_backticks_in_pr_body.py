@@ -54,6 +54,7 @@ from ._shell_parse_expectations import (
     no_command_words_lead,
     path_with_stub_shfmt,
     path_with_stub_shfmt_and_python3,
+    path_without_python3,
     path_without_python3_and_shfmt,
     path_without_shfmt,
     run_hook_reason_for_raw_payload,
@@ -368,12 +369,10 @@ class TestDenyEscapedBackticksInPrBody:
         ids=["single-line", "multi-line"],
     )
     def test_python3_absent_denies_pr_command(self, tmp_path, command):
-        farm_dir = tmp_path / "path-without-python3"
-        farm_dir.mkdir()
         reason = run_hook_reason(
             DENY_ESCAPED_BACKTICKS_HOOK,
             bash_input(command),
-            extra_env={"PATH": build_path_without("python3", farm_dir)},
+            extra_env={"PATH": path_without_python3(tmp_path / "path-without-python3")},
         )
         assert reason is not None
         assert NO_PYTHON3_OR_AWK_CLAUSE in reason

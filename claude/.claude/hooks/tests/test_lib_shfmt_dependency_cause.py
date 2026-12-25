@@ -41,10 +41,14 @@ from ._shell_parse_expectations import (
     UNRECOGNIZED_TREE_CLAUSE,
     cap_kill_clause,
     copy_lib_without_module,
+    lib_text,
     path_with_stub_shfmt,
+    path_without_python3,
     path_without_shfmt,
+    probe_command,
+    tree_real_shfmt_prints_for,
 )
-from ._shell_syntax_tree_runners import COMMAND_HOLDING_TYPES, MODULE_PATH, iter_objects, run_shfmt, shell_syntax_tree
+from ._shell_syntax_tree_runners import COMMAND_HOLDING_TYPES, MODULE_PATH, iter_objects, shell_syntax_tree
 from .test_shell_dialect import _read_text, _shipped_shell_files
 
 # The statuses the probe and the check return, spelled out here and not read from _lib.sh.
@@ -92,22 +96,6 @@ def _run_cause(
     )
 
 
-def _lib_text(tmp_path: Path, variable_name: str) -> str:
-    result = _run_lib(tmp_path, f'printf "%s" "${variable_name}"')
-    assert result.returncode == 0 and result.stdout, f"reading {variable_name} from _lib.sh gave {result.stderr!r}"
-    return result.stdout
-
-
-def _probe_command(tmp_path: Path) -> str:
-    return _lib_text(tmp_path, "_LIB_SHELL_PARSE_PROBE_COMMAND")
-
-
-def _tree_real_shfmt_prints_for(command: str) -> str:
-    parsed = run_shfmt(command)
-    assert parsed.returncode == 0, parsed.stderr
-    return parsed.stdout.decode()
-
-
 def _only_this_clause_is_in(output: str, status: int) -> None:
     """Assert `output` is the one line holding the clause for `status` and no other status's clause."""
     assert output == f"{_PROBE_CLAUSES[status]}\n", output
@@ -132,7 +120,7 @@ class TestTheProbeAgainstRealShfmt:
         self, tmp_path: Path
     ) -> None:
         """A trimmed probe fails here, and so does a type or operator added to a set the probe lacks."""
-        tree = json.loads(_tree_real_shfmt_prints_for(_probe_command(tmp_path)))
+        tree = json.loads(tree_real_shfmt_prints_for(probe_command(tmp_path)))
         objects = list(iter_objects(tree))
         types = {node["Type"] for node in objects if "Type" in node}
         operators = {node["Op"] for node in objects if node.get("Type") == "BinaryCmd"}
@@ -144,12 +132,12 @@ class TestTheProbeAgainstRealShfmt:
 
     def test_the_expected_words_hold_the_array_element_and_the_for_list_item(self, tmp_path: Path) -> None:
         """The two literals sit outside every command word group, so a projection that stops reading them changes the words."""
-        tree = json.loads(_tree_real_shfmt_prints_for(_probe_command(tmp_path)))
+        tree = json.loads(tree_real_shfmt_prints_for(probe_command(tmp_path)))
         objects = list(iter_objects(tree))
         array_elements = [element for node in objects if "Array" in node for element in node["Array"]["Elems"]]
         for_list_items = [item for node in objects if node.get("Type") == "WordIter" for item in node["Items"]]
         assert array_elements and for_list_items, "the probe holds no array literal or no for list"
-        expected_words = _lib_text(tmp_path, "_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS").split("\n")
+        expected_words = lib_text(tmp_path, "_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS").split("\n")
 
         literals = [
             shell_syntax_tree.flatten_word(word)
@@ -161,7 +149,7 @@ class TestTheProbeAgainstRealShfmt:
             assert literal in expected_words, literal
 
     def test_the_probe_holds_no_extglob(self, tmp_path: Path) -> None:
-        tree = json.loads(_tree_real_shfmt_prints_for(_probe_command(tmp_path)))
+        tree = json.loads(tree_real_shfmt_prints_for(probe_command(tmp_path)))
 
         assert not [node for node in iter_objects(tree) if node.get("Type") == "ExtGlob"]
 
@@ -246,7 +234,7 @@ class TestTheProbeAndTheCauseForEachProbeStatus:
         _only_this_clause_is_in(cause.stdout, _MODULE_NOT_LINKED_STATUS)
 
     def test_no_python3_returns_127(self, tmp_path: Path) -> None:
-        farm_path = build_path_without("python3", _empty_directory(tmp_path / "farm"))
+        farm_path = path_without_python3(tmp_path / "farm")
         stub_dir = tmp_path / "stubs"
         _stub_path, _stub = path_with_stub_shfmt(stub_dir, tree=CLEAN_COMMAND_TREE)
         path = f"{stub_dir}{os.pathsep}{farm_path}"
@@ -257,18 +245,13 @@ class TestTheProbeAndTheCauseForEachProbeStatus:
         _only_this_clause_is_in(cause.stdout, _NO_PYTHON3_STATUS)
 
 
-def _empty_directory(directory: Path) -> Path:
-    directory.mkdir()
-    return directory
-
-
 # --- What the check sends shfmt ----------------------------------------------------
 
 
 @pytest.mark.usefixtures("real_shfmt")
 def test_the_one_parse_call_the_check_sends_holds_the_probe_command_under_the_production_argv(tmp_path: Path) -> None:
-    probe_command = _probe_command(tmp_path)
-    path, stub = path_with_stub_shfmt(tmp_path / "stubs", tree=_tree_real_shfmt_prints_for(probe_command))
+    expected_probe_command = probe_command(tmp_path)
+    path, stub = path_with_stub_shfmt(tmp_path / "stubs", tree=tree_real_shfmt_prints_for(expected_probe_command))
 
     cause = _run_cause(tmp_path, path)
 
@@ -276,7 +259,7 @@ def test_the_one_parse_call_the_check_sends_holds_the_probe_command_under_the_pr
     parse_calls = [call for call in stub.calls() if call.argv != ["--version"]]
     assert len(parse_calls) == 1, stub.calls()
     assert parse_calls[0].argv == production_shfmt_argv()[1:]
-    assert parse_calls[0].stdin.decode() == probe_command
+    assert parse_calls[0].stdin.decode() == expected_probe_command
 
 
 # --- The version compare -----------------------------------------------------------
@@ -303,7 +286,7 @@ class TestTheVersionCompare:
         """Status 10 is a version verdict, so it is returned while every gate still parses correctly."""
         path, _stub = path_with_stub_shfmt(
             tmp_path / "stubs",
-            tree=_tree_real_shfmt_prints_for(_probe_command(tmp_path)),
+            tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
             version_line=SHFMT_BELOW_FLOOR_VERSION,
         )
 
@@ -318,7 +301,7 @@ class TestTheVersionCompare:
     def test_a_version_at_the_floor_with_a_passing_probe_yields_nothing(self, tmp_path: Path) -> None:
         path, stub = path_with_stub_shfmt(
             tmp_path / "stubs",
-            tree=_tree_real_shfmt_prints_for(_probe_command(tmp_path)),
+            tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
             version_line=SHFMT_FLOOR_VERSION,
         )
 
@@ -345,7 +328,7 @@ class TestTheVersionCompare:
         self, tmp_path: Path
     ) -> None:
         path, stub = path_with_stub_shfmt(
-            tmp_path / "stubs", tree=_tree_real_shfmt_prints_for(_probe_command(tmp_path)), version_line=""
+            tmp_path / "stubs", tree=tree_real_shfmt_prints_for(probe_command(tmp_path)), version_line=""
         )
 
         cause = _run_cause(tmp_path, path)
@@ -393,7 +376,7 @@ class TestWithNoCapTool:
     def test_a_passing_probe_yields_nothing(self, tmp_path: Path) -> None:
         _stub_path, _stub = path_with_stub_shfmt(
             tmp_path / "stubs",
-            tree=_tree_real_shfmt_prints_for(_probe_command(tmp_path)),
+            tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
             version_line=SHFMT_FLOOR_VERSION,
         )
 
@@ -478,7 +461,7 @@ def test_a_shfmt_that_answers_the_parse_and_hangs_on_the_version_reads_as_no_ver
     skip_without_timeout_binary()
     path, stub = path_with_stub_shfmt(
         tmp_path / "stubs",
-        tree=_tree_real_shfmt_prints_for(_probe_command(tmp_path)),
+        tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
         hang_version_seconds=scaled_shim_sleep(10),
     )
     write_scaled_timeout_shim(tmp_path / "stubs")

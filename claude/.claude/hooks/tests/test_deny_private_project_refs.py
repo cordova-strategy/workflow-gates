@@ -64,6 +64,7 @@ from ._shell_parse_expectations import (
     could_not_be_tokenized_lead,
     no_command_words_lead,
     path_with_stub_shfmt,
+    path_without_python3,
     path_without_python3_and_shfmt,
     path_without_shfmt,
     unlisted_status_clause,
@@ -4621,14 +4622,12 @@ class TestDenyPrivateProjectRefs:
         source_file = tmp_path / "source.txt"
         source_file.write_text("Nothing private here.\n")
         _stage_clean_file(claude_config_repo)
-        farm_dir = tmp_path / "path-without-python3"
-        farm_dir.mkdir()
         command = command_prefix + command_template.format(source_file=source_file)
         reason = run_hook_reason(
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input(command),
             cwd=claude_config_repo,
-            extra_env={"PATH": build_path_without("python3", farm_dir)},
+            extra_env={"PATH": path_without_python3(tmp_path / "path-without-python3")},
         )
         assert reason is not None
         assert could_not_be_checked_lead(surface) in reason

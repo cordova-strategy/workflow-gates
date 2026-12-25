@@ -1,7 +1,7 @@
-"""Expected texts, a command, stubs, hook copies and a raw-payload hook runner for _lib.sh's shell parse path,
-shared by test_lib_command_words.py and the redaction gates' tests.
+"""Expected texts, a command, stubs, hook copies and a raw-payload hook runner for _lib.sh's shell parse path.
 
-Each text is spelled out here and not read from _lib.sh, so a changed message fails the tests.
+The constants are spelled out here and not read from _lib.sh, so a changed message fails the tests.
+lib_text, probe_command and tree_real_shfmt_prints_for (through run_shfmt's production argv) read the sourced _lib.sh.
 """
 from __future__ import annotations
 
@@ -20,11 +20,13 @@ from helpers import (
     write_stub_shfmt,
 )
 
+from ._lib_sh_helpers import _LIB_SH, run_bash_after_sourcing
 from ._shell_syntax_tree_runners import (
     MODULE_PATH,
     PRINTED_EXPANSION_PLACEHOLDER,
     call_expr,
     file_tree,
+    run_shfmt,
     stmt,
     tree_json,
 )
@@ -244,3 +246,31 @@ def path_without_shfmt(farm_dir: Path) -> str:
     """A mirror of PATH, built in `farm_dir`, that holds no shfmt."""
     farm_dir.mkdir()
     return build_path_without("shfmt", farm_dir)
+
+
+def path_without_python3(farm_dir: Path) -> str:
+    """A mirror of PATH, built in `farm_dir`, that holds no python3."""
+    farm_dir.mkdir()
+    return build_path_without("python3", farm_dir)
+
+
+def lib_text(tmp_path: Path, variable_name: str) -> str:
+    """The value _lib.sh gives `variable_name` once sourced, under the real PATH and `tmp_path` as HOME."""
+    result = run_bash_after_sourcing(
+        _LIB_SH,
+        f'printf "%s" "${variable_name}"',
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+    )
+    assert result.returncode == 0 and result.stdout, f"reading {variable_name} from _lib.sh gave {result.stderr!r}"
+    return result.stdout
+
+
+def probe_command(tmp_path: Path) -> str:
+    return lib_text(tmp_path, "_LIB_SHELL_PARSE_PROBE_COMMAND")
+
+
+def tree_real_shfmt_prints_for(command: str) -> str:
+    """Skips the calling test when shfmt is absent, and fails it under GITHUB_ACTIONS, as `run_shfmt` does."""
+    parsed = run_shfmt(command)
+    assert parsed.returncode == 0, parsed.stderr
+    return parsed.stdout.decode()
