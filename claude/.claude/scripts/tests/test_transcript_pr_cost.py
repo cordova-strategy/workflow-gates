@@ -3848,15 +3848,14 @@ class TestUnforcedReRecordUnderAnOlderRule:
 
 
 _BRANCH_CHECKOUT = "/w/repo"
+_HEAD_SESSION_BRANCH = "feature-a"
 
 
 def _write_head_turn_session(
     proj: Path, branch: str, *, first_turn_content: list | None = None, head_turn_content: list | None = None,
     head_turn: bool = True, returns_to_branch: bool = False, later_branch: str | None = None,
 ) -> None:
-    """One session in `_BRANCH_CHECKOUT`: a turn on `branch`, then unless `head_turn` is False a turn tagged HEAD
-    there. `returns_to_branch` adds a record on `branch` there after it, and `later_branch` a later record naming a
-    second branch. Each call replaces the session."""
+    """Each call replaces the session."""
     records = [
         with_cwd(_priced(
             "claude-sonnet-5", input=1_000_000, branch=branch, ts=_PRE_MERGE_TS, content=first_turn_content,
@@ -3894,11 +3893,11 @@ class TestReviewRoundsAcrossTheHeadRule:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         ledger_path = _arrange_round_run(
-            fake_projects, tmp_path, monkeypatch,
+            fake_projects, tmp_path, monkeypatch, branch=_HEAD_SESSION_BRANCH,
             write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, head_turn=False),
         )
         _record_then_restamp(fake_projects, ledger_path, _RULE_BELOW_EVERY_COMPARABLE)
-        _write_head_turn_session(fake_projects, "feature-a")
+        _write_head_turn_session(fake_projects, _HEAD_SESSION_BRANCH)
         bytes_before = ledger_path.read_bytes()
         capsys.readouterr()
 
@@ -3906,6 +3905,10 @@ class TestReviewRoundsAcrossTheHeadRule:
 
         assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
         assert ledger_path.read_bytes() == bytes_before
+        # The forced row shows the HEAD turn reached this branch's totals, so the skip did not come from an idle branch.
+        _run_record(fake_projects, pr=1, force=True)
+        restamped_row, recaptured_row = _ledger_rows(ledger_path)
+        assert (restamped_row["turn_count"], recaptured_row["turn_count"]) == (1, 2)
 
     def test_a_forced_recapture_over_an_older_comparable_row_with_more_rounds_is_refused(
         self, fake_projects, tmp_path, monkeypatch, capsys,
@@ -3943,12 +3946,14 @@ class TestReviewRoundsAcrossTheHeadRule:
     ):
         review_call = [_skill_block("s1", "code-review")]
         ledger_path = _arrange_round_run(
-            fake_projects, tmp_path, monkeypatch,
+            fake_projects, tmp_path, monkeypatch, branch=_HEAD_SESSION_BRANCH,
             write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, head_turn_content=review_call),
         )
         _run_record(fake_projects)
         (first_row,) = _ledger_rows(ledger_path)
-        _write_head_turn_session(fake_projects, "feature-a", head_turn_content=review_call, later_branch="feature-b")
+        _write_head_turn_session(
+            fake_projects, _HEAD_SESSION_BRANCH, head_turn_content=review_call, later_branch="feature-b",
+        )
         bytes_before = ledger_path.read_bytes()
         capsys.readouterr()
 
@@ -3966,12 +3971,12 @@ class TestReviewRoundsAcrossTheHeadRule:
     ):
         review_call = [_skill_block("s1", "code-review")]
         ledger_path = _arrange_round_run(
-            fake_projects, tmp_path, monkeypatch,
+            fake_projects, tmp_path, monkeypatch, branch=_HEAD_SESSION_BRANCH,
             write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, head_turn_content=review_call),
         )
         _run_record(fake_projects)
         _write_head_turn_session(
-            fake_projects, "feature-a", head_turn_content=review_call, returns_to_branch=True,
+            fake_projects, _HEAD_SESSION_BRANCH, head_turn_content=review_call, returns_to_branch=True,
             later_branch="feature-b",
         )
 
@@ -3987,11 +3992,13 @@ class TestReviewRoundsAcrossTheHeadRule:
     ):
         review_call = [_skill_block("s1", "code-review")]
         ledger_path = _arrange_round_run(
-            fake_projects, tmp_path, monkeypatch,
+            fake_projects, tmp_path, monkeypatch, branch=_HEAD_SESSION_BRANCH,
             write_corpus=lambda proj, branch: _write_head_turn_session(proj, branch, first_turn_content=review_call),
         )
         _run_record(fake_projects)
-        _write_head_turn_session(fake_projects, "feature-a", first_turn_content=review_call, later_branch="feature-b")
+        _write_head_turn_session(
+            fake_projects, _HEAD_SESSION_BRANCH, first_turn_content=review_call, later_branch="feature-b",
+        )
 
         _run_record(fake_projects, pr=1, force=True)
 

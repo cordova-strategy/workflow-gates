@@ -30,7 +30,6 @@ def _turn(branch: str, minute: int | None, cwd: str | None = _BRANCH_WORKTREE, *
 
 
 def _branches(records: list[dict], **context_arguments) -> list[str | None]:
-    """The attributed branch of every record, in the order given."""
     context = scope._session_branch_context(records, **context_arguments)
     return [scope._attributed_branch(rec, context) for rec in records]
 
@@ -124,15 +123,13 @@ def _in_a_two_branch_session(*records: dict) -> list[dict]:
 
 
 def _stretch(*, earlier: list[dict] | None = None, later: list[dict] | None = None) -> list[dict]:
-    """A `HEAD` turn at minute 5 in the branch's worktree, between `earlier` and `later` records, in a session that
-    recorded two branches. Left out, a side is one record of the branch in that worktree."""
+    """Left out, a side is one record of the branch in its worktree."""
     earlier = [_turn(_BRANCH, 2)] if earlier is None else earlier
     later = [_turn(_BRANCH, 8)] if later is None else later
     return _in_a_two_branch_session(*earlier, _turn("HEAD", 5), *later)
 
 
 def _head_branch(records: list[dict]) -> str | None:
-    """The attributed branch of the one `HEAD` record."""
     (branch,) = [branch for rec, branch in zip(records, _branches(records), strict=True) if rec["gitBranch"] == "HEAD"]
     return branch
 

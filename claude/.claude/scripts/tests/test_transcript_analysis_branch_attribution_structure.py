@@ -3,13 +3,13 @@ package to a classified group, so a new consumer that reads a record's tag
 directly fails here instead of silently bypassing scope's branch attribution.
 
 The literal scan sees every `ast.Constant` equal to "gitBranch" outside a
-docstring. A second scan reads calls, which reach the tag without a literal: no
-file outside scope.py may call scope._branch_tag, and the callers of
-scope._main_thread_branch outside scope.py are pinned, each required to also call
-_attribute_carried_branch. That check is name presence only: it cannot show the
-call's result feeds the filter. A consumer that reaches the tag through another
-consumer's output is invisible to both scans. Those derived consumers are pinned
-by behavioral tests instead (the agreement class in
+docstring. A second scan reads calls, which reach the tag without a literal. No
+file outside scope.py may call scope._branch_tag. The callers of
+scope._main_thread_branch outside scope.py are pinned. Each pinned caller must
+also call _attribute_carried_branch. That check is name presence only: it cannot
+show the call's result feeds the filter. A consumer that reaches the tag through
+another consumer's output is invisible to both scans. Those derived consumers are
+pinned by behavioral tests instead (the agreement class in
 test_transcript_analysis_branch_attribution.py).
 """
 import ast

@@ -1156,12 +1156,10 @@ def _head_opened_round_between_branch_records() -> list[dict]:
 
 
 def _corpus_head_opened_round_between_branch_rounds(fake_projects) -> None:
-    """A round on feat-x, a round opened on detached `HEAD` in the same checkout, then another round on feat-x."""
     _write_jsonl(fake_projects / "sess-1.jsonl", _head_opened_round_between_branch_records())
 
 
 def _corpus_head_opened_round_between_branch_rounds_beside_a_second_branch(fake_projects) -> None:
-    """The same three rounds, then a round on another branch in another worktree."""
     _write_jsonl(fake_projects / "sess-1.jsonl", [
         *_head_opened_round_between_branch_records(),
         *_one_round_per_minute(
@@ -1791,7 +1789,6 @@ class TestGoldenRoundProjections:
             _golden_round("code-review", branch="feat-y", main_tokens=_standard_input("claude-sonnet-5", 400_000)),
         ],
     }
-    # Under rule 3 each round opened on detached HEAD goes to the branch of the rounds around it.
     _GOLDEN_ROUND_PROJECTIONS_BY_RULE[3] = {
         **_GOLDEN_ROUND_PROJECTIONS_BY_RULE[2],
         "head_opened_round_between_branch_rounds": [

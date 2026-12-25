@@ -129,7 +129,6 @@ class _BlockFigures(NamedTuple):
 
 
 def _run_both_calls(monkeypatch, capsys) -> _BlockFigures:
-    """The four figures the wrapper's two calls print."""
     outputs = {}
     for arguments in _wrapper_call_arguments():
         monkeypatch.setattr(sys, "argv", ["transcript-analysis.py", *arguments])
@@ -148,12 +147,10 @@ def _run_both_calls(monkeypatch, capsys) -> _BlockFigures:
 
 
 def _on_branch(branch: str, cwd: str, *, minute: int) -> dict:
-    """A record with no usage, which only names `branch` as recorded in `cwd`."""
     return with_cwd(_user_msg("go", branch=branch, ts=f"2026-05-19T09:{minute:02d}:00.000Z"), cwd)
 
 
 def _counted_work(branch: str, cwd: str, tool_use_suffix: str, *, minute: int) -> dict:
-    """A priced turn that opens one code-review round and dispatches one reviewer."""
     return with_cwd(_priced(
         _MODEL, input=1_000_000, branch=branch, ts=f"2026-05-19T10:{minute:02d}:00.000Z",
         content=[
@@ -186,8 +183,6 @@ class TestPrCostBlockDetachedHeadTurns:
         return write_live_session(self.config_dir, scope._path_to_project_slug(directory), "session", records)
 
     def _write_with_subagent(self, cwd: str) -> None:
-        """A branch first recorded in `cwd`, a HEAD turn there, and the turn of the subagent it dispatched, which ran
-        in this repository."""
         session = self._write(_CURRENT_WORKTREE, [
             _on_branch(_BRANCH, cwd, minute=0), _counted_work("HEAD", cwd, "head", minute=0),
         ])
@@ -264,7 +259,6 @@ class TestPrCostBlockDetachedHeadTurns:
     def test_a_head_turn_in_a_later_worktree_counts_only_in_the_folder_named_for_the_branch(
         self, monkeypatch, capsys, directory, head_cwd, expected,
     ):
-        """The branch is first recorded in the main checkout, on a record with no usage."""
         self._write(directory, [
             _on_branch(_BRANCH, _MAIN_CHECKOUT, minute=0), _counted_work("HEAD", head_cwd, "head", minute=1),
         ])

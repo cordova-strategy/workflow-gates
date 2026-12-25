@@ -101,8 +101,9 @@ names of the ancestor directories and the per-record `cwd` containment filter. T
 session's branches with their homes, which `scope.py`'s reader reads from all the session's records before the filter
 drops any.
 `cwd_scope.py` also owns the path tests of
-detached-`HEAD` attribution (`head_turn_ran_in_branch_checkout`) and the `cwd` and `.claude/worktrees/` path helpers
-that test shares with `period_cost.py`. It imports no other package module, and `scope.py` passes it the slug rule.
+detached-`HEAD` attribution (`head_turn_ran_in_branch_checkout`), the `.claude/worktrees/` path helper that test shares
+with `period_cost.py`, and the `cwd` helper that `scope.py` and `period_cost.py` call. It imports no other package
+module, and `scope.py` passes it the slug rule.
 
 ### `redaction.py`
 

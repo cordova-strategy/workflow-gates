@@ -280,8 +280,7 @@ def _session_record_branches(
     transcript_path: Path | None = None,
 ) -> list[str]:
     """Per-record branch attribution for one session, computed once before
-    pricing. `ancestor_scope` and `transcript_path` are passed to
-    scope._session_branch_context.
+    pricing.
 
     Pass 1 carries forward the last scope._main_thread_branch of a
     non-sidechain record at every index, mirroring scope._session_branch_index's
@@ -637,8 +636,9 @@ def compute_review_round_counts(
     two rounds.
 
     branch_filter matches a round's own opening record's branch as
-    _session_record_branches attributes it -- the same attribution
-    compute_review_round_costs uses for branch_key's second element.
+    _session_record_branches attributes it -- when `ancestor_scope` is None,
+    the same attribution compute_review_round_costs uses for branch_key's
+    second element.
 
     No pricing, no dispatch index, no recursion: unlike
     compute_review_round_costs, this never opens a dispatched subagent's own

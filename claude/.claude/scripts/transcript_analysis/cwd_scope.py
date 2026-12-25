@@ -14,8 +14,8 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
-# Each branch a session's main thread recorded, set-aside names left out, mapped to its home: the first absolute `cwd`
-# it was recorded in, or None when no record of it carries one.
+# Each branch a session's main thread recorded, every `scope._branch_never_joins_a_pr` name left out, mapped to its
+# home: the first absolute `cwd` it was recorded in, or None when no record of it carries one.
 BranchHomes = dict[str, str | None]
 
 
@@ -90,7 +90,6 @@ def head_turn_ran_in_branch_checkout(turn_cwd: str | None, branch: str, branch_h
     turn_checkout = _conventional_worktree_main_checkout(turn_cwd)
     if turn_checkout is None:
         return turn_path.is_relative_to(home_checkout or branch_home)
-    # The turn ran in a worktree, which counts only when it is the branch's own.
     if home_checkout is None:
         # A home outside every worktrees folder gives the branch the folder named for it in the main checkout. A home
         # below that checkout's root does not show where the root is, so the turn's path names it.

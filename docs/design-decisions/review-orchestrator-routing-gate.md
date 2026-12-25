@@ -187,7 +187,7 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 - A rule-2 row can lack such rounds and their cost. A PR with no other `code-review` round leaves the study.
 - When rule-2 rows fall mostly in the off arm, both ratios move toward worse. When they fall mostly in the on arm, both move toward better.
 - The run file counts the rule-2 rows of each arm. Once a look has closed, it counts them over the comparable PRs, the ones the ratios read, and until then over the eligible PRs.
-- A `routing-guard` capture written before this change was built without the same rounds, and `_CAPTURE_REVISION` did not move.
+- A `routing-guard` capture written by a checkout without rule 3 was built without the same rounds, and `_CAPTURE_REVISION` did not move.
 
 ## Withdrawal form
 

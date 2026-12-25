@@ -281,14 +281,14 @@ worked on, so it does not exclude:
 Both calls apply the "Detached-`HEAD` attribution" block of
 `docs/transcript-analysis.md`, which counts records that carry no branch name
 toward the PR's branch.
-The block changes which records the calls count and not which sessions they
-parse.
+This `HEAD` rule changes which records the calls count and not which sessions
+they parse.
 This pre-clearance covers what it counts:
 
-- A main-thread `HEAD` turn that the block places on the branch, in either of
-  its two ways, only when its `cwd` is at or under a listed worktree, the main
-  checkout included. It adds to the dollars, tokens, models, turn and session
-  counts, review rounds and subagent spawns.
+- A main-thread `HEAD` turn that the `HEAD` rule places on the branch, in either
+  of its two ways, only when its `cwd` is at or under a listed worktree, the
+  main checkout included. It adds to the dollars, tokens, models, turn and
+  session counts, review rounds and subagent spawns.
 - A subagent record written while such a turn is the latest main-thread turn
   among the records the call keeps. The match is by time, so a background
   subagent started during an uncounted turn can be counted.
@@ -315,8 +315,8 @@ The branch's own worktree is one of these:
 
 A `HEAD` turn stays uncounted in these cases:
 
-- It ran outside those worktrees, in another repository or in a parent
-  directory.
+- It ran outside every listed worktree (the main checkout is one), in another
+  repository or in a parent directory.
 - It ran in any other worktree under `.claude/worktrees/`, except one nested
   with a directory that counts, as below. That includes two that can hold the
   branch:
@@ -336,8 +336,8 @@ A `HEAD` turn stays uncounted in these cases:
 Some `HEAD` work that was not for the PR's branch is counted with no warning:
 
 - Work on another branch whose name the session never recorded, or on `main`,
-  `master` or `develop` even when it did, when the block places it on the PR's
-  branch in one of these places:
+  `master` or `develop` even when it did, when the `HEAD` rule places it on the
+  PR's branch in one of these places:
   - the main checkout;
   - the worktree where the branch was first recorded;
   - the folder `.claude/worktrees/<branch>`, when the branch was first recorded
@@ -352,8 +352,9 @@ Some `HEAD` work that was not for the PR's branch is counted with no warning:
     recorded;
   - holding that directory, under the same `.claude/worktrees/`.
 - Work on any other ref, a branch the session recorded elsewhere included, when
-  it passes the directory test and sits between two stretches of the PR's branch
-  in the same directory.
+  it passes the `HEAD` rule's directory test. In a session whose main thread
+  recorded a second branch, the work must also sit between two stretches of the
+  PR's branch in the same directory.
 
 The limits of the `cwd` test above apply to these turns too.
 

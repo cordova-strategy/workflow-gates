@@ -15,7 +15,7 @@ from ._pr_cost_helpers import _CAPTURED_AT_FORMAT, _ledger_rows, _run_record
 _OLDER_COMPARABLE_RULE = 2
 # A rule above _OLDER_COMPARABLE_RULE that round reports also read.
 _HIGHER_COMPARABLE_RULE = 3
-# A stored rule that round reports exclude and a plain --record re-records.
+# A stored rule that round reports exclude and a plain --record may re-record.
 _RULE_BELOW_EVERY_COMPARABLE = 1
 _REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under a comparable round rule"
 
@@ -40,8 +40,7 @@ def _older_rule_row_of(current_row: dict, row_changes=lambda current_row: {}) ->
 
 
 def _record_then_replace_row(fake_projects, ledger_path: Path, replacement_of) -> dict:
-    """Records the corpus through a real run, then replaces that row with `replacement_of(row)`. The writer refuses
-    to change a row already on disk, so the ledger file is replaced rather than rewritten."""
+    """The writer refuses to change a row already on disk, so the ledger file is replaced rather than rewritten."""
     _run_record(fake_projects)
     (current_row,) = _ledger_rows(ledger_path)
     replacement_row = replacement_of(current_row)
@@ -51,14 +50,12 @@ def _record_then_replace_row(fake_projects, ledger_path: Path, replacement_of) -
 
 
 def _seed_an_older_rule_row(fake_projects, ledger_path: Path, row_changes=lambda current_row: {}) -> dict:
-    """Leaves the ledger holding the older-rule copy (_older_rule_row_of) of the row a real run records."""
     return _record_then_replace_row(
         fake_projects, ledger_path, lambda current_row: _older_rule_row_of(current_row, row_changes),
     )
 
 
 def _record_then_restamp(fake_projects, ledger_path: Path, rule: int) -> None:
-    """Leaves the ledger holding the row a real run records, its cell restamped with `rule`."""
     _record_then_replace_row(
         fake_projects, ledger_path,
         lambda current_row: {**current_row, "review_rounds": {**current_row["review_rounds"], "rule": rule}},

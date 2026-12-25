@@ -1470,7 +1470,7 @@ def _attribute_pre_branch(branch: str | None, ts: float | None, run: _PreBranchR
 
 def _session_branch_homes(records: Iterable[object]) -> BranchHomes:
     """Every branch name on the session's main-thread records, setting aside every _branch_never_joins_a_pr name, each
-    with its home (see BranchHomes). Lines that are not objects are skipped."""
+    with its home (see BranchHomes)."""
     homes: BranchHomes = {}
     for rec in records:
         if not isinstance(rec, dict) or bool(rec.get("isSidechain")):
@@ -1484,7 +1484,6 @@ def _session_branch_homes(records: Iterable[object]) -> BranchHomes:
 
 
 def _named_records_by_cwd(index_entries: Sequence[tuple[float, str, dict]]) -> dict[str, _NamedRecords]:
-    """Group _session_branch_index's entries that carry a name other than detached HEAD by their record's `cwd`."""
     named_by_cwd: dict[str, _NamedRecords] = {}
     for entry_ts, tag, rec in index_entries:
         cwd = _valid_cwd(rec)
