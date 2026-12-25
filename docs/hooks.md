@@ -317,7 +317,7 @@ A new gate registers every handler with `"onFailure": "block"` and ends its scri
     5. Replace this bullet and every sub-item under it with a statement that the script is a stub registered nowhere, because the alignment suite requires the bullet to stay.
   - **Around the rollback:**
     - The rollback leaves the `EVENT_SPEC_IDS["PreCompact"]` entry in `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`, because it is a lookup keyed on a registration that no longer exists and is harmless.
-    - The rollback also updates the prose in `README.md` and `docs/handoff-nudge.md` that describes the hook as live, including the layer count and item 5 under Context management in `README.md`.
+    - The rollback also updates the prose in `README.md` and `docs/handoff-nudge.md` that describes the hook as live, including the layer count and item 5 under Context management in `README.md`. It also updates the advisory nudge message in `claude/.claude/hooks/nudge-handoff-near-context-cap.sh`, which says a `PreCompact` hook already asks the summary to keep the task's state.
     - It adds its own `CHANGELOG.md` entry that records the removal instead of editing the earlier entry, whose pointers to this bullet then name a stub.
     - The stub stays, so a session still holding the old registration never names a deleted file.
   - **Headings:** the six `###` headings are the names of `claude-skills/skills/handoff/SKILL.md`'s §1, §2, §2.6, §3, §3.5 and §6 headings. `test_steer_compaction_summary.py` fails when the text and the skill diverge.
