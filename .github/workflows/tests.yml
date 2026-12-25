@@ -380,7 +380,7 @@ jobs:
           ln -sf "$gnubin_dir/timeout" "$gnubin_dir/sha256sum" "$tool_dir/"
           echo "$tool_dir" >> "$GITHUB_PATH"
 
-      # As in test-slice: tests that need jq skip without it.
+      # As in test-slice: several tests skip without jq.
       - name: Require jq
         if: steps.detect.outputs.changed == 'true'
         run: jq --version

@@ -572,7 +572,6 @@ _EXPECTED_MACOS_STEPS = [
     {"uses": "actions/setup-python", "if": _SHARED_GATE_CONDITION, "with": {}},
     {"name": "Install dependencies", "if": _SHARED_GATE_CONDITION, "run": "pip install -r requirements-dev.txt"},
     {"name": _TOOL_STEP_NAME, "if": _SHARED_GATE_CONDITION},
-    # Tests that need jq skip without it.
     {"name": "Require jq", "if": _SHARED_GATE_CONDITION, "run": "jq --version"},
     {
         "name": "Install the pinned shfmt binary",
