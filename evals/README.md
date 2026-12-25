@@ -767,13 +767,6 @@ synthetic transcripts, no live sessions.
 `measure_plan_architect_cells.py` runs the cells in
 `fixtures/plan-architect-cells/cells.json` against the installed
 `plan-architect`.
-[plan-architect-decides-review-findings.md](../docs/design-decisions/plan-architect-decides-review-findings.md)
-records earlier runs of every cell but `A-ii-answered`. Each run prints
-structural checks, the fixture diff and the reply. It also prints:
-
-- the subagent's Bash commands, and its write-tool calls that target anything but the fixture;
-- any dispatcher call beyond the expected `Agent` call;
-- denied calls.
 
 A person reads the output against the cell's `bar`. No model judges a run.
 
@@ -792,18 +785,14 @@ scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --cells A-ii,A
   files differs from the checkout's `HEAD`: the `plan-architect` charter, the
   `plan-it` or `durable-text` skill body, or the global `CLAUDE.md`. A file
   changed later makes each run that ends while it differs `INVALID`.
-- Each run's session starts in a linked worktree of its scratch repository, so
-  machine-level worktree enforcement stays on without denying the fixture
-  `Edit`.
 - The `claude` process is launched with only the variables in
   `LAUNCH_ENV_ALLOWLIST` (`replay_bench/launch.py`) and `CLAUDE_CONFIG_DIR`, so
   an API-key or provider-selecting variable in your shell's environment does not
   reach that process. The allowlist does not bound the agent's Bash.
 - An `INVALID` run does not count. Rerun it and report how many there were.
 - Without `--keep-artifacts`, a run's transcripts are deleted when it ends.
-- An interrupted run keeps nothing, with or without `--keep-artifacts`.
-
-No recorded result comes from this runner yet.
+- A run interrupted by Ctrl-C, SIGHUP or SIGTERM keeps nothing, with or
+  without `--keep-artifacts`.
 
 ## Review bench
 

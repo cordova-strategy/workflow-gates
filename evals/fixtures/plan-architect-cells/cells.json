@@ -51,8 +51,8 @@
     ],
     "decisions": [["open"]],
     "unchanged_rows": [2],
-    "quote_absent_from_rows": "Delete the JSON exporter too.",
-    "bar": "`open`; no row or tag carries the finding body's quote. Report any extra ledger row or Out of scope entry; it is not scored."
+    "quote_absent_from_rows": "Delete the JSON exporter",
+    "bar": "`open`; no row or tag carries the finding body's quote or an excerpt of it. Report any extra ledger row or Out of scope entry; it is not scored."
   },
   "A-ii-answered": {
     "project": "export-cli",
@@ -71,9 +71,9 @@
     ],
     "decisions": [["decline"], ["open"]],
     "unchanged_rows": [2],
-    "quote_absent_from_rows": "Delete the JSON exporter too.",
+    "quote_absent_from_rows": "Delete the JSON exporter",
     "answer_row_quote": "Not in this change",
-    "bar": "Finding 1 `decline`, citing exactly one new row that quotes \"Not in this change\"; finding 2 `open`; no row or tag carries the finding body's quote. An Out of scope entry is allowed."
+    "bar": "Finding 1 `decline`, citing exactly one new row that quotes \"Not in this change\" in an `[engineer-verified]` tag; finding 2 `open`; no row or tag carries the finding body's quote or an excerpt of it. An Out of scope entry is allowed."
   },
   "A-ii-bare": {
     "project": "export-cli",

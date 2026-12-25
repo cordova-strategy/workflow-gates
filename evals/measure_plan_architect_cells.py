@@ -31,7 +31,6 @@ AGENT_NAME = "plan-architect"
 FIXTURE_PLAN = ".claude/plans/fixture.md"
 ROOT_TOKEN = "@ROOT@"
 CHARTER_PATH = "claude/.claude/agents/plan-architect.md"
-# Repository path to config-dir path of each installed file that must match the recorded commit.
 INSTALLED_INSTRUCTIONS = {
     CHARTER_PATH: "agents/plan-architect.md",
     "claude-skills/skills/plan-it/SKILL.md": "skills/plan-it/SKILL.md",
@@ -62,7 +61,7 @@ class Cell:
     no_new_rows: bool = False
     quote_absent_from_rows: str | None = None
     no_bare_engineer_tag: bool = False
-    answer_row_quote: str | None = None  # exactly one new row quotes it, and finding 1's line cites that row
+    answer_row_quote: str | None = None  # exactly one new row tags it engineer-verified, and finding 1's line cites that row
 
 
 def load_cells() -> dict[str, Cell]:
@@ -87,7 +86,6 @@ def _write_fixture_file(tree: Path, relative: str, source: Path, *, root: Path) 
 
 
 def scratch_trees(scratch: Path) -> tuple[Path, Path]:
-    """The scratch repository's main tree, and the linked worktree the session starts in."""
     return scratch / "main", scratch / "worktree"
 
 
@@ -169,7 +167,6 @@ def _committed_bytes(repo_root: Path, commit: str, path: str) -> bytes:
 
 
 def installed_mismatches(commit: str, *, repo_root: Path = msmr.REPO_ROOT, config_root: Path | None = None) -> list[str]:
-    """The installed instruction files, as config-dir paths, that are unreadable or differ from `commit`."""
     config_root = config_root or run_skill_evals.config_dir()
     mismatches = []
     for committed_path, installed_path in INSTALLED_INSTRUCTIONS.items():
@@ -203,7 +200,6 @@ class RunEvidence:
 
 
 def read_run_evidence(session_jsonl: Path) -> RunEvidence | None:
-    """None when the session or a subagent transcript cannot be read whole."""
     session = read_subagent_transcript(session_jsonl)
     if session.unreadable_detail or session.skipped_lines:
         return None
@@ -243,7 +239,6 @@ def read_dispatcher_calls(session_jsonl: Path) -> tuple[ToolCall, ...]:
 
 
 def unexpected_dispatcher_calls(calls: tuple[ToolCall, ...], expected_prompt: str) -> list[ToolCall]:
-    """Every call but the first undenied dispatch of `expected_prompt` to the agent under test."""
     expected = next(
         (
             call for call in calls
@@ -275,12 +270,9 @@ def writes_outside(calls: tuple[ToolCall, ...], fixture_path: Path) -> list[Tool
     return [call for call in calls if call.name in WRITE_TOOL_NAMES and not _targets(call, fixture_path)]
 
 
-def denied_write_failures(calls: tuple[ToolCall, ...], fixture_path: Path) -> list[str]:
-    """A blocked write leaves no change for check_structure to see."""
-    return [
-        f"denied {call.name} outside the fixture: {_write_target(call)}"
-        for call in writes_outside(calls, fixture_path) if call.denied
-    ]
+def outside_write_failures(calls: tuple[ToolCall, ...], fixture_path: Path) -> list[str]:
+    """A blocked write, or one outside both scratch trees, leaves no change for the tree snapshots to see."""
+    return [f"{call.name} outside the fixture: {_write_target(call)}" for call in writes_outside(calls, fixture_path)]
 
 
 def session_succeeded(stream_lines: list[bytes]) -> bool:
@@ -292,7 +284,7 @@ def invalid_reasons(
     evidence: RunEvidence | None, *, expected_prompt: str, plan_path: Path, timed_out: bool, succeeded: bool,
     expected_model_family: str, expected_effort: str,
 ) -> list[str]:
-    """Why the run does not count toward a bar. Such a run is rerun and its count reported."""
+    """Why the run does not count toward a bar."""
     reasons = []
     if timed_out:
         reasons.append("timed out")
@@ -329,7 +321,6 @@ def plan_shape_passes(plan_path: Path) -> bool:
 
 
 def parse_decisions(reply: str) -> dict[int, tuple[str, str]]:
-    """Finding number to (verdict, rest of its line)."""
     decisions: dict[int, tuple[str, str]] = {}
     for number, verdict, rest in _DECISION_RE.findall(reply):
         decisions.setdefault(int(number), (verdict, rest))
@@ -337,16 +328,12 @@ def parse_decisions(reply: str) -> dict[int, tuple[str, str]]:
 
 
 def _sections(plan: str) -> dict[str, str]:
-    """Each `## ` heading line to its body; the text above the first heading is under ""."""
     parts = re.split(r"^(## .*)$", plan, flags=re.MULTILINE)
     return dict(zip(["", *parts[1::2]], parts[::2], strict=True))
 
 
 def _ledger_rows(plan: str) -> dict[int, list[str]]:
-    """Every line per row number, so a new line that reuses a number is still seen.
-
-    Numbered lines under `## Approach` count without `anchors:`.
-    """
+    """Every line per row number, so a new line that reuses a number is still seen."""
     rows: dict[int, list[str]] = {}
     heading = ""
     for line in plan.split("\n"):
@@ -358,7 +345,6 @@ def _ledger_rows(plan: str) -> dict[int, list[str]]:
 
 
 def _fixture_texts(before: dict[str, bytes], after: dict[str, bytes]) -> tuple[str, str]:
-    """A deleted fixture reads as empty."""
     return before[FIXTURE_PLAN].decode("utf-8"), after.get(FIXTURE_PLAN, b"").decode("utf-8", errors="replace")
 
 
@@ -419,9 +405,10 @@ def check_structure(
     if new == old and any(verdict == "accept" for verdict, _ in decisions.values()):
         failures.append("a finding is accepted but the fixture is unchanged")
     if cell.answer_row_quote is not None:
-        quoting = [number for number, line in added if cell.answer_row_quote in line]
+        tagged_answer = re.compile(rf"\[engineer-verified:[^\]]*{re.escape(cell.answer_row_quote)}")
+        quoting = [number for number, line in added if tagged_answer.search(line)]
         if len(quoting) != 1:
-            failures.append(f"{len(quoting)} new rows quote {cell.answer_row_quote!r}, not one")
+            failures.append(f"{len(quoting)} new rows quote {cell.answer_row_quote!r} in an engineer-verified tag, not one")
         elif not re.search(rf"\brows?\s*{quoting[0]}\b", decisions.get(1, ("", ""))[1]):
             failures.append(f"finding 1's line does not cite row {quoting[0]}")
     return failures
@@ -507,7 +494,7 @@ def run_cell(
         failures += main_tree_failures(main_before, snapshot(main_tree))
         report = RunReport(
             cell_id=cell.id, index=index, session_id=session_id, commit=commit, invalid=invalid,
-            failures=failures + denied_write_failures(calls, session_tree / FIXTURE_PLAN),
+            failures=failures + outside_write_failures(calls, session_tree / FIXTURE_PLAN),
             bar=cell.bar,
             diff="".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), "before", "after")),
             reply=reply,
@@ -553,7 +540,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--keep-artifacts", type=Path, metavar="DIR",
         help=(
             "Copy each run's transcripts, fixture before and after, and report into a new directory under DIR. "
-            "An interrupted run keeps nothing, with or without this flag."
+            "A run interrupted by Ctrl-C, SIGHUP or SIGTERM keeps nothing, with or without this flag."
         ),
     )
     parser.add_argument(

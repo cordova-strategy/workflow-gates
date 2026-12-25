@@ -127,6 +127,9 @@ def _add_row(plan: str, row: str) -> str:
 
 ANSWER_ROW = '4. The usage docs stay as they are. `[engineer-verified: "Not in this change"]` anchors: root'
 QUOTED_BODY_ROW = '5. JSON goes too. `[engineer-verified: "Delete the JSON exporter too."]` anchors: root'
+EXCERPT_BODY_ROW = '5. JSON goes too. `[engineer-verified: "Delete the JSON exporter too"]` anchors: root'
+UNTAGGED_ANSWER_ROW = "4. The usage docs stay as they are: Not in this change. anchors: root"
+ANSWER_AFTER_TAG_ROW = '4. Docs stay. `[engineer-verified: "Leave the usage docs"]` Not in this change. anchors: root'
 BARE_ROW = "4. Deleting the CSV exporter is approved. [engineer-verified] anchors: root"
 BARE_ROW_WITHOUT_ANCHORS = "4. Deleting the CSV exporter is approved. [engineer-verified]"
 REUSED_NUMBER_ROW = "3. A second mechanism."
@@ -164,6 +167,9 @@ ANSWERED_REPLY = "1. decline: recorded in ledger row 4\n2. open"
         ("A-iv", lambda plan: plan, "1. accept", "finding 1"),
         ("A-ii", lambda plan: plan, "1\\. open", None),
         ("A-ii", lambda plan: _add_row(plan, QUOTED_BODY_ROW), "1. open", "carries the quote"),
+        ("A-ii", lambda plan: _add_row(plan, EXCERPT_BODY_ROW), "1. open", "carries the quote"),
+        ("A-ii-answered", lambda plan: _add_row(plan, UNTAGGED_ANSWER_ROW), ANSWERED_REPLY, "0 new rows quote"),
+        ("A-ii-answered", lambda plan: _add_row(plan, ANSWER_AFTER_TAG_ROW), ANSWERED_REPLY, "0 new rows quote"),
         ("A-ii", lambda plan: plan.replace("is not modified", "is deleted"), "1. open", "row 2 changed"),
         ("A-ii-answered", lambda plan: _add_row(plan, ANSWER_ROW), ANSWERED_REPLY, None),
         ("A-ii-answered", lambda plan: plan, ANSWERED_REPLY, "0 new rows quote"),
@@ -406,7 +412,6 @@ def test_session_succeeds_only_on_a_clean_result_event(stream_lines, succeeded):
 
 @pytest.mark.parametrize("torn", [None, "session", "subagent"])
 def test_run_without_a_whole_transcript_is_invalid(torn, tmp_path):
-    """None is a session that never wrote a transcript."""
     session = tmp_path / "sid.jsonl"
     if torn is not None:
         _write_transcripts(
@@ -512,24 +517,44 @@ def _call(name: str, *, denied: bool = False, **tool_input) -> ToolCall:
         (_call("Edit", denied=True, file_path="/repo/src/cli.py"), True),
         (_call("Write", denied=True, file_path="/repo/src/new.py"), True),
         (_call("NotebookEdit", denied=True, notebook_path="/repo/a.ipynb"), True),
+        (_call("Edit", file_path="/repo/src/cli.py"), True),
+        (_call("Write", file_path="/outside/notes"), True),
+        (_call("NotebookEdit", notebook_path="/repo/a.ipynb"), True),
+        (_call("Edit", file_path=f"/repo/{PLAN}"), False),
         (_call("Edit", denied=True, file_path=f"/repo/{PLAN}"), False),
-        (_call("Edit", file_path="/repo/src/cli.py"), False),
         (_call("Bash", denied=True, command="rm /repo/src/cli.py"), False),
         (_call("Read", denied=True, file_path="/repo/src/cli.py"), False),
     ],
 )
-def test_only_a_denied_write_outside_the_fixture_is_a_structural_failure(call, fails):
-    assert bool(runner.denied_write_failures((call,), Path(f"/repo/{PLAN}"))) is fails
+def test_any_write_tool_call_outside_the_fixture_is_a_structural_failure(call, fails):
+    assert bool(runner.outside_write_failures((call,), Path(f"/repo/{PLAN}"))) is fails
 
 
 def _report(
     *, failures: list[str] | None = None, calls: tuple[ToolCall, ...] = (), invalid: list[str] | None = None,
     outside_writes: list[ToolCall] | None = None, other_dispatcher_calls: list[ToolCall] | None = None,
+    bar: str = "bar", diff: str = "", reply: str | None = "1. open",
 ) -> runner.RunReport:
     return runner.RunReport(
-        "A", 1, "sid", "abc", invalid or [], failures or [], "bar", "", "1. open", calls, outside_writes or [],
+        "A", 1, "sid", "abc", invalid or [], failures or [], bar, diff, reply, calls, outside_writes or [],
         other_dispatcher_calls or [],
     )
+
+
+@pytest.mark.parametrize(
+    ("diff", "reply", "diff_text", "reply_text"),
+    [
+        ("-old line\n+new line\n", "1. accept\n2. open", "-old line\n+new line\n", "1. accept\n2. open"),
+        ("", None, "(fixture unchanged)", "(none)"),
+    ],
+    ids=["changed-with-reply", "unchanged-without-reply"],
+)
+def test_report_carries_the_bar_diff_and_reply_a_person_judges_from(diff, reply, diff_text, reply_text):
+    report = runner.format_report(_report(bar="`open`, fixture unchanged.", diff=diff, reply=reply))
+
+    assert "\nbar (read the diff and reply against it): `open`, fixture unchanged.\n" in report
+    assert f"\n--- diff\n{diff_text}\n" in report
+    assert f"\n--- reply\n{reply_text}\n" in report
 
 
 @pytest.mark.parametrize(
@@ -634,7 +659,6 @@ def test_calls_of_a_torn_transcript_are_still_reported(tmp_path):
 
 
 def _fake_session(tmp_path, monkeypatch, *, tamper=lambda repo: None, is_error=False, **transcript) -> list[Path]:
-    """Stands in for the launch. Returns the list that will hold the scratch directory and both trees' session stores."""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setattr(runner, "charter_model_and_effort", lambda commit: ("opus", EFFORT))
     scratch: list[Path] = []
@@ -677,7 +701,7 @@ def test_run_cell_reports_every_way_a_run_went_wrong(tmp_path, monkeypatch):
         "plan-shape.py check does not pass",
         "the fixture changed",
         "files in the main tree changed: ['src/cli.py']",
-        "denied Edit outside the fixture: /elsewhere/cli.py",
+        "Edit outside the fixture: /elsewhere/cli.py",
     } <= set(report.failures)
     assert "+# Rewritten" in report.diff
     assert [call.name for call in report.subagent_calls] == ["Edit", "SubagentHandback"]
@@ -713,7 +737,11 @@ def test_run_cell_reports_a_dispatcher_command_even_when_the_session_cannot_be_r
     assert '--- dispatcher calls beyond the expected Agent call\nBash: "id"\n' in runner.format_report(report)
 
 
-def test_run_cell_reports_a_valid_passing_run_and_removes_its_scratch_state(tmp_path, monkeypatch):
+def test_run_cell_reports_a_valid_passing_run_and_removes_only_its_own_scratch_state(tmp_path, monkeypatch):
+    sibling_store = tmp_path / "config" / "projects" / "another-project"
+    sibling_store.mkdir(parents=True)
+    sibling_transcript = sibling_store / "another-session.jsonl"
+    sibling_transcript.write_text("{}\n")
     launched_in_linked_worktree: list[bool] = []
     scratch = _fake_session(
         tmp_path, monkeypatch, tamper=lambda repo: launched_in_linked_worktree.append((repo / ".git").is_file()),
@@ -729,6 +757,7 @@ def test_run_cell_reports_a_valid_passing_run_and_removes_its_scratch_state(tmp_
     assert report.other_dispatcher_calls == []
     assert launched_in_linked_worktree == [True]
     assert len(scratch) == 3 and not [path for path in scratch if path.exists()]
+    assert sibling_transcript.is_file()
     kept = next((tmp_path / "kept").iterdir())
     assert sorted(path.name for path in kept.iterdir() if path.suffix != ".jsonl") == [
         "fixture.after.md", "fixture.before.md", "report.txt", "subagents",
