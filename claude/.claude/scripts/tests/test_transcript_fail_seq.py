@@ -51,6 +51,10 @@ class TestFailSeqRegexes:
     def test_test_runner_re_does_not_match_echo(self):
         assert not fail_seq.TEST_RUNNER_RE.search("echo hello")
 
+    def test_test_runner_re_does_not_match_a_runner_name_inside_a_longer_word(self):
+        assert not fail_seq.TEST_RUNNER_RE.search("grep failed /tmp/checks/pytest_run.log")
+        assert not fail_seq.TEST_RUNNER_RE.search("grep failed /tmp/checks/run_pytest.log")
+
 
 class TestLongestFailStreak:
     def test_empty_list(self):
@@ -126,6 +130,34 @@ class TestFailSeqEndToEnd:
         out = _run_fail_seq("feat", capsys)
         assert "Sequence: 105" in out
         assert "opus" in out and "1 failing (100.0%)" in out
+
+    def test_redirected_failing_run_reads_as_passing(self, fake_projects, capsys):
+        """Pins the limit `docs/transcript-analysis.md` § "fail-seq" states."""
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _asst(_SONNET, branch="feat", ts=_attr_ts(1),
+                  content=[_bash_use("t1", "pytest > /tmp/checks/pytest.log 2>&1")]),
+            _user_msg([{**_tool_result("t1", "Exit code 1"), "is_error": True}], branch="feat", ts=_attr_ts(2)),
+        ])
+        out = _run_fail_seq("feat", capsys)
+        assert "Sequence: 0\n" in out
+        assert "Failing: 0 " in out
+
+    def test_each_search_of_a_runner_named_log_counts_as_a_run(self, fake_projects, capsys):
+        """Pins the limit `docs/transcript-analysis.md` § "fail-seq" states."""
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _asst(_SONNET, branch="feat", ts=_attr_ts(1),
+                  content=[_bash_use("t1", "pytest > /tmp/checks/pytest.log 2>&1")]),
+            _user_msg([{**_tool_result("t1", "Exit code 1"), "is_error": True}], branch="feat", ts=_attr_ts(2)),
+            _asst(_SONNET, branch="feat", ts=_attr_ts(3),
+                  content=[_bash_use("t2", "grep failed /tmp/checks/pytest.log")]),
+            _user_msg([_tool_result("t2", "1 failed, 19 passed")], branch="feat", ts=_attr_ts(4)),
+            _asst(_SONNET, branch="feat", ts=_attr_ts(5),
+                  content=[_bash_use("t3", "grep passed /tmp/checks/pytest.log")]),
+            _user_msg([_tool_result("t3", "1 failed, 19 passed")], branch="feat", ts=_attr_ts(6)),
+        ])
+        out = _run_fail_seq("feat", capsys)
+        assert "Sequence: 0 1 1\n" in out
+        assert "Longest consecutive-failing streak: 2" in out
 
 
 class TestFailSeqAttribution:
