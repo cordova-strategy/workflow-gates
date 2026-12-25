@@ -31,7 +31,7 @@ from pathlib import Path
 import measure_main_session_rule_adherence as m
 import measure_subagent_model_resolution as msmr
 import pytest
-from helpers import project_slug
+from helpers import WORKTREE_OPTOUT_RELPATH, project_slug
 from process_test_helpers import is_running
 from review_bench import runner as bench_runner
 from review_bench.identifiers import InvalidIdentifierError
@@ -1775,7 +1775,7 @@ class TestProjectFiles:
 
         assert "def multiply" in (project / "calculator.py").read_text()
         assert (project / "CLAUDE.md").read_text() == "arm text"
-        assert (project / ".claude" / "worktree-optout").read_text() == ""
+        assert (project / WORKTREE_OPTOUT_RELPATH).read_text() == ""
         assert json.loads((project / ".claude" / "settings.json").read_text())["claudeMdExcludes"]
         assert (project / ".claude" / "deny-scorable-tools.py").is_file()
 

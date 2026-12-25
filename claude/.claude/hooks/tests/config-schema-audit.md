@@ -36,37 +36,24 @@ Column legend:
 ### `worktree_required`
 
 - Call site: `claude/.claude/hooks/_lib.sh`'s `_lib_worktree_enforcement_active`
-  (delegated to by `require-worktree-for-git-writes.sh` and
-  `require-worktree-for-file-writes.sh`). After its own
+  (delegated to by every gate or guard that calls it). After its own
   committed-repo-sentinel check, this function calls `_config_enabled
   worktree_required` — a single call, no raw `[ -f ]` probe at the call
   site itself.
-- Resolution: **config-dir-or-home**. `_config_enabled` (via `_config_lookup`
-  and `_config_resolve` in `_config.sh`) reads `worktree_required`'s
-  `resolution` column from `config-keys.psv` and unions the resolved config
-  dir with the literal `$HOME/.claude` — a union, not a swap
-  (`_config_resolve`'s header comment: "an explicit `false` row in the config
-  dir's state file must not defeat a `true` produced by $HOME/.claude's
-  legacy file").
-- Legacy-probe-on-resolution-failure: **true**. `_config_resolve` reads this
-  from `worktree_required`'s schema row. When config-dir resolution fails
-  and `$HOME` is non-empty, resolution reads `$HOME/.claude` alone: that
-  directory's state-file row, then its legacy `worktree-required` file, then
-  the schema default. The key therefore still resolves. With `$HOME` unset
-  or empty there is no location to read and `_config_resolve` returns 2 (see
-  the fail direction below). `worktree_required` is the only key whose row
-  carries `true` here.
-- Legacy-import-locations: **config-dir-and-home**. The union above already
-  reads both locations at runtime, so import naturally checks both too.
-- Fail direction on resolution failure: depends on `$HOME`. The causes of
-  the failure are a relative `CLAUDE_CONFIG_DIR`, or `CLAUDE_CONFIG_DIR`
-  unset or empty with `$HOME` unset or empty.
-  - With `$HOME` non-empty, resolution reads `$HOME/.claude` alone (state-file
-    row, then legacy file, then default), so the key still resolves.
-  - With `$HOME` unset or empty there is no location, so `_config_resolve`
-    returns exit 2 and `_lib_worktree_enforcement_active` treats the
-    machine-level key as not enforced. A committed `.claude/worktree-required`
-    still enforces.
+- Resolution: **config-dir**. `_config_enabled` reads the resolved config dir
+  alone: its state-file row, then the schema default `true`. The key has no
+  legacy file.
+- Legacy-probe-on-resolution-failure: **false**. No home probe runs, so a
+  config dir that cannot be resolved leaves nothing to read.
+- Legacy-import-locations: **config-dir**, with no legacy predecessor to
+  import.
+- Fail direction on resolution failure: enforced unless a per-repo opt-out
+  exists. The causes of the failure are a relative `CLAUDE_CONFIG_DIR`, or
+  `CLAUDE_CONFIG_DIR` unset or empty with `$HOME` unset or empty.
+  `_config_enabled` exits 2, and
+  `_lib_worktree_enforcement_active` treats only exit 1 (an explicit `false`)
+  as not enforced, so it enforces. A committed `.claude/worktree-required`
+  enforces even over an opt-out.
 
 ### `round_consult_gate`
 

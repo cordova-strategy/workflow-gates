@@ -60,7 +60,7 @@ over any paraphrase here.
 
 | Key | Type | Default | Resolution | Promptable | Docs |
 |---|---|---|---|---|---|
-| `worktree_required` | bool | `false` | config-dir-or-home | yes | [README § Worktree enforcement](../README.md#worktree-enforcement) |
+| `worktree_required` | bool | `true` | config-dir | yes | [README § Worktree enforcement](../README.md#worktree-enforcement) |
 | `permission_prompt_tracking` | bool | `false` | config-dir | yes | [permission-prompt-tracking.md](permission-prompt-tracking.md) |
 | `error_mode_nudge` | bool | `false` | config-dir | yes | [error-mode-nudge.md](error-mode-nudge.md) |
 | `cost_ledger_recording` | bool | `false` | config-dir | yes | [cost-ledger.md](cost-ledger.md) |
@@ -110,25 +110,11 @@ state-file row never wins — once a key has any row, whether from a
 hand-edit, a migration import, or a scaffold default, that row is
 authoritative until it is itself changed.
 
-`worktree_required` (`resolution: config-dir-or-home`) adds a union on top
-of that: the effective value is
-the OR of the resolved config dir's own three-tier value and
-`$HOME/.claude`'s own three-tier value, so an explicit `false` row in one
-location can never defeat a `true` produced by the other — the same
-invariant a sentinel armed before `CLAUDE_CONFIG_DIR` adoption already
-relied on. If `CLAUDE_CONFIG_DIR` is set but relative — so the config dir
-itself cannot be resolved — resolution falls to one of these outcomes:
-
-- `$HOME` available, key is `worktree_required`: resolution reads
-  `$HOME/.claude` alone (its state-file row, then its legacy
-  `worktree-required` file, then the schema default), so the key still
-  resolves (`legacy-probe-on-resolution-failure: true` — matching this key's
-  pre-migration fail-closed behavior).
-- `$HOME` available, any other key: reports "unresolvable" (the caller
-  picks its fail direction; see
-  `claude/.claude/hooks/tests/config-schema-audit.md`).
-- `$HOME` also unset or empty: no location is left to probe, so every key,
-  `worktree_required` included, reports "unresolvable."
+A `config-dir-or-home` key ORs the resolved config dir's own three-tier
+value with `$HOME/.claude`'s, and no current row uses it. When the config
+dir cannot be resolved (a relative `CLAUDE_CONFIG_DIR`, or an empty `$HOME`
+with none set), every key reports "unresolvable" and its caller picks the
+fail direction; see `claude/.claude/hooks/tests/config-schema-audit.md`.
 
 ## Migration
 
@@ -149,22 +135,26 @@ It runs two phases, always in this order:
 1. **Non-interactive import, then schema-default scaffold.** For each of
    the 20 keys:
    - Checks for a legacy value at the location(s) `legacy-import-locations`
-     names — the resolved config dir alone, or (for the five keys
-     `install.sh`'s pre-migration writer always wrote to `$HOME/.claude`
-     regardless of `CLAUDE_CONFIG_DIR`, plus `pr_cost_disclosure`, whose own
-     pre-migration resolution could land at either location depending on
-     when a diverged user set `CLAUDE_CONFIG_DIR`) both
+     names — the resolved config dir alone, or (for the four keys with a
+     legacy file that `install.sh`'s pre-migration writer always wrote to
+     `$HOME/.claude` regardless of `CLAUDE_CONFIG_DIR`, plus
+     `pr_cost_disclosure`, whose own pre-migration resolution could land at
+     either location depending on when a diverged user set
+     `CLAUDE_CONFIG_DIR`) both
      `$HOME/.claude/<legacy-filename>` and the resolved config dir's own
      copy, with the resolved-config-dir value winning on disagreement.
+   - `install.sh`'s pre-migration writer also wrote
+     `$HOME/.claude/worktree-required` for `worktree_required`. That key no
+     longer reads or imports the file.
    - Writes the legacy-derived value only the first time the key has no
      existing state-file row — a hand-edit or an earlier import is never
      overwritten by a later run.
    - For the eleven non-enforcement-critical keys, this happens fully
      non-interactively.
-   - For the four enforcement-critical keys, import is direction-aware
+   - For the three enforcement-critical keys that have a legacy file,
+     import is direction-aware
      rather than TTY-gated: it compares the legacy-derived value against
-     that key's fail-closed value (`worktree_required=true`,
-     `round_consult_gate=true`, `commit_stall_block=true`,
+     that key's fail-closed value (`round_consult_gate=true`, `commit_stall_block=true`,
      `authorization_boundary_restore=true`) and
      writes it, with no confirmation of any kind, only when the two
      match — turning enforcement further on can only make the machine
@@ -180,11 +170,12 @@ It runs two phases, always in this order:
      abort the run; the remaining keys still import normally.
    - After every key has been processed, a schema-default scaffold fills in
      a default row only for a key with no legacy fallback mechanism at all.
-     None exist among today's 20 keys besides `test_selection_tracking`,
+     None exist among today's 20 keys besides `worktree_required`,
+     `test_selection_tracking`,
      `architect_fix_plan_pilot`, `review_orchestrator_routing`,
      `plugin_bootstrap` and
      `agent_branch_records`, whose `legacy-filename` and `legacy-polarity` are
-     both empty. Scaffold therefore currently writes all five keys' default
+     both empty. Scaffold therefore currently writes all six keys' default
      rows. A scaffolded explicit row shadows the schema default, so changing
      such a key's `default` column needs a row migration. A key with a
      legacy-polarity (`presence-enables`/`presence-disables`/`content-matches`)
@@ -201,14 +192,11 @@ It runs two phases, always in this order:
    a `[y/N]`-gated prompt (default No) names the file, the key, and the
    imported value, and asks whether to delete it now. On a non-TTY
    invocation every legacy file is left in place with a message to re-run
-   from a terminal. **`$HOME/.claude/worktree-required` is never offered,
-   regardless of TTY state or outcome** — `worktree_required`'s
-   `legacy-probe-on-resolution-failure` column keeps that one file
-   load-bearing as the resolution-failure fallback after migration, so
-   deleting it would flip a fail-closed degraded state to fail-open for
-   the one key designed to fail closed. It is instead printed, at the end
-   of the run, with a copy-pasteable `rm` for anyone who wants to remove it
-   by hand once they've confirmed they no longer need the fallback.
+   from a terminal. **`worktree_required` has no legacy file, so
+   `$HOME/.claude/worktree-required` is no longer read for the key, imported
+   or offered for deletion.** A git work tree rooted at `$HOME` still reads
+   that file as the repo's sentinel whether or not git tracks it, which then
+   defeats any opt-out.
 
 ## Writing a value
 
@@ -245,7 +233,7 @@ The write behaves as follows:
 - **Absent path:** an absent state path stays writable.
 - **`install.sh`:** its opt-in prompt reports any writer refusal with its generic "could not write" line and no cause.
 
-`config-get.sh` has no `set` subcommand and no other writing verb. It is read-only, full stop. Three entry points reach `_config_set`: `install.sh`'s interactive `[y/N]` opt-in prompt (for the five promptable keys), `migrate-legacy-config.sh`'s import phase described above, and `config-set.sh`. Only the import is direction-aware for the four enforcement-critical keys: it auto-imports a legacy value only when it already matches the fail-closed direction. `install.sh`'s prompt and `config-set.sh` are not. See [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md) for that asymmetry and why it's accepted.
+`config-get.sh` has no `set` subcommand and no other writing verb. It is read-only, full stop. Three entry points reach `_config_set`: `install.sh`'s interactive opt-in prompt (`[y/N]` or `[Y/n]` by the key's current value, for the five promptable keys), `migrate-legacy-config.sh`'s import phase described above, and `config-set.sh`. Only the import is direction-aware, for the three enforcement-critical keys that have a legacy file: it auto-imports a legacy value only when it already matches the fail-closed direction. `install.sh`'s prompt and `config-set.sh` are not. See [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md) for that asymmetry and why it's accepted.
 
 ### The four enforcement-critical keys
 
@@ -268,7 +256,7 @@ The setter knowingly does not meet the design record's rule that every enforceme
 
 ### Concurrency
 
-The three entry points do not lock against each other. `_config_set`'s read-modify-write cycle can lose an update when two writers run against the same file, with the later `mv` winning. The Stop reason names the setter command, which an agent runs only on the engineer's own instruction, so two sessions on one config dir overlap when the engineer instructs both. A lost update may surface as the setter's exit-1 message `the row was written, but '<key>' still resolves to '<value>'`, when the other writer's `mv` lands before the read-back, or not at all, when it lands after. For `worktree_required`, the union key, the cause blames a `true` in the other location, which misattributes a lost update. A restored enforcement key can silently revert to its permissive value. This is accepted and not fixed with a lock.
+The three entry points do not lock against each other. `_config_set`'s read-modify-write cycle can lose an update when two writers run against the same file, with the later `mv` winning. The Stop reason names the setter command, which an agent runs only on the engineer's own instruction, so two sessions on one config dir overlap when the engineer instructs both. A lost update may surface as the setter's exit-1 message `the row was written, but '<key>' still resolves to '<value>'`, when the other writer's `mv` lands before the read-back, or not at all, when it lands after. A restored enforcement key can silently revert to its permissive value. This is accepted and not fixed with a lock.
 
 ### Other write paths
 
@@ -298,9 +286,10 @@ itself from one Claude account's config dir to another's merges *all 20
 keys* between the two accounts at once — a wider blast radius than the
 single-sentinel symlink risk this repo already warned about for
 `pr-cost.md`'s `.pr-cost-enabled` file. A symlinked `claude-config.toml`
-silently opts both accounts into each other's worktree enforcement,
-PR-cost disclosure mode, and every advisory nudge
-kill switch together, defeating the per-account isolation each of those
+shares each key's value between the two accounts, so one account's
+`worktree_required = false` turns worktree enforcement off in both, and the
+same goes for PR-cost disclosure mode and every advisory nudge
+kill switch, defeating the per-account isolation each of those
 features is designed around. Create each account's `claude-config.toml`
 as its own regular file — never a symlink to another account's copy.
 
@@ -308,8 +297,8 @@ as its own regular file — never a symlink to another account's copy.
 
 Each `_config_value`/`_config_enabled` call for a not-yet-memoized key walks
 the state-file-then-legacy-then-default chain once per location -- twice,
-for a `config-dir-or-home` union key with a diverged `$HOME`
-(`worktree_required`). Three cost components drive
+for a `config-dir-or-home` union key with a diverged `$HOME`, which no
+current row is. Three cost components drive
 that walk:
 
 - **Schema passes.** One `_config_schema_row` pass over config-keys.psv up

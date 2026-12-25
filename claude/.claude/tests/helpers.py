@@ -37,6 +37,8 @@ SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
 # The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
 SKILL_CHARACTER_CAP = 19000
+# Spelled out rather than read from the code that writes the file, so a test of that code fails when its path changes.
+WORKTREE_OPTOUT_RELPATH = ".claude/worktree-optout"
 
 # Placeholder envelope: one element per line, as the harness emits it.
 # The multi-line text crosses the DOTALL span of `transcript_analysis.render._TASK_NOTIFICATION_RE`.

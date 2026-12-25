@@ -21,8 +21,15 @@ from helpers import (
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
     _DIFFERENT_WORKTREE_HINT_TEXT,
+    _ENFORCEMENT_EXPLANATION_TEXT,
     _GIT_WORKTREE_UNLOCK_TEXT,
+    _LOCAL_ONLY_FILE_TEXT,
+    _NO_SESSION_IDENTITY_TEXT,
     _OPTED_IN_WORKTREE_SESSION_ID,
+    _OPTOUT_DEFER_TO_ENGINEER_TEXT,
+    _STRAY_MARKER_ENGINEER_DECISION_TEXT,
+    _STRAY_MARKER_UNTRACKED_TEXT,
+    _WORKTREE_CREATE_CALL_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
@@ -30,24 +37,21 @@ from .conftest import (
     _held_by_live_process_deny_text,
     _live_claude_session_deny_text,
     _locked_file_bytes,
+    _names_optout_outside_the_deferral,
     _names_unlock_outside_the_deferral,
     _quoted_unlock_command,
     _worktree_lock_reason,
+    _write_repo_optout,
 )
 
 FILE_WRITES_HOOK = HOOKS_DIR / "require-worktree-for-file-writes.sh"
 
 
 class TestRequireWorktreeForFileWrites:
-    def test_no_sentinel_allows_edit(self, non_opted_repo, isolated_home):
-        """Repo without the sentinel: Edit passes through unconditionally."""
-        path = str(non_opted_repo / "file.txt")
-        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
-
-    def test_no_sentinel_allows_write(self, non_opted_repo, isolated_home):
-        """Repo without the sentinel: Write passes through unconditionally."""
+    def test_no_sentinel_denies_write_by_default(self, non_opted_repo, isolated_home):
+        """Repo without the sentinel and no worktree_required row: the key's default `true` denies Write."""
         path = str(non_opted_repo / "new.txt")
-        assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "allow"
+        assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "deny"
 
     def test_opted_in_main_tree_denies_edit(self, opted_in_repo):
         """Edit targeting an existing file in the main tree is denied."""
@@ -64,10 +68,11 @@ class TestRequireWorktreeForFileWrites:
         path = str(opted_in_repo / "file.txt")
         assert run_hook(FILE_WRITES_HOOK, multiedit_input(path)) == "deny"
 
-    def test_stray_untracked_marker_still_denies(self, stray_marker_repo):
+    def test_stray_untracked_marker_still_denies(self, stray_marker_repo, machine_optout_home):
         """GH-427: an untracked .claude/worktree-required still activates
         enforcement — this test locks that existence-based behavior in place;
-        the fix for GH-427 is a deny-message hint, not a logic change."""
+        the fix for GH-427 is a deny-message hint, not a logic change.
+        The `false` row turns the key off, so the marker alone must produce the deny."""
         path = str(stray_marker_repo / "f.txt")
         assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "deny"
 
@@ -75,11 +80,10 @@ class TestRequireWorktreeForFileWrites:
         path = str(stray_marker_repo / "f.txt")
         reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
         assert reason is not None
-        assert "untracked" in reason
         # The unique hint phrase, not a bare path substring — the boilerplate
         # deny text already mentions .claude/worktree-required twice regardless
         # of whether the hint fired, so that alone wouldn't prove the hint ran.
-        assert "present but untracked" in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT in reason
 
     def test_committed_marker_deny_omits_stray_hint(self, opted_in_repo):
         """The hint is GH-427-specific noise for the normal opted-in case —
@@ -87,7 +91,7 @@ class TestRequireWorktreeForFileWrites:
         path = str(opted_in_repo / "file.txt")
         reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
         assert reason is not None
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
         assert "spawn an agent" not in reason
         assert "isolation" not in reason
 
@@ -97,17 +101,17 @@ class TestRequireWorktreeForFileWrites:
         path = str(staged_marker_repo / "f.txt")
         reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
         assert reason is not None
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
 
-    def test_machine_marker_only_deny_omits_stray_hint(self, non_opted_repo, user_marker_home):
-        """Enforcement active via the machine-level marker alone (no repo-root
+    def test_default_enforcement_deny_omits_stray_hint(self, non_opted_repo, isolated_home):
+        """Enforcement active through the worktree_required default alone (no repo-root
         .claude/worktree-required at all) must not surface the untracked-repo-
         sentinel hint — the hint's first check ([ -f repo-root marker ]) should
         short-circuit before ever reaching the git ls-files branch."""
         path = str(non_opted_repo / "file.txt")
         reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
         assert reason is not None
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
 
     def test_opted_in_worktree_allows_edit(self, isolated_home, opted_in_with_worktree):
         """Edit targeting a file inside a linked worktree is allowed."""
@@ -309,59 +313,136 @@ class TestRequireWorktreeForFileWritesConfigDirExemption:
 class TestMachineLevelMarker:
     """Tests for the machine-level worktree_required switch."""
 
-    def test_machine_marker_enforces_on_main_tree(self, non_opted_repo, user_marker_home):
-        """Machine marker active + main tree → deny."""
-        path = str(non_opted_repo / "file.txt")
-        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "deny"
-
-    def test_machine_marker_plus_optout_allows(self, repo_with_optout, user_marker_home):
-        """Machine marker active + repo opt-out → allow."""
-        path = str(repo_with_optout / "f.txt")
-        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
-
-    def test_repo_marker_plus_optout_still_enforces(self, opted_in_repo, user_marker_home):
+    def test_repo_marker_plus_optout_still_enforces(self, opted_in_repo, isolated_home):
         """Committed repo marker + opt-out → still deny (opt-out can't defeat committed marker)."""
-        (opted_in_repo / ".claude" / "worktree-optout").write_text("# opt-out\n")
+        _write_repo_optout(opted_in_repo)
         path = str(opted_in_repo / "f.txt")
         assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "deny"
 
-    def test_neither_marker_allows(self, non_opted_repo, isolated_home):
-        """No markers at all → allow."""
+    def test_committed_sentinel_enforces_over_a_machine_level_false_row(self, opted_in_repo, machine_optout_home):
+        """The committed .claude/worktree-required wins over an explicit `worktree_required = false` row."""
+        path = str(opted_in_repo / "f.txt")
+        assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "deny"
+
+    def test_neither_marker_denies_by_default(self, non_opted_repo, isolated_home):
+        """No repo marker and no worktree_required row → the key's default `true` denies."""
+        path = str(non_opted_repo / "file.txt")
+        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "deny"
+
+    def test_machine_level_false_row_allows(self, non_opted_repo, machine_optout_home):
+        """An explicit `worktree_required = false` row, no repo marker → allow."""
         path = str(non_opted_repo / "file.txt")
         assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
 
-    def test_optout_alone_is_inert(self, repo_with_optout, isolated_home):
-        """Opt-out present but no machine marker and no repo marker → allow."""
+    def test_optout_exempts_repo_from_the_default(self, repo_with_optout, isolated_home):
+        """Opt-out present, no repo marker and no worktree_required row → the opt-out exempts
+        the repo from the key's default, so allow."""
         path = str(repo_with_optout / "f.txt")
         assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
 
-    def test_machine_marker_outside_git_repo_allows(self, tmp_path, user_marker_home):
-        """Machine marker active + path outside any git repo → allow."""
-        non_repo = tmp_path / "not-a-repo"
-        non_repo.mkdir()
-        path = str(non_repo / "file.txt")
-        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
-
-    def test_machine_marker_home_path_still_exempt(self, non_opted_repo, user_marker_home):
-        """Machine marker active but write targets ~/.claude/foo → allow (HOME exemption holds)."""
-        # user_marker_home is the sandboxed HOME; write to something under it
-        path = str(user_marker_home / ".claude" / "some-file.txt")
-        assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "allow"
-
-    def test_home_row_overrides_disagreeing_config_dir_row(
+    def test_config_dir_false_row_overrides_home_true_row(
         self, non_opted_repo, user_marker_home, monkeypatch
     ):
-        """worktree_required's config-dir-or-home union, exercised through
-        this hook rather than _config_value directly: an explicit
-        `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
-        own claude-config.toml must not defeat a `worktree_required = true`
-        row at $HOME/.claude."""
+        """No union, exercised through this hook rather than _config_value
+        directly: an explicit `worktree_required = false` row in the resolved
+        CLAUDE_CONFIG_DIR's own claude-config.toml turns enforcement off despite
+        a `worktree_required = true` row at $HOME/.claude."""
         config_dir = user_marker_home.parent / "profile-config"
         config_dir.mkdir()
         (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
         path = str(non_opted_repo / "file.txt")
-        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "deny"
+        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
+
+
+class TestOptoutDenyText:
+    """Every deny that names the per-repo opt-out says the engineer creates it and tells the agent not to create it."""
+
+    def test_main_tree_deny_defers_the_optout_to_the_engineer(self, non_opted_repo, isolated_home, tmp_path):
+        path = str(non_opted_repo / "file.txt")
+
+        reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
+
+        assert reason is not None
+        assert "which is in the main working tree" in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert _LOCAL_ONLY_FILE_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+
+    def test_stray_marker_hint_defers_the_optout_to_the_engineer(self, stray_marker_repo, isolated_home, tmp_path):
+        """The main-tree deny's stray-marker hint also tells the engineer, not the agent, what to do."""
+        path = str(stray_marker_repo / "file.txt")
+
+        reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
+
+        assert reason is not None
+        assert _STRAY_MARKER_UNTRACKED_TEXT in reason
+        assert _STRAY_MARKER_ENGINEER_DECISION_TEXT in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+
+
+# The hook judges the target's repository while worktree-ensure.sh acts on the session's, so the step is conditioned.
+_CONDITIONED_CREATE_STEP_TEXT = (
+    "If your session's working directory is in this repository's main working tree, run "
+    + _WORKTREE_CREATE_CALL_TEXT
+)
+
+
+class TestWorktreeCreationStep:
+    """A deny that sends the agent to a worktree offers a session in the target repository's main working tree the script
+    that finds or creates the task's worktree."""
+
+    def test_main_tree_deny_names_worktree_ensure_script(self, non_opted_repo, isolated_home):
+        reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(str(non_opted_repo / "file.txt")))
+
+        assert reason is not None
+        assert "which is in the main working tree" in reason
+        assert "Write the file at its worktree path instead" in reason
+        assert _CONDITIONED_CREATE_STEP_TEXT in reason
+
+    def test_git_state_deny_names_worktree_ensure_script(
+        self, non_opted_repo, isolated_home, tmp_path, git_absolute_git_dir_failure_stub
+    ):
+        """A git stub that fails `rev-parse --absolute-git-dir` reaches the git-state deny, which no real repo does."""
+        reason = run_hook_reason(
+            FILE_WRITES_HOOK,
+            edit_input(str(non_opted_repo / "file.txt")),
+            extra_env=git_absolute_git_dir_failure_stub(),
+        )
+
+        assert reason is not None
+        assert "could not determine git state" in reason
+        assert _CONDITIONED_CREATE_STEP_TEXT in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+
+
+class TestOptoutLookupRoot:
+    """The opt-out is read from the root of the tree the write targets. An untracked opt-out exists only in the
+    tree it was written in, so a linked worktree of an opted-out repo finds none unless the opt-out is committed."""
+
+    def test_untracked_optout_in_the_main_tree_does_not_exempt_its_linked_worktree(
+        self, isolated_home, repo_with_optout_and_worktree
+    ):
+        """With no opt-out in the linked worktree the key's default enforces there, so the collision guard
+        decides. It denies a session with no process identity under the test's home."""
+        _, worktree = repo_with_optout_and_worktree
+
+        reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(str(worktree / "f.txt")))
+
+        assert reason is not None
+        assert _NO_SESSION_IDENTITY_TEXT in reason
+
+    def test_committed_optout_exempts_the_linked_worktree_it_is_checked_out_in(
+        self, isolated_home, repo_with_committed_optout_and_worktree
+    ):
+        _, worktree = repo_with_committed_optout_and_worktree
+
+        assert run_hook(FILE_WRITES_HOOK, edit_input(str(worktree / "f.txt"))) == "allow"
 
 
 def _lock_worktree(worktree, reason: str) -> None:
@@ -468,6 +549,10 @@ class TestWorktreeCollisionGuard:
         assert not _names_unlock_outside_the_deferral(reason, worktree), reason
         assert _DEFER_TO_ENGINEER_TEXT in reason, reason
         assert "reviewing" not in reason, reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason, reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT not in reason, reason
+        assert _WORKTREE_CREATE_CALL_TEXT not in reason, reason
+        assert not _names_optout_outside_the_deferral(reason, worktree.parent), reason
         assert _locked_file_bytes(worktree) == lock_before, reason
 
     def test_fresh_acquire_via_write_carries_context(self, isolated_home, opted_in_with_worktree):
@@ -556,4 +641,8 @@ class TestWorktreeCollisionGuard:
         assert _dead_holder_deny_text(dead_pid) in reason
         assert _DEFER_TO_ENGINEER_TEXT in reason
         assert not _names_unlock_outside_the_deferral(reason, worktree)
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT not in reason
+        assert _WORKTREE_CREATE_CALL_TEXT not in reason
+        assert not _names_optout_outside_the_deferral(reason, worktree.parent)
         assert _locked_file_bytes(worktree) == lock_before

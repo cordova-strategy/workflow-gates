@@ -540,9 +540,7 @@ class TestDeleteConfirmationPrompt:
     def test_key_not_imported_this_run_is_never_offered(self, tmp_path: Path) -> None:
         """A key that already had a state-file row before this run (so its
         legacy file's own derived value was never used) must not be offered
-        for deletion -- proven with permission_prompt_tracking specifically, not
-        worktree_required, so this condition is exercised independently of
-        worktree_required's own unconditional exclusion."""
+        for deletion."""
         home = tmp_path / "home"
         config_dir = home / ".claude"
         config_dir.mkdir(parents=True)
@@ -749,39 +747,12 @@ class TestTTYInvarianceOfEnforcementCriticalImport:
             "import any more than a non-tty run would"
         )
 
-    def test_real_pty_stdin_still_imports_the_fail_closed_direction_value(self, tmp_path: Path) -> None:
-        """The fail-closed counterpart to the permissive-direction test
-        above: worktree_required is the sole enforcement-critical key whose
-        legacy_polarity column (config-keys.psv) lets mere legacy-file
-        presence derive the SAFE value -- the other three enforcement-
-        critical keys can only ever derive the permissive value from
-        presence, so only worktree_required can exercise this direction. A
-        real pty as stdin must still import it; no `[ -t 0 ]`-satisfying pty
-        defeats the fail-closed direction either. Unlike the permissive-
-        direction test above, this "imported" record is not load-bearing
-        here (the default $HOME/.claude has no distinct config-dir-and-home
-        split, so _migrate_add_record's load-bearing flag never applies to
-        it) -- it reaches phase 2's still-TTY-gated delete-confirmation
-        prompt, so this answers "n" through the pty rather than leaving
-        main() blocked on a prompt nothing ever responds to."""
-        home = tmp_path / "home"
-        config_dir = home / ".claude"
-        config_dir.mkdir(parents=True)
-        legacy_file = config_dir / "worktree-required"
-        legacy_file.touch()
 
-        result = _run_main_with_real_pty_stdin(_env(home, config_dir=config_dir), stdin_response="n\n")
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert _read_state(config_dir)["worktree_required"] == "true"
-        assert legacy_file.exists(), "declining the delete-confirmation prompt must leave the legacy file in place"
-
-
-# Every enforcement-critical key except worktree_required pairs a
+# Every enforcement-critical key that has a legacy file pairs a
 # presence-only legacy polarity with a safe value on the opposite boolean --
 # so any legacy file for these three, merely by existing, always derives the
 # permissive value; there is no legacy-file content that could exercise
-# their own safe-import branch. worktree_required is the sole exception
-# (presence-enables, safe value "true"), covered by its own test below.
+# their own safe-import branch. worktree_required has no legacy file.
 _PERMISSIVE_VIA_LEGACY_FILE_KEYS = sorted(_ENFORCEMENT_CRITICAL_KEYS - {"worktree_required"})
 _NON_CRITICAL_LEGACY_KEYS = sorted(
     key for key, row in _SCHEMA.items() if row.legacy_polarity and key not in _ENFORCEMENT_CRITICAL_KEYS
@@ -789,23 +760,11 @@ _NON_CRITICAL_LEGACY_KEYS = sorted(
 
 
 class TestEnforcementCriticalDirectionAwareImport:
-    """Import writes a legacy-derived value for one of the four
-    enforcement-critical keys only when it matches that key's own
+    """Import writes a legacy-derived value for one of the three
+    enforcement-critical keys that have a legacy file only when it matches that key's own
     fail-closed value; a permissive-direction value is never written -- it
     is deferred and printed as a config-set.sh command to run only on the
     engineer's own instruction."""
-
-    def test_worktree_required_legacy_presence_imports_with_no_gate(self, tmp_path: Path) -> None:
-        home = tmp_path / "home"
-        config_dir = home / ".claude"
-        config_dir.mkdir(parents=True)
-        (config_dir / "worktree-required").touch()
-
-        result = _run(_env(home, config_dir=config_dir))
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert _read_state(config_dir)["worktree_required"] == "true"
-        assert _engineer_only_qualifier() not in result.stderr
-        assert "config-set.sh" not in result.stderr
 
     def test_non_critical_key_legacy_import_prints_no_setter_hint(self, tmp_path: Path) -> None:
         key = _NON_CRITICAL_LEGACY_KEYS[0]
@@ -891,15 +850,15 @@ class TestPerKeyFailureIsolation:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         state = _read_state(config_dir)
         assert "pr_cost_disclosure" not in state
-        # The other 13 keys still resolve correctly -- neither has a legacy
-        # file here, so their own legacy-polarity keeps their rows absent
-        # too, resolving via their schema default.
+        # The other keys still resolve correctly. commit_stall_block has no
+        # legacy file here, so its legacy-polarity keeps its row absent and it
+        # resolves via its schema default. worktree_required has no
+        # legacy-polarity, so scaffold writes its default row.
         assert "commit_stall_block" not in state
-        assert "worktree_required" not in state
-        # The two lines below document the net resolved value; the two
-        # lines above already pin scaffold's own exclusion logic.
+        assert state["worktree_required"] == "true"
+        # The line below documents the net resolved value; the two lines
+        # above already pin scaffold's own exclusion logic.
         assert config_value("commit_stall_block", config_dir_override=config_dir) == "true"
-        assert config_value("worktree_required", config_dir_override=config_dir) == "false"
 
     @SKIP_UNDER_ROOT
     def test_enforcement_critical_key_unreadable_legacy_file_isolated(self, tmp_path: Path) -> None:
@@ -924,6 +883,19 @@ class TestPerKeyFailureIsolation:
         # Documents the net resolved value; the line above already pins
         # scaffold's own exclusion logic.
         assert config_value("commit_stall_block", config_dir_override=config_dir) == "true"
+
+
+class TestWorktreeRequiredScaffold:
+    def test_scaffold_writes_worktree_required_true_into_a_fresh_state_file(self, tmp_path: Path) -> None:
+        """The literal `true` is typed here, not read from the schema, so a changed default fails it."""
+        home = tmp_path / "home"
+        config_dir = home / ".claude"
+        config_dir.mkdir(parents=True)
+
+        result = _run(_env(home, config_dir=config_dir), stdin="")
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert _read_state(config_dir)["worktree_required"] == "true"
 
 
 # ---------------------------------------------------------------------------

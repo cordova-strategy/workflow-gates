@@ -43,6 +43,7 @@ from ._lib_sh_helpers import (
     isolated_git_config,  # noqa: F401 -- an autouse fixture that applies to every test here
     test_isolated_git_config_fixture_reaches_every_git_child,  # noqa: F401 -- pytest collects it here, once, by this import
 )
+from .conftest import _write_repo_optout
 
 _REPO_ROOT = HOOKS_DIR.parents[2]
 _SETTINGS_PATH = _REPO_ROOT / "claude" / ".claude" / "settings.json"
@@ -454,8 +455,10 @@ class TestEveryBashHookInSettings:
 
     def test_the_gates_accept_the_retried_marker_chain_after_the_ack(self, tmp_path: Path) -> None:
         """Proves the gates accept the retried chain once the ack ran. It does not run the chain, which needs marker.sh
-        installed under the test's home."""
+        installed under the test's home. The linked worktree opts out of worktree enforcement, which is on by default,
+        because its collision guard denies a session that has no process identity under the test's home."""
         _clone, linked = _linked_worktree_with_staged_lines(tmp_path, _OVER_THRESHOLD_LINES)
+        _write_repo_optout(linked)
         payload = bash_input(_MARKER_CHAIN_COMMAND, cwd=git_toplevel(linked))
         hooks = _bash_hooks_applying_to(_MARKER_CHAIN_COMMAND)
 

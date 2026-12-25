@@ -66,6 +66,7 @@ from ._review_ledger_helpers import _append_args
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
     _GIT_WORKTREE_UNLOCK_TEXT,
+    _NO_SESSION_IDENTITY_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
@@ -910,10 +911,7 @@ class TestAdapterIdentity:
             env={**ADAPTER_VARIABLES, "INPUT": payload_text(CURSOR_PAYLOAD)},
             argv=(str(worktree), common_dir),
         )
-        assert (result.returncode, result.stdout) == (
-            1,
-            "could not resolve this session's own process identity to check the worktree lock",
-        )
+        assert (result.returncode, result.stdout) == (1, _NO_SESSION_IDENTITY_TEXT)
         assert worktree_lock_text(worktree) == ""
 
     def test_the_allow_emitter_prints_no_allow_when_ps_fails_and_the_host_variable_is_valid(self, tmp_path):
@@ -1374,10 +1372,7 @@ class TestSessionKeyedGuard:
 
         result = _guard(scene, worktree, common_dir, CURSOR_PAYLOAD, claudecode=True)
 
-        assert (result.returncode, result.stdout) == (
-            1,
-            "could not resolve this session's own process identity to check the worktree lock",
-        )
+        assert (result.returncode, result.stdout) == (1, _NO_SESSION_IDENTITY_TEXT)
         assert not Path(_git_dir(worktree), "locked").exists()
 
     def test_a_second_conversation_on_one_host_pid_is_denied_after_the_reread_with_text_that_defers_to_the_engineer(
@@ -2031,9 +2026,8 @@ class TestCursorPayloadDecline:
             assert second_guard.returncode == 1
             _assert_live_holder_deny_text(second_guard.stdout, scene.tree.nearest_pid, CONVERSATION_ID)
         else:
-            no_identity_text = "could not resolve this session's own process identity to check the worktree lock"
             assert [(first_guard.returncode, first_guard.stdout), (second_guard.returncode, second_guard.stdout)] == [
-                (1, no_identity_text)
+                (1, _NO_SESSION_IDENTITY_TEXT)
             ] * 2
             assert worktree_lock_text(worktree) == ""
 

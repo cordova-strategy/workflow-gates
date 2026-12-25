@@ -11,6 +11,7 @@ import sys
 import pytest
 from helpers import (
     HOOKS_DIR,
+    add_linked_worktree,
     bash_input,
     edit_input,
     link_bash_into,
@@ -24,31 +25,38 @@ from helpers import (
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
     _DIFFERENT_WORKTREE_HINT_TEXT,
+    _ENFORCEMENT_EXPLANATION_TEXT,
     _GIT_WORKTREE_UNLOCK_TEXT,
+    _NO_SESSION_IDENTITY_TEXT,
     _OPTED_IN_WORKTREE_SESSION_ID,
+    _OPTOUT_DEFER_TO_ENGINEER_TEXT,
+    _SENTINEL_UNPARSEABLE_SHAPES_TEXT,
+    _STRAY_MARKER_ENGINEER_DECISION_TEXT,
+    _STRAY_MARKER_UNTRACKED_TEXT,
+    _WORKTREE_CREATE_CALL_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
-    _enable_worktree_required,
     _guard_lock_file_bytes,
     _held_by_live_process_deny_text,
     _live_claude_session_deny_text,
     _locked_file_bytes,
+    _names_optout_outside_the_deferral,
     _names_unlock_outside_the_deferral,
     _quoted_unlock_command,
     _seed_session,
+    _set_worktree_required,
+    _worktree_lock_file,
     _worktree_lock_reason,
+    _write_repo_optout,
 )
 
 WORKTREE_HOOK = HOOKS_DIR / "require-worktree-for-git-writes.sh"
 
 
 class TestRequireWorktreeForGitWrites:
-    def test_no_sentinel_allows_commit(self, non_opted_repo, isolated_home):
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "allow"
-
-    def test_no_sentinel_allows_push(self, non_opted_repo, isolated_home):
-        assert run_hook(WORKTREE_HOOK, bash_input("git push origin main"), cwd=non_opted_repo) == "allow"
+    def test_no_sentinel_denies_push_by_default(self, non_opted_repo, isolated_home):
+        assert run_hook(WORKTREE_HOOK, bash_input("git push origin main"), cwd=non_opted_repo) == "deny"
 
     def test_opted_in_main_tree_denies_commit(self, opted_in_repo):
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo) == "deny"
@@ -65,20 +73,20 @@ class TestRequireWorktreeForGitWrites:
     def test_opted_in_main_tree_denies_checkout(self, opted_in_repo):
         assert run_hook(WORKTREE_HOOK, bash_input("git checkout main"), cwd=opted_in_repo) == "deny"
 
-    def test_stray_untracked_marker_still_denies(self, stray_marker_repo):
+    def test_stray_untracked_marker_still_denies(self, stray_marker_repo, machine_optout_home):
         """GH-427: an untracked .claude/worktree-required still activates
         enforcement — this test locks that existence-based behavior in place;
-        the fix for GH-427 is a deny-message hint, not a logic change."""
+        the fix for GH-427 is a deny-message hint, not a logic change.
+        The `false` row turns the key off, so the marker alone must produce the deny."""
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=stray_marker_repo) == "deny"
 
     def test_stray_untracked_marker_deny_includes_hint(self, stray_marker_repo):
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=stray_marker_repo)
         assert reason is not None
-        assert "untracked" in reason
         # The unique hint phrase, not a bare path substring — the boilerplate
         # deny text already mentions .claude/worktree-required twice regardless
         # of whether the hint fired, so that alone wouldn't prove the hint ran.
-        assert "present but untracked" in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT in reason
 
     def test_stray_untracked_marker_hint_survives_neither_timeout_nor_gtimeout_present(
         self, stray_marker_repo, tmp_path
@@ -95,14 +103,14 @@ class TestRequireWorktreeForGitWrites:
             extra_env={"PATH": str(stub_bin)},
         )
         assert reason is not None
-        assert "present but untracked" in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT in reason
 
     def test_committed_marker_deny_omits_stray_hint(self, opted_in_repo):
-        """The hint is GH-427-specific noise for the normal opted-in case —
+        """The hint is GH-427-specific noise for the normal committed case —
         a committed marker must not trigger it."""
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo)
         assert reason is not None
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
         assert "spawn an agent" not in reason
         assert "isolation" not in reason
 
@@ -111,16 +119,16 @@ class TestRequireWorktreeForGitWrites:
         not HEAD-committed — a staged-but-uncommitted marker already satisfies it."""
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=staged_marker_repo)
         assert reason is not None
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
 
-    def test_machine_marker_only_deny_omits_stray_hint(self, non_opted_repo, user_marker_home):
-        """Enforcement active via the machine-level marker alone (no repo-root
+    def test_default_enforcement_deny_omits_stray_hint(self, non_opted_repo, isolated_home):
+        """Enforcement active through the worktree_required default alone (no repo-root
         .claude/worktree-required at all) must not surface the untracked-repo-
         sentinel hint — the hint's first check ([ -f repo-root marker ]) should
         short-circuit before ever reaching the git ls-files branch."""
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo)
         assert reason is not None
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
 
     def test_stray_marker_omitted_from_unrelated_deny_path(self, stray_marker_repo):
         """The hint is scoped to the 'not on read-only allowlist' deny site only
@@ -129,7 +137,7 @@ class TestRequireWorktreeForGitWrites:
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git -C /tmp"), cwd=stray_marker_repo)
         assert reason is not None
         assert "could not determine the git subcommand" in reason
-        assert "untracked" not in reason
+        assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
         assert "spawn an agent" not in reason
         assert "isolation" not in reason
 
@@ -337,9 +345,10 @@ class TestRequireWorktreeForGitWrites:
             == "allow"
         )
 
-    def test_sentinel_as_directory_treated_as_unopted(self, tmp_path, isolated_home):
+    def test_sentinel_as_directory_does_not_override_optout(self, tmp_path, isolated_home):
         """`-f` is false for directories, so a directory at
-        .claude/worktree-required leaves the repo effectively unopted."""
+        .claude/worktree-required is no sentinel. A real sentinel would
+        override the opt-out, so the allow proves the directory does not count."""
         repo = tmp_path / "weird"
         repo.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
@@ -347,6 +356,7 @@ class TestRequireWorktreeForGitWrites:
         subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
         (repo / ".claude").mkdir()
         (repo / ".claude" / "worktree-required").mkdir()
+        _write_repo_optout(repo)
         (repo / "f.txt").write_text("x\n")
         subprocess.run(["git", "add", "."], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
@@ -738,12 +748,16 @@ class TestRequireWorktreeForGitWrites:
         )
         assert reason is not None
         assert "python3" in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
 
-    def _stub_bin_with_python3_parser_exit(self, tmp_path, parser_exit_code):
+    def _stub_bin_with_python3_parser_exit(self, tmp_path, parser_exit_code, parser_records=None):
         """Stub PATH whose `python3` exits `parser_exit_code` when asked to run
         the git-command parser (or runs the real interpreter when the code is
         None), with the other tools this hook's main-tree path invokes
-        symlinked in like test_python3_absent_denies, except the capping binary is optional."""
+        symlinked in like test_python3_absent_denies, except the capping binary is optional.
+        A `parser_records` text is printed to stdout before the exit, as the parser's records."""
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
         for tool in ("cat", "dirname", "git", "jq"):
@@ -762,9 +776,16 @@ class TestRequireWorktreeForGitWrites:
         if parser_exit_code is None:
             (stub_bin / "python3").symlink_to(real_python3)
         else:
+            print_records = ""
+            if parser_records is not None:
+                records_file = tmp_path / "_parser_records"
+                records_file.write_text(parser_records)
+                # Drains stdin first: under the hook's pipefail an unread pipe could fail the hook's `printf`.
+                print_records = f'cat >/dev/null; cat "{records_file}"; '
             python3_stub = stub_bin / "python3"
             python3_stub.write_text(
-                f'#!/bin/sh\ncase "$1" in *parse-git-command.py) exit {parser_exit_code} ;; esac\nexec "{real_python3}" "$@"\n'
+                f'#!/bin/sh\ncase "$1" in *parse-git-command.py) {print_records}exit {parser_exit_code} ;; esac\n'
+                f'exec "{real_python3}" "$@"\n'
             )
             python3_stub.chmod(0o755)
         return stub_bin
@@ -782,6 +803,37 @@ class TestRequireWorktreeForGitWrites:
         )
         assert reason is not None
         assert "the command parser exited abnormally (exit 1)" in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+
+    @pytest.mark.parametrize(
+        ("parser_record_fields", "site_phrase"),
+        [
+            (["GIT", "commit", "", "BOGUS", "", "0"], "carries an unrecognized -C status"),
+            (["BOGUS", "ignored"], "received an unrecognized record type"),
+        ],
+        ids=["unrecognized-c-status", "unrecognized-record-type"],
+    )
+    def test_parser_record_the_hook_cannot_judge_denies_deferring_the_optout_to_the_engineer(
+        self, opted_in_repo, tmp_path, parser_record_fields, site_phrase
+    ):
+        """A parser that exits 0 but prints a record this hook does not know how to judge must fail closed.
+        The record is `\\x1f`-separated, as the parser emits it."""
+        stub_bin = self._stub_bin_with_python3_parser_exit(
+            tmp_path, parser_exit_code=0, parser_records="\x1f".join(parser_record_fields) + "\n"
+        )
+        reason = run_hook_reason(
+            WORKTREE_HOOK,
+            bash_input("git status"),
+            cwd=opted_in_repo,
+            extra_env={"PATH": str(stub_bin)},
+        )
+        assert reason is not None
+        assert site_phrase in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
 
     def test_python3_present_and_parser_succeeds_allows_the_same_read(self, opted_in_repo, tmp_path, isolated_home):
         """Allow path paired with the deny above: the same stub PATH and command,
@@ -992,7 +1044,7 @@ class TestRequireWorktreeForGitWrites:
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo)
 
         assert reason is not None
-        assert self._script_call_from_reason(reason) == "~/.claude/scripts/worktree-ensure.sh '<branch>'"
+        assert self._script_call_from_reason(reason) == _WORKTREE_CREATE_CALL_TEXT
         assert "install.sh" in reason
         assert "ASCII letters, digits, ., _, / and -" in reason
         assert "worktree add" not in reason
@@ -1043,8 +1095,8 @@ class TestRequireWorktreeForGitWrites:
         self, isolated_home, opted_in_repo, branch
     ):
         """Known limitation: the parser reads a token that is `git` or ends in `/git` as a git command,
-        so such a branch name gets the SENTINEL deny, whose remedy is enter-only. SKILL.md tells the
-        agent to rename such a branch."""
+        so such a branch name gets the SENTINEL deny, whose remedy is to rewrite the command, wherever
+        the session runs. SKILL.md tells the agent to rename such a branch."""
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo)
         assert reason is not None
         call = self._script_call_from_reason(reason).replace("<branch>", branch)
@@ -1052,8 +1104,45 @@ class TestRequireWorktreeForGitWrites:
         sentinel_reason = run_hook_reason(WORKTREE_HOOK, bash_input(call), cwd=opted_in_repo)
 
         assert sentinel_reason is not None
-        assert "or use the EnterWorktree tool" in sentinel_reason
+        assert "rewrite the command more simply" in sentinel_reason
+        assert _SENTINEL_UNPARSEABLE_SHAPES_TEXT in sentinel_reason
         assert "worktree-ensure.sh" not in sentinel_reason
+        assert "EnterWorktree" not in sentinel_reason
+
+    @pytest.mark.parametrize(
+        ("command", "session"),
+        [
+            ("diff <(git show HEAD:README.md) README.md", "main-tree"),
+            ("git diff | tee >(wc -l)", "main-tree"),
+            ("case x in a) git commit -m y ;; esac", "main-tree"),
+            ('f=$(git ls-files); echo "$f"', "main-tree"),
+            ("diff <(git show HEAD:README.md) README.md", "linked-worktree"),
+        ],
+        ids=[
+            "input-substitution",
+            "output-substitution",
+            "case-pattern",
+            "closer-fused-with-a-semicolon",
+            "linked-worktree-session",
+        ],
+    )
+    def test_sentinel_deny_names_the_shapes_the_parser_cannot_judge(self, isolated_home, request, command, session):
+        """The parser reads each shape as an unbalanced group, so the SENTINEL deny names the shapes and
+        tells the agent to rewrite the command. A linked-worktree session reaches the parser through the
+        command's `(`, whatever the lock, and is not sent to a worktree either."""
+        if session == "main-tree":
+            session_cwd = request.getfixturevalue("opted_in_repo")
+        else:
+            _main_root, session_cwd = request.getfixturevalue("opted_in_with_worktree")
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=session_cwd)
+
+        assert reason is not None
+        assert "unbalanced group in command" in reason
+        assert _SENTINEL_UNPARSEABLE_SHAPES_TEXT in reason
+        assert "rewrite the command more simply" in reason
+        assert "worktree-ensure.sh" not in reason
+        assert "EnterWorktree" not in reason
 
 
 class TestGitVersionLiteral:
@@ -1161,133 +1250,236 @@ class TestGitVersionLiteral:
 class TestMachineLevelMarker:
     """Tests for the machine-level worktree_required switch."""
 
-    def test_machine_marker_enforces_on_main_tree(self, non_opted_repo, user_marker_home):
-        """Machine marker active + main tree → deny."""
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "deny"
-
-    def test_machine_marker_plus_optout_allows(self, repo_with_optout, user_marker_home):
-        """Machine marker active + repo opt-out → allow."""
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=repo_with_optout) == "allow"
-
-    def test_repo_marker_plus_optout_still_enforces(self, opted_in_repo, user_marker_home):
+    def test_repo_marker_plus_optout_still_enforces(self, opted_in_repo, isolated_home):
         """Committed repo marker + opt-out → still deny (opt-out can't defeat committed marker)."""
-        (opted_in_repo / ".claude" / "worktree-optout").write_text("# opt-out\n")
+        _write_repo_optout(opted_in_repo)
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo) == "deny"
 
-    def test_neither_marker_allows(self, non_opted_repo, isolated_home):
-        """No markers at all → allow."""
+    def test_committed_sentinel_enforces_over_a_machine_level_false_row(self, opted_in_repo, machine_optout_home):
+        """The committed .claude/worktree-required wins over an explicit `worktree_required = false` row."""
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo) == "deny"
+
+    def test_neither_marker_denies_by_default(self, non_opted_repo, isolated_home):
+        """No repo marker and no worktree_required row → the key's default `true` denies."""
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "deny"
+
+    def test_machine_level_false_row_allows(self, non_opted_repo, machine_optout_home):
+        """An explicit `worktree_required = false` row, no repo marker → allow."""
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "allow"
 
-    def test_optout_alone_is_inert(self, repo_with_optout, isolated_home):
-        """Opt-out present but no machine marker and no repo marker → allow."""
+    def test_optout_exempts_repo_from_the_default(self, repo_with_optout, isolated_home):
+        """Opt-out present, no repo marker and no worktree_required row → the opt-out exempts
+        the repo from the key's default, so allow."""
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=repo_with_optout) == "allow"
 
-    def test_machine_marker_outside_git_repo_allows(self, tmp_path, user_marker_home):
-        """Machine marker active + command outside any git repo → allow."""
-        non_repo = tmp_path / "not-a-repo"
-        non_repo.mkdir()
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_repo) == "allow"
+
+class TestOptoutDenyText:
+    """Every deny that names the per-repo opt-out says the engineer creates it and tells the agent not to create it."""
+
+    # The two False rows send the agent to a worktree, and TestWorktreeCreationStep pins their create step as present.
+    @pytest.mark.parametrize(
+        ("command_template", "site_phrase", "asserts_create_step_absent"),
+        [
+            ("git -C /tmp", "rewrite the command more simply", True),
+            ("git fetch || git commit -m foo", "cannot be safely determined", False),
+            ("git -C {tmp}/absent-dir commit -m foo", "does not exist or is unreachable", True),
+            ("git -C {tmp}/elsewhere commit -m foo", "targets a working directory outside this repository", True),
+            ("git commit -m foo", "is not on the read-only allowlist", False),
+        ],
+        ids=["sentinel", "ambiguous-write-cwd", "unreachable-c-target", "outside-repository", "main-tree"],
+    )
+    def test_deny_defers_the_optout_to_the_engineer(
+        self, non_opted_repo, isolated_home, tmp_path, command_template, site_phrase, asserts_create_step_absent
+    ):
+        (tmp_path / "elsewhere").mkdir()
+        command = command_template.format(tmp=tmp_path)
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=non_opted_repo)
+
+        assert reason is not None
+        assert site_phrase in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+        if asserts_create_step_absent:
+            assert _WORKTREE_CREATE_CALL_TEXT not in reason
+
+    def test_session_git_state_failure_deny_defers_the_optout_to_the_engineer(
+        self, non_opted_repo, isolated_home, tmp_path, git_absolute_git_dir_failure_stub
+    ):
+        """A git stub that fails `rev-parse --absolute-git-dir` reaches the session git-state deny, which no real repo does."""
+        reason = run_hook_reason(
+            WORKTREE_HOOK,
+            bash_input("git commit -m foo"),
+            cwd=non_opted_repo,
+            extra_env=git_absolute_git_dir_failure_stub(),
+        )
+
+        assert reason is not None
+        assert "could not determine git state for the session working directory" in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+
+    def test_stray_marker_hint_defers_the_optout_to_the_engineer(self, stray_marker_repo, isolated_home, tmp_path):
+        """The main-tree deny's stray-marker hint also tells the engineer, not the agent, what to do."""
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=stray_marker_repo)
+
+        assert reason is not None
+        assert _STRAY_MARKER_UNTRACKED_TEXT in reason
+        assert _STRAY_MARKER_ENGINEER_DECISION_TEXT in reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_optout_outside_the_deferral(reason, tmp_path)
+
+
+class TestOutsideRepositoryDeny:
+    """A write aimed at a directory outside the session's repo is denied, whichever tree the session runs in."""
+
+    @pytest.mark.parametrize(
+        ("session_tree", "target_kind"),
+        [
+            ("linked-worktree", "no-repo"),
+            ("linked-worktree", "second-repo-worktree"),
+            ("main-tree", "second-repo-worktree"),
+        ],
+    )
+    def test_git_c_at_a_directory_outside_the_repository_denies(
+        self, opted_in_with_worktree, non_opted_repo, tmp_path, session_tree, target_kind
+    ):
+        """Deleting the common-dir comparison from the hook's outside-repository check fails the second-repo cases."""
+        main_tree, linked_worktree = opted_in_with_worktree
+        session_cwd = linked_worktree if session_tree == "linked-worktree" else main_tree
+        if target_kind == "no-repo":
+            target = tmp_path / "no-repo"
+            target.mkdir()
+        else:
+            target = tmp_path / "second-repo-tree"
+            add_linked_worktree(non_opted_repo, target, branch="second")
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input(f"git -C {target} commit -m foo"), cwd=session_cwd)
+
+        assert reason is not None
+        assert "targets a working directory outside this repository" in reason
+        if target_kind == "second-repo-worktree":
+            assert not _worktree_lock_file(target).exists()
+
+
+class TestWorktreeCreationStep:
+    """A deny that sends the agent to a worktree offers a session in the main working tree the script that finds or
+    creates the task's worktree."""
+
+    @pytest.mark.parametrize(
+        ("command", "site_phrase"),
+        [
+            ("git fetch || git commit -m foo", "cannot be safely determined"),
+            ("git commit -m foo", "is not on the read-only allowlist"),
+        ],
+        ids=["ambiguous-write-cwd", "main-tree"],
+    )
+    def test_deny_names_worktree_ensure_script(self, non_opted_repo, isolated_home, command, site_phrase):
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=non_opted_repo)
+
+        assert reason is not None
+        assert site_phrase in reason
+        assert _WORKTREE_CREATE_CALL_TEXT in reason
+
+    def test_ambiguous_write_cwd_deny_conditions_the_create_step_on_this_repository(
+        self, non_opted_repo, isolated_home
+    ):
+        """An unresolvable target may be another repository, so the deny conditions the create step on the write belonging
+        in this repository and on the session's working directory being in the main working tree."""
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git fetch || git commit -m foo"), cwd=non_opted_repo)
+
+        assert reason is not None
+        assert (
+            "If the write belongs in this repository and your session's working directory is in the main working tree, run "
+            f"{_WORKTREE_CREATE_CALL_TEXT}"
+        ) in reason
+
+    def test_main_tree_deny_from_a_linked_worktree_conditions_the_create_step(
+        self, isolated_home, opted_in_with_worktree
+    ):
+        """A session in a linked worktree that aims a write at the main tree reaches this deny, which conditions the create
+        step on the session's working directory being in the main working tree."""
+        main_tree, worktree = opted_in_with_worktree
+
+        reason = run_hook_reason(
+            WORKTREE_HOOK, bash_input(f"git -C {main_tree} commit -m foo"), cwd=worktree
+        )
+
+        assert reason is not None
+        assert "is not on the read-only allowlist" in reason
+        assert f"If your session's working directory is in the main working tree, run {_WORKTREE_CREATE_CALL_TEXT}" in reason
+
+
+class TestOptoutLookupRoot:
+    """The opt-out is read from the root of the tree the write runs in. An untracked opt-out exists only in the
+    tree it was written in, so a linked worktree of an opted-out repo finds none unless the opt-out is committed."""
+
+    def test_untracked_optout_in_the_main_tree_does_not_exempt_its_linked_worktree(
+        self, isolated_home, repo_with_optout_and_worktree
+    ):
+        """With no opt-out in the linked worktree the key's default enforces there, so the collision guard
+        decides. It denies a session with no process identity under the test's home."""
+        _, worktree = repo_with_optout_and_worktree
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree)
+
+        assert reason is not None
+        assert _NO_SESSION_IDENTITY_TEXT in reason
+
+    def test_committed_optout_exempts_the_linked_worktree_it_is_checked_out_in(
+        self, isolated_home, repo_with_committed_optout_and_worktree
+    ):
+        _, worktree = repo_with_committed_optout_and_worktree
+
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
+
+    def test_optout_main_tree_session_leaves_a_git_c_write_into_its_linked_worktree_unjudged(
+        self, isolated_home, repo_with_optout_and_worktree
+    ):
+        """The opt-out is read at the session's own tree, so a session in the opted-out main tree is
+        unenforced and a write it aims elsewhere goes unjudged. The linked worktree carries no opt-out
+        (it is untracked), so it would be enforced if the lookup followed the `-C` target."""
+        main_tree, worktree = repo_with_optout_and_worktree
+
+        outcome = run_hook(WORKTREE_HOOK, bash_input(f"git -C {worktree} commit -m foo"), cwd=main_tree)
+
+        assert outcome == "allow"
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "deny"
+
+    def test_optout_main_tree_session_leaves_a_git_c_write_into_an_enforced_repository_unjudged(
+        self, isolated_home, repo_with_optout, non_opted_repo
+    ):
+        """The enforced repository denies the same write when the session runs in it, which shows
+        the allow comes from the session tree's opt-out and not from that repository."""
+        outcome = run_hook(WORKTREE_HOOK, bash_input(f"git -C {non_opted_repo} commit -m foo"), cwd=repo_with_optout)
+
+        assert outcome == "allow"
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "deny"
 
 
 class TestMachineMarkerUnderConfigDir:
-    """CLAUDE_CONFIG_DIR relocates the machine-level marker lookup via
-    _lib_worktree_enforcement_active, which already resolves through
-    _lib_config_dir."""
+    """Only the resolved CLAUDE_CONFIG_DIR's worktree_required row is read, so a row at $HOME/.claude does not count."""
 
-    def test_machine_marker_under_config_dir_enforces(self, non_opted_repo, isolated_home, tmp_path):
-        config_dir = tmp_path / "profile"
-        _enable_worktree_required(config_dir)
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git commit -m foo"),
-                cwd=non_opted_repo,
-                extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
-            )
-            == "deny"
-        )
-
-    @pytest.mark.parametrize(
-        "arm_home",
-        [_enable_worktree_required, lambda claude_dir: (claude_dir / "worktree-required").write_text("# sentinel\n")],
-        ids=["config_row", "legacy_file"],
-    )
-    def test_legacy_home_claude_marker_still_enforces_once_config_dir_set(
-        self, non_opted_repo, isolated_home, tmp_path, arm_home
-    ):
-        """A worktree_required switch at $HOME/.claude, as a row or as the legacy file,
-        still enforces when CLAUDE_CONFIG_DIR points elsewhere, because this call site
-        unions the two locations. The sibling consumer's equivalent is
-        test_require_worktree_for_file_writes.py's
-        TestMachineLevelMarker.test_home_row_overrides_disagreeing_config_dir_row."""
-        arm_home(isolated_home / ".claude")
-        empty_config_dir = tmp_path / "empty-profile"
-        empty_config_dir.mkdir()
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git commit -m foo"),
-                cwd=non_opted_repo,
-                extra_env={"CLAUDE_CONFIG_DIR": str(empty_config_dir)},
-            )
-            == "deny"
-        )
-
-    def test_config_dir_marker_takes_precedence_over_legacy(
+    def test_config_dir_false_row_overrides_home_true_row(
         self, non_opted_repo, user_marker_home, tmp_path
     ):
-        """A `worktree_required = true` row in the config dir and in $HOME/.claude still enforces; the union hides which."""
+        """No union, exercised through this hook rather than _config_value
+        directly: an explicit `worktree_required = false` row in the resolved
+        CLAUDE_CONFIG_DIR's own claude-config.toml turns enforcement off despite
+        a `worktree_required = true` row at $HOME/.claude."""
         config_dir = tmp_path / "profile"
-        _enable_worktree_required(config_dir)
+        _set_worktree_required(config_dir, "false")
         assert (
             run_hook(
                 WORKTREE_HOOK,
                 bash_input("git commit -m foo"),
                 cwd=non_opted_repo,
-                extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
-            )
-            == "deny"
-        )
-
-    def test_config_dir_marker_plus_optout_allows(self, repo_with_optout, isolated_home, tmp_path):
-        """A `worktree_required` row at the resolved CLAUDE_CONFIG_DIR combined
-        with .claude/worktree-optout allows. Pairs
-        with test_machine_marker_under_config_dir_enforces above: that test
-        proves config-dir row detection itself works (no opt-out, denies);
-        this one isolates the opt-out short-circuit on top of it — neither
-        test alone distinguishes "opt-out worked" from "row detection
-        silently broke," but the pair together does."""
-        config_dir = tmp_path / "profile"
-        _enable_worktree_required(config_dir)
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git commit -m foo"),
-                cwd=repo_with_optout,
                 extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
             )
             == "allow"
-        )
-
-    def test_home_row_overrides_disagreeing_config_dir_row(
-        self, non_opted_repo, user_marker_home, tmp_path
-    ):
-        """worktree_required's config-dir-or-home union, exercised through
-        this hook rather than _config_value directly: an explicit
-        `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
-        own claude-config.toml must not defeat a `worktree_required = true`
-        row at $HOME/.claude."""
-        config_dir = tmp_path / "profile"
-        config_dir.mkdir()
-        (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git commit -m foo"),
-                cwd=non_opted_repo,
-                extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
-            )
-            == "deny"
         )
 
 
@@ -1399,6 +1591,10 @@ class TestWorktreeCollisionGuard:
         assert not _names_unlock_outside_the_deferral(reason, worktree), reason
         assert _DEFER_TO_ENGINEER_TEXT in reason, reason
         assert "reviewing" not in reason, reason
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason, reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT not in reason, reason
+        assert _WORKTREE_CREATE_CALL_TEXT not in reason, reason
+        assert not _names_optout_outside_the_deferral(reason, worktree.parent), reason
         assert _locked_file_bytes(worktree) == lock_before, reason
 
     def test_foreign_live_lock_still_allows_read_via_fast_path(
@@ -1742,6 +1938,10 @@ exec "{real_git}" "$@"
         assert _dead_holder_deny_text(dead_pid) in reason
         assert _DEFER_TO_ENGINEER_TEXT in reason
         assert not _names_unlock_outside_the_deferral(reason, worktree)
+        assert _ENFORCEMENT_EXPLANATION_TEXT in reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT not in reason
+        assert _WORKTREE_CREATE_CALL_TEXT not in reason
+        assert not _names_optout_outside_the_deferral(reason, worktree.parent)
         assert _locked_file_bytes(worktree) == lock_before
 
     def test_slow_path_later_deny_folds_in_earlier_records_fresh_lock_context(

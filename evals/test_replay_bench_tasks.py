@@ -14,6 +14,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from helpers import WORKTREE_OPTOUT_RELPATH
 from replay_bench import tasks
 from replay_bench.comment_metrics import LineClass
 from replay_bench.tasks import SkipReason
@@ -1749,7 +1750,7 @@ class TestBuildTaskFixture:
 
         assert _git_text(fixture, "log", "--all", "--format=%H").split() == [commit]
         assert change_commit not in _git_text(fixture, "log", "--all", "--format=%H")
-        assert (fixture / ".claude" / "worktree-optout").is_file()
+        assert (fixture / WORKTREE_OPTOUT_RELPATH).is_file()
         assert (fixture / ".claude" / "agents" / "bare-writer.md").read_text() == BARE_WRITER_MARKDOWN
         assert _git_text(fixture, "status", "--porcelain") == ""
         assert (fixture / "src" / "app.py").read_text() == _APP_BASE

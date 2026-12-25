@@ -318,11 +318,7 @@ def _location_value(key: str, row: SchemaRow, directory: Path, known_keys: froze
     # config-keys.psv corruption, since this git-tracked, code-reviewed file
     # has no other writer.
     # Warn loudly rather than silently trusting the schema default below.
-    # worktree_required's own default ("false") is the permissive direction
-    # for this enforcement-critical key, so this case fails closed to
-    # "true" instead.
-    # The other three enforcement-critical keys' schema defaults are already
-    # their own fail-closed direction, so they fall through unchanged.
+    # worktree_required fails closed to "true" here.
     print(
         f"_config.py: warning: unrecognized legacy-polarity value for {key}: "
         f"{row.legacy_polarity} -- falling back to schema default",
@@ -415,8 +411,8 @@ def config_value(key: str, config_dir_override: Path | str | None = None) -> str
                 return primary_value
         return primary_value
 
-    # Primary resolution failed. Only worktree_required's row carries
-    # legacy_probe_on_resolution_failure: true today.
+    # Primary resolution failed. No current row carries
+    # legacy_probe_on_resolution_failure: true.
     home_env = os.environ.get("HOME")
     if (
         override is None

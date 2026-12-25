@@ -274,7 +274,7 @@ def _write_write_attempt_shims(bin_dir: Path, marker: Path) -> None:
 
 class TestDefaultResolution:
     def test_bool_key_defaulting_false_resolves_false(self, isolated_home):
-        result = _run("_config_value worktree_required")
+        result = _run("_config_value permission_prompt_tracking")
         assert result.stdout == "false"
         assert result.returncode == 0
 
@@ -287,7 +287,7 @@ class TestDefaultResolution:
         assert _run("_config_enabled commit_stall_block").returncode == 0
 
     def test_config_enabled_maps_false_value_to_exit_1(self, isolated_home):
-        assert _run("_config_enabled worktree_required").returncode == 1
+        assert _run("_config_enabled permission_prompt_tracking").returncode == 1
 
 
 # ---------------------------------------------------------------------------
@@ -376,16 +376,12 @@ class TestExitCodeContract:
         assert enabled_result.stdout == ""
 
     def test_truncation_after_resolution_column_still_returns_exit_4(self, tmp_path):
-        """Security regression: a row truncated one column later than the
-        case above -- key/type/default/resolution all intact, only
+        """A row truncated one column later than the case above --
+        key/type/default/resolution all intact, only
         legacy-probe-on-resolution-failure and beyond missing -- must still
         return exit 4, not fall through to exit 2 (config-dir-resolution-
-        failure). worktree_required is the key this matters most for: its
-        row is the one real row whose legacy-probe-on-resolution-failure
-        column is `true`, and _lib_worktree_enforcement_active treats exit 2
-        as "not enforced" but exit 3/4 as "stays enforced" -- so this exact
-        truncation shape would otherwise silently disarm worktree_required
-        enforcement."""
+        failure). The fixture truncates worktree_required's row at that
+        column, and truncation reads none of the cut columns."""
         isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(
             tmp_path, "worktree_required", "worktree_required|bool|false|config-dir-or-home"
         )
@@ -473,21 +469,13 @@ class TestConfigDirOverrideArgument:
 
 
 # ---------------------------------------------------------------------------
-# legacy-probe-on-resolution-failure divergence between worktree_required
-# (true) and a config-dir-or-home key whose column is false. No real row has
-# the false combination, so that side runs against permission_prompt_tracking's
-# row rewritten to config-dir-or-home.
+# legacy-probe-on-resolution-failure `false` on a config-dir-or-home key. No
+# real row has that combination, so these tests run against
+# permission_prompt_tracking's row rewritten to config-dir-or-home.
 # ---------------------------------------------------------------------------
 
 
 class TestLegacyProbeOnResolutionFailure:
-    def test_worktree_required_probes_home_legacy_file_on_resolution_failure(self, isolated_home, monkeypatch):
-        (isolated_home / ".claude" / "worktree-required").touch()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-        result = _run("_config_value worktree_required")
-        assert result.returncode == 0
-        assert result.stdout == "true"
-
     def test_union_key_with_probe_false_does_not_probe_on_resolution_failure(
         self, isolated_home, monkeypatch, tmp_path
     ):
@@ -513,42 +501,6 @@ class TestLegacyProbeOnResolutionFailure:
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(diverged_config_dir))
         result = _run_with_schema(isolated_hooks_dir, "_config_value permission_prompt_tracking")
         assert result.returncode == 0
-        assert result.stdout == "true"
-
-
-# ---------------------------------------------------------------------------
-# config-dir-or-home union semantics
-# ---------------------------------------------------------------------------
-
-
-class TestUnionSemantics:
-    def test_explicit_false_in_config_dir_does_not_defeat_true_under_home_legacy(self, isolated_home, monkeypatch):
-        """An explicit `false` state-file row at the resolved config dir must
-        not defeat a `true` produced by $HOME/.claude's legacy file -- the
-        union is OR'd across each location's own independently-resolved
-        effective value, not "first location found wins"."""
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "worktree_required = false\n", config_dir=config_dir)
-        (isolated_home / ".claude" / "worktree-required").touch()
-
-        result = _run("_config_value worktree_required")
-        assert result.stdout == "true"
-        assert result.returncode == 0
-
-    def test_state_file_present_but_key_absent_still_unions_with_home_legacy(self, isolated_home, monkeypatch):
-        """A state file present at the resolved config dir but with no row
-        for this key falls through to that location's own legacy check
-        (absent here), then still unions against $HOME/.claude's legacy
-        file for a config-dir-or-home key."""
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "commit_stall_block = true\n", config_dir=config_dir)
-        (isolated_home / ".claude" / "worktree-required").touch()
-
-        result = _run("_config_value worktree_required")
         assert result.stdout == "true"
 
 
@@ -706,12 +658,12 @@ class TestUnrecognizedLegacyPolarityFallback:
     typo, since this column has no other writer) falls through to the
     key's schema default for three of the four enforcement-critical keys --
     already that key's fail-closed direction, pinned here explicitly.
-    worktree_required is the one exception: its schema default ("false") is
-    the permissive direction, so _config_location_value fails closed to
-    "true" instead, per its own comment on that arm.
+    worktree_required resolves to "true" here too, but its own arm in
+    _config_location_value now returns the same value as its schema default,
+    so the arm is redundant and stays until the legacy read tier is removed.
     permission_prompt_tracking is not enforcement-critical; it is the
-    default-false, non-worktree_required witness that the fallback to the
-    schema default does not force "true" for every key."""
+    default-false witness that the fallback to the schema default does not
+    force "true" for every key."""
 
     @pytest.mark.parametrize(
         "key,expected",
@@ -736,7 +688,7 @@ class TestUnrecognizedLegacyPolarityFallback:
     @pytest.mark.parametrize(
         "key,schema_default",
         [
-            ("worktree_required", "false"),
+            ("worktree_required", "true"),
             ("commit_stall_block", "true"),
             ("round_consult_gate", "true"),
             ("authorization_boundary_restore", "true"),
@@ -748,8 +700,7 @@ class TestUnrecognizedLegacyPolarityFallback:
         for a plain key with no legacy file to protect (see
         TestConfigScaffold::test_plain_key_with_no_legacy_polarity_still_gets_its_default_row),
         not a corrupted schema value -- it must resolve to the key's own
-        schema default with no warning, even for worktree_required, whose
-        fail-closed override applies only to a non-empty unrecognized value."""
+        schema default with no warning, worktree_required included."""
         isolated_hooks_dir = _isolated_hooks_dir_with_legacy_polarity_override(tmp_path, key, "")
         target_dir = tmp_path / "cfgdir"
         target_dir.mkdir()
@@ -760,10 +711,9 @@ class TestUnrecognizedLegacyPolarityFallback:
 
 class TestPrCostDisclosureDoesNotUnion:
     """pr_cost_disclosure's `resolution` column is `config-dir`, not
-    `config-dir-or-home` -- unlike worktree_required, a
-    legacy file present only at $HOME/.claude must never activate it once
-    CLAUDE_CONFIG_DIR diverges from $HOME/.claude, since there is no union
-    for this key to fall back on."""
+    `config-dir-or-home`, so a legacy file present only at $HOME/.claude
+    must never activate it once CLAUDE_CONFIG_DIR diverges from
+    $HOME/.claude, since there is no union for this key to fall back on."""
 
     def test_home_only_legacy_file_does_not_activate_a_diverged_config_dir(self, isolated_home, monkeypatch):
         config_dir = isolated_home / "altconfig"
@@ -1053,38 +1003,6 @@ class TestSingleLocationBranchSchemaRowCallCount:
         )
 
 
-class TestHomeOnlyFallbackBranchSchemaRowCallCount:
-    """Same call-count property as TestSingleLocationBranchSchemaRowCallCount,
-    pinned for the home-only-fallback branch instead. worktree_required is
-    the only key that reaches this branch, when primary_dir is unresolvable.
-    A relative CLAUDE_CONFIG_DIR makes _lib_config_dir fail, landing here --
-    the same technique TestMemoizationHomeOnlyFallbackBranch uses above."""
-
-    def test_schema_row_called_once_for_a_state_file_backed_key(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """worktree_required's row is present in $HOME/.claude's state
-        file, so _config_location_value's state-file read resolves it
-        directly -- the only schema pass is _config_resolve's own
-        front-of-function _config_schema_row call."""
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-        _write_state_file(isolated_home, "worktree_required = true\n")
-        count_file = tmp_path / "schema_row_calls"
-
-        result = _run(
-            f"{_schema_row_call_count_wrapper(count_file)}_config_value worktree_required"
-        )
-
-        assert result.stdout == "true", f"stderr={result.stderr!r}"
-        assert count_file.read_text() == "x", (
-            "the home-only-fallback branch's success path must call "
-            "_config_schema_row exactly once -- a second call means "
-            "_config_location_value re-derived schema state instead of "
-            "using the locals _config_resolve already threaded through: "
-            f"{count_file.read_text()!r}"
-        )
-
-
 # ---------------------------------------------------------------------------
 # _config_resolve's union branch must check _config_location_value's own exit
 # status before treating its captured stdout as authoritative. The
@@ -1140,31 +1058,6 @@ class TestUnionBranchLocationValueFailure:
         assert value_result.stdout == "true"
         assert value_result.returncode == 0
 
-    def test_location_value_failure_resolves_worktree_required_to_enabled(
-        self, isolated_home, monkeypatch
-    ):
-        """Mirrors test_location_value_failure_resolves_probe_false_union_key_to_its_schema_default,
-        but for worktree_required,
-        whose failure-safe default is the opposite direction: "true", not
-        "false". Resolving "false" here would silently disarm write-safety
-        enforcement.
-
-        The _config_value assertion below is the one that actually
-        discriminates a regression here: the trailing _config_enabled
-        assertion alone would not catch a union-branch fallthrough that
-        resolves to an "enabled" value for this key."""
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        override = "_config_location_value() { return 1; }; "
-
-        value_result = _run(f"{override}_config_value worktree_required")
-        assert value_result.stdout == "true"
-        assert value_result.returncode == 0
-
-        enabled_result = _run(f"{override}_config_enabled worktree_required")
-        assert enabled_result.returncode == 0
-
 
 # ---------------------------------------------------------------------------
 # A grammar-conforming but schema-invalid `bool` value must warn and fall
@@ -1183,11 +1076,21 @@ class TestSchemaTypeValidationOnRead:
         targets."""
         _write_state_file(isolated_home, 'worktree_required = "notabool"\n')
         result = _run("_config_value worktree_required")
-        assert result.stdout == "false"
+        assert result.stdout == "true"
         assert result.returncode == 0
         assert "malformed line" in result.stderr
         assert 'worktree_required = "notabool"' in result.stderr
-        assert _run("_config_enabled worktree_required").returncode == 1
+        assert _run("_config_enabled worktree_required").returncode == 0
+
+    def test_default_false_key_non_boolean_value_stays_disabled(self, isolated_home):
+        """A malformed row on a default-false key falls through to the default, so it must not enable the key."""
+        _write_state_file(isolated_home, 'test_selection_tracking = "notabool"\n')
+        result = _run("_config_value test_selection_tracking")
+        assert result.stdout == "false"
+        assert result.returncode == 0
+        assert "malformed line" in result.stderr
+        assert 'test_selection_tracking = "notabool"' in result.stderr
+        assert _run("_config_enabled test_selection_tracking").returncode == 1
 
     @pytest.mark.parametrize(
         "key",
@@ -1889,17 +1792,17 @@ class TestConfigScaffold:
         assert _run("_config_value round_consult_gate").stdout == "false"
 
     def test_excluded_no_legacy_key_stays_absent_while_every_other_no_legacy_key_is_backfilled(self, isolated_home):
-        excluded_no_legacy_key = "test_selection_tracking"
-        result = _run(f"_config_scaffold 'worktree_required {excluded_no_legacy_key}'")
+        excluded_no_legacy_keys = ["worktree_required", "test_selection_tracking"]
+        result = _run(f"_config_scaffold '{' '.join(excluded_no_legacy_keys)}'")
         assert result.returncode == 0
 
         state_file = isolated_home / ".claude" / "claude-config.toml"
-        # worktree_required would not have been backfilled anyway -- it
-        # carries a legacy-polarity value. The
-        # excluded no-legacy key is the one that discriminates: every other
-        # no-legacy key still gets its default row, and it does not.
+        # Every excluded no-legacy key stays absent, and every other
+        # no-legacy key still gets its default row.
         expected_rows = [
-            row for row in _no_legacy_polarity_default_rows() if not row.startswith(f"{excluded_no_legacy_key} = ")
+            row
+            for row in _no_legacy_polarity_default_rows()
+            if not any(row.startswith(f"{key} = ") for key in excluded_no_legacy_keys)
         ]
         assert len(expected_rows) < len(_no_legacy_polarity_default_rows())
         assert expected_rows, "needs a second no-legacy key for the exclusion to discriminate"
@@ -2298,109 +2201,22 @@ class TestMemoization:
 
 # ---------------------------------------------------------------------------
 # The union-active branch (_config_value's config-dir-or-home path with
-# CLAUDE_CONFIG_DIR diverged from $HOME) holds most of this file's
-# _config_memo_store call sites, including the OR-across-both-locations
-# comparison -- the costliest lookup shape in the repo. TestMemoization's
-# own isolated_home fixture always collapses primary_dir to $HOME, so none
-# of those tests exercise this branch; this class does.
+# CLAUDE_CONFIG_DIR diverged from $HOME). TestMemoization's own isolated_home
+# fixture always collapses primary_dir to $HOME, so none of those tests
+# exercise this branch; this class does, through a probe-false union row
+# synthesized by _isolated_hooks_dir_with_union_resolution. It covers the
+# fail-safe paths only.
 # ---------------------------------------------------------------------------
 
 
 class TestMemoizationUnionBranch:
-    def test_union_branch_memoizes_and_override_call_does_not_pollute_it(
-        self, isolated_home, monkeypatch
-    ):
-        """Drives worktree_required (a config-dir-or-home key) through the
-        union branch: a first bare call resolves and memoizes "true", a
-        CONFIG_DIR_OVERRIDE call to a third, unrelated directory resolves
-        its own "false" independently, a second no-override call still
-        returns the memoized "true", and a _config_set write flips the
-        primary location to "false" and resets the memo, so a final call
-        re-resolves the union branch to "false" -- covering both the
-        allow and deny direction through this branch, not just one.
-
-        This proves only the read side, since a CONFIG_DIR_OVERRIDE call
-        never enters this union branch (union_active requires an empty
-        override). See
-        TestMemoizationSingleLocationBranch::test_override_call_before_a_real_memoized_lookup_does_not_pollute_it
-        for the write-side proof."""
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "worktree_required = true\n", config_dir=config_dir)
-
-        override_dir = isolated_home / "override-config"
-        override_dir.mkdir()
-        _write_state_file(isolated_home, "worktree_required = false\n", config_dir=override_dir)
-
-        result = _run(
-            "_config_value worktree_required; "
-            "printf '|'; "
-            f'_config_value worktree_required "{override_dir}"; '
-            "printf '|'; "
-            "_config_value worktree_required; "
-            "printf '|'; "
-            "_config_set worktree_required false; "
-            "_config_value worktree_required"
-        )
-        assert result.stdout == "true|false|true|false", (
-            "expected: first union-branch call resolves and memoizes "
-            "'true'; the override call resolves its own directory's "
-            "'false' independently; the third call still returns the "
-            "memoized 'true'; and _config_set's write resets the memo so "
-            f"the union branch re-resolves to 'false': stdout={result.stdout!r}"
-        )
-
-    def test_internal_failure_fail_safe_is_not_memoized(self, isolated_home, monkeypatch):
-        """The union fold's internal-failure fail-safe path (both
-        _config_location_value calls fail) must not be memoized -- a
-        same-process retry after the forced failure is lifted re-resolves
-        fresh instead of replaying the stale fail-safe value.
-
-        Renames the real _config_location_value to
-        _config_location_value_real via `declare -f`+`sed`, so the forced
-        failure can be lifted for the second call alone.
-        TestUnionBranchLocationValueFailure's override stub above instead
-        stays in effect for its whole (single-call) subprocess.
-        worktree_required's fail-safe value is "true" (legacy_probe is
-        "true"). This is genuinely different from the real state-file-backed
-        value "false" this test drives it to -- the discriminating property
-        a broken _CONFIG_RESOLVED_MEMOIZABLE gate would fail. A broken gate
-        would replay the first call's fail-safe "true" for the second call
-        instead of re-resolving "false"."""
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "worktree_required = false\n", config_dir=config_dir)
-
-        result = _run(
-            "eval \"$(declare -f _config_location_value | "
-            "sed '1s/.*/_config_location_value_real ()/')\"; "
-            "_config_location_value() { return 1; }; "
-            "_config_value worktree_required; "
-            "printf '|'; "
-            "_config_enabled worktree_required; "
-            "printf 'enabled1=%d|' \"$?\"; "
-            '_config_location_value() { _config_location_value_real "$@"; }; '
-            "_config_value worktree_required; "
-            "printf '|'; "
-            "_config_enabled worktree_required; "
-            "printf 'enabled2=%d' \"$?\""
-        )
-        assert result.stdout == "true|enabled1=0|false|enabled2=1", (
-            "the first call's union-fold fail-safe 'true' must not be "
-            "memoized, so the second call re-resolves fresh against the "
-            "real state file's 'false', and _config_enabled -- the real "
-            "enforcement call site's own contract, not just _config_value's "
-            "printed string -- must agree at both the fail-safe point and "
-            f"after the state change: stdout={result.stdout!r}"
-        )
-
     def test_probe_false_union_key_fail_safe_is_not_memoized(self, isolated_home, monkeypatch, tmp_path):
-        """The same non-memoization property as
-        test_internal_failure_fail_safe_is_not_memoized, for a union row whose
-        legacy-probe-on-resolution-failure is `false`, so the fail-safe value is
-        the schema default "false". Moving the `_CONFIG_RESOLVED_MEMOIZABLE` clear in
+        """The union fold's internal-failure fail-safe path (both
+        _config_location_value calls fail) must not be memoized, for a union row
+        whose legacy-probe-on-resolution-failure is `false`, so the fail-safe
+        value is the schema default "false". A same-process retry after the
+        forced failure is lifted re-resolves fresh instead of replaying the
+        stale fail-safe value. Moving the `_CONFIG_RESOLVED_MEMOIZABLE` clear in
         `_config_resolve_fail_safe` inside the probe-true arm would memoize that
         "false" and replay it instead of re-resolving to the state file's real
         "true"."""
@@ -2435,10 +2251,13 @@ class TestMemoizationUnionBranch:
     def test_probe_false_union_key_fail_safe_when_only_primary_location_fails(
         self, isolated_home, monkeypatch, tmp_path
     ):
-        """The probe-false counterpart to
-        test_union_branch_fail_safe_when_only_primary_location_fails: with the
-        primary location failing alone, the fail-safe value is the schema default
-        "false", so home's real "true" must not leak past it."""
+        """With the primary location failing alone, the fail-safe value is the
+        schema default "false", so home's real "true" must not leak past it.
+        Union-branch failure tests that fail both locations uniformly cannot
+        distinguish `||` from an accidentally-flipped `&&`, so this stubs only
+        the primary location's failure (keyed on `_config_location_value`'s own
+        `$2` dir argument, delegating to the real implementation for the home
+        branch)."""
         isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
         config_dir = isolated_home / "altconfig"
         config_dir.mkdir()
@@ -2460,37 +2279,6 @@ class TestMemoizationUnionBranch:
             "a primary-location-only failure must still take the union's "
             "fail-safe path ('false', the schema default for a probe-false row) "
             "rather than falling through to home's real 'true': "
-            f"stdout={result.stdout!r}"
-        )
-
-    def test_union_branch_fail_safe_when_only_primary_location_fails(
-        self, isolated_home, monkeypatch
-    ):
-        """Other union-branch failure tests fail both locations uniformly and
-        can't distinguish `||` from an accidentally-flipped `&&`. This stubs
-        only the primary location's failure (keyed on
-        `_config_location_value`'s own `$2` dir argument, delegating to the
-        real implementation for the home branch) and asserts the fail-safe
-        value wins over home's real value."""
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "worktree_required = false\n")
-
-        result = _run(
-            "eval \"$(declare -f _config_location_value | "
-            "sed '1s/.*/_config_location_value_real ()/')\"; "
-            f'_config_location_value() {{ [ "$2" = "{config_dir}" ] && return 1; '
-            '_config_location_value_real "$@"; }; '
-            "_config_value worktree_required; "
-            "printf '|'; "
-            "_config_enabled worktree_required; "
-            "printf 'enabled=%d' \"$?\""
-        )
-        assert result.stdout == "true|enabled=0", (
-            "a primary-location-only failure must still take the union's "
-            "fail-safe path ('true', worktree_required's legacy-probe "
-            "override) rather than falling through to home's real 'false': "
             f"stdout={result.stdout!r}"
         )
 
@@ -2578,10 +2366,8 @@ class TestMemoizationSingleLocationBranch:
             ("round_consult_gate", "true", 0),
             ("authorization_boundary_restore", "true", 0),
             ("commit_stall_block", "true", 0),
-            # worktree_required is the one enforcement-critical key whose
-            # own default ("false") isn't already fail-closed, so its
-            # fail-safe comes from legacy_probe's "true" override instead
-            # (see _config_resolve_fail_safe).
+            # worktree_required is config-dir with no legacy file and
+            # default "true", so its fail-safe is the schema default too.
             ("worktree_required", "true", 0),
             # permission_prompt_tracking is not enforcement-critical. Its
             # fail-safe value is "false", unlike every other row here, so
@@ -2601,11 +2387,8 @@ class TestMemoizationSingleLocationBranch:
         exit 0, which a raw empty passthrough also produces, so for them the
         _config_value stdout assertion is what discriminates (a passthrough
         prints ""). permission_prompt_tracking's exit 1 discriminates
-        additionally. worktree_required is a
-        resolution=config-dir-or-home key.
-        It lands on this branch's own code path only because isolated_home
-        leaves CLAUDE_CONFIG_DIR unset, so union_active never activates for
-        it here."""
+        additionally. Every key here is resolution=config-dir, so each lands
+        on this branch's own code path."""
         override = "_config_location_value() { return 1; }; "
 
         value_result = _run(f"{override}_config_value {key}")
@@ -2643,83 +2426,6 @@ class TestMemoizationSingleLocationBranch:
             f"a bare _config_value call must read _config_enabled's own "
             f"stored entry, and _config_set must invalidate it for both "
             f"functions: stdout={result.stdout!r}"
-        )
-
-
-class TestMemoizationHomeOnlyFallbackBranch:
-    def test_internal_failure_is_not_memoized(self, isolated_home, monkeypatch):
-        """The home-only fallback branch is reached only by worktree_required,
-        when primary_dir is unresolvable and its legacy-probe-on-resolution-
-        failure column is "true".
-        It must not memoize its own _config_location_value failure -- a
-        same-process retry after the forced failure is lifted re-resolves
-        fresh instead of replaying the first call's fail-safe value.
-
-        This branch's own guard requires legacy_probe = "true" to be
-        reached, so its fail-safe value is always "true" (see
-        _config_resolve_fail_safe).
-        That is genuinely different from the real, state-file-backed value
-        "false" this test drives it to -- the discriminating property a
-        broken _CONFIG_RESOLVED_MEMOIZABLE gate would fail.
-
-        A relative CLAUDE_CONFIG_DIR makes _lib_config_dir fail, landing in
-        this branch. Same technique TestLegacyProbeOnResolutionFailure
-        uses. Same declare-f-plus-sed rename technique as the sibling
-        fail-safe tests above.
-        Also checks _config_enabled's own exit code at both points, not
-        just _config_value's printed string -- _config_enabled is the real
-        enforcement call site in _lib.sh."""
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-        _write_state_file(isolated_home, "worktree_required = false\n")
-
-        result = _run(
-            "eval \"$(declare -f _config_location_value | "
-            "sed '1s/.*/_config_location_value_real ()/')\"; "
-            "_config_location_value() { return 1; }; "
-            "_config_value worktree_required; "
-            "printf '|'; "
-            "_config_enabled worktree_required; "
-            "printf 'enabled1=%d|' \"$?\"; "
-            '_config_location_value() { _config_location_value_real "$@"; }; '
-            "_config_value worktree_required; "
-            "printf '|'; "
-            "_config_enabled worktree_required; "
-            "printf 'enabled2=%d' \"$?\""
-        )
-        assert result.stdout == "true|enabled1=0|false|enabled2=1", (
-            "the first call's fail-safe 'true' must not be memoized, so "
-            "the second call re-resolves fresh against the real state "
-            "file's 'false', and _config_enabled must agree at both the "
-            f"fail-safe point and after the state change: stdout={result.stdout!r}"
-        )
-
-    def test_success_is_memoized(self, isolated_home, monkeypatch):
-        """The home-only fallback branch's success path is reached when
-        primary_dir is unresolvable and _config_location_value then
-        succeeds against $HOME/.claude. That success path must also
-        memoize. The failure path above is
-        already proven unmemoized. This test proves the positive
-        direction, the perf property this branch exists to speed up.
-
-        Same direct-filesystem-rewrite-mid-process technique as
-        TestMemoization::test_legacy_file_created_mid_process_does_not_affect_memoized_value.
-        A same-process rewrite of the state file between two bare calls
-        must not change the second call's result, since a real re-read
-        (not a cache hit) would pick up the new value instead."""
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-        _write_state_file(isolated_home, "worktree_required = true\n")
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-
-        result = _run(
-            "_config_value worktree_required; "
-            "printf '|'; "
-            f'printf "worktree_required = false\\n" > "{state_file}"; '
-            "_config_value worktree_required"
-        )
-        assert result.stdout == "true|true", (
-            "the second bare call must still return the value memoized by "
-            "the first home-only-branch resolution, not a fresh read of "
-            f"the state file rewritten in between: stdout={result.stdout!r}"
         )
 
 
@@ -2888,9 +2594,7 @@ class TestSingleLocationBranchNeverExercisesLegacyProbeArm:
         """_config_resolve's single-location branch (resolution=config-dir)
         threads legacy_probe into the shared _config_resolve_fail_safe
         helper the same way the union and home-only branches do.
-        No real config-dir-only key exercises that helper's
-        legacy_probe="true" arm today -- only worktree_required
-        (resolution=config-dir-or-home) does, via the other two branches.
+        No real key exercises that helper's legacy_probe="true" arm today.
         This pins that assumption directly
         against config-keys.psv via the independent parser oracle above, so
         a future config-dir row that opts into legacy-probe-on-resolution-

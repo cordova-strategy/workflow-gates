@@ -2,10 +2,10 @@
 # hook-class: gate
 # tier-threat-model: cooperative, irreversible
 # Gate: block Edit, Write, and MultiEdit to files in the main working tree of
-# a repo where worktree discipline is active. Three activation markers:
+# a repo where worktree discipline is active. Three markers decide it:
 #   - <repo>/.claude/worktree-required  (committed repo sentinel — opt-out has no effect)
-#   - ~/.claude/worktree-required       (machine-level personal default)
-#   - <repo>/.claude/worktree-optout    (per-repo opt-out of machine default only)
+#   - the worktree_required config key  (machine-level, on by default)
+#   - <repo>/.claude/worktree-optout    (per-repo opt-out of that key only)
 # Companion to require-worktree-for-git-writes.sh, which blocks git write ops.
 # Also runs _lib_worktree_collision_guard (_lib.sh) on a write into a linked
 # worktree. That function's header states when it allows, takes or denies the
@@ -34,6 +34,21 @@
 #     - See `_lib_capped_for`'s header in `_lib.sh` for whether a hung gate
 #       blocks the call, including the effect of `onFailure`.
 #     - This is accepted for a developer-machine guardrail.
+#   - The per-repo opt-out and a false worktree_required row are advisory against the agent
+#     (docs/hooks.md § "Threat-model tiers").
+#     - Neither worktree gate judges creating the opt-out with a Bash command or in a linked
+#       worktree.
+#     - Neither worktree gate judges writing the row with a Bash command or under the exempt
+#       $HOME/.claude or config dir.
+#     - A tracked opt-out also exempts every clone and linked worktree that checks it out.
+#   - This gate does not judge a `NotebookEdit` write.
+#     - The `Edit|Write|MultiEdit` matcher in claude/.claude/settings.json and the tool filter
+#       below do not name `NotebookEdit`.
+#     - Its payload carries `notebook_path`, which `_lib.sh` does not extract.
+#     - This gap is accepted.
+#     - The settings.json group that registers this hook also registers the other write-tool
+#       hooks, so naming `NotebookEdit` in its matcher changes what all of them see.
+#     - The Cursor adapter must map the new matcher token.
 #
 # Known exclusion: paths under $HOME/.claude/ are exempt on the terms the
 # exemption block below states.
@@ -96,8 +111,8 @@ esac
 # Claude Code's own infrastructure paths — plans, todos, memory, shell
 # snapshots, settings — are written by the harness and skills as normal
 # operation, never as project feature work. Exempt them even when
-# ~/.claude resolves (via stow directory-folding) into a repo that has
-# opted into worktree discipline.
+# ~/.claude resolves (via stow directory-folding) into a repo where
+# worktree discipline is active.
 # $HOME is normalized first: a trailing slash would make the prefix a
 # double-slash that never matches the harness's single-slash file_path,
 # and an empty $HOME must not collapse the pattern to bare /.claude/.
@@ -149,7 +164,7 @@ done
 REPO_ROOT=$(git -C "$lookup_dir" rev-parse --show-toplevel 2>/dev/null)
 [ -z "$REPO_ROOT" ] && exit 0
 
-# Three-marker gate: repo sentinel, machine sentinel, per-repo opt-out.
+# Three-marker gate: repo sentinel, machine-level key, per-repo opt-out.
 _lib_worktree_enforcement_active "$REPO_ROOT" || exit 0
 
 # Detect main tree vs linked worktree using the same git-dir comparison as
@@ -158,13 +173,14 @@ _lib_worktree_enforcement_active "$REPO_ROOT" || exit 0
 GIT_DIR_ABS=$(git -C "$lookup_dir" rev-parse --absolute-git-dir 2>/dev/null)
 GIT_COMMON_DIR=$(git -C "$lookup_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 
+# The step names the session's repository because this hook judges the target's.
+SESSION_REPO_CREATE_STEP="If your session's working directory is in this repository's main working tree, ${_LIB_WORKTREE_CREATE_STEP}"
+
 # Deliberately no _lib_stray_marker_hint here: this is a git-state parse
 # failure (rev-parse produced no output after REPO_ROOT already resolved),
 # not the "enforcement active, blocking on main tree" case the hint targets.
-# Untestable deterministically without simulating a race between the two
-# rev-parse calls above, so no regression test pins this boundary.
 if [ -z "$GIT_DIR_ABS" ] || [ -z "$GIT_COMMON_DIR" ]; then
-  emit_deny "file-writes arm. could not determine git state for '$FILE_PATH'. This is a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout. Run $TOOL_NAME from inside a linked worktree — cd into an existing worktree under .claude/worktrees/."
+  emit_deny "file-writes arm. could not determine git state for '$FILE_PATH'. ${_LIB_WORKTREE_ENFORCEMENT_POINTER} Run $TOOL_NAME from inside a linked worktree — cd into an existing worktree under .claude/worktrees/. ${SESSION_REPO_CREATE_STEP}"
   exit 0
 fi
 
@@ -176,7 +192,7 @@ if [ "$GIT_DIR_ABS" != "$GIT_COMMON_DIR" ]; then
   WAS_UNLOCKED=false
   _lib_worktree_lock_absent "$GIT_DIR_ABS" && WAS_UNLOCKED=true
   COLLISION_REASON=$(_lib_worktree_collision_guard "$lookup_dir" "$GIT_COMMON_DIR") || {
-    emit_deny "file-writes arm. $TOOL_NAME targets '$FILE_PATH' — $COLLISION_REASON. This is a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}."
+    emit_deny "file-writes arm. $TOOL_NAME targets '$FILE_PATH' — $COLLISION_REASON. ${_LIB_WORKTREE_ENFORCEMENT_EXPLANATION}"
     exit 0
   }
   if $WAS_UNLOCKED; then
@@ -187,5 +203,5 @@ fi
 
 # In the main working tree: deny.
 REL_PATH="${FILE_PATH#"$REPO_ROOT"/}"
-emit_deny "file-writes arm. $TOOL_NAME targets '$FILE_PATH' which is in the main working tree of a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout. Write the file at its worktree path instead — e.g. .claude/worktrees/<branch>/$REL_PATH.$(_lib_stray_marker_hint "$REPO_ROOT")"
+emit_deny "file-writes arm. $TOOL_NAME targets '$FILE_PATH' which is in the main working tree. ${_LIB_WORKTREE_ENFORCEMENT_POINTER} Write the file at its worktree path instead — e.g. .claude/worktrees/<branch>/$REL_PATH. A file that exists only in this checkout, because it is git-ignored or untracked, has no copy in a worktree, so ask the engineer instead of writing one there. ${SESSION_REPO_CREATE_STEP}$(_lib_stray_marker_hint "$REPO_ROOT")"
 exit 0

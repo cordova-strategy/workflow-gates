@@ -28,7 +28,7 @@
 # resolution: `config-dir` (the resolved config dir only) or
 #   `config-dir-or-home` (union: resolved config dir OR the literal
 #   $HOME/.claude, so a sentinel armed before CLAUDE_CONFIG_DIR adoption
-#   still activates — today only worktree_required).
+#   still activates — no current row uses it).
 # legacy-probe-on-resolution-failure: `true` or `false`. The probe applies
 #   only to a `config-dir-or-home` key: when the resolved config dir cannot be
 #   determined, `true` resolves the key from the literal $HOME/.claude.
@@ -40,10 +40,8 @@
 #   ordinary reads: `config-dir-and-home` keys are checked at both
 #   $HOME/.claude/<legacy-filename> and the resolved-config-dir legacy path,
 #   treating either as "legacy value present." `config-dir-and-home` is
-#   marked for three reason categories:
-#   - The config-dir-or-home key (worktree_required): its read-time union
-#     already covers both locations, so import naturally does too.
-#   - The four other former machine-promptable keys
+#   marked for two reason categories:
+#   - The four former machine-promptable keys
 #     (permission_prompt_tracking, error_mode_nudge, cost_ledger_recording,
 #     pr_cost_recording): install.sh's old `configure_machine_level_opt_ins`
 #     writer always wrote $HOME/.claude/$path_template regardless of
@@ -58,8 +56,11 @@
 #     relative to when they opted in — import recovers "whichever location
 #     actually governed," not a guess. See tests/config-schema-audit.md for
 #     the resolved-config-dir-wins tiebreak this key alone needs.
-#   Every other key was never auto-written by install.sh at all (a user
-#   hand-toggles it directly, already at wherever its own `resolution`
+#   install.sh's old writer also wrote $HOME/.claude/worktree-required for
+#   worktree_required. The key no longer reads or imports that file, so it
+#   is not in the list above.
+#   Every key not named above was never auto-written by install.sh at all (a
+#   user hand-toggles it directly, already at wherever its own `resolution`
 #   reads from), so `config-dir` is correct and no recovery check is
 #   needed.
 # legacy-filename: the exact SENTINEL_INVENTORY path-template this key
@@ -83,7 +84,7 @@
 # require claude-hook-review on any future change to this file's
 # default, resolution, legacy-probe-on-resolution-failure, or
 # legacy-import-locations column for their own row — see docs/config-file.md.
-worktree_required|bool|false|config-dir-or-home|true|config-dir-and-home|worktree-required|presence-enables|Worktree enforcement|README.md § Worktree enforcement|Denies git commit/push/etc. outside a linked worktree on every repo without a per-repo .claude/worktree-optout. See README 'Worktree enforcement'.
+worktree_required|bool|true|config-dir|false|config-dir|||Worktree enforcement|README.md § Worktree enforcement|Denies git commit/push/etc. and the Edit, Write and MultiEdit tools in the main working tree of every repo without a per-repo .claude/worktree-optout. See README 'Worktree enforcement'.
 permission_prompt_tracking|bool|false|config-dir|false|config-dir-and-home|track-permission-prompts|presence-enables|Permission-prompt tracking|docs/permission-prompt-tracking.md|Logs each interactive permission-prompt Notification (credential-shaped values redacted) to ~/.claude/.permission-prompt-log.jsonl, so you can see which commands still trigger a prompt under auto permission mode. No per-repo opt-out.
 error_mode_nudge|bool|false|config-dir|false|config-dir-and-home|.error-mode-nudge-enabled|presence-enables|Error-mode analysis nudge|docs/error-mode-nudge.md|Nudges you to run /error-mode-analysis after a repeated-failure sequence in a session, so a stuck debugging loop gets flagged instead of continuing silently. See docs/error-mode-nudge.md.
 cost_ledger_recording|bool|false|config-dir|false|config-dir-and-home|.cost-ledger-enabled|presence-enables|Cost ledger recording|docs/cost-ledger.md|Lets cost-ledger --record append this machine's weekly cost/efficiency figures to $CLAUDE_CONFIG_DIR/cost-ledger.md (override via COST_LEDGER_PATH). See docs/cost-ledger.md.
