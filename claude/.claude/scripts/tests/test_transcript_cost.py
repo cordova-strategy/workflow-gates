@@ -2736,6 +2736,35 @@ class TestCostSummary:
         out = capsys.readouterr().out
         assert "\nScope: this repository (matched by directory path), branch main. This account only, all time.\n" in out
 
+    def test_summary_prints_no_project_dir_count_over_removed_worktree_and_foreign_clone_dirs(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """The PR-body dollar call must not carry the per-account "N project dirs: L live, U unlisted" label, whose
+        count includes removed-worktree and foreign-clone directories. The dollars of both directories are still summed."""
+        projects = tmp_path / "projects"
+        for dir_name in ("-repo-main", "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-clone"):
+            (projects / dir_name).mkdir(parents=True)
+            _write_jsonl(projects / dir_name / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])  # $2.00
+        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
+
+        def fake_run(cmd, *a, **k):
+            if cmd[:3] == ["git", "worktree", "list"]:
+                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
+                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
+            assert cmd == ["git", "rev-parse", "--show-toplevel"]
+            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        cost._cost_report(
+            _cost_args(summary=True, this_repo=True, branches="main"), date(2026, 8, 2), roots=[projects],
+        )
+        out = capsys.readouterr().out
+
+        assert "project dirs" not in out
+        assert "unlisted" not in out
+        assert " live" not in out
+        assert _extract_md_grand_total(out) == pytest.approx(6.00)
+
     def test_summary_scope_caption_names_multiple_branch_filters(
         self, tmp_path, monkeypatch, capsys
     ):

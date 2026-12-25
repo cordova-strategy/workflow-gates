@@ -455,7 +455,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     - `subagents`, `subagent-mix` and `review-round-cost` print the admitted directories' branch names raw under multi-root `--this-repo`. `review-round-cost` also prints a dated per-round dollar series and spawn counts for them.
     - `sessions --paths --this-repo` prints every admitted directory's raw transcript paths.
     - `review-trace` prints each matched session's absolute transcript path.
-    - The miner runs `gh pr list --head <branch>` only for a round branch with no local branch, so its call count grows with removed worktrees' branches that have none.
+    - The miner runs `gh pr list --head <branch>` only for a round branch that has a citation and no local branch, so its call count grows with removed worktrees' branches that meet both. `resolve_pr_number` accepts only a same-repository PR, so a branch whose only same-named PR is a fork PR resolves to no number.
     - It runs `git fetch` only for such a branch whose lookup returned a PR number, and the fetch sends that number, not the branch name.
   - **What does not move:** a removed worktree that lived outside `<main>/.claude/worktrees/`, a bare layout's included, stays excluded. See "Scoping to this repo" in `docs/transcript-analysis.md` for the rule.
   - **Header:** the scope label is `this repo (<N> project dirs: <L> live, <U> unlisted)`. `<N>` now counts admitted directories present, once per resolved path, and each admitted archived slug directory, where it counted listed worktrees before.

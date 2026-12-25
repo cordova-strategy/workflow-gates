@@ -30,7 +30,7 @@
 # Verdict rationale and the review bench's harness-closure files are in
 # docs/reports/2026-11-19-code-file-size-offenders/findings.md.
 ["claude-skills/skills/tests/test_ready_for_review_skill.py"]
-ceiling = 1043
+ceiling = 1032
 verdict = "split pending"
 seam = "Test-class families by step: steps 3 and 4 diff handoff and fidelity call (`test_ready_for_review_step3_*`, `test_ready_for_review_step_4_*`), context-budget and preflight (`TestReadyForReviewContextBudgetDefers`, `TestReadyForReviewPreflightScriptClauses`, `TestReadyForReviewHaltRoutesToContextBudgetDeferral`), fix loop and CI watch (`TestReadyForReviewFixLoopRule`, `TestReadyForReviewCiWatchLandsFixUnderFixLoopRule`), step 6 and completion marker (`TestReadyForReviewStep6BehindBaseRule`, `TestReadyForReviewCompletionMarkerHaltStepList`)"
 
@@ -389,7 +389,7 @@ verdict = "split pending"
 seam = "Function groups per subcommand family as plain test functions: top-level help (`test_transcript_analysis_help_exits_zero`), cost and pr-cost (`test_transcript_analysis_pr_cost_help_exits_zero`), review trace (`test_transcript_analysis_review_trace_help_exits_zero`), period cost (`test_transcript_analysis_period_cost_help_exits_zero`), routing guard (`test_transcript_analysis_routing_guard_help_exits_zero`)"
 
 ["claude/.claude/scripts/tests/test_transcript_cost.py"]
-ceiling = 4580
+ceiling = 4609
 verdict = "split pending"
 seam = "Test-class families by report facet: core and roots (`TestCost`, `TestCostResolveRoots`, `TestCostMultiRootReport`), scoping (`TestCostByProject`, `TestCostByAccount`, `TestCostBranchFilter`), pricing (`TestFablePricing`, `TestOpus55Pricing`, `TestSonnet55Pricing`), summary and banners (`TestCostSummary`, `TestExcludedSpendBanner`, `TestPricingIntegrityBanner`), trend (`TestCostTrend`, `TestCostTrendConfigDir`)"
 

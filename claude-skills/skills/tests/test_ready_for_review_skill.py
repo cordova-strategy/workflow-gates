@@ -231,22 +231,14 @@ def test_ready_for_review_step_4_fidelity_call_declares_ceiling_wait_rerun_and_h
     step_4_raw_text = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP4_HEADING)
     for fidelity_call_clause, fidelity_call_context in (
         (
-            "List invocations and the reviewer-spawn timeline with one foreground Bash call with "
-            "`timeout: 600000`:",
+            "List invocations and the reviewer-spawn timeline (foreground, `timeout: 600000`):",
             "the fidelity call's ceiling",
         ),
         (
-            "- If the harness moves the call to the background, start no second copy, "
-            "and use its exit status and stdout once its completion notification arrives.",
-            "the fidelity call's background wait",
-        ),
-        (
-            "- A harness timeout kill is not an exit status, so re-run a killed call once.",
-            "the fidelity call's re-run of a killed call",
-        ),
-        (
-            "- Halt and report if the re-run is killed too or any call exits nonzero.",
-            "the fidelity call's halt condition",
+            "- Backgrounded: await its notification, no second copy. "
+            "Killed: re-run once; "
+            "halt and report if that re-run is killed or any call exits nonzero.",
+            "the fidelity call's background wait, re-run of a killed call, or halt condition",
         ),
     ):
         _assert_pinned_clause_right_bounded(
@@ -266,24 +258,21 @@ def test_ready_for_review_step_4_has_the_rerun_that_recovers_omitted_plan_review
     step_4_raw_text = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP4_HEADING)
     _assert_pinned_clause_right_bounded(
         "**Spawn-dispatch `[SILENT-SKIP]`.** Before acting on one, rerun "
-        "`python3 ~/.claude/scripts/transcript-analysis.py review-trace --this-repo --branches <branch>` "
-        "without `--omit-plan-review-spawns`. Run it as one foreground Bash call with `timeout: 600000`. "
-        "If the harness moves it to the background, follow the background bullet above. "
-        "`<branch>` is the current branch name. "
-        "`--this-repo` is required: branch names aren't unique across repos, and omitting it leaks "
-        "another repo's same-named branch in as false spawn evidence.",
+        "`python3 ~/.claude/scripts/transcript-analysis.py review-trace --this-repo --branches <current-branch>` "
+        "without `--omit-plan-review-spawns`, with the same ceiling and waits. "
+        "`--this-repo` is required, else another repo's same-named branch is false spawn evidence.",
         step_4_raw_text,
-        context="ready-for-review step 4's rerun no longer carries its command, ceiling, background wait, "
+        context="ready-for-review step 4's rerun no longer carries its command, ceiling, wait rules, "
         "or --this-repo scoping",
     )
     _assert_pinned_clause_right_bounded(
-        "- Report to the human any row there of the missing reviewer type that reads "
-        "`round=plan-review`, since the fidelity view dropped it.",
+        "- Report to the human any `round=plan-review` row of the missing reviewer type "
+        "(the fidelity view dropped it).",
         step_4_raw_text,
         context="ready-for-review step 4's rerun no longer reports the recovered plan-review rows",
     )
     _assert_pinned_clause_right_bounded(
-        "- A killed or failed rerun leaves the finding standing; say so in the report.",
+        "- A killed or failed rerun leaves the finding standing; say so.",
         step_4_raw_text,
         context="ready-for-review step 4's rerun no longer carries its standing-finding rule",
     )

@@ -833,7 +833,8 @@ Run them in this order:
   reads live in a subagent transcript the miner does not read. Its session
   scope is `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
   It sends each branch that has a citation and no local branch to GitHub
-  through `gh pr list --head`.
+  through `gh pr list --head`. It accepts only a same-repository PR, so a
+  branch whose only same-named PR is a fork PR resolves to no number.
 - **`mine-pr-comments`** (source `pr-comment`) reads the inline review
   comments of the authenticated `gh` login on merged pull requests of this
   repository, and nothing else: no review bodies, no PR conversation comments,
