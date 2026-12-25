@@ -30,9 +30,10 @@
 #     substitution that builds COLLAPSED_PROMPT fails and yields an empty
 #     string. An empty COLLAPSED_PROMPT no-matches both grep arms below,
 #     reaching the same fail-open outcome by a different mechanism.
-#   - With macOS's `/usr/bin/tr` (BSD) under en_US.UTF-8, U+00A0 becomes a
-#     space, so NBSP-padded or NBSP-separated no-op prompts are denied. With
-#     GNU `tr` they stay allowed.
+#   - Observed on macOS under en_US.UTF-8: with `/usr/bin/tr` (BSD), U+00A0
+#     becomes a space, so NBSP-padded or NBSP-separated no-op prompts are
+#     denied. With GNU `tr`, a padded stub token or a separated phrase stays
+#     allowed.
 #   - `tr` and `grep` are wrapped in _lib_capped (5s timeout), matching
 #     this file's other external-process calls and the repo's established
 #     pattern for guarding against an environmental hang (stale mount,
