@@ -690,6 +690,19 @@ class TestBranchNamesAndPrTargetsOfALookup:
         assert _branches_asked(call_log) == ["head-with-no-session"]
         assert [row["pr_number"] for row in _ledger_rows(_ledger_path_of(root))] == [1]
 
+    def test_a_branch_whose_only_pr_closed_unmerged_gets_no_row_and_the_merged_branch_still_records(
+        self, tmp_path, monkeypatch,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
+            _branch_turn("closed-work"), _branch_turn("feature-a"),
+        ])
+        _stub_merged_prs(monkeypatch, {**_merged_pr(1, "closed-work"), "state": "CLOSED"}, _merged_pr(2, "feature-a"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
+
+        assert [row["pr_number"] for row in _ledger_rows(_ledger_path_of(root))] == [2]
+
     def test_an_open_pr_target_is_refused_as_not_among_the_merged_prs(self, tmp_path, monkeypatch, capsys):
         (root,) = _arrange_roots(tmp_path, monkeypatch)
         _stub_merged_prs(monkeypatch, {**_merged_pr(7, "open-work"), "state": "OPEN"})

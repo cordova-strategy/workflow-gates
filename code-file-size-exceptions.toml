@@ -409,7 +409,7 @@ verdict = "split pending"
 seam = "Test-class families by ledger cell: branch totals (`TestComputePrCostBranchTotals`, `TestPrCostBranchTotalsByModel`), branch-to-PR resolution (`TestResolveBranchPrTieBreak`, `TestResolveBranchPrJoinConfidence`), report and recording (`TestPrCostReportOrchestration`, `TestPrCostRecordWritesAndReportsTheBreakdown`), model-breakdown cell (`TestCheckModelBreakdownCell`, `TestSeededBreakdownSweep`), review-rounds cell (`TestReviewRoundsCellCapture`, `TestCheckReviewRoundsCell`, `TestReviewRoundsForceRefusal`)"
 
 ["claude/.claude/scripts/tests/test_transcript_pr_cost_gh.py"]
-ceiling = 1226
+ceiling = 1225
 verdict = "split pending"
 seam = "Test-class families: gh call failures (`TestPrCostFailedGhPrViewStopsTheRun`, `TestPrCostFailedLookupStopsTheRun`), pinning and host (`TestPrCostGhCallsPinnedAfterRepoIdentityResolution`, `TestPrCostGheHostQualifiesGhRepoCalls`), ledger isolation (`TestPrCostCrossRepoLedgerIsolation`, `TestPrCostCrossHostLedgerIsolation`), refusal redaction (`TestPrCostMultiRootRefusalRedaction`, `TestPrCostReadModeRedaction`), all accounts and end to end (`TestPrCostAllAccounts`, `TestCmdPrCostEndToEndViaRealArgparse`)"
 

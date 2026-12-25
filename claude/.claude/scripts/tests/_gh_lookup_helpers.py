@@ -103,7 +103,7 @@ def recorded_sleeps(monkeypatch) -> list[float]:
 
 
 def _force_gh_color_in_synthetic_environment(monkeypatch) -> dict[str, str]:
-    """Make this process's environment a synthetic one that forces gh color. Returns what a gh child should get."""
+    """Returns what a gh child should get."""
     monkeypatch.setattr(os, "environ", {**_SYNTHETIC_ENVIRONMENT, **_COLOR_FORCING_ENVIRONMENT})
     return dict(_SYNTHETIC_ENVIRONMENT)
 
@@ -124,7 +124,6 @@ def _lookup_calls(call_log: list[list[str]]) -> list[list[str]]:
 
 
 def _lookup_arguments(cmd: list[str]) -> tuple[str | None, dict[str, str], dict[str, int]]:
-    """(host, the -f variables with `query` among them, the -F variables) of a `gh api graphql` argv."""
     if cmd[:3] != _GRAPHQL_ARGV_PREFIX or len(cmd[3:]) % 2:
         raise AssertionError(f"unreadable gh api graphql argv: {cmd}")
     host = None
@@ -145,13 +144,11 @@ def _lookup_arguments(cmd: list[str]) -> tuple[str | None, dict[str, str], dict[
 
 
 def _lookup_targets(call_log: list[list[str]]) -> list[tuple[str | None, str, str]]:
-    """(host, owner, name) of each PR lookup in `call_log`."""
     arguments = [_lookup_arguments(cmd) for cmd in _lookup_calls(call_log)]
     return [(host, strings["owner"], strings["name"]) for host, strings, _typed in arguments]
 
 
 def _branches_asked(call_log: list[list[str]]) -> list[str]:
-    """Every branch name the lookups in `call_log` asked about, in request order."""
     return [
         value
         for cmd in _lookup_calls(call_log)

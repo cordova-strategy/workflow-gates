@@ -446,7 +446,6 @@ class TestComputeWorkstreamDollars:
 
 
 def _run_check_pr_status(fake_projects, monkeypatch) -> None:
-    """Run --check-pr-status with --this-repo resolving to the test's one project directory."""
     _stub_repo_slugs(monkeypatch, [fake_projects.name])
     workstream_cost.cmd_workstream_cost(_workstream_cost_args(this_repo=True, check_pr_status=True))
 

@@ -100,7 +100,6 @@ _UNUSABLE_VIEW_REPLIES = [
 def _gh_pr_view_failing_for(
     monkeypatch, *, merged_prs: list[dict], failing_prs: set[int], stderr: str | None,
 ) -> list[tuple[list[str], dict]]:
-    """Fake git and gh with `gh pr view` failing for `failing_prs`. Returns each `gh pr view` call's argv and kwargs."""
     view_calls: list[tuple[list[str], dict]] = []
     working_run = _fake_pr_cost_subprocess_run(merged_prs=merged_prs, **_HOST_AND_REPO)
 
@@ -256,7 +255,7 @@ class TestPrCostRecordedPrSizes:
 
 
 def _lookup_failing_on_call(monkeypatch, *, failing_call: int, **fake_kwargs) -> list[list[str]]:
-    """Fake git and gh with PR lookup number `failing_call`, counted from 1, failing. Returns the lookups' argv."""
+    """`failing_call` is counted from 1."""
     lookups: list[list[str]] = []
     working_run = _fake_pr_cost_subprocess_run(**fake_kwargs)
 
