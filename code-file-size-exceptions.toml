@@ -127,7 +127,7 @@ verdict = "split pending"
 seam = "Test-class families following the hook's write-scan and shape-matcher halves: shape (`TestEnforceMarkerScriptShape`, `TestPrescriptionAllowlistAlignment`), gate-release authority (`TestGateReleaseAuthority`, `TestGateReleaseAuthorityFileWrites`) and ledger paths (`TestReviewLedgerAppendAuthority`, `TestReviewLedgerStatePaths`)"
 
 ["claude/.claude/hooks/tests/test_guard_settings_session_keys.py"]
-ceiling = 2218
+ceiling = 2207
 verdict = "split pending"
 seam = "Test-method families inside `TestGuardSettingsSessionKeys`: top-level keys (`test_model_change_denies_commit`), nested keys (`test_nested_effort_level_changed_denies`), deny messages (`test_deny_message_names_both_nested_keys`) and passthrough (`test_non_commit_command_allows`). The per-key matrix in `TestEveryGuardedKeyDenies` and the fail posture in `TestHookFailurePosture` are already separate classes"
 
@@ -138,7 +138,7 @@ seam = "Test families by concern: class headers (`TestHookClassHeader`), gate be
 issue = 1532
 
 ["claude/.claude/hooks/tests/test_install_sh_ensure_settings_render_rc.py"]
-ceiling = 1086
+ceiling = 1102
 verdict = "split pending"
 seam = "Test-class families by subject: install.sh rc block (`TestInstallShSettingsRenderRc`, `TestRcBlockExecution`, `TestRcBlockReentryAndStatus`) apart from the ensure script's guards (`TestEnsureSettingsRenderTimeoutGuard`, `TestEnsureSettingsRenderWithoutTimeoutBinary`, `TestEnsureSettingsRenderWithGtimeoutOnly`, `TestEnsureSettingsRenderProbeOrder`) and its profile and failure handling (`TestEnsureSettingsRenderProfileResolution`, `TestEnsureSettingsRenderFailureStatus`)"
 
@@ -345,7 +345,7 @@ verdict = "split pending"
 seam = "Test-class families by concern: preconditions and scope (`TestPreconditionRefusals`, `TestScopeGuard`, `TestLocalOptOut`), marketplace (`TestMarketplacePrecondition`, `TestLocalFiltersRunBeforeMarketplaceListing`), install (`TestInstallArgv`, `TestInstallCapKill`), lock and ceiling (`TestLock`, `TestWallClockCeiling`), audit log (`TestAuditLogFields`, `TestAuditLogConcurrency`, `TestAuditLogSizeCap`)"
 
 ["claude/.claude/scripts/tests/test_render_settings.py"]
-ceiling = 3179
+ceiling = 3251
 verdict = "split pending"
 seam = "Test-class families by render concern: overlay merge and validation (`TestOverlayMerge`, `TestOverlayValidation`, `TestOverlayAllowlist`, `TestOverlayValueShapes`), write path and idempotency (`TestWritePathFailures`, `TestIdempotency`, `TestRefusalPreservesPriorRender`), carry-forward (`TestThemeTuiPreservation`, `TestShallowCarryForward`), base and overlay disjointness (`TestBaseOverlayDisjointness`, `TestBaseOwnedKeysBinding`, `TestBaseOverlayDisjointnessAtRuntime`) and stderr disclosure (`TestStderrDisclosure`, `TestDisclosureNamesNonDefaultProfile`)"
 
@@ -501,7 +501,7 @@ verdict = "split pending"
 seam = "Scan-root and project scope (`resolve_scan_roots`, `_resolve_project_scope`, `_resolve_cost_roots`), scoped session iteration (`_iter_scoped_sessions`, `_iter_project_dir_sessions`), branch attribution (`_session_branch_context`, `_attributed_branch`, `_pre_branch_run`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4753
+ceiling = 4783
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 

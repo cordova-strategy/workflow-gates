@@ -20,6 +20,7 @@ from helpers import (
     CI_ZSH_INSTALL_STEP,
     SCRIPTS_DIR,
     assert_cap_engaged,
+    dangling_settings_symlink_warning,
     require_real_binary,
     run_with_open_stdin,
     scaled_shim_sleep,
@@ -636,6 +637,21 @@ class TestEnsureSettingsRenderRepeatRuns:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert not rendered_path.is_symlink()
         assert "render of" not in result.stderr
+
+    def test_dangling_first_run_warns_once_and_the_second_run_is_silent(self, tmp_path: Path) -> None:
+        """The first run's render replaces the dangling symlink, so the second
+        run has nothing left to warn about."""
+        home, _ = self._make_home_with_counting_stub(tmp_path, {"otherKey": "v"})
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(tmp_path / "nonexistent-target")
+
+        first = _run_ensure_script(home)
+        second = _run_ensure_script(home)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert first.stderr.count(dangling_settings_symlink_warning(settings_json)) == 1
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert second.stderr == ""
 
     def test_failing_render_warns_on_every_run(self, tmp_path: Path) -> None:
         """A failed render must not suppress the next shell's warning."""

@@ -5,7 +5,7 @@ invokes the real script via subprocess. Most tests need no shim, since the
 script's main external dependency is jq. A test that needs a tool to fail shims
 PATH through `path_with_failing_tool_shim` or `write_prelude_then_exec_real_shim`.
 
-Rule 1-4 in docstrings refer to the numbered merge rules in
+Rule 1-3 in docstrings refer to the numbered merge rules in
 render-settings.sh's merge comment.
 """
 from __future__ import annotations
@@ -15,22 +15,24 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
 import pytest
 from helpers import (
     SETTINGS_BASE_JSON,
+    dangling_settings_symlink_warning,
     heading_texts,
     link_bash_into,
     normalize_heading,
     path_with_failing_tool_shim,
+    print_mode_json,
     run_with_open_stdin,
     write_prelude_then_exec_real_shim,
 )
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "render-settings.sh"
-_GUARD_HOOK = Path(__file__).resolve().parents[2] / "hooks" / "guard-settings-session-keys.sh"
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _AUTO_MODE_DOC = _REPO_ROOT / "docs" / "auto-mode.md"
 
@@ -86,20 +88,8 @@ def _path_with_shim_first(bin_dir: Path) -> str:
 
 
 def _print_mode_json_from_render_settings(print_mode_flag: str) -> list[str]:
-    """The JSON list render-settings.sh prints for one of its `--print-*` flags.
-
-    The render keeps its own literals instead of calling the guard hook, so
-    comparing against a print mode checks drift only.
-    """
-    result = subprocess.run(
-        [str(_SCRIPT), print_mode_flag],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+    """The JSON list render-settings.sh prints for one of its `--print-*` flags."""
+    return print_mode_json(_SCRIPT, print_mode_flag)
 
 
 def _assert_refusal_lists_only(stderr: str, *, offending: str) -> None:
@@ -137,6 +127,27 @@ class TestNoOverlay:
         assert result.returncode == 0, result.stderr
         rendered = json.loads((config_dir / "settings.json").read_text())
         assert rendered == base
+
+    def test_writes_two_space_indented_json_with_a_trailing_newline(self, tmp_path: Path) -> None:
+        """The docs direct hand edits of the rendered settings.json, so it is written indented rather than as one compact line."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value", "nested": {"list": [1, 2]}})
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert (config_dir / "settings.json").read_text() == (
+            "{\n"
+            '  "otherKey": "base-value",\n'
+            '  "nested": {\n'
+            '    "list": [\n'
+            "      1,\n"
+            "      2\n"
+            "    ]\n"
+            "  }\n"
+            "}\n"
+        )
 
 
 class TestOverlayMerge:
@@ -1271,7 +1282,7 @@ class TestMergeFailure:
     def test_failing_merge_call_refuses_and_leaves_a_prior_settings_json(
         self, tmp_path: Path
     ) -> None:
-        """The merge call is the only jq call that receives `rule4Paths`."""
+        """The merge call is the only jq call that receives `baseOwned`."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
@@ -1281,7 +1292,7 @@ class TestMergeFailure:
         write_prelude_then_exec_real_shim(
             fake_bin,
             "jq",
-            'for arg in "$@"; do\n  [ "$arg" = "rule4Paths" ] && exit 5\ndone\n',
+            'for arg in "$@"; do\n  [ "$arg" = "baseOwned" ] && exit 5\ndone\n',
         )
 
         result = _run_script(
@@ -1419,6 +1430,31 @@ class TestWritePathFailures:
         assert "this render changed" not in result.stderr
         assert (config_dir / "settings.json").read_text() == unusable_prior
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
+    def test_failed_write_over_a_dangling_prior_prints_neither_the_warning_nor_the_disclosure(
+        self, tmp_path: Path
+    ) -> None:
+        """Both notices report a render that landed, so a render that fails
+        before the replace must print neither."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        _write_json(config_dir / "settings.overlay.json", {"autoMode": {"environment": ["$defaults"]}})
+        target = config_dir / "settings.json"
+        target.symlink_to(config_dir / "no-such-file.json")
+        config_dir.chmod(0o500)
+        try:
+            result = _run_script(config_dir=config_dir)
+        finally:
+            config_dir.chmod(0o755)
+
+        assert result.returncode == 1
+        assert "could not create a temp file" in result.stderr
+        assert dangling_settings_symlink_warning(target) not in result.stderr
+        assert "this render changed" not in result.stderr
+        assert target.is_symlink()
+        assert not target.exists()
+
     def test_landed_replace_exits_zero_when_stderr_cannot_take_the_notices(
         self, tmp_path: Path
     ) -> None:
@@ -1438,6 +1474,30 @@ class TestWritePathFailures:
 
         assert result.returncode == 0
         assert json.loads((config_dir / "settings.json").read_text()) == {
+            "otherKey": "base-value",
+            "autoMode": {"environment": ["$defaults"]},
+        }
+
+    def test_landed_replace_over_a_dangling_prior_exits_zero_when_stderr_is_closed(
+        self, tmp_path: Path
+    ) -> None:
+        """The dangling prior and the overlay make the render print both the
+        dangling-symlink warning and the disclosure, as in the unparseable-prior
+        case above."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        _write_json(config_dir / "settings.overlay.json", {"autoMode": {"environment": ["$defaults"]}})
+        target = config_dir / "settings.json"
+        target.symlink_to(config_dir / "no-such-file.json")
+        env = dict(os.environ)
+        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+
+        result = run_with_open_stdin(["bash", "-c", '"$0" 2>&-', str(_SCRIPT)], env=env, timeout=15)
+
+        assert result.returncode == 0
+        assert not target.is_symlink()
+        assert json.loads(target.read_text()) == {
             "otherKey": "base-value",
             "autoMode": {"environment": ["$defaults"]},
         }
@@ -1501,6 +1561,36 @@ class TestIdempotency:
 
         assert result.returncode == 0, result.stderr
         assert json.loads((config_dir / "settings.json").read_text()) == {"otherKey": "new-value"}
+
+    def test_changed_render_leaves_settings_json_at_mode_600(self, tmp_path: Path) -> None:
+        """The replace installs the mode-600 file `mktemp` creates, so a
+        wider prior mode does not carry over."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "new-value"})
+        target = config_dir / "settings.json"
+        target.write_text(json.dumps({"otherKey": "old-value"}))
+        target.chmod(0o644)
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads(target.read_text()) == {"otherKey": "new-value"}
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+    def test_unchanged_render_leaves_the_existing_mode_alone(self, tmp_path: Path) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
+        target = config_dir / "settings.json"
+        first = _run_script(config_dir=config_dir)
+        assert first.returncode == 0, first.stderr
+        target.chmod(0o644)
+
+        second = _run_script(config_dir=config_dir)
+
+        assert second.returncode == 0, second.stderr
+        assert stat.S_IMODE(target.stat().st_mode) == 0o644
 
     def test_unchanged_render_still_replaces_a_symlink_with_a_regular_file(self, tmp_path: Path) -> None:
         """The skip applies only to a regular file: a symlink whose target
@@ -1860,7 +1950,7 @@ class TestSymlinkWriteThroughRefusal:
 
 
 class TestShallowCarryForward:
-    """Cases covering carry-forward rules 1-4."""
+    """Cases covering carry-forward rules 1-3."""
 
     def test_base_owned_key_wins_over_prior_files_value(self, tmp_path: Path) -> None:
         """Rule 1: a key base sets wins over whatever the prior render had."""
@@ -1968,13 +2058,10 @@ class TestShallowCarryForward:
         assert rendered["theme"] == "dark"
         assert rendered["tui"] is True
 
-    def test_rule4_dotted_paths_survive_when_overlay_sets_env_without_them(
+    def test_model_and_effort_keys_written_by_the_app_carry_forward_when_overlay_sets_neither(
         self, tmp_path: Path
     ) -> None:
-        """Rule 4: an overlay that sets env without the app-written
-        dotted paths must not drop them -- rules 1-3 alone would, since env
-        itself is rule 2's territory and the overlay's own env object wins
-        wholesale over the prior render's."""
+        """Rule 3 carries the keys /model and /effort write."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
@@ -1982,11 +2069,8 @@ class TestShallowCarryForward:
         _write_json(
             config_dir / "settings.json",
             {
-                "env": {
-                    "CLAUDE_CODE_EFFORT_LEVEL": "high",
-                    "ANTHROPIC_MODEL": "opus",
-                    "DISABLE_TELEMETRY": "0",
-                },
+                "model": "opus",
+                "modelSettings": {"claude-opus-5-5": {"effortLevel": "xhigh"}},
                 "otherKey": "v",
             },
         )
@@ -1995,68 +2079,8 @@ class TestShallowCarryForward:
 
         assert result.returncode == 0, result.stderr
         rendered = json.loads((config_dir / "settings.json").read_text())
-        assert rendered["env"] == {
-            "DISABLE_TELEMETRY": "1",
-            "CLAUDE_CODE_EFFORT_LEVEL": "high",
-            "ANTHROPIC_MODEL": "opus",
-        }
-
-    def test_overlay_set_rule4_path_wins_over_prior_files_value(self, tmp_path: Path) -> None:
-        """Rule 4's conditional: an unconditional rule 4 would let the stale
-        prior-file value silently overwrite the overlay's own current
-        setting."""
-        config_dir = tmp_path / "cfg"
-        config_dir.mkdir()
-        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
-        _write_json(config_dir / "settings.overlay.json", {"env": {"ANTHROPIC_MODEL": "new-value"}})
-        _write_json(
-            config_dir / "settings.json",
-            {"env": {"ANTHROPIC_MODEL": "old-stale-value"}, "otherKey": "v"},
-        )
-
-        result = _run_script(config_dir=config_dir)
-
-        assert result.returncode == 0, result.stderr
-        rendered = json.loads((config_dir / "settings.json").read_text())
-        assert rendered["env"]["ANTHROPIC_MODEL"] == "new-value"
-
-    def test_rule4_creates_a_fresh_env_object_when_merged_result_has_none(
-        self, tmp_path: Path
-    ) -> None:
-        """Rule 4, the "no overlay at all" branch: the merged result from
-        rules 1-3 has no env key at all (no overlay sets one, and env is
-        rule 2's territory so it can't carry forward), yet the prior
-        render's env.CLAUDE_CODE_EFFORT_LEVEL must still survive."""
-        config_dir = tmp_path / "cfg"
-        config_dir.mkdir()
-        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
-        _write_json(
-            config_dir / "settings.json",
-            {"env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}, "otherKey": "v"},
-        )
-        # No settings.overlay.json this render.
-
-        result = _run_script(config_dir=config_dir)
-
-        assert result.returncode == 0, result.stderr
-        rendered = json.loads((config_dir / "settings.json").read_text())
-        assert rendered == {"otherKey": "v", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}}
-
-
-class TestRuleFourGuardedKeysCrossCheck:
-    def test_rule4_dotted_paths_match_print_guarded_keys_dotted_subset(self) -> None:
-        result = subprocess.run(
-            [str(_GUARD_HOOK), "--print-guarded-keys"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
-        )
-        assert result.returncode == 0, result.stderr
-        guarded_keys = json.loads(result.stdout)
-        dotted_subset = sorted(k for k in guarded_keys if "." in k)
-        assert sorted(_print_mode_json_from_render_settings("--print-rule4-dotted-paths")) == dotted_subset
+        assert rendered["model"] == "opus"
+        assert rendered["modelSettings"] == {"claude-opus-5-5": {"effortLevel": "xhigh"}}
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
@@ -2731,6 +2755,8 @@ class TestStderrDisclosure:
         assert "overlay env keys applied or changed: env.DISABLE_TELEMETRY" in result.stderr
         assert "new-marker.example" not in result.stderr
         assert "old-marker.example" not in result.stderr
+        rendered = json.loads((config_dir / "settings.json").read_text())
+        assert rendered["env"] == {"DISABLE_TELEMETRY": "https://new-marker.example"}
 
     def test_unchanged_overlay_env_value_is_not_named_when_another_key_changes(
         self, tmp_path: Path
@@ -2826,36 +2852,29 @@ class TestStderrDisclosure:
         assert result.returncode == 0, result.stderr
         assert 'permissions.ask["Edit"]' in result.stderr
 
-    def test_dropped_env_key_under_a_retained_env_object_is_named_without_its_value(
+    def test_removing_an_overlay_model_pin_drops_it_and_names_the_key_without_its_value(
         self, tmp_path: Path
     ) -> None:
-        """Rule 4 re-applies env.ANTHROPIC_MODEL, so `env` stays in the result
-        and the top-level drop disclosure never fires. The prior env keys the
-        render removes from that retained object are still named, by key
-        only."""
+        """A pin deleted from the overlay is not carried forward from the
+        prior render, and the drop is named by key, never by value."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
+        _write_json(config_dir / "settings.overlay.json", {"env": {"DISABLE_TELEMETRY": "1"}})
         _write_json(
             config_dir / "settings.json",
             {
                 "otherKey": "v",
-                "env": {
-                    "ANTHROPIC_MODEL": "kept-marker",
-                    "HTTPS_PROXY": "https://dropped-proxy-marker.example",
-                },
+                "env": {"DISABLE_TELEMETRY": "1", "ANTHROPIC_MODEL": "pin-marker"},
             },
         )
 
         result = _run_script(config_dir=config_dir)
 
         assert result.returncode == 0, result.stderr
-        assert json.loads((config_dir / "settings.json").read_text())["env"] == {
-            "ANTHROPIC_MODEL": "kept-marker"
-        }
-        assert "dropped env keys: env.HTTPS_PROXY" in result.stderr
-        assert "env.ANTHROPIC_MODEL" not in result.stderr
-        assert "dropped-proxy-marker.example" not in result.stderr
+        assert json.loads((config_dir / "settings.json").read_text())["env"] == {"DISABLE_TELEMETRY": "1"}
+        assert "dropped env keys: env.ANTHROPIC_MODEL" in result.stderr
+        assert "pin-marker" not in result.stderr
 
     def test_dropped_env_key_is_named_next_to_a_newly_applied_overlay_env_key(
         self, tmp_path: Path
@@ -3017,15 +3036,10 @@ class TestStderrDisclosure:
         assert "carried forward" not in result.stderr
         assert "user-edited-marker" not in result.stderr
 
-    @pytest.mark.parametrize("prior_state", ["absent", "dangling-symlink"])
-    def test_first_render_with_no_readable_prior_file_names_nothing(
-        self, tmp_path: Path, prior_state: str
-    ) -> None:
+    def test_first_render_with_no_prior_file_is_silent(self, tmp_path: Path) -> None:
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
-        if prior_state == "dangling-symlink":
-            (config_dir / "settings.json").symlink_to(config_dir / "no-such-file.json")
 
         result = _run_script(config_dir=config_dir)
 
@@ -3033,6 +3047,64 @@ class TestStderrDisclosure:
         assert result.stderr == ""
         assert result.stdout == ""
         assert not (config_dir / "settings.json").is_symlink()
+
+    def test_first_render_over_a_dangling_symlink_without_an_overlay_prints_only_the_warning(
+        self, tmp_path: Path
+    ) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        target = config_dir / "settings.json"
+        target.symlink_to(config_dir / "no-such-file.json")
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == dangling_settings_symlink_warning(target)
+        assert result.stdout == ""
+        assert not target.is_symlink()
+        assert json.loads(target.read_text()) == json.loads(SETTINGS_BASE_JSON.read_text())
+
+    def test_first_render_over_a_dangling_symlink_with_an_overlay_env_key_prints_the_warning_and_the_disclosure(
+        self, tmp_path: Path
+    ) -> None:
+        """The empty prior makes every overlay key newly applied, so the
+        disclosure follows the warning and names the env key without its value."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        _write_json(config_dir / "settings.overlay.json", {"env": {"DISABLE_TELEMETRY": "value-never-printed"}})
+        target = config_dir / "settings.json"
+        target.symlink_to(config_dir / "no-such-file.json")
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        warning = dangling_settings_symlink_warning(target)
+        assert result.stderr.startswith(warning)
+        disclosure_lines = result.stderr.removeprefix(warning).splitlines()
+        assert len(disclosure_lines) == 1, result.stderr
+        assert "overlay env keys applied or changed: env.DISABLE_TELEMETRY" in disclosure_lines[0]
+        assert "value-never-printed" not in result.stderr
+
+    def test_first_render_with_an_overlay_key_and_no_prior_file_prints_only_the_disclosure(
+        self, tmp_path: Path
+    ) -> None:
+        """A missing settings.json is not a dangling symlink, so it gets no
+        warning, but its overlay keys are still newly applied."""
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        _write_json(config_dir / "settings.overlay.json", {"env": {"DISABLE_TELEMETRY": "value-never-printed"}})
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        disclosure_lines = result.stderr.splitlines()
+        assert len(disclosure_lines) == 1, result.stderr
+        assert "overlay env keys applied or changed: env.DISABLE_TELEMETRY" in disclosure_lines[0]
+        assert "warning" not in result.stderr
+        assert "value-never-printed" not in result.stderr
 
     def test_steady_state_carry_of_an_already_carried_key_is_silent(self, tmp_path: Path) -> None:
         """Pins that a key carried on a previous render and unchanged since

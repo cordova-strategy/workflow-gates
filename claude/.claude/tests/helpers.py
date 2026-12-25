@@ -503,6 +503,36 @@ def run_with_open_stdin(
     return completed
 
 
+def print_mode_json(script: Path, print_mode_flag: str) -> list[str]:
+    """The JSON list `script` prints for one of its `--print-*` direct-invocation flags.
+
+    Asserts a zero exit, so a script that rejects the flag fails with its stderr.
+    Stdin is /dev/null, since a print mode must exit without reading it.
+    """
+    result = subprocess.run(
+        [str(script), print_mode_flag],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def dangling_settings_symlink_warning(settings_json: Path) -> str:
+    """The stderr line render-settings.sh prints when `settings_json` was a dangling symlink.
+
+    Spelled out here, not read from the script, so a change to the script's
+    wording fails every test that asserts it.
+    """
+    return (
+        f"render-settings.sh: warning: {settings_json} was a symlink to a missing file,"
+        " so this render had no earlier setting to carry forward (such as enabledPlugins)\n"
+    )
+
+
 def _shell_exec_argv_strings(argv) -> list[str]:
     """`argv` as `str` elements. Accepts `str`, `bytes` and `Path` elements, or a single such value."""
     if isinstance(argv, str | bytes | os.PathLike):

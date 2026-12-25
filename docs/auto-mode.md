@@ -67,22 +67,21 @@ regardless of whether your configured default was already eligible — pass
 auto` also works directly once your default is already a single eligible
 model.
 
-Where auto mode isn't the built-in default — Enterprise, a Claude Console API
-key account, an older Claude Code version, or another provider — the overlay
-cannot make auto mode your default. Start auto mode per session with
-`claude --permission-mode auto` (see "Activating" above) or `claude-auto`.
-
 The render checks `permissions.defaultMode` in `<config-dir>/settings.overlay.json`
 against a fixed set. `<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else
 `~/.claude`; see "What to put in `settings.overlay.json`" below. The
 `render-settings.sh` holds the set in `ACCEPTED_DEFAULT_MODES_JSON` and the
-refusal reasons in the comment above it.
+refusal reasons in the comment above it. A `permissions.defaultMode` in the
+live `settings.json` is not carried forward.
 
-- Accepted: `default` and `plan`.
-- Refused:
-  - `auto`, because the shipped `ask-review-permissions.sh`'s reason text is untested under it.
-  - `dontAsk`, because no live session has exercised it.
-  - `acceptEdits` and `bypassPermissions`, outright.
+- Accepted: `default` and `plan`. Set one in the overlay.
+- Refused, each with its route:
+  - `auto`: where it isn't already the built-in default, start each session
+    with `claude-auto` or `claude --permission-mode auto` (both above).
+  - `acceptEdits` and `bypassPermissions`: use per-session
+    `claude --permission-mode <mode>` or project-scope `.claude/settings.local.json`.
+    `docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records how a `PreToolUse` hook's `ask` renders under `acceptEdits`, `bypassPermissions`, and `auto`.
+  - `dontAsk`: no route is documented.
 
 ```json
 {
@@ -92,20 +91,8 @@ refusal reasons in the comment above it.
 }
 ```
 
-For `acceptEdits` and `bypassPermissions`, use per-session
-`claude --permission-mode <mode>` or project-scope `.claude/settings.local.json`.
-`docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records how a `PreToolUse` hook's `ask` renders under `acceptEdits`, `bypassPermissions`, and `auto`.
-
 `defaultMode` sets the *mode*, not the *model* — the session-model requirement
 above still applies regardless of how auto mode is activated.
-
-A `permissions.defaultMode` in the live `settings.json` is not carried forward.
-Route by mode:
-
-- `default` and `plan`: set in the overlay.
-- `auto`: start a session with `claude --permission-mode auto` or `claude-auto`.
-- `acceptEdits` and `bypassPermissions`: use the per-session or project-scope routes above.
-- `dontAsk`: no route is documented, because no live session has exercised it.
 
 ## Hard-floor deny rules
 
@@ -158,8 +145,8 @@ The overlay's top-level keys are a closed set: `autoMode`, `env`,
 `defaultMode` (see "Activating" above). Any other top-level key, or a
 `permissions` object carrying any other key, is refused outright rather than
 silently dropped. Set a key outside that closed set that `settings.base.json`
-does not define, such as `model` or `enabledPlugins`, with `/config` or by
-editing `<config-dir>/settings.json`, where it carries forward. A key that
+does not define, such as `model` or `enabledPlugins`, from inside Claude Code (`model` with
+`/model`) or by editing `<config-dir>/settings.json`, where it carries forward. A key that
 `settings.base.json` defines, such as `hooks`, `statusLine`, or
 `skillOverrides`, is reverted on the next render (see "What a render does with
 each key" below). A personal hook can live in a project's
@@ -193,9 +180,8 @@ What a render does with each key:
 - `permissions`, `hooks`, `statusLine`, and `skillOverrides` come from
   `settings.base.json` alone.
 - `autoMode`, `env`, and `skillListingBudgetFraction` come from the overlay
-  alone, so deleting one from the overlay clears it on the next render. The
-  exception is `env.CLAUDE_CODE_EFFORT_LEVEL` and `env.ANTHROPIC_MODEL`, which
-  carry forward as described below.
+  alone, so deleting one from the overlay clears it on the next render. That
+  includes an `env.ANTHROPIC_MODEL` or `env.CLAUDE_CODE_EFFORT_LEVEL` pin.
 - `permissions.defaultMode` is the one nested exception to base's ownership of
   `permissions`. An overlay value, checked against the `default`/`plan` set
   documented above, replaces base's. With no overlay value, the render keeps
@@ -209,13 +195,14 @@ What a render does with each key:
 - The render refuses to run as root when root does not own the config dir, and
   prints a message.
 - Every other top-level key that neither file defines carries forward from the
-  live `settings.json` unchanged, so a Claude Code write such as `/config` or
-  `/theme` survives.
+  live `settings.json` unchanged, so a Claude Code write such as `/theme`
+  survives. `/model` writes the top-level `model`, and `/effort` writes
+  `modelSettings.<model-id>.effortLevel`, so both survive too.
 - Carry-forward reads the live `settings.json` only when the render can read it
   as one JSON object. An empty, unparseable, unreadable, or non-object file is
   replaced with base plus overlay alone, and the render prints one stderr
-  warning that names the file but none of the lost keys. A missing or dangling
-  file gets no warning.
+  warning. A dangling symlink is replaced the same way, with one stderr
+  warning. A missing file gets no warning.
 - A top-level key that `settings.base.json` defines, today `attribution`,
   `disableArtifact`, `disableWorkflows`, and `syncClaudeAiSkills`, takes
   base's value, so a live edit to it is reverted without a message.
@@ -233,8 +220,8 @@ What a render does with each key:
   When the whole `env` object is dropped, the line names `env` once, not each
   key in it. It also names each overlay `env` key and each other overlay key
   it applied or changed, and the `permissions.defaultMode` value when the
-  overlay sets one. The line names its config directory when that directory
-  is not `~/.claude`.
+  overlay sets one. The line names its config directory when that directory is
+  not `~/.claude`.
 - Top-level keys and `env` keys are named by key only, never by value. A
   dropped `permissions` entry prints its rule text, which lets you recover a
   dropped rule. The scripts in this repo print that text to stderr and never
@@ -244,19 +231,17 @@ What a render does with each key:
   it, so a drop has no record when nobody reads that render's stderr.
 
 Removing `env.CLAUDE_CODE_EFFORT_LEVEL` or `env.ANTHROPIC_MODEL` from the
-overlay does not remove either from the rendered `settings.json`.
-`render-settings.sh` re-applies whichever of those paths the prior render
-already carried, unless the overlay sets that path. The reason is that
-`/effort` and `/config` are assumed to write them directly into the live file
-(unverified). To clear one, edit or delete the value directly in
-`~/.claude/settings.json` (or re-run `/effort`) and re-render.
+overlay removes it from the rendered `settings.json`. The disclosure names the
+drop as that `env` key, or as `env` when the whole object goes.
 
 Create `settings.overlay.json` with `umask 077` in effect, or run `chmod 600`
 on it immediately after creation, rather than relying on your editor's or
 shell's default permissions. A freshly created overlay is only as private as
 the permissions your editor or shell redirect left it with until the next
 render. `render-settings.sh` tightens the overlay, or the file it links to, to
-mode 600, but only at render time.
+mode 600, but only at render time. The rendered `settings.json` carries the
+overlay's `autoMode` content verbatim and is only as private as its directory,
+since the render does not tighten its mode on an unchanged render.
 
 ```json
 {

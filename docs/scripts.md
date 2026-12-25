@@ -539,7 +539,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
 
 - **`render-settings.sh`** — generates `<config-dir>/settings.json` (`$CLAUDE_CONFIG_DIR`, else `~/.claude`) from the tracked `settings.base.json`, an optional untracked `settings.overlay.json`, and the prior `settings.json`. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) states the contract: which keys base owns, which the overlay owns, what carries forward, what the stderr disclosure names, and what the render refuses.
 
-  - A prior `settings.json` the render cannot read as one JSON object counts as no prior state and gets a stderr warning that the render replaced it without carrying forward keys outside base and the overlay. A missing or dangling one gets none. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists the individual cases.
+  - A prior `settings.json` the render cannot read as one JSON object counts as no prior state and gets a stderr warning. A dangling symlink gets a stderr warning, and a missing file gets none. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists the individual cases.
   - The file's mode depends on render history. An unchanged render leaves the existing mode alone. A changed render writes the mode-600 file `mktemp` creates.
   - A refusal or failure before the write leaves the previous `settings.json` in place, so an overlay defect holds back base changes until it is fixed.
   - A base that sets an overlay-owned key the overlay does not override is also refused, so it holds back base changes the same way. [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson) lists the overlay-owned keys.
@@ -553,7 +553,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   CLAUDE_CONFIG_DIR=<absolute dir> ~/.claude/scripts/render-settings.sh   # render a non-default profile
   ```
 
-  A profile whose `settings.json` is a dangling symlink at its first render silently loses every key base does not ship. CHANGELOG's "Migration, other profiles" bullet gives the steps. Render a profile before registering it, because `register-marketplace.sh` does nothing until the profile has a `settings.json`.
+  A profile whose `settings.json` is a dangling symlink at its first render loses every key base does not ship, and the render prints one stderr warning. CHANGELOG's "Migration, other profiles" bullet gives the steps. Render a profile before registering it, because `register-marketplace.sh` does nothing until the profile has a `settings.json`.
 
   A profile whose `settings.json` lacks base's `permissions.deny` and `hooks` runs without them; [`docs/security-hardening.md`](security-hardening.md#limitations)'s Limitations section states the requirement on whatever stows a profile.
 
@@ -578,16 +578,13 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   - These shells skip the block:
     - A bash whose distro skeleton `~/.bashrc` returns early for non-interactive shells (Debian's does).
     - A non-interactive zsh, which reads no `~/.zshrc`.
-  - Each non-interactive run costs one render pass and can print a failed-render hint on stderr.
+  - Each non-interactive run costs one render pass and can print a failed-render hint on stderr. The render's own stderr, its warnings included, passes through unredirected.
   - The block exports `CLAUDE_ENSURE_SETTINGS_RENDER_ACTIVE` to the script only, and skips itself when that variable is already set to a non-empty value. The script is itself a bash that sources `BASH_ENV` before its body, so a `BASH_ENV` naming an rc file that carries the block runs the script once instead of re-entering without bound.
   - The block ends with status 0 whether the script is present, absent, or failing, so sourcing the rc file never fails the caller.
   - The script renders only the profile the shell resolves, `$CLAUDE_CONFIG_DIR` else `~/.claude`. It renders `~/.claude` without checking for a `settings.base.json`. It renders any other profile only when that profile holds one, and stays silent otherwise.
   - A failed render prints a hint on stderr that names the profile directory and the command that re-renders it, and says an existing `settings.json` keeps its previous deny rules and hooks, or that no deny rules or hooks are active when `settings.json` is missing or dangling.
   - A render killed by its cap says so instead of pointing at an error, since it printed none.
   - With neither `timeout` nor `gtimeout` on PATH the render runs uncapped and prints no note.
-  - The script sources no library and runs under whatever bash its `#!/usr/bin/env bash` shebang resolves, with no bash floor check. Whether `render-settings.sh` succeeds under a bash older than the floor is unverified.
-  - The profile gate compares directories, so a trailing slash or a symlink spelling of `~/.claude` still counts as the default profile.
-  - A failing render exits 0 after its warning, but an unset `HOME` (`set -u`) or a closed stderr pipe (SIGPIPE, under its default disposition) ends the script non-zero. The rc block's `|| :` keeps the script's non-zero exit from failing a shell start.
 
 - **`register-marketplace.sh`** — registers the `claude-config` marketplace and installs the user-scope plugins declared in `enabledPlugins`, for one Claude Code config profile at a time. Resolves `<config-dir>/settings.json` through `_lib_config_dir()` in `claude/.claude/hooks/_lib.sh`, the same helper `marker.sh` uses — `CLAUDE_CONFIG_DIR` replaces the whole `~/.claude` directory, not just `$HOME` — exiting 0 with an explanatory message if that profile has no `settings.json` yet, rather than erroring. A **relative** `CLAUDE_CONFIG_DIR` is refused (non-zero exit) — unlike the `claude` CLI, which accepts one — because it resolves against the invocation cwd, so a caller needing a cwd-relative profile path must expand it to absolute before invoking. An unset-or-empty `$HOME` with no `CLAUDE_CONFIG_DIR` override is refused the same way, by its own message. Refuses to proceed if its resolved checkout root has no `.claude-plugin/marketplace.json`, rather than registering the wrong directory. `install.sh` calls this script once, unparameterized, so it registers the profile an inherited `CLAUDE_CONFIG_DIR` names, else `~/.claude`; a machine running multiple Claude Code config profiles can invoke it again per profile via `CLAUDE_CONFIG_DIR`. Each of its three registration steps (self-registration, `extraKnownMarketplaces`, `enabledPlugins` install) is independently idempotent, but the whole invocation aborts on the first failing step — `set -euo pipefail` (stricter than `install.sh`'s plain `set -e`: a `claude ... | jq ...` pipeline stage failing now aborts immediately too, not just the pipeline's last stage) — a caller retrying a failed profile from the top is safe, not merely convenient.
 

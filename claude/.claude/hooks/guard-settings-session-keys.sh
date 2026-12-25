@@ -82,8 +82,6 @@ set -uo pipefail
 # A dotted key (e.g. "env.FOO") is guarded via path traversal, not a literal
 # top-level match — see guarded_value below.
 # The env.* entries below are exact paths:
-# - --print-guarded-keys uses them for the dotted-subset cross-check against
-#   render-settings.sh's RULE4_DOTTED_PATHS_JSON.
 # - A type-mismatch deny uses them to name the changed leaf (e.g.
 #   "env env.CLAUDE_CODE_EFFORT_LEVEL") instead of the blunter "env" alone.
 # - The CHANGED_KEYS jq body below guards `env` itself as a namespace, not
@@ -281,6 +279,6 @@ if [ -z "$CHANGED_KEYS" ]; then
   exit 0
 fi
 
-emit_deny "settings.base.json has machine-local or session-scoped keys changed. The staged settings.base.json differs from ${DEFAULT_BRANCH:-the default branch} on: ${CHANGED_KEYS}. These keys hold one machine's own state, and several are written by Claude Code rather than by hand (model and effortLevel from /config, skipAutoPermissionPrompt when it records the permission-prompt preference), so committing them ships your local state as the shipped config for every user. autoMode, skillListingBudgetFraction, and allowlisted env names belong in settings.overlay.json, which is never committed. Unstage the file (git restore --staged claude/.claude/settings.base.json) to allow the commit. Never commit autoMode, skillListingBudgetFraction, or any env key in base: render-settings.sh refuses to render on every machine whose settings.overlay.json does not set the same top-level key."
+emit_deny "settings.base.json has machine-local or session-scoped keys changed. The staged settings.base.json differs from ${DEFAULT_BRANCH:-the default branch} on: ${CHANGED_KEYS}. These keys hold one machine's own state, and several are written by Claude Code rather than by hand (model from /model, modelSettings from /effort, skipAutoPermissionPrompt when it records the permission-prompt preference), so committing them ships your local state as the shipped config for every user. autoMode, skillListingBudgetFraction, and allowlisted env names belong in settings.overlay.json, which is never committed. Unstage the file (git restore --staged claude/.claude/settings.base.json) to allow the commit. Never commit autoMode, skillListingBudgetFraction, or any env key in base: render-settings.sh refuses to render on every machine whose settings.overlay.json does not set the same top-level key."
 
 exit 0

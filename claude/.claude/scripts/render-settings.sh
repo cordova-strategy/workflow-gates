@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The four constants below are defined ahead of the direct-invocation modes so
+# The three constants below are defined ahead of the direct-invocation modes so
 # that those modes never depend on code that runs later in the script.
-
-# The dotted env paths Claude Code may write into the live file that an
-# overlay env object, which never carries forward, would otherwise silently
-# drop. Kept in sync with guard-settings-session-keys.sh's GUARDED_KEYS_JSON
-# dotted entries via --print-guarded-keys -- see test_render_settings.py.
-# The script assumes /effort and /config write env.CLAUDE_CODE_EFFORT_LEVEL and
-# env.ANTHROPIC_MODEL directly into the live settings.json.
-# That assumption is unverified against a live Claude Code session, so the
-# script re-applies those paths defensively regardless.
-RULE4_DOTTED_PATHS_JSON='["env.CLAUDE_CODE_EFFORT_LEVEL", "env.ANTHROPIC_MODEL"]'
 
 # Base-owned top-level keys: base always wins and the prior file never
 # contributes them. Only keys settings.base.json itself defines belong here,
@@ -20,17 +10,15 @@ RULE4_DOTTED_PATHS_JSON='["env.CLAUDE_CODE_EFFORT_LEVEL", "env.ANTHROPIC_MODEL"]
 BASE_OWNED_KEYS_JSON='["permissions", "hooks", "statusLine", "skillOverrides"]'
 
 # An overlay env key must be one of these exact names: the telemetry variables
-# listed in docs/security-hardening.md, plus the variables that /effort and
-# /config are assumed, unverified, to write into the live settings.json (see
-# RULE4_DOTTED_PATHS_JSON).
+# listed in docs/security-hardening.md, plus the model and effort variables an
+# operator may pin.
 # A name pattern would also admit variables that run commands, redirect
 # requests, or carry credentials.
 OVERLAY_ENV_ALLOWED_NAMES_JSON='["ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_ENABLE_TELEMETRY", "DISABLE_BUG_COMMAND", "DISABLE_FEEDBACK_COMMAND", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY"]'
 
 # Overlay-allowed top-level keys: never carried forward at the top level, so
 # deleting one from the overlay actually takes effect on the next render.
-# Rule 4 below still re-applies env.CLAUDE_CODE_EFFORT_LEVEL and
-# env.ANTHROPIC_MODEL from the prior file; docs/auto-mode.md describes that.
+# That includes an env.ANTHROPIC_MODEL or env.CLAUDE_CODE_EFFORT_LEVEL pin.
 OVERLAY_ALLOWED_KEYS_JSON='["autoMode", "env", "skillListingBudgetFraction"]'
 
 # Refuses when $1 (the effective uid) is root and $2 (a config dir) is not owned
@@ -50,10 +38,6 @@ refuse_foreign_owned_config_dir() {
 # Direct-invocation modes for tests: each prints one constant as JSON and exits
 # before any render logic runs, mirroring guard-settings-session-keys.sh's own
 # --print-guarded-keys mode.
-if [[ "${1:-}" == "--print-rule4-dotted-paths" ]]; then
-  printf '%s\n' "$RULE4_DOTTED_PATHS_JSON"
-  exit 0
-fi
 if [[ "${1:-}" == "--print-base-owned-keys" ]]; then
   printf '%s\n' "$BASE_OWNED_KEYS_JSON"
   exit 0
@@ -179,7 +163,7 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
     bad_keys="$(jq -r --argjson allowed "$OVERLAY_ALLOWED_KEYS_JSON" '(keys - $allowed - ["permissions"]) | join(", ")' -- "$overlay_file")"
     allowed_keys="$(jq -r '. + ["permissions"] | sort | join(", ")' <<<"$OVERLAY_ALLOWED_KEYS_JSON")"
     refuse_overlay "$overlay_file has top-level keys outside {$allowed_keys}: $bad_keys" \
-      "set a key that settings.base.json does not define, such as model or enabledPlugins, with /config or by editing $target, where it carries forward; the render reverts a key that settings.base.json defines, such as hooks, statusLine, or skillOverrides; see docs/auto-mode.md's \"What to put in settings.overlay.json\" section"
+      "set a key that settings.base.json does not define, such as model or enabledPlugins, from inside Claude Code (model with /model) or by editing $target, where it carries forward; the render reverts a key that settings.base.json defines, such as hooks, statusLine, or skillOverrides; see docs/auto-mode.md's \"What to put in settings.overlay.json\" section"
   fi
 
   if jq -e 'has("permissions")' -- "$overlay_file" >/dev/null 2>&1; then
@@ -256,7 +240,11 @@ fi
 prev_json='{}'
 prior_is_object=false
 prior_unusable=false
-if [[ -f "$target" ]]; then
+prior_dangling=false
+# -f is false for a dangling symlink, so -L tells that case from an absent file.
+if [[ -L "$target" && ! -e "$target" ]]; then
+  prior_dangling=true
+elif [[ -f "$target" ]]; then
   if prior_candidate="$(jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else empty end' -- "$target" 2>/dev/null)" \
      && [[ -n "$prior_candidate" ]]; then
     prev_json="$prior_candidate"
@@ -271,9 +259,9 @@ fi
 #   deleting one from the overlay takes effect.
 # Rule 3: every other top-level key absent from the merged result carries
 #   forward from the prior render, because Claude Code writes keys such as
-#   theme, model, and effortLevel directly into the live file.
-# Rule 4: the dotted env paths Claude Code may write directly are
-#   re-applied afterward wherever base/overlay didn't already set them.
+#   theme directly into the live file.
+#   /model writes the top-level model, and /effort writes
+#   modelSettings.<model-id>.effortLevel, so this rule carries both.
 # A prior-file value of literal null is treated as absent for rule 3's
 # carry-forward. All merging is shallow (jq `+`, never `*`) -- a deep merge
 # would resurrect a nested path base deliberately removed.
@@ -295,19 +283,7 @@ if ! render_output="$(jq -n \
     --argjson prev "$prev_json" \
     --argjson baseOwned "$BASE_OWNED_KEYS_JSON" \
     --argjson overlayAllowed "$OVERLAY_ALLOWED_KEYS_JSON" \
-    --argjson rule4Paths "$RULE4_DOTTED_PATHS_JSON" \
     '
-    def path_present($obj; $path):
-      ($path | split(".")) as $segs
-      | reduce $segs[] as $seg ({present: true, cur: $obj};
-          if .present and (.cur | type) == "object" and (.cur | has($seg))
-          then {present: true, cur: .cur[$seg]}
-          else {present: false, cur: null}
-          end)
-      | .present;
-    def path_get($obj; $path): $obj | getpath($path | split("."));
-    def path_set($obj; $path; $val): $obj | setpath($path | split("."); $val);
-
     # $overlay comes from a later read of the file than the validation checks, which do not re-run on it.
     # This strip keeps base-owned keys from that read out of the merge if the file changed between the reads.
     # permissions.defaultMode is still applied from that read without the accepted-mode check.
@@ -320,11 +296,7 @@ if ! render_output="$(jq -n \
     | ($m12 + $rule3Contribution) as $m123
     | (if ($overlay | has("permissions")) and ($overlay.permissions | has("defaultMode"))
        then ($m123 | .permissions.defaultMode = $overlay.permissions.defaultMode)
-       else $m123 end) as $mWithOverlayDefaultMode
-    | (reduce $rule4Paths[] as $p ($mWithOverlayDefaultMode;
-         if path_present(.; $p) then .
-         elif path_present($prev; $p) then path_set(.; $p; path_get($prev; $p))
-         else . end)) as $final
+       else $m123 end) as $final
     | ([$prevKeys[] | select(. as $k
           | ($prev[$k] != null)
           and (($final | has($k)) | not)
@@ -367,7 +339,7 @@ if ! render_output="$(jq -n \
   exit 1
 fi
 
-merged_json="$(jq -c '.result' <<<"$render_output")"
+merged_json="$(jq --indent 2 '.result' <<<"$render_output")"
 
 # Disclosure on stderr, only when this render's output differs from the prior
 # one. docs/auto-mode.md § "What to put in `settings.overlay.json`" states what it names.
@@ -475,6 +447,9 @@ mv -- "$tmp_target" "$target"
 # A broken pipe is the exception: SIGPIPE ends the script with exit 141 after the replace landed.
 if [[ "$prior_unusable" == "true" ]]; then
   echo "render-settings.sh: warning: $target was not readable as a JSON object, so this render replaced it without carrying forward keys outside base and the overlay (such as enabledPlugins)" >&2 || true
+fi
+if [[ "$prior_dangling" == "true" ]]; then
+  echo "render-settings.sh: warning: $target was a symlink to a missing file, so this render had no earlier setting to carry forward (such as enabledPlugins)" >&2 || true
 fi
 if [[ -n "$disclosure_line" ]]; then
   echo "$disclosure_line" >&2 || true

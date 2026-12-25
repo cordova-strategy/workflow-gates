@@ -19,6 +19,7 @@ from helpers import (
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
     assert_cap_engaged,
+    dangling_settings_symlink_warning,
     require_real_binary,
     scaled_shim_sleep,
     symlink_hooks_lib_chain,
@@ -161,6 +162,9 @@ class TestDanglingSymlinkedSettingsUpgrade:
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         rendered = home / ".claude" / "settings.json"
+        assert (
+            result.stderr.count(dangling_settings_symlink_warning(rendered)) == 1
+        ), f"stderr={result.stderr!r}"
         assert rendered.exists() and not rendered.is_symlink(), (
             "settings.json must end up a plain regenerated file, not a "
             f"symlink; stow+render output: {result.stderr!r}"
@@ -545,13 +549,15 @@ class TestFirstRenderFromADanglingSymlinkedSettingsJson:
         home = _make_home(tmp_path / "home")
         shutil.copy(SETTINGS_BASE_JSON, home / ".claude" / "settings.base.json")
         # The symlink targets a tracked-file path that does not exist.
-        (home / ".claude" / "settings.json").symlink_to(repo_dir / "claude" / ".claude" / "settings.json")
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(repo_dir / "claude" / ".claude" / "settings.json")
 
         result = _run_blocks(_render_block(), home, repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "dropped" not in result.stderr
-        rendered = json.loads((home / ".claude" / "settings.json").read_text())
+        assert result.stderr.count(dangling_settings_symlink_warning(settings_json)) == 1
+        rendered = json.loads(settings_json.read_text())
         real_base = json.loads(SETTINGS_BASE_JSON.read_text())
         assert rendered == real_base
 

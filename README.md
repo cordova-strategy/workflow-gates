@@ -91,7 +91,7 @@ cd ~/claude-config
 ./install.sh
 ```
 
-This links the entries of `claude/.claude/` one by one into a real `$HOME/.claude/` directory. The first `./install.sh` replaces an existing regular `~/.claude/settings.json` with no backup. It keeps only the top-level keys that `settings.base.json` does not define and the overlay may not set, plus `env.ANTHROPIC_MODEL` and `env.CLAUDE_CODE_EFFORT_LEVEL`. [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states what a render does with each key. See "Updating after git pull" for what a later pull needs.
+This links the entries of `claude/.claude/` one by one into a real `$HOME/.claude/` directory. The first `./install.sh` replaces an existing regular `~/.claude/settings.json` with no backup. It keeps only the top-level keys that `settings.base.json` does not define and the overlay may not set. [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states what a render does with each key. See "Updating after git pull" for what a later pull needs.
 
 ### Updating after git pull
 
@@ -99,7 +99,7 @@ Edits to existing files, and new files nested under a directory `~/.claude` alre
 
 `settings.json` is generated, so a change to `settings.base.json` takes effect at the next new bash or zsh shell, or the next `./install.sh` or `render-settings.sh` run, not on pull plus a restart of `claude`. [`docs/scripts.md`](docs/scripts.md)'s `ensure-settings-render.sh` entry lists the cases that never render, and a case it does not list, such as zsh with `ZDOTDIR` set or an IDE or desktop launch, may not render either.
 
-A machine that still has the tracked `claude/.claude/settings.json`, including a dirty copy that blocks `git pull`, follows the Migration steps in [`CHANGELOG.md`](CHANGELOG.md) before pulling. A blocked pull cannot deliver them, and your own `CHANGELOG.md` predates them, so read them on `main` at GitHub, or run `git fetch origin && git show origin/main:CHANGELOG.md | less '+/is now generated from'`.
+A machine that still has the tracked `claude/.claude/settings.json`, including a dirty copy that blocks `git pull`, follows the Migration steps in [`CHANGELOG.md`](CHANGELOG.md) before pulling. A blocked pull cannot deliver them, and your own `CHANGELOG.md` predates them, so read them on `main` at GitHub, or run `git fetch origin && git show origin/main:CHANGELOG.md | less '+/is now generated from'`. If a render warned that `settings.json` was a dangling symlink, read the first **Migration:** bullet in `CHANGELOG.md`, the one that opens with `settings.json` being a dangling symlink at the first render. That bullet covers re-enabling plugins as well as re-setting the lost keys.
 
 A new entry directly under `claude/.claude/` and any new wrapper under `claude/.local/bin/` need `./install.sh`, because `~/.claude` and `~/.local/bin` are real directories.
 
@@ -293,7 +293,7 @@ For guidance on extending, splitting, or spawning personas, see [design-decision
 - **`settings.base.json`** — global settings wiring up the hooks, statusline, and a `permissions.deny` hard floor for `sudo`, secret-file reads, and tool-availability entries (see [Auto mode](#auto-mode)).
   - `settings.json` — the file Claude Code actually reads — is generated, so a hand edit to a key that base or the overlay owns is reverted at the next render, while other keys carry forward. `render-settings.sh` merges `settings.base.json` with an optional, untracked `settings.overlay.json`, and `install.sh` runs it; see [`docs/scripts.md`](docs/scripts.md) for the render and [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) for the overlay contract and which keys carry forward.
   - Ships no repo-chosen default `model`, `theme`, or `tui`. The escalation path for Opus judgment is `plan-architect`, dispatched automatically by `/plan-it` Step 5 or on the user's explicit ask for an ad hoc consult (Model & Effort Routing section of `CLAUDE.md`).
-  - `ANTHROPIC_MODEL`/`CLAUDE_CODE_EFFORT_LEVEL`, exported from your shell profile, are honored by Claude Code directly and need no `settings.json` write at all — the machine-wide alternative to `/config`/`/effort` (see [Machine-specific overrides](#machine-specific-overrides)).
+  - `ANTHROPIC_MODEL`/`CLAUDE_CODE_EFFORT_LEVEL`, exported from your shell profile, are honored by Claude Code directly and need no `settings.json` write at all — the machine-wide alternative to `/model`/`/effort` (see [Machine-specific overrides](#machine-specific-overrides)).
 
 ### Scripts
 

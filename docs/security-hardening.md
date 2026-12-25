@@ -666,9 +666,7 @@ by any Bash call (`printenv`, `env`, `/proc/self/environ`).
 `ensure-settings-render.sh` re-renders on every new bash or zsh shell that
 reads an rc file with the render block installed, which overwrites an `env`
 value hand-edited into the generated `~/.claude/settings.json`; see its
-entry in [`docs/scripts.md`](scripts.md). `env.CLAUDE_CODE_EFFORT_LEVEL`
-and `env.ANTHROPIC_MODEL` are the exceptions: a render keeps their prior value
-unless the overlay sets that path.
+entry in [`docs/scripts.md`](scripts.md).
 
 **`permissions.allow` review.** Audit the allow rules and `permissions.defaultMode` in every
 `settings.base.json`, `settings.json`, and `settings.local.json` in scope.
@@ -761,7 +759,9 @@ to hold PII/PHI or live credentials:
   - A launch check in whatever stows claude-config into the profile, such as
     refusing to start `claude` unless `settings.json` resolves to a regular
     file whose `permissions.deny` and `hooks` match base's, misses
-    direnv and `CLAUDE_CONFIG_DIR=<dir> claude` launches. Managed settings
+    direnv and `CLAUDE_CONFIG_DIR=<dir> claude` launches. That content
+    equality does not establish enforcement either, because a carried
+    `disableAllHooks: true` switches every hook off. Managed settings
     is the one documented mechanism that applies to a bare `claude`. This
     repo documents managed settings but does not deploy it; see "Enterprise
     rollout: managed settings".

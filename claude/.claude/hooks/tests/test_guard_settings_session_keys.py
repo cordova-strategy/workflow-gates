@@ -16,6 +16,7 @@ from helpers import (
     build_path_without,
     edit_input,
     link_bash_into,
+    print_mode_json,
     run_hook,
     run_hook_reason,
     stage_settings,
@@ -590,6 +591,20 @@ class TestGuardSettingsSessionKeys:
         assert "deliberate update" not in reason
         assert "Never commit autoMode, skillListingBudgetFraction, or any env key in base" in reason
         assert "render-settings.sh refuses to render" in reason
+
+    def test_deny_message_names_slash_model_and_slash_effort_as_the_writers(self, settings_repo):
+        """The reason tells the engineer which Claude Code commands write the
+        guarded keys, so a staged value reads as local state, not a hand edit."""
+        repo, settings_file = settings_repo
+        stage_settings(repo, settings_file, '{"model": "opus"}\n')
+        reason = run_hook_reason(
+            GUARD_SETTINGS_SESSION_KEYS_HOOK,
+            bash_input("git commit -m 'update settings'"),
+            cwd=repo,
+        )
+        assert reason is not None
+        assert "model from /model" in reason
+        assert "modelSettings from /effort" in reason
 
     def test_deny_message_names_multiple_changed_keys(self, settings_repo):
         """Every guarded key that differs is named, and no key that does not."""
@@ -1891,15 +1906,7 @@ EXPECTED_GUARDED_KEYS = (
 
 def _guarded_keys_from_hook() -> list[str]:
     """The hook's own GUARDED_KEYS_JSON, via its --print-guarded-keys mode."""
-    result = subprocess.run(
-        [str(GUARD_SETTINGS_SESSION_KEYS_HOOK), "--print-guarded-keys"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=15,
-    )
-    return json.loads(result.stdout)
+    return print_mode_json(GUARD_SETTINGS_SESSION_KEYS_HOOK, "--print-guarded-keys")
 
 
 def _settings_json_with(base: dict, dotted_key: str, value: object) -> str:
@@ -2143,21 +2150,11 @@ class TestHookFailurePosture:
 
 class TestPrintGuardedKeysMode:
     """--print-guarded-keys: a direct-invocation escape hatch giving
-    tests, including the rule-4 drift check in test_render_settings.py,
-    a real artifact to compare against instead of source-scanning
+    tests a real artifact to compare against instead of source-scanning
     GUARDED_KEYS_JSON."""
 
     def test_print_guarded_keys_prints_json_and_exits_zero_with_no_stdin(self):
-        result = subprocess.run(
-            [str(GUARD_SETTINGS_SESSION_KEYS_HOOK), "--print-guarded-keys"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
-        )
-        assert result.returncode == 0, result.stderr
-        guarded_keys = json.loads(result.stdout)
+        guarded_keys = print_mode_json(GUARD_SETTINGS_SESSION_KEYS_HOOK, "--print-guarded-keys")
         assert "model" in guarded_keys
         assert "env.CLAUDE_CODE_EFFORT_LEVEL" in guarded_keys
         assert "env.ANTHROPIC_MODEL" in guarded_keys
@@ -2193,15 +2190,7 @@ class TestBaseKeyPlacementDisjointness:
         """The overlay owns these keys, so base must never carry them: the
         commit gate guards each one, with `env` covered as a whole namespace
         by the hook's changed-keys program rather than by a list entry."""
-        overlay_allowed_keys = json.loads(
-            subprocess.run(
-                [str(SCRIPTS_DIR / "render-settings.sh"), "--print-overlay-allowed-keys"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=15,
-            ).stdout
-        )
+        overlay_allowed_keys = print_mode_json(SCRIPTS_DIR / "render-settings.sh", "--print-overlay-allowed-keys")
         guarded_keys = set(_guarded_keys_from_hook())
 
         unguarded = {key for key in overlay_allowed_keys if key != "env" and key not in guarded_keys}
