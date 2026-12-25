@@ -26,7 +26,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **The handoff nudge names a bare `/compact` and no longer asks the agent to write a `/compact <focus>` line to paste.** Text pasted after `/compact` can reach the summarizer as compaction instructions from the user (basis: `docs/handoff-nudge.md` § "Compaction as an alternative to /handoff"), and the PreCompact steering hook already asks the summary to keep the task's state. Nothing this repo adds asks the summary for the working files to re-read. It is live on `git pull` for stow consumers.
+- **The handoff nudge names a bare `/compact` and no longer asks the agent to write a `/compact <focus>` line to paste.** Text pasted after `/compact` can reach the summarizer as compaction instructions from the user (basis: `docs/handoff-nudge.md` § "Compaction as an alternative to /handoff"). The PreCompact steering hook already asks the summary to keep the task's state. Nothing this repo adds asks the summary for the working files to re-read. It is live on `git pull` for stow consumers.
 - **The prose reviewer, `comment-discipline-reviewer`, now judges the documentation a diff adds as one set and asks to delete or shorten what each place's reader doesn't need.**
   - In docs, docstrings and code comments, it also asks to delete text written for someone holding output or data from before the change, even when that reader needs the text, the text holds a step they must take, or another passage refers to it. Where a written rule in the repository requires that text there, it asks to cut it to the least the rule requires.
   - `/code-review` no longer asks for an in-code comment when it defers an edge case below current scale.
