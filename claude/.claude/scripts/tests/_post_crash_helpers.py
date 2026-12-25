@@ -1,4 +1,4 @@
-"""Synthetic input builders shared by the post-crash-sessions test files."""
+"""Synthetic input builders shared by the post-crash-sessions and mark-terminal test files."""
 import os
 import sys
 from pathlib import Path

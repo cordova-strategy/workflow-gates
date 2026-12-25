@@ -211,7 +211,7 @@ def _read_registry_entry(config_dir: Path, pid: int, *, ps_lstart=_ps_lstart) ->
     path = config_dir / "sessions" / f"{pid}.json"
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
