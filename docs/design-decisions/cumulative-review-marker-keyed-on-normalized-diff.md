@@ -76,7 +76,7 @@ The pins and the unpinned inputs:
 - `awk` runs under `LC_ALL=C` so a non-UTF-8 diff cannot make a locale-sensitive `awk` exit early on a UTF-8 locale.
 - `TestLibCumulativeReviewValue` looks up five names (`/usr/bin/awk`, `mawk`, `gawk`, `original-awk` and `nawk`), keeps one entry per real file name, and runs each against the same oracle text.
 - An `awk` installed under any other name is not run.
-- The `LC_ALL=C` pin is checked against a real locale-sensitive `awk` only on macOS, which includes CI's `macos-gate-tests` job. An environment-asserting shim checks it on every platform.
+- The `LC_ALL=C` pin is checked against a real locale-sensitive `awk` only on macOS, which includes the daily `macos-gate-tests` run of `main`. An environment-asserting shim checks it on every platform.
 - If `write cumulative-review` refuses with `awk`'s own error on stderr, put an `awk` that passes that test first on `PATH`, or revert. One of the five names must resolve to that `awk`.
 
 ## Rollback

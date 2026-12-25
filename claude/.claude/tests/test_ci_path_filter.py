@@ -22,12 +22,8 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CI_DETECT_STEP_ID,
-    CI_MACOS_GATE_JOB_ID,
     REPO_ROOT,
     ci_test_slice_job,
-    ci_test_slice_step,
-    ci_workflow_step,
     execute_ci_detect_step,
     extract_ci_detect_step_run_block,
     init_ci_detect_step_test_repo,
@@ -270,11 +266,6 @@ class TestDetectStepFailOpenSetsChanged:
 
         assert result.returncode != 0, result.stdout + result.stderr
         assert "changed=" not in github_output.read_text()
-
-def test_the_macos_detect_step_runs_the_linux_detect_body() -> None:
-    """No test the macOS job collects executes the detect body."""
-    macos_detect_step = ci_workflow_step(CI_MACOS_GATE_JOB_ID, CI_DETECT_STEP_ID)
-    assert macos_detect_step["run"] == ci_test_slice_step(CI_DETECT_STEP_ID)["run"]
 
 
 def _matching_pytest_line(step: dict, *required_phrases: str) -> str | None:

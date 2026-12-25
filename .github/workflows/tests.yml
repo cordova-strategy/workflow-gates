@@ -5,7 +5,7 @@
 #   gh api -X PUT repos/cordova-strategy/workflow-gates/branches/main/protection
 # A job-level "name:", when set, replaces the id as the context string, so the "tests" job carries none.
 # The workflow-level "name:" does not affect the context string.
-# The "tests" job is the aggregate at the end of this file, and passes only when every test-slice leg and macos-gate-tests succeed.
+# The "tests" job is the aggregate at the end of this file, and passes only when every test-slice leg succeeds.
 
 name: Tests
 
@@ -46,7 +46,7 @@ jobs:
       # during a flake incident) without a PR. Unset/empty falls through to
       # xdist's own auto-detection (psutil physical-core count if psutil is
       # importable, else os.cpu_count() logical cores).
-      # A low value also slows the macos-gate-tests job toward its own time cap.
+      # A low value also slows the job in macos-gate-tests.yml toward its own time cap.
       PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,10 +54,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The macos-gate-tests job's detect step reuses this `run:` body through a YAML anchor, so both jobs run their tests for the same diffs.
       - name: Detect which checks the diff needs
         id: detect
-        run: &detect-changes |
+        run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE="${{ github.event.pull_request.base.sha }}"
@@ -208,7 +207,7 @@ jobs:
 
       # The pin is the shfmt linux amd64 release asset at the floor's version, installed only after its SHA-256 matches the digest below, and checked against the digest again once installed.
       # The step runs in both legs, unlike the zsh step, because a `timing` case that parses with shfmt must then find the pinned build, as a parallel-leg case does. The cost is one download per leg.
-      # The macos-gate-tests job's pin step reuses this `run:` body and the version through the YAML anchors, with its own platform and digest.
+      # scripts/ci-install-pinned-shfmt.sh does the fetch, the checks and the install, and the `pin-shfmt` step of macos-gate-tests.yml runs it too, with its own platform and digest.
       # The digest was computed locally by hashing the release's linux amd64 asset with `shasum -a 256`, and it equals the attested release digest.
       # What each source proves for v3.14.0, one per item:
       # - The release carries no checksum file asset.
@@ -218,7 +217,7 @@ jobs:
       # The binary's build is unproven, because nothing stronger held at the pin.
       # To bump:
       # 1. Run `gh release verify` and `gh attestation verify` again on the new release.
-      # 2. Change the version and both jobs' digests together.
+      # 2. Change the version and digest together, in this step and in macos-gate-tests.yml's.
       # 3. Update any install.sh message that names this version.
       # 4. Move any shfmt floor that names it, in the same change.
       # test_ci_shfmt_equals_the_pin fails when the test steps run without this step.
@@ -226,70 +225,10 @@ jobs:
         id: pin-shfmt
         if: steps.detect.outputs.changed == 'true'
         env:
-          CI_SHFMT_VERSION: &shfmt-version "3.14.0"
+          CI_SHFMT_VERSION: "3.14.0"
           CI_SHFMT_PLATFORM: "linux_amd64"
           CI_SHFMT_SHA256: "fe42021c7272ef2d67ea36cbc3031683c625d0badec733ef3a57b567246a0b66"
-        run: &install-pinned-shfmt |
-          set -euo pipefail
-          : "${CI_SHFMT_VERSION:?}"
-          : "${CI_SHFMT_PLATFORM:?}"
-          : "${CI_SHFMT_SHA256:?}"
-
-          asset="shfmt_v${CI_SHFMT_VERSION}_${CI_SHFMT_PLATFORM}"
-          url="https://github.com/mvdan/sh/releases/download/v${CI_SHFMT_VERSION}/${asset}"
-          download_dir="$(mktemp -d)"
-          # CI_SHFMT_INSTALL_DIR is a test-only seam: the step's test sets it to a stub directory, and no workflow, job or step env sets it, so the runner installs into /usr/local/bin.
-          install_dir="${CI_SHFMT_INSTALL_DIR:-/usr/local/bin}"
-
-          # The curl manual's --retry entry (curl 8.23.0) says curl retries a timeout, an FTP 4xx response code and an HTTP 408, 429, 500, 502, 503, 504, 522 or 524 response code, and an older curl lists fewer.
-          # A refused or reset connection and a TLS failure are not on that list, so they fail at once. No vendor value applies to the retry count.
-          fetch_retries=3
-          # The curl manual's --retry-max-time entry says the retry timer starts before the first attempt and no retry starts once it reaches this many seconds, and an attempt already running may outlast it. No vendor value applies.
-          # It must exceed fetch_attempt_max_seconds, or an attempt that --max-time ends leaves no retry.
-          fetch_retry_max_seconds=180
-          # The curl manual's --max-time entry says it bounds each transfer and its counter resets on each retry. No vendor value applies.
-          fetch_attempt_max_seconds=60
-          if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-            --retry "$fetch_retries" --retry-max-time "$fetch_retry_max_seconds" --max-time "$fetch_attempt_max_seconds" \
-            --output "${download_dir}/${asset}" "$url"; then
-            {
-              echo "The fetch of $url failed, so no digest was checked."
-              echo "Read curl's error above. A 404 means the pinned version has no such asset, so bump the pin as the comment above this step says."
-              echo "Any other failure is likely a transient fetch error, so re-run the job first."
-            } >&2
-            exit 1
-          fi
-
-          if ! (cd "$download_dir" && printf '%s  %s\n' "$CI_SHFMT_SHA256" "$asset" | sha256sum --check --strict -); then
-            {
-              echo "The SHA-256 of $asset does not match CI_SHFMT_SHA256, so the binary was not installed."
-              echo "The digest is the in-repo pin the comment above this step describes. Check it against the asset before changing it."
-            } >&2
-            exit 1
-          fi
-
-          sudo install -m 0755 "${download_dir}/${asset}" "${install_dir}/shfmt"
-
-          # The check above covers the downloaded file, so the installed file is checked too.
-          if ! printf '%s  %s\n' "$CI_SHFMT_SHA256" "${install_dir}/shfmt" | sha256sum --check --strict -; then
-            {
-              echo "The SHA-256 of the installed ${install_dir}/shfmt does not match CI_SHFMT_SHA256, so the tests would not parse with the pinned build."
-              echo "The file changed between the digest check and the install, or the install wrote other bytes."
-            } >&2
-            exit 1
-          fi
-
-          # A same-version shfmt earlier on PATH would otherwise stand in for the pinned bytes.
-          resolved_shfmt="$(command -v shfmt || true)"
-          if [ "$resolved_shfmt" != "${install_dir}/shfmt" ]; then
-            {
-              echo "shfmt resolves to '${resolved_shfmt:-none found}' on PATH, not the installed ${install_dir}/shfmt, so the tests would not parse with the pinned build."
-              echo "The pin is this step's env and comment. Find which PATH entry holds the other shfmt."
-            } >&2
-            exit 1
-          fi
-          echo "shfmt resolved on PATH: $resolved_shfmt"
-          shfmt --version
+        run: bash scripts/ci-install-pinned-shfmt.sh
 
       - name: Report runner core count
         if: steps.detect.outputs.changed == 'true'
@@ -329,114 +268,8 @@ jobs:
         if: steps.detect.outputs.changed == 'true' && matrix.slice == 'timing'
         run: ruff check claude/.claude/ claude-skills/ plugins/ evals/
 
-  # Runs the gate tests on macOS, so a macOS-only gate failure shows before merge.
-  # The job itself is never skipped, because `tests` fails on a skipped result.
-  macos-gate-tests:
-    runs-on: macos-15
-    # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
-    timeout-minutes: 45
-    env:
-      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Detect which checks the diff needs
-        id: detect
-        run: *detect-changes
-
-      - name: Skip — no test-relevant changes
-        if: steps.detect.outputs.changed != 'true'
-        run: echo "No test-relevant files changed; skipping the macOS gate tests."
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.detect.outputs.changed == 'true'
-        with:
-          # test_ci_python_matches_dev_interpreter.py fails on a second minor.
-          python-version: '3.14'
-
-      - name: Install dependencies
-        if: steps.detect.outputs.changed == 'true'
-        run: pip install -r requirements-dev.txt
-
-      # The gates need bash at the floor or newer, `timeout` and `sha256sum`.
-      # They come from Homebrew's bash and coreutils, the two formulae `README.md` § "Requirements" tells a macOS user to install.
-      # Only those three are linked into the directory put first on PATH, because coreutils' whole gnubin directory would put GNU tools over the BSD ones this job exists to test against.
-      # Both formulae are unpinned, so the step prints the versions it got.
-      - name: Install bash and coreutils
-        if: steps.detect.outputs.changed == 'true'
-        run: |
-          set -euo pipefail
-          brew install bash coreutils
-          brew list --versions bash coreutils
-
-          bash_prefix="$(brew --prefix bash)"
-          gnubin_dir="$(brew --prefix coreutils)/libexec/gnubin"
-          tool_dir="$RUNNER_TEMP/gate-tools"
-          mkdir -p "$tool_dir"
-          ln -sf "$bash_prefix/bin/bash" "$tool_dir/bash"
-          ln -sf "$gnubin_dir/timeout" "$gnubin_dir/sha256sum" "$tool_dir/"
-          echo "$tool_dir" >> "$GITHUB_PATH"
-
-      # As in test-slice: several tests skip without jq.
-      - name: Require jq
-        if: steps.detect.outputs.changed == 'true'
-        run: jq --version
-
-      # test-slice's pin step documents the pin and how to bump it.
-      # The digest is the darwin arm64 asset's, taken from `gh release verify v3.14.0 -R mvdan/sh`.
-      - name: Install the pinned shfmt binary
-        id: pin-shfmt
-        if: steps.detect.outputs.changed == 'true'
-        env:
-          CI_SHFMT_VERSION: *shfmt-version
-          CI_SHFMT_PLATFORM: "darwin_arm64"
-          CI_SHFMT_SHA256: "4710ba8074a74334069719d5b82f8cb97532e5623bfe43ef7cdb3442101b9cb2"
-        run: *install-pinned-shfmt
-
-      # Under a non-GNU `timeout`, the cases that depend on GNU behavior would skip.
-      # The first `command -v` line leaves a record of whether the gate tests ran against the system's BSD text and file tools, and which `realpath` builds resolved.
-      - name: Report runner tool versions
-        if: steps.detect.outputs.changed == 'true'
-        run: |
-          set -euo pipefail
-          command -v awk sed grep xargs stat date tr readlink sort realpath grealpath
-          command -v bash
-          # sed reads all its input, so `pipefail` cannot fail the step on a closed pipe.
-          bash --version | sed -n 1p
-          timeout --version | grep -F 'GNU coreutils'
-          sha256sum --version | grep -F 'GNU coreutils'
-          git --version
-          gh --version
-          sysctl -n hw.ncpu
-
-      # The serial pass runs even when the parallel pass fails, so one run reports both.
-      # The deselected tests require what test-slice's Ubuntu setup provides, and none runs a gate hook:
-      # - test_ci_git_equals_the_floor requires the git package that test-slice's pin-git step installs over the image's git.
-      # - test_ci_bash_equals_the_floor requires the major.minor of the Ubuntu image's bash.
-      # - test_ci_runner_has_gnu_xargs and test_xargs_zero_composition_exits_nonzero_on_empty_input require GNU xargs, and macOS has BSD xargs.
-      - name: Run gate tests (parallel, then serial timing)
-        if: steps.detect.outputs.changed == 'true'
-        run: |
-          set -euo pipefail
-          gate_tests=(
-            claude/.claude/hooks/tests/
-            plugins/lovable-cloud/tests/
-            claude/.claude/scripts/tests/test_cursor_adapter_*.py
-            --deselect claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor
-            --deselect claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor
-            --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs
-            --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::test_xargs_zero_composition_exits_nonzero_on_empty_input
-          )
-          status=0
-          pytest "${gate_tests[@]}" -v -m "not timing" || status=1
-          pytest "${gate_tests[@]}" -v -m timing -n0 || status=1
-          exit "$status"
-
   tests:
-    needs: [test-slice, macos-gate-tests]
+    needs: test-slice
     # always(), not !cancelled(): a cancelled run must fail this required check, not skip it.
     if: always()
     runs-on: ubuntu-24.04
@@ -444,14 +277,13 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require every test-slice leg and the macOS job to succeed
+      - name: Require every test-slice leg to succeed
         env:
           SLICE_RESULT: ${{ needs.test-slice.result }}
-          MACOS_RESULT: ${{ needs.macos-gate-tests.result }}
         run: |
           set -euo pipefail
-          if [[ "$SLICE_RESULT" == "success" && "$MACOS_RESULT" == "success" ]]; then
+          if [[ "$SLICE_RESULT" == "success" ]]; then
             exit 0
           fi
-          echo "test-slice finished as '$SLICE_RESULT' and macos-gate-tests as '$MACOS_RESULT'; tests passes only when both succeed." >&2
+          echo "test-slice finished as '$SLICE_RESULT'; tests passes only when every leg succeeds." >&2
           exit 1

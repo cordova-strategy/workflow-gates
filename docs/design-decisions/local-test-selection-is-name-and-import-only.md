@@ -29,8 +29,7 @@ The selector it replaces mapped source trees to whole test directories, and ran 
 - An edit to a document, or to a skill body without an override entry, selects no test of its own. No test pins the `allowed-tools` grant of `code-review`, `review-permissions` or `claude-hook-review`.
 - An override entry need not list every test that reads its file. CI runs the others, and the path is not printed as `left to CI` on their account.
 - The override table holds no `evals/` entry, and the completeness check in `test_named_tests.py` does not scan `evals/`. An `evals/` module whose tests carry another name selects none of them.
-- CI's macOS job runs only the hook, `lovable-cloud` plugin and Cursor adapter tests.
-- Every pull request waits for a macOS runner before `tests` can report. One with a change outside `SKIP_REGEX` also waits for the job's test run.
+- The `tests` check runs on Linux only. A daily macOS run of `main` covers only the hook, `lovable-cloud` plugin and Cursor adapter tests, and does not gate pull requests, for the reason the header of `.github/workflows/macos-gate-tests.yml` gives. A macOS-only gate bug can therefore merge, and can let a gate allow what it should deny until a later run reports it and a fix lands.
 - The macOS job runs BSD coreutils apart from `timeout`, `sha256sum` and the `grealpath` fallback in the gates' path resolution, so the gnubin-first PATH that `README.md` § "Requirements" describes is not tested on macOS.
 - The macOS job skips cases that run elsewhere, among them:
   - a locale case for a behaviour declared absent from macOS locales: a bracket range or `case` glob that accepts a non-ASCII character;
@@ -45,10 +44,11 @@ The selector it replaces mapped source trees to whole test directories, and ran 
 
 - CI stops running the full suite as a required check.
 - Failures that reach CI, and that a broader local run would have caught, become a recurring cost.
-- CI stops running the gate tests on macOS before merge.
+- The macOS gate tests start gating pull requests, or stop running.
 
 ## Sources
 
-- `.github/workflows/tests.yml` — the required `tests` job, the `SKIP_REGEX` step gate and `ubuntu-24.04` runners of `test-slice`, and the `macos-gate-tests` job.
+- `.github/workflows/tests.yml` — the required `tests` job, its `SKIP_REGEX` step gate and its `ubuntu-24.04` runners.
+- `.github/workflows/macos-gate-tests.yml` — the daily macOS run.
 - `.claude/plans/select-tests-fallback-audit.md` — the superseded invariant.
 - `ci-stays-an-unconditional-full-suite-backstop.md` — why CI itself stays unselective.

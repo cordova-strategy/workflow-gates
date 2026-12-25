@@ -103,8 +103,8 @@ NBSP_GLIBC_ONLY_SKIP_REASON = (
     "NBSP-as-non-whitespace under `tr -s '[:space:]'` is verified only "
     "under glibc locales, which this repo's Ubuntu CI job uses -- "
     "see docs/design-decisions/no-op-dispatch-hook-gate.md's Known gaps "
-    "section. BSD/macOS `tr` is unverified and may not reproduce this "
-    "behavior."
+    "section. On macOS, BSD `tr` under a UTF-8 locale turns U+00A0 into a "
+    "space, so these allow assertions do not hold there."
 )
 
 
@@ -537,7 +537,7 @@ class TestDenyNoOpDispatch:
 
     @pytest.mark.skipif(sys.platform == "darwin", reason=NBSP_GLIBC_ONLY_SKIP_REASON)
     def test_stub_token_padded_with_nbsp_allowed(self, isolated_home):
-        """Accepted residual: NBSP padding evades the ASCII-only `tr`
+        """Accepted residual: on glibc, NBSP padding evades the `tr`
         collapse and this gate's own leading/trailing-space trim (see
         no-op-dispatch-hook-gate.md's Known gaps)."""
         assert (
@@ -547,7 +547,7 @@ class TestDenyNoOpDispatch:
 
     @pytest.mark.skipif(sys.platform == "darwin", reason=NBSP_GLIBC_ONLY_SKIP_REASON)
     def test_phrase_idiom_separated_with_nbsp_allowed(self, isolated_home):
-        """Same ASCII-only-`tr` root cause as
+        """Same glibc `tr` root cause as
         test_stub_token_padded_with_nbsp_allowed, pinned here for the
         unanchored phrase arm instead of the anchored stub-token arm: an
         NBSP-separated `do nothing` doesn't collapse to a single ASCII

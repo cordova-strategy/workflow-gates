@@ -56,6 +56,7 @@ TASK_NOTIFICATION_TEXT = (
 )
 
 _CI_TESTS_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+_CI_MACOS_GATE_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "macos-gate-tests.yml"
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
@@ -2968,16 +2969,28 @@ def ci_test_slice_job() -> dict:
     return ci_tests_workflow_jobs()[CI_TEST_SLICE_JOB_ID]
 
 
-def ci_workflow_step(job_id: str, step_id: str) -> dict:
-    matching_steps = [step for step in ci_tests_workflow_jobs()[job_id]["steps"] if step.get("id") == step_id]
+def ci_macos_gate_workflow() -> dict:
+    return yaml.safe_load(_CI_MACOS_GATE_WORKFLOW_PATH.read_text())
+
+
+def ci_macos_gate_job() -> dict:
+    return ci_macos_gate_workflow()["jobs"][CI_MACOS_GATE_JOB_ID]
+
+
+def ci_step_with_name(job: dict, name: str) -> dict:
+    return next(step for step in job["steps"] if step.get("name") == name)
+
+
+def ci_job_step(job: dict, step_id: str) -> dict:
+    matching_steps = [step for step in job["steps"] if step.get("id") == step_id]
     assert len(matching_steps) == 1, (
-        f"Expected exactly one step with id: {step_id} in tests.yml's {job_id} job -- did the step move or get renamed?"
+        f"Expected exactly one step with id: {step_id} in the workflow job -- did the step move or get renamed?"
     )
     return matching_steps[0]
 
 
 def ci_test_slice_step(step_id: str) -> dict:
-    return ci_workflow_step(CI_TEST_SLICE_JOB_ID, step_id)
+    return ci_job_step(ci_test_slice_job(), step_id)
 
 
 # A logging base for the stubs a step's `run:` body test runs: it appends one line per call to the file STUB_LOG names.

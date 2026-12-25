@@ -1,11 +1,12 @@
-"""Tests for tests.yml's shfmt pin -- the CI step that installs the shfmt build the shell-syntax-tree tests run on.
+"""Tests for the CI shfmt pin -- the steps that install the shfmt build the shell-syntax-tree tests run on.
 
 Sections:
 
-- the pin's literals: a dotted version and a SHA-256 digest;
-- the step's place: it runs in both legs, after the stow step;
+- the two workflows' pins: one script and one version, with a platform and digest each;
+- tests.yml's pin literals: a dotted version and a SHA-256 digest;
+- tests.yml's step place: it runs in both legs, after the stow step;
 - the runner's shfmt is the pin, which shows the step ran;
-- the step's `run:` body, executed against stub `curl` and `sudo`, a stub shfmt asset, the real `install` and `sha256sum`.
+- the install script, executed against stub `curl` and `sudo`, a stub shfmt asset, the real `install` and `sha256sum`.
 """
 from __future__ import annotations
 
@@ -15,22 +16,25 @@ import re
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 from helpers import (
-    CI_MACOS_GATE_JOB_ID,
     CI_PIN_SHFMT_STEP_ID,
     CI_SHFMT_PLATFORM_ENV,
     CI_SHFMT_SHA256_ENV,
     CI_SHFMT_VERSION_ENV,
+    REPO_ROOT,
     STEP_LOGGING_STUB,
     StubShfmt,
+    ci_job_step,
+    ci_macos_gate_job,
+    ci_macos_gate_workflow,
     ci_test_slice_job,
     ci_test_slice_step,
     ci_tests_workflow,
-    ci_workflow_step,
     pin_step_sudo_stub,
     run_step_script_with_stubs,
     step_stub_call_arguments,
@@ -41,6 +45,7 @@ from helpers import completed_process_output as _output_of
 
 _STOW_STEP_NAME = "Install stow and direnv"
 _INSTALL_DIR_SEAM = "CI_SHFMT_INSTALL_DIR"
+_INSTALL_SCRIPT = "scripts/ci-install-pinned-shfmt.sh"
 
 # Bounds a hung local bash run; no vendor value applies.
 _BASH_RUN_TIMEOUT_SECONDS = 60
@@ -58,17 +63,18 @@ def _pin_step_env() -> dict:
 
 
 def _macos_pin_step() -> dict:
-    return ci_workflow_step(CI_MACOS_GATE_JOB_ID, CI_PIN_SHFMT_STEP_ID)
+    return ci_job_step(ci_macos_gate_job(), CI_PIN_SHFMT_STEP_ID)
 
 
 class TestMacosPinStep:
-    def test_the_run_body_is_the_linux_pin_steps(self) -> None:
-        assert _macos_pin_step()["run"] == _pin_step()["run"]
+    def test_both_workflows_run_the_install_script(self) -> None:
+        assert _pin_step()["run"] == f"bash {_INSTALL_SCRIPT}"
+        assert _macos_pin_step()["run"] == f"bash {_INSTALL_SCRIPT}"
 
-    def test_both_jobs_pin_the_same_version(self) -> None:
+    def test_both_workflows_pin_the_same_version(self) -> None:
         assert _macos_pin_step()["env"][CI_SHFMT_VERSION_ENV] == _pin_step_env()[CI_SHFMT_VERSION_ENV]
 
-    def test_each_job_names_its_own_release_platform(self) -> None:
+    def test_each_workflow_names_its_own_release_platform(self) -> None:
         assert _pin_step_env()[CI_SHFMT_PLATFORM_ENV] == "linux_amd64"
         assert _macos_pin_step()["env"][CI_SHFMT_PLATFORM_ENV] == "darwin_arm64"
 
@@ -110,8 +116,9 @@ class TestPinStepPlacement:
         assert pytest_positions, "vacuous check: no step whose run starts with pytest was found"
         assert all(pin_position < position for position in pytest_positions), (pin_position, pytest_positions)
 
-    def test_no_workflow_job_or_step_env_sets_the_install_dir_seam(self) -> None:
-        workflow = ci_tests_workflow()
+    @pytest.mark.parametrize("load_workflow", [ci_tests_workflow, ci_macos_gate_workflow])
+    def test_no_workflow_job_or_step_env_sets_the_install_dir_seam(self, load_workflow: Callable[[], dict]) -> None:
+        workflow = load_workflow()
         assert any(
             CI_SHFMT_VERSION_ENV in block for block in _env_blocks_of(workflow)
         ), "vacuous check: the pin step's env was not scanned"
@@ -176,7 +183,7 @@ def test_ci_shfmt_equals_the_pin() -> None:
     )
 
 
-# Differs from the workflow pin so a version hard-coded in the step body fails the tests.
+# Differs from the workflow pin so a version hard-coded in the install script fails the tests.
 _FIXTURE_VERSION = "9.99.0"
 _FIXTURE_PLATFORM = "fixtureos_fixturearch"
 _OTHER_DIGEST = hashlib.sha256(b"other bytes").hexdigest()
@@ -244,7 +251,7 @@ def _run_pin_step(
     install_dir_on_path: bool = True,
     default_install_dir: bool = False,
 ) -> _PinStepRun:
-    """Run the `pin-shfmt` step's `run:` body under bash against stub commands, a stub shfmt asset and the real `install`.
+    """Run the install script under bash against stub commands, a stub shfmt asset and the real `install`.
 
     The stubs' directory stands in for /usr/local/bin and is on PATH, unless `install_dir_on_path` is False.
     With `another_shfmt_first_on_path`, a second stub shfmt precedes it on PATH.
@@ -292,7 +299,7 @@ def _run_pin_step(
     env.update(env_overrides or {})
     result, call_log = run_step_script_with_stubs(
         tmp_path,
-        _pin_step()["run"],
+        (REPO_ROOT / _INSTALL_SCRIPT).read_text(),
         stub_dir=stub_dir,
         stub_texts={
             "curl": _CURL_STUB,
@@ -305,8 +312,8 @@ def _run_pin_step(
     return _PinStepRun(result, call_log, asset_shfmt, other_shfmt, asset_digest, install_dir)
 
 
-class TestPinStepRunBody:
-    """The fetch, the digest checks and the install decide what CI runs on, so the `run:` body executes here against stubs."""
+class TestInstallScript:
+    """The fetch, the digest checks and the install decide what CI runs on, so the install script executes here against stubs."""
 
     def test_a_matching_digest_installs_the_downloaded_bytes_after_the_check_and_prints_the_version(
         self, tmp_path: Path
@@ -438,7 +445,7 @@ class TestPinStepRunBody:
 
 
 class TestSudoStubInstallRoot:
-    """The run-body tests run the real `install`, so the `sudo` stub is what keeps a step that ignores the seam inside tmp_path.
+    """The install-script tests run the real `install`, so the `sudo` stub keeps a script that ignores the seam inside tmp_path.
 
     The test's `outside` directory stands in for /usr/local/bin and is itself under tmp_path.
     """

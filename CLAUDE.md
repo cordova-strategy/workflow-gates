@@ -11,10 +11,7 @@ scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          #
 ```
 
 - Run `select-tests.py`, not the full suite, `/ready-for-review` included.
-- Cite CI's `tests` check for a whole-repo claim, within these limits:
-  - It runs no test when every changed path matches `SKIP_REGEX` in `.github/workflows/tests.yml`. `SKIP_REGEX` names a few documentation and license files.
-  - Its Linux runners skip the macOS-only and below-floor-bash cases.
-  - Its macOS job runs only the hook, `lovable-cloud` plugin and Cursor adapter tests.
+- Cite CI's `tests` check for a whole-repo claim. It runs no test when every changed path matches `SKIP_REGEX` in `.github/workflows/tests.yml`. `SKIP_REGEX` names a few documentation and license files. The check's Linux runners skip the macOS-only and below-floor-bash cases.
 - Do not widen the run by hand for a path that `select-tests.py` prints as left to CI.
 - Pass `-n 2` or fewer, after the paths, to a direct `pytest` run.
 
