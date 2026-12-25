@@ -62,8 +62,6 @@ def _macos_pin_step() -> dict:
 
 
 class TestMacosPinStep:
-    """The macOS job installs the same shfmt release through the same `run:` body, with its own asset and digest."""
-
     def test_the_run_body_is_the_linux_pin_steps(self) -> None:
         assert _macos_pin_step()["run"] == _pin_step()["run"]
 

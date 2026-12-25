@@ -23,7 +23,8 @@ The invariants:
   `run:` or an added `env:`, `shell:`, `working-directory:` or `continue-on-error:` fails;
 - the macOS tool step puts only bash, `timeout` and `sha256sum` ahead of the system's tools;
 - the macOS version step fails unless `timeout` and `sha256sum` are GNU's builds;
-- the macOS test step runs both passes, deselects only the checks of the Ubuntu image, and fails when either pass fails;
+- the macOS test step runs both passes, deselects only tests that require what test-slice's Ubuntu setup provides,
+  and fails when either pass fails;
 - the aggregate step's `run:` body passes only when both jobs' results are `success`.
 
 The literals are change detectors: a deliberate edit to a job's keys, a `test-slice` work step's command
@@ -730,7 +731,9 @@ def test_the_macos_tool_step_fails_without_touching_path_when_brew_install_fails
     assert not (tmp_path / "github-path").exists()
 
 
-_TOOLS_THE_VERSION_STEP_LOCATES = ("awk", "sed", "grep", "xargs", "stat", "date", "tr", "readlink", "sort")
+_TOOLS_THE_VERSION_STEP_LOCATES = (
+    "awk", "sed", "grep", "xargs", "stat", "date", "tr", "readlink", "sort", "realpath", "grealpath",
+)
 
 
 def _run_version_step(
@@ -738,11 +741,15 @@ def _run_version_step(
 ) -> tuple[subprocess.CompletedProcess, Path]:
     stub_dir = tmp_path / "stubs"
     stub_dir.mkdir()
+    # Stubs, because `grealpath` is not on every machine.
+    stubbed_located_tools = ("realpath", "grealpath")
     for tool in _TOOLS_THE_VERSION_STEP_LOCATES:
+        if tool in stubbed_located_tools:
+            continue
         real_tool = shutil.which(tool)
         assert real_tool, f"no {tool} on PATH"
         (stub_dir / tool).symlink_to(real_tool)
-    stub_texts = {command: STEP_LOGGING_STUB for command in ("bash", "git", "gh", "sysctl")}
+    stub_texts = {command: STEP_LOGGING_STUB for command in ("bash", "git", "gh", "sysctl", *stubbed_located_tools)}
     for tool in ("timeout", "sha256sum"):
         vendor = "uutils" if tool == non_gnu_tool else "GNU"
         stub_texts[tool] = STEP_LOGGING_STUB + f"echo '{tool} ({vendor} coreutils) 9.0'\n"
@@ -772,8 +779,8 @@ def test_the_macos_version_step_fails_on_a_non_gnu_build(tmp_path: Path, non_gnu
     assert result.returncode != 0, completed_process_output(result)
 
 
-# Checks that compare the runner with the Ubuntu image, the only ones the macOS job may leave out.
-_UBUNTU_IMAGE_CHECKS = (
+# Tests that require what test-slice's Ubuntu setup provides, the only ones the macOS job may leave out.
+_UBUNTU_SETUP_CHECKS = (
     "claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor",
     "claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor",
     "claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs",
@@ -829,7 +836,7 @@ def test_the_macos_job_runs_a_parallel_then_a_serial_pass_over_the_gate_tests(tm
         "claude/.claude/hooks/tests/",
         "plugins/lovable-cloud/tests/",
         *_CURSOR_ADAPTER_TEST_FILES,
-        *(word for node_id in _UBUNTU_IMAGE_CHECKS for word in ("--deselect", node_id)),
+        *(word for node_id in _UBUNTU_SETUP_CHECKS for word in ("--deselect", node_id)),
     ]
     assert [step_stub_call_arguments(line) for line in call_log] == [
         [*selection, "-v", "-m", "not timing"],
@@ -848,7 +855,7 @@ def test_the_macos_test_step_fails_when_either_pass_fails_and_still_runs_both(tm
 def test_every_check_the_macos_job_deselects_is_a_collected_test() -> None:
     """pytest ignores a `--deselect` that prefix-matches no node id (`pytest_collection_modifyitems` in
     `_pytest/main.py`), so a renamed test would fail only on the macOS runner."""
-    test_files = sorted({node_id.split("::")[0] for node_id in _UBUNTU_IMAGE_CHECKS})
+    test_files = sorted({node_id.split("::")[0] for node_id in _UBUNTU_SETUP_CHECKS})
 
     # Bounds a hung collection; no vendor value applies.
     completed = subprocess.run(
@@ -858,4 +865,4 @@ def test_every_check_the_macos_job_deselects_is_a_collected_test() -> None:
 
     assert completed.returncode == 0, completed_process_output(completed)
     collected_node_ids = {line.strip() for line in completed.stdout.splitlines() if "::" in line}
-    assert set(_UBUNTU_IMAGE_CHECKS) <= collected_node_ids, set(_UBUNTU_IMAGE_CHECKS) - collected_node_ids
+    assert set(_UBUNTU_SETUP_CHECKS) <= collected_node_ids, set(_UBUNTU_SETUP_CHECKS) - collected_node_ids
