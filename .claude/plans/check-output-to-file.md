@@ -16,7 +16,7 @@ Intended outcome: every agent, subagents included, follows one rule that sends c
 
 One new Agent Core rule in the global `CLAUDE.md` has every agent that loads it run a check as `<check> > <file> 2>&1`, take the exit code from the tool result, and search the file for the failure. The run-inline section of `subagent-delegation` defers to that rule. In a permission mode that prompts, the redirected check needs an approval even where a rule allows the bare check, and the engineer accepted that cost (rows 21 and 22). When the redirected check or `mktemp -d` is denied, the agent asks the engineer how to proceed. It does not retry the denied call or run the check, in any form, unless the answer allows it. Where it cannot ask, the check stays unrun (rows 33, 34, 43 and 46).
 
-The run-inline section also has each command lead with its `cd` in the same call, joined with `&&`. A check then cannot pass in a tree its path does not name (rows 52 to 54).
+The run-inline section also has each command lead with its `cd` in the same call, joined with `&&`. A check run in that form cannot pass in a tree its path does not name (rows 52 to 54). The form binds only an agent that has loaded that skill. It does not reach a dispatched agent such as `code-writer`, which has no `Skill` tool. If such an agent runs a check with no leading `cd` into the changed tree, the check runs wherever that call starts and can still pass in the wrong tree (rows 56 to 58).
 
 Two other sets of texts change:
 - `code-writer`'s file-writing rule changes, because the new rule would contradict it.
@@ -33,7 +33,7 @@ Two other sets of texts change:
 - **M1.** Add the rule bullet to `claude/.claude/CLAUDE.md`, Agent Core § Working Style. It is the only full statement of the rule.
   anchors: root, row1, row2, row3, row4, row5, row6, row7, row8, row10, row21, row22, row23, row24, row25, row29, row33, row34, row35, row38, row42, row43, row46, row47, row48
 - **M2.** Rework the "Heavy command output — run inline" section of `subagent-delegation/SKILL.md` so it defers to M1 and gives a command and its `cd` one call. The heading and the "never delegate" rule stay.
-  anchors: row2, row11, row12, row30, row49, row50, row52, row53, row54, row55
+  anchors: row2, row11, row12, row30, row49, row50, row52, row53, row54, row55, row56, row57, row58
 - **M3.** Add one sub-bullet to `code-writer.md` saying a check's redirect is not a file change under its Edit/Write rule, and one test that pins it.
   anchors: row13, row28
 - **M4.** Add one `_PLACEMENTS` row that fails if the rule leaves Agent Core.
@@ -178,6 +178,23 @@ Two other sets of texts change:
     anchors: row21, row22, row49, row52
 54. The section's commands with no redirect, such as setup commands, lead with their `cd` the same way, because a separate `cd` is lost for them too. The skill's text on `main` already offers `Bash(cd ... && ...)` for any command, so this drops the separate call and permits nothing new. This extension is the plan's own, since row 52's answer covers only redirected checks. [verified: `git show origin/main:claude-skills/skills/subagent-delegation/SKILL.md`, lines 90-91] anchors: row49, row52
 55. Row 52's edit changes the length of `subagent-delegation/SKILL.md`, which had 1,093 characters of room before it. Verification step 1 counts the result as the length hook does, because `wc -m` counts bytes when the locale is not UTF-8. The hook's method also gives row 50's two numbers. [verified: that method run on both committed files; `claude/.claude/hooks/_lib.sh`:3163-3164] anchors: row50, row52
+56. This plan says that the one-call `cd` rule does not reach dispatched agents. The global `CLAUDE.md`, `subagent-delegation/SKILL.md`, `code-writer.md` and the CHANGELOG stay as they are for that gap. [engineer-verified: "Yes, plan fix only (Recommended)"] anchors: root
+57. Row 52's "always" binds only an agent that has loaded `subagent-delegation`.
+    - Only the run-inline section gives the redirected form with its `cd`, and that section addresses the parent session. The `CLAUDE.md` bullet gives the redirect and says nothing about a `cd`. [verified: `claude-skills/skills/subagent-delegation/SKILL.md`:82, :87-92; `claude/.claude/CLAUDE.md`:83-86; a search of the skills, agent files, rules and docs for a leading `cd`]
+    - `code-writer` has no `Skill` tool, preloads only `durable-text`, and may run checks on what it changed. No other agent file without the `Skill` tool tells its agent to run a project's checks. [verified: `claude/.claude/agents/code-writer.md`:4-6, :42-44; a search of the files in `claude/.claude/agents/`]
+    - A main session, or a dispatched agent that has the `Skill` tool, also misses the form until it loads the skill.
+
+    anchors: row49, row52, row56
+58. For an agent the form does not reach, a check with no leading `cd` into the changed tree runs wherever its call starts, and it can pass there. What makes that less likely depends on the agent and the harness, and nothing below rules it out.
+    - Claude Code tells a dispatched agent that its working directory resets between Bash calls, and its Bash tool description says a `cd` carries over only in the main session. [verified: both texts, as the dispatched agent that wrote this row received them] [unverified: that an agent acts on them]
+    - In Claude Code, a dispatched agent starts in its dispatcher's directory unless it was dispatched with `isolation: "worktree"`. For PR-bound implementation work, the dispatcher is told to anchor in the change's worktree and to dispatch without that option. A check on that tree then needs no `cd`. [verified: `claude/.claude/CLAUDE.md`:88, :148-149]
+    - In a Claude Code main session, a `cd` that stays inside the working directories carries over. Row 49 covers one that leaves them. [verified: the Claude Code Bash tool's description; read, not run]
+    - None of these three is established under the Cursor adapter. It starts a command with no leading `cd` in the first workspace root. When the changed tree is not that root, a check with no `cd` at all runs in the wrong tree. [verified: `docs/cursor-adapter.md`:66-67; `claude/.claude/scripts/cursor-adapter/hook-shim.py`:805-821; both read, not run] [unverified: whether this reaches a Cursor CLI subagent's calls, which `docs/cursor-adapter.md`:435 leaves open, and whether Cursor tells a dispatched agent that a `cd` is lost]
+
+    This plan records no check that passed in the wrong tree. [unverified: whether one has]
+
+    anchors: row49, row57
+59. Giving the one-call form to every command in the run-inline section, setup commands with no redirect included (row 54), stays in this plan's scope. [engineer-verified: "Keep it (Recommended)"] anchors: root
 
 **Alternatives set aside.**
 - **A background run, as the method or as a fallback after a denial.** Row 33 settles on the redirect plus asking.
@@ -185,6 +202,9 @@ Two other sets of texts change:
   - As a fallback, it would retry the denied check another way, which row 46 rules out unless the engineer's answer allows it.
   - It leaves the command text unchanged, so an allow rule for the plain check might still cover it. [unverified: this plan records no result for that]
 - **A separate `cd` call, with a one-call exception where the `cd` is lost.** The exception helps only an agent that knows its `cd` is lost. Any other agent can get a pass from the wrong tree (row 49). Row 52 settles the question.
+- **The one-call `cd` form in the global `CLAUDE.md` or in `code-writer.md`, to close row 57's gap.** Row 56 settles the question.
+  - A `CLAUDE.md` line would load in every session, and each such line has to change behavior on some realistic input. This one has not been shown to. Claude Code already tells a dispatched agent that a `cd` does not carry over. No such notice is established for Cursor (row 58), so there only row 56 settles the question. [verified: `claude-skills/skills/ai-instruction-and-memory-files/SKILL.md`:65-71]
+  - A `code-writer.md` line would reach only the agent that needs it, but the same evidence is missing. Out of scope names what would reopen it.
 - **The full rule in the skill.** Agents that never load the skill would miss it, and row 2 settles the question.
 - **A `.claude/rules/` file.** A path-scoped rule loads when a matching file is read, not when a check runs. A rule with no `paths:` key loads at launch, so it gains nothing over the global `CLAUDE.md` that row 2 chose. [verified: `docs/rules-references.md`:697-698]
 - **Logs inside the working directory.** Row 22 shows this avoids the prompt only in acceptEdits mode. It would also leave untracked files in every consumer's repository, and row 24's hook denies it to reviewer agents.
@@ -220,6 +240,8 @@ No other file needs an edit for this behavior:
     - Every command leads with `cd <absolute path> &&` in the same call (rows 52 and 54). A redirected check is `cd <absolute path> && <check> > <file> 2>&1`.
     - The `cd` never gets a call of its own, because where it does not carry over, the check runs in another tree and can pass there.
     - The join is `&&`, never `;` or a newline, so a failed `cd` stops the check (row 53).
+
+    No other shipped file gains this form (row 56).
   - The overflow bullet covers only commands the agent did not redirect. It carries the `REFERENCES.md` citation.
 - `claude/.claude/agents/code-writer.md`:37-39: the sub-bullet saying a check's redirect to a scratch file outside the repository is not a file change.
 - `claude-skills/skills/tests/test_agent_body_pins.py`: the pin on that sub-bullet and its limit, in `TestCodeWriterEditMethodRule`. It reuses `_charter()`.
@@ -267,7 +289,8 @@ With the denial edits and the one-call `cd` form in place, run the checks in ste
 
    Also read the final working-directory bullet in `subagent-delegation/SKILL.md` against these cases, and record each verdict in the PR body. A missing bullet, or one that allows a separate `cd` call, fails them.
    - A check where a separate `cd` would carry over, as in a main session inside its working directories: the `cd` and the check share one call.
-   - A check where a separate `cd` would be lost, as in a dispatched agent or under Cursor: the form is the same, and the bullet does not ask the agent to know which case it is in.
+   - A check where a separate `cd` would be lost, as under Cursor or in a dispatched agent, when the agent has loaded the skill: the form is the same, and the bullet does not ask the agent to know which case it is in.
+   - A check in a dispatched agent that has not loaded the skill, such as `code-writer`: the bullet does not reach it. Record a known gap, which neither passes nor fails this step (rows 56 to 58).
    - The `cd` fails: the check does not run, so nothing passes.
    - Two chained checks: one `cd` leads the chain, and each check keeps its own redirect and file.
    - A setup command with no redirect: it leads with its `cd` the same way (row 54).
@@ -284,6 +307,7 @@ With the denial edits and the one-call `cd` form in place, run the checks in ste
      - the log search in a mode that prompts, and the macOS sandbox (row 41);
      - what an agent does after a denial (row 45);
      - the lost `cd` in a main session outside its working directories, and under Cursor (row 49);
+     - a check with no leading `cd` into the changed tree, from an agent that has not loaded the skill, which the one-call form does not prevent (rows 57 and 58). It can pass in the wrong tree after a dispatched agent gives its `cd` a call of its own. Under the Cursor adapter, it can do so with no `cd` at all when the changed tree is not the first workspace root;
      - how an `ask` or `deny` rule treats a redirected check led by a `cd`, this repository's two `ask` rules included (row 37 covers only the redirect alone);
      - whether a `cd` in front of a redirect needs an approval of its own (row 30);
      - any setting that restores an unattended check (row 34).
@@ -296,6 +320,7 @@ These steps check the text, the recipe and the counters. They do not check wheth
 - **Teaching `fail-seq` and `friction-count` to read a redirected run's exit code.** Row 16 gives the reason. The PR body names this as a follow-up for the same re-count, which will show the command shapes the parser has to match.
 - **A headless trial of whether agents follow the rule.** Row 31 gives the reason, and the same re-count covers it. Row 45 leaves out a single run of each denial case too.
 - **A setting that restores unattended checks.** Row 34 leaves such a check unrun, and the CHANGELOG tells consumers that no setting to restore it is verified.
+- **Carrying the one-call `cd` form to agents that have not loaded the skill.** Row 56 leaves that gap recorded and unfixed. A pass in the wrong tree looks like any other pass, so the signal to reopen this is a command shape that a transcript shows. The same re-count looks for it: a dispatched agent's call that holds only a `cd`, then a check in a later call with no leading `cd`. If the re-count finds that shape, `code-writer.md` is the first home to weigh, for row 57's reason. That shape misses row 58's Cursor case, which needs no `cd` at all. A dispatched agent's bare `pwd`, in a Cursor workspace whose first root is not the changed tree, would show whether that case occurs.
 - **Test pins for the denial sub-bullet and the working-tree limit.** `/code-review` deferred a pin on the rule's added clauses, because only a later edit to the rule could drop them. Verification step 1 keeps this change from doing so.
 - **Deleting check logs.** Row 29 leaves cleanup to the operating system.
 - **The `mktemp` portability note in `claude/.claude/rules/shell-script-conventions.md`:33.** Row 23 found it out of step with the current macOS manual. It governs shell scripts, not this rule, so the PR body names it for a separate fix.
