@@ -79,22 +79,25 @@ entries needed.
 
 ### Heavy command output — run inline
 
-Run checks (tests, lint, typecheck, build), including runs scoped to a single test file or test name while debugging, via the parent's Bash tool — never delegate. Harness
-output truncates past a threshold, so the returned preview tends to miss the failure. See
-`subagent-delegation/REFERENCES.md` §
-"Heavy command output — harness truncation and check-suite sizes" for the threshold and sizes.
+Run checks (tests, lint, typecheck, build), including runs scoped to a single test file or test name while debugging, via the parent's Bash tool — never delegate. Send each check's output to a file, per CLAUDE.md §Working Style's "Send check output to a file, not into your context" bullet.
 
 - **Enumerate check commands and run them one at a time** (test, then lint,
-  then typecheck) or as a single chained command when they share a working
-  directory.
-- **Set an explicit working directory** before running — always run from an
-  absolute path you've anchored with `cd` or `Bash(cd ... && ...)`.
+  then typecheck), or chain them with `&&` when they share a working
+  directory. Give each check in a chain its own redirect and its own file.
+- **Set an explicit working directory in the same Bash call as the command.**
+  Lead with `cd <absolute path> &&`, so a redirected check is
+  `cd <absolute path> && <check> > <file> 2>&1`.
+  - Never give the `cd` its own call. Where it does not carry over to the next
+    call, the command runs in another tree, and a check can pass there.
+  - Join with `&&`, never `;` or a newline, so a failed `cd` stops the command.
 - **Setup and state-mutating commands run inline too** (db resets, migrations,
   container start/stop, seed scripts, package installs). There is no charter
   boundary that requires splitting setup from checks.
-- On overflow, the harness persists full output to a `tool-results/`
-  file and returns only a ~2 KB preview (the *first* 2 KB, usually the
-  startup banner) — grep/sed the persisted file for what you need.
+- When a command you did not redirect overflows, the harness persists full
+  output to a `tool-results/` file and returns only a ~2 KB preview (the
+  *first* 2 KB, usually the startup banner) — grep/sed the persisted file for
+  what you need. The threshold and sizes are in
+  `subagent-delegation/REFERENCES.md` § "Heavy command output — harness truncation and check-suite sizes".
 - Never re-run the command or `Read` the persisted file whole; each
   full re-read re-bills the entire file size.
 

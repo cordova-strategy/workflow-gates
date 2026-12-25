@@ -3,7 +3,7 @@ splits their lines into batches for read-only `Explore` labeler subagents and ru
 and its subparser registration.
 
 - `plan` prints the batches that still need a dispatch.
-- `report` prints batch statuses, act counts and pages of leads.
+- `report` prints batch statuses, act counts, problem counts and pages of leads. `--page 0` prints no lead.
 - `sample` prints a small blind sample of judged units, or scores the engineer's acts against it.
 
 Each action finds the labelers' returns by scanning the active config directory's subagent transcripts, so the
@@ -641,8 +641,8 @@ def _lead_pages(lead_lines: Sequence[str], fixed_bytes: int) -> list[range]:
 
 
 def _run_report(args: argparse.Namespace) -> None:
-    if args.page < 1:
-        _refuse("--page must be 1 or more")
+    if args.page < 0:
+        _refuse("--page must be 0 or more, and 0 is the lowest page")
     classification = _classify_batches(args)
     batch_plan, outcomes = classification.batch_plan, classification.outcomes
     statuses = [outcome.status for outcome in outcomes]
@@ -653,6 +653,7 @@ def _run_report(args: argparse.Namespace) -> None:
     units_with_problems = [labelled for labelled in labelled_units if labelled.label.problems]
     leads = [labelled for labelled in units_with_problems if _quote_is_typed(labelled)]
     act_counts = Counter(labelled.label.act for labelled in judged_units)
+    problem_counts = Counter(problem for lead in leads for problem in lead.label.problems)
     cannot_judge_count = len(labelled_units) - len(judged_units)
     unlabelled_count = sum(len(outcome.units) for outcome in outcomes) - len(labelled_units)
     fixed_lines = [
@@ -663,13 +664,15 @@ def _run_report(args: argparse.Namespace) -> None:
         f"units: labelled {len(labelled_units)} (of which cannot_judge {cannot_judge_count}); unlabelled {unlabelled_count}",
         "acts: " + ", ".join(f"{act} {act_counts[act]}" for act in correction_labels_returns.ACTS),
         f"leads: {len(leads)}; quote not found: {len(units_with_problems) - len(leads)}",
+        "problems: " + ", ".join(f"{problem} {problem_counts[problem]}" for problem in correction_labels_returns.PROBLEMS),
     ]
     lead_lines = [_lead_line(lead) for lead in leads]
     widest_header = _page_header(range(len(leads) - 1, len(leads)), len(leads))
     pages = _lead_pages(lead_lines, sum(_line_bytes(line) for line in [*fixed_lines, widest_header]))
     if args.page > len(pages):
         _refuse(f"--page {args.page} is past the last page, {len(pages)}")
-    page = pages[args.page - 1]
+    # Page 0 holds no lead. `pages[-1]` would be the last page of leads.
+    page = range(0, 0) if args.page == 0 else pages[args.page - 1]
     _print_lines([*fixed_lines, _page_header(page, len(leads)), *lead_lines[page.start : page.stop]])
     exit_status = _exit_status(statuses)
     if exit_status:
@@ -776,10 +779,12 @@ def _add_correction_labels_subparser(subparsers: argparse._SubParsersAction) -> 
     )
     _add_file_arguments(p_plan)
     p_report = actions.add_parser(
-        "report", help="Print batch statuses, act counts and pages of leads from the labelers' returns.",
+        "report", help="Print batch statuses, act counts, problem counts and pages of leads from the labelers' returns.",
     )
     _add_file_arguments(p_report)
-    p_report.add_argument("--page", type=int, default=1, metavar="K", help="The page of leads to print, from 1.")
+    p_report.add_argument(
+        "--page", type=int, default=1, metavar="K", help="The page of leads to print, from 1. Page 0 prints no lead.",
+    )
     p_sample = actions.add_parser(
         "sample", help="Print a blind sample of judged units without labels, or score the engineer's acts against it.",
     )

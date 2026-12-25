@@ -303,6 +303,11 @@ Sequence: 0 0 5 0 0 0 3 0 0 0 0 0
 
 **When to reach for it.** After a branch completes: verify the debugging loop converged. Compare two branches side by side with a comma-separated `--branches` list.
 
+**Limit.** Check the runs in the transcript before reading a sequence as convergence or a streak as thrashing. Checks whose output goes to a file skew the sequence. `claude/.claude/CLAUDE.md` § "Working Style" tells agents to send it there.
+
+- A failing run whose output went to a file reads as 0.
+- Each later Bash search of a log whose path names the test runner as a whole word, such as `pytest.log`, counts as its own run. One failing run searched twice can print `0 1 1`, a streak of 2.
+
 ---
 
 ## struggle
@@ -1096,7 +1101,7 @@ Extraction runs first because transcripts expire. No step moves a file off the m
 
 **Actions.** `correction-labels <action> FILE... [--include-held]`, each FILE an absolute path. Every action takes the same file list and flags, rebuilds the same batch plan from them, and stores nothing.
 - `plan` lists the batches that still need a dispatch.
-- `report [--page K]` prints batch statuses, act counts and pages of leads.
+- `report [--page K]` prints batch statuses, act counts, problem counts and pages of leads. `--page 0` prints the counts and no lead.
 - `sample [--acts ACT,ACT,...]` prints a blind sample of judged units, or scores the engineer's acts against it.
 - `--include-held` accepts a file whose scope record lists failed relations. The skill passes it only after the engineer has explained each one.
 
@@ -1150,9 +1155,10 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
 
 **Output.** Every action's first stdout line is `DO NOT PUBLISH — this output holds raw message text, which may include credentials.` Decoded text prints only after `period_cost._flatten_untrusted_text`, which collapses whitespace and deletes control and format characters.
 - `plan` prints a totals line, then one JSON line per listed batch with `file`, `first_line`, `last_line`, `units`, `status` and `dispatch`. The totals line reads `batches: N (missing a, complete b, incomplete c, read_failed d, barred_call e); listed K of M; over-long lines X; duplicate lines Y`. M counts the batches that need a dispatch and K those printed.
-- `report` prints the same batches line without the `listed` clause, a `units:` line, an `acts:` line, `leads: T; quote not found: Q`, a `leads i-j of T` header (`leads 0 of T` when there is no lead), then one line per lead. Acts are counted over the labelled units other than `cannot_judge`, and no problem is counted. A lead line gives its file, line and unit, problems, quote and the engineer's whole reply, and a question lead adds the question text. A page holds up to 10 leads, and `--page K` selects a later one.
+- `report` prints the same batches line without the `listed` clause, a `units:` line, an `acts:` line, `leads: T; quote not found: Q`, a `problems:` line, a `leads i-j of T` header (`leads 0 of T` when the page holds no lead), then one line per lead. Acts are counted over the labelled units other than `cannot_judge`. The `problems:` line gives a count for each problem name, in the order of the list under "Labels". It counts leads, so a lead naming two problems counts under both, and a unit whose quote was not found is in no count. `--page 0` prints the lines up to the page header, then `leads 0 of T`, and no lead. A lead line gives its file, line and unit, problems, quote and the engineer's whole reply, and a question lead adds the question text. A page holds up to 10 leads, and `--page K` selects a later one.
 - `sample` draws up to 20 judged units, the ones whose SHA-256 over content key, line and unit sorts lowest, so the draw ignores acts and argument order. It prints `sample: showing S of D drawn units from P judged units`, then the units numbered from 1 with their file, line, reply and any question text, and no act. With `--acts` it recomputes the same draw and prints `act agreement: k of N`, where N is the number of units shown. With no judged unit, N is 0 and every `--acts` list has the wrong length, so it exits 2.
 - Output budget: each action stops adding batch lines, leads or sample units once the next would take stdout past 25,000 bytes, a budget set below the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead page ends at the budget, and page boundaries are computed from page 1 on that rule.
+- Before quoting any figure an action prints, see `docs/private-project-redaction.md` § "Publishing a tooling measurement". `correction-labels` is not a publication instrument.
 
 **Exit codes.**
 - 0: the action finished and every planned batch is `complete`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts.
@@ -1162,7 +1168,7 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
   3. Renames a candidate file within its folder, last, after all of them are reviewed: a transcript whose prompt names the old path then matches no batch.
   - The scan raises rather than skips, since a skipped line could hide a barred call. An unparsed line may sit beside a barred call and a credential it returned.
   - The traceback names no batch or transcript, and the failing one may come from an earlier session or belong to any named file.
-- 2: a refusal, a folder on the way to a `subagents` folder that cannot be listed (the condition is in "What it reads"), a missing action, a `--page` below 1 or past the last page, or an `--acts` list whose length is not N or that names something other than one of the seven acts.
+- 2: a refusal, a folder on the way to a `subagents` folder that cannot be listed (the condition is in "What it reads"), a missing action, a `--page` below 0 or past the last page, or an `--acts` list whose length is not N or that names something other than one of the seven acts.
 - 3: the action finished, but some batch is `missing` or `incomplete`, or sample found no judged unit.
 - 4: some batch is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch.
 

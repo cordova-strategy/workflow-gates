@@ -6,7 +6,8 @@ These literals are spelled out, not imported from the module:
 - the dispatch sentence;
 - the labeler's agent type, tool names and prompt;
 - the batch caps and the lead page size, which `docs/transcript-analysis.md` § "correction-labels" documents;
-- the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, leads and `sample` lines;
+- the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, `problems`, leads and `sample` lines;
+- the eight problem names and the order the `problems` line prints them in;
 - the Bash tool's truncation threshold and the name of the entry that arms the data-file read guard.
 
 The labeler, the harness and the engineer's terminal carry them in from outside the process.
@@ -42,11 +43,16 @@ REFUSAL_PREFIX = "correction-labels: "
 BATCHES_PREFIX = "batches: "
 UNITS_PREFIX = "units: "
 ACTS_PREFIX = "acts: "
+PROBLEMS_PREFIX = "problems: "
 LEADS_PREFIX = "leads"
 SAMPLE_PREFIX = "sample: "
 UNREADABLE_FILES_PREFIX = "unreadable subagent files"
 LABELER_AGENT_TYPE = "Explore"
 ACTIONS = ("plan", "report", "sample")
+# The order the `problems` line prints them in.
+PROBLEM_NAMES = (
+    "unclear", "too_much", "omitted", "no_rationale", "already_decided", "wrong", "options_did_not_fit", "other",
+)
 SEVEN_ACTS = ("correction", "redirect", "delegate", "question", "new_information", "decision", "other")
 # The first timestamp `write_labeler_transcript` gives a return unless told otherwise. A later return is built from it.
 DEFAULT_TIMESTAMP = "2026-05-20T10:00:00.000Z"
@@ -291,12 +297,20 @@ def units_line(labelled: int, unlabelled: int, *, cannot_judge: int = 0) -> str:
     return f"units: labelled {labelled} (of which cannot_judge {cannot_judge}); unlabelled {unlabelled}"
 
 
+def problems_line(**counts: int) -> str:
+    unknown = counts.keys() - set(PROBLEM_NAMES)
+    if unknown:
+        raise ValueError(f"not problem names: {sorted(unknown)}")
+    return PROBLEMS_PREFIX + ", ".join(f"{name} {counts.get(name, 0)}" for name in PROBLEM_NAMES)
+
+
 def leads_line(total: int, quote_not_found: int) -> str:
     return f"leads: {total}; quote not found: {quote_not_found}"
 
 
 def page_header(span: str, total: int) -> str:
-    """The header of a lead page, `span` being `<first>-<last>` or `0` when there is no lead."""
+    """The header of a lead page, `span` being `<first>-<last>` or `0` when the page holds no lead, as when the file has
+    none or the page is page 0."""
     return f"leads {span} of {total}"
 
 
