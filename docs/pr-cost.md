@@ -111,7 +111,7 @@ A later column follows the same shape: freeze the outgoing header and document t
 - **Never compare against the row's totals.** A round attributes every record inside its window to the round's opening branch, while the row attributes each record on its own. A branch's round dollars can therefore exceed its row total, and no bound between the two holds. Do not sum, bound or compare a round total against the row's totals.
 - **Advisory only.** Rounds are inferred from the agent's own transcripts. They are not evidence that a review ran, and a round list is neither a floor nor a ceiling on the reviews that ran or on the review spend. Any consumer that enforces a requirement on rounds must corroborate from a source the agent does not author.
 - **Reader contract.** A round may gain a key later, only as a key-shaped name holding an integer from 0 to `2**63 - 1`. Readers must tolerate added round keys, and treat a missing key as unknown rather than zero. Any other change to the cell's structure arrives as a new appended column under a new header.
-- **`rule` and `rate_stamp`.** The cell's `rule` stamp is a round-detection version. It is unrelated to the attribution cutover's old-rule and new-rule rows (see "Pre-branch and subagent attribution") and to the check rules in "Write-time check failures". `REVIEW_ROUND_RULE` in `review_rounds.py` names what bumps it. Compare rounds across rows only at comparable `rule` values: one value, or values that `COMPARABLE_ROUND_RULES` in `review_rounds.py` holds together. A row at an older comparable rule can read low. `rule` does not cover pricing: `rate_stamp` does, and the per-round token splits re-price under any other rate table.
+- **`rule` and `rate_stamp`.** The cell's `rule` stamp is a round-detection version. It is unrelated to the check rules in "Write-time check failures". `REVIEW_ROUND_RULE` in `review_rounds.py` names what bumps it. Compare rounds across rows only at comparable `rule` values: one value, or values that `COMPARABLE_ROUND_RULES` in `review_rounds.py` holds together. A row at an older comparable rule can read low. `rule` does not cover pricing: `rate_stamp` does, and the per-round token splits re-price under any other rate table.
 - **Labels and keys.** Skill, model, variant, class and added-key names are checked for shape at read (`[a-z0-9][a-z0-9._-]{0,63}`) and not for membership, so a label a newer checkout added never makes this checkout refuse the ledger. Integers run from 0 to `2**63 - 1`.
 - **Size bounds.** Both bounds are in `pr_cost_ledger.py`, and both measure characters of the cell.
   - `_REVIEW_ROUNDS_CELL_WRITE_MAX_CHARS` is 1048576. It measures the canonical encoding, which is ASCII, so characters equal bytes. A cell longer than this fails the `size` check (see "Write-time check failures"). It may rise later, up to the lowest read bound any released checkout carries.
@@ -362,7 +362,7 @@ A skip also persists for a row below every comparable rule when the branch gaine
 - Its flags reproduce the row's original scope, as the first paragraph of this section gives them.
 - It runs within the `cleanupPeriodDays` caveat above.
 
-The guard runs no count check on it, because its rule is not comparable with the current one, so a run with a narrower scope replaces the row without a notice.
+The guard runs no count check on it, because its rule is not comparable with the current one, so a run with a narrower scope can replace the row without a notice.
 
 Forcing a row the exception leaves below every comparable rule is the aged-transcript judgment the `cleanupPeriodDays` caveat above warns about.
 
@@ -405,7 +405,7 @@ A `--force` re-capture also refills a `review_rounds` cell that a failed pass or
   - A session transcript is gone: a skill's list gets shorter.
   - A dispatch transcript is gone: a skill's summed `agents` falls.
   - The re-run scope is narrower: both.
-  - A second branch recorded later takes a `HEAD` round back from the row's branch: a skill's list gets shorter. This does not happen when the row's branch is recorded on both sides of the round in the round's own directory.
+  - A second branch recorded later takes a `HEAD` round back from the row's branch: a skill's list gets shorter. This does not happen when the nearest named record on each side of the round, in the round's own directory, carries the row's branch.
 
   A later session that adds rounds raises the round count and lowers neither figure, so this check never refuses it.
 - Otherwise allowed. A higher N `rule` that is not comparable with P's is allowed whatever its counts.

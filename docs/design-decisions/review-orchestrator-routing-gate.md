@@ -185,7 +185,7 @@ The shipped analyses cannot run the escape audit alone, because `review_rounds.p
 
 **Added 2026-12-23:** `REVIEW_ROUND_RULE` moved to 3, which credits some rounds opened on a detached `HEAD` to a branch (`docs/transcript-analysis.md`, "Detached-`HEAD` attribution"). The study reads rule-2 and rule-3 rows together.
 - A rule-2 row can lack such rounds and their cost. A PR with no other `code-review` round leaves the study.
-- When the rule-2 rows that stay in the study fall mostly in the off arm, both ratios move toward worse. When they fall mostly in the on arm, both move toward better. A PR that leaves the study can move them either way.
+- When the rule-2 rows that lack such rounds and stay in the study fall mostly in the off arm, both ratios move toward worse. When they fall mostly in the on arm, both move toward better. A PR that leaves the study can move them either way.
 - The run file counts the rule-2 rows of each arm. Once a look has closed, it counts them over the comparable PRs, the ones the ratios read, and until then over the eligible PRs.
 - A `routing-guard` capture written by a checkout without rule 3 was built without the same rounds, and `_CAPTURE_REVISION` did not move.
 
