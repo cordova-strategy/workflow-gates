@@ -48,8 +48,7 @@ jobs:
 
       # The gates need bash at the floor or newer, `timeout` and `sha256sum`.
       # They come from Homebrew's bash and coreutils, the two formulae `README.md` § "Requirements" tells a macOS user to install.
-      # Only those three are linked into the directory put first on PATH, because coreutils' whole gnubin directory would put GNU tools over the BSD ones this job exists to test against.
-      # Both formulae are unpinned, so the step prints the versions it got.
+      # Linking coreutils' whole gnubin directory would put GNU tools over the BSD ones this job exists to test against.
       - name: Install bash and coreutils
         run: |
           set -euo pipefail
@@ -93,7 +92,6 @@ jobs:
           gh --version
           sysctl -n hw.ncpu
 
-      # The serial pass runs even when the parallel pass fails, so one run reports both.
       # The deselected tests require what the Ubuntu setup of tests.yml's `test-slice` job provides, and none runs a gate hook:
       # - test_ci_git_equals_the_floor requires the git package that test-slice's pin-git step installs over the image's git.
       # - test_ci_bash_equals_the_floor requires the major.minor of the Ubuntu image's bash.

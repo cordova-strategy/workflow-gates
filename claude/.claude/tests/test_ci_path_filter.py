@@ -256,7 +256,6 @@ class TestDetectStepFailOpenSetsChanged:
 
     @pytest.mark.parametrize("failing_grep_flag", ["-E", "-vE"])
     def test_failing_grep_fails_the_step(self, tmp_path: Path, failing_grep_flag: str):
-        """Each case fails one of the two `grep` calls."""
         repo, base_sha, head_sha = init_ci_detect_step_test_repo(
             tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
         )
