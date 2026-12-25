@@ -8,7 +8,7 @@ paths:
 
 Google Shell Style Guide (2026-07) grounds the quoting, `[[ ]]`, and
 `set -e`/`(( ))` guidance below. `shellcheck`, `IFS= read -r`, `mktemp`
-portability, and `trap` composition are general shell-scripting practice, not
+use, and `trap` composition are general shell-scripting practice, not
 tied to a specific citation.
 
 - **These are bash conventions, not POSIX `sh`.** The `**/*.sh` glob matches
@@ -30,10 +30,10 @@ tied to a specific citation.
   between `[[` and `]]`."
 - **`IFS= read -r` for line-reading loops** — a bare `read` strips leading/
   trailing whitespace and mangles backslash escapes.
-- **`mktemp` for temp files, never a fixed path** (BSD/macOS `mktemp` needs a
-  template argument, e.g. `mktemp -t name`; GNU doesn't). Clean up with a
-  SINGLE `trap '...' EXIT` handler — a second `trap ... EXIT` silently
-  overwrites the first, so compose multiple cleanup actions into one.
+- **`mktemp` for temp files, never a fixed path** (e.g.
+  `mktemp "${TMPDIR:-/tmp}/name.XXXXXX"`). Clean up with a SINGLE
+  `trap '...' EXIT` handler — a second `trap ... EXIT` silently overwrites the
+  first, so compose multiple cleanup actions into one.
 - **`local` for all function-scoped variables** — an unset `local` leaks into
   or collides with the caller's scope.
 - **Never shadow a high-blast-radius environment variable with a test-scope
