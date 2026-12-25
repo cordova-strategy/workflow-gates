@@ -1,8 +1,6 @@
 """Helpers shared across the claude-skills/skills/tests test files.
 
 Keep this basename unique across every unpackaged test tree and pythonpath entry.
-The select-tests completeness scan parses only test_*.py, so a path constant
-added here needs its own selection test.
 """
 from __future__ import annotations
 
@@ -59,6 +57,35 @@ _CODE_REVIEW_SKILL_PATH = _skill_file("code-review")
 _PLAN_REVIEW_SKILL_PATH = _skill_file("plan-review")
 _ROUTING_MD_PATH = _skill_file("plan-review").parent / "ROUTING.md"
 _ROUTING_ROLES_HEADING = "## Reviewer roles"
+_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR = "- Always spawn `comment-discipline-reviewer`"
+
+
+def _plan_review_comment_discipline_spawn_text(routing_md_path: Path) -> str:
+    """The comment-discipline-reviewer spawn bullet in ROUTING.md, with its nested field bullets
+    and indented continuation paragraph.
+
+    An unindented continuation line ends the window, so a sentence added there
+    falls outside it.
+    """
+    lines = routing_md_path.read_text().splitlines()
+    start_index = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if line.startswith(_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR)
+        ),
+        None,
+    )
+    assert start_index is not None, (
+        f"{routing_md_path}: no line starts with "
+        f"{_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR!r}"
+    )
+    end_index = start_index + 1
+    while end_index < len(lines) and (
+        not lines[end_index].strip() or lines[end_index].startswith(" ")
+    ):
+        end_index += 1
+    return "\n".join(lines[start_index:end_index]).rstrip()
 
 
 def _all_skill_md_paths() -> list[Path]:

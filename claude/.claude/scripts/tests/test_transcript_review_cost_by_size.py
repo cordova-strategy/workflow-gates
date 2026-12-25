@@ -23,7 +23,6 @@ from ._pr_cost_helpers import (
 )
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
-# Module-level so test_select_tests.py's TestCrossDomainReadCompleteness sees this read.
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
 _TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
 _PR_COST_DOC = REPO_ROOT / "docs" / "pr-cost.md"

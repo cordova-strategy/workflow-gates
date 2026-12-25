@@ -6,8 +6,8 @@ goes to the owner-only run file the run publishes in `~/.local/state/routing-stu
 ledger rows so another machine's run can pool them.
 `docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule.
 
-Imports corpus, gh_cli, ledger_common, ledger_rounds, pr_cost_ledger, pricing, review_cost_by_size, review_rounds,
-routing_guard, and scope by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file comment
+for why.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from typing import NamedTuple
 from transcript_analysis import (
     corpus,
     gh_cli,
+    input_checks,
     ledger_common,
     ledger_rounds,
     pr_cost_ledger,
@@ -292,7 +293,7 @@ def _local_account_rows(account_roots: Sequence[Path], host: str, repo: str) -> 
         if outcome is routing_guard._OptInOutcome.NOT_OPTED_IN:
             continue
         if outcome is not routing_guard._OptInOutcome.OPTED_IN:
-            routing_guard._refuse(
+            input_checks.refuse(
                 f"{_COMMAND}: account-{ordinal}: the pr_cost_recording opt-in could not be read ({outcome.value})",
                 _EXIT_REFUSED,
             )
@@ -300,7 +301,7 @@ def _local_account_rows(account_roots: Sequence[Path], host: str, repo: str) -> 
             _AccountRows(ordinal, account_root.parent, _labelled_account_rows(account_root, ordinal, host, repo)),
         )
     if not account_rows:
-        routing_guard._refuse(_NO_ACCOUNT_OPTED_IN_MESSAGE, _EXIT_REFUSED)
+        input_checks.refuse(_NO_ACCOUNT_OPTED_IN_MESSAGE, _EXIT_REFUSED)
     return account_rows
 
 
@@ -357,12 +358,12 @@ def _read_pool_file(pool_arg: str, provenance_line: str) -> list[tuple[str, dict
     except (OSError, ValueError):
         data = None
     if data is None:
-        routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r} could not be read", _EXIT_REFUSED)
+        input_checks.refuse(f"{_COMMAND}: --pool {pool_arg!r} could not be read", _EXIT_REFUSED)
     try:
         return _parse_pool_bytes(data, provenance_line)
     except _PoolRefusal as refusal:
         reason = refusal.reason
-    routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r}: {reason}", _EXIT_REFUSED)
+    input_checks.refuse(f"{_COMMAND}: --pool {pool_arg!r}: {reason}", _EXIT_REFUSED)
 
 
 def _capture_key(row: Mapping) -> tuple[str, str, int, str, str]:
@@ -389,7 +390,7 @@ def _refuse_a_duplicate_corpus(
     if duplicated_index is None:
         return
     pool_arg = pool_args[duplicated_index - 1]
-    routing_guard._refuse(f"{_COMMAND}: --pool {pool_arg!r}: {_DUPLICATE_CORPUS_REFUSAL}", _EXIT_REFUSED)
+    input_checks.refuse(f"{_COMMAND}: --pool {pool_arg!r}: {_DUPLICATE_CORPUS_REFUSAL}", _EXIT_REFUSED)
 
 
 # --- exclusions and measures --------------------------------------------------
@@ -703,7 +704,7 @@ def _state_folder() -> Path:
     """Read from HOME itself, because a relative value would put the folder under the working directory."""
     home = os.environ.get("HOME", "")
     if not home or not Path(home).is_absolute():
-        routing_guard._refuse(_HOME_REFUSAL, _EXIT_REFUSED)
+        input_checks.refuse(_HOME_REFUSAL, _EXIT_REFUSED)
     return Path(home).joinpath(*_STATE_FOLDER_PARTS)
 
 
@@ -732,17 +733,17 @@ def _publish_run_file(state_folder: Path, run_file_name: str, text: str) -> None
         state_folder / run_file_name, text, _RUN_FILE_TEMP_PREFIX, _RUN_FILE_SUFFIX,
     )
     if outcome is not ledger_common._PublishOutcome.CREATED:
-        routing_guard._refuse(_run_file_publish_refusal(run_file_name), _EXIT_REFUSED)
+        input_checks.refuse(_run_file_publish_refusal(run_file_name), _EXIT_REFUSED)
 
 
 def _run(args: argparse.Namespace) -> None:
     state_folder = _state_folder()
     # This refusal runs before the first ledger read, so the ledger-path reader's own exit 1 stays unreachable.
     if pr_cost_ledger.pr_cost_ledger_path_overridden():
-        routing_guard._refuse(_LEDGER_PATH_REFUSAL, _EXIT_REFUSED)
+        input_checks.refuse(_LEDGER_PATH_REFUSAL, _EXIT_REFUSED)
     origin = gh_cli._origin_identity_at(routing_guard._CHECKOUT_ROOT)
     if origin is None:
-        routing_guard._refuse(_ORIGIN_UNRESOLVED_MESSAGE, _EXIT_REFUSED)
+        input_checks.refuse(_ORIGIN_UNRESOLVED_MESSAGE, _EXIT_REFUSED)
     host, repo = origin
     provenance_line = _provenance_line(host, repo)
 

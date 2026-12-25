@@ -14,8 +14,7 @@ every downstream repo regardless of that repo's own conventions. A
 repo-local pytest check has an existing precedent doing exactly this job
 for a different rule: `test_ticket_reference_discipline.py` already scans
 the tracked `.py`/`.sh` files under `claude/`, `claude-skills/` and
-`plugins/`, and carries its own `select-tests.py` exception so a scoped
-local run still selects it. This rule's check is
+`plugins/`, and `select-tests.py` runs it on every change. This rule's check is
 `claude/.claude/tests/test_code_file_size.py`, and its exception table is
 `code-file-size-exceptions.toml` at the repository root. The check covers
 every tracked `.py` and `.sh` file in the repository, `scripts/`, `evals/`
@@ -143,7 +142,7 @@ first and forcing an unreviewed guess at every exception row.
 - ruff, full rules list — <https://docs.astral.sh/ruff/rules/> — no rule addresses file length, file size, or line-count limits. Fetched 2026-09-25.
 - ShellCheck, wiki check index — <https://www.shellcheck.net/wiki/> — no rule addresses file length. Fetched 2026-09-25.
 - `CLAUDE.md` — "Plans in this repo affect all stow users" — why a hook is rejected in favor of a repo-local check.
-- `claude/.claude/hooks/tests/test_ticket_reference_discipline.py` and its `select-tests.py` exception — the existing precedent this check's mechanism follows.
+- `claude/.claude/hooks/tests/test_ticket_reference_discipline.py` — the existing precedent this check's mechanism follows.
 - `docs/reports/2026-11-19-code-file-size-offenders/findings.md` — the offender assessment, including `_lib.sh`'s size at its pin and the window and commit definitions.
 - `claude/.claude/hooks/_lib.sh` — `_lib_staged_length_gate` and its `NEW > LIMIT and NEW > OLD` rule, and the unbounded-grandfather-list failure mode being avoided.
 - `.claude/plans/code-file-size-splits.md` — child issue F's full design, the engineer's decisions (rows 43–46, 60–62), and G4's absence-of-evidence finding. Its per-file-issue lines and its premise about the existing gates are superseded by this record.

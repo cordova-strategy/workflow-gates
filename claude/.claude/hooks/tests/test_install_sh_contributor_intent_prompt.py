@@ -89,13 +89,13 @@ class TestPromptContributorIntent:
     def test_no_keeps_the_static_hint(self) -> None:
         result = _run_prompt_contributor_intent("n\n")
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Optional (contributors): run the hook test suite" in result.stdout
+        assert "Optional (contributors): set up the tests" in result.stdout
         assert "install-dev.sh" in result.stdout
 
     def test_bare_enter_defaults_to_the_static_hint(self) -> None:
         result = _run_prompt_contributor_intent("\n")
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Optional (contributors): run the hook test suite" in result.stdout
+        assert "Optional (contributors): set up the tests" in result.stdout
 
     def test_eof_does_not_abort_under_set_e(self) -> None:
         """`input=""` (no trailing newline) forces read's true-EOF path,
@@ -103,7 +103,7 @@ class TestPromptContributorIntent:
         unguarded read here would otherwise abort silently."""
         result = _run_prompt_contributor_intent("")
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Optional (contributors): run the hook test suite" in result.stdout
+        assert "Optional (contributors): set up the tests" in result.stdout
 
 
 class TestPromptContributorIntentWrapper:
@@ -114,7 +114,7 @@ class TestPromptContributorIntentWrapper:
         result = _run_prompt_contributor_intent_wrapper(stdin="")
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Optional (contributors): run the hook test suite" in result.stdout
+        assert "Optional (contributors): set up the tests" in result.stdout
 
 
 class TestCallSiteWiring:

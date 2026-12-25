@@ -20,7 +20,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, pricing, publication_scope, redaction, render, scope, session_pricing, subagent_mix
+from transcript_analysis import (
+    corpus,
+    input_checks,
+    pricing,
+    publication_scope,
+    redaction,
+    render,
+    scope,
+    session_pricing,
+    subagent_mix,
+)
 
 # ~4 chars/token, the estimate read-scope uses. A deliberate second pin rather than a shared constant, so
 # recalibrating one report's figures does not silently move the other's.
@@ -235,12 +245,8 @@ def _read_weight(event: _ReadEvent, weights: dict[str, float]) -> float:
     return event.tokens * (weights["cache_write_5m"] + event.remaining_turns * weights["cache_read"])
 
 
-def _is_line_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def _stored_offset(raw_offset: object) -> int | None:
-    return raw_offset if _is_line_count(raw_offset) else None
+    return raw_offset if input_checks.is_non_negative_integer(raw_offset) else None
 
 
 def _structured_read(record: dict, tool_result_count: int, call_path: str) -> _StructuredRead:
@@ -256,7 +262,7 @@ def _structured_read(record: dict, tool_result_count: int, call_path: str) -> _S
     if file_record.get("filePath") != call_path:
         return _StructuredRead(_STRUCTURED_FILE_PATH_MISMATCH)
     start_line, num_lines, total_lines = (file_record.get(key) for key in ("startLine", "numLines", "totalLines"))
-    if not all(_is_line_count(value) for value in (start_line, num_lines, total_lines)):
+    if not all(input_checks.is_non_negative_integer(value) for value in (start_line, num_lines, total_lines)):
         return _StructuredRead(_STRUCTURED_LINE_FIELD_INVALID)
     truncated_by_token_cap = file_record.get("truncatedByTokenCap", False)
     if not isinstance(truncated_by_token_cap, bool):

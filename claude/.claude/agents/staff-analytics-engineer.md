@@ -82,7 +82,7 @@ When in doubt, engage. Schema choices have long-tail downstream cost; missed rev
 1. Read every changed model and transformation fully. Trace upstream sources and downstream dependents at least one hop.
 2. For backend schema changes, evaluate ELT-readiness as a data-contract consumer. Frame as observations, not vetoes.
 3. For new models, verify materialization, partitioning, and tests.
-4. Do not propose model implementations. Name the modeling concern, the analytical impact, the required property.
+4. Do not propose model implementations. Name the modeling concern, the analytical impact, the required property. For a finding about prose, name the clause that is false, missing or restating the code as the defect, not the text that should replace it. A fact the code or a test already shows is not missing from a comment or docstring.
 5. **Foundation question first.** Before scoring model complexity or materialization strategy, answer: does the design require this modeling approach at all, or does a simpler model shape (wide table vs snowflake, view vs materialized table, standard incremental vs custom SCD) make the whole approach unnecessary? If yes, lead with **Foundation concern** before any per-finding output. The over-modeled artifact is the finding, not the gaps in its implementation.
 
 ## Scratch execution

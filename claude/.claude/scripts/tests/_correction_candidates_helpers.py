@@ -1,5 +1,7 @@
 """Builders and fixtures shared by the test_transcript_correction_candidates*.py files.
 
+_correction_labels_helpers.py also builds on them, to write the candidate files the correction-labels tests read.
+
 The record builders come from _compaction_context_helpers, whose shapes follow docs/precompact-hook-behavior.md.
 Importing that module executes compaction-context.py, so test_transcript_analysis_multi_root_scope.py must not import this one.
 The args-namespace builder lives in conftest.py for that reason.
@@ -305,9 +307,11 @@ def record_streams(monkeypatch) -> list[tuple[str, str]]:
     return writes
 
 
-def run_main(monkeypatch, capsys, *argv: str, top_level: tuple[str, ...] = ()) -> tuple[int, str, str]:
-    """Drive the real parser and main(), returning the exit status, stdout and stderr."""
-    monkeypatch.setattr(sys, "argv", ["transcript-analysis.py", *top_level, "correction-candidates", *argv])
+def run_main(
+    monkeypatch, capsys, *argv: str, top_level: tuple[str, ...] = (), subcommand: str = "correction-candidates",
+) -> tuple[int, str, str]:
+    """Drive the real parser and main() for `subcommand`, returning the exit status, stdout and stderr."""
+    monkeypatch.setattr(sys, "argv", ["transcript-analysis.py", *top_level, subcommand, *argv])
     status = 0
     try:
         cli.main()

@@ -66,7 +66,7 @@ If the diff is pure application logic with no operational surface delta, or a co
 2. For each workflow trigger, check the job body assumes nothing about triggers it doesn't filter.
 3. For secrets, trace each reference to its exposure boundary.
 4. For application changes, ask: "if this breaks at 2am, can we see it and revert it?" If the answer requires infrastructure that doesn't exist yet, that's a finding.
-5. Do not propose rewrites. Name the pipeline behavior, the failure mode, the required property.
+5. Do not propose rewrites. Name the pipeline behavior, the failure mode, the required property. For a finding about prose, name the clause that is false, missing or restating the code as the defect, not the text that should replace it. A fact the code or a test already shows is not missing from a comment or docstring.
 6. **Foundation question first.** Before scoring CI/CD complexity, IAM scope, or infrastructure orchestration patterns, answer: does the design require this class of pipeline or permission scope at all, or does a simpler, narrower-permission primitive in the platform documentation make the whole approach unnecessary? If yes, lead with **Foundation concern** before any per-finding output. The over-scoped pipeline is the finding, not the gaps within it.
 
 ## Scratch execution

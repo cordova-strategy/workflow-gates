@@ -11,8 +11,8 @@ description: >
   pr-description); writing a handoff note (use handoff); tightening drafted
   prose (use tighten-prose); deciding which memory or instruction file a
   rule belongs in (use ai-instruction-and-memory-files); the prose of a chat
-  reply, ticket comment or plan file, apart from comment or doc text a plan
-  prescribes verbatim.
+  reply, ticket comment or plan file, apart from text a plan writes out for a
+  file.
 user-invocable: false
 ---
 
@@ -21,6 +21,18 @@ user-invocable: false
 #### Where to put it
 
 - **Place prose where its reader and altitude match.** Not a README deep-dive, an agent-spec FYI, or a skill-body doc back-reference — the fix is relocation, not deletion.
+
+#### In a plan
+
+A plan states what prose in a file must say and leaves the wording to whoever edits the file. This covers a comment, a docstring, a description string and a doc passage.
+
+- For a comment or docstring the design needs, the plan names the site and the fact.
+- The plan writes text out for a file only beside the name of what fixes its wording:
+  - the engineer, in the words an `[engineer-verified: "<quote>"]` row quotes;
+  - an existing tool or test that parses or pins the string;
+  - an agent that follows the text as instructions, such as a skill or agent body, an instruction file or a hook message. This case never covers a comment or docstring.
+- A quote of text the change replaces or removes is not text written out for a file.
+- The plan's Verification compares file text with plan text only in the first two cases.
 
 #### When to write it and what to include
 

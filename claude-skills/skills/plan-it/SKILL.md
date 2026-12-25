@@ -111,7 +111,7 @@ Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to t
 
 `claude/.claude/agents/plan-architect.md` § "Design principles" governs how the approach is chosen; the rules below govern what the plan records. Consult `code-review`, `test-conventions`, `verify-sources`, and `ai-instruction-and-memory-files` if their domains are implicated.
 
-**Comment-content discipline.** When a plan prescribes a comment or docstring verbatim, prescribe the durable one-line fact only — the plan's own rationale belongs in the commit message and PR body, per `durable-text`.
+**No file prose in plans.** A plan states what prose in a file must say, never its wording, except as `durable-text/SKILL.md` § "In a plan" allows.
 
 **Name the dispatch split.** Implementation of an approved plan is
 delegated to `code-writer` per phase by default (`subagent-delegation`);

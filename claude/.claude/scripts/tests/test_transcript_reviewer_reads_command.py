@@ -11,6 +11,7 @@ import pytest
 from helpers import REPO_ROOT
 from transcript_analysis import cli, pricing, publication_scope, reviewer_reads, scope
 
+from ._publication_scope_helpers import scope_header
 from ._read_cost_helpers import _PROJECT_SLUG, _TRACKED_AGENT_TYPE
 from ._review_round_corpus_helpers import _LEAK_SENTINEL_PREFIX, _leak_sentinel
 from ._reviewer_reads_helpers import (
@@ -151,9 +152,8 @@ class TestReport:
         stub_repo_tracked_agent_types()
         args, _calls = _reviewer_reads_args(monkeypatch)
 
-        assert _report_text(args, fake_projects, capsys).splitlines()[0] == (
-            "REVIEWER READS SOURCES (this repo (1 project dirs); reads one account (the active account),"
-            " the working directory's repository only; ~/.claude/transcript-config-dirs not consulted)"
+        assert _report_text(args, fake_projects, capsys).splitlines()[0] == scope_header(
+            "reviewer-reads", "this repo (1 project dirs)",
         )
 
     def test_unresolvable_config_dir_exits_2_with_one_reviewer_reads_stderr_line_and_no_stdout(

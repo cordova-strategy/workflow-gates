@@ -11,6 +11,7 @@ import pytest
 from helpers import SLUG_PAIRS
 from transcript_analysis import buckets, corpus, cost, scope, skill_invocation
 
+from ._root_count_helpers import CONFIG_DIRS_LABEL, ROOT_NOTE_NO_DECLARED_FILE, ROOT_NOTE_UNREADABLE
 from .conftest import (
     _NO_TRANSCRIPTS_MARKER,
     _PROJ_LABEL_PREFIX,
@@ -428,14 +429,11 @@ class TestResolveProjectScope:
 
         buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
         out_repo = capsys.readouterr().out
-        assert (
-            "BUCKETS SOURCES (this repo (1 project dirs); "
-            "1 root (no ~/.claude/transcript-config-dirs declared))"
-        ) in out_repo
+        assert f"BUCKETS SOURCES (this repo (1 project dirs); {ROOT_NOTE_NO_DECLARED_FILE})" in out_repo
 
         buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": False, "branches": None})())
         out_glob = capsys.readouterr().out
-        assert "BUCKETS SOURCES (*; 1 root (no ~/.claude/transcript-config-dirs declared))" in out_glob
+        assert f"BUCKETS SOURCES (*; {ROOT_NOTE_NO_DECLARED_FILE})" in out_glob
 
 
 class TestPathToProjectSlug:
@@ -922,9 +920,7 @@ class TestResolvedScopeHeaderDirectUnit:
 
     def test_one_root_states_no_declared_roots_file(self, tmp_path):
         header = scope._resolved_scope_header("buckets", "*", [tmp_path / "acct-a" / "projects"])
-        assert header == (
-            "BUCKETS SOURCES (*; 1 root (no ~/.claude/transcript-config-dirs declared))"
-        )
+        assert header == f"BUCKETS SOURCES (*; {ROOT_NOTE_NO_DECLARED_FILE})"
 
     def test_n_roots_states_the_count(self, tmp_path):
         roots = [
@@ -944,9 +940,7 @@ class TestRootCountDescDirectUnit:
 
     def test_one_root_absent_roots_file_states_no_declared_roots_file(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "does-not-exist"))
-        assert scope._root_count_desc([tmp_path / "acct-a" / "projects"]) == (
-            "1 root (no ~/.claude/transcript-config-dirs declared)"
-        )
+        assert scope._root_count_desc([tmp_path / "acct-a" / "projects"]) == ROOT_NOTE_NO_DECLARED_FILE
 
     def test_one_root_present_but_additive_nothing_does_not_claim_undeclared(self, tmp_path, monkeypatch):
         """The populated-but-additive-nothing case: the roots file exists
@@ -956,8 +950,8 @@ class TestRootCountDescDirectUnit:
         roots_file.write_text("# just a comment\n")
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
         desc = scope._root_count_desc([tmp_path / "acct-a" / "projects"])
-        assert "no ~/.claude/transcript-config-dirs declared" not in desc
-        assert "~/.claude/transcript-config-dirs" in desc
+        assert f"no {CONFIG_DIRS_LABEL} declared" not in desc
+        assert CONFIG_DIRS_LABEL in desc
 
     def test_one_root_unreadable_roots_file_states_unreadable_not_declared(self, tmp_path, monkeypatch):
         """A directory at the roots-file path raises OSError on read --
@@ -970,9 +964,7 @@ class TestRootCountDescDirectUnit:
         roots_file_as_dir = tmp_path / "roots-is-a-directory"
         roots_file_as_dir.mkdir()
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file_as_dir))
-        assert scope._root_count_desc([tmp_path / "acct-a" / "projects"]) == (
-            "1 root (~/.claude/transcript-config-dirs present but unreadable)"
-        )
+        assert scope._root_count_desc([tmp_path / "acct-a" / "projects"]) == ROOT_NOTE_UNREADABLE
 
     def test_multi_root_never_names_the_roots_file(self, tmp_path, monkeypatch):
         """Extra roots may come from --config-dir, not only a declared-roots
@@ -980,7 +972,7 @@ class TestRootCountDescDirectUnit:
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(tmp_path / "does-not-exist"))
         roots = [tmp_path / "acct-a" / "projects", tmp_path / "acct-b" / "projects"]
         assert scope._root_count_desc(roots) == "2 roots"
-        assert "transcript-config-dirs" not in scope._root_count_desc(roots)
+        assert CONFIG_DIRS_LABEL.removeprefix("~/.claude/") not in scope._root_count_desc(roots)
 
 
 class TestAddProjectScopeArgsThisRepoHelp:

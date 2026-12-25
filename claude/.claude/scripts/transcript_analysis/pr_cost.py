@@ -11,6 +11,7 @@ import argparse
 import copy
 import fcntl
 import fnmatch
+import functools
 import json
 import re
 import subprocess
@@ -26,6 +27,7 @@ from transcript_analysis import (
     corpus,
     cost,
     gh_cli,
+    input_checks,
     ledger_common,
     ledger_rounds,
     pr_cost_ledger,
@@ -66,7 +68,6 @@ _DEFAULT_PR_COST_RISK_SURFACE_GLOBS: tuple[str, ...] = (
 _PR_COST_TEST_FILE_RE = re.compile(
     r"(^|/)tests?/|(^|/)test_[^/]+\.py$|_test\.py$|\.test\.[jt]sx?$|\.spec\.[jt]sx?$"
 )
-
 
 _GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
@@ -161,7 +162,7 @@ def _direct_headref_matches(branch: str, merged_prs: Sequence[dict]) -> list[dic
 def _require_well_formed_merged_prs(merged_prs: object) -> None:
     """Exits 1, as gh_cli's unparseable-JSON exit does, because discovery has no per-row result to degrade into."""
     if not isinstance(merged_prs, list) or not all(
-        isinstance(pr, dict) and type(pr.get("number")) is int and isinstance(pr.get("headRefName"), str)
+        isinstance(pr, dict) and input_checks.is_integer(pr.get("number")) and isinstance(pr.get("headRefName"), str)
         and isinstance(pr.get("mergedAt"), str) and isinstance(pr.get("isCrossRepository"), bool) for pr in merged_prs
     ):
         print(
@@ -741,6 +742,27 @@ def _print_already_captured(pr_number: int, machine_identity: str, captured_scop
     )
 
 
+def _skip_unrecordable_pr(
+    pr: dict, row_status: str, *, agg: dict | None, existing_rows: list[dict], corpus_host: str, pinned_repo: str,
+    machine_identity: str, force: bool, window_days: float, now: datetime, exit_on_skip: bool,
+) -> bool:
+    if not _pr_cost_asof_window_ok(pr["mergedAt"], window_days, now):
+        message = f"pr-cost:   PR #{pr['number']} merged too recently (as-of window is {window_days:g}d)"
+        if exit_on_skip:
+            print(f"{message} -- refusing", file=sys.stderr)
+            sys.exit(1)
+        print(f"{message} -- skipped", file=sys.stderr)
+        return True
+    # A hint only: the check under the ledger lock stays authoritative and catches a concurrent --record's later row.
+    hint_row = pr_cost_ledger._latest_pr_cost_row(existing_rows, corpus_host, pinned_repo, pr["number"], machine_identity)
+    if hint_row is None or force or _reproduces_older_rule_row(hint_row, agg, row_status):
+        return False
+    _print_already_captured(pr["number"], machine_identity, hint_row["capture_scope"])
+    if exit_on_skip:
+        sys.exit(1)
+    return True
+
+
 def cmd_pr_cost(args: argparse.Namespace) -> None:
     """CLI entry point for the pr-cost subcommand.
 
@@ -840,7 +862,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     )
 
     if force and target_pr is None:
-        print("pr-cost: --force requires --pr (a correction targets exactly one PR)", file=sys.stderr)
+        print("pr-cost: --force requires --pr (with --record, --pr N selects PR N's head branch)", file=sys.stderr)
         sys.exit(1)
     # Precedes the format check below, because --record's machine identity
     # is generated, never operator-supplied. Firing first avoids giving a
@@ -1131,6 +1153,17 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 )
                 continue
 
+            skip_unrecordable = functools.partial(
+                _skip_unrecordable_pr, agg=branch_totals.get(branch), existing_rows=existing_rows,
+                corpus_host=corpus_host, pinned_repo=pinned_repo, machine_identity=machine_identity, force=force,
+                window_days=window_days, now=now, exit_on_skip=target_pr is not None and not all_accounts,
+            )
+            # This skips no PR that the `gh pr view` call could make recordable.
+            # A sole joinable PR is always the one the branch resolves to.
+            # Passing the ok status skips no more than any other status would.
+            if len(joinable_matches) == 1 and skip_unrecordable(joinable_matches[0], pr_cost_ledger._PR_COST_STATUS_OK):
+                continue
+
             enrichment_by_pr_number: dict[int, dict] = {}
             degraded_status_by_pr_number: dict[int, str] = {}
             for pr in joinable_matches:
@@ -1162,28 +1195,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 resolved_pr["number"], pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
             )
 
-            if not _pr_cost_asof_window_ok(resolved_pr["mergedAt"], window_days, now):
-                message = (
-                    f"pr-cost:   PR #{resolved_pr['number']} merged too recently"
-                    f" (as-of window is {window_days:g}d)"
-                )
-                if target_pr is not None and not all_accounts:
-                    print(f"{message} -- refusing", file=sys.stderr)
-                    sys.exit(1)
-                print(f"{message} -- skipped", file=sys.stderr)
-                continue
-
-            # A hint only: the locked check below stays authoritative, so a row a concurrent --record appended since is
-            # still caught.
-            hint_row = pr_cost_ledger._latest_pr_cost_row(
-                existing_rows, corpus_host, pinned_repo, resolved_pr["number"], machine_identity
-            )
-            if hint_row is not None and not (
-                force or _reproduces_older_rule_row(hint_row, branch_totals.get(branch), row_status)
-            ):
-                _print_already_captured(resolved_pr["number"], machine_identity, hint_row["capture_scope"])
-                if target_pr is not None and not all_accounts:
-                    sys.exit(1)
+            if skip_unrecordable(resolved_pr, row_status):
                 continue
             # The round pass can outlast the ledger lock timeout, so it runs here, before the per-branch lock.
             if branch in branch_totals:
@@ -1418,7 +1430,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
     )
     p_pr_cost.add_argument(
         "--pr", type=int, metavar="N",
-        help="Target exactly one PR number instead of every branch with local corpus activity.",
+        help="With --record, select PR N's head branch instead of every branch with local corpus activity. Read mode ignores it.",
     )
     p_pr_cost.add_argument(
         "--machine-label", metavar="LABEL",

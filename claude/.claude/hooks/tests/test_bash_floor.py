@@ -36,15 +36,14 @@ from typing import NamedTuple
 import pytest
 from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, heading_texts, normalize_heading
 
+from ._bash_floor_copies import CONFIG_SH as _CONFIG_SH
+from ._bash_floor_copies import FLOOR_COPIES, PLUGIN_LIBS
 from .test_shell_dialect import _shipped_shell_files
 
 _BASH = shutil.which("bash") or "bash"
 
-_CONFIG_SH = HOOKS_DIR / "_config.sh"
 _INSTALL_SH = REPO_ROOT / "install.sh"
-_PLUGIN_LIBS = sorted((REPO_ROOT / "plugins").glob("*/hooks/_lib.sh"))
-_FLOOR_COPIES = [_CONFIG_SH, *_PLUGIN_LIBS]
-_FLOOR_COPY_PARAMS = [pytest.param(path, id=str(path.relative_to(REPO_ROOT))) for path in _FLOOR_COPIES]
+_FLOOR_COPY_PARAMS = [pytest.param(path, id=str(path.relative_to(REPO_ROOT))) for path in FLOOR_COPIES]
 
 _EXPECTED_PLUGINS_WITH_A_FLOOR_COPY = frozenset({"skill-management", "npm-semver", "plugin-semver", "lovable-cloud"})
 
@@ -165,7 +164,7 @@ requires_sub_floor_bash = pytest.mark.skipif(
 
 class TestFloorCopyDiscovery:
     def test_every_hook_bearing_plugin_has_a_floor_copy(self) -> None:
-        plugins_with_a_copy = {path.parent.parent.name for path in _PLUGIN_LIBS}
+        plugins_with_a_copy = {path.parent.parent.name for path in PLUGIN_LIBS}
         assert plugins_with_a_copy == _EXPECTED_PLUGINS_WITH_A_FLOOR_COPY
 
 
@@ -219,7 +218,7 @@ class TestCopyParity:
         assert "_bash_version_meets_floor ()" in result.stdout, f"{path} does not define the predicate"
         return result.stdout
 
-    @pytest.mark.parametrize("plugin_lib", [pytest.param(p, id=p.parent.parent.name) for p in _PLUGIN_LIBS])
+    @pytest.mark.parametrize("plugin_lib", [pytest.param(p, id=p.parent.parent.name) for p in PLUGIN_LIBS])
     def test_constants_and_predicate_match_config_sh(self, plugin_lib: Path) -> None:
         assert self._sourced_definition(plugin_lib) == self._sourced_definition(_CONFIG_SH), (
             f"{plugin_lib.relative_to(REPO_ROOT)} diverges from {_CONFIG_SH.relative_to(REPO_ROOT)} "
@@ -281,7 +280,7 @@ class TestPlacement:
         assert "claude/.claude/hooks/_lib.sh" in corpus
 
     def test_no_other_shipped_file_defines_the_floor(self) -> None:
-        definition_files = {str(path.relative_to(REPO_ROOT)) for path in _FLOOR_COPIES}
+        definition_files = {str(path.relative_to(REPO_ROOT)) for path in FLOOR_COPIES}
         definers = [
             rel_path
             for rel_path in _shipped_shell_files()
