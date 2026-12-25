@@ -902,8 +902,8 @@ class TestCostMultiRootReport:
 
         cost._cost_report(args, date(2026, 8, 2), roots=[root])
         out = capsys.readouterr().out
-        assert "cost: account-1: scanned 1 transcripts, 0 skipped (unreadable)" in out
-        assert "no transcripts found for this scope" not in out
+        assert f"cost: account-1: {_scan_counts(1)}" in out
+        assert f"{_NO_TRANSCRIPTS_MARKER} for this scope" not in out
 
     def test_permission_error_while_scanning_root_caught_and_reported_per_root(
         self, tmp_path, capsys

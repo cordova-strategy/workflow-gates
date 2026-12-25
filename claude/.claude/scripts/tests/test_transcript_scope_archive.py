@@ -192,6 +192,8 @@ _ARCHIVE_ONLY_SLUG = "-home-user-archiveonly-slug"
 _UNMATCHED_SLUG = "-home-user-unmatched"
 _MAIN_SLUG = scope._path_to_project_slug("/srv/checkouts/repo")
 _REMOVED_SLUG = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/gone")
+# Outside the main checkout's worktrees directory, so only the listed slugs admit it.
+_LIVE_WORKTREE_SLUG = scope._path_to_project_slug("/srv/checkouts/repo-feature")
 
 
 class TestScopeBranches:
@@ -296,6 +298,25 @@ class TestScopeBranches:
 
         assert {marker for _path, records in session_iter for marker in _markers(records)} == {"live", "archived"}
         assert label == this_repo_scope_label(live=0, unlisted=2)
+
+    @pytest.mark.parametrize(
+        ("live_directory_on_disk", "expected_live"), [(False, 1), (True, 2)], ids=["archive-only", "also-on-disk"],
+    )
+    def test_this_repo_counts_an_archived_live_worktree_slug_as_live_with_or_without_a_live_directory(
+        self, tmp_path, monkeypatch, live_directory_on_disk, expected_live,
+    ):
+        config_dir = make_config_dir(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_archive_file(home, config_dir, f"{_LIVE_WORKTREE_SLUG}/archived-session.jsonl", _marked("archived"))
+        if live_directory_on_disk:
+            write_live_session(config_dir, _LIVE_WORKTREE_SLUG, "live-session", _marked("live"))
+        args = argparse.Namespace(
+            this_repo=True, projects=None, _this_repo_slugs=[_MAIN_SLUG, _LIVE_WORKTREE_SLUG],
+        )
+
+        _session_iter, label = scope._resolve_project_scope(args, "test", roots=[config_dir / "projects"])
+
+        assert label == this_repo_scope_label(live=expected_live, unlisted=0)
 
     def test_this_repo_refuses_on_an_unmounted_archive_before_listing_or_reading_any_root(
         self, tmp_path, monkeypatch, capsys,
@@ -446,3 +467,11 @@ class TestScanRootTranscriptsCountsArchive:
             counts = scope._scan_root_transcripts(root, "-slug-[ab]")
 
         assert counts == (2, 0)
+
+    def test_a_slug_selection_counts_a_removed_worktree_that_only_the_archive_holds(self, tmp_path, monkeypatch):
+        config_dir, root = self._root(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_live_session(config_dir, _MAIN_SLUG, "live-session", _marked("live"))
+        write_archive_file(home, config_dir, f"{_REMOVED_SLUG}/gone-session.jsonl", _marked("gone"))
+
+        assert scope._scan_root_transcripts(root, "*", slugs=[_MAIN_SLUG]) == (2, 0)

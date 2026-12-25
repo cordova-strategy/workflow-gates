@@ -12,6 +12,7 @@ from ._transcript_archive_helpers import (
     beside_name,
     build_archive_home,
     make_config_dir,
+    spy_on_parsed_reads,
     write_archive_file,
     write_live_session,
 )
@@ -68,24 +69,19 @@ def _force_every_session_to_be_parsed(monkeypatch) -> None:
 
 
 class _ReadSpies:
-    """`parsed` sees every `corpus._parse_jsonl_records` call. `read` sees only `_iter_project_dir_sessions`'
-    reads, which `_build_redact_map`'s own parse of every directory cannot satisfy."""
+    """`parsed` sees every `corpus._parse_jsonl_records` call. `read` sees only `scope`'s own
+    `_read_session_file_partitioned` calls, live and archived. `_build_redact_map` reads live sessions
+    through `corpus`, so it never puts a live session's path in `read`."""
 
     def __init__(self, monkeypatch) -> None:
-        self.parsed: list[Path] = []
+        self.parsed = spy_on_parsed_reads(monkeypatch)
         self.read: list[Path] = []
-        real_parse = corpus._parse_jsonl_records
         real_read = scope._read_session_file_partitioned
-
-        def spy_parse(jsonl):
-            self.parsed.append(jsonl)
-            return real_parse(jsonl)
 
         def spy_read(jsonl, include_subagents):
             self.read.append(jsonl)
             return real_read(jsonl, include_subagents)
 
-        monkeypatch.setattr(corpus, "_parse_jsonl_records", spy_parse)
         monkeypatch.setattr(scope, "_read_session_file_partitioned", spy_read)
 
 

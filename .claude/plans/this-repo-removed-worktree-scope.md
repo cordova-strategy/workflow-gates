@@ -746,6 +746,26 @@ The edits:
     - The option description said the reuse makes a visible change, from a raise to an absent subagents directory. That wording was the session's, not the engineer's, and it does not hold on the repo's Python floor.
     - README.md:115 sets the floor at Python 3.14. There `Path.is_dir()` returns False on an `OSError` rather than raising, so the old bare call never raised, and the reuse changes no behavior. `[verified: README.md:115]` for the floor; the `is_dir()` behavior rests on the round-15 backend plan review's read of the 3.14 standard library and the round-15 product plan review's scratch run on 3.14.10.
     - The CHANGELOG therefore carries no line about an `is_dir()` raise (Critical files' sessions.py entry).
+114. `claude/.claude/scripts/transcript_analysis/pr_cost.py`, `claude/.claude/scripts/tests/test_transcript_scope_archive.py` and `claude-skills/skills/transcript-analysis/SKILL.md` join this plan's Critical files. `[engineer-verified: "Yes, keep all three (Recommended)"]`, the label selected when asked whether the round-84 fixes may keep editing those three files, which Critical files did not name (the plan's Out of scope also says SKILL.md is not edited). The tag covers only those three files. The option description was the session's wording, not the engineer's.
+115. The 14 branch-edited files listed below join this plan's Critical files, and two branch edits to `docs/private-project-redaction.md` are recorded as part of the branch. `[engineer-verified: "Keep everything (Recommended)"]`, the label selected when asked whether the plan should record both as part of the branch. The question set the two doc edits beside row 29's "Leave the doc alone". The tag covers only keeping those 14 files and those two doc edits in the plan. The option description was the session's proposal, not the engineer's words. `anchors: root`
+    - The files:
+      - `claude-skills/skills/transcript-narrative/SKILL.md`
+      - `docs/pr-cost.md`
+      - `code-file-size-exceptions.toml`
+      - `claude/.claude/scripts/transcript_analysis/cwd_scope.py`
+      - `claude-skills/skills/tests/test_pr_lifecycle_skills.py`
+      - `claude-skills/skills/tests/test_ready_for_review_skill.py`
+      - `claude/.claude/scripts/tests/_transcript_archive_helpers.py`
+      - `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
+      - `claude/.claude/scripts/tests/test_transcript_cost_ancestor_sessions.py`
+      - `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py`
+      - `claude/.claude/scripts/tests/test_transcript_publication_scope.py`
+      - `claude/.claude/scripts/tests/test_transcript_reviewer_reads_command.py`
+      - `claude/.claude/scripts/tests/test_transcript_scope_ancestor_sessions.py`
+      - `claude/.claude/scripts/tests/test_transcript_skill_reinjection.py`
+    - The two doc edits are the archive paragraph (:233-237) and the test-pin paragraph (:285-296). Critical files says what each one changes.
+    - Row 29's "stays unchanged" therefore no longer holds for those two paragraphs. Its quote stays as recorded. Neither edit names the foreign-clone residual that row 29's question was about, though the archive paragraph points to the list of over-inclusions. `[verified: read of both paragraphs; Grep for "clone|over-inclusion" over that doc]`
+    - The section-premise edit to the same doc (Critical files' incidental edits) was not part of the question, so this answer does not cover it.
 
 **Mechanisms:**
 - M1: the rule in scope.py. `anchors: root, G1, G3, row8, row9, row20, row30, row35, row36`. Lighter primitives checked:
@@ -1047,6 +1067,40 @@ This plan's conftest.py line numbers are at HEAD. The working tree removed 18 li
 **Round-15 code-review fixes for sessions.py's reuse** (row 113). The session makes these with the rest of the round-15 code-review fixes, outside dispatches 1 and 2:
 - `claude/.claude/scripts/tests/test_transcript_sessions.py` gains one pin: `sessions --paths --include-subagents` prints, for each session, the main file and then exactly `corpus._session_source_files(jsonl, True)[1:]`.
 - The two stale comments name `_session_source_files`, where `subagent_dir` now lives: `claude/.claude/scripts/transcript_analysis/scope.py:435-436` and `claude/.claude/scripts/transcript_analysis/corpus.py:138-139`.
+
+**Round-84 code-review fixes.** Round 84 is the review ledger's number for the cumulative code review these fixes answer. Row 114 adds the first three files to this list. The last two are already on it:
+- `claude/.claude/scripts/transcript_analysis/pr_cost.py`: the subparser's `help=` and `projects_help` reuse `scope._THIS_REPO_SCOPE_HELP` (row 114).
+- `claude/.claude/scripts/tests/test_transcript_scope_archive.py`: allow-side pins for archive-held directories in the scan count and the header split (row 114).
+- `claude-skills/skills/transcript-analysis/SKILL.md`: the `--this-repo` bullet states the removed-worktree bound (row 114).
+- `claude/.claude/scripts/tests/test_transcript_analysis_branch_prefilter.py`: its parse spy reuses `spy_on_parsed_reads` from `_transcript_archive_helpers.py`, in place of a local copy.
+- `claude/.claude/scripts/tests/test_transcript_cost.py`: `test_this_repo_scan_count_includes_an_unlisted_worktree_dir` builds its two expected strings from conftest.py's `_scan_counts` and `_NO_TRANSCRIPTS_MARKER`, in place of hand-typed text.
+
+**Branch files added by row 115.** Every edit below is already on the branch.
+- Production: `claude/.claude/scripts/transcript_analysis/cwd_scope.py` loses `AncestorCwdScope.filtered_names`. scope.py's `_ancestor_filtered_names` (scope.py:578) replaces it, so a directory name the admission rule admits is read whole, not under the ancestor `cwd` filter.
+- Skill: `claude-skills/skills/transcript-narrative/SKILL.md`:
+  - Its scope sentence defers to "Scoping to this repo" for what `--this-repo` admits.
+  - The case study must say when a returned path was not read in full.
+  - The pre-write scan covers everything the skill writes or returns, and looks for another repository's content too.
+- Docs: `docs/pr-cost.md`:
+  - The `repo` capture scope defers to "Scoping to this repo" for what it reads.
+  - Its mentions of the scope header follow the new label.
+  - The diagnosis of a failed review-round pass uses `review-round-cost --this-repo`, which now reads the same scope.
+  - A new section says which rows recorded with `--this-repo` are not comparable, and which columns that affects.
+- Docs: `docs/private-project-redaction.md`, two edits beside the section-premise edit under "Incidental edits":
+  - The archive paragraph (:233-237) says the two PR-block calls read the archive under the slugs `--this-repo` admits, removed worktrees' included, and points to the over-inclusions. main's text named only current worktrees, which this change makes false.
+  - The test-pin paragraph (:285-296) narrows what the corpus test is said to prove, from another slug's sessions to an unrelated slug's, because the calls now read a removed worktree's sessions. It names the matcher's test table in test_transcript_scope_worktree_admission.py as the pin for near-miss slugs.
+- Config: `code-file-size-exceptions.toml` gains an entry for test_ready_for_review_skill.py and new ceilings for ten files whose length this branch changes.
+- Skill tests, which hold the pins this plan places in test_skills.py:
+  - `claude-skills/skills/tests/test_pr_lifecycle_skills.py`: pr-description's call ceiling, wait, re-run and exit-3 kill case.
+  - `claude-skills/skills/tests/test_ready_for_review_skill.py`: the same for ready-for-review step 4's two calls, with the halt and standing-finding rules.
+- Script tests:
+  - `claude/.claude/scripts/tests/_transcript_archive_helpers.py`: `this_repo_scope_label(live, unlisted)` replaces the helper for the removed-worktrees label.
+  - `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`: the corpus test expects a removed worktree's live and archived sessions among the parsed reads.
+  - `claude/.claude/scripts/tests/test_transcript_cost_ancestor_sessions.py`: two tests of the no-priced-turns warning for a session above the repo, with the branch prefilter on.
+  - `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py`: drops its assertion on the `include_removed_worktrees` keyword, which no longer exists.
+  - `claude/.claude/scripts/tests/test_transcript_publication_scope.py` and `claude/.claude/scripts/tests/test_transcript_skill_reinjection.py`: the expected headers take the new label.
+  - `claude/.claude/scripts/tests/test_transcript_reviewer_reads_command.py`: the expected headers take the new label. A new test pins that a removed worktree's reviewer window is counted while only a listed worktree's ledger file is read.
+  - `claude/.claude/scripts/tests/test_transcript_scope_ancestor_sessions.py`: `TestAncestorFilteredNames` pins `_ancestor_filtered_names`, and one call drops the `include_removed_worktrees` keyword.
 
 **Tests in the tree that no other line of this plan names**, already landed:
 - test_transcript_corpus.py:444, `test_a_bare_string_is_rejected_rather_than_read_as_single_character_names`, which pins M9's bare-`str` `TypeError`.
@@ -1371,9 +1425,9 @@ After each script's completion notification, the session (row 84):
 - **Printing the counts in the two `pr-cost-section.sh` blocks.** Neither command prints a count today, and printing one reopens the block's redaction bar (row 108). The rewritten docs :71 says which `cost --summary` figure the widening moves whatever the filters (cost.py:323). Row 108 holds the #1202 ask that this bullet and the one above leave unmet.
 - **A removed worktree that lived outside `<main>/.claude/worktrees/`, and a session started in a subdirectory of a worktree outside it.** No slug pattern ties either to this repo (row 9). The only route to either is an explicit `--projects` glob built from that path's own slug, as the rewritten docs :61 and :68 say. The engineer accepted the removed-worktree case as a documented gap under `Closes #1202` (row 105).
 - **Sessions started in a main-checkout subdirectory.** Their slugs extend the main checkout's slug with no infix, as a sibling `<repo>-fork`'s does (docs/transcript-analysis.md:67). The `--git-common-dir` glob at docs/transcript-analysis.md:61-67 stays their documented route.
-- **`docs/private-project-redaction.md`'s pre-clearance paragraph**, by the engineer's choice (row 29). The PR description states the foreign-clone residual instead.
+- **`docs/private-project-redaction.md`'s pre-clearance paragraph**, by the engineer's choice (row 29). The PR description states the foreign-clone residual instead. — superseded by row 115: the exclusion, for the archive paragraph (:233-237) and the test-pin paragraph (:285-296) only, which this plan now records as edited.
 - **Rewording the per-subcommand `--this-repo` flag bullets beyond dropping "by identity".** The sweep under "Code-review round 1 additions" changes only that clause and adds the pointer to "Scoping to this repo".
-- **Scope statements in files this change does not otherwise edit.** `claude-skills/skills/transcript-analysis/SKILL.md:108` makes only the account-scope claim, which stays true. Its :107 already defers to "Scoping to this repo" for what `--this-repo` admits. Editing it would add a file beyond the sets of rows 39 to 41. `sessions.py` and the two evals miner files now defer to "Scoping to this repo" in this diff (sessions.py:20-23, mine_review_rounds.py:47-48, run_review_bench.py:2085-2086).
+- **Scope statements in files this change does not otherwise edit.** `claude-skills/skills/transcript-analysis/SKILL.md:108` makes only the account-scope claim, which stays true. Its :107 already defers to "Scoping to this repo" for what `--this-repo` admits. Editing it would add a file beyond the sets of rows 39 to 41. `sessions.py` and the two evals miner files now defer to "Scoping to this repo" in this diff (sessions.py:20-23, mine_review_rounds.py:47-48, run_review_bench.py:2085-2086). — superseded by row 114: the exclusion of `claude-skills/skills/transcript-analysis/SKILL.md`, whose `--this-repo` bullet this plan now edits.
 - **`run_in_background` for either wrapper.** M13 already waits for a call the harness moves to the background (row 90). `run_in_background` would make every call a wait, including the common one that finishes under the ceiling. period-cost-report/SKILL.md:27, the repo's precedent, says "Do not use `run_in_background`" (row 53). Verification's measurement scripts use it, because no skill runs them and their wait holds up no PR (row 103).
 - **cost.py:499 and :826's `?`**, which key cost's own exclusions table. No `--branches` filter matches an unattributed record in `cost` (cost.py:825), so the prefilter does not depend on that key, and it stays a literal (row 95).
 - **Timeout guidance for other skills' foreground `--this-repo` calls**, in `review-loop-cost-audit`, `error-mode-analysis` and `transcript-narrative`. Each runs `--this-repo` commands and names no `timeout` or `run_in_background` (verified: Grep). M13 covers only the two per-PR wrappers, no step measures those skills' calls, and the widening lengthens them too (row 10).

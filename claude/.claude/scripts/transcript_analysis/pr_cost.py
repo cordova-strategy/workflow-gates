@@ -1388,7 +1388,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         "pr-cost",
         help=(
             "Per-PR AI-tooling dollar cost, joined against PR size/rework/review-surface via"
-            " gh. Default: list uncaptured merged PRs with activity in this repo's worktrees, removed ones included."
+            f" gh. Default: list uncaptured merged PRs with activity in {scope._THIS_REPO_SCOPE_HELP}."
             " --record durably appends one row per captured PR to the pr-cost ledger (see"
             " PR_COST_LEDGER_PATH). Always redacted -- no --no-redact escape hatch. Requires gh."
         ),
@@ -1398,7 +1398,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         this_repo_help=f"Scope to {scope._THIS_REPO_SCOPE_HELP}. This is pr-cost's default (see docs/pr-cost.md).",
         repo_scope_default=True,
         projects_help=(
-            "Project-dir glob. Default: this repo's own worktrees, removed ones included. An explicit glob, *"
+            f"Project-dir glob. Default: {scope._THIS_REPO_SCOPE_HELP}. An explicit glob, *"
             " included, reads every project directory it matches, and the rows it records carry capture_scope=glob"
             " (see docs/pr-cost.md)."
         ),
