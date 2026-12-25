@@ -148,6 +148,7 @@ def test_the_skills_command_lines_use_each_action_and_each_flag():
 
     assert {each.action for each in parsed} == {"plan", "report", "sample"}
     assert any(each.include_held for each in parsed)
+    assert any(each.action == "report" and each.page == 0 for each in parsed)
     assert any(each.action == "report" and each.page == 2 for each in parsed)
     assert any(each.action == "sample" and each.acts == "correction,decision" for each in parsed)
 

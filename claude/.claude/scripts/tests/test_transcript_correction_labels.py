@@ -39,6 +39,7 @@ from ._correction_labels_helpers import (
     listed_text,
     output_bytes,
     parse_plan,
+    problems_line,
     prompt_records,
     run_action,
     run_labels,
@@ -612,8 +613,8 @@ class TestRetryAndStop:
             stop_line("read_failed", second, f"Read {second}", second_failed, error="second file denied"),
         ]
         assert len(str(first_failed)) > 200
-        for action in ("plan", "report"):
-            status, stdout, _stderr = run_action(monkeypatch, capsys, action, first, second)
+        for action, flags in (("plan", ()), ("report", ()), ("report", ("--page", "0"))):
+            status, stdout, _stderr = run_action(monkeypatch, capsys, action, first, second, flags=flags)
 
             assert status == 4
             assert stdout.splitlines()[:4] == [NOTICE, *expected_stop_lines]
@@ -623,6 +624,8 @@ class TestRetryAndStop:
             else:
                 assert units_line(MOST_BATCH_LINES, 3 * MOST_BATCH_LINES + 2) in stdout.splitlines()
                 assert leads_line(0, 0) in stdout.splitlines()
+                # The barred batch's `wrong` labels stay out of the counts.
+                assert problems_line() in stdout.splitlines()
 
     def test_a_file_with_two_read_failed_batches_shows_the_earliest_transcripts_error(
         self, monkeypatch, capsys, make_candidate_file,
