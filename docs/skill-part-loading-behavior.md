@@ -7,7 +7,10 @@ What Claude Code and Cursor's Grok Build did when an agent Read a file, when its
   - Claude Code, first run: `claude-sonnet-5-5` in the main context and in the subagent, with a 1,000,000-token window.
   - Claude Code, second run: `claude-haiku-4-5-20251001` in both, with a 200,000-token window.
   - Cursor: each `postToolUse` payload names its model and its host version as `headless`. Only `preCompact` names a model, `gemini-3.7-flash-low`.
-- **How each result was read:** two readers derived each measured result independently from the raw captures, and they agreed on every result. Three things are exceptions. What each Cursor Read returned rests on one session's report of its conversation, because no captured payload holds the returned text. The account of how Cursor delivers a hook's payload rests on one session's diagnostic hook and log, not on the captures. The results under "Earlier measurements carried forward" are one unrepeated reading.
+- **How each result was read:** two readers derived each measured result independently from the raw captures, and they agreed on every result. Three things are exceptions:
+  - What each Cursor Read returned rests on one session's report of its conversation, because no captured payload holds the returned text.
+  - The account of how Cursor delivers a hook's payload rests on one session's diagnostic hook and log, not on the captures.
+  - The results under "Earlier measurements carried forward" are one unrepeated reading.
 
 ## Method
 
@@ -60,7 +63,7 @@ The project's `settings.json` registers a logger command on `SessionStart`, `Pre
 
 The logger is registered once for `postToolUse` and once for `preCompact`, each with the event name as an argument and a capture directory outside any git work tree, in the user-level `~/.cursor/hooks.json`. It keeps a `postToolUse` Read of the probe file and every `preCompact`. It drops the values of `cwd`, `workspace_roots`, `transcript_path` and any key naming an email, and it cuts every other path value to its last four components. One conversation, in order: a whole Read of the probe file, a ranged Read of the first five lines, a second whole Read as a control, the host's on-demand `/summarize` command, then a whole Read once more.
 
-The adapter's entries were not registered during this capture. A first attempt with them registered had its first Read denied before any `postToolUse` fired, and captured nothing. Three pass-through entries, each counting its stdin bytes and printing `{}`, ran beside the logger on `beforeSubmitPrompt`, `sessionStart` and `preToolUse`. No adapter entry was registered, and an allow-all `preToolUse` entry was present. At least one Claude Code hook still ran, and its source was not traced. The host's Claude Code import runs untranslated copies of such hooks (see `docs/cursor-adapter.md` § "What changes in Cursor"). Whether an imported gate ran during the capture is not established. No Read in the capture was denied.
+No adapter entry was registered during this capture. A first attempt with them registered had its first Read denied before any `postToolUse` fired, and captured nothing. Three pass-through entries, each counting its stdin bytes and printing `{}`, ran beside the logger on `beforeSubmitPrompt`, `sessionStart` and `preToolUse`. The one on `preToolUse` is the allow-all entry. At least one Claude Code hook still ran, and its source was not traced. The host's Claude Code import runs untranslated copies of such hooks (see `docs/cursor-adapter.md` § "What changes in Cursor"). Whether an imported gate ran during the capture is not established. No Read in the capture was denied.
 
 ### Reading rules
 
@@ -78,7 +81,7 @@ The adapter's entries were not registered during this capture. A first attempt w
 
 ### After a compaction
 
-- **A file Read before a compaction is re-attached by path only.** Each observed compaction boundary was followed by five `attachment` records of type `compact_file_reference`, each with `pathOnly` true and no file text. This held for a manual `/compact`, an automatic compaction and a subagent's own compaction. Whether a re-attached file's text also survived in the summary was not examined. The bullet that opens "One of those three files" covers the preserved records for one boundary. An invoked skill that the re-attach pool keeps returns with its text (see "Earlier measurements carried forward").
+- **A file Read before a compaction is re-attached by path only.** Each observed compaction boundary was followed by five `attachment` records of type `compact_file_reference`, each with `pathOnly` true and no file text. This held for a manual `/compact`, an automatic compaction and a subagent's own compaction. Whether a re-attached file's text also survived in the summary was not examined. The bullet below on preserved records covers one boundary. An invoked skill that the re-attach pool keeps returns with its text (see "Earlier measurements carried forward").
 - **No largest re-attached file and no partial re-attach was observed.** No file returned whole by a re-attach, and no partial extent, because the attachments carry no text.
 - **A re-Read after a manual `/compact` returned the whole file.** All eight re-Reads of the files read before the compaction returned all three nonces, though only five files were re-attached.
 - **A re-Read after an automatic compaction returned the whole file.** All three rows (`PROBE.md` and two ballast files) returned all three nonces.
@@ -117,7 +120,7 @@ A whole-file rise of about 11,650 to 12,740 tokens for a file of about 18,000 ch
 
 ### Earlier measurements carried forward
 
-These come from the plan revision that preceded the measurements above, taken once on Claude Code 2.1.353 and not repeated here. Tokens were estimated as characters divided by four, and the content of the skills measured is not recorded in this file. The estimate was about threefold low for the hexadecimal text measured above. Its error for these skills is not known.
+These come from the plan revision that preceded the measurements above, which records them in the assumption ledger of `.claude/plans/skill-decomposition.md`. They were taken once on Claude Code 2.1.353 and not repeated here. Tokens were estimated as characters divided by four, and the content of the skills measured is not recorded in this file. The estimate was about threefold low for the hexadecimal text measured above. Its error for these skills is not known.
 
 - After an automatic compaction, the pool that re-attaches invoked skills held about 25,000 estimated tokens, bounded between 23,982 and 28,482 by two runs.
 - After a manual `/compact`, the pool held about 72,000 to 76,000.
