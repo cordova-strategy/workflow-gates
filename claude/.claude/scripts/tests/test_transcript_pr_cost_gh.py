@@ -55,7 +55,6 @@ from ._pr_cost_helpers import (
     _pr_cost_args,
     _run_record,
     _sample_pr_cost_row,
-    _seed_an_older_rule_row,
     _spy_on_scans,
     _write_ledger_row_on_lock_acquire,
 )
@@ -65,6 +64,7 @@ from ._pr_cost_record_helpers import (
     _too_recently_merged_line,
     _write_account_session,
 )
+from ._pr_cost_round_rule_helpers import _seed_an_older_rule_row
 from .conftest import _priced, _two_declared_roots, _write_jsonl
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
