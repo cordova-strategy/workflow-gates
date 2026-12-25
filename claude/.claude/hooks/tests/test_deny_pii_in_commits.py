@@ -545,10 +545,10 @@ class TestDenyPiiInCommits:
     def test_work_tree_check_unanticipated_status_denied(
         self, isolated_home, git_repo, git_timeout_shim, probe_status
     ):
-        """Any work-tree probe status other than 0 or 128 must deny, because
-        only git's own 128 is a benign skip. 127 is a missing git, 143 a
-        BusyBox SIGTERM cap kill, 137 a SIGKILL after the grace, 125 and 126
-        are GNU timeout's own "timeout failed" and "cannot invoke" statuses,
+        """Any work-tree probe status other than 0 or 128 must deny.
+        127 is a missing git, 143 a BusyBox SIGTERM cap kill, 137 a SIGKILL
+        after the grace, 125 and 126 are GNU timeout's own "timeout failed"
+        and "cannot invoke" statuses,
         129 is git's usage-error status (a probe has no 129-specific arm, so
         it must not be mistaken for 128), and 1 and 3 sit outside every
         cap-kill status set. The timeout and SIGTERM-immune

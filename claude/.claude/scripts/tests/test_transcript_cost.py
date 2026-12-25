@@ -7,15 +7,25 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from transcript_analysis import audit_routing, cost, pricing, redaction, render, scope
+from transcript_analysis import audit_routing, cost, pricing, redaction, scope
 
+from ._cost_report_helpers import (
+    _BRANCH_EXCLUSIONS_HEADING,
+    _BY_PROJECT_HEADING,
+    _TOP_HEADING_PREFIX,
+    _by_project_section,
+)
+from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
+from ._transcript_archive_helpers import cost_earliest_turn_warning
 from .conftest import (
     _EXCLUDED_SPEND_MARKER,
+    _NO_TRANSCRIPTS_MARKER,
     _PRICING_INTEGRITY_MARKER,
+    _PROJ_LABEL_PREFIX,
     _UNPRICED_TOKENS_MARKER,
     _agent_use,
     _asst,
@@ -24,9 +34,12 @@ from .conftest import (
     _cost_args,
     _cost_trend_args,
     _extract_grand_total,
+    _extract_md_grand_total,
     _extract_unpriced_total,
     _opus,
     _priced,
+    _scan_counts,
+    _stub_worktree_paths,
     _table_cols,
     _usage_drift_records,
     _user_msg,
@@ -36,6 +49,7 @@ from .conftest import (
 )
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
+_TODAY_PAST_DEFAULT_REVERIFY_BY = pricing._DEFAULT_REVERIFY_BY + timedelta(days=1)  # first stale day
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module
 # alone doesn't register it), so it can't shadow the real transcript_analysis package --
 # switching to the standard importlib recipe (which does register in sys.modules) would.
@@ -96,14 +110,6 @@ def _md_table_cols(out: str, *, header_contains: str, row_contains: str | Sequen
     return dict(zip(labels, values, strict=False))
 
 
-def _extract_md_grand_total(out: str) -> float:
-    """Read --summary's bolded grand-total row ('| **total** | **X.XX** | | |')
-    from the markdown token-class table."""
-    match = re.search(r"^\|\s*\*\*total\*\*\s*\|\s*\*\*([\d,]+\.\d\d)\*\*\s*\|", out, re.MULTILINE)
-    assert match is not None, "markdown grand total row not found in output"
-    return float(match.group(1).replace(",", ""))
-
-
 def _extract_account_totals(out: str) -> dict[int, float]:
     """Map account ordinal -> that account's own token-class 'total' row
     dollar figure, by splitting cost's '## Cost by account' section on its
@@ -138,8 +144,8 @@ def _diagnostic_section(out: str) -> str:
     scopes a "no raw id here" assertion to the diagnostic itself, since the
     report's own unrelated 'Top N sessions by dollars' table legitimately
     prints transcript ids elsewhere in the same output."""
-    start = out.index("## Branch-filter exclusions")
-    next_header = out.find("\n## ", start + len("## Branch-filter exclusions"))
+    start = out.index(_BRANCH_EXCLUSIONS_HEADING)
+    next_header = out.find("\n## ", start + len(_BRANCH_EXCLUSIONS_HEADING))
     return out[start:] if next_header == -1 else out[start:next_header]
 
 
@@ -326,7 +332,7 @@ class TestCost:
         ])
         cost._cost_report(_cost_args(), date(2026, 8, 2))
         out = capsys.readouterr().out
-        cols = _table_cols(out, header_contains="Session", row_contains="private-project-1")
+        cols = _table_cols(out, header_contains="Session", row_contains=f"{_PROJ_LABEL_PREFIX}1")
         assert cols["$"] == "5.00"
 
     def test_context_bucket_threshold_boundaries(self):
@@ -372,7 +378,7 @@ class TestCost:
         fires in the same output block as the dollar tables, not a separate
         log line."""
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000)])
-        cost._cost_report(_cost_args(), date(2026, 12, 5))
+        cost._cost_report(_cost_args(), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
         assert "STALE PRICING" in out
         assert "claude-sonnet-5" in out.split("## Cost by token class")[0]
@@ -484,8 +490,8 @@ class TestCost:
         never the raw project name — a map miss must fail closed. Built with
         two real labels so the map can express "one mapped, one missing"; a
         single-label fixture can't distinguish a miss from an empty map."""
-        redact_map = {"project-a": "private-project-1"}  # "project-b" deliberately absent
-        assert redaction._redact_proj_label("project-a", redact_map) == "private-project-1"
+        redact_map = {"project-a": f"{_PROJ_LABEL_PREFIX}1"}  # "project-b" deliberately absent
+        assert redaction._redact_proj_label("project-a", redact_map) == f"{_PROJ_LABEL_PREFIX}1"
         assert redaction._redact_proj_label("project-b", redact_map) == redaction._REDACT_MAP_MISS_TOKEN
         assert redaction._REDACT_MAP_MISS_TOKEN != "project-b"
 
@@ -516,8 +522,8 @@ class TestCost:
         assert "otherrepo" not in out
         assert "sess-one" not in out
         assert "sess-two" not in out
-        assert "private-project-1" in out
-        assert "private-project-2" in out
+        assert f"{_PROJ_LABEL_PREFIX}1" in out
+        assert f"{_PROJ_LABEL_PREFIX}2" in out
 
     def test_cost_no_redact_emits_real_label_and_session_id(self, fake_projects, capsys):
         """--no-redact emits the real project label and real session ID — proving
@@ -543,17 +549,17 @@ class TestCost:
         ])
 
         expected_map = redaction._build_redact_map()
-        assert expected_map["testrepo"] == "private-project-1"
-        assert expected_map["zzzlast"] == "private-project-2"
+        assert expected_map["testrepo"] == f"{_PROJ_LABEL_PREFIX}1"
+        assert expected_map["zzzlast"] == f"{_PROJ_LABEL_PREFIX}2"
 
         audit_routing.cmd_audit_routing(_audit_routing_args(projects="*", redact=True))
         audit_out = capsys.readouterr().out
-        assert "private-project-2" in audit_out
+        assert f"{_PROJ_LABEL_PREFIX}2" in audit_out
 
         cost._cost_report(_cost_args(projects="-home-user-zzzlast", no_redact=False), date(2026, 8, 2))
         cost_out = capsys.readouterr().out
-        assert "private-project-2" in cost_out
-        assert "private-project-1" not in cost_out  # testrepo's session wasn't in this narrowed run
+        assert f"{_PROJ_LABEL_PREFIX}2" in cost_out
+        assert f"{_PROJ_LABEL_PREFIX}1" not in cost_out  # testrepo's session wasn't in this narrowed run
 
     def test_since_filter_excludes_out_of_window_turn(self, fake_projects, capsys):
         """--since window: a turn timestamped outside the window is excluded from the total."""
@@ -580,7 +586,7 @@ class TestCost:
             _write_jsonl(fake_projects / f"sess-{i}.jsonl", [_priced("claude-sonnet-5", input=(i + 1) * 1_000_000)])
         cost._cost_report(_cost_args(top=2), date(2026, 8, 2))
         out = capsys.readouterr().out
-        top_section = out.split("## Top 2 sessions by dollars")[1]
+        top_section = out.split(f"{_TOP_HEADING_PREFIX} 2 sessions by dollars")[1]
         session_lines = [ln for ln in top_section.splitlines() if ln.startswith("session-")]
         assert len(session_lines) == 2
         # The two highest-dollar sessions (i=3,4 -> $8.00, $10.00) survive; i=0,1,2 are truncated.
@@ -610,10 +616,7 @@ class TestCost:
 
         cost._cost_report(_cost_args(this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        assert (
-            "COST SOURCES (this repo (1 project dirs); "
-            "1 root (no ~/.claude/transcript-config-dirs declared))"
-        ) in out
+        assert f"COST SOURCES (this repo (1 project dirs); {ROOT_NOTE_NO_DECLARED_FILE})" in out
         cols = _table_cols(out, header_contains="Class", row_contains="input", row_startswith=True)
         assert cols["$"] == "2.00"
 
@@ -643,7 +646,7 @@ class TestCost:
         monkeypatch.setattr(scope, "PROJECTS_DIR", solo_projects)
         cost._cost_report(_cost_args(this_repo=True, no_redact=False), date(2026, 8, 2))
         solo_out = capsys.readouterr().out
-        assert "private-project-1" in solo_out
+        assert f"{_PROJ_LABEL_PREFIX}1" in solo_out
 
         # Run 2: an out-of-scope project ("aardvark") sorts before this repo's
         # own label and is never surfaced by --this-repo, yet still shifts the
@@ -658,8 +661,8 @@ class TestCost:
         monkeypatch.setattr(scope, "PROJECTS_DIR", shared_projects)
         cost._cost_report(_cost_args(this_repo=True, no_redact=False), date(2026, 8, 2))
         shared_out = capsys.readouterr().out
-        assert "private-project-2" in shared_out
-        assert "private-project-1" not in shared_out
+        assert f"{_PROJ_LABEL_PREFIX}2" in shared_out
+        assert f"{_PROJ_LABEL_PREFIX}1" not in shared_out
         assert "aardvark" not in shared_out  # the out-of-scope project itself never prints
 
     def test_redact_map_ordinal_unaffected_by_out_of_scope_project_sorting_after(
@@ -690,7 +693,7 @@ class TestCost:
         monkeypatch.setattr(scope, "PROJECTS_DIR", shared_projects)
         cost._cost_report(_cost_args(this_repo=True, no_redact=False), date(2026, 8, 2))
         out = capsys.readouterr().out
-        assert "private-project-1" in out
+        assert f"{_PROJ_LABEL_PREFIX}1" in out
         assert "zzz-other" not in out
 
 
@@ -863,8 +866,8 @@ class TestCostMultiRootReport:
                                    [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
-        assert "cost: account-1: scanned 1 transcripts, 0 skipped (unreadable)" in out
-        assert "cost: account-2: scanned 1 transcripts, 0 skipped (unreadable)" in out
+        assert f"cost: account-1: {_scan_counts(1)}" in out
+        assert f"cost: account-2: {_scan_counts(1)}" in out
 
     def test_this_repo_scan_count_reflects_repo_scope_not_whole_root(
         self, tmp_path, monkeypatch, capsys
@@ -885,8 +888,8 @@ class TestCostMultiRootReport:
 
         cost._cost_report(args, date(2026, 8, 2), roots=[root])
         out = capsys.readouterr().out
-        assert "cost: account-1: scanned 0 transcripts, 0 skipped (unreadable)" in out
-        assert "WARNING: cost: account-1: no transcripts found for this scope" in out
+        assert f"cost: account-1: {_scan_counts(0)}" in out
+        assert f"WARNING: cost: account-1: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
 
     def test_permission_error_while_scanning_root_caught_and_reported_per_root(
         self, tmp_path, capsys
@@ -915,8 +918,8 @@ class TestCostMultiRootReport:
 
         assert "cannot scan" in err
         assert str(root_a) not in err
-        assert "cost: account-1: scanned 0 transcripts, 0 skipped (unreadable)" in out
-        assert "WARNING: cost: account-1: no transcripts found for this scope" in out
+        assert f"cost: account-1: {_scan_counts(0)}" in out
+        assert f"WARNING: cost: account-1: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
         # occurrence=1: the global section, not one of the new per-account
         # "## Cost by account" sections this multi-root fixture also emits.
         cols = _table_cols(out, header_contains="Class", row_contains="input", row_startswith=True, occurrence=1)
@@ -934,7 +937,7 @@ class TestCostMultiRootReport:
                                    [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[empty_root, root_b])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-2: no transcripts found for this scope" in out
+        assert f"WARNING: cost: account-2: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
         assert "WARNING: cost: account-1" not in out
 
     def test_empty_state_project_dir_with_no_jsonl_also_warns(self, tmp_path, capsys):
@@ -944,7 +947,7 @@ class TestCostMultiRootReport:
         (root / "-home-user-repo").mkdir(parents=True)
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-1: no transcripts found for this scope" in out
+        assert f"WARNING: cost: account-1: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
 
     def test_empty_state_transcripts_present_zero_priced_turns(self, fake_projects, capsys):
         """State (c): a transcript exists but carries no priced usage — the
@@ -1036,9 +1039,7 @@ class TestCostCorpusCoverageWarning:
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, ts=earliest_iso)])
         cost._cost_report(_cost_args(since="5d"), date(2026, 8, 2), roots=[fake_projects.parent])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-1: earliest turn found is" in out
-        assert render._fmt_date(earliest_ts) in out
-        assert render._fmt_date(since_ts) in out
+        assert cost_earliest_turn_warning("account-1", "2023-11-12", "2023-11-09") in out
 
     def test_warning_silent_when_root_fully_covers_window(self, fake_projects, monkeypatch, capsys):
         fixed_now = 1_700_000_000.0
@@ -1078,7 +1079,7 @@ class TestCostCorpusCoverageWarning:
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, ts=over_iso)])
         cost._cost_report(_cost_args(since="5d"), date(2026, 8, 2), roots=[fake_projects.parent])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-1: earliest turn found is" in out
+        assert cost_earliest_turn_warning("account-1", "2023-11-10", "2023-11-09") in out
 
     def test_two_root_case_names_short_root_not_masked_by_covered_root(self, tmp_path, monkeypatch, capsys):
         """acct-covered sorts before acct-short (resolved-path ordering), so
@@ -1095,7 +1096,7 @@ class TestCostCorpusCoverageWarning:
                                        [_priced("claude-sonnet-5", input=1_000, ts=short_iso)])
         cost._cost_report(_cost_args(since="5d"), date(2026, 8, 2), roots=[root_covered, root_short])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-2: earliest turn found is" in out
+        assert cost_earliest_turn_warning("account-2", "2023-11-12", "2023-11-09") in out
         assert "WARNING: cost: account-1:" not in out
 
 
@@ -1117,8 +1118,8 @@ class TestCostMultiRootRedaction:
         assert str(root_b) not in out
         assert "acct-alice-clientwork" not in out
         assert "acct-bob-clientwork" not in out
-        assert "account-1/private-project-1" in out
-        assert "account-2/private-project-1" in out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+        assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
 
     def test_single_root_subagent_only_project_gets_stable_label_not_miss_token(self, tmp_path, capsys):
         """A project whose main .jsonl is empty but whose only priced content
@@ -1133,7 +1134,7 @@ class TestCostMultiRootRedaction:
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root])
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Session", row_contains="session-1")
-        assert cols["Proj"] == "private-project-1"
+        assert cols["Proj"] == f"{_PROJ_LABEL_PREFIX}1"
         assert redaction._REDACT_MAP_MISS_TOKEN not in out
         assert "-home-user-secret-clientname" not in out
 
@@ -1150,7 +1151,7 @@ class TestCostMultiRootRedaction:
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Session", row_contains="session-1")
-        assert cols["Proj"] == f"account-{ordinal_a}/private-project-1"
+        assert cols["Proj"] == f"account-{ordinal_a}/{_PROJ_LABEL_PREFIX}1"
         assert redaction._REDACT_MAP_MISS_TOKEN not in out
         assert "-home-user-secret-clientname" not in out
 
@@ -1164,13 +1165,13 @@ class TestCostMultiRootRedaction:
         """Same raw-label set, different key shapes (plain str vs. (root_idx,
         label) tuple) — the fingerprint hashes raw labels only, so the two
         must be equal."""
-        flat_map = {"proj-a": "private-project-1", "proj-b": "private-project-2"}
-        namespaced_map = {(0, "proj-a"): "account-1/private-project-1", (1, "proj-b"): "account-2/private-project-1"}
+        flat_map = {"proj-a": f"{_PROJ_LABEL_PREFIX}1", "proj-b": f"{_PROJ_LABEL_PREFIX}2"}
+        namespaced_map = {(0, "proj-a"): f"account-1/{_PROJ_LABEL_PREFIX}1", (1, "proj-b"): f"account-2/{_PROJ_LABEL_PREFIX}1"}
         assert redaction._corpus_fingerprint(flat_map) == redaction._corpus_fingerprint(namespaced_map)
 
     def test_corpus_fingerprint_differs_for_different_label_set(self):
-        map_a = {"proj-a": "private-project-1"}
-        map_b = {"proj-a": "private-project-1", "proj-b": "private-project-2"}
+        map_a = {"proj-a": f"{_PROJ_LABEL_PREFIX}1"}
+        map_b = {"proj-a": f"{_PROJ_LABEL_PREFIX}1", "proj-b": f"{_PROJ_LABEL_PREFIX}2"}
         assert redaction._corpus_fingerprint(map_a) != redaction._corpus_fingerprint(map_b)
 
     def test_no_redact_stamps_do_not_publish_banner_on_stdout_and_stderr(self, fake_projects, capsys):
@@ -1270,7 +1271,7 @@ class TestCostMultiRootRedaction:
         (now-removed) guard."""
         default_dir = tmp_path / "default"
         monkeypatch.setattr(scope, "config_dir", lambda: default_dir)
-        slug = "-home-user-this-repo"
+        slug = "-srv-checkouts-repo"
         proj_default = default_dir / "projects" / slug
         proj_default.mkdir(parents=True)
         _write_jsonl(proj_default / "sess-default.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])  # $2.00
@@ -1280,14 +1281,14 @@ class TestCostMultiRootRedaction:
         proj_b.mkdir(parents=True)
         _write_jsonl(proj_b / "sess-b.jsonl", [_priced("claude-sonnet-5", input=2_000_000)])  # $4.00
 
-        monkeypatch.setattr(scope, "_repo_scoped_project_slugs", lambda *a, **k: [slug])
+        _stub_worktree_paths(monkeypatch, ["/srv/checkouts/repo"])
 
         args = _cost_args(this_repo=True, extra_config_dirs=[str(acct_b)])
         cost.cmd_cost(args)
 
         out = capsys.readouterr().out
-        assert "account-1/private-project-1" in out
-        assert "account-2/private-project-1" in out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+        assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
         # occurrence=1: the global section, not one of the new per-account
         # "## Cost by account" sections this multi-root fixture also emits.
         cols = _table_cols(out, header_contains="Class", row_contains="input", row_startswith=True, occurrence=1)
@@ -1331,7 +1332,7 @@ class TestCostByProject:
 
         cost._cost_report(_cost_args(this_repo=True, by_project=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         data_rows = [ln for ln in section.splitlines() if ln.strip() and not ln.strip().startswith("Project")]
         assert len(data_rows) == 1
         assert float(data_rows[0].split()[-2].replace(",", "")) == pytest.approx(2.00)
@@ -1352,7 +1353,7 @@ class TestCostByProject:
         grand_total = _extract_grand_total(out)
         assert grand_total == pytest.approx(9.00)  # 2.00 + 3.00 + 4.00, hand-computed
 
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         row_dollars = [
             float(ln.split()[-2].replace(",", ""))
             for ln in section.splitlines() if ln.strip().startswith("account-")
@@ -1372,13 +1373,13 @@ class TestCostByProject:
                                    [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         data_rows = [ln for ln in section.splitlines() if ln.strip().startswith("account-")]
         assert len(data_rows) == 2
         for row in data_rows:
-            assert "account-1/private-project-1" not in row
-            assert "account-2/private-project-1" not in row
-            assert "private-project-1" in row
+            assert f"account-1/{_PROJ_LABEL_PREFIX}1" not in row
+            assert f"account-2/{_PROJ_LABEL_PREFIX}1" not in row
+            assert f"{_PROJ_LABEL_PREFIX}1" in row
 
     def test_worktree_suffixed_siblings_collapse_into_one_family_row(self, tmp_path, monkeypatch, capsys):
         """Two of this repo's own linked-worktree project dirs (sharing the
@@ -1397,7 +1398,7 @@ class TestCostByProject:
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2))
         out = capsys.readouterr().out
 
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         data_rows = [ln for ln in section.splitlines() if ln.strip() and not ln.strip().startswith("Project")]
         assert len(data_rows) == 1  # not one row per worktree
         assert float(data_rows[0].split()[-2].replace(",", "")) == pytest.approx(3.00)
@@ -1423,10 +1424,10 @@ class TestCostByProject:
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2))
         out = capsys.readouterr().out
 
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         data_rows = [ln for ln in section.splitlines() if ln.strip() and not ln.strip().startswith("Project")]
         assert len(data_rows) == 1
-        assert data_rows[0].split()[0] == "private-project-1"
+        assert data_rows[0].split()[0] == f"{_PROJ_LABEL_PREFIX}1"
 
     def test_family_row_under_two_roots_is_represented_by_its_smallest_raw_label(self, tmp_path, capsys):
         """Two roots key each label by (root ordinal, label). Redaction numbers restart in each root."""
@@ -1437,9 +1438,9 @@ class TestCostByProject:
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2), roots=roots)
         out = capsys.readouterr().out
 
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         data_rows = [ln for ln in section.splitlines() if ln.strip().startswith("account-")]
-        assert [row.split()[1] for row in data_rows] == ["private-project-1", "private-project-1"]
+        assert [row.split()[1] for row in data_rows] == [f"{_PROJ_LABEL_PREFIX}1", f"{_PROJ_LABEL_PREFIX}1"]
 
     def test_by_project_empty_corpus_renders_clean_zero_state(self, fake_projects, capsys):
         """No priced turns at all: the per-project section renders the same
@@ -1447,7 +1448,7 @@ class TestCostByProject:
         empty table header with no explanation."""
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         assert "(no priced turns in range)" in section
 
     def test_by_project_single_root_omits_raw_label_under_default_redaction(self, tmp_path, capsys):
@@ -1460,9 +1461,9 @@ class TestCostByProject:
                                  [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2), roots=[root])
         out = capsys.readouterr().out
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         assert "-home-user-secret-clientname" not in section
-        assert "private-project-1" in section
+        assert f"{_PROJ_LABEL_PREFIX}1" in section
 
     def test_by_project_multi_root_omits_raw_label_under_default_redaction(self, tmp_path, capsys):
         """Same general invariant as the single-root test above, for the
@@ -1474,7 +1475,7 @@ class TestCostByProject:
                                    [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         assert "-home-user-secret-clientname-a" not in section
         assert "-home-user-secret-clientname-b" not in section
 
@@ -1486,7 +1487,7 @@ class TestCostByProject:
                                  [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root])
         out = capsys.readouterr().out
-        assert "## Cost by project" not in out
+        assert _BY_PROJECT_HEADING not in out
 
     def test_non_worktree_label_colliding_with_suffix_shape_merges_into_existing_family(
         self, tmp_path, monkeypatch, capsys
@@ -1510,7 +1511,7 @@ class TestCostByProject:
 
         cost._cost_report(_cost_args(by_project=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        section = out.split("## Cost by project")[1].split("## Top")[0]
+        section = _by_project_section(out)
         data_rows = [ln for ln in section.splitlines() if ln.strip() and not ln.strip().startswith("Project")]
         # Both derive to family "-home-user-shared-family" — one row, $3.00 total,
         # even though they are two genuinely unrelated project directories.
@@ -1714,7 +1715,7 @@ class TestCostThreadSplit:
         grand_total = _extract_grand_total(out)
         assert grand_total == pytest.approx(3.00)  # 2.00 + 1.00, hand-computed
 
-        thread_section = out.split("## Cost by thread")[1].split("## Top")[0]
+        thread_section = out.split("## Cost by thread")[1].split(_TOP_HEADING_PREFIX)[0]
         main_line = next(ln for ln in thread_section.splitlines() if ln.strip().startswith("main"))
         subagent_line = next(ln for ln in thread_section.splitlines() if ln.strip().startswith("subagent"))
         main_dollars = float(main_line.split()[-2].replace(",", ""))
@@ -1740,7 +1741,7 @@ class TestCostThreadSplit:
 
         cost._cost_report(_cost_args(), date(2026, 8, 2))
         out = capsys.readouterr().out
-        thread_section = out.split("## Cost by thread")[1].split("## Top")[0]
+        thread_section = out.split("## Cost by thread")[1].split(_TOP_HEADING_PREFIX)[0]
         subagent_line = next(ln for ln in thread_section.splitlines() if ln.strip().startswith("subagent"))
         assert float(subagent_line.split()[-2].replace(",", "")) == pytest.approx(2.00)  # not 0.00
 
@@ -1761,7 +1762,7 @@ class TestCostThreadSplit:
         grand_total = _extract_grand_total(out)
         assert grand_total == pytest.approx(9.00)  # 3.00 + 6.00
 
-        thread_section = out.split("## Cost by thread")[1].split("## Top")[0]
+        thread_section = out.split("## Cost by thread")[1].split(_TOP_HEADING_PREFIX)[0]
         main_line = next(ln for ln in thread_section.splitlines() if ln.strip().startswith("main"))
         subagent_line = next(ln for ln in thread_section.splitlines() if ln.strip().startswith("subagent"))
         assert float(main_line.split()[-2].replace(",", "")) == pytest.approx(3.00)
@@ -1961,6 +1962,14 @@ class TestPrintBranchExclusionDiagnostic:
         assert cols_b["Turns"] == "1"  # feature-b is branch-2
         cols_q = _table_cols(out, header_contains="Turns", row_contains="?", row_startswith=True)
         assert cols_q["Turns"] == "3"  # "?" prints literally, never as a branch-N label
+
+    def test_non_summary_redact_prints_the_detached_head_tag_literally(self, capsys):
+        cost._print_branch_exclusion_diagnostic({"HEAD": 3, "feature-a": 2}, redact=True)
+        out = capsys.readouterr().out
+        cols_head = _table_cols(out, header_contains="Turns", row_contains="HEAD", row_startswith=True)
+        assert cols_head["Turns"] == "3"
+        cols_a = _table_cols(out, header_contains="Turns", row_contains="branch-1", row_startswith=True)
+        assert cols_a["Turns"] == "2"  # "HEAD" takes no number, so the one real branch is branch-1
 
     def test_non_summary_no_redact_shows_raw_names(self, capsys):
         cost._print_branch_exclusion_diagnostic({"feature-a": 5}, redact=False)
@@ -2389,16 +2398,15 @@ class TestSonnet55Pricing:
     exact-match dict test supplies the same key it looks up, so no test here
     can catch a wrong guess at what Claude Code writes to message.model."""
 
-    def test_sonnet_5_5_rates_match_vendor_table_with_standard_cache_read(self):
-        """Cache-read is the standard 0.1x multiplier, so no
-        _CACHE_READ_MULTIPLIER_OVERRIDES entry applies."""
+    def test_sonnet_5_5_rates_match_vendor_table_with_reduced_cache_read(self):
+        """Cache-read is the pricing page's 0.05x exception, not the standard 0.1x."""
         rates = pricing._model_rates("claude-sonnet-5-5")
         assert rates is not None
         assert rates["input"] == pytest.approx(2.00)
         assert rates["output"] == pytest.approx(10.00)
         assert rates["cache_write_5m"] == pytest.approx(2.50)
         assert rates["cache_write_1h"] == pytest.approx(4.00)
-        assert rates["cache_read"] == pytest.approx(0.20)
+        assert rates["cache_read"] == pytest.approx(0.10)
 
     def test_sonnet_5_5_turn_is_priced_not_excluded_as_unpriced(self):
         """A Sonnet 5.5 turn must price rather than fall into the
@@ -2548,8 +2556,8 @@ class TestCostSummary:
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        assert "## Top" not in out
-        assert "## Cost by project" not in out
+        assert _TOP_HEADING_PREFIX not in out
+        assert _BY_PROJECT_HEADING not in out
         assert "## Cost by context-at-turn bucket" not in out
         assert "## Cost by account" not in out
         coverage_cols = _md_table_cols(out, header_contains="Transcript files scanned", row_contains="1")
@@ -2602,7 +2610,7 @@ class TestCostSummary:
             return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
         monkeypatch.setattr(subprocess, "run", fake_run)
 
-        cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 12, 5))
+        cost._cost_report(_cost_args(summary=True, this_repo=True), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
         assert "STALE PRICING" in out
 
@@ -2658,8 +2666,8 @@ class TestCostSummary:
     def test_summary_scope_caption_discloses_single_account_scope(
         self, tmp_path, monkeypatch, capsys
     ):
-        """The Scope: caption alone must make single-repository,
-        single-account scope legible to a reader unfamiliar with this
+        """The Scope: caption alone must make the repository and account
+        scope legible to a reader unfamiliar with this
         toolkit -- this fixture omits --branches, so the caption must also
         read "all branches" rather than silently dropping the clause. No
         separate disclosure sentence follows the scan-coverage table. See
@@ -2681,7 +2689,7 @@ class TestCostSummary:
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
-        assert "\nScope: this repository only, all branches. This account only, all time.\n" in out
+        assert "\nScope: this repository (matched by directory path), all branches. This account only, all time.\n" in out
         assert "different Claude account" not in out
         # Structural guard: catches any prose reintroduced between the table and the
         # next heading, regardless of its wording -- not just the phrase above.
@@ -2711,7 +2719,7 @@ class TestCostSummary:
             date(2026, 8, 2), roots=[projects],
         )
         out = capsys.readouterr().out
-        assert "\nScope: this repository only, branch main. This account only, all time.\n" in out
+        assert "\nScope: this repository (matched by directory path), branch main. This account only, all time.\n" in out
 
     def test_summary_scope_caption_names_multiple_branch_filters(
         self, tmp_path, monkeypatch, capsys
@@ -2738,7 +2746,7 @@ class TestCostSummary:
         )
         out = capsys.readouterr().out
         assert (
-            "\nScope: this repository only, branches feature-a, feature-b. "
+            "\nScope: this repository (matched by directory path), branches feature-a, feature-b. "
             "This account only, all time.\n" in out
         )
 
@@ -2840,7 +2848,7 @@ class TestCostSummary:
         two_roots_out = capsys.readouterr().out
 
         def _scope_span(out: str) -> str:
-            start = out.index("\nScope: this repository only,")
+            start = out.index("\nScope: this repository (matched by directory path),")
             # Bounded by the next heading rather than the note's own wording.
             # A wording-anchored bound would miss a regression that appends
             # content between the note and that heading.
@@ -2923,7 +2931,7 @@ class TestCostSummary:
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
-        assert "WARNING: cost: account-1: no transcripts found" in out
+        assert f"WARNING: cost: account-1: {_NO_TRANSCRIPTS_MARKER}" in out
         assert "/Users/" not in out
         assert "/home/" not in out
         assert str(tmp_path) not in out
@@ -3139,7 +3147,7 @@ class TestCostShareOnly:
         cost._cost_report(_cost_args(share_only=True), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
         assert "## Cost by account" not in out
-        assert "## Top" not in out
+        assert _TOP_HEADING_PREFIX not in out
         self._assert_share_table_structure(out, "token class", "Class")
 
     def test_multi_root_per_root_scan_summary_line_still_prints(self, tmp_path, capsys):
@@ -3154,8 +3162,8 @@ class TestCostShareOnly:
                                    [_priced("claude-sonnet-5", input=1_000_000)])
         cost._cost_report(_cost_args(share_only=True), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
-        assert "cost: account-1: scanned 1 transcripts, 0 skipped (unreadable)" in out
-        assert "cost: account-2: scanned 1 transcripts, 0 skipped (unreadable)" in out
+        assert f"cost: account-1: {_scan_counts(1)}" in out
+        assert f"cost: account-2: {_scan_counts(1)}" in out
 
     def test_branch_exclusion_diagnostic_suppressed(self, fake_projects, capsys):
         _write_jsonl(fake_projects / "sess.jsonl", [
@@ -3164,7 +3172,7 @@ class TestCostShareOnly:
         ])
         cost._cost_report(_cost_args(share_only=True, branches="main"), date(2026, 8, 2))
         out = capsys.readouterr().out
-        assert "## Branch-filter exclusions" not in out
+        assert _BRANCH_EXCLUSIONS_HEADING not in out
 
     # -- Excluded-spend banner: count-free in both directions ----------------
 
@@ -3313,7 +3321,7 @@ class TestListPriceCaveat:
             return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
         monkeypatch.setattr(subprocess, "run", fake_run)
 
-        cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 12, 5))
+        cost._cost_report(_cost_args(summary=True, this_repo=True), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         lines = capsys.readouterr().out.splitlines()
         banner = next(i for i, line in enumerate(lines) if line.startswith("STALE PRICING"))
         assert lines[banner - 1] == ""
@@ -3614,7 +3622,7 @@ class TestPricingIntegrityBanner:
             _priced("claude-sonnet-5", input=1_000),
             _priced("claude-example-9", input=500_000),
         ])
-        cost._cost_report(_cost_args(), date(2026, 12, 5))
+        cost._cost_report(_cost_args(), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
         assert "STALE PRICING" in out
         assert _PRICING_INTEGRITY_MARKER in out
@@ -4361,8 +4369,8 @@ class TestCostTrendConfigDir:
         ])
         cost.cmd_cost_trend(_cost_trend_args(extra_config_dirs=[str(acct_b)]))
         out = capsys.readouterr().out
-        assert "cost-trend: account-1: scanned 1 transcripts, 0 skipped (unreadable)" in out
-        assert "cost-trend: account-2: scanned 1 transcripts, 0 skipped (unreadable)" in out
+        assert f"cost-trend: account-1: {_scan_counts(1)}" in out
+        assert f"cost-trend: account-2: {_scan_counts(1)}" in out
         assert str(default_dir) not in out
         assert str(acct_b) not in out
 
@@ -4385,7 +4393,7 @@ class TestCostTrendConfigDir:
         # account-N is assigned by resolved-path sort (_redaction_ordinals),
         # not by scan order -- "acct-b" sorts before "default", so the empty
         # default root is account-2 despite being scanned first.
-        assert "WARNING: cost-trend: account-2: no transcripts found for this scope" in out
+        assert f"WARNING: cost-trend: account-2: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
         assert "WARNING: cost-trend: account-1" not in out
 
     def test_negative_content_no_raw_project_labels_in_stdout(
@@ -4412,8 +4420,8 @@ class TestCostTrendConfigDir:
         ])
         cost.cmd_cost_trend(_cost_trend_args(extra_config_dirs=[str(acct_b)]))
         out = capsys.readouterr().out
-        assert "cost-trend: account-1: scanned 1 transcripts, 0 skipped (unreadable)" in out
-        assert "cost-trend: account-2: scanned 1 transcripts, 0 skipped (unreadable)" in out
+        assert f"cost-trend: account-1: {_scan_counts(1)}" in out
+        assert f"cost-trend: account-2: {_scan_counts(1)}" in out
         assert "-home-user-secret-clientname-a" not in out
         assert "-home-user-secret-clientname-b" not in out
         assert str(default_dir) not in out
@@ -4454,7 +4462,7 @@ class TestCostTrendConfigDir:
         # account-N is assigned by resolved-path sort (_redaction_ordinals):
         # "acct-b" sorts before "default" under the same tmp_path parent, so
         # acct_b is account-1 despite default_dir being scanned first.
-        assert "cost-trend: account-1: scanned 1 transcripts, 0 skipped (unreadable)" in out
+        assert f"cost-trend: account-1: {_scan_counts(1)}" in out
 
     def test_no_redact_flag_not_registered(self, capsys):
         """Pins that cost-trend has no --no-redact argparse entry today, so

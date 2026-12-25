@@ -147,7 +147,7 @@ jobs:
         id: pin-git
         if: steps.detect.outputs.changed == 'true'
         env:
-          CI_GIT_PACKAGE_VERSION: "1:2.43.0-1ubuntu7.4"
+          CI_GIT_PACKAGE_VERSION: "1:2.43.0-1ubuntu7.5"
         run: |
           set -euo pipefail
           : "${CI_GIT_PACKAGE_VERSION:?}"
@@ -310,6 +310,7 @@ jobs:
 
       # locale_that_widens_ascii_ranges (helpers.py) fails CI when no installed UTF-8 locale lets a bracket range accept a non-ASCII letter.
       # locale_that_folds_ascii_capital_i_to_a_non_ascii_letter (helpers.py) fails CI when no installed UTF-8 locale lower-cases `I` to a non-ASCII letter, which tr_TR does.
+      # locale_that_counts_ideographic_space_as_space (helpers.py) fails CI when no installed UTF-8 locale makes bash's [[:space:]] match U+3000.
       - name: Generate UTF-8 locales
         if: steps.detect.outputs.changed == 'true'
         run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8

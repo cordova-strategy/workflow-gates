@@ -11,6 +11,8 @@ from .core import (
     ASK_ON_WRITE_SCRIPTS,
     CHECK_ARGUMENTS,
     CHECK_ENTRY_TIMEOUT_SECONDS,
+    CREDENTIAL_EXPOSURE_GATE_FILE_NAME,
+    CREDENTIAL_OUTPUT_GATE_FILE_NAME,
     CURSOR_EVENT_FOR_CLAUDE_EVENT,
     CURSOR_TOOL_NAMES,
     FAIL_CLOSED_EVENTS,
@@ -22,6 +24,7 @@ from .core import (
     PARITY_EXCEPTIONS_FILE_NAME,
     PRINT_SET_MAX_ENTRIES,
     PRINT_VALUE_MAX_CHARS,
+    SELF_PROTECTION_GATE_FILE_NAME,
     SHIM_MODES,
     SHIM_SWITCH_FLAGS,
     SHIM_VALUE_FLAGS,
@@ -38,6 +41,8 @@ from .core import (
     read_json_object,
     settings_json_path,
     stow_adapter_path,
+    stow_agent_tools_gate_path,
+    stow_gate_path,
     stow_hook_path,
     stow_shim_path,
 )
@@ -316,26 +321,74 @@ def hook_entry(command, timeout, *, matcher=None, fail_closed=False):
     return entry
 
 
+# The subagentStart and subagentStop entries' labels, whose log lines `status` and `check` count as attribution's starts and
+# stops.
+ATTRIBUTE_START_LABEL = "attribute-start"
+ATTRIBUTE_STOP_LABEL = "attribute-stop"
+# The `classify` entry's label, whose `unattributed` denies `status` counts.
+CLASSIFY_LABEL = "classify"
+# The `gate`-mode entries: (Cursor event, label, script file name, anchored Cursor matcher, fail-closed). A preToolUse matcher
+# is anchored because Cursor's matcher is unanchored and a gate entry carries no Claude matcher to narrow it. The postToolUse
+# matchers stay unanchored, because no postToolUse anchoring was observed. The credential output script's two entries are
+# informational: no postToolUse output blocked a call in Cursor.
+GATE_ENTRY_SPECS = (
+    ("preToolUse", "self-protection", SELF_PROTECTION_GATE_FILE_NAME, "^(Write|Delete)$", True),
+    ("beforeReadFile", "credential-read", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, None, True),
+    ("preToolUse", "credential-shell", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, "^Shell$", True),
+    ("preToolUse", "credential-grep", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, "^Grep$", True),
+    ("postToolUse", "credential-mcp", CREDENTIAL_OUTPUT_GATE_FILE_NAME, "MCP:", False),
+    ("postToolUse", "credential-output", CREDENTIAL_OUTPUT_GATE_FILE_NAME, "Shell|Grep", False),
+)
+
+
 def adapter_only_entries(shim, python_path, shim_path):
-    """The fail-closed `classify`, `pin` and `pin-check` entries and the informational sessionStart check entry."""
+    """The fail-closed `classify`, `pin` and `pin-check` entries, the `gate`-mode entries, attribution's informational
+    subagentStart and subagentStop entries, and the informational sessionStart check entry.
+
+    The `classify` entry and each `gate` entry name their script, so the prerequisite check covers that file."""
     deadline = shim.DEFAULT_DEADLINE_SECONDS
     timeout = shim.entry_timeout_seconds(deadline)
     specs = (
-        ("preToolUse", "classify", "classify", None),
-        ("preToolUse", "pin", "pin", "Shell"),
-        ("beforeShellExecution", "pin-check", "pin-check", None),
+        ("preToolUse", CLASSIFY_LABEL, "classify", None, stow_agent_tools_gate_path()),
+        ("preToolUse", "pin", "pin", "Shell", None),
+        ("beforeShellExecution", "pin-check", "pin-check", None, None),
     )
     emitted = []
-    for event, label, mode, cursor_matcher in specs:
-        arguments = shim_form_arguments(shim, label, "PreToolUse", deadline, mode=mode)
+    for event, label, mode, cursor_matcher, script in specs:
+        arguments = shim_form_arguments(shim, label, "PreToolUse", deadline, mode=mode, script=script)
         command = render_command(python_path, shim_path, arguments, fail_closed_event=event)
         emitted.append(
             EmittedEntry(
                 event, label, hook_entry(command, timeout, matcher=cursor_matcher, fail_closed=True), True, None, deadline
             )
         )
+    for event, label, claude_event in (
+        ("subagentStart", ATTRIBUTE_START_LABEL, "SubagentStart"),
+        ("subagentStop", ATTRIBUTE_STOP_LABEL, "SubagentStop"),
+    ):
+        arguments = shim_form_arguments(shim, label, claude_event, deadline, mode="attribution", fail_closed=False)
+        command = render_command(python_path, shim_path, arguments)
+        emitted.append(EmittedEntry(event, label, hook_entry(command, timeout), False, None, deadline))
     command = render_command(python_path, stow_adapter_path(), CHECK_ARGUMENTS)
     emitted.append(EmittedEntry("sessionStart", "check", hook_entry(command, CHECK_ENTRY_TIMEOUT_SECONDS), False, None))
+    try:
+        field_table_events = shim.load_field_table()["events"]
+    except (OSError, ValueError) as error:
+        field_table_path = os.path.join(shim.shim_directory(), shim.FIELD_TABLE_FILE_NAME)
+        raise AdapterError(f"{field_table_path} cannot be read as JSON ({type(error).__name__}).") from error
+    for event, label, script_name, cursor_matcher, fail_closed in GATE_ENTRY_SPECS:
+        arguments = shim_form_arguments(
+            shim,
+            label,
+            field_table_events[event]["claude_event"],
+            deadline,
+            mode="gate",
+            script=stow_gate_path(script_name),
+            fail_closed=fail_closed,
+        )
+        command = render_command(python_path, shim_path, arguments, fail_closed_event=event if fail_closed else None)
+        entry = hook_entry(command, timeout, matcher=cursor_matcher, fail_closed=fail_closed)
+        emitted.append(EmittedEntry(event, label, entry, fail_closed, None, deadline))
     return emitted
 
 
@@ -390,11 +443,23 @@ def generate_entries(*, python_path, registrations=None, listed_keys=None, shim_
 
 
 def assert_generation_invariants(shim, emitted):
-    """Fails on a label the log grammar rejects, a fail-closed entry on an event with no deny shape, or a timeout that does
-    not exceed the shim's worst-case wall time."""
+    """Fails on a label the log grammar rejects, a registration whose label an adapter-only entry already holds, a
+    fail-closed entry on an event with no deny shape, or a timeout that does not exceed the shim's worst-case wall time.
+
+    `status` and `check` select an entry's log lines by label alone, so a shared label would count one entry's lines as the
+    other's."""
+    adapter_only_label_list = [item.label for item in emitted if item.registration_key is None]
+    adapter_only_labels = set(adapter_only_label_list)
+    for label in sorted(adapter_only_labels):
+        if adapter_only_label_list.count(label) > 1:
+            raise AdapterError(f"Two adapter-only entries have the label {label}, so their log lines could not be told apart.")
     for item in emitted:
         if shim.log_value("reg", item.label) != item.label:
             raise AdapterError(f"The label {item.label} does not fit the log's registration field.")
+        if item.registration_key is not None and item.label in adapter_only_labels:
+            raise AdapterError(
+                f"The registration {item.registration_key} has the label {item.label}, which an adapter-only entry already holds."
+            )
         if item.fail_closed:
             if item.event not in FAIL_CLOSED_EVENTS:
                 raise AdapterError(f"The fail-closed entry {item.label} is on {item.event}, which has no deny shape.")

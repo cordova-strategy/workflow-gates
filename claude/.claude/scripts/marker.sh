@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Write or remove review markers for Claude Code workflow skills.
 # Called from SKILL.md HOOK_TEST_FIXTURE fenced blocks.
-# Usage: marker.sh <write|activate|deactivate|clear-stale> [<skill>|--dry-run]
+# Usage: marker.sh <write|activate|deactivate|resume|clear-stale|resolve-session-id|status|check> [<skill>|--dry-run]
 # _marker_lib_repo_hash is defined in the sourced library so the hash recipe
 # stays in sync with the read side (require-*.sh hooks) automatically.
 # shellcheck source=../hooks/_lib.sh
@@ -10,8 +10,9 @@
 set -u
 
 # Sibling script, same directory as marker.sh itself -- used by the `status`
-# arm below via _lib_cumulative_diff_hash. The `write cumulative-review` arm
-# reads a recorded subject instead of calling this script directly.
+# and `resume` arms below via _lib_cumulative_diff_hash. The `write
+# cumulative-review` arm reads a recorded subject instead of calling this
+# script directly.
 PR_DIFF_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/pr-diff-against-base.sh"
 
 # Sibling script, invoked by the `write review-pr` arm below to mechanically
@@ -31,6 +32,10 @@ REVIEW_PR_ATTRIBUTION_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/review-pr-check-att
 # findings body -- see that script's own header for what it checks.
 REVIEW_PR_AUDIT_PATHS_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/review-pr-check-audit-paths.sh"
 
+# Sibling script, invoked by the `clear-stale` arm below for the sweep and by
+# `status` for its one-PID `--pid-alive` probe.
+CLEAR_STALE_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/marker-clear-stale.py"
+
 # The pathspecs are load-bearing: scope the hash to SKILL.md diffs (stowed,
 # plugin, plugin-root-equals-repo-root, and this repo's own project-layer
 # locations) plus plan-review/ROUTING.md, matching what require-skill-review.sh
@@ -46,6 +51,15 @@ WRITE_SKILLS=(code-review skill-review plan-review ready-for-review cumulative-r
 # review-pr has no activate/deactivate arm, so it has no directory entry here.
 ACTIVE_BYPASS_SKILLS=(plan-review ready-for-review respond-pr memory-skill handoff)
 ACTIVE_BYPASS_DIRS=(.plan-review-active.d .ready-for-review-active.d .respond-pr-active.d .memory-skill-active.d .handoff-active.d)
+
+# Suffix of the empty run record `activate ready-for-review` writes beside its
+# active marker. Only `deactivate ready-for-review` removes it, so its presence
+# means this session opened a /ready-for-review run it has not ended.
+READY_FOR_REVIEW_RUN_RECORD_SUFFIX=".run-started"
+
+# Exit status of every `activate` and `resume` refusal, kept apart from a failed
+# write (1) and a usage, session or repo-root failure (2).
+MARKER_REFUSAL_STATUS=3
 
 # _join_words SEPARATOR WORD...
 # Prints WORDs joined by SEPARATOR (which may be multiple characters, e.g.
@@ -91,19 +105,33 @@ Usage: ~/.claude/scripts/marker.sh <subcommand> [<skill>|--dry-run]
 
 Subcommands:
   write      Write a completion marker for the given skill
-  activate   Write an active-bypass marker for the given skill
-  deactivate Remove the active-bypass marker for the given skill. Exits 1
-             when the active-bypass marker or, for plan-review, its
-             .planmode-path file cannot be removed, after running the other
-             cleanups. Those other cleanups are best-effort and never
-             change the exit status.
+  activate   Write an active-bypass marker for the given skill. For
+             ready-for-review, also write this session's run record, and
+             exit 3, writing nothing, when that record exists and the
+             marker is not live: the message names resume. Exits 1 when a
+             write fails.
+  deactivate Remove the active-bypass marker for the given skill, and for
+             ready-for-review this session's run record. Exits 1 when the
+             active-bypass marker, for plan-review its .planmode-path file,
+             or for ready-for-review its run record cannot be removed,
+             after running the other cleanups. Those other cleanups are
+             best-effort and never change the exit status.
+  resume     Re-activate the ready-for-review active-bypass marker, and
+             exit 0, only when this session's run record exists and the
+             cumulative-review marker matches the current cumulative diff,
+             the check behind status's cumulative-review line. Exits 3,
+             writing nothing, when the record is absent, the diff cannot be
+             computed or is empty, or no marker matches, with a message
+             naming that cause's remedy. Exits 1 when the write fails, and
+             2 on a usage, session or repo-root failure.
   clear-stale [--dry-run]
              Evict active-bypass markers whose originating session is no
              longer alive, or whose mtime has aged past the 60-minute idle
              window. Also removes the review-pr artifacts (.body,
              .provenance, .diff, .context.json under .review-pr-active.d)
-             whose owning session is dead. --dry-run reports without
-             removing. Prints the sweeper's output, then exits with its
+             whose owning session is dead. Never removes the .run-started
+             run record. --dry-run reports without removing. Prints the
+             sweeper's output, then exits with its
              status: 0 when the sweep completed, 1 when an entry or an
              active directory could not be processed (--dry-run also exits
              1 on an unlistable directory), and 2 or 127 when the sweeper
@@ -128,6 +156,7 @@ EOF
   printf '  write       %s\n' "$(_join_words ' | ' "${WRITE_SKILLS[@]}")" >&2
   printf '  activate    %s\n' "$(_join_words ' | ' "${ACTIVE_BYPASS_SKILLS[@]}")" >&2
   printf '  deactivate  %s\n' "$(_join_words ' | ' "${ACTIVE_BYPASS_SKILLS[@]}")" >&2
+  printf '  resume      ready-for-review\n' >&2
   printf '  check       code-review | verification\n' >&2
 }
 
@@ -316,32 +345,45 @@ _status_reconciliation_flag() {
 }
 
 # _status_report_active_bypass LABEL DIR_NAME SESSION_ID
-# Prints "  LABEL: live|stale|absent (...)" for `status`. Existence is
-# captured BEFORE calling _lib_active_bypass_marker_live, which evicts a
-# stale marker as a side effect (see that function's own docstring for its
-# two eviction triggers) -- otherwise "stale" and "absent" would be
-# indistinguishable after the call evicts the file out from under us. This
-# is a status-only read: it calls the unrefreshing predicate directly,
-# never _lib_active_bypass_marker_live_and_touch, so enumerating status
-# here can never itself extend a marker's life.
+# Prints "  LABEL: live|stale|absent (...)" for `status`.
+# This is a status-only read: it never calls
+# _lib_active_bypass_marker_live_and_touch, so enumerating status here can
+# never itself extend a marker's life.
+# A bypass-release check reaches only the predicate's verdict, never the --pid-alive probe's.
+# `docs/cursor-adapter.md` § "Limitations" records the sandbox case the probe serves.
+# Session-id validity is the caller's contract here, while the predicate checks
+# it itself.
+# Known bound: if a process `kill -0` cannot signal reuses a dead session's PID
+# within the window, its marker prints live here.
+# Known bound: a hung probe costs the _lib_capped cap (5 seconds plus the
+# 2-second grace) per fresh dead-PID marker.
+# Known bound: a hung `find` costs that cap twice per well-formed marker.
 _status_report_active_bypass() {
   local label="$1" dir_name="$2" session_id="$3"
   local marker_path="$CONFIG_DIR/$dir_name/$session_id"
-  local existed_before=0
-  [ -f "$marker_path" ] && existed_before=1
-  if _lib_active_bypass_marker_live "$dir_name" "$session_id"; then
+  local stored_pid probe_output liveness_status
+  if [ -f "$marker_path" ]; then
+    if stored_pid=$(_lib_active_bypass_marker_stored_pid_in_window "$marker_path") && ! kill -0 "$stored_pid" 2>/dev/null; then
+      if probe_output=$(_lib_capped python3 -I "$CLEAR_STALE_SCRIPT" --pid-alive "$stored_pid" 2>/dev/null) \
+        && [ "$probe_output" = alive ]; then
+        printf '  %s: live (bypass marker present for this session)\n' "$label"
+        return 0
+      fi
+    fi
+  fi
+  _lib_active_bypass_marker_live "$dir_name" "$session_id"
+  liveness_status=$?
+  if [ "$liveness_status" -eq 0 ]; then
     printf '  %s: live (bypass marker present for this session)\n' "$label"
-  elif [ "$existed_before" -eq 1 ]; then
-    printf '  %s: stale (marker evicted: dead PID or idle timeout)\n' "$label"
+  elif [ "$liveness_status" -eq "$_LIB_ACTIVE_BYPASS_MARKER_EVICTED_STATUS" ]; then
+    printf '  %s: stale (eviction attempted: a failed liveness probe of its recorded PID, idle timeout, or a timed-out read of the marker)\n' "$label"
   else
-    printf '  %s: absent (no bypass marker for this session)\n' "$label"
+    printf '  %s: absent (no bypass marker for this session: never activated, deactivated, or evicted by an earlier check)\n' "$label"
   fi
 }
 
 # _marker_mtime_epoch TARGET
-# Prints TARGET's mtime as a Unix epoch, GNU stat first then BSD/macOS stat --
-# same probe order as ask-new-dependency-disclosure.sh's _file_size (not
-# shared via _lib.sh; that hook's comment names this as the canonical form).
+# Prints TARGET's mtime as a Unix epoch, GNU stat first then BSD/macOS stat.
 # Capped at 5s via _lib_capped_for, the same rationale _lib_staged_diff_hash's
 # own _lib_capped wrapping carries: a check call (unlike write) reads state
 # it doesn't control, so a stalled stat must not hang the gate it's backing.
@@ -469,12 +511,23 @@ _review_pr_findings_body_fixed_path() {
   _lib_review_pr_artifact_path "$CONFIG_DIR" "$1" body
 }
 
+# _ready_for_review_run_record_path SESSION_ID ACTIVE_BYPASS_DIR
+_ready_for_review_run_record_path() {
+  printf '%s/%s/%s%s' "$CONFIG_DIR" "$2" "$1" "$READY_FOR_REVIEW_RUN_RECORD_SUFFIX"
+}
+
+# _write_active_bypass_marker DIR_NAME
+# Writes CLAUDE_PID into this session's marker under DIR_NAME, for `activate` and `resume`.
+_write_active_bypass_marker() {
+  mkdir -p "$CONFIG_DIR/$1" && printf '%s\n' "$CLAUDE_PID" > "$CONFIG_DIR/$1/$SESSION_ID"
+}
+
 SUBCOMMAND="$1"
 ARG2="${2:-}"
 
 # Validate arg count per subcommand.
 case "$SUBCOMMAND" in
-  write|activate|deactivate|check)
+  write|activate|deactivate|resume|check)
     if [ -z "$ARG2" ]; then
       usage
       exit 2
@@ -873,11 +926,21 @@ case "$SUBCOMMAND" in
       exit 2
     fi
     _resolve_session_and_pid || exit 2
-    mkdir -p "$CONFIG_DIR/$ACTIVE_BYPASS_DIR"
-    # `|| exit` carries the failed write's status past the plan-review `if`
-    # below, whose false condition would otherwise end the script with 0.
-    printf '%s\n' "$CLAUDE_PID" > "$CONFIG_DIR/$ACTIVE_BYPASS_DIR/$SESSION_ID" || exit
-    if [ "$SKILL" = "plan-review" ]; then
+    if [ "$SKILL" = "ready-for-review" ]; then
+      RUN_RECORD=$(_ready_for_review_run_record_path "$SESSION_ID" "$ACTIVE_BYPASS_DIR")
+      # The push gate's own liveness predicate, so this refuses where that gate reads the marker not live, when both run in one privilege context.
+      if [ -e "$RUN_RECORD" ] && ! _lib_active_bypass_marker_live "$ACTIVE_BYPASS_DIR" "$SESSION_ID"; then
+        # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark a command to run, not a substitution.
+        printf 'marker.sh: refused, nothing written: an earlier /ready-for-review run in this session never ran deactivate, and its active-bypass marker lapsed. Run `~/.claude/scripts/marker.sh resume ready-for-review`. If it exits 0, continue from the first unfinished step of the /ready-for-review run you are executing, which is step 1 when you are at its step 0. If it exits %s, follow its message. If it exits with any other nonzero status, stop and report.\n' "$MARKER_REFUSAL_STATUS" >&2
+        exit "$MARKER_REFUSAL_STATUS"
+      fi
+    fi
+    # Each write exits on its own failure: without `set -e`, a later `if` would otherwise end the script with 0.
+    _write_active_bypass_marker "$ACTIVE_BYPASS_DIR" || exit 1
+    if [ "$SKILL" = "ready-for-review" ]; then
+      # Written after the marker, so a failed marker write leaves no record. A failed record write exits 1 with the marker already written and live: there is no rollback.
+      : > "$RUN_RECORD" || exit 1
+    elif [ "$SKILL" = "plan-review" ]; then
       # Backfill: a ROUTING.md Read landing just before this activate
       # still counts, via log-routing-read.sh's pending-read record. 5
       # minutes covers a same-turn re-read while staying well inside
@@ -912,6 +975,13 @@ case "$SUBCOMMAND" in
       rm -f "$CONFIG_DIR/.plan-review-routing-read.d/$SESSION_ID"
       rm -f "$CONFIG_DIR/.plan-review-pending-read.d/$SESSION_ID"
     elif [ "$SKILL" = "ready-for-review" ]; then
+      # Removed before, and apart from, the repo-root resolution below, because a record left behind makes the next activate refuse.
+      RUN_RECORD=$(_ready_for_review_run_record_path "$SESSION_ID" "$ACTIVE_BYPASS_DIR")
+      if ! rm -f "$RUN_RECORD"; then
+        MARKER_REMOVAL_STATUS=1
+        # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark a command to run, not a substitution.
+        printf 'marker.sh: could not remove %s; activate ready-for-review refuses while it remains. Fix the cause, then retry `~/.claude/scripts/marker.sh deactivate ready-for-review`.\n' "$RUN_RECORD" >&2
+      fi
       # Best-effort: bounds this session's own recorded-but-unwritten
       # cumulative-review subject, and its step-4 diff-file artifact, to
       # this gate run. Session-suffixed so this only ever removes this
@@ -929,6 +999,38 @@ case "$SUBCOMMAND" in
     fi
     exit "$MARKER_REMOVAL_STATUS"
     ;;
+  resume)
+    if [ "$SKILL" != "ready-for-review" ]; then
+      printf "marker.sh: 'resume %s' is not valid. 'resume' supports: ready-for-review\n" "$SKILL" >&2
+      exit 2
+    fi
+    if ! ACTIVE_BYPASS_DIR=$(_active_bypass_dir_for "$SKILL"); then
+      printf "marker.sh: ACTIVE_BYPASS_SKILLS has no active-bypass directory for '%s'. Abort without writing a marker.\n" "$SKILL" >&2
+      exit 2
+    fi
+    _resolve_session_and_pid || exit 2
+    if [ ! -e "$(_ready_for_review_run_record_path "$SESSION_ID" "$ACTIVE_BYPASS_DIR")" ]; then
+      printf 'marker.sh: resume refused, nothing written: this session has no open /ready-for-review run on record, which includes a run whose step 0 ran a marker.sh that wrote no record. Run /ready-for-review from step 0.\n' >&2
+      exit "$MARKER_REFUSAL_STATUS"
+    fi
+    REPO_ROOT=$(_resolve_repo_root) || exit 2
+    REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT")
+    # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks are markup, not substitutions.
+    DEAD_DIFF_FILE_INSTRUCTION='`deactivate` deletes the cumulative diff file, so give a reviewer of the cumulative diff its path only after the restarted run'\''s own step 3 or step 4 has printed a `DIFF_FILE:` line.'
+    # The two calls behind status's cumulative-review line, so this verdict and that line's `live` agree.
+    if ! CUMULATIVE_REVIEW_VALUE=$(_lib_cumulative_diff_hash "$REPO_ROOT" "$PR_DIFF_SCRIPT"); then
+      # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark commands to run, not substitutions.
+      printf 'marker.sh: resume refused, nothing written: the cumulative-review check could not run, or the cumulative diff against the base is empty. Retry `~/.claude/scripts/marker.sh resume ready-for-review` once. If it fails the same way, run `~/.claude/scripts/pr-diff-against-base.sh > /dev/null`. Its stderr names the cause when the script fails or the diff is empty. Stop and report that cause: restarting /ready-for-review would not help, because its step 3 computes the diff through the same script. A silent exit 0 points at the diff normalizer, for which restarting would not help either, or at the 15-second cap on this check, which step 3 does not have. Stop and report that too, and say that a restart may get past the cap: run `~/.claude/scripts/marker.sh deactivate ready-for-review`, then `~/.claude/scripts/marker.sh activate ready-for-review`, then every step from step 1. %s\n' "$DEAD_DIFF_FILE_INSTRUCTION" >&2
+      exit "$MARKER_REFUSAL_STATUS"
+    fi
+    if ! _lib_marker_value_present "$CONFIG_DIR/cumulative-review-markers" "$CUMULATIVE_REVIEW_VALUE" "$REPO_HASH."; then
+      # shellcheck disable=SC2016 # single-quoted for literal display text: the backticks mark commands to run, not substitutions.
+      printf 'marker.sh: resume refused, nothing written: no clean cumulative review matches the current cumulative diff. End this run and restart it: run `~/.claude/scripts/marker.sh deactivate ready-for-review`, then `~/.claude/scripts/marker.sh activate ready-for-review`, then every step from step 1. %s\n' "$DEAD_DIFF_FILE_INSTRUCTION" >&2
+      exit "$MARKER_REFUSAL_STATUS"
+    fi
+    # The run record stays, so the run's next lapse can resume too.
+    _write_active_bypass_marker "$ACTIVE_BYPASS_DIR" || exit 1
+    ;;
   clear-stale)
     # Sweeps only .*-active.d/ below. cumulative-review-subject-markers/ and
     # cumulative-review-diff-markers/ are unreachable here, so a session
@@ -937,6 +1039,8 @@ case "$SUBCOMMAND" in
     #   - each artifact is bounded to one session
     #   - overwritten on the next gate pass
     #   - revisit only if unbounded accumulation shows up in practice
+    #
+    # The sweep also skips the .run-started run record (see marker-clear-stale.py).
     #
     # .review-pr-active.d keeps the `-active.d` suffix although review-pr has
     # no activate/deactivate arm: the sweep globs "$CONFIG_DIR"/.*-active.d,
@@ -949,7 +1053,7 @@ case "$SUBCOMMAND" in
     # The sweeper's exit status is the arm's exit status. A missing python3 or
     # sibling file prints nothing on stdout, so an empty capture adds no line.
     CLEAR_STALE_STATUS=0
-    CLEAR_STALE_OUTPUT=$(python3 -I "$(dirname "$0")/marker-clear-stale.py" "$CONFIG_DIR" "$DRY_RUN") || CLEAR_STALE_STATUS=$?
+    CLEAR_STALE_OUTPUT=$(python3 -I "$CLEAR_STALE_SCRIPT" "$CONFIG_DIR" "$DRY_RUN") || CLEAR_STALE_STATUS=$?
     [ -z "$CLEAR_STALE_OUTPUT" ] || printf '%s\n' "$CLEAR_STALE_OUTPUT"
     if [ "$CLEAR_STALE_STATUS" -ne 0 ]; then
       printf 'marker.sh: clear-stale did not complete (sweeper exit status %s); stale markers may remain. See any "failed:" lines above, and re-run to retry them.\n' "$CLEAR_STALE_STATUS" >&2

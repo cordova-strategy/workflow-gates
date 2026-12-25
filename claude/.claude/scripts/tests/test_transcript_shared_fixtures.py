@@ -1,11 +1,22 @@
 """Tests of conftest's shared fixtures and helpers. This file deliberately loads no transcript-analysis.py shim,
 so a fixture that comes to depend on the shim fails here first."""
 import os
+import subprocess
+from pathlib import Path
 
 import pytest
-from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, scope
+from helpers import ARCHIVE_FREE_HOME
+from transcript_analysis import archived_sessions, corpus, cost_ledger, ledger_common, pr_cost_ledger, redaction, scope
 
-from .conftest import _pin_transcript_corpus_lookups, _table_cols
+from .conftest import (
+    OTHER_REPOSITORY_CANARY_SKILL,
+    _pin_transcript_corpus_lookups,
+    _table_cols,
+    _this_repo_args,
+    archive_free_env,
+    init_repository_tracking,
+    init_repository_tracking_canary_skill,
+)
 
 _LEDGER_PATH_SENTINEL = "/zz-ledger-path-sentinel/pr-cost-ledger.tsv"
 
@@ -40,6 +51,43 @@ class TestAutouseIsolationAppliesTheCorpusPin:
         assert "COST_LEDGER_PATH" not in os.environ
 
 
+class TestAutouseIsolationPinsTheTranscriptArchive:
+    """The class-scoped fixture fills one kept archive and one registry entry before the function-scoped autouse
+    fixture runs, so only that fixture's own call can leave the test body with both empty."""
+
+    @pytest.fixture(scope="class", autouse=True)
+    def _archive_state_filled_before_autouse_isolation(self):
+        kept_archive = archived_sessions.RootArchive(archived_sessions.ArchiveOutcome.NONE, Path("/zz-config"), Path("/zz-root"))
+        with pytest.MonkeyPatch.context() as class_scoped_monkeypatch:
+            class_scoped_monkeypatch.setitem(archived_sessions._KEPT_ARCHIVES, Path("/zz-config"), kept_archive)
+            class_scoped_monkeypatch.setitem(corpus._ARCHIVED_GENERATIONS, Path("/zz-plain"), Path("/zz-generation"))
+            yield
+
+    def test_both_are_empty_and_the_archive_home_is_archive_free_in_the_test_body(self):
+        assert archived_sessions._KEPT_ARCHIVES == {}
+        assert corpus._ARCHIVED_GENERATIONS == {}
+        assert scope._archive_home() == ARCHIVE_FREE_HOME
+
+
+@pytest.mark.parametrize("form", ["no-home", "inherited-home", "default-form", "home-the-caller-chose"])
+def test_archive_free_env_replaces_an_absent_or_inherited_home_and_keeps_a_chosen_one(monkeypatch, form):
+    monkeypatch.setenv("HOME", "/zz-inherited-home")
+    passed = {
+        "no-home": {"PATH": "/zz-bin"},
+        "inherited-home": {"PATH": "/zz-bin", "HOME": "/zz-inherited-home"},
+        "default-form": None,
+        "home-the-caller-chose": {"PATH": "/zz-bin", "HOME": "/zz-chosen-home"},
+    }[form]
+    snapshot = None if passed is None else dict(passed)
+
+    result = archive_free_env() if passed is None else archive_free_env(passed)
+
+    assert result["HOME"] == ("/zz-chosen-home" if form == "home-the-caller-chose" else ARCHIVE_FREE_HOME)
+    assert result is not passed
+    assert passed == snapshot
+    assert os.environ["HOME"] == "/zz-inherited-home"
+
+
 def test_fake_projects_patches_every_config_dir_binding_without_a_shim(fake_projects, tmp_path):
     assert "_mod" not in globals()
     # Reading vars(scope) never triggers the lazy PROJECTS_DIR resolution that attribute access runs.
@@ -58,6 +106,54 @@ def test_cost_ledger_fixtures_patch_their_targets_without_a_shim(
     assert cost_ledger._cost_ledger_path() == cost_ledger_file
     assert cost_ledger.config_dir() == cost_ledger_enabled
     assert ledger_common.config_dir() == cost_ledger_enabled
+
+
+class TestScrubbedGitEnvironment:
+    """The class-scoped fixture sets every locating variable before the function-scoped monkeypatch the fixture under
+    test uses, and tears down after it.
+
+    Its teardown asserts each variable is back to the value it set, which only holds once that monkeypatch has undone.
+    """
+
+    @pytest.fixture(scope="class", autouse=True)
+    def _locating_variables_set_around_the_fixture(self):
+        with pytest.MonkeyPatch.context() as class_scoped_monkeypatch:
+            for variable in redaction._REPOSITORY_LOCATING_GIT_VARIABLES:
+                class_scoped_monkeypatch.setenv(variable, "/zz-git-variable-sentinel")
+            yield
+            for variable in redaction._REPOSITORY_LOCATING_GIT_VARIABLES:
+                assert os.environ.get(variable) == "/zz-git-variable-sentinel", f"{variable} was not restored"
+
+    @pytest.mark.usefixtures("scrubbed_git_environment")
+    def test_every_variable_production_strips_is_absent_in_the_test_body(self):
+        assert redaction._REPOSITORY_LOCATING_GIT_VARIABLES.isdisjoint(os.environ)
+
+
+@pytest.mark.usefixtures("scrubbed_git_environment")
+class TestInitRepositoryTracking:
+    def _indexed_paths(self, repository_root) -> set[str]:
+        listing = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=repository_root, capture_output=True, text=True, check=True,
+        ).stdout
+        return set(listing.split("\0")) - {""}
+
+    def test_index_holds_the_tracked_paths_and_the_tree_also_holds_the_untracked_ones(self, tmp_path):
+        repository_root = init_repository_tracking(
+            tmp_path / "repo", tracked=["a/tracked.md"], untracked=["b/untracked.md"],
+        )
+
+        assert self._indexed_paths(repository_root) == {"a/tracked.md"}
+        assert (repository_root / "b" / "untracked.md").is_file()
+
+    def test_canary_repository_tracks_the_canary_skill_as_a_project_skill(self, tmp_path):
+        repository_root = init_repository_tracking_canary_skill(tmp_path / "repo")
+
+        assert self._indexed_paths(repository_root) == {f".claude/skills/{OTHER_REPOSITORY_CANARY_SKILL}/SKILL.md"}
+
+
+class TestThisRepoArgs:
+    def test_seeded_slug_names_the_project_directory_the_fake_projects_fixture_creates(self, fake_projects):
+        assert fake_projects.name == _this_repo_args()._this_repo_slugs[0]
 
 
 class TestTableColsHelper:

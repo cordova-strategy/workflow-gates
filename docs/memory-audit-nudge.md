@@ -130,6 +130,9 @@ The hook checks this key before any filesystem scan. The grammar:
 ## Why the filing rules are shaped this way
 
 `memory-store-audit/SKILL.md` Step 4 states each rule; the reasons live here.
+The redaction gate these reasons rely on scans only where
+`.claude/private-projects-optin` is at the checkout's toplevel, and Step 4 does
+not confirm that marker.
 
 - **Body by file.** `--body-file` makes the bytes the engineer approved, the
   bytes the redaction gate scans, and the bytes GitHub receives the same
@@ -190,8 +193,9 @@ disk space is a concern: `> "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.memory-audit-n
   without Homebrew coreutils is the common case. The scan then runs `find` and
   `awk` uncapped, as `_lib_capped_for` does for every other hook. A persistent
   stall then costs up to the registration timeout at every session start, with
-  no log line and no state write. `install.sh`'s generic coreutils hint does
-  not name this hook.
+  no log line and no state write. `install.sh` exits 1 before it changes
+  anything when neither `timeout` nor `gtimeout` is on PATH. It checks only
+  its own shell's PATH, as `README.md` § "Requirements" explains.
 - **The `"timeout": 10` registration is the only whole-process bound.**
   The value is a repo-chosen ceiling above the 7 s single-cap worst case (5 s
   cap plus 2 s kill grace). Setting it lowers the harness's command-hook

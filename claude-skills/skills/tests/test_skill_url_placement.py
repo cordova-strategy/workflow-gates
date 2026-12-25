@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 # pyproject.toml's pythonpath also puts claude/.claude/scripts on the import
-# path, where the auxiliary-filename constant shared with select-tests.py lives.
+# path, where the shared auxiliary-filename constant lives.
 from _skill_auxiliary_files import SKILL_AUXILIARY_MD_NAMES
 from _skill_md_helpers import (
     _all_skill_md_files,

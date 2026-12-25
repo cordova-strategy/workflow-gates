@@ -18,7 +18,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import SCRIPTS_DIR
+from helpers import DIFF_EMPTY_LINE_PREFIX, SCRIPTS_DIR
 
 _INVALID_SKIP_HEADING = "**Invalid skip rationales.**"
 _SKIP_RATIONALE_LABEL_RE = re.compile(r'^[-*] \*\*"(?P<label>[^"]+)"\*\*')
@@ -559,7 +559,7 @@ def test_code_review_staged_diff_instruction_lives_in_its_own_note_only() -> Non
     )
 
     for literal in (
-        "DIFF_EMPTY:",
+        DIFF_EMPTY_LINE_PREFIX,
         "pasted-snippet or ad-hoc review with no git diff behind it at all",
         "quote the script's own stderr line",
         "halt the review",
@@ -586,6 +586,23 @@ def test_comment_discipline_row_points_to_its_deferral() -> None:
     assert "Step 0.6 defers this row out of staged-diff commit-gate rounds." in row_text, (
         f"{skill_md_path}: the comment/prose row no longer points to its own "
         "deferral out of staged-diff commit-gate rounds"
+    )
+
+
+def test_comment_discipline_row_excludes_plan_files() -> None:
+    """The comment/prose row keeps its plan-file non-match qualifier, so a
+    plan-only diff spawns no reviewer whose own Scope returns nothing on it.
+    """
+    skill_md_path = _skill_file("code-review")
+    row_text = _scope_exempt_change_type_row_text(skill_md_path)
+    plan_file_qualifier = (
+        "A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` "
+        "does not match this row, because the "
+        "agent's own Scope puts a plan file in a diff outside its lane."
+    )
+    assert plan_file_qualifier in row_text, (
+        f"{skill_md_path}: the comment/prose row no longer carries "
+        f"the exact literal {plan_file_qualifier!r}"
     )
 
 

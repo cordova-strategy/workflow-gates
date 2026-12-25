@@ -39,26 +39,47 @@
 # the commit-shape check must run before any git subprocess spawns, and
 # _lib_staged_length_gate needs REPO_ROOT already resolved as its own first
 # argument.
+#
+# Known gaps:
+# - An over-limit commit can pass with no gate message in these cases.
+#   A timeout on a repo check, the staged-file list or a staged-file read skips
+#   the checks that need that result.
+#   A missing `awk` skips the line check.
+#   A missing `grep` skips every file.
+#   When a merge, rebase, cherry-pick or revert base is computed, a
+#   content-conflicted path's baseline is the merge-tree blob that holds both
+#   sides plus conflict-marker lines, so an over-limit resolution that keeps
+#   both sides passes.
+#   When base resolution fails (for example a timeout, a kill, or a missing
+#   binary), the gate falls back to HEAD, which can be looser than the base
+#   resolution would have computed.
+#   The gate reads the repo of the payload's working directory, not the repo a
+#   `git -C <dir> commit` or `cd <dir> && git commit` targets.
+#   A staged path with non-ASCII characters, which git prints quoted by
+#   default, misses the path pattern.
 
 set -uo pipefail
 
 DENY_GATE_LABEL="CLAUDE.md length"
 
-# Byte limit: 31,744 bytes = 31 KiB (binary reading), a repo-owned ceiling
+# Byte limit: 31,872 bytes = 31.125 KiB (binary reading), a repo-owned ceiling
 # under the 32 KiB Codex project_doc_max_bytes default
 # (claude-skills/skills/ai-instruction-and-memory-files/REFERENCES.md's
 # "Cross-vendor size table" and "OpenAI" sections; "OpenAI" quotes the vendor).
 # Applies to every stow consumer's CLAUDE.md/AGENTS.md, the same scope the
-# 200-line check above already has. The 31,744 figure is checked per file, but
+# 200-line check above already has. The 31,872 figure is checked per file, but
 # Codex stops adding files once an AGENTS.md chain's combined size reaches that
 # 32 KiB default.
-# A raise past 32,768 bytes needs a new basis, not only a log line below.
+# A raise to 32,768 bytes or more needs a new basis, not only a log line below.
 #
 # Dated log of prior values (one line per raise: date, old value, new value,
-# one-line reason); append here on every future change.
+# one-line reason, the global CLAUDE.md's byte size at the raise, the margin
+# between that size and the new limit, and the margin between the new limit and
+# 32,768); append here on every future change.
 # 2026-10-17: 25600 -> 30720; the global CLAUDE.md was already over 25600.
 # 2026-11-21: 30720 -> 31744; the global CLAUDE.md needed room to state when a test spells out a value instead of importing it.
-GLOBAL_CLAUDE_MD_BYTE_LIMIT=31744
+# 2026-11-24: 31744 -> 31872; the global CLAUDE.md needed room to say a reader receives only what was sent to it, including a dispatcher receiving only a return; the global CLAUDE.md was 31,808 bytes at the raise; 31,872 leaves 64 bytes above that size and 896 bytes below 32,768.
+GLOBAL_CLAUDE_MD_BYTE_LIMIT=31872
 
 # Minimal bootstrap so a failed `source` of _lib.sh below can still deny.
 # Re-pointed at _lib.sh's _lib_emit_deny immediately after a successful

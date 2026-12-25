@@ -17,12 +17,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR, assert_cap_engaged, ignore_agent_reviews, scaled_shim_sleep, write_scaled_timeout_shim
+from helpers import assert_cap_engaged, ignore_agent_reviews, scaled_shim_sleep, write_scaled_timeout_shim
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
     ARCHIVE_ARGUMENT_NAMES,
     SENTINEL_NAME,
+    STAMP_DATE_FORMAT,
     ArchiveWorktree,
     account_directory,
     archive_root,
@@ -30,6 +31,7 @@ from ._branch_records_helpers import (
     archive_then_change_worktree,
     build_archive_env,
     checked_snapshot,
+    date_shim_body,
     expected_ledger_key,
     isolate_test_process,
     key_directory,
@@ -48,6 +50,7 @@ from ._branch_records_helpers import (
     write_shim,
     write_tree,
 )
+from ._review_ledger_append_argv import review_ledger_append_argv
 from .conftest import _clean_env, _commit, _git, _init_repo, _seed_session
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
@@ -60,16 +63,7 @@ _MANIFEST_FIELDS = {
     "schema_version", "archived_at", "trigger", "branch", "tip_sha", "worktree_path",
     "main_worktree_path", "ledger_repo_root", "ledger_key", "agent_reviews",
 }
-_STAMP_DATE_FORMAT = "%Y%m%dT%H%M%SZ"
 _MANIFEST_DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-
-
-def date_shim_body(failing_format: str | None = None, fixed_stamp: str | None = None) -> str:
-    """A `date` shim that fails or prints a fixed stamp for one `+FORMAT` and runs the real binary otherwise."""
-    real_date = shlex.quote(shutil.which("date"))
-    if failing_format is not None:
-        return f'case "$*" in *"+{failing_format}"*) exit 1;; esac\nexec {real_date} "$@"'
-    return f'case "$*" in *"+{_STAMP_DATE_FORMAT}"*) echo {fixed_stamp}; exit 0;; esac\nexec {real_date} "$@"'
 
 
 class TestSetupIsolation:
@@ -137,10 +131,7 @@ class TestArchiveWorktree:
         config_dir = Path(env["CLAUDE_CONFIG_DIR"])
         _seed_session(Path(env["HOME"]), "branch-records-session", config_dir=config_dir)
         writer = subprocess.run(
-            [
-                "bash", str(SCRIPTS_DIR / "review-ledger.sh"), "append", "code-review",
-                "--disposition", "CLEAN", "--round", "1",
-            ],
+            review_ledger_append_argv("--disposition", "CLEAN", "--round", "1"),
             cwd=archive_worktree.worktree, env=env, capture_output=True, text=True, check=False,
         )
         assert writer.returncode == 0, writer.stderr
@@ -462,7 +453,7 @@ class TestArchiveWorktree:
 
         assert report.rc == 0
         archived_at = datetime.strptime(read_manifest(report.snapshot)["archived_at"], _MANIFEST_DATE_FORMAT)
-        stamp = datetime.strptime(report.snapshot.name.split(".")[0], _STAMP_DATE_FORMAT)
+        stamp = datetime.strptime(report.snapshot.name.split(".")[0], STAMP_DATE_FORMAT)
         assert before_run <= archived_at.replace(tzinfo=UTC) <= after_run
         assert before_run <= stamp.replace(tzinfo=UTC) <= after_run
 
@@ -704,7 +695,7 @@ class TestArchiveWorktree:
     @pytest.mark.parametrize(
         ("failing_format", "cause"),
         [
-            pytest.param(_STAMP_DATE_FORMAT, "SNAPSHOT_MKDIR", id="first-date-call"),
+            pytest.param(STAMP_DATE_FORMAT, "SNAPSHOT_MKDIR", id="first-date-call"),
             pytest.param(_MANIFEST_DATE_FORMAT, "MANIFEST", id="second-date-call"),
         ],
     )

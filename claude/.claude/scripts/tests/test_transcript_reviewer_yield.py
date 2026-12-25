@@ -1,6 +1,7 @@
 """Tests for transcript_analysis/reviewer_yield.py (cmd_reviewer_yield)."""
 import hashlib
 import json
+import pwd
 import signal
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1342,11 +1343,12 @@ class TestReviewerYield:
         )
         assert cols["Edited"] == "1"
 
-    def test_plan_file_citations_excluded_from_cited_both_home_and_repo_forms(self, fake_projects, capsys):
+    def test_plan_file_citations_excluded_from_cited_both_home_and_repo_forms(self, fake_projects, capsys, monkeypatch):
         """A cited plan file under ~/.claude/plans/ or an in-repo
         .claude/plans/ is excluded — a /plan-review dispatch routinely
         cites the very plan the parent session then edits, a guaranteed
         self-match with no fix-work signal."""
+        monkeypatch.setenv("HOME", "/srv/reviewer")
         _write_jsonl(fake_projects / "sess.jsonl", [
             _asst("claude-opus-4-7", ts="2026-05-19T10:00:00.000Z", content=[_agent_use("a1", "staff-sdet")]),
             _user_msg([_tool_result("a1", "ok")], ts="2026-05-19T10:00:30.000Z"),
@@ -1692,23 +1694,66 @@ class TestNormalizeCitedPath:
         construction — not a re-implementation of any normalization step."""
         return hashlib.sha256(path.encode()).hexdigest()[:16]
 
-    def test_tilde_path_expands_against_home_before_relative_resolution(self, monkeypatch, tmp_path):
+    def test_tilde_path_expands_against_home_before_relative_resolution(self, monkeypatch):
         """Pins step 3 (~-expansion) running before step 4 (relative-path
         resolution): if step 4 ran first, '~/.claude/plans/x.md' would be
-        joined onto `cwd` unexpanded rather than resolved against $HOME."""
-        home = tmp_path / "home" / "reviewer"
-        monkeypatch.setenv("HOME", str(home))
+        joined onto `cwd` unexpanded rather than resolved against $HOME.
+
+        $HOME is a fixed path rather than under `tmp_path`: when pytest's temp
+        root resolves under /private/tmp (macOS with TMPDIR unset or under
+        /tmp), step 5 collapses that prefix to /tmp."""
+        home = "/srv/reviewer"
+        monkeypatch.setenv("HOME", home)
         result = reviewer_yield._normalize_cited_path("~/.claude/plans/x.md", cwd="/repo/unrelated/cwd")
         assert result == self._key(f"{home}/.claude/plans/x.md")
 
-    def test_unexpandable_other_user_tilde_is_discarded(self, monkeypatch, tmp_path):
-        """A '~otheruser/...' candidate is discarded outright, not resolved
-        via a pwd.getpwnam directory-service lookup — expanduser leaves it
-        starting with '~' when the user doesn't exist locally."""
-        monkeypatch.setenv("HOME", str(tmp_path / "home" / "reviewer"))
-        result = reviewer_yield._normalize_cited_path(
-            "~definitely-not-a-real-account-xyz/notes.md", cwd="/repo"
-        )
+    def test_tilde_path_with_trailing_slash_home_matches_the_absolute_citation(self, monkeypatch):
+        """A trailing separator on $HOME must not leave a '//' in the key."""
+        monkeypatch.setenv("HOME", "/srv/reviewer/")
+        tilde_citation = reviewer_yield._normalize_cited_path("~/.claude/plans/x.md", cwd="/repo")
+        absolute_citation = reviewer_yield._normalize_cited_path("/srv/reviewer/.claude/plans/x.md", cwd="/repo")
+        assert tilde_citation == absolute_citation == self._key("/srv/reviewer/.claude/plans/x.md")
+
+    def test_tilde_path_with_root_home_matches_the_absolute_citation(self, monkeypatch):
+        """$HOME of '/' joins as '/x/y.md', not '//x/y.md'."""
+        monkeypatch.setenv("HOME", "/")
+        tilde_citation = reviewer_yield._normalize_cited_path("~/x/y.md", cwd="/repo")
+        absolute_citation = reviewer_yield._normalize_cited_path("/x/y.md", cwd="/repo")
+        assert tilde_citation == absolute_citation == self._key("/x/y.md")
+
+    def test_home_tilde_with_home_unset_is_discarded(self, monkeypatch):
+        """An unset $HOME discards '~/...' rather than joining it onto `cwd`."""
+        monkeypatch.delenv("HOME", raising=False)
+
+        def fail_on_lookup(uid):
+            raise AssertionError(f"passwd lookup for uid {uid!r} must not happen")
+
+        monkeypatch.setattr(pwd, "getpwuid", fail_on_lookup)
+        result = reviewer_yield._normalize_cited_path("~/notes.md", cwd="/repo")
+        assert result is None
+
+    def test_home_tilde_with_home_empty_is_discarded(self, monkeypatch):
+        """An empty $HOME discards '~/...' instead of keying it as '/notes.md'."""
+        monkeypatch.setenv("HOME", "")
+        result = reviewer_yield._normalize_cited_path("~/notes.md", cwd="/repo")
+        assert result is None
+
+    def test_home_tilde_with_relative_home_is_discarded(self, monkeypatch):
+        """A relative $HOME would key '~/...' by where `cwd` is, not by the analyst's home."""
+        monkeypatch.setenv("HOME", "relative/home")
+        result = reviewer_yield._normalize_cited_path("~/notes.md", cwd="/repo")
+        assert result is None
+
+    def test_other_user_tilde_is_discarded_without_passwd_lookup(self, monkeypatch):
+        """'~name/...' is discarded before any passwd lookup, because only a
+        lookup could tell the analyst's own login from another user's."""
+
+        def fail_on_lookup(name):
+            raise AssertionError(f"passwd lookup for {name!r} must not happen")
+
+        monkeypatch.setenv("HOME", "/srv/reviewer")
+        monkeypatch.setattr(pwd, "getpwnam", fail_on_lookup)
+        result = reviewer_yield._normalize_cited_path("~other-analyst/notes.md", cwd="/repo")
         assert result is None
 
     def test_private_tmp_collapses_to_tmp(self):

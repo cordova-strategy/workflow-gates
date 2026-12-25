@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from config_rows import append_config_rows
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
@@ -22,8 +23,11 @@ from helpers import (
     run_hook_advisory,
     scaled_shim_sleep,
     symlink_hooks_lib_chain,
+    which_tool,
     write_scaled_timeout_shim,
 )
+
+from .conftest import _build_path_with_stub_dir_ahead_of_cap_free_mirror, _write_recording_timeout_stub
 
 CONSUME_HOOK = HOOKS_DIR / "consume-durable-continuity-file-on-read.sh"
 _SETTINGS_PATH = HOOKS_DIR.parent / "settings.json"
@@ -211,7 +215,7 @@ class TestConsumeDurableContinuityFileOnRead:
         shadow_bin = tmp_path / "shadow-bin"
         shadow_bin.mkdir()
         for cmd in ["timeout", "bash", "cat", "mktemp", "mv", "chmod", "dirname"]:
-            cmd_path = shutil.which(cmd)
+            cmd_path = which_tool(cmd)
             if cmd_path:
                 (shadow_bin / cmd).symlink_to(cmd_path)
 
@@ -277,9 +281,17 @@ class TestConsumeDurableContinuityFileOnRead:
         assert fixture.exists()
         assert result.stdout == "", "no destination to report — must emit no systemMessage"
 
-    def test_kill_switch_disables_consumption(self, isolated_home):
+    @pytest.mark.parametrize(
+        "disable_consumption",
+        [
+            lambda claude_dir: append_config_rows(claude_dir, "consume_durable_continuity = false\n"),
+            lambda claude_dir: (claude_dir / ".consume-durable-continuity-disabled").touch(),
+        ],
+        ids=["config_row", "legacy_file"],
+    )
+    def test_kill_switch_disables_consumption(self, isolated_home, disable_consumption):
         install_resume_context_script(isolated_home)
-        (isolated_home / ".claude" / ".consume-durable-continuity-disabled").touch()
+        disable_consumption(isolated_home / ".claude")
         fixture = _write_fixture(isolated_home, ".claude/handoffs/example-handoff.md")
         result = _run_hook_raw(CONSUME_HOOK, read_input(str(fixture)), home=isolated_home)
         assert fixture.exists()
@@ -390,8 +402,9 @@ class TestConsumeDurableContinuityFileOnRead:
         branch (documented as the BSD/macOS path) is otherwise never
         exercised, since `timeout` is present on essentially every CI runner.
         Also asserts both the systemMessage and additionalContext emission
-        (not just consumption), since a copy-paste divergence between the
-        `if`/`else` branches could break DEST-capture only in this arm.
+        (not just consumption).
+        The `stderr == ""` assertion pins that nothing reaches stderr on this PATH:
+        the hook's `2>/dev/null` redirects discard the note, which `test_lib_capped_for.py` pins as emitted.
         """
         install_resume_context_script(isolated_home)
         fixture = _write_fixture(isolated_home, ".claude/handoffs/example-handoff.md")
@@ -412,6 +425,7 @@ class TestConsumeDurableContinuityFileOnRead:
             extra_env={"PATH": str(shadow_bin), "RESUME_CONTEXT_TMPDIR": str(tmpdir_root)},
         )
         assert result.returncode == 0
+        assert result.stderr == ""
         assert not fixture.exists()
         moved = [p for p in tmpdir_root.iterdir() if p.name.startswith("resume-context.")]
         assert len(moved) == 1
@@ -420,6 +434,36 @@ class TestConsumeDurableContinuityFileOnRead:
         assert dest in payload["systemMessage"]
         assert code_span_command(payload["systemMessage"]) == f"claude --append-system-prompt-file {dest}"
         assert dest in payload["hookSpecificOutput"]["additionalContext"]
+
+    def test_gtimeout_only_host_runs_the_resume_script_under_gtimeout(self, isolated_home, tmp_path):
+        """A host with only Homebrew's `gtimeout` must cap the consume call, not run it bare.
+
+        The recording stub also sees the hook's own three `_lib_jq` calls (the `tool_name` and `file_path` parses and
+        the output emit), so the assertion looks for the consume call among the logged ones rather than counting them.
+        """
+        resume_script = install_resume_context_script(isolated_home)
+        fixture = _write_fixture(isolated_home, ".claude/handoffs/example-handoff.md")
+        stub_dir = tmp_path / "stubs"
+        stub_dir.mkdir()
+        path = _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir, tmp_path / "farm")
+        read_gtimeout_calls = _write_recording_timeout_stub(stub_dir, "gtimeout")
+        tmpdir_root = tmp_path / "resume-tmpdir"
+        tmpdir_root.mkdir(mode=0o700)
+
+        result = _run_hook_raw(
+            CONSUME_HOOK,
+            read_input(str(fixture)),
+            home=isolated_home,
+            extra_env={
+                "PATH": path,
+                "RESUME_CONTEXT_TMPDIR": str(tmpdir_root),
+                "RESUME_CONTEXT_HOOK_TIMEOUT_SECONDS": "5",
+            },
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert not fixture.exists()
+        assert ["-k", "2", "5", str(resume_script), "--consume-only", str(fixture)] in read_gtimeout_calls()
 
     # -----------------------------------------------------------------------
     # CLAUDE_CONFIG_DIR resolution
@@ -472,7 +516,7 @@ class TestConsumeDurableContinuityFileOnRead:
         set, not from $HOME/.claude."""
         config_dir = tmp_path / "profile"
         _install_resume_context_script_at(config_dir)
-        (config_dir / ".consume-durable-continuity-disabled").touch()
+        append_config_rows(config_dir, "consume_durable_continuity = false\n")
         fixture = config_dir / "handoffs" / "example-handoff.md"
         fixture.parent.mkdir(parents=True)
         fixture.write_text("fixture content\n")

@@ -13,7 +13,6 @@ from transcript_analysis import (
     commit_gate,
     context_composition,
     context_distribution,
-    corpus,
     correction_candidates,
     cost,
     cost_ledger,
@@ -40,7 +39,6 @@ from transcript_analysis import (
 )
 
 from ._account_scope_helpers import (
-    ACTIVE_ACCOUNT_CLAUSE,
     ACTIVE_ROOT_SENTINEL,
     DECLARED_ROOT_SENTINEL,
     _sessions_args,
@@ -51,10 +49,12 @@ from ._audit_routing_helpers import _audit_routing_samples_args, _audit_routing_
 from ._cache_rebuild_helpers import _cache_rebuild_args
 from ._commit_gate_helpers import _gate_args
 from ._handoff_nudge_helpers import _rearm_backtest_args, _spend_over_threshold_args
+from ._root_count_helpers import ACTIVE_ACCOUNT_CLAUSE, ROOT_NOTE_NO_DECLARED_FILE
 from ._skill_helpers import _judgment_pair_args, _skill_inv_args, _skill_pair_args
 from ._subagent_helpers import _subagents_args
 from ._turn_shape_helpers import _turn_shape_args
 from .conftest import (
+    _PROJ_LABEL_PREFIX,
     _audit_routing_args,
     _context_distribution_args,
     _correction_candidates_args,
@@ -150,7 +150,7 @@ class TestAllSubcommandsSingleRootHeader:
     per-root stderr progress line prints at one root (that line is gated on
     len(roots) > 1)."""
 
-    _HEADER_SUFFIX = "1 root (no ~/.claude/transcript-config-dirs declared))"
+    _HEADER_SUFFIX = f"{ROOT_NOTE_NO_DECLARED_FILE})"
 
     @pytest.mark.parametrize(
         "subcommand,header_name,cmd_func,args_factory",
@@ -438,17 +438,17 @@ class TestRootsThreadingSpy:
 
     def test_single_root_skill_invocation_glob_call_passes_a_bare_path_not_a_list(self, fake_projects, monkeypatch):
         """At one root, cmd_skill_invocation's --projects branch calls
-        iter_sessions(roots[0], ...) directly (a single Path, not a list), so
-        iter_sessions' documented flat-sort-over-full-paths ordering governs a
-        single-root run."""
+        scope.iter_root_sessions(roots[0], ...) (a single Path, not a list), so
+        iter_sessions' documented flat-sort-over-full-paths ordering governs the
+        live sessions of a single-root run."""
         calls: list[Path] = []
-        real_iter_sessions = corpus.iter_sessions
+        real_iter_root_sessions = scope.iter_root_sessions
 
-        def spy_iter_sessions(projects_dir, *a, **k):
-            calls.append(projects_dir)
-            return real_iter_sessions(projects_dir, *a, **k)
+        def spy_iter_root_sessions(root, *a, **k):
+            calls.append(root)
+            return real_iter_root_sessions(root, *a, **k)
 
-        monkeypatch.setattr(corpus, "iter_sessions", spy_iter_sessions)
+        monkeypatch.setattr(scope, "iter_root_sessions", spy_iter_root_sessions)
 
         skill_invocation.cmd_skill_invocation(_skill_inv_args())  # projects="*", single root (fake_projects' PROJECTS_DIR)
 
@@ -481,8 +481,8 @@ class TestMultiRootFormatOutliers:
 
         cost.cmd_cost(_cost_args())
         out = capsys.readouterr().out
-        assert "account-1/private-project-1" in out
-        assert "account-2/private-project-1" in out
+        assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+        assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
         assert _extract_grand_total(out) == pytest.approx(4.0)
 
     def test_audit_routing_samples_stdout_still_parses_as_json_across_declared_roots(

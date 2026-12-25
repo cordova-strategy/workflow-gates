@@ -3,7 +3,7 @@
 # PreCompact: prints a fixed instruction text as plain stdout, asking the compaction summary to end with a
 # Continuity section that keeps the judgment content only the summarizer can see. See docs/hooks.md.
 #
-# It registers with no matcher, so it self-filters on .hook_event_name == "PreCompact" per repo CLAUDE.md's
+# It registers with no matcher, so it self-filters on .hook_event_name == "PreCompact" per .claude/rules/hook-conventions.md's
 # hook defense-in-depth rule.
 # It exits 0 on every path, because in the probes exit 2 blocked automatic compaction and exit 1 preceded a
 # thrash stop (see docs/precompact-hook-behavior.md).

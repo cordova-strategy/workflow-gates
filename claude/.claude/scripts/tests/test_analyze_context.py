@@ -7,6 +7,9 @@ import time
 from pathlib import Path
 
 import pytest
+from helpers import project_slug
+
+from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
 
 _SCRIPT = Path(__file__).parent.parent / "analyze-context.py"
 _spec = importlib.util.spec_from_file_location("analyze_context", _SCRIPT)
@@ -192,9 +195,7 @@ class TestScopeDisclosureHeader:
         _mod.show_top(10, [active_config / "projects"])
 
         out = capsys.readouterr().out
-        assert out.splitlines()[0] == (
-            "TOP SOURCES (*; 1 root (no ~/.claude/transcript-config-dirs declared))"
-        )
+        assert out.splitlines()[0] == f"TOP SOURCES (*; {ROOT_NOTE_NO_DECLARED_FILE})"
 
     def test_show_top_states_root_count_at_multi_root(self, tmp_path, capsys):
         active_config = tmp_path / "active"
@@ -231,9 +232,7 @@ class TestScopeDisclosureHeader:
         _mod.analyze_session("sess", jsonl, [tmp_path / "active" / "projects"])
 
         out = capsys.readouterr().out
-        assert out.splitlines()[0] == (
-            "SESSION SOURCES (sess; 1 root (no ~/.claude/transcript-config-dirs declared))"
-        )
+        assert out.splitlines()[0] == f"SESSION SOURCES (sess; {ROOT_NOTE_NO_DECLARED_FILE})"
 
     def test_analyze_session_states_root_count_at_multi_root(self, tmp_path, capsys):
         jsonl = tmp_path / "sess.jsonl"
@@ -262,9 +261,7 @@ class TestScopeDisclosureHeader:
         captured = capsys.readouterr()
         assert captured.out == ""
         err_lines = captured.err.splitlines()
-        assert err_lines[0] == (
-            "SESSION SOURCES (no-such-session; 1 root (no ~/.claude/transcript-config-dirs declared))"
-        )
+        assert err_lines[0] == f"SESSION SOURCES (no-such-session; {ROOT_NOTE_NO_DECLARED_FILE})"
         assert err_lines[1] == "Session not found: no-such-session"
 
     def test_main_no_sessions_for_project_prints_scope_header_to_stderr_before_message(
@@ -277,19 +274,41 @@ class TestScopeDisclosureHeader:
         (active_config / "projects").mkdir(parents=True)
         monkeypatch.setattr(_mod.scope, "PROJECTS_DIR", active_config / "projects")
         monkeypatch.setattr(sys, "argv", ["analyze-context.py"])
+        working_directory = tmp_path / "a.b_c d"
+        working_directory.mkdir()
+        monkeypatch.chdir(working_directory)
 
         with pytest.raises(SystemExit):
             _mod.main()
 
         captured = capsys.readouterr()
         assert captured.out == ""
-        project_key = _mod.cwd_to_project_key(Path.cwd())
         err_lines = captured.err.splitlines()
-        assert err_lines[0] == (
-            f"SESSION SOURCES ({project_key}; 1 root (no ~/.claude/transcript-config-dirs declared))"
-        )
+        assert err_lines[0] == f"SESSION SOURCES ({project_slug(tmp_path)}-a-b-c-d; {ROOT_NOTE_NO_DECLARED_FILE})"
         assert err_lines[1] == f"No sessions found for project directory: {Path.cwd()}"
         assert err_lines[2] == "Run from the project root, or pass a session ID explicitly."
+
+    def test_main_without_session_id_reads_the_session_filed_under_the_cwd_project_name(
+        self, monkeypatch, tmp_path
+    ):
+        """A cwd whose path holds `.`, `_` and a space is found under the name Claude Code gives it."""
+        active_config = tmp_path / "active"
+        project_dir = active_config / "projects" / f"{project_slug(tmp_path)}-a-b-c-d"
+        project_dir.mkdir(parents=True)
+        _write_jsonl(project_dir / "sess-in-cwd.jsonl", [_asst_record(input_tokens=1)])
+        monkeypatch.setattr(_mod.scope, "PROJECTS_DIR", active_config / "projects")
+        monkeypatch.setattr(sys, "argv", ["analyze-context.py"])
+        working_directory = tmp_path / "a.b_c d"
+        working_directory.mkdir()
+        monkeypatch.chdir(working_directory)
+        analyzed_sessions = []
+        monkeypatch.setattr(
+            _mod, "analyze_session", lambda session_id, jsonl_path, roots: analyzed_sessions.append((session_id, jsonl_path))
+        )
+
+        _mod.main()
+
+        assert analyzed_sessions == [("sess-in-cwd", project_dir / "sess-in-cwd.jsonl")]
 
 
 class TestParseTurnsIncludesSubagents:

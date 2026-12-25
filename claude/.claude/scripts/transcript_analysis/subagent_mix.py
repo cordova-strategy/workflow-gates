@@ -481,7 +481,7 @@ def _partition_spawn_counts_by_disclosure(raw_counts: dict[str, int]) -> list[tu
 
 _COST_COUNTS_ROUNDS_CAPTION = (
     "Each invocation of a review skill, and each main-thread `review-orchestrator` dispatch, is one"
-    " round, whether or not it produced findings."
+    " round, whether or not it produced findings, unless a gate denied it."
     " Counts reflect this section's last render; a review round that ran afterward may not"
     " be included yet."
 )
@@ -528,7 +528,7 @@ def cmd_cost_counts(args: argparse.Namespace) -> None:
     roots = [scope.config_dir() / "projects"]
 
     session_iter, _scope_label = scope._resolve_project_scope(
-        args, "cost-counts", include_subagents=True, roots=roots,
+        args, "cost-counts", include_subagents=True, roots=roots, include_ancestor_sessions=True,
     )
     round_counts = dict.fromkeys(review_rounds.REVIEW_SKILLS, 0)
     raw_spawn_counts: dict[str, int] = defaultdict(int)

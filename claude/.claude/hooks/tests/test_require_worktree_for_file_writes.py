@@ -13,11 +13,27 @@ from helpers import (
     multiedit_input,
     run_hook,
     run_hook_context,
+    run_hook_payload,
     run_hook_reason,
     write_input,
 )
 
-from .conftest import _dead_pid, _worktree_lock_reason
+from .conftest import (
+    _DEFER_TO_ENGINEER_TEXT,
+    _DIFFERENT_WORKTREE_HINT_TEXT,
+    _GIT_WORKTREE_UNLOCK_TEXT,
+    _OPTED_IN_WORKTREE_SESSION_ID,
+    _build_harness_lock_reason,
+    _dead_holder_deny_text,
+    _dead_pid,
+    _guard_lock_file_bytes,
+    _held_by_live_process_deny_text,
+    _live_claude_session_deny_text,
+    _locked_file_bytes,
+    _names_unlock_outside_the_deferral,
+    _quoted_unlock_command,
+    _worktree_lock_reason,
+)
 
 FILE_WRITES_HOOK = HOOKS_DIR / "require-worktree-for-file-writes.sh"
 
@@ -291,7 +307,7 @@ class TestRequireWorktreeForFileWritesConfigDirExemption:
 
 
 class TestMachineLevelMarker:
-    """Tests for the machine-level ~/.claude/worktree-required marker."""
+    """Tests for the machine-level worktree_required switch."""
 
     def test_machine_marker_enforces_on_main_tree(self, non_opted_repo, user_marker_home):
         """Machine marker active + main tree → deny."""
@@ -332,16 +348,14 @@ class TestMachineLevelMarker:
         path = str(user_marker_home / ".claude" / "some-file.txt")
         assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "allow"
 
-    def test_home_legacy_marker_overrides_disagreeing_config_dir_row(
+    def test_home_row_overrides_disagreeing_config_dir_row(
         self, non_opted_repo, user_marker_home, monkeypatch
     ):
         """worktree_required's config-dir-or-home union, exercised through
         this hook rather than _config_value directly: an explicit
         `worktree_required = false` row in the resolved CLAUDE_CONFIG_DIR's
-        own claude-config.toml must not defeat $HOME/.claude's legacy
-        marker -- mirrors test_config_lib.py's own
-        TestUnionSemantics.test_explicit_false_in_config_dir_does_not_defeat_true_under_home_legacy,
-        which pins the same invariant generically against _config_value."""
+        own claude-config.toml must not defeat a `worktree_required = true`
+        row at $HOME/.claude."""
         config_dir = user_marker_home.parent / "profile-config"
         config_dir.mkdir()
         (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
@@ -422,39 +436,39 @@ class TestWorktreeCollisionGuard:
         path = str(worktree / "file.txt")
         reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
         assert reason is not None
-        assert str(foreign_pid) in reason
-        assert "live" in reason
+        assert _live_claude_session_deny_text(foreign_pid) in reason
 
     def test_foreign_dead_lock_auto_evicted_and_reclaimed(self, isolated_home, opted_in_with_worktree):
         """A lock naming a pid that is no longer running is auto-evicted
         and re-acquired for this session within the same hook invocation
         -- reversing the "hook must not auto-evict a dead-pid lock"
         invariant a prior design iteration pinned here. See
-        docs/design-decisions.md §36."""
+        docs/design-decisions.md §36. The allow is silent, since only a lock
+        file absent at the pre-check earns the fresh-lock note."""
         _, worktree = opted_in_with_worktree
         dead_pid = _dead_pid()
         _lock_worktree(worktree, f"claude-code pid {dead_pid} session foreign-dead-their-session")
 
         path = str(worktree / "file.txt")
-        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
-        reason = _worktree_lock_reason(worktree)
-        assert reason is not None
-        assert f"pid {os.getpid()}" in reason
+        assert run_hook_payload(FILE_WRITES_HOOK, edit_input(path)) is None
+        assert _locked_file_bytes(worktree) == _guard_lock_file_bytes(os.getpid(), _OPTED_IN_WORKTREE_SESSION_ID)
 
-    def test_unparseable_reason_lock_denies_with_manual_remedy(self, isolated_home, opted_in_with_worktree):
+    def test_unparseable_reason_lock_denies_deferring_to_engineer(self, isolated_home, opted_in_with_worktree):
         """A lock reason with no parseable pid (e.g. a human ran `git
-        worktree lock` by hand for an unrelated reason) denies with the same
-        manual-unlock remedy, since there is no pid to diagnose."""
+        worktree lock` by hand for an unrelated reason) denies deferring to
+        the engineer, since the guard cannot tell whether its holder still
+        works there."""
         _, worktree = opted_in_with_worktree
         _lock_worktree(worktree, "reviewing")
+        lock_before = _locked_file_bytes(worktree)
 
         path = str(worktree / "file.txt")
         reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(path))
         assert reason is not None
-        assert "git worktree unlock" in reason
-        assert _worktree_lock_reason(worktree) is not None, (
-            "hook must not auto-evict an unparseable-reason lock"
-        )
+        assert not _names_unlock_outside_the_deferral(reason, worktree), reason
+        assert _DEFER_TO_ENGINEER_TEXT in reason, reason
+        assert "reviewing" not in reason, reason
+        assert _locked_file_bytes(worktree) == lock_before, reason
 
     def test_fresh_acquire_via_write_carries_context(self, isolated_home, opted_in_with_worktree):
         """A write into a virgin (never-locked) worktree that freshly
@@ -467,11 +481,22 @@ class TestWorktreeCollisionGuard:
         context = run_hook_context(FILE_WRITES_HOOK, edit_input(path))
         assert context is not None, "expected an allow-with-context payload"
         assert str(worktree) in context
-        assert "git worktree unlock" in context
+        assert _GIT_WORKTREE_UNLOCK_TEXT in context
 
         assert _worktree_lock_reason(worktree) is not None, (
             "the guard's own call is expected to lock the worktree"
         )
+
+    def test_fresh_acquire_from_subdirectory_names_worktree_root(self, isolated_home, opted_in_with_worktree):
+        """The note's unlock command names the worktree root, since `git worktree unlock` refuses a directory below it."""
+        _, worktree = opted_in_with_worktree
+        assert _worktree_lock_reason(worktree) is None, "fixture worktree must start unlocked"
+        sub = worktree / "sub"
+        sub.mkdir()
+
+        context = run_hook_context(FILE_WRITES_HOOK, edit_input(str(sub / "file.txt")))
+        assert context is not None, "expected an allow-with-context payload"
+        assert _quoted_unlock_command(worktree) in context, context
 
     def test_self_lock_reentry_allows_silently_with_no_context(self, isolated_home, opted_in_with_worktree):
         """A second write in the same session recognizes its own
@@ -487,3 +512,48 @@ class TestWorktreeCollisionGuard:
         assert context is None, (
             "self-lock reentry must allow silently, with no additionalContext"
         )
+
+    def test_harness_lock_naming_own_pid_allows_silently_and_leaves_lock_untouched(
+        self, isolated_home, opted_in_with_worktree
+    ):
+        """A harness lock names the Claude Code process hosting the isolated
+        subagent, which is this session's own pid, so the write is the lock
+        holder's own."""
+        _, worktree = opted_in_with_worktree
+        _lock_worktree(worktree, _build_harness_lock_reason(os.getpid()))
+        lock_before = _locked_file_bytes(worktree)
+        path = str(worktree / "file.txt")
+
+        assert run_hook(FILE_WRITES_HOOK, edit_input(path)) == "allow"
+        assert run_hook_context(FILE_WRITES_HOOK, edit_input(path)) is None
+        assert _locked_file_bytes(worktree) == lock_before
+
+    def test_harness_lock_naming_live_foreign_pid_denies_naming_pid(
+        self, isolated_home, opted_in_with_worktree, live_pid
+    ):
+        _, worktree = opted_in_with_worktree
+        _lock_worktree(worktree, _build_harness_lock_reason(live_pid))
+        lock_before = _locked_file_bytes(worktree)
+
+        reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(str(worktree / "file.txt")))
+
+        assert reason is not None
+        assert _held_by_live_process_deny_text(live_pid) in reason
+        assert _DIFFERENT_WORKTREE_HINT_TEXT in reason
+        assert _locked_file_bytes(worktree) == lock_before
+
+    def test_harness_lock_naming_dead_pid_denies_deferring_to_engineer(
+        self, isolated_home, opted_in_with_worktree
+    ):
+        _, worktree = opted_in_with_worktree
+        dead_pid = _dead_pid()
+        _lock_worktree(worktree, _build_harness_lock_reason(dead_pid))
+        lock_before = _locked_file_bytes(worktree)
+
+        reason = run_hook_reason(FILE_WRITES_HOOK, edit_input(str(worktree / "file.txt")))
+
+        assert reason is not None
+        assert _dead_holder_deny_text(dead_pid) in reason
+        assert _DEFER_TO_ENGINEER_TEXT in reason
+        assert not _names_unlock_outside_the_deferral(reason, worktree)
+        assert _locked_file_bytes(worktree) == lock_before

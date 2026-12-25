@@ -29,6 +29,7 @@ from transcript_analysis.context_distribution import (
     _add_context_distribution_subparser,
 )
 from transcript_analysis.correction_candidates import _add_correction_candidates_subparser
+from transcript_analysis.correction_labels import _add_correction_labels_subparser
 from transcript_analysis.cost import _add_cost_subparser, _add_cost_trend_subparser
 from transcript_analysis.cost_ledger import _add_cost_ledger_subparser
 from transcript_analysis.duration import (
@@ -72,6 +73,7 @@ from transcript_analysis.reviewer_yield import _add_reviewer_yield_subparser
 from transcript_analysis.routing_guard import (
     _add_routing_guard_subparser,
 )
+from transcript_analysis.routing_study import _add_routing_study_subparser
 from transcript_analysis.scope import _SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR
 from transcript_analysis.sessions import (
     _add_sessions_subparser,
@@ -81,6 +83,9 @@ from transcript_analysis.skill_invocation import (
 )
 from transcript_analysis.skill_pair import (
     _add_skill_pair_subparser,
+)
+from transcript_analysis.skill_reinjection import (
+    _add_skill_reinjection_subparser,
 )
 from transcript_analysis.spend_over_threshold import _add_spend_over_threshold_subparser
 from transcript_analysis.struggle import (
@@ -132,12 +137,14 @@ def build_parser() -> argparse.ArgumentParser:
     _add_review_trace_subparser(sub)
     _add_judgment_pair_subparser(sub)
     _add_correction_candidates_subparser(sub)
+    _add_correction_labels_subparser(sub)
     _add_audit_routing_subparser(sub)
     _add_cost_subparser(sub)
     _add_context_distribution_subparser(sub)
     _add_edit_format_subparser(sub)
     _add_read_scope_subparser(sub)
     _add_read_cost_subparser(sub)
+    _add_skill_reinjection_subparser(sub)
     _add_reviewer_reads_subparser(sub)
     _add_instrument_authoring_subparser(sub)
     _add_context_composition_subparser(sub)
@@ -165,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_sessions_subparser(sub)
     _add_friction_count_subparser(sub)
     _add_routing_guard_subparser(sub)
+    _add_routing_study_subparser(sub)
 
     return parser
 

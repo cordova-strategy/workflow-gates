@@ -5,17 +5,18 @@ import fcntl
 import json
 import os
 import random
-import re
 import stat
 import subprocess
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import _config
 import pytest
 from transcript_analysis import (
+    corpus,
     cost,
+    ledger_rounds,
     pr_cost,
     pr_cost_export,
     pr_cost_ledger,
@@ -25,11 +26,17 @@ from transcript_analysis import (
 )
 
 from ._pr_cost_helpers import (
+    _CAPTURED_AT_FORMAT,
     _COUNT_LINE_STEM,
+    _EMPTY_SCOPE_RESCOPE_HINT,
     _FORCE_REFUSAL_STEM,
     _FROZEN_HEADER_CASES,
+    _GLOB_RESCOPE_HINT,
     _LEDGER_DIR_MARKER,
+    _NO_ACTIVITY_ACCOUNT_SKIP_STEM,
+    _NOW,
     _PER_PR_DEGRADE_STEM,
+    _PRE_MERGE_TS,
     _PRE_MODEL_HEADER_LINE,
     _PRE_REVIEW_ROUNDS_HEADER_LINE,
     _PRIOR_ROW_MARKER,
@@ -37,7 +44,11 @@ from ._pr_cost_helpers import (
     _ROUNDS_PER_PR_STEM,
     _SEEDED_MACHINE_IDENTITY,
     _UPGRADE_NOTICE_STEM,
+    _all_accounts_summary_line,
     _already_captured_line,
+    _arrange_record_run,
+    _arrange_round_run,
+    _cell_of,
     _cell_with,
     _current_line_with_cell,
     _enable_pr_cost,
@@ -45,26 +56,36 @@ from ._pr_cost_helpers import (
     _first_round,
     _force_refusal_line,
     _FrozenHeaderCase,
+    _ledger_rows,
     _make_mkstemp_create_0644,
     _merged_pr,
+    _not_opted_in_skip_line,
+    _older_rule_row_of,
+    _opt_in_pr_cost,
     _parse_pr_cost_export_row,
     _pr_cost_args,
     _pr_cost_export_args,
     _pre_model_row_line,
     _pre_review_rounds_row_line,
+    _revoke_pr_cost_opt_in,
     _round_dict,
     _rounds_pass_failure_line,
     _rounds_per_pr_line,
     _rounds_scan_start_line,
+    _run_record,
     _sample_model_breakdown,
     _sample_pr_cost_row,
     _sample_review_round,
     _sample_review_rounds,
+    _seed_an_older_rule_row,
     _spy_on_scans,
     _tokens,
+    _unforced_refusal_line,
     _upgrade_notice_line,
+    _write_four_round_corpus,
     _write_ledger_row_on_lock_acquire,
 )
+from ._pr_cost_record_helpers import _too_recently_merged_line, _write_account_session
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
     _NON_STRING_TIMESTAMP_RECORD,
@@ -72,17 +93,18 @@ from ._review_round_corpus_helpers import (
     _malformed_usage_turn,
     _write_orchestrator_free_text_corpus,
 )
+from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _cost_args,
     _extract_grand_total,
+    _extract_md_grand_total,
     _priced,
     _skill_block,
     _slash_user,
     _two_declared_roots,
     _user_msg,
     _write_jsonl,
-    _write_subagent_dispatch,
     _write_subagent_jsonl,
 )
 
@@ -237,6 +259,40 @@ class TestComputePrCostBranchTotals:
         assert agg["turn_count"] == 0
         assert sum(agg["dollars"].values()) == pytest.approx(0.0)
 
+    def test_session_start_is_the_first_valid_usage_turn_not_an_earlier_invalid_one(self, fake_projects):
+        """A turn excluded for malformed usage must not set the session's start, so the earliest
+        surviving activity of a branch is its first turn with valid usage."""
+        invalid_earlier_turn = _priced(
+            "claude-sonnet-5", input=1_000_000, branch="feature-a", ts="2026-05-19T10:00:00.000Z",
+        )
+        invalid_earlier_turn["message"]["usage"]["output_tokens"] = -1
+        valid_later_turn = _priced(
+            "claude-sonnet-5", input=1_000_000, branch="feature-a", ts="2026-05-19T12:00:00.000Z",
+        )
+        _write_jsonl(fake_projects / "sess.jsonl", [invalid_earlier_turn, valid_later_turn])
+
+        session_iter, _scope = scope._resolve_project_scope(
+            _pr_cost_args(), "pr-cost", include_subagents=True, roots=[fake_projects.parent],
+        )
+        branch_totals, _unbranched = cost._compute_pr_cost_branch_totals(session_iter)
+
+        valid_later_turn_epoch = datetime(2026, 5, 19, 12, 0, 0, tzinfo=UTC).timestamp()
+        assert [epoch for epoch, _session_id in branch_totals["feature-a"]["session_starts"]] == [
+            valid_later_turn_epoch
+        ]
+
+    def test_a_session_whose_only_turn_has_invalid_usage_records_no_session_start(self, fake_projects):
+        only_turn_invalid = _priced("claude-sonnet-5", input=1_000_000, branch="feature-a")
+        only_turn_invalid["message"]["usage"]["output_tokens"] = -1
+        _write_jsonl(fake_projects / "sess.jsonl", [only_turn_invalid])
+
+        session_iter, _scope = scope._resolve_project_scope(
+            _pr_cost_args(), "pr-cost", include_subagents=True, roots=[fake_projects.parent],
+        )
+        branch_totals, _unbranched = cost._compute_pr_cost_branch_totals(session_iter)
+
+        assert branch_totals["feature-a"]["session_starts"] == []
+
     def test_per_class_token_totals_accumulate_correctly(self, fake_projects):
         """agg["tokens"] accumulates each _TOKEN_CLASSES key from
         _token_counts(usage) correctly -- distinct values per class, not
@@ -349,13 +405,11 @@ class TestPrCostPreBranchAndSubagentAttribution:
 
         cost._cost_report(_cost_args(summary=True, this_repo=True, branches="feature-x"), self.TODAY)
         summary_out = capsys.readouterr().out
-        total_match = re.search(r"^\|\s*\*\*total\*\*\s*\|\s*\*\*([\d,]+\.\d\d)\*\*\s*\|", summary_out, re.MULTILINE)
-        assert total_match is not None, "markdown grand total row not found in --summary output"
         session_iter, _scope = scope._resolve_project_scope(
             _pr_cost_args(), "pr-cost", include_subagents=True, roots=[projects],
         )
         branch_totals, _unbranched = cost._compute_pr_cost_branch_totals(session_iter)
-        assert float(total_match.group(1)) == pytest.approx(sum(branch_totals["feature-x"]["dollars"].values()))
+        assert _extract_md_grand_total(summary_out) == pytest.approx(sum(branch_totals["feature-x"]["dollars"].values()))
 
 
 class TestPrCostDedupBeforePricing:
@@ -541,7 +595,8 @@ class TestPrCostBranchRedactionJoinIntegrity:
             enrichment=None, join_confidence="medium", status=pr_cost_ledger._PR_COST_STATUS_OK, machine="ci1",
             captured_at="2026-01-01T00:00:00Z", supersedes="",
             plan_glob=pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB, risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
-            ordinal=1, branch_map={}, review_rounds_cell=None,
+            ordinal=1, branch_map={}, review_rounds_cell=None, review_rounds_absence=None,
+            capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB,
         )
         assert row["head_branch"] != self._HEXISH_BRANCH
         assert row["head_branch"] == "account-1/branch-1"
@@ -651,6 +706,7 @@ class TestPrCostReportOrchestration:
         err = capsys.readouterr().err
         assert "has no matching local corpus activity" in err
         assert "1 other branch(es)" in err
+        assert "or its sessions sit outside this run's scope" in err
         assert "old-name" not in err
         assert "new-name" not in err
 
@@ -731,7 +787,7 @@ class TestPrCostReportOrchestration:
             pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
         assert exc_info.value.code == 1
-        assert "refusing" in capsys.readouterr().err
+        assert _too_recently_merged_line(1, refused=True) in capsys.readouterr().err.splitlines()
         assert not ledger_path.exists()
 
     def test_swept_pr_merged_inside_asof_window_skips_without_exiting(
@@ -755,9 +811,7 @@ class TestPrCostReportOrchestration:
         args = _pr_cost_args(record=True)
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
-        err = capsys.readouterr().err
-        assert "merged too recently" in err
-        assert "skipped" in err
+        assert _too_recently_merged_line(1, refused=False) in capsys.readouterr().err.splitlines()
         assert not ledger_path.exists()
 
     def test_more_than_one_resolved_root_refuses_with_exit_2(self, fake_projects, tmp_path, capsys):
@@ -820,7 +874,7 @@ class TestPrCostRecordingConfigDirUnresolvable:
         aborting the whole run on the first account's unresolvable dir."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_b / ".pr-cost-enabled").touch()  # acct_a deliberately forced to None below
+        _opt_in_pr_cost(acct_b)  # acct_a deliberately forced to None below
         proj_b = roots[1] / "-home-user-testrepo"
         proj_b.mkdir(parents=True)
         _write_jsonl(proj_b / "sess.jsonl", [
@@ -849,7 +903,7 @@ class TestPrCostRecordingConfigDirUnresolvable:
         assert not (acct_a / "pr-cost-ledger.tsv").exists()
         captured = capsys.readouterr()
         assert "account-1's config directory could not be resolved -- skipped" in captured.err
-        assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+        assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
 
 
 class TestPrCostRecordingKeyError:
@@ -1066,7 +1120,6 @@ class TestPrCostAsofWindowOk:
         assert pr_cost._pr_cost_asof_window_ok("not-a-timestamp", 3.0, now) is False
 
 
-_NOW = datetime(2026, 8, 10, tzinfo=UTC)
 _TOKEN_CLASS_NAMES = ("cache_read", "cache_write_5m", "cache_write_1h", "output", "input")
 _REJECTED_MARKER = "zzmarkerzz"  # passes the model_breakdown key rule, so it can stand in any key position
 # The cause each check rule prints, hand-written: "shape" and "dollars" are the rules transcript data can reach.
@@ -1109,7 +1162,8 @@ def _row_from_agg(agg: dict) -> dict:
         branch="feature-a", agg=agg, enrichment=None, join_confidence="medium",
         status=pr_cost_ledger._PR_COST_STATUS_OK, machine="ci1", captured_at="2026-01-01T00:00:00Z", supersedes="",
         plan_glob=pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB, risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
-        ordinal=1, branch_map={}, review_rounds_cell=None,
+        ordinal=1, branch_map={}, review_rounds_cell=None, review_rounds_absence=None,
+        capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB,
     )
 
 
@@ -1660,22 +1714,6 @@ class TestSeededBreakdownSweep:
         assert written_row["model_breakdown"] == row["model_breakdown"]
 
 
-def _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a", "feature-b")) -> Path:
-    """Opt the account in, give each branch one priced sonnet turn and one merged PR (numbered 1..N in branch
-    order), and fake git/gh. Returns the (not yet existing) ledger path, which sits in a marker-named directory."""
-    _enable_pr_cost(tmp_path)
-    ledger_dir = tmp_path / _LEDGER_DIR_MARKER
-    ledger_dir.mkdir()
-    ledger_path = ledger_dir / "pr-cost-ledger.tsv"
-    monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
-    for index, branch in enumerate(branches):
-        _write_jsonl(fake_projects / f"sess-{index}.jsonl", [_priced("claude-sonnet-5", input=1_000_000, branch=branch)])
-    monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
-        merged_prs=[_merged_pr(index + 1, branch) for index, branch in enumerate(branches)],
-    ))
-    return ledger_path
-
-
 def _fail_check_on_calls(monkeypatch, failing_call_numbers: set[int], rule: str = "dollars") -> None:
     """Make _check_model_breakdown_cell raise _ModelBreakdownCheckError(rule) on the listed 1-based calls and
     run the real check on every other call."""
@@ -1702,18 +1740,14 @@ def _per_pr_degrade_line(pr_number: int, rule: str = "dollars") -> str:
 def _count_line(count: int, entries: str) -> str:
     return (
         f"pr-cost: {count} {_COUNT_LINE_STEM} ({entries}); those rows are valid --"
-        " once the cause is fixed, re-capture each with --record --force --pr N and this run's account flags,"
-        " only while every session of that PR is still inside cleanupPeriodDays (see docs/pr-cost.md)"
+        " once the cause is fixed, re-capture each with --record --force --pr N and this run's scope and account"
+        " flags, only while every session of that PR is still inside cleanupPeriodDays (see docs/pr-cost.md)"
     )
 
 
 def _assert_no_markers(captured) -> None:
     for marker in (_LEDGER_DIR_MARKER, _PRIOR_ROW_MARKER):
         assert marker not in captured.err + captured.out, marker
-
-
-def _ledger_rows(ledger_path: Path) -> list[dict]:
-    return pr_cost_ledger._parse_pr_cost_ledger_file_text(ledger_path.read_text())
 
 
 class TestPrCostRecordDegradesOnBreakdownCheckFailure:
@@ -1829,7 +1863,7 @@ class TestPrCostRecordDegradesOnBreakdownCheckFailure:
         assert first_account_rows[0]["model_breakdown"] is None
         assert second_account_rows[0]["model_breakdown"] is not None
         captured = capsys.readouterr()
-        assert "recorded 2 of 2 declared accounts" in captured.out
+        assert _all_accounts_summary_line(2, 2, 0, 0) in captured.out
         assert captured.err.strip().splitlines()[-1] == _count_line(1, "account-1 PR #1 (model_breakdown)")
 
     def test_forced_recapture_that_fails_its_check_appends_an_empty_cell_row_over_a_populated_one(
@@ -2131,8 +2165,14 @@ class TestPrCostPrescribedHandEdits:
                 id="corrupt-populated-review-rounds-cell",
             ),
             pytest.param(
-                "review_rounds", None, ("line 2", "if an editor trimmed trailing whitespace, append a tab to this line"),
-                id="editor-stripped-trailing-tab",
+                "review_rounds", None,
+                ("line 2", "if an editor trimmed trailing whitespace, append 4 tabs to this line"),
+                id="editor-stripped-the-four-trailing-tabs",
+            ),
+            pytest.param(
+                "earliest_surviving_activity_at", "2026-03-04 05:06:07+00:00",
+                ("line 2", "malformed earliest_surviving_activity_at"),
+                id="earliest-surviving-activity-at-fromisoformat-valid-but-not-writer-form",
             ),
         ],
     )
@@ -2142,10 +2182,13 @@ class TestPrCostPrescribedHandEdits:
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
         header = pr_cost_ledger._PR_COST_LEDGER_HEADER_LINE
         if broken_cell_or_tail is None:
-            # review_rounds is the current header's trailing column and may legitimately be blank, so a
-            # blank cell followed by a stripped tab is one cell short; restoring the tab is the fix.
-            broken_line = _current_line_with_cell("review_rounds", "", pr_number=50)[:-1]
+            # review_rounds, review_rounds_absence, earliest_surviving_activity_at and capture_scope are the current
+            # header's four trailing columns.
+            # A legacy-shaped row leaves all four blank, so it ends in four tabs.
+            # An editor that trims trailing whitespace strips those four tabs and leaves the row four cells short.
+            # Restoring the tabs is the fix.
             fixed_line = _current_line_with_cell("review_rounds", "", pr_number=50)
+            broken_line = fixed_line.rstrip("\t")
         else:
             broken_line = _current_line_with_cell(broken_column, broken_cell_or_tail, pr_number=50)
             fixed_line = _current_line_with_cell(broken_column, "", pr_number=50)  # blank the cell, keeping its tab
@@ -2184,7 +2227,7 @@ class TestPrCostOlderLedgerIsNotTouchedOutsideAConsentedWrite:
     @pytest.mark.parametrize("case", _FROZEN_HEADER_CASES, ids=lambda case: case.case_id)
     def test_unconsented_record_leaves_the_file_unchanged(self, case, fake_projects, tmp_path, monkeypatch, capsys):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        (tmp_path / ".pr-cost-enabled").unlink()
+        _revoke_pr_cost_opt_in(tmp_path)
         before_bytes = self._seed_older_ledger(case, ledger_path)
 
         with pytest.raises(SystemExit):
@@ -2262,7 +2305,7 @@ class TestPrCostOlderLedgerIsNotTouchedOutsideAConsentedWrite:
         pr_cost._pr_cost_report(_pr_cost_args(record=True, all_accounts=True), _NOW, roots)
 
         captured = capsys.readouterr()
-        assert "account-2 is not opted in" in captured.err
+        assert _not_opted_in_skip_line(2) in captured.err
         assert not_opted_in_ledger.read_bytes() == before_bytes
         assert list(not_opted_in_ledger.parent.glob(".pr-cost-ledger-*.tmp")) == []
         assert f"{_UPGRADE_NOTICE_STEM}account-2" not in captured.err
@@ -2283,7 +2326,6 @@ class TestPrCostOlderLedgerIsNotTouchedOutsideAConsentedWrite:
 
 # --- review_rounds capture -------------------------------------------------------------------------------------
 
-_PRE_MERGE_TS = "2025-12-31T23:00:00.000Z"  # before _merged_pr's mergedAt of 2026-01-01
 _SKILL_SENTINEL = _leak_sentinel("non-review-skill")
 
 
@@ -2302,35 +2344,17 @@ def _expected_round(
     }
 
 
-def _write_four_round_corpus(proj: Path, branch: str = "feature-a") -> None:
-    """Two code-review rounds (the second dispatching one opus subagent), a plan-review round and a
-    ready-for-review round, each priced by hand: sonnet-5 input $2 and output $10 per million tokens, opus-5 output
-    $25 per million."""
-    _write_jsonl(proj / "sess-rounds.jsonl", [
+def _write_one_round_corpus(proj: Path, branch: str) -> None:
+    """One code-review round on `branch`, in a session file apart from _write_four_round_corpus's."""
+    _write_jsonl(proj / f"sess-one-round-{branch}.jsonl", [
         _priced(
             "claude-sonnet-5", input=1_000_000, branch=branch, ts=_PRE_MERGE_TS, content=[_skill_block("s1", "code-review")],
         ),
-        _user_msg("next", branch=branch, ts="2026-01-02T09:00:00.000Z"),
-        _priced(
-            "claude-sonnet-5", output=100_000, branch=branch, ts="2026-01-02T10:00:00.000Z",
-            content=[_skill_block("s2", "code-review"), _agent_use("d1", "staff-sdet")],
-        ),
-        _user_msg("next", branch=branch, ts="2026-01-02T10:30:00.000Z"),
-        _slash_user("plan-review", branch=branch, ts="2026-01-02T11:00:00.000Z"),
-        _priced("claude-sonnet-5", input=500_000, branch=branch, ts="2026-01-02T11:01:00.000Z"),
-        _user_msg("next", branch=branch, ts="2026-01-02T11:30:00.000Z"),
-        _priced(
-            "claude-sonnet-5", input=250_000, branch=branch, ts="2026-01-02T12:00:00.000Z",
-            content=[_skill_block("s3", "ready-for-review")],
-        ),
     ])
-    subagent_turn = _priced("claude-opus-5", output=100_000, branch=branch, ts="2026-01-02T10:00:30.000Z")
-    subagent_turn["isSidechain"] = True
-    _write_subagent_dispatch(proj, "sess-rounds", "agent-1", "d1", [subagent_turn])
 
 
 _FOUR_ROUND_CELL = {
-    "rule": 1,
+    "rule": review_rounds.REVIEW_ROUND_RULE,
     "rounds": {
         "code-review": [
             _expected_round(2_000_000, {"claude-sonnet-5": {"standard": _tokens(input=1_000_000)}}, after_merge=0),
@@ -2349,27 +2373,6 @@ _FOUR_ROUND_CELL = {
 }
 
 
-def _arrange_round_run(fake_projects, tmp_path, monkeypatch, write_corpus=_write_four_round_corpus, branch="feature-a") -> Path:
-    """Opt in, write a round corpus onto `branch`, give it one merged PR #1, and fake git/gh. Returns the (not yet
-    existing) ledger path."""
-    _enable_pr_cost(tmp_path)
-    ledger_path = tmp_path / "pr-cost-ledger.tsv"
-    monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
-    write_corpus(fake_projects, branch)
-    monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, branch)]))
-    return ledger_path
-
-
-def _write_account_session(root: Path, branch: str = "feature-a") -> None:
-    """One small priced session under an --all-accounts root's test project."""
-    (root / "-home-user-testrepo").mkdir(parents=True, exist_ok=True)
-    _write_jsonl(root / "-home-user-testrepo" / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, branch=branch)])
-
-
-def _run_record(fake_projects, **arg_overrides) -> None:
-    pr_cost._pr_cost_report(_pr_cost_args(record=True, **arg_overrides), _NOW, [fake_projects.parent])
-
-
 class TestReviewRoundsCellCapture:
     @pytest.mark.usefixtures("_assume_hand_computed_dollar_rates")
     def test_two_code_review_rounds_a_plan_review_a_ready_for_review_and_a_dispatch_record_the_hand_computed_cell(
@@ -2381,6 +2384,7 @@ class TestReviewRoundsCellCapture:
         _run_record(fake_projects)
 
         assert _ledger_rows(ledger_path)[0]["review_rounds"] == _FOUR_ROUND_CELL
+        assert _ledger_rows(ledger_path)[0]["review_rounds_absence"] == ""
         assert [call["roots"] for call in spy.scope_calls] == [[fake_projects.parent]] * 2
         assert len(spy.scalar_scans) == 1
         assert len(spy.round_scans) == 1
@@ -2569,7 +2573,7 @@ class TestReviewRoundScanLaziness:
 
         assert len(spy.scalar_scans) == 2
         assert [call["roots"] for call in spy.round_scans] == [[roots[0]]]
-        assert "account-2 has no local corpus activity for this branch -- skipped" in capsys.readouterr().err
+        assert f"{_NO_ACTIVITY_ACCOUNT_SKIP_STEM} -- skipped" in capsys.readouterr().err
 
     def test_unforced_uncaptured_pr_runs_one_round_scan_and_prints_one_start_line(
         self, fake_projects, tmp_path, monkeypatch, capsys,
@@ -2714,7 +2718,9 @@ class TestReviewRoundsPreLockSkip:
     ):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
         pr_cost_ledger._write_pr_cost_ledger_file(
-            ledger_path, [_sample_pr_cost_row(pr_number=1, machine=_SEEDED_MACHINE_IDENTITY)],
+            ledger_path, [_sample_pr_cost_row(
+                pr_number=1, machine=_SEEDED_MACHINE_IDENTITY, capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO,
+            )],
         )
         spy = _spy_on_scans(monkeypatch)
 
@@ -2725,20 +2731,27 @@ class TestReviewRoundsPreLockSkip:
         assert _already_captured_line(1) in capsys.readouterr().err.splitlines()
         assert spy.round_scans == []
 
+    @pytest.mark.parametrize(("capture_scope", "expected_hint"), [
+        pytest.param(pr_cost_ledger._PR_COST_CAPTURE_SCOPE_REPO, "", id="repo-row-keeps-the-plain-line"),
+        pytest.param(pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB, _GLOB_RESCOPE_HINT, id="glob-row-names-the-re-scope"),
+        pytest.param("", _EMPTY_SCOPE_RESCOPE_HINT, id="legacy-empty-scope-row-names-the-re-scope"),
+    ])
     def test_row_a_concurrent_record_appends_after_the_pre_lock_read_gives_the_same_line_from_the_locked_check(
-        self, fake_projects, tmp_path, monkeypatch, capsys,
+        self, fake_projects, tmp_path, monkeypatch, capsys, capture_scope, expected_hint,
     ):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
         spy = _spy_on_scans(monkeypatch)
         _write_ledger_row_on_lock_acquire(
-            monkeypatch, ledger_path, _sample_pr_cost_row(pr_number=1, machine=_SEEDED_MACHINE_IDENTITY),
+            monkeypatch, ledger_path, _sample_pr_cost_row(
+                pr_number=1, machine=_SEEDED_MACHINE_IDENTITY, capture_scope=capture_scope,
+            ),
         )
 
         with pytest.raises(SystemExit) as exc_info:
             _run_record(fake_projects, pr=1)
 
         assert exc_info.value.code == 1
-        assert _already_captured_line(1) in capsys.readouterr().err.splitlines()
+        assert _already_captured_line(1) + expected_hint in capsys.readouterr().err.splitlines()
         assert len(_ledger_rows(ledger_path)) == 1
         assert len(spy.round_scans) == 1  # the row arrived after the pre-lock lookup, which would have skipped the scan
 
@@ -2778,6 +2791,7 @@ class TestReviewRoundPassFailure:
         assert [(r["pr_number"], r["model_breakdown"] is not None, r["review_rounds"]) for r in rows] == [
             (1, True, None), (2, True, None),
         ]
+        assert [r["review_rounds_absence"] for r in rows] == ["pass-failed", "pass-failed"]
         reason = "were not captured (the review-round pass failed)"
         assert _rounds_per_pr_line(1, reason) in err_lines
         assert _rounds_per_pr_line(2, reason) in err_lines
@@ -3004,7 +3018,9 @@ class TestReviewRoundsCellContainment:
             _run_record(fake_projects)
 
         assert exc_info.value.code == 1
-        assert [(r["pr_number"], r["review_rounds"] is None) for r in _ledger_rows(ledger_path)] == [(1, True), (2, False)]
+        rows = _ledger_rows(ledger_path)
+        assert [(r["pr_number"], r["review_rounds"] is None) for r in rows] == [(1, True), (2, False)]
+        assert [r["review_rounds_absence"] for r in rows] == [rule, ""]
         captured = capsys.readouterr()
         reason = f"failed their {rule} check ({_REVIEW_ROUNDS_CAUSE_BY_RULE[rule]})"
         assert _rounds_per_pr_line(1, reason) in captured.err.splitlines()
@@ -3020,6 +3036,7 @@ class TestReviewRoundsCellContainment:
 
         assert exc_info.value.code == 1
         assert _ledger_rows(ledger_path)[0]["review_rounds"] is None
+        assert _ledger_rows(ledger_path)[0]["review_rounds_absence"] == "size"
         reason = f"failed their size check ({_REVIEW_ROUNDS_CAUSE_BY_RULE['size']})"
         assert _rounds_per_pr_line(1, reason) in capsys.readouterr().err.splitlines()
 
@@ -3037,7 +3054,9 @@ class TestReviewRoundsCellContainment:
             _run_record(fake_projects)
 
         assert exc_info.value.code == 1
-        assert [(r["pr_number"], r["review_rounds"] is None) for r in _ledger_rows(ledger_path)] == [(1, True), (2, False)]
+        rows = _ledger_rows(ledger_path)
+        assert [(r["pr_number"], r["review_rounds"] is None) for r in rows] == [(1, True), (2, False)]
+        assert [r["review_rounds_absence"] for r in rows] == ["build", ""]
         captured = capsys.readouterr()
         reason = f"failed their build check ({_REVIEW_ROUNDS_CAUSE_BY_RULE['build']}: RuntimeError)"
         assert _rounds_per_pr_line(1, reason) in captured.err.splitlines()
@@ -3096,6 +3115,7 @@ class TestReviewRoundsCellContainment:
         rows = _ledger_rows(ledger_path)
         assert rows[0]["review_rounds"] == _sample_review_rounds()
         assert (rows[1]["pr_number"], rows[1]["review_rounds"]) == (1, None)
+        assert rows[1]["review_rounds_absence"] == "not-built"
         err = capsys.readouterr().err
         assert _ROUNDS_PER_PR_STEM not in err
         assert _COUNT_LINE_STEM not in err
@@ -3155,18 +3175,6 @@ class TestFailedCellsCountEntry:
         assert _count_line(1, "PR #1 (model_breakdown and review_rounds)") in capsys.readouterr().err.splitlines()
 
 
-def _cell_of(rule: int, **agents_by_skill: list[int]) -> dict:
-    """A review_rounds cell whose skill holds one round per listed `agents` value (`code_review` is the skill
-    code-review)."""
-    return {
-        "rule": rule,
-        "rounds": {
-            skill.replace("_", "-"): [{**_sample_review_round(), "agents": agents} for agents in agents_list]
-            for skill, agents_list in agents_by_skill.items()
-        },
-    }
-
-
 _REASON_PASS_FAILED = "the review-round pass failed"
 _REASON_OLDER_RULE = "this checkout's round rule is older than the captured row's"
 _REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under the same round rule"
@@ -3204,6 +3212,16 @@ class TestReviewRoundsCellOutcome:
         assert pr_cost._review_rounds_cell_outcome([], None, self._MERGED_AT) == (expected_cell, None, None)
 
 
+def _force_refusal_over_equal_scopes(prior_cell, new_cell, new_absence, build_error_class) -> str | None:
+    """_review_rounds_force_refusal with both scopes glob, so the move-into-repo waiver never applies.
+
+    That waiver is pinned in test_transcript_pr_cost_capture_scope.py.
+    """
+    return pr_cost._review_rounds_force_refusal(
+        prior_cell, new_cell, new_absence, build_error_class, prior_capture_scope="glob", new_capture_scope="glob",
+    )
+
+
 class TestReviewRoundsAbsenceClosedSet:
     def test_the_absence_set_is_the_pass_failure_the_two_quiet_states_and_the_check_rules(self):
         expected_absences = {"pass-failed", "no-local-activity", "not-built", *pr_cost._REVIEW_ROUNDS_CHECK_RULES}
@@ -3228,7 +3246,7 @@ class TestReviewRoundsAbsenceClosedSet:
                 lambda absence: pr_cost._review_rounds_degrade_reason(absence, None), KeyError, id="degrade-reason",
             ),
             pytest.param(
-                lambda absence: pr_cost._review_rounds_force_refusal(_cell_of(1, code_review=[1]), None, absence, None),
+                lambda absence: _force_refusal_over_equal_scopes(_cell_of(1, code_review=[1]), None, absence, None),
                 KeyError, id="force-refusal",
             ),
         ],
@@ -3245,7 +3263,7 @@ class TestReviewRoundsAbsenceClosedSet:
         assert pr_cost._review_rounds_cell_outcome(None, absence, merged_at) == (None, absence, None)
         degrade_reason = pr_cost._review_rounds_degrade_reason(absence, None)
         assert (degrade_reason is None) == (absence in pr_cost._QUIET_ROUNDS_ABSENCES)
-        assert pr_cost._review_rounds_force_refusal(_cell_of(1, code_review=[1]), None, absence, None)
+        assert _force_refusal_over_equal_scopes(_cell_of(1, code_review=[1]), None, absence, None)
 
 
 class TestReviewRoundsForceRefusal:
@@ -3257,7 +3275,7 @@ class TestReviewRoundsForceRefusal:
         pytest.param(None, "size", id="check-rule"),
     ])
     def test_a_prior_cell_that_was_never_captured_allows_every_new_cell(self, new_cell, new_absence):
-        assert pr_cost._review_rounds_force_refusal(None, new_cell, new_absence, None) is None
+        assert _force_refusal_over_equal_scopes(None, new_cell, new_absence, None) is None
 
     @pytest.mark.parametrize("prior_cell", [
         pytest.param(_cell_of(1, code_review=[1]), id="populated-prior"),
@@ -3266,11 +3284,13 @@ class TestReviewRoundsForceRefusal:
     @pytest.mark.parametrize("new_absence,expected_reason", [
         pytest.param("pass-failed", _REASON_PASS_FAILED, id="pass-failed"),
         pytest.param("size", "the new cell failed its size check", id="size"),
-        pytest.param("no-local-activity", "this branch has no local transcript activity", id="no-local-activity"),
+        pytest.param(
+            "no-local-activity", "this branch has no local transcript activity in this run's scope", id="no-local-activity"
+        ),
         pytest.param("not-built", "this checkout does not record review rounds", id="not-built"),
     ])
     def test_an_empty_new_cell_refuses_with_the_reason_its_absence_gives(self, prior_cell, new_absence, expected_reason):
-        assert pr_cost._review_rounds_force_refusal(prior_cell, None, new_absence, None) == expected_reason
+        assert _force_refusal_over_equal_scopes(prior_cell, None, new_absence, None) == expected_reason
 
     def test_a_build_absence_refuses_with_its_exception_class_name_and_never_a_message(self, monkeypatch):
         def raising_builder(rounds, merged_at) -> dict:
@@ -3281,9 +3301,7 @@ class TestReviewRoundsForceRefusal:
             [], None, "2026-01-01T00:00:00Z",
         )
 
-        reason = pr_cost._review_rounds_force_refusal(
-            _cell_of(1, code_review=[1]), new_cell, new_absence, build_error_class,
-        )
+        reason = _force_refusal_over_equal_scopes(_cell_of(1, code_review=[1]), new_cell, new_absence, build_error_class)
 
         assert reason == f"the new cell failed its build check ({_REVIEW_ROUNDS_CAUSE_BY_RULE['build']}: RuntimeError)"
         assert _REJECTED_MARKER not in reason
@@ -3303,14 +3321,14 @@ class TestReviewRoundsForceRefusal:
         pytest.param(_cell_of(1, code_review=[1]), _cell_of(2, code_review=[]), id="all-empty-lists-under-a-higher-rule"),
     ])
     def test_a_cell_at_least_as_complete_or_under_a_higher_rule_is_allowed(self, prior_cell, new_cell):
-        assert pr_cost._review_rounds_force_refusal(prior_cell, new_cell, None, None) is None
+        assert _force_refusal_over_equal_scopes(prior_cell, new_cell, None, None) is None
 
     def test_more_dangling_alone_is_allowed(self):
         prior_cell = _cell_of(1, code_review=[1])
         new_cell = _cell_of(1, code_review=[1])
         new_cell["rounds"]["code-review"][0]["dangling"] += 5
 
-        assert pr_cost._review_rounds_force_refusal(prior_cell, new_cell, None, None) is None
+        assert _force_refusal_over_equal_scopes(prior_cell, new_cell, None, None) is None
 
     @pytest.mark.parametrize("prior_cell,new_cell,expected_reason", [
         pytest.param(_cell_of(2, code_review=[1]), _cell_of(1, code_review=[1]), _REASON_OLDER_RULE, id="lower-rule"),
@@ -3340,7 +3358,133 @@ class TestReviewRoundsForceRefusal:
         ),
     ])
     def test_an_older_rule_or_a_less_complete_cell_under_the_same_rule_is_refused(self, prior_cell, new_cell, expected_reason):
-        assert pr_cost._review_rounds_force_refusal(prior_cell, new_cell, None, None) == expected_reason
+        assert _force_refusal_over_equal_scopes(prior_cell, new_cell, None, None) == expected_reason
+
+
+def _shift_session_count(agg: dict, delta: int) -> None:
+    agg["sessions"] = {f"session-{index}" for index in range(len(agg["sessions"]) + delta)}
+
+
+def _shift_turn_count(agg: dict, delta: int) -> None:
+    agg["turn_count"] += delta
+
+
+def _shift_token_class(token_class: str):
+    def shift(agg: dict, delta: int) -> None:
+        agg["tokens"][token_class] += delta
+
+    return shift
+
+
+_FIGURE_SHIFTS = [
+    pytest.param(_shift_session_count, id="session_count"),
+    pytest.param(_shift_turn_count, id="turn_count"),
+    *(pytest.param(_shift_token_class(token_class), id=f"{token_class}_tokens") for token_class in pricing._TOKEN_CLASSES),
+]
+
+
+def _prior_row_below_the_rule(**overrides) -> dict:
+    """A captured row whose cell sits one rule below the current one and whose seven figures are distinct."""
+    return _sample_pr_cost_row(**{
+        "session_count": 2, "turn_count": 5, "cache_read_tokens": 11, "cache_write_5m_tokens": 12,
+        "cache_write_1h_tokens": 13, "output_tokens": 14, "input_tokens": 15,
+        "review_rounds": _cell_of(review_rounds.REVIEW_ROUND_RULE - 1, code_review=[1]),
+        **overrides,
+    })
+
+
+def _agg_reproducing(prior_row: dict) -> dict:
+    """An aggregate whose figures equal `prior_row`'s and whose last activity is its capture second."""
+    agg = cost._new_pr_cost_agg()
+    agg["sessions"] = {f"session-{index}" for index in range(prior_row["session_count"])}
+    agg["turn_count"] = prior_row["turn_count"]
+    agg["tokens"] = {token_class: prior_row[f"{token_class}_tokens"] for token_class in pricing._TOKEN_CLASSES}
+    agg["last_activity_ts"] = corpus._parse_ts(prior_row["captured_at"])
+    return agg
+
+
+class TestReproducesOlderRuleRow:
+    def test_a_row_below_the_rule_whose_figures_the_fresh_scan_reproduces_holds(self):
+        prior_row = _prior_row_below_the_rule()
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
+
+    @pytest.mark.parametrize("shift_figure", _FIGURE_SHIFTS)
+    @pytest.mark.parametrize("delta", [-1, 1], ids=["one-lower", "one-higher"])
+    def test_a_fresh_figure_that_differs_by_one_fails(self, shift_figure, delta):
+        prior_row = _prior_row_below_the_rule()
+        agg = _agg_reproducing(prior_row)
+        shift_figure(agg, delta)
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, agg, "ok") is False
+
+    @pytest.mark.parametrize("without_input", [
+        pytest.param(lambda prior_row, agg: (None, agg), id="prior-row"),
+        pytest.param(lambda prior_row, agg: (prior_row, None), id="agg"),
+        pytest.param(lambda prior_row, agg: ({**prior_row, "review_rounds": None}, agg), id="cell"),
+    ])
+    def test_a_missing_prior_row_agg_or_cell_fails(self, without_input):
+        prior_row = _prior_row_below_the_rule()
+        row_argument, agg_argument = without_input(prior_row, _agg_reproducing(prior_row))
+
+        assert pr_cost._reproduces_older_rule_row(row_argument, agg_argument, "ok") is False
+
+    @pytest.mark.parametrize("cell_rule_offset", [0, 1], ids=["at-the-rule", "above-the-rule"])
+    def test_a_cell_at_or_above_the_rule_fails(self, cell_rule_offset):
+        prior_row = _prior_row_below_the_rule(
+            review_rounds=_cell_of(review_rounds.REVIEW_ROUND_RULE + cell_rule_offset, code_review=[1]),
+        )
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is False
+
+    def test_a_cell_at_the_old_rule_holds_once_the_rule_moves_up_by_one(self, monkeypatch):
+        prior_row = _prior_row_below_the_rule(
+            review_rounds=_cell_of(review_rounds.REVIEW_ROUND_RULE, code_review=[1]),
+        )
+        monkeypatch.setattr(review_rounds, "REVIEW_ROUND_RULE", review_rounds.REVIEW_ROUND_RULE + 1)
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
+
+    def test_activity_one_second_after_the_capture_fails(self):
+        prior_row = _prior_row_below_the_rule()
+        agg = _agg_reproducing(prior_row)
+        agg["last_activity_ts"] += 1
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, agg, "ok") is False
+
+    def test_activity_half_a_second_after_the_whole_second_capture_stamp_fails(self):
+        """captured_at is truncated to whole seconds, so activity inside the capture second reads as later than
+        the capture. The edge errs toward skipping the row."""
+        prior_row = _prior_row_below_the_rule()
+        agg = _agg_reproducing(prior_row)
+        agg["last_activity_ts"] += 0.5
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, agg, "ok") is False
+
+    @pytest.mark.parametrize("prior_status,fresh_status,expected", [
+        pytest.param("ok", "ok", True, id="ok-over-ok"),
+        pytest.param("ok", "degraded_rate_limit", False, id="ok-prior-degraded-rate-limit-fresh"),
+        pytest.param("ok", "degraded_network", False, id="ok-prior-degraded-network-fresh"),
+        pytest.param("degraded_network", "ok", True, id="degraded-prior-ok-fresh"),
+        pytest.param("degraded_network", "degraded_rate_limit", True, id="degraded-prior-degraded-rate-limit-fresh"),
+        pytest.param("degraded_rate_limit", "degraded_network", True, id="degraded-prior-degraded-network-fresh"),
+    ])
+    def test_a_fresh_degraded_status_over_an_ok_prior_fails_and_any_other_pairing_holds(
+        self, prior_status, fresh_status, expected,
+    ):
+        prior_row = _prior_row_below_the_rule(status=prior_status)
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), fresh_status) is expected
+
+    def test_the_dollar_context_unpriced_invalid_usage_model_breakdown_and_rate_stamp_columns_are_not_compared(self):
+        prior_row = _prior_row_below_the_rule(
+            cache_read_usd=9.0, cache_write_5m_usd=9.0, cache_write_1h_usd=9.0, output_usd=9.0, input_usd=9.0,
+            opus_dollars=9.0, opus_dollar_share_pct=9.0, sum_context_at_turn=9, mean_context_at_turn=9.0,
+            model_breakdown=_sample_model_breakdown(), rate_stamp="changed-stamp", unpriced_turns=9,
+            unpriced_tokens=9, invalid_usage_records=9,
+        )
+
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
 
 
 class TestReviewRoundsForceGuardIntegration:
@@ -3367,7 +3511,9 @@ class TestReviewRoundsForceGuardIntegration:
 
     @pytest.mark.parametrize("cause,expected_reason", [
         pytest.param("pass-failed", _REASON_PASS_FAILED, id="pass-failed"),
-        pytest.param("no-local-activity", "this branch has no local transcript activity", id="no-local-activity"),
+        pytest.param(
+            "no-local-activity", "this branch has no local transcript activity in this run's scope", id="no-local-activity"
+        ),
         pytest.param("check-failed", "the new cell failed its shape check", id="builder-cell-failing-a-check-rule"),
         pytest.param(
             "build", f"the new cell failed its build check ({_REVIEW_ROUNDS_CAUSE_BY_RULE['build']}: RuntimeError)",
@@ -3421,7 +3567,7 @@ class TestReviewRoundsForceGuardIntegration:
 
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
-        assert "recorded 1 of 2 declared accounts (0 not opted in, 1 skipped)" in captured.out
+        assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
         assert _force_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_LESS_COMPLETE) in captured.err.splitlines()
         assert _COUNT_LINE_STEM not in captured.err
         assert refused_ledger.read_bytes() == before_bytes
@@ -3444,6 +3590,243 @@ class TestReviewRoundsForceGuardIntegration:
         assert prior_row["review_rounds"] == prior_cell
         assert recaptured_row["review_rounds"] == _FOUR_ROUND_CELL
         assert recaptured_row["supersedes"] == _EARLIER_CAPTURED_AT
+
+
+def _one_second_after(captured_at: str) -> str:
+    return (datetime.strptime(captured_at, _CAPTURED_AT_FORMAT) + timedelta(seconds=1)).strftime(_CAPTURED_AT_FORMAT)
+
+
+class TestUnforcedReRecordUnderAnOlderRule:
+    @staticmethod
+    def _seed_two_older_rule_rows(fake_projects, monkeypatch, ledger_path: Path, first_row_changes=lambda current_row: {}):
+        """Records feature-a and feature-b through a real run, then replaces both rows with older-rule ones, the first
+        changed by `first_row_changes`. Returns the recorded rows and the two seeded rows. Leaves the two-PR
+        `subprocess.run` fake (PRs 1 and 2, branches feature-a and feature-b) installed for the record run that follows."""
+        _write_one_round_corpus(fake_projects, "feature-b")
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
+            merged_prs=[_merged_pr(1, "feature-a"), _merged_pr(2, "feature-b")]))
+        _run_record(fake_projects)
+        current_rows = _ledger_rows(ledger_path)
+        seeded_rows = [_older_rule_row_of(current_rows[0], first_row_changes), _older_rule_row_of(current_rows[1])]
+        ledger_path.unlink()
+        pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, seeded_rows)
+        return current_rows, seeded_rows
+
+    @pytest.mark.usefixtures("_assume_hand_computed_dollar_rates")
+    @pytest.mark.parametrize("run_flags", [{}, {"pr": 1}], ids=["no-flags", "pr-1"])
+    def test_a_row_the_fresh_scan_reproduces_is_re_recorded_once_and_a_second_run_changes_nothing(
+        self, fake_projects, tmp_path, monkeypatch, capsys, run_flags,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _seed_an_older_rule_row(fake_projects, ledger_path)
+        capsys.readouterr()
+        read_before = ledger_rounds.select_ledger_prs([_ledger_rows(ledger_path)], "github.com", "owner/repo")
+
+        _run_record(fake_projects, **run_flags)
+
+        seeded_row, re_recorded_row = _ledger_rows(ledger_path)
+        read_after = ledger_rounds.select_ledger_prs([_ledger_rows(ledger_path)], "github.com", "owner/repo")
+        assert (read_before.prs, read_before.excluded[ledger_rounds.EXCLUDED_RULE]) == ([], 1)
+        assert re_recorded_row["supersedes"] == seeded_row["captured_at"]
+        assert re_recorded_row["review_rounds"] == _FOUR_ROUND_CELL
+        assert [ledger_pr.number for ledger_pr in read_after.prs] == [1]
+        assert set(read_after.excluded.values()) == {0}
+        capsys.readouterr()
+        bytes_after_re_record = ledger_path.read_bytes()
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_after_re_record
+
+    def test_a_row_whose_figures_the_fresh_scan_does_not_reproduce_is_skipped_before_any_round_scan(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _seed_an_older_rule_row(
+            fake_projects, ledger_path, lambda current_row: {"turn_count": current_row["turn_count"] + 1},
+        )
+        capsys.readouterr()
+        bytes_before = ledger_path.read_bytes()
+        spy = _spy_on_scans(monkeypatch)
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+        assert spy.round_scans == []
+
+    @pytest.mark.usefixtures("_assume_hand_computed_dollar_rates")
+    def test_one_plain_record_skips_a_row_the_scan_does_not_reproduce_and_still_re_records_the_next_row_and_exits_0(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        current_rows, (skipped_row, reproduced_row) = self._seed_two_older_rule_rows(
+            fake_projects, monkeypatch, ledger_path,
+            lambda current_row: {"turn_count": current_row["turn_count"] + 1},
+        )
+        capsys.readouterr()
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        seeded_skipped_row, seeded_reproduced_row, re_recorded_row = _ledger_rows(ledger_path)
+        assert seeded_skipped_row == skipped_row
+        assert seeded_reproduced_row == reproduced_row
+        assert re_recorded_row["pr_number"] == 2
+        assert re_recorded_row["supersedes"] == reproduced_row["captured_at"]
+        assert re_recorded_row["review_rounds"] == current_rows[1]["review_rounds"]
+
+    @pytest.mark.usefixtures("_assume_hand_computed_dollar_rates")
+    def test_one_plain_record_skips_a_row_whose_new_cell_cannot_be_written_and_still_re_records_the_next_row_and_exits_0(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        current_rows, (refused_row, reproduced_row) = self._seed_two_older_rule_rows(
+            fake_projects, monkeypatch, ledger_path,
+        )
+        capsys.readouterr()
+        _fail_check_on_calls(monkeypatch, {1})
+
+        _run_record(fake_projects)
+
+        captured = capsys.readouterr()
+        assert _unforced_refusal_line(
+            1, _SEEDED_MACHINE_IDENTITY, "the per-model breakdown failed its dollars check",
+        ) in captured.err.splitlines()
+        assert _COUNT_LINE_STEM not in captured.err
+        seeded_refused_row, seeded_reproduced_row, re_recorded_row = _ledger_rows(ledger_path)
+        assert seeded_refused_row == refused_row
+        assert seeded_reproduced_row == reproduced_row
+        assert re_recorded_row["pr_number"] == 2
+        assert re_recorded_row["supersedes"] == reproduced_row["captured_at"]
+        assert re_recorded_row["review_rounds"] == current_rows[1]["review_rounds"]
+
+    def test_a_degraded_fresh_status_over_an_ok_row_is_skipped_before_any_round_scan(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _seed_an_older_rule_row(fake_projects, ledger_path)
+        capsys.readouterr()
+        bytes_before = ledger_path.read_bytes()
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
+            merged_prs=[_merged_pr(1, "feature-a")],
+            gh_pr_view_failure_stderr="You are not logged into any GitHub hosts.\n",
+        ))
+        spy = _spy_on_scans(monkeypatch)
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert ledger_path.read_bytes() == bytes_before
+        assert spy.round_scans == []
+
+    def test_a_row_a_concurrent_record_appended_at_the_current_rule_decides_the_write_not_the_hints_row(
+        self, fake_projects, tmp_path, monkeypatch, capsys,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        seeded_row = _seed_an_older_rule_row(fake_projects, ledger_path)
+        concurrent_row = {
+            **seeded_row,
+            "captured_at": _one_second_after(seeded_row["captured_at"]),
+            "supersedes": seeded_row["captured_at"],
+            "review_rounds": {**seeded_row["review_rounds"], "rule": review_rounds.REVIEW_ROUND_RULE},
+        }
+        capsys.readouterr()
+        _write_ledger_row_on_lock_acquire(monkeypatch, ledger_path, concurrent_row)
+        spy = _spy_on_scans(monkeypatch)
+
+        _run_record(fake_projects)
+
+        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
+        assert [row["captured_at"] for row in _ledger_rows(ledger_path)] == [
+            seeded_row["captured_at"], concurrent_row["captured_at"],
+        ]
+        assert len(spy.round_scans) == 1
+
+    @pytest.mark.usefixtures("_assume_hand_computed_dollar_rates")
+    @pytest.mark.parametrize("failure,run_flags,expected_exit_code,expected_line", [
+        pytest.param(
+            "pass", {}, None, _unforced_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_PASS_FAILED),
+            id="failed-pass-without-flags-skips-and-exits-0",
+        ),
+        pytest.param(
+            "pass", {"pr": 1}, 1, _unforced_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_PASS_FAILED),
+            id="failed-pass-with-pr-exits-1",
+        ),
+        pytest.param(
+            "pass", {"pr": 1, "force": True}, 1, _force_refusal_line(1, _SEEDED_MACHINE_IDENTITY, _REASON_PASS_FAILED),
+            id="failed-pass-with-force-keeps-its-refusing-force-line-and-exits-1",
+        ),
+        pytest.param(
+            "breakdown", {}, None,
+            _unforced_refusal_line(1, _SEEDED_MACHINE_IDENTITY, "the per-model breakdown failed its dollars check"),
+            id="failed-breakdown-check-without-flags-skips-and-exits-0",
+        ),
+    ])
+    def test_a_re_record_whose_new_cell_would_be_empty_leaves_the_ledger_unchanged(
+        self, fake_projects, tmp_path, monkeypatch, capsys, failure, run_flags, expected_exit_code, expected_line,
+    ):
+        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
+        _seed_an_older_rule_row(fake_projects, ledger_path)
+        capsys.readouterr()
+        bytes_before = ledger_path.read_bytes()
+        if failure == "pass":
+            _fail_the_pass(monkeypatch)
+        else:
+            _fail_check_on_calls(monkeypatch, {1})
+
+        if expected_exit_code is None:
+            _run_record(fake_projects, **run_flags)
+        else:
+            with pytest.raises(SystemExit) as exc_info:
+                _run_record(fake_projects, **run_flags)
+            assert exc_info.value.code == expected_exit_code
+
+        captured = capsys.readouterr()
+        assert expected_line in captured.err.splitlines()
+        assert _COUNT_LINE_STEM not in captured.err
+        assert "recorded PR" not in captured.out
+        assert ledger_path.read_bytes() == bytes_before
+
+    @staticmethod
+    def _write_gate_denied_review_corpus(proj: Path, branch: str = "feature-a") -> None:
+        """One Skill(code-review) call the routing gate denied, so the corrected cell holds no round."""
+        _write_jsonl(proj / "sess-denied.jsonl", [
+            _priced(
+                "claude-sonnet-5", input=1_000_000, branch=branch, ts=_PRE_MERGE_TS,
+                content=[_skill_block("s1", "code-review")],
+            ),
+            _routing_deny_record("s1", shape="current", branch=branch, ts=_PRE_MERGE_TS),
+        ])
+
+    def test_a_row_whose_only_review_call_was_gate_denied_is_re_recorded_with_an_empty_cell(
+        self, fake_projects, tmp_path, monkeypatch,
+    ):
+        ledger_path = _arrange_round_run(
+            fake_projects, tmp_path, monkeypatch, write_corpus=self._write_gate_denied_review_corpus,
+        )
+        _run_record(fake_projects)
+        (current_row,) = _ledger_rows(ledger_path)
+        seeded_row = {
+            **current_row,
+            "captured_at": _EARLIER_CAPTURED_AT,
+            "review_rounds": _cell_of(review_rounds.REVIEW_ROUND_RULE - 1, code_review=[1]),
+        }
+        ledger_path.unlink()
+        pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [seeded_row])
+        read_before = ledger_rounds.select_ledger_prs([_ledger_rows(ledger_path)], "github.com", "owner/repo")
+
+        _run_record(fake_projects)
+
+        _seeded_row, re_recorded_row = _ledger_rows(ledger_path)
+        read_after = ledger_rounds.select_ledger_prs([_ledger_rows(ledger_path)], "github.com", "owner/repo")
+        assert read_before.excluded[ledger_rounds.EXCLUDED_RULE] == 1
+        assert re_recorded_row["review_rounds"] == {
+            "rule": review_rounds.REVIEW_ROUND_RULE,
+            "rounds": {"code-review": [], "plan-review": [], "ready-for-review": []},
+        }
+        assert read_after.excluded[ledger_rounds.EXCLUDED_RULE] == 0
 
 
 class TestReviewRoundsCrossAccountCapture:

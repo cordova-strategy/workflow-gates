@@ -167,6 +167,21 @@ _shfmt_floor_status() {
   return "$meets_floor_status"
 }
 
+# _lib_resolve_timeout_binary
+# Prints nothing and resolves on every call, so a caller forks no subshell and a later PATH change is seen.
+# Lives here so install.sh can call it without sourcing _lib.sh, which is not stowed yet on a fresh install.
+_lib_resolve_timeout_binary() {
+  if command -v timeout >/dev/null 2>&1; then
+    _LIB_TIMEOUT_BINARY=timeout
+  elif command -v gtimeout >/dev/null 2>&1; then
+    # Homebrew coreutils installs GNU timeout under the prefixed name `gtimeout`.
+    _LIB_TIMEOUT_BINARY=gtimeout
+  else
+    _LIB_TIMEOUT_BINARY=""
+    return 1
+  fi
+}
+
 _CONFIG_SCHEMA_FILE="$(dirname "${BASH_SOURCE[0]}")/config-keys.psv"
 _CONFIG_STATE_FILENAME="claude-config.toml"
 

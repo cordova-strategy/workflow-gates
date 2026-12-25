@@ -14,7 +14,8 @@ Skills in this repo fall into four invocation categories:
   SKILL.md — see BUILTIN_NAME_ONLY_SKILLS.
 - User-only commands (disable-model-invocation: true): description excluded from
   the listing budget; only the user can invoke via /skill-name. Must be
-  registered in COMMAND_SKILLS.
+  registered in COMMAND_SKILLS. Such a skill may also set
+  skillOverrides: user-invocable-only.
 - Model-only reference (user-invocable: false): invoked by model auto-trigger
   only; same TRIGGER discipline requirement as default.
 
@@ -31,8 +32,6 @@ Contracts enforced:
 (a) Every model-invokable skill has TRIGGER when: and DO NOT TRIGGER when:.
 (b) Every registered command skill carries disable-model-invocation: true.
 (c) Every name-only skill does NOT carry disable-model-invocation: true.
-
-Run with: pytest claude/.claude/
 """
 from __future__ import annotations
 
@@ -49,6 +48,7 @@ import yaml
 # path, where the production config-keys.psv parser lives.
 from _config import schema as config_schema
 from _skill_md_helpers import (
+    _DISPOSITION_RULE_ANCHOR_RE,
     _IMPOSSIBLE_DATE_SKILL,
     _MALFORMED_YAML_SKILL,
     _PLUGINS_DIR,
@@ -63,7 +63,7 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT, SKILLS_DIR
+from helpers import REPO_ROOT, SKILLS_DIR, markdown_table_rows
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
 # shells out to the same module. pyproject.toml's [tool.pytest.ini_options]
@@ -227,7 +227,9 @@ def _model_invokable_skills() -> list[str]:
 # budget exemption register here instead of via skillOverrides, which does
 # not apply to plugin skills — see docs/skills.md for the full mechanism and
 # the /skill-review exception.
-COMMAND_SKILLS: list[str] = ["issue-triage"]
+# resume-context registers here as well as setting skillOverrides: user-invocable-only,
+# because a repository's settings can set that override back to on.
+COMMAND_SKILLS: list[str] = ["issue-triage", "resume-context"]
 
 # Skills that are user-invocable: false (model/hook-dispatched) but deliberately
 # carry no TRIGGER blocks because they are always dispatched by name — never by
@@ -694,8 +696,6 @@ class TestTotalListingBudgetUnderSonnet:
         assert not violations, "\n".join(violations)
 
 
-_DISPOSITION_RULE_ANCHOR_RE = re.compile(r"<!-- DISPOSITION_RULE:(\S+) (start|end) -->")
-
 # The DISPOSITION_RULE anchor regions in the corpus. Asserted as an
 # exact set, not just "each found anchor is non-trivial" — a corpus scan
 # alone passes vacuously if an entire anchor pair is deleted.
@@ -871,6 +871,34 @@ def test_skill_overrides_documented_in_docs_skills_md() -> None:
         )
 
 
+def test_resume_context_is_overridden_to_user_invocable_only() -> None:
+    """One half of the barrier that keeps the model from invoking resume-context with an argument of its own."""
+    overrides = _settings_skill_overrides()
+
+    assert "resume-context" in overrides, "settings.json skillOverrides has no resume-context entry"
+    assert overrides["resume-context"] == "user-invocable-only", (
+        f"settings.json skillOverrides sets resume-context to {overrides['resume-context']!r}"
+    )
+
+
+def test_every_skill_override_value_is_a_documented_value() -> None:
+    """The set is spelled out because Claude Code, not this repo, parses these values."""
+    values_table = "docs/skills.md's skillOverrides values table"
+    value_rows = markdown_table_rows(
+        REPO_ROOT / "docs/skills.md",
+        "| Override value | Listed to model | Model can invoke | Description in budget | In `/` menu |",
+    )
+    value_cells = [re.search(r"`([^`]+)`", row.split("|")[1]) for row in value_rows]
+    assert all(value_cells), f"{values_table} has a row whose first cell holds no backticked value: {value_rows}"
+    documented_values = {cell.group(1) for cell in value_cells}
+
+    assert documented_values == {"on", "name-only", "user-invocable-only", "off"}, (
+        f"{values_table} lists {sorted(documented_values)}, not the four values Claude Code parses"
+    )
+    undocumented = sorted(set(_settings_skill_overrides().values()) - documented_values)
+    assert undocumented == [], f"settings.json skillOverrides uses values {values_table} does not list: {undocumented}"
+
+
 # Destructive-forms-require-ask: the bare and absolute-path invocations of
 # cleanup-merged-branches.sh and cleanup-idle-open-pr-worktrees.sh, without
 # --dry-run, must live in permissions.ask rather than permissions.allow --
@@ -917,9 +945,6 @@ def test_every_config_get_key_named_in_a_skill_is_in_the_config_schema() -> None
         ):
             call_sites.append((skill_md_path, key_match.group(1)))
     # pr-description and transcript-analysis each carry one call site.
-    # The disposition-challenge pilot region adds one more; the floor excludes it so
-    # removing that region leaves this test green. Removing or redirecting it fails
-    # test_disposition_rule_anchors_present and its pin test.
     minimum_call_sites = 2
     assert len(call_sites) >= minimum_call_sites, (
         f"found {len(call_sites)} config-get.sh call sites across shipped skills; "

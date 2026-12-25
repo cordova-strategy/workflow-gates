@@ -2,7 +2,7 @@
 
 *2026-10-26.*
 
-`claude/.claude/CLAUDE.md` § "Durable text" states the rule that prose restating the code is deleted. `claude-skills/skills/code-review/SKILL.md` § "Output format" carries the remedy in item 5. This record keeps only why the rule has that shape.
+`claude-skills/skills/durable-text/SKILL.md` § "Durable text" states the rule that prose restating the code is deleted. `claude-skills/skills/code-review/SKILL.md` § "Output format" carries the remedy in item 5. This record keeps only why the rule has that shape.
 
 ## Why deletion, not correction
 
@@ -18,7 +18,7 @@ Item 5 shapes the suggested fix of every finding, from every reviewer. `claude-s
 
 ## Why instruction files are not exempt from the altitude angle
 
-`claude/.claude/CLAUDE.md` § "Durable text" says what prose is acceptable, and it applies to instruction files like any other durable text. `ai-instruction-and-memory-files` decides which surface misplaced instruction-file content moves to, which is the domain-specific half of a relocation. A skill or rule that loads for a file type owns where all misplaced content in those files goes, not only rule content, so the skill carries a row for content that is not a rule in `ai-instruction-and-memory-files/SKILL.md` § "Where does a given rule belong?".
+`claude-skills/skills/durable-text/SKILL.md` § "Durable text" says what prose is acceptable, and it applies to instruction files like any other durable text. `ai-instruction-and-memory-files` decides which surface misplaced instruction-file content moves to, which is the domain-specific half of a relocation. A skill or rule that loads for a file type owns where all misplaced content in those files goes, not only rule content, so the skill carries a row for content that is not a rule in `ai-instruction-and-memory-files/SKILL.md` § "Where does a given rule belong?".
 
 Exempting instruction files from the altitude angle would avoid running one angle twice when both reviewers run. But the skill's body applies no altitude test, so the exemption would leave instruction-file altitude unreviewed.
 

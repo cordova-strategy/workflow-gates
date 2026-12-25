@@ -25,7 +25,7 @@ as "has no canonical principle behind it," which is a different claim from
 
 ## Load-on-demand routing architecture
 
-**Why ROUTING.md exists:** The 200-line skill ceiling is a hard constraint enforced by `check-skill-length.sh`. The Reviewer roles table, Reconciliation logic, and Item ownership table together account for ~83 lines — extracting them to a load-on-demand file via a Read directive was the primary lever for getting SKILL.md under the ceiling without dropping behavioral content.
+**Why ROUTING.md exists:** `check-skill-length.sh` enforces a hard length cap on `SKILL.md`. The Reviewer roles table, Reconciliation logic, and Item ownership table together account for ~83 lines — extracting them to a load-on-demand file via a Read directive was the primary lever for shortening SKILL.md without dropping behavioral content.
 
 **The pattern:** SKILL.md's Reviewer routing section contains a single unconditional directive: `Read ${CLAUDE_SKILL_DIR}/ROUTING.md before any spawn decision.` All spawn criteria — including the always-spawn rules for ciso-reviewer and staff-product-engineer — live exclusively in ROUTING.md. The model reads ROUTING.md on demand before making any spawn decision.
 
@@ -54,6 +54,11 @@ mechanism than that gap requires. Reconciliation (ROUTING.md) already
 covers *how* two attributed findings merge into one entry, so this
 requirement only guarantees the merged or standalone entry is present at
 all.
+
+The same-decision rule sits in `plan-review/SKILL.md` § "Output format"
+rather than in the Reconciliation block that `code-review/SKILL.md`
+shares. Code-review logs one ledger row per finding against one site, so
+an entry folded across sites would collapse those rows.
 
 ## Smoke test — 2026-05-05
 
@@ -90,6 +95,15 @@ Two worked fixtures fix the fire condition to reach, not to sincerity or to the 
 - **Expect no fire.** Same root and Critical files. Given: "the gate receives only the staged blob — beyond reach: the Claude Code harness defines the `PreToolUse` hook payload." Neither prong reaches: the harness's hook contract is the platform the gate script runs on top of, not an editable peer artifact — no plan can change what capabilities that contract provides from within it.
 
 The seventh tripwire (evidence restated across mechanisms) was added after a PR review flagged a plan-stage design where four mechanisms each independently restated the same claim and its measurement into different files with no site named as the home. The rule fires only on duplicated evidence — not on restated rule text (§4's no-shared-partials policy) and not on a compressed summary pointing at a named holding site. See `docs/design-decisions.md` §26 for the discriminator, the evidence ratio, and citations (including the source PR review comment and commit).
+
+The first tripwire (over-powered primitive) also fires when a lighter primitive's rejection cites ledger rows but none of them tagged `[verified` or `[engineer-verified`. Counting rejections alone let a plan pass by naming two rejected lighter primitives, whatever backed their reasons.
+
+- The tripwire reads each rejection whole, so one backed row among the rows it cites keeps it quiet. One reason that holds is enough to reject a primitive, and the spawned reviewers judge whether the backed one does.
+- A rejection that cites no row does not fire it, because such a rejection may rest on a design argument or an inline `path:line`, and a firing tripwire stops the review before any reviewer is spawned. The spawned domain reviewers grade those rejections through the question `ROUTING.md` puts to each of them.
+- When `ROUTING.md`'s skip rule leaves no domain reviewer spawned, nobody is asked that question, and the review's own Base checklist pass is the only check left on a rejection that cites no row.
+- The two-primitive threshold matches `plan-it` Step 5's rule for the plan author, so a plan that breaks that rule fails here instead of passing review.
+- `plan-it` holds the author to a wider bar: a reason resting on a fact that no such row backs rejects nothing, cited or not. The tripwire checks only the part of that bar a reader can see without a judgment call.
+- The shipped wording passed a replay on three synthetic plans. On the first plan, the first rejection cites only an `[unverified]` row, and the tripwire fired. On the second plan, two rejections cite no ledger row, and the tripwire stayed quiet. The third plan rejects a single lighter primitive and cites no row, and the tripwire fired on the count. The plan's other five fixtures ran only on an earlier wording of this tripwire's Step 4 bullet. That wording is the plan's proposed text for the bullet. All five passed on it. `.claude/plans/plan-review-grades-rejected-alternatives.md` lists seven fixtures, and the third plan is not among them. The PR body records the counts for both replay runs, the 70-call run and the 30-call run.
 
 Keep a paragraph here per tripwire. When Step 4 gains a rule and this section does not, the omission reads as "that rule has no recorded origin" — and the count drift is invisible until someone compares the two files line by line.
 

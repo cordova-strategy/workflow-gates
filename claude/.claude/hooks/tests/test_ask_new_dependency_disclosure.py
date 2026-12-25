@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     HOOKS_DIR,
+    _sourced_value,
     bash_input,
     build_path_without,
     edit_input,
@@ -1004,6 +1005,35 @@ class TestHookFilterSteps:
         reason = run_hook_reason(DISCLOSURE_HOOK, payload, home=isolated_home)
         assert reason is not None
         assert "dependency delta could not be determined" in reason
+
+    @pytest.mark.parametrize(
+        "target_is_over_cap",
+        [False, True],
+        ids=["small_target", "target_one_byte_over_cap"],
+    )
+    def test_symlinked_manifest_is_never_degraded_for_size_whatever_its_target(
+        self, isolated_home, tmp_path, target_is_over_cap
+    ):
+        """A symlink is never reported as over the size cap, so step 5 skips it and the helper parses the target in full.
+        The padding keeps the target valid JSON, so a parse failure cannot stand in for the degraded ask."""
+        cap_bytes = int(_sourced_value("_LIB_SIZE_THRESHOLD_BYTES"))
+        manifest_text = '{"dependencies":{}}'
+        target_padding_bytes = cap_bytes + 1 - len(manifest_text) if target_is_over_cap else 0
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        real_manifest = real_dir / "package.json"
+        real_manifest.write_text(manifest_text + " " * target_padding_bytes)
+        if target_is_over_cap:
+            assert real_manifest.stat().st_size == cap_bytes + 1
+        link_dir = tmp_path / "link"
+        link_dir.mkdir()
+        link = link_dir / "package.json"
+        link.symlink_to(real_manifest)
+        payload = edit_input(str(link), old_string="{}", new_string='{"lodash":"^4.0.0"}')
+        reason = run_hook_reason(DISCLOSURE_HOOK, payload, home=isolated_home)
+        assert reason is not None
+        assert "lodash@^4.0.0" in reason
+        assert "dependency delta could not be determined" not in reason
 
     # ---- Step 6: interpreter sanity probe ------------------------------
 

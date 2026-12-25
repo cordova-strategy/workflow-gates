@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from transcript_analysis import redaction, subagent_mix
 
+from ._ancestor_session_helpers import FOREIGN_PATH, WORKTREE_PATH, WORKTREE_SLUG, with_cwd
 from .conftest import (
     _agent_use,
     _asst,
@@ -16,6 +17,7 @@ from .conftest import (
     _tool_result,
     _user_msg,
     _write_jsonl,
+    _write_session,
     _write_subagent_dispatch,
 )
 
@@ -29,7 +31,8 @@ def _cost_counts_args(
 ) -> object:
     """this_repo_slugs, when given, pre-seeds args._this_repo_slugs -- the
     cache _resolve_project_scope reads first (see its own docstring), so a
-    direct cmd_cost_counts() call under --this-repo never shells out to git."""
+    direct cmd_cost_counts() call under --this-repo lists no worktrees and
+    reads no ancestor directory."""
     attrs = {"projects": projects, "this_repo": this_repo, "branches": branches}
     if this_repo_slugs is not None:
         attrs["_this_repo_slugs"] = this_repo_slugs
@@ -287,7 +290,7 @@ class TestCostCounts:
         assert "(withheld" not in out
         assert (
             "Each invocation of a review skill, and each main-thread `review-orchestrator` dispatch,"
-            " is one round, whether or not it produced findings."
+            " is one round, whether or not it produced findings, unless a gate denied it."
             " Counts reflect this section's last render; a review round that ran afterward may not"
             " be included yet."
         ) in out
@@ -845,3 +848,86 @@ class TestCostCounts:
         ))
         out = capsys.readouterr().out
         assert "| staff-sdet | 1 |" in out
+
+
+class TestCostCountsAncestorDirectorySessions:
+    """A session filed above this repo's worktree is in an ancestor directory's project dir. cost-counts reads
+    it record by record, keeping the records whose cwd is in this repo."""
+
+    @pytest.fixture(autouse=True)
+    def _corpus(self, ancestor_project_dir):
+        self.parent_project_dir = ancestor_project_dir
+
+    @staticmethod
+    def _run(capsys) -> str:
+        subagent_mix.cmd_cost_counts(_cost_counts_args(this_repo=True, branches="feat"))
+        return capsys.readouterr().out
+
+    def test_rounds_and_spawns_of_a_session_started_above_the_repo_are_counted(self, capsys):
+        _write_session(self.parent_project_dir / "sess.jsonl", [
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_skill_use("s1", "code-review")]), WORKTREE_PATH),
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_agent_use("a1", "staff-sdet")]), WORKTREE_PATH),
+        ])
+        out = self._run(capsys)
+        assert "| code-review | 1 |" in out
+        assert "| staff-sdet | 1 |" in out
+
+    def test_another_repos_rounds_and_spawns_in_the_same_directory_are_not_counted(self, capsys):
+        """One session alternates between this repo and a foreign one. Only this repo's records count."""
+        _write_session(self.parent_project_dir / "sess.jsonl", [
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_skill_use("s1", "code-review")]), WORKTREE_PATH),
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_skill_use("s2", "code-review")]), FOREIGN_PATH),
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_agent_use("a1", "staff-sdet")]), FOREIGN_PATH),
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_agent_use("a2", "staff-sdet")]), FOREIGN_PATH),
+        ])
+        _write_session(self.parent_project_dir / "foreign-only.jsonl", [
+            with_cwd(_asst("claude-opus-4-7", branch="feat", content=[_skill_use("s3", "plan-review")]), FOREIGN_PATH),
+        ])
+        out = self._run(capsys)
+        assert "| code-review | 1 |" in out
+        assert "| plan-review | 0 |" in out
+        assert "No subagent spawns found in scope." in out
+
+    def test_a_subagents_spawn_takes_the_branch_of_this_repos_main_thread_not_a_foreign_one(self, capsys):
+        """The foreign main-thread record is later than this repo's and before the subagent's spawn. Counted
+        unfiltered, it would be the dispatching branch and the spawn would leave `feat`."""
+        sess = self.parent_project_dir / "sess.jsonl"
+        _write_session(sess, [
+            with_cwd(_asst("claude-opus-4-7", branch="feat", ts=_attr_ts(0)), WORKTREE_PATH),
+            with_cwd(_asst("claude-opus-4-7", branch="other-repo-branch", ts=_attr_ts(1)), FOREIGN_PATH),
+        ])
+        _write_subagent_dispatch(
+            self.parent_project_dir, "sess", "agent-a", "o1",
+            [with_cwd(
+                _asst(
+                    "claude-opus-4-7", branch="worktree-agent-x", sidechain=True, ts=_attr_ts(2),
+                    content=[_agent_use("r1", "staff-sdet")],
+                ),
+                WORKTREE_PATH,
+            )],
+            agent_type="review-orchestrator",
+        )
+        assert "| staff-sdet | 1 |" in self._run(capsys)
+
+    def test_a_subagent_record_with_another_repos_cwd_is_not_counted(self, capsys):
+        _write_session(self.parent_project_dir / "sess.jsonl", [
+            with_cwd(_asst("claude-opus-4-7", branch="feat", ts=_attr_ts(0)), WORKTREE_PATH),
+        ])
+        _write_subagent_dispatch(
+            self.parent_project_dir, "sess", "agent-a", "o1",
+            [with_cwd(
+                _asst(
+                    "claude-opus-4-7", branch="feat", sidechain=True, ts=_attr_ts(1),
+                    content=[_agent_use("r1", "staff-sdet")],
+                ),
+                FOREIGN_PATH,
+            )],
+            agent_type="review-orchestrator",
+        )
+        assert "No subagent spawns found in scope." in self._run(capsys)
+
+    def test_an_exact_slug_directory_still_counts_a_record_without_a_cwd(self, capsys):
+        _write_session(self.parent_project_dir.parent / WORKTREE_SLUG / "sess.jsonl", [
+            _asst("claude-opus-4-7", branch="feat", content=[_skill_use("s1", "code-review")]),
+        ])
+        assert "| code-review | 1 |" in self._run(capsys)

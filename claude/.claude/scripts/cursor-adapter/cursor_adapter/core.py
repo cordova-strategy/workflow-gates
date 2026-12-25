@@ -33,8 +33,7 @@ HOST_WALK_BOUND_SECONDS = 1
 LOG_ROTATE_BYTES = 16 * 1024 * 1024
 # A project choice: the age past which the sessionStart check removes a conversation's first-call mark.
 FIRST_CALL_MARK_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
-# A project choice: the most entries the install and uninstall print set lists, and the most lines `status` prints for one kind
-# of log-derived finding.
+# A project choice: the most items one printed list or one kind of finding shows before a line counting the rest.
 PRINT_SET_MAX_ENTRIES = 20
 # A project choice: `status` reads the last this many bytes and lines of each log file, so a planted file cannot make it
 # buffer or print without bound.
@@ -163,7 +162,14 @@ ASK_ON_WRITE_SCRIPTS = frozenset({"ask-review-permissions.sh", "ask-new-dependen
 # shim's own.
 SHIM_VALUE_FLAGS = ("--contract-version", "--claude-event", "--mode", "--matcher", "--script", "--label", "--deadline")
 SHIM_SWITCH_FLAGS = ("--fail-closed", "--fail-open")
-SHIM_MODES = ("hook", "pin", "pin-check", "classify")
+SHIM_MODES = ("hook", "gate", "pin", "pin-check", "classify", "attribution")
+# The adapter gate the `classify` entry runs for a subagent's call, beside the shim in the stowed adapter directory.
+AGENT_TOOLS_GATE_FILE_NAME = "gate-agent-tools.sh"
+# The scripts the `gate`-mode entries run, beside the shim in the stowed adapter directory.
+SELF_PROTECTION_GATE_FILE_NAME = "gate-self-protection.sh"
+CREDENTIAL_EXPOSURE_GATE_FILE_NAME = "gate-credential-exposure.sh"
+CREDENTIAL_OUTPUT_GATE_FILE_NAME = "gate-credential-output.sh"
+AGENTS_DIRECTORY_NAME = "agents"
 CHECK_ARGUMENTS = ("check", "--hook-env")
 
 # The text a fault tail writes to stderr and puts in a fail-closed entry's deny document.
@@ -192,9 +198,7 @@ MARKER_GATES_CLAUSE = (
 MARKER_GATES_WARNING = f"{MARKER_GATES_CLAUSE} Engineer: run `uninstall` from a terminal to back out."
 ACCEPTANCE_ONLY_LINE = f"acceptance-only install: {MARKER_GATES_WARNING}"
 
-# The host walk's results, as the sessionStart entry's `hostwalk` log field and its report hold them.
-HOST_WALK_FOUND = "found"
-HOST_WALK_NOT_FOUND = "not-found"
+# The host walk result only the sessionStart entry gives. The shim holds the other two, HOST_WALK_FOUND and HOST_WALK_NOT_FOUND.
 HOST_WALK_CLAUDE_FIRST = "claude-first"
 # The exit status `_lib_cursor_host_pid` gives when its walk stops at `claude` with no CLI process remembered.
 HOST_WALK_STATUS_CLAUDE_FIRST = 3
@@ -308,6 +312,14 @@ class ProbeStalled(Exception):
         self.path = path
 
 
+def capped_lines(lines, what):
+    """The first PRINT_SET_MAX_ENTRIES of `lines`, then one "N more <what> not shown" line when more exist."""
+    shown = list(lines[:PRINT_SET_MAX_ENTRIES])
+    if len(lines) > PRINT_SET_MAX_ENTRIES:
+        shown.append(f"{len(lines) - PRINT_SET_MAX_ENTRIES} more {what} not shown")
+    return shown
+
+
 # --- paths and loading ---
 
 
@@ -369,6 +381,14 @@ def stow_shim_path():
 
 def stow_adapter_path():
     return os.path.join(home_directory(), STOW_ADAPTER_RELATIVE_DIR, ADAPTER_FILE_NAME)
+
+
+def stow_agent_tools_gate_path():
+    return os.path.join(home_directory(), STOW_ADAPTER_RELATIVE_DIR, AGENT_TOOLS_GATE_FILE_NAME)
+
+
+def stow_gate_path(file_name):
+    return os.path.join(home_directory(), STOW_ADAPTER_RELATIVE_DIR, file_name)
 
 
 def stow_hook_path(script):

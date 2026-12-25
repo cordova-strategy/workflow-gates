@@ -22,6 +22,7 @@ import pytest
 from helpers import HOOKS_DIR, SCRIPTS_DIR, _hook_class, symlink_hooks_lib_chain
 
 from . import _cursor_gate_matrix_helpers as gate_matrix_helpers
+from ._cursor_active_set import AGENT_TOOLS_RECORD_KEY, AGENT_TOOLS_TABLE, PERMISSIVE_TYPE, plant_entry, set_dir
 from ._cursor_gate_matrix_helpers import (
     ALL_REGISTRATIONS,
     DIRECT_HOOK_TIMEOUT_SECONDS,
@@ -53,6 +54,7 @@ from ._cursor_payloads import (
     file_tool_payload,
     hook_args,
     load_json,
+    load_shim,
     parse_registration_key,
     phase_number,
     read_log_lines,
@@ -656,6 +658,21 @@ class TestInformationalArms:
         assert_no_effects(before, after, world, writes, network)
 
 
+def _attribute_the_parent(world: World) -> None:
+    """Records the allowlist table and plants one permissive entry under the child payload's parent, so an agent-keyed hook
+    runs once, as that entry's type, rather than stopping at the shim's unattributed or stale-install verdict."""
+    record = load_json(world.record_path)
+    record[AGENT_TOOLS_RECORD_KEY] = AGENT_TOOLS_TABLE
+    world.record_path.write_text(json.dumps(record))
+    plant_entry(world.shim_env(), PERMISSIVE_TYPE, "child-subagent", parent_id=PARENT_CONVERSATION_ID)
+
+
+def _set_listing(world: World, parent_id: str) -> list[str] | None:
+    """The sorted entry names of the parent's active set, or None when the set does not exist."""
+    directory = set_dir(world.shim_env(), parent_id)
+    return sorted(os.listdir(directory)) if directory.is_dir() else None
+
+
 def _child_payload(registration: Registration, world: World) -> dict:
     """The registration's trigger call when it has one, so a child's payload reaches its own path, else a benign call.
 
@@ -725,13 +742,22 @@ class TestChildPayloadImportArm:
         payload = _child_payload(registration, world)
         payload["conversation_id"] = CHILD_CONVERSATION_ID
         payload["parent_agent_id"] = PARENT_CONVERSATION_ID
-        before = world.snapshot(ignore_state=False)
+        agent_keyed = registration.script in load_shim().AGENT_KEYED_HOOK_SCRIPTS
+        if agent_keyed:
+            world.apply_setup(_attribute_the_parent)
+        before = world.snapshot(ignore_state=True)
+        set_listing_before = _set_listing(world, PARENT_CONVERSATION_ID)
         result = _shim_arm(world, registration, payload)
         assert result.returncode == 0, result.stderr
         writes, network = _listed(registration)
         after = world.snapshot(ignore_state=True)
         assert_no_effects(before, after, world, writes, network)
         assert not [key for key in after if CHILD_CONVERSATION_ID in key]
+        # The snapshot ignores the state dir, so the active set is compared apart: the call adds, removes and keys no entry.
+        assert _set_listing(world, PARENT_CONVERSATION_ID) == set_listing_before
+        assert _set_listing(world, CHILD_CONVERSATION_ID) is None
+        if agent_keyed:
+            assert read_log_lines(world.shim_env())[-1]["runs"] == "1"
 
 
 class TestEffectDetectorsHavePositiveControls:

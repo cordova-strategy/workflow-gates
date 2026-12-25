@@ -4,7 +4,7 @@
 # Gate: guard review-marker and review-ledger state. Two jobs:
 #   1. Deny writes that assert a decision the caller never made:
 #      - Gate-releasing writes (a marker file path via Write/Edit/MultiEdit,
-#        or `marker.sh write|activate` via Bash) from agent types that cannot
+#        or `marker.sh write|activate|resume` via Bash) from agent types that cannot
 #        have run the review a gate demands.
 #      - Any `review-ledger.sh append` via Bash from those same agent types,
 #        because the row would be attributed to the parent session.
@@ -204,8 +204,9 @@
 #     - A `--decided-by plan-architect` row, and a DEFER row, from a
 #       non-roster agent stay allowed. That is a decision, not an omission:
 #       `general-purpose` is the delegated review orchestrator and logs rows
-#       the way the dispatcher would, and plan-architect holds no Bash tool,
-#       so only a dispatcher can log its decision.
+#       the way the dispatcher would, and plan-architect is a roster agent,
+#       denied the literal `review-ledger.sh append` text shape. This header's
+#       residual lists name the shapes that text match misses.
 #     - An `ADDRESS --ref` row from a non-roster agent stays allowed, even one
 #       that retires an engineer decision, an enforcement-invariant one
 #       included. The next `render` then drops that decision's PR-body row.
@@ -951,22 +952,29 @@ $MARKER_SCRIPT_MENTIONED || exit 0
 # command-word detector depends on.
 #
 # Accepted false-deny: a review-only agent grepping for the literal string
-# `marker.sh write` while reviewing this repo is denied, and so is the
-# regex-escaped spelling `marker\.sh write`, which the quote-stripped scan
-# reads as the literal. Matching the op keyword rather than the bare tool name
-# keeps plain `grep -rn marker.sh` available, which is the common reviewer
-# action.
+# `marker.sh write`, `marker.sh activate` or `marker.sh resume` while reviewing
+# this repo is denied, and so is the regex-escaped spelling `marker\.sh write`,
+# which the quote-stripped scan reads as the literal. Matching the op keyword
+# rather than the bare tool name keeps plain `grep -rn marker.sh` available,
+# which is the common reviewer action.
+# The op match has no trailing word boundary, so a command naming `marker.sh`
+# just before `resume-context.sh` is denied too.
 #
+# `resume` is gated like `activate`, because it re-activates an active-bypass
+# marker.
 # `deactivate` and `clear-stale` are not gated — they re-arm gates rather than
 # releasing them. That is directionally safe but not free: a mandate-scoped
 # subagent calling `deactivate` clears the PARENT session's active-bypass
 # marker (same ancestor walk) and could disrupt a review running outside its
-# own turn. Narrow enough to accept; noted so the omission reads as a decision.
+# own turn. For ready-for-review, `deactivate` also removes the run record that
+# makes `activate` refuse, so a roster subagent's `deactivate` clears the
+# parent's record. Narrow enough to accept; noted so the omission reads as a decision.
 #
 # AGENT_TYPE is already populated by _lib_parse_tool_input_or_deny's shared
 # parse, at no added per-fire cost.
+# On a command it does not deny, the scan costs one _lib_command_invokes_tool_subcmd pass per op it lists.
 if _lib_is_no_gate_release_agent "$AGENT_TYPE"; then
-  _script_op_scan "$COMMAND" "$MARKER_WRITE_COMMAND_UNQUOTED_JOINED" 'marker\.sh' marker.sh write activate
+  _script_op_scan "$COMMAND" "$MARKER_WRITE_COMMAND_UNQUOTED_JOINED" 'marker\.sh' marker.sh write activate resume
   MARKER_GATE_SCAN_STATUS=$?
   if [ "$MARKER_GATE_SCAN_STATUS" -eq 0 ]; then
     emit_deny "Marker write — the '$AGENT_DENIAL_LABEL' agent cannot release a review gate.
@@ -975,7 +983,7 @@ $GATE_RELEASE_DENIAL_GUIDANCE"
     exit 0
   fi
   if [ "$MARKER_GATE_SCAN_STATUS" -ne 1 ]; then
-    emit_deny "could not determine whether this command invokes marker.sh write/activate (sed/tr may be missing, killed, or errored) — failing closed per this gate's documented fail-closed posture rather than letting an unscanned command bypass gate-release authority."
+    emit_deny "could not determine whether this command invokes marker.sh write/activate/resume (sed/tr may be missing, killed, or errored) — failing closed per this gate's documented fail-closed posture rather than letting an unscanned command bypass gate-release authority."
     exit 0
   fi
 fi
@@ -1016,7 +1024,7 @@ fi
 # Path prefix + one valid (op, target) shape — no anchors, no trailing
 # suffix. Shared building block for VALID_PATTERN and the marker-chain
 # pattern below, so the path-prefix regex fragment has one authoritative copy.
-MARKER_SHAPE='(~|/[A-Za-z0-9_./-]+)/\.claude/scripts/marker\.sh[[:space:]]+(write[[:space:]]+(code-review|skill-review|plan-review|ready-for-review|cumulative-review|review-pr|verification)|(activate|deactivate)[[:space:]]+(plan-review|ready-for-review|respond-pr|memory-skill|handoff)|clear-stale([[:space:]]+--dry-run)?|resolve-session-id|status|check[[:space:]]+(code-review|verification))'
+MARKER_SHAPE='(~|/[A-Za-z0-9_./-]+)/\.claude/scripts/marker\.sh[[:space:]]+(write[[:space:]]+(code-review|skill-review|plan-review|ready-for-review|cumulative-review|review-pr|verification)|(activate|deactivate)[[:space:]]+(plan-review|ready-for-review|respond-pr|memory-skill|handoff)|resume[[:space:]]+ready-for-review|clear-stale([[:space:]]+--dry-run)?|resolve-session-id|status|check[[:space:]]+(code-review|verification))'
 
 # Strict allowlist. Tilde form (~/.claude/scripts/marker.sh) and absolute
 # path form (/home/<user>/.claude/scripts/marker.sh) are both accepted.
@@ -1099,6 +1107,7 @@ Valid shapes:
   ~/.claude/scripts/marker.sh deactivate respond-pr
   ~/.claude/scripts/marker.sh deactivate memory-skill
   ~/.claude/scripts/marker.sh deactivate handoff
+  ~/.claude/scripts/marker.sh resume ready-for-review
   ~/.claude/scripts/marker.sh clear-stale
   ~/.claude/scripts/marker.sh clear-stale --dry-run
   ~/.claude/scripts/marker.sh resolve-session-id

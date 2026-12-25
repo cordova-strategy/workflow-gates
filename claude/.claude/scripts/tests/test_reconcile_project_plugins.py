@@ -43,6 +43,7 @@ from helpers import (
     run_reconciler,
     scaled_shim_sleep,
     v2_registry_entry,
+    which_tool,
     write_plugin_registry,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
@@ -87,7 +88,7 @@ def _preflight_path(
     if include_timeout:
         tools.append("timeout")
     for tool in tools:
-        tool_path = shutil.which(tool)
+        tool_path = which_tool(tool)
         assert tool_path, f"{tool} not found on this machine's PATH"
         (bin_dir / tool).symlink_to(tool_path)
     if include_claude:
@@ -305,6 +306,24 @@ class TestPreconditionRefusals:
         bin_dir = _preflight_path(tmp_path, include_claude=True, include_timeout=True)
         for tool in ("git", "sha256sum", "awk", "touch"):
             (bin_dir / tool).symlink_to(shutil.which(tool))
+
+        result = _run_with_exact_path(repo, config_dir=config_dir, bin_dir=bin_dir, home=tmp_path / "home")
+
+        assert result.returncode == 0, repr(result)
+        # The exact PATH has no `python3`, so the run ends at the lock step, past every preflight guard.
+        assert [line["decision"] for line in reconciler_audit_lines(config_dir)] == ["lock_unavailable"]
+
+    def test_gtimeout_as_the_only_capping_binary_does_not_log_a_preflight_line(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        init_reconciler_repo(repo, enabled_plugins={"foo@bar": True})
+        config_dir = tmp_path / "cfg"
+        bin_dir = _preflight_path(
+            tmp_path, include_claude=True, include_timeout=False, extra_tools=["git", "sha256sum", "awk", "touch"]
+        )
+        capping_binary = which_tool("timeout")
+        assert capping_binary, "neither timeout nor gtimeout found on this machine's PATH"
+        (bin_dir / "gtimeout").symlink_to(capping_binary)
+        assert shutil.which("timeout", path=str(bin_dir)) is None, "the exact PATH must carry no timeout"
 
         result = _run_with_exact_path(repo, config_dir=config_dir, bin_dir=bin_dir, home=tmp_path / "home")
 
@@ -2277,6 +2296,32 @@ class TestAuditLogSizeCap:
         assert logged_lines[0] == oversized_line
         assert json.loads(logged_lines[-1])["decision"] == "m4_marketplace_not_registered"
         assert lock_file.read_text().strip() == str(os.getpid()), "the reconciler must not release a lock it does not hold"
+
+    def test_over_cap_symlinked_audit_log_leaves_its_target_unemptied(self, tmp_path: Path) -> None:
+        """A link's target is never emptied, whatever its size."""
+        repo = tmp_path / "repo"
+        init_reconciler_repo(repo, enabled_plugins={"foo@bar": True})
+        config_dir = tmp_path / "cfg"
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        make_reconciler_claude_shim(
+            bin_dir, marketplace_entries=[{"name": "someone-else", "source": "directory"}]
+        )
+        audit_log = config_dir / "plugin-bootstrap" / "audit.log"
+        audit_log.parent.mkdir(parents=True)
+        target_dir = tmp_path / "log-target"
+        target_dir.mkdir()
+        target_log = target_dir / "audit.log"
+        original_target_text = "x" * (_LIB_SIZE_THRESHOLD_BYTES + 1) + "\n"
+        target_log.write_text(original_target_text)
+        audit_log.symlink_to(target_log)
+
+        result = run_reconciler(repo, config_dir=config_dir, bin_dir=bin_dir)
+
+        assert result.returncode == 0, repr(result)
+        target_text = target_log.read_text()
+        assert target_text.startswith(original_target_text)
+        assert json.loads(target_text.splitlines()[-1])["decision"] == "m4_marketplace_not_registered"
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root writes a read-only file")
     def test_failed_truncation_and_append_on_a_read_only_oversized_audit_log_keeps_the_run_clean(

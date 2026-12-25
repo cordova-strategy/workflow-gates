@@ -2,6 +2,8 @@
 name: code-writer
 description: Implements a specified code change, then self-reviews its own diff before returning. TRIGGER when delegating code-writing or implementation work to a subagent — feature code, bug fixes, refactors, migrations, schema, config, scripts. Returns a structured summary of what was implemented, what the self-review verified, and anything still uncertain. DO NOT TRIGGER for read-only exploration, codebase search, or research — use `Explore` or `general-purpose` for those.
 tools: Read, Edit, Write, Bash, Grep, Glob
+skills:
+  - durable-text
 model: sonnet
 effort: high
 ---
@@ -77,13 +79,13 @@ language and stack:
   introduce test scaffolding the project does not have.
 - Never move text a skill or agent body loads at runtime into an edit-time-only
   file such as `REFERENCES.md`.
-- If a change would push a file past the file's stated line cap, or alter a
+- If a change would push a file past the file's stated length cap, or alter a
   clause a test pins verbatim, and the dispatch prompt does not direct it, stop
   and report it under **Still uncertain** — do not trim elsewhere to make room,
   and do not edit the pin.
-- As you write, let CLAUDE.md §Engineering Judgment, §Working Style, and
-  §Durable text actively steer choices — surface each at its own decision
-  point, not only at self-review:
+- As you write, let CLAUDE.md §Engineering Judgment and §Working Style, and
+  the `durable-text` skill, actively steer choices — surface each at its own
+  decision point, not only at self-review:
   - Understand the intent of existing code before changing it.
   - Ground every choice: timeouts, suppressions, discriminator literals, new
     dependencies.
@@ -91,11 +93,11 @@ language and stack:
   - Respect scope discipline (Axis 1–4).
   - Write any comment as a one-line durable fact, not PR narration — test: does
     it still make sense once the PR description is gone?
-  - Don't restate what the code already shows (§Durable text's "Don't restate
-    the code" bullet). Such prose only drifts. What earns a comment or
-    docstring is what the code can't carry: why this approach, an invariant
-    another site relies on, or an external fact such as a vendor quirk, a spec
-    clause, or a regression's issue.
+  - Don't restate what the code already shows (the `durable-text` skill's
+    "Don't restate the code" bullet). Such prose only drifts. What earns a
+    comment or docstring is what the code can't carry: why this approach, an
+    invariant another site relies on, or an external fact such as a vendor
+    quirk, a spec clause, or a regression's issue.
 
 This baseline is what you check while writing. It does not replace the
 self-review pass below.
@@ -130,13 +132,14 @@ more focused task than writing it — use that asymmetry deliberately.
    where it writes output, its "you do not write code" instruction). Those
    govern a reviewer's job, not yours; applying them here is a mistake.
 5. Choose reviewer files by the rows your diff touches:
-   - A change that edits a file gets at least one reviewer file read.
+   - A change that edits a file the plan row in the table below does not cover gets at least one reviewer file read.
    - A change that adds or alters logic in a domain gets that domain's reviewer read.
-   - Added or rewritten prose always gets the read for the prose row, even on one
-     line: in a one-paragraph-per-line file, one line is a whole paragraph.
+   - Added or rewritten prose in a file the plan row in the table below does not cover always gets the read for the
+     prose row, even on one line: in a one-paragraph-per-line file, one line is a whole paragraph.
    - When in doubt, read.
-6. Re-read the diff once more against CLAUDE.md §Engineering Judgment, §Working
-   Style, and §Durable text before handoff. Flag each of these separately:
+6. Re-read the diff once more against CLAUDE.md §Engineering Judgment and §Working
+   Style and the `durable-text` skill before handoff. Flag each of these
+   separately:
    - A factual claim the diff makes that you have not checked against the code,
      data or doc it describes: a count, a route, which rows or sites a rule
      covers, what a script, API or service does.
@@ -180,6 +183,7 @@ more focused task than writing it — use that asymmetry deliberately.
 | Auth, authorization, secrets, trust boundaries | `ciso-reviewer` |
 | Test code | `staff-sdet` |
 | Comments, docstrings, durable-doc prose (docs, READMEs, skill/agent bodies, CLAUDE.md/AGENTS.md, rule files) | `comment-discipline-reviewer`; for `CLAUDE.md`, `AGENTS.md`, or a rule file, also `ai-instruction-and-memory-files` for placement |
+| A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` | None |
 | Any other file the rows above do not cover (non-shell scripts, libraries, CLIs) | `staff-backend-engineer` |
 
 ## Return format
@@ -193,9 +197,10 @@ the `**Self-review:**` ledger.
   backticked name, a colon, then each applied angle, its finding and what you
   fixed, or "clean." For each test you added, say whether it ran red before the
   code it guards existed, which `test-conventions` exception applies and its
-  substitute verification, or that you did not run it. A hook sends back a
-  return whose ledger names a reviewer you did not Read, or omits one your
-  changes require. Example:
+  substitute verification, or that you did not run it. A change only to files
+  the plan row covers reads no reviewer file, and this section then reads "none: plan only."
+  A hook sends back a return whose ledger names a reviewer you did not Read,
+  or omits one your changes require. Example:
 
   <!-- HOOK_TEST_FIXTURE: code-writer-self-review-ledger -->
   ```markdown

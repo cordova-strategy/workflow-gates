@@ -138,10 +138,12 @@ fi
 # (e.g. containing "../") withholds the bypass and falls through to the deny
 # below rather than being treated as absent — the point of validating it is
 # to never build that path, not to grant the allow anyway.
-if _lib_active_bypass_marker_live_and_touch ".memory-skill-active.d" "$SESSION_ID"; then
+_lib_active_bypass_marker_live_and_touch ".memory-skill-active.d" "$SESSION_ID"
+ACTIVE_MARKER_STATUS=$?
+if [ "$ACTIVE_MARKER_STATUS" -eq 0 ]; then
   exit 0
 fi
 
-emit_deny "Memory write — You are writing to $FILE_PATH, which is part of Claude Code's auto-memory file system (MEMORY.md index or a new topic file). Invoke the ai-instruction-and-memory-files skill via the Skill tool first — it covers MEMORY.md index format, topic-file frontmatter, length budgets, and the type classification (user / feedback / project / reference). The skill's Step 0 activates a bypass marker so all memory writes in the session pass through after the skill is loaded."
+emit_deny "Memory write — You are writing to $FILE_PATH, which is part of Claude Code's auto-memory file system (MEMORY.md index or a new topic file). Invoke the ai-instruction-and-memory-files skill via the Skill tool first — it covers MEMORY.md index format, topic-file frontmatter, length budgets, and the type classification (user / feedback / project / reference). The skill's Step 0 activates a bypass marker that lets memory writes through until the skill's final step deactivates it, or until it sits idle for about $_LIB_ACTIVE_BYPASS_MARKER_IDLE_MINUTES minutes.$(_lib_active_bypass_marker_evicted_hint "$ACTIVE_MARKER_STATUS" memory-skill)"
 
 exit 0

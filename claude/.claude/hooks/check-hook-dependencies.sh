@@ -24,7 +24,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
   exit 0
 fi
 
-# Repo CLAUDE.md "Hook defense-in-depth": the hook filters .source itself.
+# .claude/rules/hook-conventions.md "Hook defense-in-depth": the hook filters .source itself.
 payload_source=$(printf '%s\n' "$INPUT" \
   | _lib_jq -r 'select(.hook_event_name == "SessionStart" and (.source == "startup" or .source == "resume")) | .source') || exit 0
 [ -n "$payload_source" ] || exit 0
@@ -33,9 +33,9 @@ readme_citation='See README.md § "Requirements" in the claude-config repository
 recovery_citation='docs/hooks.md § "Gate deadlock recovery" in the claude-config repository'
 readme_agent_duty="The agent's only duty is to tell the engineer in its next reply and point them to README.md § \"Requirements\" in the claude-config repository, and it does nothing else about this unless the engineer asks."
 
-# The pair _lib_capped_for probes. Neither resolving leaves every capped call uncapped.
+# The lookup _lib_capped_for uses. Neither tool resolving leaves every capped call uncapped.
 cap_tool_line=""
-if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1; then
+if ! _lib_resolve_timeout_binary; then
   cap_tool_line="Neither timeout nor gtimeout is on the PATH Claude Code started with, so a hung shfmt or python3 stalls each command a hook parses until the harness's hook timeout, 600 seconds by default, with a deny that names no cause."
 fi
 

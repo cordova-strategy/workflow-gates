@@ -12,14 +12,18 @@ from _skill_md_helpers import (
     _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
     _CODE_REVIEW_RIPPLE_HEADING,
     _CODE_REVIEW_SKILL_PATH,
+    _PLAN_IT_STEP5_HEADING,
+    _PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR,
     _PLAN_REVIEW_SKILL_PATH,
     _ROUTING_MD_PATH,
     _ROUTING_ROLES_HEADING,
     _STEP4_HEADING,
+    _SUPERSEDED_ROW_MARKER,
     _agent_body,
     _all_skill_md_paths,
     _assert_pinned_clause_right_bounded,
     _heading_section_text,
+    _plan_review_comment_discipline_spawn_text,
     _raw_heading_section_text,
     _scope_exempt_change_type_row_text,
     _skill_body,
@@ -42,12 +46,12 @@ from validate_skill_structure import parse_frontmatter
 
 
 def test_plan_review_hands_comment_discipline_reviewer_a_plan_path() -> None:
-    """The dispatcher and the agent name the same input token, and the spawn keeps its `/review-pr` skip.
+    """The dispatcher and the agent name the same input token, and the spawn keeps both its skips.
 
     Its `plan_path:` checks overlap `test_prompt_contract_site_matches_agent_contract`.
-    It stays for the spawn-condition literals: the Step 5 condition and the `/review-pr` skip.
+    It stays for the spawn-condition literals: the Step 5 condition and both skips.
     """
-    routing_roles_text = _heading_section_text(_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING)
+    spawn_bullet_text = _plan_review_comment_discipline_spawn_text(_ROUTING_MD_PATH)
     agent_input_contract_text = _heading_section_text(
         _AGENTS_DIR / "comment-discipline-reviewer.md", "## Input contract"
     )
@@ -55,9 +59,10 @@ def test_plan_review_hands_comment_discipline_reviewer_a_plan_path() -> None:
         "`plan_path:`",
         "on every round that reaches Step 5 with a plan file",
         "Skip it under `/review-pr`'s standing override",
+        "Also skip it when a commit on this branch includes the plan file",
     ):
-        assert literal in routing_roles_text, (
-            f"{_ROUTING_MD_PATH}: Reviewer roles no longer carries {literal!r}"
+        assert literal in spawn_bullet_text, (
+            f"{_ROUTING_MD_PATH}: the comment-discipline-reviewer spawn bullet no longer carries {literal!r}"
         )
     assert "`plan_path:`" in agent_input_contract_text, (
         "comment-discipline-reviewer.md: Input contract no longer names `plan_path:`"
@@ -71,36 +76,6 @@ class _PromptContractDispatchSite(NamedTuple):
     sent_tokens: frozenset[str]
     exclusion_sentence: str
     forbidden_phrases: tuple[str, ...]
-
-
-_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR = "- Always spawn `comment-discipline-reviewer`"
-
-
-def _plan_review_comment_discipline_spawn_text(routing_md_path: Path) -> str:
-    """The comment-discipline-reviewer spawn bullet and its indented continuation paragraph in ROUTING.md.
-
-    An unindented continuation line ends the window, so a sentence added there
-    falls outside it.
-    """
-    lines = routing_md_path.read_text().splitlines()
-    start_index = next(
-        (
-            index
-            for index, line in enumerate(lines)
-            if line.startswith(_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR)
-        ),
-        None,
-    )
-    assert start_index is not None, (
-        f"{routing_md_path}: no line starts with "
-        f"{_PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR!r}"
-    )
-    end_index = start_index + 1
-    while end_index < len(lines) and (
-        not lines[end_index].strip() or lines[end_index].startswith(" ")
-    ):
-        end_index += 1
-    return "\n".join(lines[start_index:end_index]).rstrip()
 
 
 class TestPlanReviewCommentDisciplineSpawnText:
@@ -400,6 +375,7 @@ def test_findings_path_recipe_tokens_present_in_code_review_and_plan_review() ->
         )
 
 
+_ROUTING_LEDGER_CROSS_CHECK_HEADING = "## Ledger cross-check"
 _LEDGER_INLINE_OBLIGATION_TOKEN = "**Ledger cross-check** instruction's own wording copied into the spawn prompt as literal text"
 
 
@@ -418,13 +394,12 @@ def test_routing_spawn_step_states_ledger_instruction_passed_as_literal_text() -
     heading, so wording inside that section cannot satisfy it either.
     """
     routing_text = _ROUTING_MD_PATH.read_text()
-    ledger_heading = "## Ledger cross-check"
-    heading_index = routing_text.index(f"\n{ledger_heading}")
+    heading_index = routing_text.index(f"\n{_ROUTING_LEDGER_CROSS_CHECK_HEADING}")
     spawn_step_text = routing_text[:heading_index]
 
     assert _LEDGER_INLINE_OBLIGATION_TOKEN in spawn_step_text, (
         "plan-review/ROUTING.md: the spawn-step section (before "
-        f"{ledger_heading!r}) no longer states the ledger cross-check "
+        f"{_ROUTING_LEDGER_CROSS_CHECK_HEADING!r}) no longer states the ledger cross-check "
         f"instruction is {_LEDGER_INLINE_OBLIGATION_TOKEN!r} — a pointer to "
         "the Ledger cross-check section is not sufficient, since the "
         "spawned reviewer's prompt must carry the instruction's literal "
@@ -434,6 +409,7 @@ def test_routing_spawn_step_states_ledger_instruction_passed_as_literal_text() -
 
 _CODE_REVIEW_STEP_1_HEADING = "## Step 1 — Implementation-fitness gate"
 _PLAN_REVIEW_OUTPUT_HEADING = "## Output format"
+_BASE_CHECKLIST_HEADING = "## Base checklist"
 
 # The field and value constants below are shared by the pins and by `_DECLARATION_BLOCK_TEXT`.
 # That text is built from them, so renaming one in only one place fails a test.
@@ -488,6 +464,11 @@ _ROUTING_CISO_BULLET = (
     "the reviewer skip rule above names and that declaration puts the change outside `ciso-reviewer`'s threat model. "
     f"{_CISO_SKIP_NAMING_SENTENCE} {_CISO_DEFAULT_FIRE_SENTENCE}"
 )
+# The tag pair that plan-review Step 4's tripwire and plan-it Step 5's clause must both carry.
+_BACKING_TAGS = "`[verified` or `[engineer-verified`"
+# The plan-review base-checklist item ids that ROUTING.md's reviewer question and ledger cross-check pins name.
+_DECISION_RATIONALE_ITEM_ID = "B14"
+_EVIDENCE_ITEM_ID = "B5"
 _FIDELITY_CARVE_OUT_CLAUSE = (
     f"whose carve-out needs {_SKIP_FIRST_VALUES} does not count as matched when the diff genuinely meets that carve-out."
 )
@@ -508,7 +489,7 @@ _HOSTILE_AGENT_QUESTION_CLAUSE = (
 # The code-review clause ending on `Declaration block: review as you would` is followed directly by the block.
 # The ROUTING clause ending on the hostile question leaves the block to the block-identity test below,
 # which counts the block once per section.
-_DECLARATION_WIRING_CLAUSES = (
+_EXACTLY_ONCE_SECTION_CLAUSES = (
     (
         _CODE_REVIEW_SKILL_PATH,
         _CODE_REVIEW_STEP_1_HEADING,
@@ -562,8 +543,48 @@ _DECLARATION_WIRING_CLAUSES = (
     ),
     (
         _PLAN_REVIEW_SKILL_PATH,
+        _STEP4_HEADING,
+        "Plan uses a mechanism heavier, more invasive, or wider-scope than the task needs. "
+        "Required: **at least two** lighter primitives named from the source documentation, "
+        "each with a one-sentence reason it fails.",
+    ),
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP5_HEADING,
+        "If a mechanism is heavier, more privileged, more invasive, or wider-scope than the task requires, "
+        "enumerate at least two lighter primitives from the source documentation/system and justify in one sentence "
+        "why each fails, anchored to the row it replaces; fewer than two found means re-read the source asking "
+        "\"what mechanisms exist that do NOT require this heavier choice?\" before continuing.",
+    ),
+    (
+        _PLAN_REVIEW_SKILL_PATH,
+        _STEP4_HEADING,
+        "If a lighter primitive's rejection cites rows but none of them tagged "
+        f"{_BACKING_TAGS}, the foundation is the finding, not the hardening on top of it. "
+        "A rejection citing no row does not fire. Fewer than two named still fires.",
+    ),
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP5_HEADING,
+        f"A reason resting on a fact that no {_BACKING_TAGS} row backs rejects nothing: "
+        "verify the fact, adopt the primitive, or return the check as an open decision.",
+    ),
+    (_PLAN_REVIEW_SKILL_PATH, _BASE_CHECKLIST_HEADING, f"{_DECISION_RATIONALE_ITEM_ID}. **Missing decision rationale**"),
+    (_PLAN_REVIEW_SKILL_PATH, _BASE_CHECKLIST_HEADING, f"{_EVIDENCE_ITEM_ID}. **Evidence and verification**"),
+    (
+        _PLAN_REVIEW_SKILL_PATH,
         _PLAN_REVIEW_OUTPUT_HEADING,
         "Step 4's `declared:` value, and which plan sections/phases were reviewed.",
+    ),
+    (
+        _PLAN_REVIEW_SKILL_PATH,
+        _PLAN_REVIEW_OUTPUT_HEADING,
+        "**Same-decision findings.** Render findings at different plan sites as one entry when the only thing "
+        "that resolves each is the engineer's answer to one question. "
+        "Merge on the question asked, never on a shared site or wording alone. "
+        "- The entry states the question once. "
+        "- It names every checklist item and plan site the folded findings name, and attributes every reviewer. "
+        "- A finding that also needs a fix of its own stays a separate entry.",
     ),
     (_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING, _ROUTING_REVIEWER_SKIP_CLAUSE),
     (_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING, _ROUTING_CISO_BULLET),
@@ -595,11 +616,36 @@ _DECLARATION_WIRING_CLAUSES = (
         _ROUTING_ROLES_HEADING,
         "instruction's own wording copied into the spawn prompt as literal text.",
     ),
+    (
+        _ROUTING_MD_PATH,
+        _ROUTING_ROLES_HEADING,
+        "When the plan rejects a lighter primitive, also put this question, word for word, to each domain reviewer: "
+        "\"For each lighter primitive the plan rejects, does the plan's reason hold in your domain? "
+        f"File each reason that does not hold under {_DECISION_RATIONALE_ITEM_ID}, "
+        "naming the primitive and the check that would settle it.\"",
+    ),
+    (
+        _ROUTING_MD_PATH,
+        _ROUTING_LEDGER_CROSS_CHECK_HEADING,
+        "In every round, a first review included, when any ledger row carries the marker the next paragraph "
+        "names, copy the next paragraph and its list into every spawned domain reviewer's prompt as literal text. "
+        f"A ledger row that ends in `{_SUPERSEDED_ROW_MARKER}<what is obsolete>` carries a superseded-row marker. "
+        "For the text a marker names, these rules replace any re-review rule to flag a contradiction of a "
+        "ledger row or to list a reopened row under "
+        "**Previously-settled, now reopened**: "
+        "- Give no finding on a marked row for the text its marker names. "
+        "- For the marked text, check only that row N is a later row that supports the marker. "
+        f"Treat a marker that row N does not support as an ordinary {_EVIDENCE_ITEM_ID} finding. "
+        "- As the one exception to the no-finding rule, flag to the human, and do not resolve, "
+        "a marker that names an `[engineer-verified: \"<quote>\"]` "
+        "row's quoted content, or any part of a bare `[engineer-verified]` row's claim, while row N carries "
+        "no `[engineer-verified: \"<quote>\"]` covering the change.",
+    ),
     (_AGENTS_DIR / "skill-fidelity-reviewer.md", _FIDELITY_SPAWN_DISPATCH_HEADING, _FIDELITY_CARVE_OUT_CLAUSE),
 )
 
 
-def _declaration_wiring_case_id(case: tuple[Path, str, str]) -> str:
+def _exactly_once_clause_case_id(case: tuple[Path, str, str]) -> str:
     path, _heading, clause = case
     return f"{path.parent.name}/{path.name}::{clause[:60]}"
 
@@ -609,11 +655,11 @@ _MISMATCH_EXCERPT_CHARS = 80
 
 @pytest.mark.parametrize(
     ("skill_path", "heading", "clause"),
-    _DECLARATION_WIRING_CLAUSES,
-    ids=[_declaration_wiring_case_id(case) for case in _DECLARATION_WIRING_CLAUSES],
+    _EXACTLY_ONCE_SECTION_CLAUSES,
+    ids=[_exactly_once_clause_case_id(case) for case in _EXACTLY_ONCE_SECTION_CLAUSES],
 )
-def test_declaration_wiring_present_in_review_skills(skill_path: Path, heading: str, clause: str) -> None:
-    """Pins each declared-surface wiring clause exactly once in its section.
+def test_review_clause_occurs_exactly_once_in_its_section(skill_path: Path, heading: str, clause: str) -> None:
+    """Pins each clause exactly once in its section, the declared-surface wiring clauses among them.
 
     The tuple includes ROUTING.md's Ledger cross-check literal-text clause to count it exactly once in the Reviewer roles section.
     The tuple also includes one agent-file entry, the carve-out clause in the spawn-dispatch check section
@@ -638,7 +684,7 @@ def test_declaration_wiring_present_in_review_skills(skill_path: Path, heading: 
             f"the section continues {section_next!r}."
         )
     assert occurrences == 1, (
-        f"{skill_path.parent.name}/{skill_path.name} § {heading!r}: expected declaration clause {clause!r} "
+        f"{skill_path.parent.name}/{skill_path.name} § {heading!r}: expected clause {clause!r} "
         f"exactly once, found {occurrences}.{mismatch_hint}"
     )
 

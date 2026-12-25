@@ -41,20 +41,21 @@
 # hang surface: $RESUME_CONTEXT_TMPDIR/$TMPDIR, distinct from $HOME, can
 # itself be network-backed, and a hung mount there can block any of the
 # extra syscalls that append reaches (mkdir, chmod, find, date, wc, tr), not
-# only mv. Wrapped in `timeout ${RESUME_CONTEXT_HOOK_TIMEOUT_SECONDS:-5}`
-# when available (falls back to a bare, unguarded call on BSD/macOS systems
-# lacking timeout(1) — a latency backstop, not a correctness boundary,
-# matching _lib.sh's existing _lib_jq/git_capped precedent; the env override
-# exists so tests can inject a short timeout without a real multi-second
-# sleep). `timeout` sends its signal only to its direct child (the
-# resume-context.sh shell); that shell can be blocked in wait4() on an
-# already-forked child — `mv`, or one of record_consumed_destination's own
-# children listed above — that is itself stuck in a hung-mount syscall, and
-# the signal does not propagate down into that grandchild. Accepted as a
-# named, narrow residual: it requires a hung
-# network-backed $HOME or tmpdir root, and the visible symptom (the Read
-# call returning promptly) already matches this hook's documented goal. Not
-# a one-shot cost, though — every hook fire against a still-hung mount
+# only mv. Runs under `_lib_capped_for` with a cap of
+# RESUME_CONTEXT_HOOK_TIMEOUT_SECONDS (default 5), which exists so tests can
+# inject a short timeout without a real multi-second sleep.
+# Signal semantics and the bound's limits are in `_lib_capped_for`'s Bound
+# bullets in claude/.claude/hooks/_lib.sh.
+# The cap is a latency backstop, not a correctness boundary, matching _lib.sh's
+# _lib_jq/_lib_capped precedent.
+# With neither timeout nor gtimeout on PATH the call runs bare, and the note `_lib_capped_for` prints is discarded by this call's `2>/dev/null`.
+# The `DEST=$(...)` substitution waits on any surviving process that holds
+# its pipe, so a child that outlives the cap is bounded only by the harness's
+# default hook timeout (value and source in docs/hooks.md § "Gate deadlock recovery"),
+# since settings.json registers this hook with no `timeout`.
+# Accepted as a named residual: it requires a hung network-backed $HOME
+# or tmpdir root.
+# Not a one-shot cost, though — every hook fire against a still-hung mount
 # (repeated Reads while the mount stays stuck) leaks another orphaned child
 # process, reparented to init, still holding a file handle against the hung
 # mount; this is unbounded process accumulation over a long hung-mount
@@ -128,11 +129,7 @@ esac
 RESUME_SCRIPT="$CONFIG_DIR/scripts/resume-context.sh"
 TIMEOUT_SECONDS="${RESUME_CONTEXT_HOOK_TIMEOUT_SECONDS:-5}"
 
-if command -v timeout >/dev/null 2>&1; then
-  DEST=$(timeout "$TIMEOUT_SECONDS" "$RESUME_SCRIPT" --consume-only "$FILE_PATH" 2>/dev/null) || DEST=""
-else
-  DEST=$("$RESUME_SCRIPT" --consume-only "$FILE_PATH" 2>/dev/null) || DEST=""
-fi
+DEST=$(_lib_capped_for "$TIMEOUT_SECONDS" "$RESUME_SCRIPT" --consume-only "$FILE_PATH" 2>/dev/null) || DEST=""
 
 if [ -n "$DEST" ] && command -v jq >/dev/null 2>&1; then
   # shellcheck disable=SC2016 # single-quoted on purpose: $dest is a jq --arg binding, not a shell variable; double-quoting would expand it in the shell before jq sees it.

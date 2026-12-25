@@ -68,10 +68,8 @@ DEFAULT_BRANCH=$(_lib_default_branch_from_origin_head "$PWD") || exit 0
 # enter the stale-ref fallback.
 
 TIMEOUT_CMD=""
-if command -v timeout >/dev/null 2>&1; then
-  TIMEOUT_CMD="timeout"
-elif command -v gtimeout >/dev/null 2>&1; then
-  TIMEOUT_CMD="gtimeout"
+if _lib_resolve_timeout_binary; then
+  TIMEOUT_CMD="$_LIB_TIMEOUT_BINARY"
 fi
 
 # --- fetch (bounded, prompt-suppressed) ---------------------------------

@@ -294,11 +294,32 @@ def _commit_subjects_or_none(candidate) -> list[tuple[str, str]] | None:
         return None
 
 
+_PATH_AT_BASE_YES = "yes"
+_PATH_AT_BASE_NO = "no"
+_PATH_AT_BASE_UNKNOWN = "unknown"
+
+
+def _path_at_base_flag(candidate) -> str:
+    """An existence check, not a diff status: a new file, a renamed path, and an unresolvable base commit all read no."""
+    from review_bench import defects
+    from review_bench.local_git import isolated_git_environment
+
+    # The base commit is not resolved here, because `_defect_passing_confirm_checks` rejects an absent one before any prompt.
+    try:
+        path_is_present = defects.path_exists_at_commit(
+            REPO_ROOT, candidate.base_commit, candidate.evidence["path"], env=isolated_git_environment(),
+        )
+    except subprocess.TimeoutExpired:
+        return _PATH_AT_BASE_UNKNOWN
+    return _PATH_AT_BASE_YES if path_is_present else _PATH_AT_BASE_NO
+
+
 def _defect_passing_confirm_checks(candidate, excerpts_by_id: dict[str, str]):
     """The ConfirmedDefect `candidate` would promote to, or None after printing
     why it is rejected. Every printed field passes through
     `_escape_control_characters`."""
     from review_bench import defects
+    from review_bench.fixture_repo import path_is_added
     from review_bench.local_git import isolated_git_environment
 
     escaped_id = _escape_control_characters(candidate.id)
@@ -329,7 +350,7 @@ def _defect_passing_confirm_checks(candidate, excerpts_by_id: dict[str, str]):
             base_commit=candidate.base_commit, head_commit=candidate.head_commit,
             fix_commit=candidate.fix_commit, fix_date=candidate.fix_date,
             description=candidate.description, path=candidate.evidence.get("path", ""),
-            file_is_markdown=candidate.file_is_markdown,
+            file_is_markdown=candidate.file_is_markdown, file_is_added=False,
         )
     except ValueError as exc:
         print(f"confirm: rejected {escaped_id} -- {_escape_control_characters(str(exc))}", file=sys.stderr)
@@ -351,7 +372,14 @@ def _defect_passing_confirm_checks(candidate, excerpts_by_id: dict[str, str]):
             file=sys.stderr,
         )
         return None
-    return defect
+
+    # `file_is_added=False` above is a placeholder: the record is replaced with the computed value once the path is validated.
+    try:
+        file_is_added = path_is_added(REPO_ROOT, defect.base_commit, defect.head_commit, defect.path)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        _print_git_failure_rejection(escaped_id, "read its path's status in its introducing change", exc)
+        return None
+    return replace(defect, file_is_added=file_is_added)
 
 
 def _indented_escaped_lines(text: str, indent: str) -> list[str]:
@@ -381,6 +409,7 @@ def _shown_diff_hunk_lines(diff_hunk) -> list[str]:
 
 def _print_candidate_for_approval(
     candidate, subjects: list[tuple[str, str]], same_location_candidates: Sequence[tuple] = (),
+    *, path_at_base: str | None = None,
 ) -> None:
     """Show one passing candidate to the engineer, with the description first
     and in full. The four inclusion fields the engineer's answer accepts print
@@ -421,6 +450,7 @@ def _print_candidate_for_approval(
         f"fix {_short_sha(candidate.fix_commit)}",
         *shown_description,
         f"  path: {path}",
+        *([f"  at base: {escape(path_at_base)}"] if path_at_base is not None else []),
         "  commit subjects:",
         *shown_subjects,
         *shown_diff_hunk,
@@ -998,13 +1028,11 @@ def cmd_confirm(args: argparse.Namespace) -> int:
 
     # The sources, the ids file, and the declined IDs, narrow only what is prompted. Every candidate above
     # still loaded, passed the checks, and fed `excerpts_by_id`.
-    position_in_ids_file = {candidate_id: position for position, candidate_id in enumerate(listed_ids)}
+    listed_id_set = set(listed_ids)
     in_selected_scope = [
         (c, d) for c, d in passing
-        if (not args.source or c.source in args.source) and (ids_file_path is None or c.id in position_in_ids_file)
+        if (not args.source or c.source in args.source) and (ids_file_path is None or c.id in listed_id_set)
     ]
-    if ids_file_path is not None:
-        in_selected_scope.sort(key=lambda pair: position_in_ids_file[pair[0].id])
     to_prompt = [
         (c, d) for c, d in in_selected_scope
         if args.include_declined or c.id not in previously_declined_ids
@@ -1030,6 +1058,12 @@ def cmd_confirm(args: argparse.Namespace) -> int:
         )
         return 2 if to_prompt else 0
 
+    path_at_base_by_id = {candidate.id: _path_at_base_flag(candidate) for candidate, _ in to_prompt}
+    # Stable, so the order `candidates` already has within a source and a flag tier is kept.
+    to_prompt.sort(
+        key=lambda pair: (_confirm_source_rank(pair[0]), path_at_base_by_id[pair[0].id] == _PATH_AT_BASE_NO),
+    )
+
     approved: list[defects.ConfirmedDefect] = []
     accepted_ids: set[str] = set()
     declined_ids: set[str] = set()
@@ -1042,7 +1076,7 @@ def cmd_confirm(args: argparse.Namespace) -> int:
         print(f"confirm: prompting only for source(s) {_source_names(args.source)}", file=sys.stderr)
     if ids_file_path is not None:
         print(
-            f"confirm: prompting only for the IDs{_listed_in_ids_file_clause(ids_file_path)}, in that order",
+            f"confirm: prompting only for the IDs{_listed_in_ids_file_clause(ids_file_path)}",
             file=sys.stderr,
         )
     _print_declined_skip_note(skipped_as_declined)
@@ -1067,7 +1101,9 @@ def cmd_confirm(args: argparse.Namespace) -> int:
                 for other in candidates_by_location[_cross_source_location(candidate)]
                 if other.source != candidate.source
             ]
-            _print_candidate_for_approval(candidate, subjects, same_location_candidates)
+            _print_candidate_for_approval(
+                candidate, subjects, same_location_candidates, path_at_base=path_at_base_by_id[candidate.id],
+            )
             decision = _read_promotion_decision()
             if decision == _DECISION_QUIT:
                 break
@@ -1594,8 +1630,8 @@ def _strata_report(
     kept_by_gate: dict[str, list[str]], precision_kept_by_gate: dict[str, list[str]], *, cluster_by_defect,
     baseline_arm: str, other_arm: str,
 ) -> dict:
-    """The per-source strata and the secondary stratum: figures only. A
-    stratum never gates, so none carries a verdict."""
+    """The per-source strata, the added stratum, and the secondary stratum:
+    figures only. A stratum never gates, so none carries a verdict."""
     from review_bench import analysis
 
     kept_by_source = analysis.source_defect_ids(confirmed, kept_ids)
@@ -1609,6 +1645,10 @@ def _strata_report(
             )[0]
             for source in kept_by_source
         },
+        "added_stratum": _stratum_figures(
+            recall_counts, precision_counts, kept_by_gate[analysis.STRATUM_ADDED],
+            precision_kept_by_gate[analysis.STRATUM_ADDED], **figures_kwargs,
+        )[0],
         "secondary_stratum": _stratum_figures(
             recall_counts, precision_counts, kept_by_gate[analysis.STRATUM_SECONDARY],
             precision_kept_by_gate[analysis.STRATUM_SECONDARY], **figures_kwargs,
@@ -1786,7 +1826,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     except analysis.HarnessInvalidatedError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    for gate_or_stratum in (*analysis.GATES, analysis.STRATUM_SECONDARY):
+    for gate_or_stratum in (*analysis.GATES, *analysis.STRATA):
         print(
             f"analyze: {gate_or_stratum}: {len(kept_by_gate[gate_or_stratum])} kept defect(s) over "
             f"{analysis.fixture_count(kept_by_gate[gate_or_stratum], cluster_by_defect)} fixture(s), largest fixture "
@@ -1894,7 +1934,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         gate: analysis.observed_sigma_d(
             recall_counts, kept_by_gate[gate], baseline_arm, other_arm, cluster_by_defect=cluster_by_defect,
         )
-        for gate in analysis.GATES
+        for gate in (*analysis.GATES, analysis.STRATUM_ADDED)
     }
     print(f"analyze: observed sigma_d per gate = {observed_sigma_d}", file=sys.stderr)
 
@@ -1942,9 +1982,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def _gate_counts(confirmed) -> dict[str, dict[str, int]]:
-    """Each gate's and the secondary stratum's distinct fixture count and
-    defect count over the confirmed set, the secondary cells excluded from
-    each gate's."""
+    """Each gate's and each stratum's distinct fixture count and defect count
+    over the confirmed set, the strata's defects excluded from each gate's."""
     from review_bench import analysis
 
     cluster_by_defect = analysis.fixture_clusters(confirmed)
@@ -2264,7 +2303,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_analyze.add_argument(
         "--out", default=None,
         help="Optional path to write the machine-readable report JSON. Per gate (code, markdown) and per source, "
-        "and for the secondary stratum, it writes per-arm recall and pooled precision with intervals, the arm "
+        "and for the added and secondary strata, it writes per-arm recall and pooled precision with intervals, the arm "
         "differences, and N against N_min. Baseline mode (no --baseline-conditions-path) adds each gate's "
         "sensitivity verdict; a later arm's analysis adds each gate's non-inferiority verdicts and the "
         "certification. The report carries no dollar totals; `analyze` prints them to stderr only.",

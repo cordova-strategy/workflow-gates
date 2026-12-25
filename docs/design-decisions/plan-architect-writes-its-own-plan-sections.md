@@ -2,6 +2,8 @@
 
 *2026-10-05.*
 
+**Partially superseded by [plan-architect-holds-gated-bash.md](plan-architect-holds-gated-bash.md) (2026-12-16):** `plan-architect` now holds a gated `Bash`, so "still no `Bash`" and the dedicated-gate argument for keeping a plan-writer's `Bash` out of `deny-reviewer-tree-mutation.sh` are no longer current. That gate now checks a plan-writer's `Bash` calls, and `deny-plan-writer-off-plan-writes.sh` still confines its `Edit`.
+
 `plan-architect` holds `Edit` (and still no `Write`, `Bash`, or `Skill`) and writes its Approach, Critical files, Verification, and Out of scope sections straight into the plan file during a `MODE=plan-sections` dispatch. The Sonnet session no longer re-emits Opus's finished prose through its own `Edit` or `Write` call. That transcription step cost a re-emission of text the agent had already produced, and it could drift from what the agent wrote. `MODE=consult` never edits, and a plan-sections return of the sections as text stays as the fallback.
 
 [§30](plan-it-step5-pinned-opus-dispatch.md) made the agent read-only at creation on least-privilege grounds and never weighed granting `Edit`. [§37](plan-architect-consult-mode.md) widened the agent to a second mode without weighing it either. This entry weighs it and grants only `Edit`, confined by a hook.

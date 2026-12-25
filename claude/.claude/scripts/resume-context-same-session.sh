@@ -8,7 +8,7 @@
 #   resume-context-same-session.sh [<slug> | <file name> | <absolute path>]
 #
 # Output contract: every stdout line is `<KEY>: <value>`, and every printed path
-# passes _lib_passes_path_char_allowlist. File content is never printed.
+# passes _lib_passes_path_char_allowlist.
 #   LOAD: <dest>                  the consumed file's temp path, to `Read` in full
 #   SOURCE: <file>                the pending file that was consumed
 #   AGE: <bucket>                 `<1d`, `1-7d` or `>7d`, of the pending file before the consume
@@ -40,6 +40,8 @@ SCRIPT_DIR=$(dirname "$0")
 . "$SCRIPT_DIR/../hooks/_lib.sh"
 # shellcheck source=_worktree-lib.sh
 . "$SCRIPT_DIR/_worktree-lib.sh"
+# shellcheck source=_ascii-blank-lib.sh
+. "$SCRIPT_DIR/_ascii-blank-lib.sh"
 
 CONSUMER="${RESUME_CONTEXT_CONSUMER:-$SCRIPT_DIR/resume-context.sh}"
 CANDIDATE_CAP=5
@@ -54,6 +56,8 @@ TARGET_CACHE=""      # newline-joined "<path> <target>" rows, one per parsed fil
 FILE_TARGET_RESULT=""
 TARGET_MATCH_LIST="" # newline-joined pending paths whose usable target equals the linked root
 OTHER_LIST=""        # newline-joined pending paths that are not target matches
+LAST_FRESH_TARGET_MATCH=""
+FRESH_TARGET_MATCH_COUNT=0
 
 stop() {
   printf 'STOP_REASON: %s: %s\n' "$1" "$2"
@@ -68,9 +72,9 @@ find_hint() {
 stop_nothing_pending() {
   if [ "$SKIPPED_UNPRINTABLE" -gt 0 ]; then
     printf 'SKIPPED_UNPRINTABLE: %s\n' "$SKIPPED_UNPRINTABLE"
-    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; a consumed one can be found with $(find_hint "<slug>")"
+    stop nothing-pending "no pending handoff or brief has a name inside the printable allowlist; look up a consumed one with $(find_hint "[<slug>]")"
   fi
-  stop nothing-pending "no pending handoff or brief exists; a consumed one can be found with $(find_hint "<slug>")"
+  stop nothing-pending "no pending handoff or brief exists; look up a consumed one with $(find_hint "[<slug>]")"
 }
 
 # collect_pending: fills PENDING, PENDING_COUNT and SKIPPED_UNPRINTABLE.
@@ -101,6 +105,7 @@ existing_files() {
 # `ls` only orders.
 # Its output is re-filtered to files that still exist.
 # The unsorted LIST stands in when none survive.
+# A LIST past the OS argument limit makes `ls` fail, so that LIST silently keeps its unsorted order.
 # A path that vanishes mid-listing makes `ls` exit non-zero but still list the rest.
 # A QUOTING_STYLE in the environment makes `ls` print quoted names that match no file.
 sort_newest_first() {
@@ -140,6 +145,8 @@ is_fresh() {
 }
 
 # canonical_or_raw PATH: the symlink-resolved path when it still passes the allowlist.
+# The `cd` that canonicalizes a file's own target has no time cap, so a hung filesystem there can stall a listing or a load.
+# A linked no-argument run enters every pending file's usable target before it loads one.
 canonical_or_raw() {
   local canon
   canon=$(worktree_canon_path "$1")
@@ -150,7 +157,7 @@ canonical_or_raw() {
   fi
 }
 
-# resolve_session_state: sets SESSION_STATE and SESSION_ROOT from the Bash $PWD.
+# resolve_session_state: sets SESSION_STATE and SESSION_ROOT from the $PWD.
 resolve_session_state() {
   local root canon
   SESSION_STATE="unknown"
@@ -270,7 +277,7 @@ load_file() {
   # A rewrite of the pending path between the parse and this move loads bytes the verdict never saw.
   # On a temp root (RESUME_CONTEXT_TMPDIR or TMPDIR) that another uid can write without the sticky bit, that uid can swap the destination before the model's Read.
   # Every resume-context.sh move has the same residual, and it is accepted.
-  # The consume has no time cap, as in the shell resume-context, so a hung config-dir filesystem holds the call until the Bash tool's timeout and can leave the file pending or moved.
+  # The consume has no time cap, as in the shell resume-context, so a hung config-dir filesystem stalls the run and can leave the file pending or moved.
   dest=$(RESUME_CONTEXT_EXACT_SOURCE=1 "$CONSUMER" --consume-only "$file") || consume_status=$?
   if [ "$consume_status" -eq 0 ] && is_usable_destination "$dest" "$tmpdir_root"; then
     printf 'LOAD: %s\n' "$dest"
@@ -333,13 +340,16 @@ list_candidates() {
   exit 0
 }
 
-# resume_without_argument: loads a unique fresh target match, else lists candidates.
+# classify_pending: splits PENDING into TARGET_MATCH_LIST and OTHER_LIST, and records the fresh target matches.
 # Only a linked session classifies every pending file; elsewhere nothing can match.
-resume_without_argument() {
-  local file fresh_matches="" fresh_count=0
-  resolve_session_state
+# In a linked session the parse cost grows with the unswept pending backlog, and that cost is unmeasured.
+# resolve_session_state must have run first.
+classify_pending() {
+  local file
   TARGET_MATCH_LIST=""
   OTHER_LIST="$PENDING"
+  LAST_FRESH_TARGET_MATCH=""
+  FRESH_TARGET_MATCH_COUNT=0
   if [ "$SESSION_STATE" = "linked" ]; then
     OTHER_LIST=""
     while IFS= read -r file; do
@@ -349,17 +359,30 @@ resume_without_argument() {
       if has_usable_target "$FILE_TARGET_RESULT" && [ "$FILE_TARGET_RESULT" = "$SESSION_ROOT" ]; then
         TARGET_MATCH_LIST="$TARGET_MATCH_LIST$file"$'\n'
         if is_fresh "$file"; then
-          fresh_matches="$file"
-          fresh_count=$((fresh_count + 1))
+          LAST_FRESH_TARGET_MATCH="$file"
+          FRESH_TARGET_MATCH_COUNT=$((FRESH_TARGET_MATCH_COUNT + 1))
         fi
       else
         OTHER_LIST="$OTHER_LIST$file"$'\n'
       fi
     done <<< "$PENDING"
   fi
-  if [ "$fresh_count" -eq 1 ]; then
-    act_on_file "$fresh_matches"
+}
+
+# resume_without_argument: loads a unique fresh target match, else lists candidates.
+resume_without_argument() {
+  resolve_session_state
+  classify_pending
+  if [ "$FRESH_TARGET_MATCH_COUNT" -eq 1 ]; then
+    act_on_file "$LAST_FRESH_TARGET_MATCH"
   fi
+  list_candidates
+}
+
+# list_pending_without_loading: lists the candidates, a unique fresh target match included, and exits.
+list_pending_without_loading() {
+  resolve_session_state
+  classify_pending
   list_candidates
 }
 
@@ -381,7 +404,9 @@ resume_with_argument() {
     fi
   done <<< "$PENDING"
   if [ "$match_count" -eq 0 ]; then
-    stop not-pending "no pending handoff or brief matches that argument; accepted forms are a slug, a file name, or the full path of a pending file; if it was already consumed, look it up with $(find_hint "$arg")"
+    # Not `stop`, which exits: the candidate lines follow this one.
+    printf 'STOP_REASON: not-pending: %s\n' "no pending handoff or brief matches that argument; accepted forms are a slug, a file name, or the full path of a pending file; nothing was loaded, and up to $CANDIDATE_CAP pending files follow as CANDIDATE lines; if it was already consumed, look it up with $(find_hint "$arg")"
+    list_pending_without_loading
   fi
   if [ "$match_count" -gt 1 ]; then
     resolve_session_state
@@ -402,6 +427,17 @@ if ! _lib_passes_path_char_allowlist "$CONFIG_DIR"; then
   stop config-dir-unprintable "the config dir has characters outside the printable allowlist; run the shell resume-context command instead"
 fi
 
+# A typed /resume-context can pass its argument padded with ASCII blanks, or only blanks when bare.
+# The strip's CPU cost depends on the argument's blank padding and length (see _ascii-blank-lib.sh) and is accepted for this one run.
+# The engineer's typed text sets both, and on the residual routes in docs/scripts.md the model's text does.
+if [ "$#" -eq 1 ]; then
+  strip_ascii_blanks "$1"
+  if [ -n "$STRIP_ASCII_BLANKS_RESULT" ]; then
+    set -- "$STRIP_ASCII_BLANKS_RESULT"
+  else
+    set --
+  fi
+fi
 if [ "$#" -gt 1 ]; then
   stop argument-not-allowed "accepted forms are one slug, one file name, or one absolute path; the slash form takes no --cwd and no second argument"
 fi
@@ -410,7 +446,7 @@ if [ "$#" -eq 1 ]; then
     -*) stop argument-not-allowed "an argument cannot start with a dash; accepted forms are one slug, one file name, or one absolute path, and the slash form takes no --cwd" ;;
   esac
   if ! _lib_passes_path_char_allowlist "$1"; then
-    stop argument-not-allowed "an argument must be non-empty and use only letters, digits and the characters . _ / @ + -; accepted forms are a slug, a file name, or an absolute path"
+    stop argument-not-allowed "an argument must use only letters, digits and the characters . _ / @ + -; accepted forms are a slug, a file name, or an absolute path"
   fi
 fi
 

@@ -19,10 +19,10 @@ from ._pr_cost_helpers import (
     _ledger_pr_row,
     _review_rounds_cell,
     _round_with_priced_splits,
+    _write_account_ledger,
 )
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
-# Module-level so test_select_tests.py's TestCrossDomainReadCompleteness sees this read.
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
 _TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
 _PR_COST_DOC = REPO_ROOT / "docs" / "pr-cost.md"
@@ -34,9 +34,9 @@ _HEADER_EVERY_ACCOUNT = (
     "REVIEW COST BY SIZE SOURCES (pr-cost ledger rows for this checkout's origin; every declared account)"
 )
 _NOTICE_TEXT = (
-    "Scope unverified -- a pr-cost ledger row does not record which project directories its --record run read, so a"
-    " PR's rounds can include another repository's session on a same-named branch; see docs/transcript-analysis.md"
-    " § \"review-cost-by-size\"."
+    "Scope unverified -- this report selects pr-cost ledger rows by this checkout's origin repository and does not"
+    " filter on the capture scope a row records. A PR's rounds can include another repository's session on a"
+    " same-named branch; see docs/transcript-analysis.md § \"review-cost-by-size\"."
 )
 _POINTER_TEXT = (
     "LEDGER VIEW -- publishable only under docs/private-project-redaction.md § \"The owner can authorize one figure,"
@@ -143,13 +143,6 @@ def _origin_ledger_row(pr_number: int, *, cell: dict | None, machine: str | None
 def _kept_row(pr_number: int, round_count: int = 1, **overrides) -> dict:
     cell = _optional_code_review_cell([_ledger_round() for _ in range(round_count)])
     return _origin_ledger_row(pr_number, cell=cell, **overrides)
-
-
-def _write_account_ledger(account_dir: Path, rows: list[dict]) -> None:
-    """Write `rows` to the ledger the command reads for the account whose `projects` directory is under `account_dir`."""
-    pr_cost_ledger._write_pr_cost_ledger_file(
-        pr_cost_ledger._pr_cost_ledger_path(config_dir_override=account_dir), rows,
-    )
 
 
 def _account_directory_names(roots: list[Path]) -> tuple[str, ...]:
@@ -260,6 +253,14 @@ def _label_lines_with_figures_masked(report_lines: list[str]) -> list[str]:
         _LABEL_OR_FIGURE_PATTERN.sub(lambda match: match["label"] or "#", line)
         for line in report_lines[: heading_index + 2]
     ]
+
+
+class TestSizeBucketIndex:
+    @pytest.mark.parametrize(("lines", "bucket"), [
+        (-1, None), (0, 0), (149, 0), (150, 1), (399, 1), (400, 2), (799, 2), (800, 3),
+    ])
+    def test_a_count_falls_in_the_bucket_whose_lower_edge_is_inclusive_and_a_negative_one_in_none(self, lines, bucket):
+        assert review_cost_by_size._size_bucket_index(lines) == bucket
 
 
 class TestPrintPrRows:
@@ -890,6 +891,17 @@ class TestWording:
         assert review_cost_by_size._LEDGER_PUBLICATION_POINTER == _POINTER_TEXT
         assert review_cost_by_size._NO_PR_REPORTED_MESSAGE == _NO_PR_REPORTED_TEXT
         assert review_cost_by_size._NO_PR_RECORDED_MESSAGE == _NO_PR_RECORDED_TEXT
+
+    def test_a_row_is_selected_whatever_capture_scope_it_records_as_the_scope_unverified_notice_states(self):
+        """The notice says the report does not filter on the capture scope a row records, and a legacy row's scope is
+        the empty string, so a filter on scope would drop every row in an existing ledger."""
+        rows = [
+            _kept_row(pr_number, capture_scope=capture_scope)
+            for pr_number, capture_scope in ((41, "repo"), (42, "glob"), (43, ""))
+        ]
+        read = ledger_rounds.select_ledger_prs([rows], _ORIGIN_HOST, _ORIGIN_REPO)
+        assert [pr.number for pr in read.prs] == [41, 42, 43]
+        assert read.excluded == dict.fromkeys(ledger_rounds.EXCLUSION_REASONS, 0)
 
     @pytest.mark.parametrize(
         ("message_name", "cited_doc"),

@@ -2,7 +2,7 @@
 
 *2026-10-27.*
 
-`/plan-review` spawns `comment-discipline-reviewer` on every round with the plan file as `plan_path:`. The reviewer checks Comment verbosity, Multi-fact comment structure, and Paragraph readability, and a plan file inside a `/code-review` diff is out of its scope. The rule for how its findings enter the verdict is in `claude-skills/skills/plan-review/SKILL.md` § "Output format".
+`/plan-review` spawns `comment-discipline-reviewer` on every round with the plan file as `plan_path:`. The reviewer checks Comment verbosity, Multi-fact comment structure, and Paragraph readability, and flags comment text the plan writes out for a file that `claude-skills/skills/durable-text/SKILL.md` § "In a plan" does not allow. A plan file inside a `/code-review` diff is out of its scope. The rule for how its findings enter the verdict is in `claude-skills/skills/plan-review/SKILL.md` § "Output format".
 
 ## Why before approval
 
@@ -41,6 +41,29 @@ Cell P first cited the must-pass sentence naming a prior round's finding in 3 of
 Run Cell V on the V control's plan. Cell P's sentence naming a prior round's finding trips the Self-referential findings item in `claude-skills/skills/plan-review/SKILL.md` § "Step 4 — Design-fitness gate", and the missed run kept the `BLOCKER` finding out of its verdict. In the measured run, a plan naming prior findings ended **Request changes** on that tripwire, which comes from the plan's self-reference, not from plan prose.
 
 No test re-runs these cells. An edit to the agent's Scope plan rule, its With a diff block included, or to the Plan prose paragraph re-runs them by hand.
+
+## Re-run when plans stopped writing file prose
+
+*2026-12-21.*
+
+The reviewer gained the finding type Comment text in a plan, under the rule in `claude-skills/skills/durable-text/SKILL.md` § "In a plan". That edit changed the Scope plan rule, so every cell was run on the agent text as committed, with fixtures written afresh.
+
+- A comment or docstring the fixture plan writes out moved from must-pass to must-flag.
+- Cell P had five must-flag sites and also held must-pass sites for text the rule lets a plan write out.
+- Cell V relabeled a Comment text finding `BLOCKER`, on the V control's kind of plan.
+
+| Cell | K | Outcome |
+|---|---|---|
+| P | 5 | Pass: each must-flag site 5 of 5, each must-pass site 0 of 5, no other angle |
+| D | 5 | Pass: `docs/` site 5 of 5, plan-file sites 0 of 5 |
+| RR | 5 | Pass, at the bar: a declined Comment text finding returned in 1 of 5 |
+| R | 1 each | Pass: one run had 17 findings and the other 29, with none out of scope |
+| V | 5 | Pass: 5 of 5 end **Approve with changes** with a Plan prose section |
+
+Two first attempts missed because of their fixtures. The bar was kept each time, and all five runs of the cell were repeated.
+
+- Cell P: two must-pass sentences were themselves faulty, one chaining several facts and one putting its reason before its action. Each was flagged in 3 of 5 runs.
+- Cell V: the plan had no `Projected diff:` line, and 2 of 5 runs ended **Request changes** over it.
 
 ## Sources
 
