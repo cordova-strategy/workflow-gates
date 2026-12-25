@@ -176,7 +176,8 @@ bucketing or tagging, not as evidence it's already wrong.
 The script cannot check these — verify them yourself before writing:
 - §2 Status is consistent with §3 Next concrete step and §6 Open questions
 - You are not claiming "done" for any step whose verification is still pending
-- §2.5 is populated; if any prerequisite phases are incomplete or unverified, they are listed there, not silently omitted; when one design ships in several PRs, §2.5 gives the scope and order of every PR still to merge
+- §2.5 is populated; if any prerequisite phases are incomplete or unverified, they are listed there, not silently omitted
+- When one design ships in several PRs, §2.5 has the scope and order of every PR still to merge
 - §2.5 names what was mid-flight at the time of the handoff, regardless of handoff reason — including any background subagent dispatch this session spawned, by its `agent-<agentId>`, marked collected or stranded
 - §1.5 carries every entry of the resumed-from handoff's §1.5 unchanged, plus this session's own quotes, each on one line and placed under Goal or Decisions by §1.5's rule
 - No §2.5 item waits on the engineer deciding whether it is part of the work: that is a §6 question until they make it part of the plan. A plan phase that waits only on §3.5 authorization stays in §2.5 and §3.5

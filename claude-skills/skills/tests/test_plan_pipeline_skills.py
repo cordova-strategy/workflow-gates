@@ -2,9 +2,7 @@
 
 It also pins the goal-frame surfaces: plan-it Step 2 and Step 5's carried-entry bullet,
 plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff sections
-1.5, 2.5 and 2.7.
-
-The series-record rules in plan-it Step 2 and handoff section 2.5 are pinned too.
+1.5, 2.5 and 2.7. The series-record rules in plan-it Step 2 and handoff section 2.5 are pinned too.
 """
 from __future__ import annotations
 
@@ -299,7 +297,7 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
     "engineer_answers_limit_bullets": (
         "Its limits: - Never edit or renumber an existing row, and change nothing else from `## Approach` down "
         "except an added Critical file's path. - Send every follow-on edit the answer needs to "
-        "`plan-architect`, except Step 2's `Series:` line: write that yourself once it returns the new "
+        "`plan-architect`, except Step 2's `Series:` line. Write that yourself once it returns the new "
         "split. - An answer to an open decision `plan-architect` returned is not this "
         "exception, so re-dispatch with it as above."
     ),
@@ -826,10 +824,12 @@ class TestGoalFrameStructure:
 
 _CARRIED_MARKER = "`(carried from a handoff)`"
 
-# A row is pinned because another file reads the phrase, because it is a mechanism's
-# main rule, because it keeps a rule from being misapplied, or because it is the
-# anti-license clause of the plan-review and plan-architect goal rules together with
-# the goal-change exception that bounds it.
+# A row is pinned for one of these reasons:
+# - another file reads the phrase
+# - it is a mechanism's main rule
+# - it keeps a rule from being misapplied
+# - it is the anti-license clause of the plan-review and plan-architect goal rules together with the goal-change
+#   exception that bounds it
 # Phrases are matched whitespace-collapsed, so a hard-wrap does not break a row.
 # A pin checks only its own phrase, so text added before or after it, a contradicting
 # clause included, stays green.
@@ -852,7 +852,7 @@ _SECTION_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "When one design ships in several PRs, even before the first PR or between two, give "
         "the scope and order of every PR still to merge, not just a link, path or label",
         "handoff-2-5-series-scope-and-order",
-    ),  # holds the trigger, the requirement and the limit on links, paths and labels together
+    ),  # main rule of the series record
     (
         _skill_file("handoff"),
         _HANDOFF_SECTION_2_5_HEADING,
@@ -891,7 +891,7 @@ _SECTION_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "carries a `Series:` line giving the scope and order of every PR still to merge, not just "
         "a link, path or label",
         "plan-it-step2-series-line",
-    ),  # holds the trigger, the requirement and the limit on links, paths and labels together
+    ),  # main rule of the series record
     (
         _skill_file("plan-it"),
         _PLAN_IT_STEP2_HEADING,

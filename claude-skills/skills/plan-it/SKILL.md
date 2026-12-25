@@ -108,7 +108,7 @@ Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to t
 
 **Engineer answers.** The one exception is the session recording an answer it asked the engineer for: a `/plan-review` Step 4 answer, or an after-approval addition under **Critical files** below. Append one row per answer after the ledger's last row, with the next row number, `anchors: root`, the claim the asking step gives, and the answer quoted byte for byte in the `[engineer-verified: "<quote>"]` tag. Its limits:
 - Never edit or renumber an existing row, and change nothing else from `## Approach` down except an added Critical file's path.
-- Send every follow-on edit the answer needs to `plan-architect`, except Step 2's `Series:` line: write that yourself once it returns the new split.
+- Send every follow-on edit the answer needs to `plan-architect`, except Step 2's `Series:` line. Write that yourself once it returns the new split.
 - An answer to an open decision `plan-architect` returned is not this exception, so re-dispatch with it as above.
 
 `claude/.claude/agents/plan-architect.md` § "Design principles" governs how the approach is chosen; the rules below govern what the plan records. Consult `code-review`, `test-conventions`, `verify-sources`, and `ai-instruction-and-memory-files` if their domains are implicated.
