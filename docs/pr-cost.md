@@ -358,7 +358,7 @@ A row the exception skips, or refuses because a cell of the new row failed, need
 - An unforced `--record --pr N` run repeating the row's original scope, `--projects '*'` for a legacy row recorded by a bare run, when that scope still reproduces the row's scalars. The exception then appends a `glob` row. Without `--pr N`, the same run appends a `glob` row for every uncaptured joinable PR the glob reads, and for every other row that meets the exception.
 - `--force --pr N`, within the `cleanupPeriodDays` caveat above. With the same flags, as the already-captured line advises, it appends a `glob` row. A bare `--force --pr N` appends a `repo` row, and the guard passes it even when the row holds fewer rounds.
 
-A skip also persists when the branch gained turns under "Detached-`HEAD` attribution" (in [`docs/transcript-analysis.md`](transcript-analysis.md)), because this run no longer reproduces the row's totals. `--record --force --pr N` re-records such a row, on two conditions:
+A skip also persists for a row below every comparable rule when the branch gained turns under "Detached-`HEAD` attribution" (in [`docs/transcript-analysis.md`](transcript-analysis.md)), because this run no longer reproduces the row's totals. `--record --force --pr N` re-records such a row, on two conditions:
 - Its flags reproduce the row's original scope, as the first paragraph of this section gives them.
 - It runs within the `cleanupPeriodDays` caveat above.
 

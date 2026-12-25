@@ -10,8 +10,7 @@ import itertools
 import pytest
 from transcript_analysis import scope
 
-from ._ancestor_session_helpers import ancestor_scope_for, with_cwd
-from .conftest import _asst, _attr_ts
+from ._ancestor_session_helpers import ancestor_scope_for, assistant_turn_with_cwd
 
 _BRANCH = "feature-x"
 _OTHER_BRANCH = "feature-y"
@@ -25,8 +24,7 @@ _FOLDER_NAMED_FOR_BRANCH = f"{_REPO}/.claude/worktrees/{_BRANCH}"
 
 
 def _turn(branch: str, minute: int | None, cwd: str | None = _BRANCH_WORKTREE, *, sidechain: bool = False) -> dict:
-    ts = None if minute is None else _attr_ts(minute)
-    return with_cwd(_asst("claude-sonnet-5", branch=branch, sidechain=sidechain, ts=ts), cwd)
+    return assistant_turn_with_cwd(cwd, branch=branch, minute=minute, sidechain=sidechain)
 
 
 def _branches(records: list[dict], **context_arguments) -> list[str | None]:
@@ -245,7 +243,6 @@ class TestTheSameBranchOnBothSidesInTheTurnsOwnDirectory:
 
     @pytest.mark.parametrize("home", [_REPO, _OTHER_REPO], ids=["main-checkout", "another-repository"])
     def test_the_directory_test_still_applies_to_the_branch_on_both_sides(self, home):
-        """The branch was first recorded at `home`, so a worktree's stretch is not in its checkout."""
         records = [_turn(_BRANCH, 0, home), *_stretch()]
         assert _branches(records) == [_BRANCH, _OTHER_BRANCH, _BRANCH, "HEAD", _BRANCH]
 

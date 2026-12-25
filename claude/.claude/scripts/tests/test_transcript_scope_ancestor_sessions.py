@@ -20,9 +20,9 @@ from ._ancestor_session_helpers import (
     WORKTREE_SLUG,
     WORKTREE_SUBDIRECTORY_PATH,
     ancestor_scope_for,
-    with_cwd,
+    assistant_turn_with_cwd,
 )
-from .conftest import _asst, _attr_ts, _stub_worktree_paths, _write_session, _write_subagent_jsonl
+from .conftest import _stub_worktree_paths, _write_session, _write_subagent_jsonl
 
 # Lines on which json.loads raises something other than the JSONDecodeError the parser skips line by line.
 _UNPARSEABLE_LINES = [
@@ -32,8 +32,7 @@ _UNPARSEABLE_LINES = [
 
 
 def _turn(cwd: str | None, *, text: str = "t", branch: str = "feat", minute: int | None = None) -> dict:
-    ts = None if minute is None else _attr_ts(minute)
-    return with_cwd(_asst("claude-sonnet-5", branch=branch, ts=ts, content=[{"type": "text", "text": text}]), cwd)
+    return assistant_turn_with_cwd(cwd, branch=branch, minute=minute, content=[{"type": "text", "text": text}])
 
 
 def _texts(records: list[dict]) -> list[str]:

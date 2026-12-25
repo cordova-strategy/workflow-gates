@@ -271,6 +271,7 @@ The dollar and round figures merge the records of one request into one turn befo
 109. [engineer-verified: "Document it (Recommended)"] The engineer keeps one case as a documented limit. The question said that if a second worktree sits inside the branch's folder, or a session stands in a folder that only holds worktrees, detached work there also counts for the branch with no warning. — anchors: row107
 110. [unverified] "Everything" in the question of row 108 is read as the result of the directory test alone. One of the two ways must still give the turn to X. In a session with several branches, a `HEAD` turn in X's folder without X on both sides therefore stays out, with the warning, by the answers in rows 58 and 78. — anchors: row58, row78, row108
 111. [unverified] The question in row 109 did not say that these turns also reach the public PR cost block. The plan publishes them on the approval in row 53, which covers `HEAD` turns that ran inside this repository's worktrees and are matched to the PR's branch, and because row 18 asks the reports to match. — anchors: row18, row53, row109
+112. [engineer-verified: "Yes, move it (Recommended)"] `claude/.claude/scripts/tests/_ancestor_session_helpers.py` joins this plan's Critical files. — anchors: root
 
 **Mechanisms:**
 - M1. A new function in `scope.py` reads a session's records once and returns every branch they name, once the set-aside names are left out, each with its home. — anchors: root, row2, row13, row14, row20, row22, row37, row58, row60, row61, row78, row79, row81
@@ -509,6 +510,7 @@ Paths under `claude/.claude/scripts/` unless they start with another top-level d
   - M7's lines while no look has closed, counting eligible PRs.
 - `tests/test_transcript_routing_study_command.py`: `test_a_file_in_another_format` (477) uses revision 1, because revision 2 becomes the current format.
 - `tests/_pr_cost_helpers.py`: remove `_older_rule_row_of` and `_seed_an_older_rule_row`, which move to the file below. The new shared setup does not fit here, because the file was at 999 lines before this change.
+- `tests/_ancestor_session_helpers.py` (row 112): the turn builder that two scope test files share.
 - `tests/_pr_cost_round_rule_helpers.py` (new, row 91):
   - the two moved helpers, where `_older_rule_row_of` seeds a rule below every comparable one;
   - the shared steps that record a row and then replace or restamp it;
