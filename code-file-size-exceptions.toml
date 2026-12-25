@@ -319,7 +319,7 @@ verdict = "split pending"
 seam = "Test-class families by checker stage: corpus (`TestCorpus`), fence scan (`TestFenceScan`), path and file type (`TestPath`, `TestFileType`, `TestLargeFile`), prepare and errors (`TestPrepare`, `TestInternalError`), contracts (`TestContract`, `TestSkillContract`)"
 
 ["claude/.claude/scripts/tests/test_post_crash_sessions.py"]
-ceiling = 5177
+ceiling = 5190
 verdict = "split pending"
 seam = "Function groups by section: boot-time probes (`test_boot_time_darwin_parses_sysctl_kern_boottime_output`), registry and lock readers (`test_read_registry_unicode_digit_filename_stem_does_not_raise`, `test_read_lock_malformed_json_returns_none`), lookup readers (`test_read_lookup_entries_excludes_file_outside_window`), session-end records (`test_read_session_end_records_missing_dir_reports_not_found`), classification (`test_classify_registry_dead_before_boot_with_transcript_is_resumable`), report rendering (`test_render_report_possible_crash_section_lists_rows_sorted_by_recency`), CLI wiring (`test_main_rejects_nonexistent_config_dir`), `--details` fields and restart history (`test_boot_history_dates_a_line_by_its_weekday`)"
 

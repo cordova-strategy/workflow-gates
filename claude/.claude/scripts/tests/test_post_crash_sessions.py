@@ -5015,6 +5015,13 @@ def test_last_exit_at_ignores_a_config_dir_holding_its_own_copy_of_the_transcrip
     assert _last_exit_of_s1(tmp_path, [other_root, row_root]) is None
 
 
+def test_last_exit_at_is_reported_for_a_session_with_no_transcript(tmp_path):
+    config_dir_path = tmp_path / "config"
+    _write_lookup_file(config_dir_path / "sessions", _dead_pid(), session_id="s1")
+    _write_dated_end_record(config_dir_path, 101, 900.0, session_id="s1")
+    assert _last_exit_of_s1(tmp_path, [config_dir_path]) == 900.0
+
+
 # ---------------------------------------------------------------------------
 # --details: restart history
 # ---------------------------------------------------------------------------
@@ -5114,6 +5121,12 @@ def test_boot_history_command_that_cannot_finish_is_null(error):
 
 def test_boot_history_on_linux_is_null_without_running_anything():
     assert _mod._boot_history(_HISTORY_NOW, system="Linux", run=_must_not_be_called) is None
+
+
+def test_boot_history_with_no_system_named_reads_the_boots_of_a_darwin_host(monkeypatch):
+    monkeypatch.setattr(_mod.platform, "system", lambda: "Darwin")
+    run = _fake_last("reboot time                                Fri Jan  3 08:30\n")
+    assert _mod._boot_history(_HISTORY_NOW, run=run) == [(_utc(2025, 1, 3, 8, 30), None)]
 
 
 def test_boot_history_runs_last_under_utc_and_the_c_locale(monkeypatch):
