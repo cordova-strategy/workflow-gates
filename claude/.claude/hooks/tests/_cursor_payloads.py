@@ -620,9 +620,7 @@ def make_shim_env(
     tool_paths: dict | None = None,
     home: Path | None = None,
 ) -> ShimEnv:
-    """Create .cursor/cursor-adapter/install.json under `home` and the routed config dir under tmp_path.
-
-    `record`, when given, replaces the whole record, so a test builds a malformed one.
+    """`record`, when given, replaces the whole record, so a test builds a malformed one.
     `tool_paths` replaces the recorded tool paths, so a test can put stubs on the PATH the shim fixes.
     """
     home = tmp_path / "home" if home is None else home

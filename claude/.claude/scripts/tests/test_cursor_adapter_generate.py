@@ -512,9 +512,6 @@ class GuardWorld:
         return item
 
     def install_read_gate(self, hook_script: str) -> tuple[str, Path]:
-        """Writes an install record and `hook_script` as the `deny-env-reads.sh` hook.
-
-        Returns the generated preToolUse command that runs that hook through the real shim, and an empty workspace root."""
         make_shim_env(self.tmp_path, home=self.home, tool_paths={**recorded_tool_paths(), "python3": sys.executable})
         hook = self.home / ".claude" / "hooks" / "deny-env-reads.sh"
         hook.write_text(hook_script)
@@ -531,7 +528,7 @@ class GuardWorld:
     def run(
         self, shell: str, command: str, *, payload: bytes = b"{}", delivery: str = PIPE_DELIVERY, extra_env: dict | None = None
     ) -> subprocess.CompletedProcess:
-        """Runs `command` as a Cursor host does: the payload piped on stdin, or appended to the command as a here-document."""
+        """Runs `command` as a Cursor host does."""
         environment = {"HOME": str(self.home), "PATH": os.environ["PATH"], **(extra_env or {})}
         if delivery == HERE_DOCUMENT_DELIVERY:
             command = f"{command} <<'CURSOR_HOOK_EOF'\n{payload.decode()}\nCURSOR_HOOK_EOF"

@@ -232,7 +232,7 @@ INFORMATIONAL_COMMAND_TAIL = "printf '%s' '{}'; exit 0"
 
 
 def mutate_bare_guard(document, event, index):
-    """Takes the entry's `{ ...; }` group away, leaving a bare guard, which the grammar also owns."""
+    """The command grammar also owns a bare guard."""
     entry = document["hooks"][event][index]
     entry["command"] = entry["command"].removeprefix(COMMAND_GROUP_OPENER).removesuffix(COMMAND_GROUP_CLOSER)
 

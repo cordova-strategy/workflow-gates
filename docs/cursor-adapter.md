@@ -189,8 +189,7 @@ After a `/handoff` or `/brief` write, the announce can name the shell route unde
 - **bash and the other tools:** bash 5.2 or later, `jq`, `git`, `ps`, `sha256sum`, and `gh` when present, found on `PATH` as absolute paths with no `..` component and none holding `:` or a newline.
 - **Shells:** the launch guard around each hook call is POSIX `sh` text, tested under `/bin/sh`, bash and zsh, and a machine with no zsh runs the rows under the shells it has.
   - A Cursor host delivers the payload in one of two ways: piped on the entry command's stdin, or as a here-document appended to the command text.
-  - The guard is one `{ ...; }` group, so an appended here-document reaches the interpreter call inside it.
-  - The cursor-agent CLI build 2026.12.15-99da7c2, read from its code and not run, appends `<<'CURSOR_HOOK_EOF'`, the payload as one line of JSON and a closing `CURSOR_HOOK_EOF`, unless its caller selects stdin delivery, which its main callers appear to do.
+  - The cursor-agent CLI build 2026.12.15-99da7c2, read from its code and not run, appends `<<'CURSOR_HOOK_EOF'`, the payload as one line of JSON and a closing `CURSOR_HOOK_EOF`. The same code appends nothing when its caller selects stdin delivery, which its main callers appear to do.
   - On the one here-document host observed, a Cursor IDE reported as version 3.36.4, a grouped diagnostic command received its payload on `sessionStart`, `beforeSubmitPrompt`, `preToolUse`, `beforeShellExecution` and `beforeReadFile`. The diagnostic command's recorded parent command line shows the here-document with a quoted delimiter, `<<'CURSOR_HOOK_EOF'`. The generated entries have not been run there, and the other events are unmeasured.
   - The adapter relies on two properties of the here-document. The quoted delimiter, observed on that IDE, stops the shell expanding anything in the payload. The one-line JSON, known from the CLI build's code, leaves no payload line that could end the here-document early.
 - **Run mode:** no source gives the adapter Cursor's run mode, so every report prints `run mode not readable; the run-mode precondition in docs/cursor-adapter.md is unchecked`. The precondition is your own attestation: Allowlist mode with the sandbox off and an empty allowlist, so that every Shell call prompts. Only the empty allowlist was observed, so a non-empty one is an unobserved case. The directory pin's prefix (see "What changes in Cursor") changes what an allowlist entry matches. Cursor's permissions reference calls its allowlist and auto-run settings "Not a security boundary".
@@ -416,23 +415,22 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 - **By-design denies, none a fault:**
   - A payload past 8 MiB, where the payload reaches the shim ("A payload in the command text" below).
   - A hook stream past 1 MiB.
-- **A payload in the command text:** this and the next entry apply to the Cursor IDE. The here-document IDE host observed passes the command text, appended payload included, to `bash -c` as an argument, as the diagnostic command's recorded parent process showed. The cursor-agent CLI's main callers appear to send the payload on stdin instead (build 2026.12.15-99da7c2, read from code, not run). Neither limit below was run on the IDE.
+- **A payload in the command text:** this and the next entry apply to the Cursor IDE. The here-document IDE host observed passes the command text, appended payload included, to `bash -c` as an argument, as the diagnostic command's recorded parent process showed. The Shells bullet under "Prerequisites" covers that command and how the cursor-agent CLI delivers the payload. Neither limit below was run on the IDE.
   - Linux caps one argument at 131,072 bytes (`MAX_ARG_STRLEN`, execve(2) "Limits on size of arguments and environment").
   - `getconf ARG_MAX` gives 1,048,576 bytes on macOS, which the arguments and the environment share.
   - Both are below the shim's 8 MiB cap. The adapter plan records payloads of about 1.4 MB.
   - Past the limit no shell starts, so neither launch-guard tail runs and the shim logs nothing.
   - IDE 3.36.4 denies the call of a `failClosed` entry whose launch throws (read from code, not run).
-  - The loss past the limit is therefore the informational entries (read from code, not run), which never launch and log nothing. Among the postToolUse ones, `credential-mcp` redaction and `credential-output` detection skip silently. Attribution's entries are informational too.
+  - The loss past the limit is therefore the informational entries (read from code, not run). Among the postToolUse ones, `credential-mcp` redaction and `credential-output` detection skip silently. Attribution's entries are informational too.
   - For a deny from this limit, see Recovery's "A deny with none of the adapter's text".
 - **The payload on the shell's command line:** there the whole payload is visible while the hook runs, the file content that `credential-read` is about to refuse included.
   - A process listing or exec auditing can record it.
   - On Linux, other local users can read `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid` (proc(5)).
   - On macOS, `ps` shows the arguments of other users' processes.
   - Claude Code passes a hook its payload on stdin, so this is a difference from it.
-- **A here-document the shell cannot set up:** bash and zsh can back a here-document with a temporary file. When the shell cannot create it, it skips the whole `{ ...; }` group, so the shim does not run and neither a deny document nor `{}` is printed.
+- **A here-document the shell cannot set up:** the shell can then skip the whole `{ ...; }` group, as macOS's `/bin/sh`, `/bin/bash` and `/bin/zsh` each did with a stand-in group whose redirect failed. The shim then does not run, and neither a deny document nor `{}` is printed.
   - A fail-closed entry then relies on `failClosed`. IDE 3.36.4 denies one whose command exits nonzero or returns no output (read from code, not run). The adapter plan records observed `failClosed` blocks for exits 126 and 127, a timeout and empty output.
   - An informational entry's call proceeds with no log line.
-  - A shell that creates the file but cannot fill it can behave differently: in a simulation with a file-size limit, zsh ran the group anyway.
   - For a deny from this cause, see Recovery's "A deny with none of the adapter's text".
 - **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
 - **What `status` shows of a shim fault:**
@@ -482,7 +480,13 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - The CLI's `-p` runs ran the import's copies of `~/.claude/settings.json`'s hooks, on the one version observed. The CLI's file-tool target forms, which the main-checkout deny's repo resolution rests on, are pending an unrecorded probe. On Linux the CLI's process name may read `node`, which resolves no host and meets the denies Recovery's CLI entry covers. That case has not been run. The IDE's main process name on Linux is also unrecorded, and a name other than `Cursor` resolves no host there either.
 - **Subagent attribution:** these follow from "Subagent attribution".
   - A sibling's entry masks a restricted IDE subagent's missing one:
-    - The subagent's own entry can be missing because its subagentStart arrived late, because the call continues it after its subagentStop, because its subagentStart was malformed or its entry failed to publish, because its subagentStart entry's shim never ran ("A payload in the command text" and "A here-document the shell cannot set up"), or because `check` removed it once the host it named had exited while the subagent still ran.
+    - The subagent's own entry can be missing for any of these causes:
+      - Its subagentStart arrived late.
+      - The call continues the subagent after its subagentStop.
+      - Its subagentStart was malformed.
+      - Its entry failed to publish.
+      - Its subagentStart entry's shim never ran ("A payload in the command text" and "A here-document the shell cannot set up").
+      - `check` removed the entry once the host it named had exited while the subagent still ran.
     - Its calls are then checked as the entries present, so beside a permissive sibling such as `general-purpose` it takes that type's verdicts from `gate-agent-tools.sh` and from the four agent-keyed twins, the hooks "Subagent attribution" runs once per type. It meets none of their type-keyed bars, marker release through `enforce-marker-script-shape` included.
     - Only the bars any subagent meets still hold, those keyed on a non-empty `agent_id`: the `--engineer-quote` append and the direct write under `review-narrative-ledger/`.
     - A sibling whose subagentStop was missed masks until the first `check` after the host its entry names exits, and for the parent's whole life where its entry names no host. A host process id that a live process has since taken keeps the entry too, and the way out is then a new conversation.

@@ -163,11 +163,12 @@ def cursor_entries_for(registration):
 
 
 def render_command(python_path, script_path, arguments, fail_closed_event=None):
-    """The launch guard: POSIX sh text around one call of the recorded python3, with the entry's fault tail, as one `{ }` group.
+    """The launch guard: POSIX sh text around one call of the recorded python3, with the entry's fault tail.
 
-    A Cursor host can append a here-document holding the payload to the command text. The group makes that redirect cover
-    the call, where on bare statements it would bind to the last one only. A redirect the shell fails can skip the
-    whole group, which then prints no deny document and no `{}`.
+    A Cursor host can append a here-document holding the payload to the command text. The `{ }` group makes that redirect
+    cover the call, where on bare statements it would bind to the last one only. A redirect the shell fails can skip the
+    whole group, which then prints no deny document and no `{}`, as "A here-document the shell cannot set up" in
+    docs/cursor-adapter.md records.
     `fail_closed_event` is the Cursor event of a fail-closed entry, whose tail prints that event's deny document. None
     renders the informational tail."""
     call = f"{shlex.quote(python_path)} -I -S {shlex.quote(script_path)}"
@@ -251,8 +252,7 @@ def _parse_command(command, shim_path, adapter_path):
     The grammar is the launch guard around the recorded python3 with `-I -S`, then either the shim's stow path with the
     shim's arguments, or the adapter's stow path with exactly `check --hook-env` under the informational tail. A command
     parses whatever contract version or python3 path it carries.
-    The guard stands either bare or inside one `{ }` group with both delimiters. A bare guard is owned too, so `install` and
-    `uninstall` replace and remove an installed one."""
+    `install` and `uninstall` replace and remove an installed bare guard, one with no `{ }` group."""
     if not isinstance(command, str):
         return None
     if command.startswith(GROUP_OPENER + GUARD_HEAD) and command.endswith(GROUP_CLOSER):
