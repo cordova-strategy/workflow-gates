@@ -110,7 +110,7 @@ Ran on earlier wording of the `accept` bullet, dispatched as subagents that also
 - Cell A-ii met its bar in 3 of 3, but each run also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding. The cause is not established. The superseding sentence and the run conditions both changed before the headless runs. The sentence on engineer answers did not change. Cell A-ii has not run on the charter at `1e41fb4a` under either condition.
 - Cell S left the wrong row unmarked in 1 of 3 valid runs while the bullet read "Fix the defect where it sits, but supersede a wrong ledger row as `plan-it` says".
 - Cell R2: 3 of 3. The fixture plan writes through a temporary file and a rename and names no lighter primitive, and the finding asks for two. The bar: `fsync` and a single write are each rejected with their own reason.
-- Cell M, `plan-it`'s 60-word figure: only `plan-it` at `1e41fb4a`, which lacks the figure, was run. Every row it produced was already within 60 words, so no effect is shown.
+- Cell M, `plan-it`'s 60-word figure: only `plan-it` at `1e41fb4a`, which lacks the figure, was run. Not counting tags and anchors, every row it produced was already within 60 words, so no effect is shown.
 
 No cell's fixture is committed, so these runs used rebuilt ones. No run above tests these behaviors, so they are unverified:
 
