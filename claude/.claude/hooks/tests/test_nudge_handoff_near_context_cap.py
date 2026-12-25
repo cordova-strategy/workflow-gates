@@ -104,9 +104,7 @@ COMPACT_TIMING_SENTENCE = (
 COMPACT_TIE_BREAK_SOFT = (
     "Recommend /compact only if all three clauses hold; otherwise, or if any is unclear, recommend /handoff."
 )
-COMPACT_TIE_BREAK_HARD = (
-    "If all three clauses hold, the user can run a bare /compact instead, and a focus line is optional."
-)
+COMPACT_TIE_BREAK_HARD = "If all three clauses hold, the user can run a bare /compact instead."
 HANDOFF_RESUME_ROUTE_SENTENCE = (
     "After /handoff, the resume route depends on whether the next step runs in this worktree: "
     "if it does, the user resumes in this session with /clear and then /resume-context; "
@@ -2262,22 +2260,20 @@ class TestNudgeHandoffNearContextCap:
         assert "/compact" in text
         assert "/handoff" in text
 
-    def test_soft_nudge_carries_tie_break_and_paste_ready_focus_form(self, tmp_path):
-        """The soft nudge tells the agent to default to /handoff when any
-        criterion is unclear, and to end with a paste-ready `/compact <focus>`."""
+    def test_soft_nudge_carries_tie_break_and_only_the_bare_form(self, tmp_path):
         text, _ = _fire_nudge_message(tmp_path, "soft nudge")
         assert COMPACT_TIE_BREAK_SOFT in text
-        assert "`/compact <focus>`" in text
-        assert "Pass this on with it, as applying if the user chooses /compact: " + COMPACT_TIMING_SENTENCE in text
+        assert "Name it as a bare `/compact`, and do not compose a focus line or other text to paste after it" in text
+        assert "/compact <focus>" not in text
+        assert (
+            "Pass this on with your recommendation, as applying if the user chooses /compact: " + COMPACT_TIMING_SENTENCE
+        ) in text
 
     def test_hard_block_carries_inverse_tie_break_and_only_the_bare_form(self, tmp_path):
-        """No model composes a focus line at a hard block, so the message names
-        the bare /compact the user can type unaided, and keeps /handoff as the
-        default."""
         text, _ = _fire_nudge_message(tmp_path, "hard block")
         assert COMPACT_TIE_BREAK_HARD in text
         assert "run /handoff now" in text
-        assert "/compact <focus>" not in text
+        assert "focus" not in text.lower()
         assert "If you choose /compact: " + COMPACT_TIMING_SENTENCE in text
 
     def test_hard_block_keeps_its_single_line_detector_substring(self, tmp_path):
