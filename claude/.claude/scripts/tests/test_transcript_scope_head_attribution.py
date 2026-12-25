@@ -1,5 +1,4 @@
-"""scope.py's detached-HEAD step: which main-thread `HEAD` records count toward a branch, either the session's one
-branch besides a default branch or the branch recorded on both sides of the turn in its own directory
+"""scope.py's detached-HEAD step: which main-thread `HEAD` records count toward a branch
 (docs/transcript-analysis.md, "Detached-HEAD attribution").
 
 Every record carries an absolute `cwd` unless its case is about a missing one. Paths are synthetic text, so no
@@ -115,8 +114,8 @@ class TestWhichNamesLetAHeadTurnCount:
 
 
 def _in_a_two_branch_session(*records: dict) -> list[dict]:
-    """`records` after one record of the other branch in its own worktree, so only the branch recorded on both sides of
-    a `HEAD` turn can place it."""
+    """`records` after one record of the other branch in its own worktree, so the session's one-branch rule cannot
+    place a `HEAD` turn."""
     return [_turn(_OTHER_BRANCH, 1, _OTHER_BRANCH_WORKTREE), *records]
 
 

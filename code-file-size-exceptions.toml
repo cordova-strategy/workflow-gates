@@ -384,7 +384,7 @@ verdict = "split pending"
 seam = "Function groups per subcommand family as plain test functions: top-level help (`test_transcript_analysis_help_exits_zero`), cost and pr-cost (`test_transcript_analysis_pr_cost_help_exits_zero`), review trace (`test_transcript_analysis_review_trace_help_exits_zero`), period cost (`test_transcript_analysis_period_cost_help_exits_zero`), routing guard (`test_transcript_analysis_routing_guard_help_exits_zero`)"
 
 ["claude/.claude/scripts/tests/test_transcript_cost.py"]
-ceiling = 4559
+ceiling = 4566
 verdict = "split pending"
 seam = "Test-class families by report facet: core and roots (`TestCost`, `TestCostResolveRoots`, `TestCostMultiRootReport`), scoping (`TestCostByProject`, `TestCostByAccount`, `TestCostBranchFilter`), pricing (`TestFablePricing`, `TestOpus55Pricing`, `TestSonnet55Pricing`), summary and banners (`TestCostSummary`, `TestExcludedSpendBanner`, `TestPricingIntegrityBanner`), trend (`TestCostTrend`, `TestCostTrendConfigDir`)"
 
@@ -404,7 +404,7 @@ verdict = "split pending"
 seam = "Test-class families matching the module's parts: windows (`TestValidatedWindow`, `TestReviewPrWindows`), pull-request lookup (`TestValidatedPrList`, `TestFetchPrLists`), group assembly (`TestAssembleGroups`, `TestPeriodStreamTotals`), rendering (`TestRenderSlackReport`, `TestGoldenSample`), notices (`TestNoticeLines`, `TestNoticesAtReportLevel`), topology and command (`TestTopologyReport`, `TestCommandBehavior`, `TestCommandWiring`)"
 
 ["claude/.claude/scripts/tests/test_transcript_pr_cost.py"]
-ceiling = 4171
+ceiling = 4173
 verdict = "split pending"
 seam = "Test-class families by ledger cell: branch totals (`TestComputePrCostBranchTotals`, `TestPrCostBranchTotalsByModel`), branch-to-PR resolution (`TestResolveBranchPrTieBreak`, `TestResolveBranchPrJoinConfidence`), report and recording (`TestPrCostReportOrchestration`, `TestPrCostRecordWritesAndReportsTheBreakdown`), model-breakdown cell (`TestCheckModelBreakdownCell`, `TestSeededBreakdownSweep`), review-rounds cell (`TestReviewRoundsCellCapture`, `TestCheckReviewRoundsCell`, `TestReviewRoundsForceRefusal`)"
 

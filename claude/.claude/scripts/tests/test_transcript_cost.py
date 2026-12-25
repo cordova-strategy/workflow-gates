@@ -3832,6 +3832,13 @@ def _pin_this_repo_to_repo_main(monkeypatch, tmp_path) -> Path:
     return projects
 
 
+_PRE_BRANCH_MOVED_PREFIX = "Pre-branch default-branch records credited to this --branches filter:"
+
+
+def _pre_branch_moved_line(turns: int, dollars: str) -> str:
+    return f"{_PRE_BRANCH_MOVED_PREFIX} {turns} turns, ${dollars}"
+
+
 class TestCostPreBranchAndSubagentAttribution:
     """--branches credits a session's leading default-branch records to the
     first branch it enters, and attributes every sidechain record to the
@@ -3987,7 +3994,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(branches="feature-x"), self.TODAY)
         out = capsys.readouterr().out
         # Two priced prefix turns ($2.00 and $0.50) and one unpriced turn: three moved turns, $2.50.
-        assert cost._PRE_BRANCH_MOVED_LINE.format(turns=3, dollars=2.50) in out.splitlines()
+        assert _pre_branch_moved_line(3, "2.50") in out.splitlines()
 
     def test_moved_line_leaves_out_a_detached_head_turn_counted_toward_the_branch(self, fake_projects, capsys):
         worktree = "/w/repo/.claude/worktrees/feature-x"
@@ -4005,7 +4012,7 @@ class TestCostPreBranchAndSubagentAttribution:
         out = capsys.readouterr().out
 
         assert _extract_grand_total(out) == pytest.approx(3.50)
-        assert cost._PRE_BRANCH_MOVED_LINE.format(turns=1, dollars=2.00) in out.splitlines()
+        assert _pre_branch_moved_line(1, "2.00") in out.splitlines()
 
     def test_moved_line_excludes_post_boundary_and_foreign_tagged_sidechain_records_the_total_includes(
         self, fake_projects, capsys,
@@ -4018,7 +4025,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(branches="feature-x"), self.TODAY)
         out = capsys.readouterr().out
         assert _extract_grand_total(out) == pytest.approx(3.80)  # 2.00 + 0.50 + 1.00 + 0.20 + 0.10
-        assert cost._PRE_BRANCH_MOVED_LINE.format(turns=3, dollars=2.50) in out.splitlines()
+        assert _pre_branch_moved_line(3, "2.50") in out.splitlines()
 
     def test_full_report_prints_no_moved_line_when_nothing_moved(self, fake_projects, capsys):
         self._write_prefix_session(fake_projects, with_prefix=False)
@@ -4026,7 +4033,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(branches="feature-x"), self.TODAY)
         out = capsys.readouterr().out
         assert _extract_grand_total(out) == pytest.approx(1.50)  # the entered branch's own turn plus its subagent
-        assert cost._PRE_BRANCH_MOVED_LINE.partition("{")[0] not in out
+        assert _PRE_BRANCH_MOVED_PREFIX not in out
 
     def test_full_report_prints_no_moved_line_without_a_branches_filter(self, fake_projects, capsys):
         self._write_prefix_session(fake_projects)
@@ -4034,7 +4041,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(), self.TODAY)
         out = capsys.readouterr().out
         assert _extract_grand_total(out) == pytest.approx(3.50)  # 2.00 + 0.50 + 1.00, the unpriced turn adds nothing
-        assert cost._PRE_BRANCH_MOVED_LINE.partition("{")[0] not in out
+        assert _PRE_BRANCH_MOVED_PREFIX not in out
 
     @pytest.mark.parametrize(("branches", "expected_total"), [("main", 0.0), ("main,feature-x", 3.50)])
     def test_full_report_prints_no_moved_line_when_the_default_branch_is_in_the_filter(
@@ -4047,7 +4054,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(branches=branches), self.TODAY)
         out = capsys.readouterr().out
         assert _extract_grand_total(out) == pytest.approx(expected_total)
-        assert cost._PRE_BRANCH_MOVED_LINE.partition("{")[0] not in out
+        assert _PRE_BRANCH_MOVED_PREFIX not in out
 
     def test_summary_prints_no_moved_line(self, tmp_path, monkeypatch, capsys):
         projects = _pin_this_repo_to_repo_main(monkeypatch, tmp_path)
@@ -4056,7 +4063,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(summary=True, this_repo=True, branches="feature-x"), self.TODAY)
         out = capsys.readouterr().out
         assert _extract_md_grand_total(out) == pytest.approx(3.50)
-        assert cost._PRE_BRANCH_MOVED_LINE.partition("{")[0] not in out
+        assert _PRE_BRANCH_MOVED_PREFIX not in out
 
     def test_share_only_prints_no_moved_line(self, fake_projects, capsys):
         self._write_prefix_session(fake_projects)
@@ -4064,7 +4071,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(share_only=True, branches="feature-x"), self.TODAY)
         out = capsys.readouterr().out
         assert "Scope: pooled corpus" in out
-        assert cost._PRE_BRANCH_MOVED_LINE.partition("{")[0] not in out
+        assert _PRE_BRANCH_MOVED_PREFIX not in out
 
     def test_summary_lines_match_the_prefix_free_fixture_once_numbers_are_masked(
         self, tmp_path, monkeypatch, capsys,
@@ -4160,7 +4167,7 @@ class TestCostPreBranchAndSubagentAttribution:
         cost._cost_report(_cost_args(branches="feature-x", since="15d"), self.TODAY)
         out = capsys.readouterr().out
         assert _extract_grand_total(out) == pytest.approx(1.50)
-        assert cost._PRE_BRANCH_MOVED_LINE.format(turns=1, dollars=0.50) in out.splitlines()
+        assert _pre_branch_moved_line(1, "0.50") in out.splitlines()
 
 
 class TestCostTrend:

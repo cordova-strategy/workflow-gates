@@ -4,7 +4,7 @@ directly fails here instead of silently bypassing scope's branch attribution.
 
 The literal scan sees every `ast.Constant` equal to "gitBranch" outside a
 docstring. A second scan reads calls, which reach the tag without a literal. It
-enforces these rules:
+enforces these rules in the shim and its package only:
 
 - No file outside scope.py may call scope._branch_tag.
 - The callers of scope._main_thread_branch outside scope.py are pinned.
@@ -156,7 +156,8 @@ def _scanned_source_files() -> dict[str, str]:
 
 # Positional consumers carry the last main-thread branch forward, read it through
 # scope._main_thread_branch, and apply the pre-branch step to the carried value. They
-# are also the exact set of scope._main_thread_branch callers allowed outside scope.py.
+# are also the exact set of scope._main_thread_branch callers allowed outside scope.py
+# in the scanned files.
 _POSITIONAL_CARRY_FORWARD = {
     "transcript_analysis/review_rounds.py:_session_record_branches":
         "round windows carry the main thread's branch forward by position",

@@ -3186,6 +3186,8 @@ class TestFailedCellsCountEntry:
 
 _REASON_PASS_FAILED = "the review-round pass failed"
 _REASON_OLDER_RULE = "this checkout's round rule is older than the captured row's"
+# The review_rounds rule this checkout stamps on a captured cell.
+_CURRENT_STAMP_RULE = 3
 
 
 class TestReviewRoundsCellOutcome:
@@ -3938,7 +3940,7 @@ class TestReviewRoundsAcrossTheHeadRule:
         _run_record(fake_projects, pr=1, force=True)
 
         _prior_row, recaptured_row = _ledger_rows(ledger_path)
-        assert recaptured_row["review_rounds"]["rule"] == review_rounds.REVIEW_ROUND_RULE
+        assert recaptured_row["review_rounds"]["rule"] == _CURRENT_STAMP_RULE
         assert len(recaptured_row["review_rounds"]["rounds"]["code-review"]) == 2
 
     def test_a_second_branch_recorded_later_refuses_a_recapture_that_loses_the_head_opened_round(

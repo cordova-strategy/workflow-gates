@@ -1,5 +1,5 @@
-"""Per-record `cwd` tests: containment in this repo's worktrees, for sessions filed under an ancestor of one, and
-whether a detached-`HEAD` turn ran in its branch's checkout.
+"""Per-record `cwd` tests: containment in this repo's worktrees, and whether a detached-`HEAD` turn ran in its
+branch's checkout.
 
 A session filed above the repo has a project directory no worktree slug matches, and that one directory can
 hold sessions from several repos. A record's `cwd` field is what tells them apart. For when a session is filed

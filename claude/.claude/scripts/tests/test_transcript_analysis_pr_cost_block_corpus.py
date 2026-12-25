@@ -147,7 +147,7 @@ def _run_both_calls(monkeypatch, capsys) -> _BlockFigures:
 
 
 def _on_branch(branch: str, cwd: str, *, minute: int) -> dict:
-    return with_cwd(_user_msg("go", branch=branch, ts=f"2026-05-19T09:{minute:02d}:00.000Z"), cwd)
+    return with_cwd(_user_msg("go", branch=branch, ts=f"2026-05-19T10:{minute:02d}:00.000Z"), cwd)
 
 
 def _counted_work(branch: str, cwd: str, tool_use_suffix: str, *, minute: int) -> dict:
@@ -184,10 +184,10 @@ class TestPrCostBlockDetachedHeadTurns:
 
     def _write_with_subagent(self, cwd: str) -> None:
         session = self._write(_CURRENT_WORKTREE, [
-            _on_branch(_BRANCH, cwd, minute=0), _counted_work("HEAD", cwd, "head", minute=0),
+            _on_branch(_BRANCH, cwd, minute=0), _counted_work("HEAD", cwd, "head", minute=1),
         ])
         subagent_turn = with_cwd(
-            _priced(_MODEL, input=1_000_000, branch=_BRANCH, ts="2026-05-19T10:01:00.000Z"), _CURRENT_WORKTREE,
+            _priced(_MODEL, input=1_000_000, branch=_BRANCH, ts="2026-05-19T10:02:00.000Z"), _CURRENT_WORKTREE,
         )
         _write_subagent_dispatch(
             session.parent, "session", "agent-1", "agent-head", [{**subagent_turn, "isSidechain": True}],

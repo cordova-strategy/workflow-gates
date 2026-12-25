@@ -490,7 +490,7 @@ A pooled total may sum dollars as recorded across differing `rate_stamp` values,
 
 **Comparing dollars across the cutover.**
 - Rows are comparable across the attribution cutover only when all are new-rule, all are old-rule, or every old-rule row was re-captured from a pulled checkout. Meeting the rate-stamp rule does not establish this.
-- Re-capture an old-rule row with `--record --force --pr N` and the flags that reproduce the original run's scope, `--projects '*'` for an original bare run (see "The re-record contract"), inside `cleanupPeriodDays`, on the machine that captured it and from a checkout that has already pulled the commit.
+- Re-capture an old-rule row with `--record --force --pr N` and the flags that reproduce the original run's scope (see "The re-record contract"), inside `cleanupPeriodDays`, on the machine that captured it and from a checkout that has already pulled the commit.
 - A re-capture from an unpulled checkout writes another old-rule row.
 - A PR captured on several machines needs each machine's row re-captured.
 - A new-rule row needs no re-capture.
