@@ -21,18 +21,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from helpers import transcript_line
 
 from ._post_crash_helpers import (
     _DEFAULT_BRANCH,
+    _KEPT_NEIGHBOUR_CODE_POINTS,
     _bridge,
     _cwd_record,
     _digits_beyond_int_conversion_limit,
     _located,
     _meta_record,
+    _projects_dir,
     _prompt,
-    _record_line,
+    _subagent_path,
     _title,
     _too_deeply_nested_json,
+    _transcript_path,
     _write_dated_transcript,
     _write_transcript,
 )
@@ -363,6 +367,171 @@ def test_render_report_resume_command_shell_quotes_a_hostile_cwd():
     assert "cd '/tmp/evil; rm -rf ~' && claude --resume s1" in output
 
 
+@pytest.mark.parametrize("redact", [False, True])
+def test_render_report_strips_c1_and_bidi_controls_from_every_untrusted_value(redact):
+    """Git accepts both in a branch name, and the report is read on a terminal."""
+    hostile = "a\x9b\u202eb"
+    rows = [
+        _mod.SessionRow(
+            session_id=f"{prefix}-{hostile}", classification=classification, cwd=f"/work/{prefix}-{hostile}",
+            git_branch=f"branch-{hostile}", last_activity=1000.0, detail=f"{prefix} detail {hostile}",
+            entry_count=1, cwd_missing=False,
+        )
+        for prefix, classification in (("resume", _mod.CLASS_RESUMABLE), ("other", _mod.CLASS_UNKNOWN))
+    ]
+    output = _mod.render_report(_blank_report(rows=rows, version_drift=[f"9.{hostile}"]), redact=redact)
+    assert "\x9b" not in output
+    assert "\u202e" not in output
+    assert "resume detail ab" in output
+    assert "other detail ab" in output
+    assert "CLI version(s): 9.ab " in output
+    if redact:
+        assert "cd project-1 && claude --resume session-1\n" in output
+    else:
+        assert "claude --resume" not in output
+        assert "branch branch-ab," in output
+        assert "session other-ab (/work/other-ab): " in output
+
+
+@pytest.mark.parametrize(
+    ("cwd", "session_id", "identity"),
+    [
+        ("/work/a\u200eb", "s1", "session s1 (/work/ab)"),
+        ("/work/repo", "s\u200e1", "session s1 (/work/repo)"),
+        (None, "s\u200e1", "session s1"),
+    ],
+    ids=["stripped-cwd", "stripped-session-id", "stripped-session-id-with-unknown-cwd"],
+)
+def test_render_report_prints_no_resume_command_when_stripping_changes_the_path_or_id(cwd, session_id, identity):
+    cwd_missing = cwd is not None
+    row = _mod.SessionRow(
+        session_id=session_id, classification=_mod.CLASS_RESUMABLE, cwd=cwd, git_branch=None,
+        last_activity=1000.0, detail="test detail", entry_count=1, cwd_missing=cwd_missing,
+    )
+    output = _mod.render_report(_blank_report(rows=[row]), redact=False)
+    assert "claude --resume" not in output
+    assert (
+        f"\n{identity}: no resume command — this report strips characters in its path or id that are unsafe to "
+        "print.\n"
+    ) in output
+    assert ("this directory no longer exists on disk" in output) is cwd_missing
+
+
+@pytest.mark.parametrize(
+    ("redact", "command"),
+    [(False, "cd /work/repo && claude --resume s1"), (True, "cd project-1 && claude --resume session-1")],
+    ids=["unredacted", "redacted"],
+)
+def test_render_report_warns_under_the_resume_command_when_the_directory_is_missing(redact, command):
+    row = _mod.SessionRow(
+        session_id="s1", classification=_mod.CLASS_RESUMABLE, cwd="/work/repo", git_branch=None,
+        last_activity=1000.0, detail="test detail", entry_count=1, cwd_missing=True,
+    )
+    output = _mod.render_report(_blank_report(rows=[row]), redact=redact)
+    assert f"\n{command}\n  WARNING: this directory no longer exists on disk — resuming will fail.\n" in output
+
+
+@pytest.mark.parametrize("separator", ["\t", "\n"], ids=["tab", "newline"])
+@pytest.mark.parametrize("cwd_source", ["transcript", "registry"])
+def test_build_report_prints_no_resume_command_for_a_directory_whose_name_holds_a_control_character(
+    tmp_path, cwd_source, separator,
+):
+    config_dir_path = tmp_path / "config"
+    recorded_cwd = tmp_path / f"repo{separator}dir"
+    recorded_cwd.mkdir()
+    stripped_sibling = tmp_path / "repodir"
+    stripped_sibling.mkdir()
+    if cwd_source == "transcript":
+        registry_cwd, transcript_records = None, [_cwd_record(str(recorded_cwd))]
+    else:
+        registry_cwd, transcript_records = str(recorded_cwd), [_meta_record("s1")]
+    _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="s1", cwd=registry_cwd)
+    _write_transcript(_transcript_path(config_dir_path, "s1"), transcript_records)
+
+    def build():
+        return _mod.build_report(
+            config_dirs=[config_dir_path], find_root=tmp_path / "home", boot_time_fn=lambda: 0.0,
+        )
+
+    report = build()
+    output = _mod.render_report(report, redact=False)
+    session = _render_json_document(report)["sessions"][0]
+    assert f"\nsession s1 ({stripped_sibling}): no resume command" in output
+    assert "claude --resume" not in output
+    assert "no longer exists" not in output
+    assert recorded_cwd.name not in output
+    assert "\t" not in output
+    assert session["cwd"] is None
+    assert session["cwd_missing"] is False
+
+    # The warning follows the recorded directory, not the stripped name.
+    stripped_sibling.rmdir()
+    assert "no longer exists" not in _mod.render_report(build(), redact=False)
+
+
+@pytest.mark.parametrize("unopenable", ["\x00", "\ud800"], ids=["nul", "lone-surrogate"])
+def test_build_report_marks_missing_a_cwd_holding_a_character_no_path_can_hold(tmp_path, unopenable):
+    config_dir_path = tmp_path / "config"
+    _write_transcript(
+        _transcript_path(config_dir_path, "s1"), [_cwd_record(str(tmp_path / f"repo{unopenable}dir"))],
+    )
+    _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="s1")
+    report = _mod.build_report(config_dirs=[config_dir_path], find_root=tmp_path / "home", boot_time_fn=lambda: 0.0)
+    session = _render_json_document(report)["sessions"][0]
+    assert report.rows[0].cwd_missing is True
+    assert session["cwd"] is None
+    assert session["cwd_missing"] is False
+    output = _mod.render_report(report, redact=False)
+    assert f"\nsession s1 ({tmp_path / 'repodir'}): no resume command" in output
+    assert "claude --resume" not in output
+
+
+@pytest.mark.parametrize("cwd_source", ["transcript", "registry"])
+def test_build_report_completes_with_no_cwd_when_the_recorded_cwd_is_not_a_string(tmp_path, cwd_source):
+    config_dir_path = tmp_path / "config"
+    if cwd_source == "transcript":
+        registry_cwd, transcript_records = None, [_cwd_record(5)]
+    else:
+        registry_cwd, transcript_records = 5, [_meta_record("s1")]
+    _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="s1", cwd=registry_cwd)
+    _write_transcript(_transcript_path(config_dir_path, "s1"), transcript_records)
+    report = _mod.build_report(
+        config_dirs=[config_dir_path], find_root=tmp_path / "home", boot_time_fn=lambda: 0.0,
+    )
+    assert [(row.session_id, row.cwd) for row in report.rows] == [("s1", None)]
+
+
+def test_build_report_reads_the_lock_in_a_directory_whose_name_holds_a_control_character(tmp_path):
+    config_dir_path = tmp_path / "config"
+    recorded_cwd = tmp_path / "repo\tdir"
+    _write_lock(recorded_cwd / ".claude" / "scheduled_tasks.lock", sessionId="s1", pid=_dead_pid())
+    _write_transcript(_transcript_path(config_dir_path, "s1"), [_cwd_record(str(recorded_cwd))])
+    report = _mod.build_report(config_dirs=[config_dir_path], find_root=tmp_path / "home")
+    assert report.rows[0].evidence_sources == ("lock", "transcript")
+
+
+def test_render_report_keeps_the_resume_command_for_a_non_ascii_path():
+    row = _mod.SessionRow(
+        session_id="s1", classification=_mod.CLASS_RESUMABLE, cwd="/work/dépôt", git_branch=None,
+        last_activity=1000.0, detail="test detail", entry_count=1, cwd_missing=False,
+    )
+    output = _mod.render_report(_blank_report(rows=[row]), redact=False)
+    assert "cd '/work/dépôt' && claude --resume s1\n" in output
+
+
+def test_render_report_keeps_neighbouring_code_points_and_leaves_rm_paths_unaltered():
+    row = _mod.SessionRow(
+        session_id="s1", classification=_mod.CLASS_RESUMABLE, cwd="/work/repo",
+        git_branch=f"branch-{_KEPT_NEIGHBOUR_CODE_POINTS}", last_activity=1000.0,
+        detail=f"detail {_KEPT_NEIGHBOUR_CODE_POINTS}", entry_count=1, cwd_missing=False,
+    )
+    legacy_path = Path("/fake/\u202e/sessions/300")
+    output = _mod.render_report(_blank_report(rows=[row], legacy_bare_pid_dead=[legacy_path]), redact=False)
+    assert f"branch branch-{_KEPT_NEIGHBOUR_CODE_POINTS}," in output
+    assert f"detail {_KEPT_NEIGHBOUR_CODE_POINTS}" in output
+    assert f"rm -- {shlex.quote(str(legacy_path))}" in output
+
+
 @pytest.mark.parametrize(
     ("unparsed_registry", "registry_phrase"),
     [(1, "1 registry entry could not be parsed or listed"), (2, "2 registry entries could not be parsed or listed")],
@@ -574,6 +743,14 @@ def test_proc_starttime_ticks_parses_field_22_when_comm_contains_spaces_and_pare
     the first, or a hostile comm would shift every subsequent field."""
     proc_root = tmp_path / "proc"
     _write_proc_stat(proc_root, 100, comm="weird (nested) name", starttime_ticks=13017318)
+    assert _mod._proc_starttime_ticks(100, proc_root=proc_root) == 13017318
+
+
+def test_proc_starttime_ticks_reads_field_22_when_comm_is_not_utf8(tmp_path):
+    proc_root = tmp_path / "proc"
+    stat_path = _write_proc_stat(proc_root, 100, starttime_ticks=13017318)
+    # A multibyte process name cut short, directly before the closing paren.
+    stat_path.write_bytes(stat_path.read_bytes().replace(b"(cmd)", b"(cmd\xe2\x80)"))
     assert _mod._proc_starttime_ticks(100, proc_root=proc_root) == 13017318
 
 
@@ -977,6 +1154,19 @@ def test_find_scheduled_task_locks_defaults_timeout_to_find_sweep_timeout_second
     assert captured_kwargs["timeout"] == _mod._FIND_SWEEP_TIMEOUT_SECONDS
 
 
+def test_find_scheduled_task_locks_keeps_the_exact_bytes_of_a_path_that_is_not_utf_8(tmp_path):
+    raw_path = b"/work/repo\xff/.claude/scheduled_tasks.lock"
+
+    def fake_run(cmd, **kwargs):
+        # Decodes with the caller's error handler, so no file with a non-UTF-8 name has to exist.
+        stdout = (raw_path + b"\n").decode("utf-8", kwargs.get("errors") or "strict")
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    found, timed_out, _elapsed = _mod._find_scheduled_task_locks(tmp_path, run=fake_run)
+    assert [os.fsencode(path) for path in found] == [raw_path]
+    assert timed_out is False
+
+
 def test_find_scheduled_task_locks_prunes_library_trash_movies(tmp_path):
     """Regression guard for the TCC "Operation not permitted" noise this sweep
     hit under ~/Library, ~/.Trash, and ~/Movies during crash recovery (measured 2026-10-19).
@@ -1032,7 +1222,7 @@ def test_build_report_union_discovers_lock_missed_by_either_method_alone(tmp_pat
     harvest_lock = harvest_only_proj / ".claude" / "scheduled_tasks.lock"
     _write_lock(harvest_lock, sessionId="harvest-only", pid=_dead_pid())
     _write_transcript(
-        config_dir_path / "projects" / "any-project-dir-name" / "harvest-only.jsonl",
+        _transcript_path(config_dir_path, "harvest-only"),
         [_meta_record("harvest-only"), _cwd_record(str(harvest_only_proj), session_id="harvest-only")],
     )
 
@@ -1089,11 +1279,11 @@ def test_build_report_issues_one_batched_ps_call_not_one_per_entry(tmp_path, mon
 def test_build_report_non_utf8_transcript_is_skipped_and_other_rows_remain(tmp_path):
     config_dir_path = tmp_path / "config"
     (config_dir_path / "sessions").mkdir(parents=True)
-    projects_dir = config_dir_path / "projects" / "p"
-    projects_dir.mkdir(parents=True)
-    (projects_dir / "bad-bytes.jsonl").write_bytes(b'{"type": "meta", "note": "\xff\xfe"}\n')
+    bad_path = _transcript_path(config_dir_path, "bad-bytes")
+    bad_path.parent.mkdir(parents=True)
+    bad_path.write_bytes(b'{"type": "meta", "note": "\xff\xfe"}\n')
     good_path = _write_transcript(
-        projects_dir / "good-transcript.jsonl",
+        _transcript_path(config_dir_path, "good-transcript"),
         [_meta_record("good-transcript"), _cwd_record(str(tmp_path), session_id="good-transcript")],
     )
     now = time.time()
@@ -1216,6 +1406,14 @@ def test_read_lookup_entries_none_now_admits_nothing(tmp_path):
     assert _mod._read_lookup_entries([path], now=None) == []
 
 
+def test_read_lookup_entries_skips_a_file_that_is_not_utf_8_and_reads_the_rest(tmp_path):
+    undecodable = _write_lookup_file(tmp_path, 100, session_id="s1")
+    undecodable.write_bytes(b"\xff\n")
+    readable = _write_lookup_file(tmp_path, 200, session_id="s2")
+    entries = _mod._read_lookup_entries([undecodable, readable], now=time.time())
+    assert [e.session_id for e in entries] == ["s2"]
+
+
 def test_read_lookup_entries_one_line_file_still_parses_with_proc_start_none(tmp_path):
     """A file with fewer than two lines is not an error -- proc_start=None
     only makes a *live* pid's liveness indeterminate; a dead pid is still
@@ -1249,7 +1447,7 @@ def test_build_report_lookup_dead_pid_with_transcript_in_window_is_possible_cras
     dead = _dead_pid()
     session_id = "sess-lookup"
     lookup_path = _write_lookup_file(sessions_dir, dead, session_id=session_id)
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record(str(proj), session_id=session_id),
     ])
@@ -1274,7 +1472,7 @@ def test_build_report_lookup_dead_pid_outside_window_not_classified_but_in_clean
     dead = _dead_pid()
     session_id = "sess-lookup-old"
     lookup_path = _write_lookup_file(sessions_dir, dead, session_id=session_id)
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/proj", session_id=session_id),
     ])
@@ -1354,7 +1552,7 @@ def test_build_report_one_line_lookup_file_dead_pid_still_classifies(tmp_path):
     dead = _dead_pid()
     session_id = "sess-one-line"
     _write_lookup_file(sessions_dir, dead, session_id=session_id, proc_start=None)
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record(str(proj), session_id=session_id),
     ])
@@ -1375,7 +1573,7 @@ def test_build_report_lookup_file_mtime_governs_admission_not_transcript_mtime(t
     dead = _dead_pid()
     session_id = "sess-divergent"
     _write_lookup_file(sessions_dir, dead, session_id=session_id)
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/proj", session_id=session_id),
     ])
@@ -1402,7 +1600,7 @@ def test_build_report_stale_lookup_file_falls_through_to_transcript_only_evidenc
     now = time.time()
     stale = now - 10 * 3600
     os.utime(lookup_path, (stale, stale))
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/proj", session_id=session_id),
     ])
@@ -2545,7 +2743,7 @@ def test_build_report_session_end_record_mtime_predating_entry_is_no_match(tmp_p
     session_id = "sess-stale-record"
     entry_path = _write_registry_entry(sessions_dir, dead, sessionId=session_id)
     os.utime(entry_path, (2000.0, 2000.0))
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/proj", session_id=session_id),
     ])
@@ -2589,7 +2787,7 @@ def test_build_report_session_end_record_under_different_config_dir_does_not_mat
     session_id = "sess-cross-account"
     entry_path = _write_registry_entry(account_a / "sessions", dead, sessionId=session_id)
     os.utime(entry_path, (2000.0, 2000.0))
-    transcript_path = account_a / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(account_a, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/proj", session_id=session_id),
     ])
@@ -2613,7 +2811,7 @@ def test_build_report_malformed_session_end_record_degrades_to_no_record_classif
     session_id = "sess-malformed-record"
     entry_path = _write_registry_entry(sessions_dir, dead, sessionId=session_id)
     os.utime(entry_path, (2000.0, 2000.0))
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/proj", session_id=session_id),
     ])
@@ -2758,7 +2956,7 @@ def test_build_report_sanitizes_hostile_control_bytes_in_transcript_filename_ses
     and that id must not reach rendered output unsanitized."""
     hostile_stem = "orphan\x1b]0;pwned\x07"
     config_dir_path = tmp_path / "config"
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{hostile_stem}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, hostile_stem)
     _write_transcript(transcript_path, [
         _meta_record(hostile_stem), _cwd_record("/tmp/orphan-proj", session_id=hostile_stem),
     ])
@@ -2773,11 +2971,10 @@ def test_build_report_sanitizes_hostile_control_bytes_in_transcript_filename_ses
     assert "orphan]0;pwned" in output
 
 
-def test_build_report_sanitizes_control_bytes_across_cwd_branch_and_session_id_ingestion(tmp_path):
+def test_build_report_keeps_control_bytes_in_cwd_branch_and_session_id_out_of_the_text_report(tmp_path):
     """Integration-level: a control/escape byte embedded in cwd, gitBranch,
-    and sessionId across the registry and transcript sources must not survive
-    the real _read_registry/_scan_transcripts ingestion path — this exercises
-    the sanitizer at its actual call sites, not just as a pure function."""
+    and sessionId across the registry and transcript sources must not reach the
+    text report when both go through real ingestion, not a hand-built row."""
     hostile_session_id = "s1\x1b]0;pwned\x07"
     hostile_cwd = "/tmp/evil\x1b]0;proj\x07"
     hostile_branch = "feature\x1b]0;branch\x07"
@@ -2785,7 +2982,7 @@ def test_build_report_sanitizes_control_bytes_across_cwd_branch_and_session_id_i
     sessions_dir = config_dir_path / "sessions"
     dead = _dead_pid()
     _write_registry_entry(sessions_dir, dead, sessionId=hostile_session_id, cwd=hostile_cwd)
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{hostile_session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, hostile_session_id)
     _write_transcript(transcript_path, [
         _meta_record(hostile_session_id),
         _cwd_record(hostile_cwd, branch=hostile_branch, session_id=hostile_session_id),
@@ -2800,6 +2997,7 @@ def test_build_report_sanitizes_control_bytes_across_cwd_branch_and_session_id_i
         output = _mod.render_report(report, redact=redact)
         assert "\x1b" not in output
         assert "\x07" not in output
+    assert all("\x1b" not in (value or "") for row in report.rows for value in (row.session_id, row.git_branch))
 
 
 def test_build_report_sanitizes_hostile_control_bytes_in_session_end_reason(tmp_path):
@@ -2840,7 +3038,7 @@ def test_report_never_leaks_transcript_message_content(tmp_path):
     proj = tmp_path / "proj"
     dead = _dead_pid()
     _write_registry_entry(sessions_dir, dead, sessionId="s1", cwd=str(proj))
-    transcript_path = tmp_path / "config" / "projects" / "any-project-dir-name" / "s1.jsonl"
+    transcript_path = _transcript_path(tmp_path / "config", "s1")
     _write_transcript(transcript_path, [
         _meta_record("s1"),
         {
@@ -2862,15 +3060,12 @@ def test_report_never_leaks_transcript_message_content(tmp_path):
 
 
 def test_report_never_leaks_transcript_tooluseresult_field(tmp_path):
-    """_read_transcript_head's own docstring names message, content, AND
-    toolUseResult as excluded — the sibling test above only covers
-    message.content, this covers toolUseResult."""
     secret_marker = "TOTALLY-SECRET-TOOL-RESULT-MARKER-7c2e"
     sessions_dir = tmp_path / "config" / "sessions"
     proj = tmp_path / "proj"
     dead = _dead_pid()
     _write_registry_entry(sessions_dir, dead, sessionId="s1", cwd=str(proj))
-    transcript_path = tmp_path / "config" / "projects" / "any-project-dir-name" / "s1.jsonl"
+    transcript_path = _transcript_path(tmp_path / "config", "s1")
     _write_transcript(transcript_path, [
         _meta_record("s1"),
         {
@@ -3066,7 +3261,7 @@ def test_render_report_explicit_config_dir_note_overrides_populated_roots_file(m
     output, since root_count=1 also satisfies its own `!= 1` guard -- only
     root_count>1 makes the two orderings diverge."""
     declared_dir = tmp_path / "declared-config"
-    (declared_dir / "projects").mkdir(parents=True)
+    _projects_dir(declared_dir).mkdir(parents=True)
     roots_file = tmp_path / "roots"
     roots_file.write_text(f"{declared_dir}\n")
     monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
@@ -3257,7 +3452,7 @@ def test_build_report_transcript_only_near_boot_surfaces_as_transcript_only(tmp_
     config_dir_path = tmp_path / "config"
     (config_dir_path / "sessions").mkdir(parents=True)
     session_id = "orphan-transcript"
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/orphan-proj", session_id=session_id),
     ])
@@ -3282,7 +3477,7 @@ def test_build_report_near_boot_window_seconds_widens_what_surfaces(tmp_path):
     config_dir_path = tmp_path / "config"
     (config_dir_path / "sessions").mkdir(parents=True)
     session_id = "old-orphan-transcript"
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record("/tmp/old-orphan-proj", session_id=session_id),
     ])
@@ -3537,7 +3732,7 @@ def test_declared_config_dirs_accepts_sessions_only_root(monkeypatch, tmp_path):
 
 def test_declared_config_dirs_accepts_projects_only_root(monkeypatch, tmp_path):
     projects_only = tmp_path / "projects-only"
-    (projects_only / "projects").mkdir(parents=True)
+    _projects_dir(projects_only).mkdir(parents=True)
     roots_file = tmp_path / "roots"
     roots_file.write_text(f"{projects_only}\n")
     monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
@@ -3669,7 +3864,7 @@ def test_main_scans_declared_roots_by_default_when_no_config_dir_flag(tmp_path, 
     default_dir = tmp_path / "default-config"
     default_dir.mkdir()
     declared_dir = tmp_path / "declared-config"
-    (declared_dir / "projects").mkdir(parents=True)
+    _projects_dir(declared_dir).mkdir(parents=True)
     roots_file = tmp_path / "roots"
     roots_file.write_text(f"{declared_dir}\n")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(default_dir))
@@ -3716,7 +3911,7 @@ def test_main_explicit_config_dir_overrides_declared_roots_default(tmp_path, mon
     default_dir = tmp_path / "default-config"
     default_dir.mkdir()
     declared_dir = tmp_path / "declared-config"
-    (declared_dir / "projects").mkdir(parents=True)
+    _projects_dir(declared_dir).mkdir(parents=True)
     roots_file = tmp_path / "roots"
     roots_file.write_text(f"{declared_dir}\n")
     explicit_dir = tmp_path / explicit_name
@@ -3741,7 +3936,7 @@ def test_main_end_to_end_prints_resume_command_for_crashed_session(tmp_path, mon
     dead = _dead_pid()
     session_id = "sess-ccc"
     _write_registry_entry(sessions_dir, dead, sessionId=session_id, cwd=str(proj))
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record(str(proj), branch="main", session_id=session_id),
     ])
@@ -3826,7 +4021,7 @@ def test_main_redact_end_to_end_hides_session_id_and_cwd(tmp_path, monkeypatch, 
     dead = _dead_pid()
     session_id = "sess-eee"
     _write_registry_entry(sessions_dir, dead, sessionId=session_id, cwd=str(proj))
-    transcript_path = config_dir_path / "projects" / "any-project-dir-name" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [
         _meta_record(session_id), _cwd_record(str(proj), branch="main", session_id=session_id),
     ])
@@ -4000,10 +4195,10 @@ def test_build_report_with_unusable_ps_emits_only_unknown_rows_and_refuses(tmp_p
     config_dir_path = tmp_path / "config"
     _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="ps-down-session")
     _write_transcript(
-        config_dir_path / "projects" / "p" / "ps-down-session.jsonl",
+        _transcript_path(config_dir_path, "ps-down-session"),
         [_meta_record("ps-down-session"), _cwd_record(str(tmp_path), session_id="ps-down-session")],
     )
-    transcript_only_path = config_dir_path / "projects" / "p" / "ps-down-transcript-only.jsonl"
+    transcript_only_path = _transcript_path(config_dir_path, "ps-down-transcript-only")
     _write_transcript(
         transcript_only_path,
         [_meta_record("ps-down-transcript-only"), _cwd_record(str(tmp_path), session_id="ps-down-transcript-only")],
@@ -4089,7 +4284,7 @@ def test_build_report_json_cwd_missing_is_true_after_the_directory_is_removed(tm
     vanished_cwd.mkdir()
     _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="vanished-session")
     _write_transcript(
-        config_dir_path / "projects" / "p" / "vanished-session.jsonl",
+        _transcript_path(config_dir_path, "vanished-session"),
         [_meta_record("vanished-session"), _cwd_record(str(vanished_cwd), session_id="vanished-session")],
     )
     vanished_cwd.rmdir()
@@ -4105,7 +4300,7 @@ def test_build_report_json_cwd_missing_is_false_for_an_existing_directory(tmp_pa
     existing_cwd.mkdir()
     _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="existing-session")
     _write_transcript(
-        config_dir_path / "projects" / "p" / "existing-session.jsonl",
+        _transcript_path(config_dir_path, "existing-session"),
         [_meta_record("existing-session"), _cwd_record(str(existing_cwd), session_id="existing-session")],
     )
     report = _mod.build_report(config_dirs=[config_dir_path], find_root=tmp_path / "home")
@@ -4138,7 +4333,7 @@ def test_build_report_fills_evidence_sources_from_each_source(tmp_path):
     _write_registry_entry(sessions_dir, dead_pid, sessionId="reg-session")
     _write_session_end_record(config_dir_path, dead_pid, session_id="reg-session")
     _write_transcript(
-        config_dir_path / "projects" / "p" / "reg-session.jsonl",
+        _transcript_path(config_dir_path, "reg-session"),
         [_meta_record("reg-session"), _cwd_record(str(tmp_path), session_id="reg-session")],
     )
     home_root = tmp_path / "home"
@@ -4159,7 +4354,7 @@ def test_render_json_transcript_only_session_is_classified_transcript_only_not_p
     config_dir_path = tmp_path / "config"
     (config_dir_path / "sessions").mkdir(parents=True)
     session_id = "orphan-transcript"
-    transcript_path = config_dir_path / "projects" / "p" / f"{session_id}.jsonl"
+    transcript_path = _transcript_path(config_dir_path, session_id)
     _write_transcript(transcript_path, [_meta_record(session_id), _cwd_record(str(tmp_path), session_id=session_id)])
     now = time.time()
     os.utime(transcript_path, (now - 60, now - 60))
@@ -4347,7 +4542,7 @@ def test_possible_crash_and_lock_resumable_detail_omit_registry_and_lock_pid_and
     )
     for session_id in ("registry-session", "lock-session"):
         _write_transcript(
-            config_dir_path / "projects" / "p" / f"{session_id}.jsonl",
+            _transcript_path(config_dir_path, session_id),
             [_meta_record(session_id), _cwd_record(str(tmp_path), session_id=session_id)],
         )
     # No pid is alive in the stub, but ps must answer for our own pid to count as usable.
@@ -4379,7 +4574,7 @@ def test_build_report_config_dir_prefers_transcript_over_registry(tmp_path):
     dead_pid = _dead_pid()
     _write_registry_entry(registry_root / "sessions", dead_pid, sessionId="split-session")
     _write_transcript(
-        transcript_root / "projects" / "p" / "split-session.jsonl",
+        _transcript_path(transcript_root, "split-session"),
         [_meta_record("split-session"), _cwd_record(str(tmp_path), session_id="split-session")],
     )
     report = _mod.build_report(config_dirs=[registry_root, transcript_root], find_root=tmp_path / "home")
@@ -4395,7 +4590,7 @@ def test_build_report_subagent_only_transcript_sets_config_dir_and_last_activity
     registry_root = tmp_path / "registry-root"
     subagent_root = tmp_path / "subagent-root"
     _write_registry_entry(registry_root / "sessions", _dead_pid(), sessionId="split-session")
-    subagent_transcript = subagent_root / "projects" / "p" / "split-session" / "subagents" / "agent-1.jsonl"
+    subagent_transcript = _subagent_path(_transcript_path(subagent_root, "split-session"))
     _write_transcript(
         subagent_transcript, [_meta_record("split-session"), _cwd_record(str(tmp_path), session_id="split-session")],
     )
@@ -4418,7 +4613,7 @@ def test_build_report_config_dir_for_two_main_transcripts_is_the_later_scanned_r
     later_root = tmp_path / "root-a-scanned-last"
     for root in (earlier_root, later_root):
         _write_transcript(
-            root / "projects" / "p" / "shared-session.jsonl",
+            _transcript_path(root, "shared-session"),
             [_meta_record("shared-session"), _cwd_record(str(tmp_path), session_id="shared-session")],
         )
     report = _mod.build_report(
@@ -4491,7 +4686,7 @@ def test_main_json_stdout_is_pure_json_when_a_warning_is_emitted(tmp_path, monke
 
 def _write_session(config_dir_path: Path, session_id: str, cwd: str, *records: dict) -> Path:
     return _write_transcript(
-        config_dir_path / "projects" / "p" / f"{session_id}.jsonl",
+        _transcript_path(config_dir_path, session_id),
         [_cwd_record(cwd, session_id=session_id), *records],
     )
 
@@ -4595,7 +4790,7 @@ def test_details_for_a_live_session_skip_its_subagents_and_keep_the_other_facts(
         {"type": "assistant", "timestamp": "2024-03-01T10:00:00Z"},
     )
     _write_transcript(
-        config_dir_path / "projects" / "p" / "live" / "subagents" / "agent-1.jsonl",
+        _subagent_path(_transcript_path(config_dir_path, "live")),
         [_cwd_record(cwd, branch="subagent-branch")],
     )
     document = _scan_document(
@@ -4615,7 +4810,7 @@ def test_details_run_succeeds_on_a_damaged_transcript_and_nulls_only_its_branche
     _write_session(config_dir_path, "good", str(tmp_path))
     damaged = _write_session(config_dir_path, "torn", str(tmp_path))
     with damaged.open("ab") as fh:
-        fh.write(b'{"note":"\xff"}\n' + _record_line({"type": "assistant", "timestamp": 5}).encode() + b'\n{"type":')
+        fh.write(b'{"note":"\xff"}\n' + transcript_line({"type": "assistant", "timestamp": 5}).encode() + b'\n{"type":')
     sessions = _sessions_by_id(_scan_document([config_dir_path], tmp_path))
     assert sessions["torn"]["branches"] is None
     assert sessions["good"]["branches"] == [{"cwd": str(tmp_path), "git_branch": _DEFAULT_BRANCH}]
@@ -4626,11 +4821,11 @@ def test_details_branches_are_null_when_the_main_transcript_holds_no_parseable_r
     config_dir_path = tmp_path / "config"
     cwd = str(tmp_path)
     _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="s1", cwd=cwd)
-    main = config_dir_path / "projects" / "p" / "s1.jsonl"
+    main = _transcript_path(config_dir_path, "s1")
     main.parent.mkdir(parents=True)
     main.write_text('{"type":"user","cwd":')
     if has_subagent:
-        _write_transcript(main.parent / "s1" / "subagents" / "agent-1.jsonl", [_cwd_record(cwd)])
+        _write_transcript(_subagent_path(main), [_cwd_record(cwd)])
     assert _sessions_by_id(_scan_document([config_dir_path], tmp_path))["s1"]["branches"] is None
 
 
@@ -4638,7 +4833,7 @@ def test_details_branches_include_a_pair_only_a_subagent_holds(tmp_path):
     config_dir_path = tmp_path / "config"
     cwd = str(tmp_path)
     main = _write_session(config_dir_path, "s1", cwd)
-    _write_transcript(main.parent / "s1" / "subagents" / "agent-1.jsonl", [_cwd_record(cwd, branch="subagent-branch")])
+    _write_transcript(_subagent_path(main), [_cwd_record(cwd, branch="subagent-branch")])
     assert _sessions_by_id(_scan_document([config_dir_path], tmp_path))["s1"]["branches"] == [
         {"cwd": cwd, "git_branch": _DEFAULT_BRANCH}, {"cwd": cwd, "git_branch": "subagent-branch"},
     ]
@@ -4658,7 +4853,7 @@ def test_details_of_a_session_with_no_transcript_are_empty(tmp_path):
 def test_details_of_a_row_without_a_config_dir_read_the_transcripts_of_every_root(tmp_path):
     config_dir_path = tmp_path / "config"
     _write_lock(tmp_path / "home" / "proj" / ".claude" / "scheduled_tasks.lock", sessionId="s1", pid=_dead_pid())
-    empty = config_dir_path / "projects" / "p" / "s1.jsonl"
+    empty = _transcript_path(config_dir_path, "s1")
     empty.parent.mkdir(parents=True)
     empty.write_text("")
     session = _sessions_by_id(_scan_document([config_dir_path], tmp_path))["s1"]
@@ -4698,7 +4893,7 @@ def _write_dated_main(
     config_dir_path: Path, project: str, mtime: float, *, cwd: str, branch: str, title: str,
 ) -> Path:
     return _write_dated_transcript(
-        config_dir_path / "projects" / project / "s1.jsonl",
+        _transcript_path(config_dir_path, "s1", project=project),
         [_cwd_record(cwd, branch=branch, session_id="s1"), _title("custom-title", "customTitle", title)],
         mtime,
     )
@@ -4728,7 +4923,7 @@ def test_details_later_main_transcript_without_a_record_displaces_nothing(tmp_pa
     cwd = str(tmp_path)
     _write_registry_entry(config_dir_path / "sessions", _dead_pid(), sessionId="s1", cwd=cwd)
     _write_dated_main(config_dir_path, "p1", 100.0, cwd=cwd, branch="main", title="Readable")
-    empty = config_dir_path / "projects" / "p2" / "s1.jsonl"
+    empty = _transcript_path(config_dir_path, "s1", project="p2")
     empty.parent.mkdir(parents=True)
     empty.write_text("")
     session = _sessions_by_id(_scan_document([config_dir_path], tmp_path))["s1"]
@@ -4738,7 +4933,7 @@ def test_details_later_main_transcript_without_a_record_displaces_nothing(tmp_pa
 
 @pytest.mark.parametrize(
     "other_transcript",
-    ["projects/p/s1.jsonl", "projects/p/s1/subagents/agent-1.jsonl"],
+    [_transcript_path(Path(), "s1"), _subagent_path(_transcript_path(Path(), "s1"))],
     ids=["main", "subagent"],
 )
 def test_details_read_only_the_rows_config_dir_and_null_branches_for_what_is_left_out(tmp_path, other_transcript):
@@ -4760,7 +4955,7 @@ def test_details_transcript_shared_by_two_config_dirs_is_read_in_full_and_keeps_
     cwd = str(tmp_path)
     _write_session(first_root, "s1", cwd)
     second_root.mkdir()
-    (second_root / "projects").symlink_to(first_root / "projects")
+    _projects_dir(second_root).symlink_to(_projects_dir(first_root))
     _write_registry_entry(first_root / "sessions", _dead_pid(), sessionId="s1", cwd=cwd)
     _write_dated_end_record(first_root, 101, 900.0, session_id="s1")
     session = _sessions_by_id(_scan_document([first_root, second_root], tmp_path))["s1"]

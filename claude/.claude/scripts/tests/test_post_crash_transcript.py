@@ -3,10 +3,12 @@ from datetime import datetime
 
 import _post_crash_transcript as _reader
 import pytest
+from helpers import transcript_line
 
 from ._post_crash_helpers import (
     _DEFAULT_BRANCH,
     _DEFAULT_CWD,
+    _KEPT_NEIGHBOUR_CODE_POINTS,
     _bridge,
     _cwd_record,
     _digits_beyond_int_conversion_limit,
@@ -14,9 +16,11 @@ from ._post_crash_helpers import (
     _meta_record,
     _prompt,
     _record,
-    _record_line,
+    _subagent_path,
     _title,
     _too_deeply_nested_json,
+    _transcript_path,
+    _workflow_agent_path,
     _write_dated_transcript,
     _write_transcript,
 )
@@ -29,7 +33,7 @@ def _epoch(timestamp: str) -> float:
 def _facts_of(tmp_path, records: list[dict], *subagent_record_lists: list[dict]) -> _reader.ConversationFacts:
     main = _write_transcript(tmp_path / "s1.jsonl", records)
     subagents = [
-        _write_transcript(tmp_path / "s1" / "subagents" / f"agent-{index}.jsonl", subagent_records)
+        _write_transcript(_subagent_path(main, f"agent-{index}"), subagent_records)
         for index, subagent_records in enumerate(subagent_record_lists)
     ]
     return _reader.read_conversation_facts([main], subagents)
@@ -101,14 +105,26 @@ def test_read_transcript_head_only_non_utf8_line_has_no_record(tmp_path):
 
 def test_read_transcript_head_non_utf8_line_costs_only_that_line(tmp_path):
     path = tmp_path / "s1.jsonl"
-    path.write_bytes(b'{"note":"\xff"}\n' + _record_line(_cwd_record("/tmp/proj")).encode() + b"\n")
+    path.write_bytes(b'{"note":"\xff"}\n' + transcript_line(_cwd_record("/tmp/proj")).encode() + b"\n")
     assert _reader._read_transcript_head(path)[1] == "/tmp/proj"
 
 
 def test_read_transcript_head_too_deeply_nested_line_costs_only_that_line(tmp_path):
     path = tmp_path / "s1.jsonl"
-    path.write_text(_too_deeply_nested_json() + "\n" + _record_line(_cwd_record("/tmp/proj")) + "\n")
+    path.write_text(_too_deeply_nested_json() + "\n" + transcript_line(_cwd_record("/tmp/proj")) + "\n")
     assert _reader._read_transcript_head(path)[1] == "/tmp/proj"
+
+
+def test_both_readers_decode_raw_utf8_in_a_directory_and_a_title(tmp_path):
+    """JSON.stringify leaves non-ASCII text unescaped, unlike transcript_line."""
+    path = tmp_path / "s1.jsonl"
+    path.write_bytes(
+        '{"type":"attachment","cwd":"/work/dépôt","gitBranch":"main"}\n'
+        '{"type":"custom-title","customTitle":"Corrigé ✓"}\n'.encode()
+    )
+    assert _reader._read_transcript_head(path)[1] == "/work/dépôt"
+    facts = _reader.read_conversation_facts([path], [])
+    assert (facts.name, facts.branches) == ("Corrigé ✓", [("/work/dépôt", "main")])
 
 
 def test_read_transcript_head_oversized_integer_literal_skips_the_record_not_crash(tmp_path):
@@ -138,8 +154,9 @@ def test_read_transcript_head_only_oversized_integer_literals_reports_nothing_pa
 
 def test_scan_transcripts_main_file_present_sets_has_main_true(tmp_path):
     config_dir_path = tmp_path / "config"
-    proj = config_dir_path / "projects" / "any-project-dir-name"
-    _write_transcript(proj / "s1.jsonl", [_meta_record("s1"), _cwd_record("/tmp/proj", session_id="s1")])
+    _write_transcript(
+        _transcript_path(config_dir_path, "s1"), [_meta_record("s1"), _cwd_record("/tmp/proj", session_id="s1")],
+    )
     transcripts, _cwds, _files = _reader._scan_transcripts([config_dir_path])
     assert transcripts["s1"].has_main is True
     assert transcripts["s1"].cwd == "/tmp/proj"
@@ -147,8 +164,7 @@ def test_scan_transcripts_main_file_present_sets_has_main_true(tmp_path):
 
 def test_scan_transcripts_subagent_only_session_has_main_false(tmp_path):
     config_dir_path = tmp_path / "config"
-    proj = config_dir_path / "projects" / "any-project-dir-name"
-    _write_transcript(proj / "parent-id" / "subagents" / "agent-1.jsonl", [
+    _write_transcript(_subagent_path(_transcript_path(config_dir_path, "parent-id")), [
         _meta_record("agent-1"), _cwd_record("/tmp/proj/nested", session_id="agent-1"),
     ])
     transcripts, cwds, _files = _reader._scan_transcripts([config_dir_path])
@@ -159,9 +175,11 @@ def test_scan_transcripts_subagent_only_session_has_main_false(tmp_path):
 
 def test_scan_transcripts_harvests_cwd_from_both_main_and_subagent_files(tmp_path):
     config_dir_path = tmp_path / "config"
-    proj = config_dir_path / "projects" / "any-project-dir-name"
-    _write_transcript(proj / "s1.jsonl", [_meta_record("s1"), _cwd_record("/tmp/parent-proj", session_id="s1")])
-    _write_transcript(proj / "s1" / "subagents" / "agent-1.jsonl", [
+    main = _write_transcript(
+        _transcript_path(config_dir_path, "s1"),
+        [_meta_record("s1"), _cwd_record("/tmp/parent-proj", session_id="s1")],
+    )
+    _write_transcript(_subagent_path(main), [
         _meta_record("agent-1"), _cwd_record("/tmp/nested-worktree", session_id="agent-1"),
     ])
     _transcripts, cwds, _files = _reader._scan_transcripts([config_dir_path])
@@ -170,9 +188,8 @@ def test_scan_transcripts_harvests_cwd_from_both_main_and_subagent_files(tmp_pat
 
 def test_scan_transcripts_lists_files_that_hold_no_parseable_record(tmp_path):
     config_dir_path = tmp_path / "config"
-    proj = config_dir_path / "projects" / "p"
-    main = proj / "s1.jsonl"
-    subagent = proj / "s1" / "subagents" / "agent-1.jsonl"
+    main = _transcript_path(config_dir_path, "s1")
+    subagent = _subagent_path(main)
     subagent.parent.mkdir(parents=True)
     main.write_text("{torn")
     subagent.write_text("{torn")
@@ -185,7 +202,7 @@ def test_scan_transcripts_lists_files_that_hold_no_parseable_record(tmp_path):
 def test_scan_transcripts_lists_every_main_transcript_of_a_session_with_its_config_dir(tmp_path):
     first_root, second_root = tmp_path / "first", tmp_path / "second"
     mains = [
-        _write_transcript(root / "projects" / project / "s1.jsonl", [_cwd_record("/tmp/proj")])
+        _write_transcript(_transcript_path(root, "s1", project=project), [_cwd_record("/tmp/proj")])
         for root, project in ((first_root, "p1"), (first_root, "p2"), (second_root, "p1"))
     ]
     _transcripts, _cwds, files = _reader._scan_transcripts([first_root, second_root])
@@ -195,11 +212,9 @@ def test_scan_transcripts_lists_every_main_transcript_of_a_session_with_its_conf
 
 def test_scan_transcripts_lists_every_subagent_transcript_of_a_session(tmp_path):
     config_dir_path = tmp_path / "config"
+    main = _transcript_path(config_dir_path, "s1")
     subagents = [
-        _write_transcript(
-            config_dir_path / "projects" / "p" / "s1" / "subagents" / f"agent-{index}.jsonl",
-            [_cwd_record("/tmp/proj")],
-        )
+        _write_transcript(_subagent_path(main, f"agent-{index}"), [_cwd_record("/tmp/proj")])
         for index in (1, 2)
     ]
     _transcripts, _cwds, files = _reader._scan_transcripts([config_dir_path])
@@ -209,13 +224,9 @@ def test_scan_transcripts_lists_every_subagent_transcript_of_a_session(tmp_path)
 
 def test_scan_transcripts_lists_a_workflow_agent_transcript_for_the_facts_pass_only(tmp_path):
     config_dir_path = tmp_path / "config"
-    proj = config_dir_path / "projects" / "p"
-    session_dir = proj / "s1"
-    _write_dated_transcript(proj / "s1.jsonl", [_cwd_record("/tmp/main")], 100.0)
-    direct = _write_dated_transcript(session_dir / "subagents" / "agent-1.jsonl", [_cwd_record("/tmp/direct")], 200.0)
-    workflow = _write_dated_transcript(
-        session_dir / "subagents" / "workflows" / "wf_1" / "agent-2.jsonl", [_cwd_record("/tmp/workflow")], 300.0,
-    )
+    main = _write_dated_transcript(_transcript_path(config_dir_path, "s1"), [_cwd_record("/tmp/main")], 100.0)
+    direct = _write_dated_transcript(_subagent_path(main), [_cwd_record("/tmp/direct")], 200.0)
+    workflow = _write_dated_transcript(_workflow_agent_path(main, "agent-2"), [_cwd_record("/tmp/workflow")], 300.0)
     # A workflow directory also holds a journal, which is not a transcript.
     _write_dated_transcript(workflow.parent / "journal.jsonl", [_cwd_record("/tmp/journal")], 400.0)
     transcripts, cwds, files = _reader._scan_transcripts([config_dir_path])
@@ -228,7 +239,7 @@ def test_scan_transcripts_lists_a_workflow_agent_transcript_for_the_facts_pass_o
 
 def test_scan_transcripts_numeric_timestamp_on_the_first_cwd_record_does_not_crash(tmp_path):
     config_dir_path = tmp_path / "config"
-    _write_transcript(config_dir_path / "projects" / "p" / "s1.jsonl", [{"cwd": "/tmp/proj", "timestamp": 12}])
+    _write_transcript(_transcript_path(config_dir_path, "s1"), [{"cwd": "/tmp/proj", "timestamp": 12}])
     transcripts, _cwds, _files = _reader._scan_transcripts([config_dir_path])
     assert transcripts["s1"].first_seen_ts is None
     assert transcripts["s1"].cwd == "/tmp/proj"
@@ -241,11 +252,10 @@ def test_scan_transcripts_hostile_bytes_in_session_id_still_merges_main_and_suba
     site sanitized and the other didn't."""
     hostile_id = "s1\x1b]0;pwned\x07"
     config_dir_path = tmp_path / "config"
-    proj = config_dir_path / "projects" / "any-project-dir-name"
-    _write_transcript(proj / f"{hostile_id}.jsonl", [
+    main = _write_transcript(_transcript_path(config_dir_path, hostile_id), [
         _meta_record(hostile_id), _cwd_record("/tmp/parent-proj", session_id=hostile_id),
     ])
-    _write_transcript(proj / hostile_id / "subagents" / "agent-1.jsonl", [
+    _write_transcript(_subagent_path(main), [
         _meta_record("agent-1"), _cwd_record("/tmp/nested-worktree", session_id="agent-1"),
     ])
     transcripts, _cwds, _files = _reader._scan_transcripts([config_dir_path])
@@ -311,7 +321,7 @@ def test_facts_remote_control_id_is_the_last_non_empty_one_written(tmp_path, wri
     assert _facts_of(tmp_path, records).remote_control_id == expected_id
 
 
-def test_facts_strips_control_characters_and_surrogates_from_every_string_field(tmp_path):
+def test_facts_withholds_a_cwd_holding_control_characters_or_surrogates_and_strips_them_elsewhere(tmp_path):
     hostile = "a\x1b\x07\ud83db"
     facts = _facts_of(tmp_path, [
         _title("custom-title", "customTitle", hostile),
@@ -320,19 +330,18 @@ def test_facts_strips_control_characters_and_surrogates_from_every_string_field(
     ])
     assert facts.name == "ab"
     assert facts.remote_control_id == "ab"
-    assert facts.branches == [("/work/ab", "ab")]
+    assert facts.branches == [(None, "ab")]
 
 
 def test_facts_strips_c1_and_bidi_controls_from_the_name_only(tmp_path):
     controls = "\x80\x9f\u061c\u200e\u200f\u202a\u202e\u2066\u2069"
-    neighbours = "\xa0\u200d\u202f\u206a"
-    value = f"a{controls}b{neighbours}"
+    value = f"a{controls}b{_KEPT_NEIGHBOUR_CODE_POINTS}"
     facts = _facts_of(tmp_path, [
         _title("custom-title", "customTitle", value),
         _bridge(value),
         _located(cwd=f"/work/{value}", branch=value),
     ])
-    assert facts.name == f"ab{neighbours}"
+    assert facts.name == f"ab{_KEPT_NEIGHBOUR_CODE_POINTS}"
     assert facts.remote_control_id == value
     assert facts.branches == [(f"/work/{value}", value)]
 
@@ -454,7 +463,7 @@ _LATER_FACTS = [_located(branch="later"), _title("custom-title", "customTitle", 
 
 def _facts_around(tmp_path, damaged_line: bytes) -> _reader.ConversationFacts:
     path = tmp_path / "s1.jsonl"
-    lines = [_record_line(_prompt(_WORK_TIME)).encode(), damaged_line, *(_record_line(r).encode() for r in _LATER_FACTS)]
+    lines = [transcript_line(_prompt(_WORK_TIME)).encode(), damaged_line, *(transcript_line(r).encode() for r in _LATER_FACTS)]
     path.write_bytes(b"\n".join(lines) + b"\n")
     return _reader.read_conversation_facts([path], [])
 
@@ -469,20 +478,20 @@ def _facts_around(tmp_path, damaged_line: bytes) -> _reader.ConversationFacts:
         b"\x00\x00\x00",
         b'{"type":"user","promptSource":}',
         b'{"cwd":"/work/repo","gitBranch":"\xff"}',
-        _record_line(_record("user", promptSource="typed")).encode(),
-        _record_line(_record("assistant", timestamp="yesterday")).encode(),
-        _record_line(_record("assistant", timestamp=None)).encode(),
-        _record_line(_record("assistant", timestamp=1700000000)).encode(),
-        _record_line(_record("user", origin="human")).encode(),
-        _record_line(_record("user", origin={"kind": 1})).encode(),
-        _record_line(_record("user", promptSource=1)).encode(),
-        _record_line(_record(7, promptSource="typed")).encode(),
-        _record_line(_title("custom-title", "customTitle", 5)).encode(),
-        _record_line(_title("agent-name", "agentName", ["a"])).encode(),
-        _record_line(_title("ai-title", "aiTitle", {"a": 1})).encode(),
-        _record_line(_bridge(5)).encode(),
-        _record_line(_record("attachment", cwd=5)).encode(),
-        _record_line(_record("attachment", cwd="/work/repo", gitBranch=5)).encode(),
+        transcript_line(_record("user", promptSource="typed")).encode(),
+        transcript_line(_record("assistant", timestamp="yesterday")).encode(),
+        transcript_line(_record("assistant", timestamp=None)).encode(),
+        transcript_line(_record("assistant", timestamp=1700000000)).encode(),
+        transcript_line(_record("user", origin="human")).encode(),
+        transcript_line(_record("user", origin={"kind": 1})).encode(),
+        transcript_line(_record("user", promptSource=1)).encode(),
+        transcript_line(_record(7, promptSource="typed")).encode(),
+        transcript_line(_title("custom-title", "customTitle", 5)).encode(),
+        transcript_line(_title("agent-name", "agentName", ["a"])).encode(),
+        transcript_line(_title("ai-title", "aiTitle", {"a": 1})).encode(),
+        transcript_line(_bridge(5)).encode(),
+        transcript_line(_record("attachment", cwd=5)).encode(),
+        transcript_line(_record("attachment", cwd="/work/repo", gitBranch=5)).encode(),
     ],
     ids=[
         "torn", "array-line", "number-line", "null-line", "nul-bytes", "unparsable", "invalid-utf8",
@@ -504,10 +513,10 @@ def test_facts_damaged_line_costs_that_line_and_nulls_branches(tmp_path, damaged
     [
         b"",
         b"   ",
-        _record_line(_record("user", origin=None, promptSource=None)).encode(),
-        _record_line(_record("attachment", cwd="/work/repo", gitBranch=None, timestamp=None)).encode(),
-        _record_line(_title("custom-title", "customTitle", None)).encode(),
-        _record_line(_bridge(None)).encode(),
+        transcript_line(_record("user", origin=None, promptSource=None)).encode(),
+        transcript_line(_record("attachment", cwd="/work/repo", gitBranch=None, timestamp=None)).encode(),
+        transcript_line(_title("custom-title", "customTitle", None)).encode(),
+        transcript_line(_bridge(None)).encode(),
     ],
     ids=["blank", "spaces", "null-origin", "null-branch-and-time", "null-title", "null-bridge-id"],
 )
@@ -517,7 +526,7 @@ def test_facts_null_fields_and_blank_lines_are_not_damage(tmp_path, line):
 
 def test_facts_torn_last_line_keeps_earlier_facts(tmp_path):
     path = tmp_path / "s1.jsonl"
-    path.write_text(_record_line(_prompt(_WORK_TIME)) + "\n" + '{"type":"assistant","cwd":"/w')
+    path.write_text(transcript_line(_prompt(_WORK_TIME)) + "\n" + '{"type":"assistant","cwd":"/w')
     facts = _reader.read_conversation_facts([path], [])
     assert facts.branches is None
     assert facts.last_worked_at == _epoch(_WORK_TIME)
@@ -532,7 +541,7 @@ def test_facts_read_error_partway_nulls_branches_and_keeps_earlier_facts(tmp_pat
             return False
 
         def __iter__(self):
-            yield _record_line(_prompt(_WORK_TIME)).encode() + b"\n"
+            yield transcript_line(_prompt(_WORK_TIME)).encode() + b"\n"
             raise OSError("read failed")
 
     monkeypatch.setattr(_reader, "open", lambda *args, **kwargs: _FailingRead(), raising=False)

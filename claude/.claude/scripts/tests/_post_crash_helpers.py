@@ -1,13 +1,15 @@
 """Synthetic input builders shared by the post-crash-sessions test files."""
-import json
 import os
 import sys
 from pathlib import Path
 
 import pytest
+from helpers import transcript_line
 
 _DEFAULT_CWD = "/work/repo"
 _DEFAULT_BRANCH = "main"
+# Code points next to the stripped C1 and bidi ranges, which stripping must keep.
+_KEPT_NEIGHBOUR_CODE_POINTS = "\xa0\u200d\u202f\u206a"
 
 
 def _digits_beyond_int_conversion_limit() -> str:
@@ -26,14 +28,25 @@ def _too_deeply_nested_json() -> str:
     return '{"a":' * depth + "1" + "}" * depth
 
 
-def _record_line(record: dict) -> str:
-    """One transcript line in the compact JSON form Claude Code writes."""
-    return json.dumps(record, separators=(",", ":"))
+def _projects_dir(config_dir_path: Path) -> Path:
+    return config_dir_path / "projects"
+
+
+def _transcript_path(config_dir_path: Path, session_id: str, *, project: str = "any-project-dir-name") -> Path:
+    return _projects_dir(config_dir_path) / project / f"{session_id}.jsonl"
+
+
+def _subagent_path(main_transcript: Path, name: str = "agent-1") -> Path:
+    return main_transcript.with_suffix("") / "subagents" / f"{name}.jsonl"
+
+
+def _workflow_agent_path(main_transcript: Path, name: str) -> Path:
+    return _subagent_path(main_transcript).parent / "workflows" / "wf_1" / f"{name}.jsonl"
 
 
 def _write_transcript(path: Path, records: list[dict]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(_record_line(r) for r in records) + "\n")
+    path.write_text("\n".join(transcript_line(r) for r in records) + "\n")
     return path
 
 

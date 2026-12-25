@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """post-crash-sessions.py — enumerate Claude Code sessions orphaned by an
-unclean shutdown and print a resume command for each one that is recoverable.
+unclean shutdown and print resume commands for recoverable ones.
 
 Read-only, always: writes no file, creates no directory, emits only to
 stdout/stderr. Five evidence sources are cross-referenced per session id:
@@ -93,9 +93,12 @@ from _post_crash_transcript import (
     ConversationFacts,
     TranscriptFiles,
     TranscriptInfo,
+    _exact_path_or_none,
     _safe_mtime,
+    _sanitize_for_display,
     _sanitize_for_terminal,
     _scan_transcripts,
+    _string_or_none,
     read_conversation_facts,
 )
 
@@ -492,7 +495,7 @@ def _proc_starttime_ticks(pid: int, *, proc_root: Path = Path("/proc")) -> int |
     or unreadable file, or a line shorter than expected, yields None
     (indeterminate) rather than raising."""
     try:
-        text = (proc_root / str(pid) / "stat").read_text()
+        text = (proc_root / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     fields = text.rpartition(")")[2].split()
@@ -698,7 +701,7 @@ def _read_registry(config_dirs: list[Path]) -> tuple[list[RegistryEntry], list[P
             entries.append(RegistryEntry(
                 session_id=session_id, pid=pid,
                 proc_start=data.get("procStart"),
-                cwd=_sanitize_for_terminal(data.get("cwd")), status=data.get("status"),
+                cwd=_string_or_none(data.get("cwd")), status=data.get("status"),
                 started_at=_ms_to_seconds(data.get("startedAt")),
                 updated_at=_ms_to_seconds(data.get("updatedAt")),
                 version=_sanitize_for_terminal(data.get("version")), mtime=_safe_mtime(path), path=path,
@@ -780,7 +783,8 @@ def _find_scheduled_task_locks(
                 ")", "-prune",
                 "-o", "-type", "f", "-name", "scheduled_tasks.lock", "-print",
             ],
-            capture_output=True, text=True, timeout=timeout_seconds,
+            # A path is bytes: surrogateescape keeps one that is not valid text openable.
+            capture_output=True, text=True, errors="surrogateescape", timeout=timeout_seconds,
         )
     except subprocess.TimeoutExpired:
         return [], True, time.monotonic() - started
@@ -819,7 +823,7 @@ def _read_lookup_entries(
             continue
         try:
             lines = path.read_text().splitlines()
-        except OSError:
+        except (OSError, ValueError):
             continue
         if not lines:
             continue
@@ -1660,7 +1664,8 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
         lines.append(f"scheduled_tasks.lock filesystem sweep completed in {report.find_elapsed_seconds:.1f}s.")
     if report.version_drift:
         lines.append(
-            f"NOTE: registry format not validated for CLI version(s): {', '.join(report.version_drift)} "
+            "NOTE: registry format not validated for CLI version(s): "
+            f"{', '.join(map(_sanitize_for_display, report.version_drift))} "
             "— fields are read defensively but may be incomplete."
         )
     if report.unparsed_registry or report.unparsed_lock:
@@ -1683,12 +1688,12 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
     account_labels = _account_ordinal_map(report.config_dirs) if len(report.config_dirs) > 1 else {}
 
     def sid_of(value: str) -> str:
-        return _assign_ordinal(value, session_map, "session") if redact else value
+        return _assign_ordinal(value, session_map, "session") if redact else _sanitize_for_display(value)
 
     def cwd_of(value: str | None) -> str | None:
         if value is None:
             return None
-        return _assign_ordinal(value, cwd_map, "project") if redact else value
+        return _assign_ordinal(value, cwd_map, "project") if redact else _sanitize_for_display(value)
 
     def account_of(config_dir: Path | None) -> str | None:
         if config_dir is None:
@@ -1696,9 +1701,7 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
         return account_labels.get(str(config_dir.resolve()))
 
     def render_resume_section(class_key: str, title: str) -> None:
-        """Shared layout for Resumable, Possible-crash, and Transcript-only: all are rows with a
-        real resume command, so they share the resume-command line, cwd-missing
-        warning, meta line, and detail line."""
+        """Shared layout for Resumable, Possible-crash, and Transcript-only rows."""
         rows = sorted(
             (r for r in report.rows if r.classification == class_key),
             key=lambda r: r.last_activity or 0.0, reverse=True,
@@ -1710,17 +1713,25 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
         for row in rows:
             cwd_display = cwd_of(row.cwd)
             sid_display = sid_of(row.session_id)
-            # shlex.quote: this line is meant to be copy-pasted straight into a shell, and cwd/session_id
+            # A command built from a stripped path or id would not name the recorded one.
+            command_would_differ = not redact and (cwd_display, sid_display) != (row.cwd, row.session_id)
+            # shlex.quote: a command line here is meant to be copy-pasted straight into a shell, and cwd/session_id
             # both trace back to locally-readable but not fully trusted strings (a git branch name, a
             # directory name) — quoting turns even a crafted value into an inert argument, not a second command.
-            if cwd_display:
+            if command_would_differ:
+                location = f" ({cwd_display})" if cwd_display else ""
+                lines.append(
+                    f"session {sid_display}{location}: no resume command — this report strips characters in its path "
+                    "or id that are unsafe to print."
+                )
+            elif cwd_display:
                 lines.append(f"cd {shlex.quote(cwd_display)} && claude --resume {shlex.quote(sid_display)}")
-                if row.cwd_missing:
-                    lines.append("  WARNING: this directory no longer exists on disk — resuming will fail.")
             else:
                 lines.append(
                     f"claude --resume {shlex.quote(sid_display)}  # cwd unknown — resuming from this directory may fail"
                 )
+            if row.cwd_missing:
+                lines.append("  WARNING: this directory no longer exists on disk — resuming will fail.")
             meta = []
             account_label = account_of(row.config_dir)
             if account_label:
@@ -1729,10 +1740,10 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
             if now is not None and row.last_activity is not None and row.last_activity <= now:
                 meta.append(_fmt_age(now - row.last_activity))
             if not redact and row.git_branch:
-                meta.append(f"branch {row.git_branch}")
+                meta.append(f"branch {_sanitize_for_display(row.git_branch)}")
             meta.append(f"{row.entry_count} underlying entr{'y' if row.entry_count == 1 else 'ies'}")
             lines.append("  " + ", ".join(meta))
-            lines.append(f"  {row.detail}")
+            lines.append(f"  {_sanitize_for_display(row.detail)}")
         lines.append("")
 
     render_resume_section(CLASS_RESUMABLE, "Resumable")
@@ -1763,7 +1774,7 @@ def render_report(report: Report, *, redact: bool, config_dirs_explicit: bool = 
             location = f" ({cwd_display})" if cwd_display else ""
             account_label = account_of(row.config_dir)
             account_tag = f" [{account_label}]" if account_label else ""
-            lines.append(f"session {sid_display}{location}{account_tag}: {row.detail}")
+            lines.append(f"session {sid_display}{location}{account_tag}: {_sanitize_for_display(row.detail)}")
         lines.append("")
 
     if report.legacy_bare_pid_dead:
@@ -1854,8 +1865,8 @@ def render_json(report: Report, *, crash_window_seconds: float, now: float) -> s
             "session_id": row.session_id,
             "classification": row.classification,
             "evidence_sources": list(row.evidence_sources),
-            "cwd": row.cwd,
-            "cwd_missing": row.cwd_missing,
+            "cwd": (emitted_cwd := _exact_path_or_none(row.cwd)),
+            "cwd_missing": emitted_cwd is not None and row.cwd_missing,
             "config_dir": str(row.config_dir.resolve()) if row.config_dir is not None else None,
             "git_branch": row.git_branch,
             "last_activity": row.last_activity,
@@ -1903,8 +1914,8 @@ def _declared_config_dirs() -> list[Path]:
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Enumerate Claude Code sessions orphaned by an unclean shutdown and print a resume "
-            "command for each one that is recoverable. Read-only: writes nothing, ever."
+            "Enumerate Claude Code sessions orphaned by an unclean shutdown and print resume "
+            "commands for recoverable ones. Read-only: writes nothing, ever."
         ),
     )
     parser.add_argument(

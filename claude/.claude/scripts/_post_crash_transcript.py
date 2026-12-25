@@ -20,8 +20,8 @@ _SUBAGENT_SUBDIR = "subagents"
 _TITLE_FIELDS = {"custom-title": "customTitle", "agent-name": "agentName", "ai-title": "aiTitle"}
 _REMOTE_CONTROL_TYPE = "bridge-session"
 
-# C1 controls and the Unicode Bidi_Control characters, which can act on a terminal or reorder a displayed title.
-_TITLE_DELETIONS = dict.fromkeys(
+# C1 controls and the Unicode Bidi_Control characters, which can act on a terminal or reorder displayed text.
+_C1_AND_BIDI_DELETIONS = dict.fromkeys(
     [*range(0x80, 0xA0), 0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)]
 )
 
@@ -64,7 +64,7 @@ class TranscriptFiles:
     subagents: list[TranscriptFile] = field(default_factory=list)
 
     def under(self, config_dir: Path | None) -> tuple[list[Path], list[Path], bool]:
-        """config_dir must be resolved. The flag is True when a transcript is left out."""
+        """config_dir must be resolved."""
         mains = [file.path for file in self.mains if config_dir is None or file.config_dir == config_dir]
         subagents = [file.path for file in self.subagents if config_dir is None or file.config_dir == config_dir]
         selected = {*mains, *subagents}
@@ -77,7 +77,7 @@ class TranscriptFiles:
 
 
 class BranchLocation(NamedTuple):
-    cwd: str
+    cwd: str | None
     git_branch: str | None
 
 
@@ -106,9 +106,19 @@ def _sanitize_for_terminal(value) -> str | None:
     return "".join(ch for ch in value if ord(ch) >= 0x20 and ch != "\x7f" and not "\ud800" <= ch <= "\udfff")
 
 
-def _sanitize_title(value: str | None) -> str | None:
+def _sanitize_for_display(value: str | None) -> str | None:
     sanitized = _sanitize_for_terminal(value)
-    return None if sanitized is None else sanitized.translate(_TITLE_DELETIONS)
+    return None if sanitized is None else sanitized.translate(_C1_AND_BIDI_DELETIONS)
+
+
+def _string_or_none(value) -> str | None:
+    """The value is unstripped, so it names the recorded path exactly."""
+    return value if isinstance(value, str) else None
+
+
+def _exact_path_or_none(path: str | None) -> str | None:
+    """For a path a program or shell reads: a stripped one would name a different directory, so it is withheld."""
+    return path if _sanitize_for_terminal(path) == path else None
 
 
 def _parse_iso_ts(raw) -> float | None:
@@ -150,8 +160,7 @@ def _max_optional_float(a: float | None, b: float | None) -> float | None:
 def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, str | None]:
     """Extracts only cwd, gitBranch, and timestamp — sessionId is taken from the
     filename stem (this toolkit's existing convention: transcript-analysis.py
-    treats jsonl.stem as the canonical session id throughout). message,
-    content, and toolUseResult are never bound to a variable.
+    treats jsonl.stem as the canonical session id throughout).
 
     Returns (any_record_parsed, cwd, git_branch, timestamp).
     """
@@ -166,7 +175,6 @@ def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, st
     timestamp: str | None = None
     try:
         with open(jsonl, "rb") as fh:
-            # Any number of records can precede the first cwd-bearing one.
             for raw in fh:
                 try:
                     rec = json.loads(raw.decode("utf-8"))
@@ -174,7 +182,7 @@ def _read_transcript_head(jsonl: Path) -> tuple[bool, str | None, str | None, st
                     continue
                 any_parsed = True
                 if isinstance(rec, dict) and "cwd" in rec:
-                    cwd = _sanitize_for_terminal(rec.get("cwd"))
+                    cwd = _string_or_none(rec.get("cwd"))
                     git_branch = _sanitize_for_terminal(rec.get("gitBranch"))
                     timestamp = rec.get("timestamp")
                     break
@@ -326,19 +334,19 @@ class _FactCollector:
         except (ValueError, RecursionError):
             self.partly_read = True
             return
-        # Only a pair the record itself holds is remembered: a lone match can sit in a nested object.
+        # A line's only cwd and gitBranch pair can sit in a nested object.
         if location is not None and isinstance(record.get("cwd"), str) and isinstance(record.get("gitBranch"), str):
             self.seen_locations.add(location)
 
     def _add(self, record: dict, *, is_main: bool) -> None:
         """Every field is checked before any fact is kept."""
-        cwd = _sanitize_for_terminal(_string_field(record, "cwd"))
+        recorded_cwd = _string_field(record, "cwd")
         git_branch = _sanitize_for_terminal(_string_field(record, "gitBranch"))
         if is_main:
             record_type = _string_field(record, "type")
             title = None
             if record_type in _TITLE_FIELDS:
-                title = _sanitize_title(_string_field(record, _TITLE_FIELDS[record_type]))
+                title = _sanitize_for_display(_string_field(record, _TITLE_FIELDS[record_type]))
             remote_control_id = None
             if record_type == _REMOTE_CONTROL_TYPE:
                 remote_control_id = _sanitize_for_terminal(_string_field(record, "bridgeSessionId"))
@@ -348,8 +356,8 @@ class _FactCollector:
             # Claude Code also writes an empty id, which names no conversation.
             if remote_control_id:
                 self.remote_control_id = remote_control_id
-        if cwd is not None:
-            self.file_branches.setdefault(BranchLocation(cwd, git_branch))
+        if recorded_cwd is not None:
+            self.file_branches.setdefault(BranchLocation(_exact_path_or_none(recorded_cwd), git_branch))
 
     def facts(self, branches: list[BranchLocation]) -> ConversationFacts:
         return ConversationFacts(
