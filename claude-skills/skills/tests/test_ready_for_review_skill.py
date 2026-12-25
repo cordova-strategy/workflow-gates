@@ -371,7 +371,7 @@ _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES: dict[str, tuple[str, str]] = {
     ),
     _STEP8_CREATE_CLAUSE_KEY: (
         _READY_FOR_REVIEW_STEP8_HEADING,
-        "Skip if PR found in step 1. Halt if no remote tracking — \"Branch is not pushed. Push with "
+        "Skip if PR found in step 1 or open in step 7. Halt if no remote tracking — \"Branch is not pushed. Push with "
         "`git push -u origin <branch>` then re-run.\" "
         "The body is step 5's file; this step composes none of its own. Compose a one-line summary of what "
         "the change does, leaving out the `<TICKET-ID>`, which the script prepends. "
@@ -932,6 +932,18 @@ class TestReadyForReviewCompletionMarkerHaltStepList:
 
 
 _READY_FOR_REVIEW_COMPLETION_HEADING = "## Completion"
+
+
+def test_completion_signals_ready_only_after_a_written_record() -> None:
+    pinned_text = (
+        "Summarize for the user, then signal the branch ready for human review only if "
+        f"`{_run_script.State.RECORD}` is `{_run_script.Event.WRITTEN}`:"
+    )
+    _assert_pinned_clause_right_bounded(
+        pinned_text,
+        _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_COMPLETION_HEADING),
+        context="ready-for-review/SKILL.md: Completion no longer signals ready only on a written record",
+    )
 
 
 def test_session_id_redaction_present_at_every_check_output_site() -> None:
