@@ -60,8 +60,17 @@ Each member below lets shfmt's tree show the gates a command other than the one 
   - `$'EOF\n'` is not a member, because shfmt shows at most more than bash runs.
 - **A heredoc inside a backtick substitution.** bash binds a heredoc to the substitution its redirect sits in and ends a backtick substitution by a raw-text scan at the next bare backtick, where shfmt ends it by its parse. Examples: a substitution that closes on its heredoc's opener line, as in `` x=`: <<EOF` ``, a quoted delimiter that is itself a command line, and a backtick body holding a bare backtick.
 - **An extglob pattern holding `${ cmd; }` or `${| cmd; }`,** which only bash 5.3 has and the strict check's markers do not name.
-- **Standard input fed to a command interpreter.** A heredoc or a `<( )` fed directly to a shell, `source`, `.` or `eval`, as in `bash <<'EOF'`. A hand-off across statements, as in `exec 3<<'EOF'` then `bash <&3`. An interpreter other than a shell that runs its input as commands, as in `make -f -`.
-- **The backslash-newline hides.** A continuation that splits a heredoc terminator and a later literal one closes it. A heredoc body whose first line is a lone backslash. A comment ending in a backslash on a heredoc's opener line. A continuation that splits a quoted heredoc terminator or a single-quoted word inside backticks. `$\<LF>(`, as in `"$\<LF>(git push)"`. `$\<LF>` before a quoted part of a flag, as in `git commit -$\<LF>'F' /dirty.md`: the words show `-$F` where bash passes `-F`. A trailing comment ending in a backslash, as in `cd /x # c \<LF>git push`, hides from none of the three redaction gates, because shfmt reads its two lines as one command and the gates still see the next line's flag. `require-worktree-for-git-writes.sh` does not parse with shfmt yet, and the shape would hide from it once a later change migrates it.
+- **Standard input fed to a command interpreter.**
+  - A heredoc or a `<( )` fed directly to a shell, `source`, `.` or `eval`, as in `bash <<'EOF'`.
+  - A hand-off across statements, as in `exec 3<<'EOF'` then `bash <&3`.
+  - An interpreter other than a shell that runs its input as commands, as in `make -f -`.
+- **The backslash-newline hides.**
+  - A continuation that splits a heredoc terminator and a later literal one closes it.
+  - A heredoc body whose first line is a lone backslash.
+  - A comment ending in a backslash on a heredoc's opener line.
+  - A continuation that splits a quoted heredoc terminator or a single-quoted word inside backticks.
+  - `$\<LF>(`, as in `"$\<LF>(git push)"`.
+  - `$\<LF>` before a quoted part of a flag, as in `git commit -$\<LF>'F' /dirty.md`: the words show `-$F` where bash passes `-F`.
 - **A flush `#`.** shfmt reads a `#` that begins with no whitespace after the end of a word part, such as a quote, an expansion, an extglob pattern or an array literal's closing paren, as a comment, where bash keeps it in the word. In shfmt's tree the `Comment`'s `Hash` offset then equals the preceding node's end offset.
   - The rule is the mechanism, and its triggers are examples. A newly found trigger is a member already and needs only an entry in the fixture list.
   - shfmt's comment takes the rest of the line out of the tree, later commands and flags included, and bash runs what follows. Triggers seen: inside `( )`, `$( )`, `<( )`, backticks and a `case` arm, in an array literal, after an extglob pattern's closing `)`, and after the `)` that closes an array literal.
@@ -69,7 +78,9 @@ Each member below lets shfmt's tree show the gates a command other than the one 
 
 Two joins differ from bash without hiding anything and are not members: `$\<LF>$` and `$\<LF>#`. The module keeps `$$` and `$#` as written while bash expands them, so the gates read the word as needing expansion, an over-deny. Shapes that hide only under a bash below the repo's 5.2 floor are not members either.
 
-`claude/.claude/hooks/tests/_shell_syntax_tree_runners.py` lists the members as `UNGUARDED_DIVERGENCE_FIXTURES`, each with a committed pin on shfmt's reading of it. No committed case runs a member under bash, so each member's bash side rests on one-time observations on bash 5.3.
+A trailing comment ending in a backslash, as in `cd /x # c \<LF>git push`, is a backslash-newline member that hides from none of the three redaction gates, because shfmt reads its two lines as one command and the gates still see the next line's flag. `require-worktree-for-git-writes.sh` does not parse with shfmt yet, and the shape would hide from it once a later change migrates it.
+
+`claude/.claude/hooks/tests/_shell_syntax_tree_runners.py` lists the members as `UNGUARDED_DIVERGENCE_FIXTURES`, each with a committed pin on shfmt's reading of it. A committed case runs every member except two under the real bash. Each case checks that bash makes the flag-and-path call, and the 11 flush-comment members also get a spaced-form control that bash reads as a comment. The one exception to the call is the member whose delimiter is quoted in a non-last part: its case checks that bash makes no such call, with a control that does make it under an unquoted delimiter. The two members no case runs under bash are the extglob member, which needs the `${ }` form only bash 5.3 has, and the member fed to `make`, which runs in another program. Their bash side rests on one-time observations, on bash 5.3.20 for the extglob member and on 5.3.20 and 3.2.57 for the `make` one.
 
 Which members are a regression against the `xargs` and `shlex` tokenizers, and the decision this record makes for each group:
 
@@ -139,7 +150,12 @@ A parse that fails or that the cap kills denies, and a parse that finishes is sc
 
 ## Time of one `deny-private-project-refs.sh` fire
 
-A command over 65,536 bytes denies as status 7, the parse cap, and `docs/hooks.md` § "Gate deadlock recovery" has the status 7 item. `deny-private-project-refs.sh` parses the whole command once for each surface it gates, so a command near that cap that chains `git commit`, `gh pr create`, `gh issue create` and a mutating `gh api` pays for four parses. On one machine such a command took up to about 14 seconds, and some fires under heavy load denied. The 14-second figure was a timed run of a synthetic near-cap command through the gate on one macOS machine under heavy load, and the measurement script was scratch and is not kept in the repo. The gate's registration sets a 60-second `timeout`, so a fire that long can finish under Claude Code. On Claude Code 2.1.295 or later, a fire past 60 seconds blocks the command. On a Claude Code below that floor, such a fire may allow the command instead, which is unverified. Under Cursor, a fire that long can finish only in an install that carries the key, and that Cursor honors an entry that long is unverified, as `docs/cursor-adapter.md` § "Limitations" records. The way through a deny is to run each gated command in its own Bash call.
+When a command that chains `git commit`, `gh pr create`, `gh issue create` and a mutating `gh api` near the 65,536-byte parse cap is denied, the way through is to run each gated command in its own Bash call. `deny-private-project-refs.sh` parses the whole command once for each surface it gates, so such a command pays for four parses. A command over that cap denies as status 7, the parse cap, and `docs/hooks.md` § "Gate deadlock recovery" has the status 7 item.
+
+On one machine such a command took up to about 14 seconds, and some fires under heavy load denied. The 14-second figure was a timed run of a synthetic near-cap command through the gate on one macOS machine under heavy load, and the measurement script was scratch and is not kept in the repo. The gate's registration sets a 60-second `timeout`, so a fire that long can finish under Claude Code. Under Cursor, a fire that long can finish only in an install that carries the key, and that Cursor honors an entry that long is unverified, as `docs/cursor-adapter.md` § "Limitations" records. Under Claude Code, a fire past 60 seconds ends in one of two ways:
+
+- On Claude Code 2.1.295 or later, the command is blocked.
+- On a Claude Code below that floor, the command may be allowed instead, which is unverified.
 
 The acceptance stands on the shape: a cooperative agent does not write a near-cap command that chains all four. Parsing once for each fire would reverse it, and how much of the fire that would save is not known. `deny-pii-in-commits.sh` and `deny-escaped-backticks-in-pr-body.sh` keep the default timeout, and no fire of either on a near-cap command was timed. The PII gate forks for each fragment of every Bash command.
 

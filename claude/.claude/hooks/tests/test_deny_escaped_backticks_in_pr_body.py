@@ -46,7 +46,7 @@ from ._shell_parse_expectations import (
     TREE_WITHOUT_A_COMMAND,
     UNRECOGNIZED_TREE_CLAUSE,
     assert_unexpanded_path_reason,
-    copy_lib_without_module,
+    copy_hook_beside_lib,
     could_not_be_checked_lead,
     could_not_be_tokenized_lead,
     failing_parse_stage_setup,
@@ -59,7 +59,6 @@ from ._shell_parse_expectations import (
     run_hook_reason_for_raw_payload,
     unlisted_status_clause,
 )
-from ._shell_syntax_tree_runners import MODULE_PATH
 from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
 
 DENY_ESCAPED_BACKTICKS_HOOK = HOOKS_DIR / "deny-escaped-backticks-in-pr-body.sh"
@@ -437,15 +436,6 @@ class TestDenyEscapedBackticksInPrBody:
         assert MODULE_OR_AWK_FAULT_CLAUSE in reason
         assert TOOL_FAULT_SENTENCE in reason
 
-    def _hook_copy(self, tmp_path, *, module_source: str | None):
-        """A copy of the gate and the files it sources, beside `module_source` as the projection module when given."""
-        hooks_copy = tmp_path / "hooks-copy"
-        copy_lib_without_module(hooks_copy)
-        shutil.copy(DENY_ESCAPED_BACKTICKS_HOOK, hooks_copy / DENY_ESCAPED_BACKTICKS_HOOK.name)
-        if module_source is not None:
-            (hooks_copy / MODULE_PATH.name).write_text(module_source)
-        return hooks_copy / DENY_ESCAPED_BACKTICKS_HOOK.name
-
     @pytest.mark.parametrize(
         ("failing_stage", "clause_of_the_stage_that_ran"),
         [("shfmt", INVALID_BASH_CLAUSE), ("python3", unlisted_status_clause(1)), ("module", unlisted_status_clause(1))],
@@ -455,7 +445,7 @@ class TestDenyEscapedBackticksInPrBody:
         path, module_source = failing_parse_stage_setup(failing_stage, tmp_path / "stubs")
         hook = DENY_ESCAPED_BACKTICKS_HOOK
         if module_source is not None:
-            hook = self._hook_copy(tmp_path, module_source=module_source)
+            hook = copy_hook_beside_lib(tmp_path / "hooks-copy", DENY_ESCAPED_BACKTICKS_HOOK, module_source=module_source)
 
         result = subprocess.run(
             [str(hook)],
@@ -669,7 +659,7 @@ class TestDenyEscapedBackticksInPrBody:
     )
     def test_module_not_linked_denies(self, tmp_path, command):
         """With the projection module missing from the hooks directory, every command the gate parses denies."""
-        hook_copy = self._hook_copy(tmp_path, module_source=None)
+        hook_copy = copy_hook_beside_lib(tmp_path / "hooks-copy", DENY_ESCAPED_BACKTICKS_HOOK, module_source=None)
 
         reason = run_hook_reason(hook_copy, bash_input(command))
 

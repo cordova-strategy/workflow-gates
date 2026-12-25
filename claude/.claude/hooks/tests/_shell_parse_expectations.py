@@ -20,7 +20,14 @@ from helpers import (
     write_stub_shfmt,
 )
 
-from ._shell_syntax_tree_runners import call_expr, file_tree, stmt, tree_json
+from ._shell_syntax_tree_runners import (
+    MODULE_PATH,
+    PRINTED_EXPANSION_PLACEHOLDER,
+    call_expr,
+    file_tree,
+    stmt,
+    tree_json,
+)
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 INVALID_BASH_CLAUSE = (
@@ -99,9 +106,6 @@ def no_command_words_lead(surface: str) -> str:
     return f"The command text mentions {surface} and could not be checked"
 
 
-# shell-syntax-tree.py prints this text, so it is spelled out here and not imported from the module.
-PRINTED_EXPANSION_PLACEHOLDER = "$(expansion)"
-
 # The flags each source-path extractor reads, as the deny reasons name them.
 GH_BODY_SOURCE_FLAGS = "--body-file/--template/-F/-T"
 GIT_COMMIT_MESSAGE_SOURCE_FLAGS = "-F/--file"
@@ -156,6 +160,29 @@ def copy_lib_without_module(destination: Path) -> Path:
     for name in LIB_AND_CONFIG_FILE_NAMES:
         shutil.copy(HOOKS_DIR / name, destination / name)
     return destination / "_lib.sh"
+
+
+def copy_lib_with_module(destination: Path) -> Path:
+    """Copy LIB_AND_CONFIG_FILE_NAMES and shell-syntax-tree.py into the new directory `destination`.
+
+    Returns the copied _lib.sh.
+    """
+    lib_copy = copy_lib_without_module(destination)
+    shutil.copy(MODULE_PATH, destination / MODULE_PATH.name)
+    return lib_copy
+
+
+def copy_hook_beside_lib(destination: Path, hook: Path, *, module_source: str | None) -> Path:
+    """Copy `hook` and the files it sources into the new directory `destination`.
+
+    A `module_source` is written there as the projection module, and none leaves the module out.
+    Returns the copied hook.
+    """
+    copy_lib_without_module(destination)
+    shutil.copy(hook, destination / hook.name)
+    if module_source is not None:
+        (destination / MODULE_PATH.name).write_text(module_source)
+    return destination / hook.name
 
 
 def locale_that_counts_characters() -> str:

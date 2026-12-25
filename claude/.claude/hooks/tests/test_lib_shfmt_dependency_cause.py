@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    BASH_PATH,
     HOOKS_DIR,
     REPO_ROOT,
     assert_cap_engaged,
@@ -24,7 +23,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
-from ._lib_sh_helpers import _LIB_SH
+from ._lib_sh_helpers import _LIB_SH, run_bash_after_sourcing
 from ._shell_parse_expectations import (
     BELOW_FLOOR_CLAUSE,
     CAP_KILL_STATUSES,
@@ -47,9 +46,6 @@ from ._shell_parse_expectations import (
 )
 from ._shell_syntax_tree_runners import COMMAND_HOLDING_TYPES, MODULE_PATH, iter_objects, run_shfmt, shell_syntax_tree
 from .test_shell_dialect import _read_text, _shipped_shell_files
-
-# Bounds a hung local bash run; no vendor value applies.
-_BASH_RUN_TIMEOUT_SECONDS = 60
 
 # The statuses the probe and the check return, spelled out here and not read from _lib.sh.
 _NO_SHFMT_STATUS = 6
@@ -75,13 +71,11 @@ def _run_lib(
     tmp_path: Path, script: str, *args: str, path: str | None = None, lib_path: Path = _LIB_SH
 ) -> subprocess.CompletedProcess[str]:
     """Source `lib_path`, then run `script` with `args` as its positional parameters, under PATH `path`."""
-    return subprocess.run(
-        [BASH_PATH, "-c", f'. "$1"\nshift\n{script}', "_", str(lib_path), *args],
-        capture_output=True,
-        text=True,
-        check=False,
+    return run_bash_after_sourcing(
+        lib_path,
+        script,
+        *args,
         env={"PATH": os.environ["PATH"] if path is None else path, "HOME": str(tmp_path)},
-        timeout=_BASH_RUN_TIMEOUT_SECONDS,
     )
 
 
@@ -529,7 +523,10 @@ def _files_naming_a_shfmt_check(texts_by_path: dict[str, str]) -> set[str]:
 
 
 class TestNoGateConsultsTheFloorOrTheProbe:
-    """A gate that denied on status 9 or 10 would deny every command on a build the strict check accepts (Design item 12)."""
+    """A gate that denied on status 9 or 10 would deny every command on a build the strict check accepts.
+
+    See `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` § "One place diagnoses the parse path".
+    """
 
     def test_only_install_sh_and_the_session_start_check_call_the_floor_the_probe_or_the_shared_check(self) -> None:
         texts_by_path = {path: _read_text(path) for path in _shipped_shell_files()}

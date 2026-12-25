@@ -33,7 +33,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
-from ._lib_sh_helpers import _LIB_SH, _run_lib_call
+from ._lib_sh_helpers import _LIB_SH, _run_lib_call, run_bash_after_sourcing
 from ._shell_parse_expectations import (
     CAP_KILL_STATUSES,
     CLEAN_COMMAND_TREE,
@@ -51,7 +51,6 @@ from ._shell_parse_expectations import (
     NOT_LINKED_CLAUSE,
     OVERSIZE_CLAUSE,
     PARSE_STEP_FAILED_CLAUSE,
-    PRINTED_EXPANSION_PLACEHOLDER,
     PROBE_MISMATCH_CLAUSE,
     STDERR_MARKER,
     TOOL_FAULT_SENTENCE,
@@ -61,6 +60,7 @@ from ._shell_parse_expectations import (
     UNRECOGNIZED_TREE_CLAUSE,
     VALID_BASH_SENTENCE,
     cap_kill_clause,
+    copy_lib_with_module,
     copy_lib_without_module,
     could_not_be_checked_lead,
     could_not_be_tokenized_lead,
@@ -78,6 +78,7 @@ from ._shell_syntax_tree_runners import (
     HIDDEN,
     MODULE_PATH,
     PATH_WORD,
+    PRINTED_EXPANSION_PLACEHOLDER,
     RENAMED_FLAG,
     SHOWN,
     UNGUARDED_DIVERGENCE_MEMBERS,
@@ -146,9 +147,7 @@ def _env_with_python3_stub(tmp_path: Path, stub_body: str) -> dict:
 
 def _printed_by(call: str, lib_path: Path = _LIB_SH) -> str:
     """What `call` prints after sourcing lib_path, for a call that takes no command text."""
-    result = subprocess.run(
-        ["bash", "-c", f". {shlex.quote(str(lib_path))}; {call}"], capture_output=True, text=True, check=False
-    )
+    result = run_bash_after_sourcing(lib_path, call, env=dict(os.environ))
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -792,7 +791,7 @@ def test_command_words_ignores_a_planted_json_on_pythonpath(tmp_path: Path) -> N
 
 @pytest.mark.usefixtures("real_shfmt")
 def test_command_words_ignores_a_planted_json_beside_the_module(tmp_path: Path) -> None:
-    lib_copy = _copy_lib_with_module(tmp_path / "hooks-copy")
+    lib_copy = copy_lib_with_module(tmp_path / "hooks-copy")
     (lib_copy.parent / "json.py").write_text('raise RuntimeError("planted json.py imported")\n')
 
     result = _run_lib_helper_on_command("_lib_command_words", "git status", tmp_path, lib_path=lib_copy)
@@ -803,13 +802,6 @@ def test_command_words_ignores_a_planted_json_beside_the_module(tmp_path: Path) 
 # --- The module's path --------------------------------------------------------
 
 
-def _copy_lib_with_module(destination: Path) -> Path:
-    """Copy _lib.sh, the files it sources, and shell-syntax-tree.py into destination."""
-    lib_copy = copy_lib_without_module(destination)
-    shutil.copy(MODULE_PATH, destination / MODULE_PATH.name)
-    return lib_copy
-
-
 def _linked_hooks_dir(tmp_path: Path, *, absolute_targets: bool, target_has_module: bool) -> tuple[Path, Path]:
     """Build a stow-style directory whose _lib.sh, _config.sh, and config-keys.psv are links with no module link.
 
@@ -817,7 +809,7 @@ def _linked_hooks_dir(tmp_path: Path, *, absolute_targets: bool, target_has_modu
     """
     real_dir = tmp_path / "real-hooks"
     if target_has_module:
-        _copy_lib_with_module(real_dir)
+        copy_lib_with_module(real_dir)
     else:
         copy_lib_without_module(real_dir)
     link_dir = tmp_path / "linked-hooks"
@@ -829,13 +821,7 @@ def _linked_hooks_dir(tmp_path: Path, *, absolute_targets: bool, target_has_modu
 
 
 def _module_path_printed_by(lib_path: Path) -> str:
-    result = subprocess.run(
-        ["bash", "-c", f". {shlex.quote(str(lib_path))}; _lib_shell_syntax_tree_path"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout.strip()
+    return _printed_by("_lib_shell_syntax_tree_path", lib_path).strip()
 
 
 @pytest.mark.parametrize(

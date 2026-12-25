@@ -34,6 +34,9 @@ def load_module():
 
 shell_syntax_tree = load_module()
 
+# shell-syntax-tree.py prints this text, so it is spelled out here and not read from the module.
+PRINTED_EXPANSION_PLACEHOLDER = "$(expansion)"
+
 
 def position() -> dict:
     return {"Offset": 0, "Line": 1, "Col": 1}
@@ -263,7 +266,7 @@ def differences_from_real_bash(command: str, bash_command: str, nested_command_n
         differences.extend(
             f"command {index}: module word {module_word!r} against bash word {bash_word!r}"
             for module_word, bash_word in zip(module_words, bash_words, strict=True)
-            if module_word != bash_word and shell_syntax_tree.EXPANSION_PLACEHOLDER not in module_word
+            if module_word != bash_word and PRINTED_EXPANSION_PLACEHOLDER not in module_word
         )
     return differences
 
@@ -463,7 +466,7 @@ UNGUARDED_DIVERGENCE_FIXTURES = [
         "flush-comment-hiding-plain-array-elements", MEMBER,
         f'x=( foo -m "x"# {FLAG_WORD} {PATH_WORD}\n)\ngit commit "${{x[@]}}"\n', HIDDEN, "bash 5.3.20",
         unflushed_twin=f'x=( foo -m "x" {FLAG_WORD} {PATH_WORD}\n)\ngit commit "${{x[@]}}"\n',
-        visible_word_groups=(("foo", "-m", "x"), ("git", "commit", shell_syntax_tree.EXPANSION_PLACEHOLDER)),
+        visible_word_groups=(("foo", "-m", "x"), ("git", "commit", PRINTED_EXPANSION_PLACEHOLDER)),
     ),
     # A `#` right after an array literal's closing `)` hides the rest of the line at top level too.
     UnguardedDivergenceFixture(
@@ -638,7 +641,7 @@ def _position_row(row_id: str, command: str, *word_groups: tuple[str, ...]) -> W
     return WordPosition(row_id, command, word_groups)
 
 
-_EXPANSION = shell_syntax_tree.EXPANSION_PLACEHOLDER
+_EXPANSION = PRINTED_EXPANSION_PLACEHOLDER
 _BODY_FILE_GROUP = ("--body-file", "/y")
 # The words of `gh pr create "${a[@]}"`, which passes an array or a loop variable on.
 _PR_CREATE_WITH_ONE_EXPANSION = ("gh", "pr", "create", _EXPANSION)

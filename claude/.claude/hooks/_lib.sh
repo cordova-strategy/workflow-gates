@@ -2586,6 +2586,9 @@ _lib_shell_syntax_tree_path() {
 
 # The statuses _lib_shell_parse sets itself, beside 2 (the module is not linked) and 3 (a carriage return, or shfmt's syntax error).
 _LIB_SHELL_PARSE_OVERSIZE_STATUS=7
+# The most command bytes _lib_shell_parse accepts, counted before any tool runs.
+# On flat input of this size, shfmt takes about 2.35 s and writes about 21 MB of JSON, both scaled down from one 1 MB flat run on one macOS machine and excluding python3's share.
+# The limit bounds flat input only, not nested input (docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Memory on nested input and long chains").
 _LIB_SHELL_PARSE_MAX_BYTES=65536
 # The status the python3 call itself returns when python3 is absent.
 _LIB_SHELL_PARSE_NO_PYTHON3_STATUS=127

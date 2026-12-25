@@ -43,6 +43,7 @@ from helpers import (
 )
 from helpers import completed_process_output as _output_of
 
+from ._lib_sh_helpers import BASH_RUN_TIMEOUT_SECONDS, run_bash_after_sourcing
 from ._shell_parse_expectations import SHFMT_BELOW_FLOOR_VERSION, SHFMT_FLOOR_VERSION, path_without_shfmt
 from .test_bash_floor import _run_in_bash, readme_requirements_bullet
 from .test_git_floor import python_floor_fields, run_install_sh_in_tmp_repo, shfmt_floor_version
@@ -51,9 +52,6 @@ from .test_install_sh_claude_code_version_check import _extract_marked_block
 _PIN_STEP_ID = "pin-shfmt"
 _INSTALL_DIR_SEAM = "CI_SHFMT_INSTALL_DIR"
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
-
-# Bounds a hung local bash run; no vendor value applies.
-_BASH_RUN_TIMEOUT_SECONDS = 60
 
 # Where the step installs shfmt on the runner, which is also where the step requires `command -v shfmt` to resolve.
 _CI_SHFMT_INSTALL_PATH = "/usr/local/bin/shfmt"
@@ -191,7 +189,7 @@ def test_ci_shfmt_equals_the_pin() -> None:
         f"CI resolves shfmt to {shutil.which('shfmt')!r}, not the {_CI_SHFMT_INSTALL_PATH} the {_PIN_STEP_ID} step installs"
     )
     running_shfmt = subprocess.run(
-        ["shfmt", "--version"], capture_output=True, text=True, check=True, timeout=_BASH_RUN_TIMEOUT_SECONDS
+        ["shfmt", "--version"], capture_output=True, text=True, check=True, timeout=BASH_RUN_TIMEOUT_SECONDS
     ).stdout.strip()
     assert running_shfmt.removeprefix("v") == pinned_version, (
         f"CI's `shfmt --version` printed {running_shfmt!r} but tests.yml's {_PIN_STEP_ID} step pins {pinned_version}."
@@ -321,7 +319,7 @@ def _run_pin_step(
             "install": _INSTALL_STUB,
         },
         env=env,
-        timeout_seconds=_BASH_RUN_TIMEOUT_SECONDS,
+        timeout_seconds=BASH_RUN_TIMEOUT_SECONDS,
     )
     return _PinStepRun(result, call_log, asset_shfmt, other_shfmt, asset_digest, install_dir)
 
@@ -486,7 +484,7 @@ class TestSudoStubInstallRoot:
                 "install": f'#!/bin/bash\nexec {shlex.quote(real_install)} "$@"\n',
             },
             env={"PATH": str(stub_dir)},
-            timeout_seconds=_BASH_RUN_TIMEOUT_SECONDS,
+            timeout_seconds=BASH_RUN_TIMEOUT_SECONDS,
         )
 
     def test_a_destination_under_the_root_is_installed(self, tmp_path: Path) -> None:
@@ -520,13 +518,11 @@ def _run_floor_script(
 
     A `whole_path` is the PATH instead, for a run that must resolve no shfmt.
     """
-    return subprocess.run(
-        [BASH_PATH, "-c", f'. "$1"\nshift\n{script}', "_", str(_CONFIG_SH), *args],
-        capture_output=True,
-        text=True,
-        check=False,
+    return run_bash_after_sourcing(
+        _CONFIG_SH,
+        script,
+        *args,
         env={"PATH": f"{path_dir}:/usr/bin:/bin" if whole_path is None else whole_path, "HOME": str(tmp_path)},
-        timeout=_BASH_RUN_TIMEOUT_SECONDS,
     )
 
 
@@ -621,7 +617,7 @@ class TestShfmtFloorStatus:
         real_shfmt_path = shutil.which("shfmt")
         assert real_shfmt_path
         version_line = subprocess.run(
-            [real_shfmt_path, "--version"], capture_output=True, text=True, check=True, timeout=_BASH_RUN_TIMEOUT_SECONDS
+            [real_shfmt_path, "--version"], capture_output=True, text=True, check=True, timeout=BASH_RUN_TIMEOUT_SECONDS
         ).stdout.strip()
         if not version_line:
             if os.environ.get("GITHUB_ACTIONS"):
@@ -688,8 +684,8 @@ class TestConstants:
             '. "$1" >/dev/null 2>&1; '
             'printf "%s %s %s" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"'
         )
-        without_export = _run_in_bash(script, str(_CONFIG_SH), timeout=_BASH_RUN_TIMEOUT_SECONDS)
-        with_export = _run_in_bash(f"export {constant_name}=99\n" + script, str(_CONFIG_SH), timeout=_BASH_RUN_TIMEOUT_SECONDS)
+        without_export = _run_in_bash(script, str(_CONFIG_SH), timeout=BASH_RUN_TIMEOUT_SECONDS)
+        with_export = _run_in_bash(f"export {constant_name}=99\n" + script, str(_CONFIG_SH), timeout=BASH_RUN_TIMEOUT_SECONDS)
 
         assert all(field.isdigit() for field in without_export.stdout.split(" ")), _output_of(without_export)
         assert with_export.stdout == without_export.stdout, _output_of(with_export)
@@ -698,7 +694,7 @@ class TestConstants:
         result = _run_in_bash(
             '. "$1" && . "$1" && declare -p ' + " ".join(_FLOOR_CONSTANT_NAMES),
             str(_CONFIG_SH),
-            timeout=_BASH_RUN_TIMEOUT_SECONDS,
+            timeout=BASH_RUN_TIMEOUT_SECONDS,
         )
 
         assert result.returncode == 0, _output_of(result)
@@ -751,7 +747,7 @@ def _run_shfmt_floor_check(
         text=True,
         check=False,
         env={"PATH": path, "HOME": str(tmp_path)},
-        timeout=_BASH_RUN_TIMEOUT_SECONDS,
+        timeout=BASH_RUN_TIMEOUT_SECONDS,
     )
 
 

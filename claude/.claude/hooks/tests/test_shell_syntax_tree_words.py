@@ -30,6 +30,7 @@ from ._shell_syntax_tree_runners import (
     MEMBER,
     MEMBER_OUTCOMES,
     PATH_WORD,
+    PRINTED_EXPANSION_PLACEHOLDER,
     RENAMED_FLAG,
     SHOWN,
     UNGUARDED_DIVERGENCE_AGREEMENT_CASES,
@@ -43,13 +44,12 @@ from ._shell_syntax_tree_runners import (
     real_bash_version_line,
     run_real_bash,
     run_shfmt,
-    shell_syntax_tree,
     shfmt_exit_note,
     simple_commands,
     words_output,
 )
 
-PLACEHOLDER = shell_syntax_tree.EXPANSION_PLACEHOLDER
+PLACEHOLDER = PRINTED_EXPANSION_PLACEHOLDER
 
 
 def flat_words(command: str) -> list[str]:

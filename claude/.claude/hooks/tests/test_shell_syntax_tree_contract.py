@@ -29,6 +29,7 @@ from ._shell_syntax_tree_runners import (
     CHILD_POSITION_MATRIX,
     COMMAND_HOLDING_TYPES,
     MODULE_PATH,
+    PRINTED_EXPANSION_PLACEHOLDER,
     SUBPROCESS_HANG_GUARD_SECONDS,
     call_expr,
     file_tree,
@@ -49,7 +50,7 @@ from ._shell_syntax_tree_runners import (
 )
 
 TREE = shell_syntax_tree
-PLACEHOLDER = TREE.EXPANSION_PLACEHOLDER
+PLACEHOLDER = PRINTED_EXPANSION_PLACEHOLDER
 
 
 def valid_tree() -> dict:
@@ -340,7 +341,7 @@ def test_every_word_field_is_read_by_the_projection_or_excluded_with_a_reason():
     assert all(reason.strip() for reason in WORD_FIELDS_THE_PROJECTION_DOES_NOT_READ.values())
 
 
-def test_the_shell_placeholder_constant_equals_the_modules_expansion_placeholder():
+def test_the_shell_placeholder_constant_equals_the_printed_expansion_text():
     printed = _run_lib_call('printf %s "$_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER"', env=dict(os.environ))
 
     assert (printed.returncode, printed.stdout) == (0, PLACEHOLDER), printed.stderr
@@ -613,8 +614,9 @@ def test_production_shfmt_argv_selects_the_bash_dialect():
 
 
 class TestKnownSetsAreConsistent:
-    def test_placeholder_begins_with_a_dollar_so_callers_read_it_as_an_expansion(self):
-        assert PLACEHOLDER.startswith("$")
+    def test_module_placeholder_equals_the_printed_expansion_text_and_begins_with_a_dollar(self):
+        assert TREE.EXPANSION_PLACEHOLDER == PLACEHOLDER
+        assert TREE.EXPANSION_PLACEHOLDER.startswith("$")
 
     def test_every_known_node_type_has_a_field_table(self):
         assert set(TREE.NODE_FIELDS) >= TREE.KNOWN_NODE_TYPES

@@ -579,10 +579,10 @@ SHFMT_RECOVERY_SENTENCE = (
 
 
 def shfmt_check_findings(bash_path, shfmt_path, environment, command_name):
-    """The shfmt finding lines from the hooks' shared shfmt check, run under the hooks' bash. Empty when it passes.
+    """The shfmt finding lines from the hooks' shared shfmt check, run under the hooks' bash.
 
-    The check's cause line is the finding, led by the path of the shfmt it judged. A check that exits nonzero with no line gets
-    a fixed line naming its status. A cap-kill status adds the first-run advice, since a slow cold parse can pass the cap once."""
+    The check's cause line is the finding, led by the path of the shfmt it judged. A cap-kill status adds the first-run advice,
+    since a slow cold parse can pass the cap once."""
     hooks_directory = os.path.dirname(stow_hook_path("_lib.sh"))
     try:
         status, line = shfmt_check_status(bash_path, hooks_directory, environment=environment)
