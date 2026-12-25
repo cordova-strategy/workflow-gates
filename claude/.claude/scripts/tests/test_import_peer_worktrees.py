@@ -24,6 +24,7 @@ import pytest
 from helpers import bare_remote_with_default_branch, isolated_git_env
 
 from ._branch_records_helpers import capture_source_state, requires_non_root, shim_path_env, write_cp_shim
+from ._fsmonitor_hook_helpers import fsmonitor_marker_hook
 from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
 from ._worktree_probe_helpers import no_git_reason
 from .conftest import (
@@ -94,15 +95,6 @@ def _set_parseable_origins(clones: _Clones) -> None:
     _git(clones.peer, "remote", "set-url", "origin", "https://github.com/Example/repo")
 
 
-def _fsmonitor_marker_hook(tmp_path: Path) -> tuple[Path, Path]:
-    """Returns (marker, hook): an fsmonitor hook that creates the marker whenever git runs it."""
-    marker = tmp_path / "fsmonitor-ran"
-    hook = tmp_path / "fsmonitor-hook"
-    hook.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
-    hook.chmod(0o755)
-    return marker, hook
-
-
 def _peer_worktree(peer: Path, branch: str, path: Path | None = None) -> Path:
     path = path or peer / ".claude" / "worktrees" / branch
     _git(peer, "branch", branch)
@@ -133,7 +125,7 @@ def _make_import_fixture(tmp_path: Path) -> _ImportFixture:
     (peer / "agent-reviews").mkdir()
     (peer / "agent-reviews" / "main-review.md").write_text("finding\n")
     _set_parseable_origins(clones)
-    marker, hook = _fsmonitor_marker_hook(tmp_path)
+    marker, hook = fsmonitor_marker_hook(tmp_path)
     _git(peer, "config", "core.fsmonitor", str(hook))
     (clones.home / ".claude-config-source").write_text(f"{live}\n")
     runner = live / ".claude" / "worktrees" / "runner"
@@ -276,7 +268,7 @@ def test_import_carries_branches_upstream_and_reviews_and_writes_nothing_in_the_
 def test_status_probe_does_not_run_a_populated_submodules_own_fsmonitor(tmp_path):
     clones = _make_clones(tmp_path)
     _set_parseable_origins(clones)
-    marker, hook = _fsmonitor_marker_hook(tmp_path)
+    marker, hook = fsmonitor_marker_hook(tmp_path)
     peer_worktree = _peer_worktree(clones.peer, "with-submodule")
     # The origin repository serves as the submodule's own repository.
     _git(peer_worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(tmp_path / "origin.git"), "sm")

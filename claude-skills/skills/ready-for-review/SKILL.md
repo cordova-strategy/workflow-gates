@@ -12,7 +12,12 @@ argument-hint: "[optional PR context]"
 
 # Ready-for-review gate
 
-Run steps in order. Halt on failures unless the step is marked **warn only**. After a fix produced by step 2, 3, or 4, return to step 2 and continue in order. Step 3 then re-reviews the fixed cumulative diff in full, because its cache marker misses on the changed bytes. Step 4 does not re-run on its own output.
+Run steps in order. Halt on failures unless the step is marked **warn only**. `~/.claude/scripts/ready-for-review-run.py` tracks the run:
+- After each step, run `report <state> <event>` with the printed `STATE` and the one true `EVENT`. If none is true, report nothing.
+- Follow the section `STEP` names, and re-read it from this file after compaction.
+- If the step is unclear, run `next`. `start` discards the run.
+- On exit 3, act on the `REASON` line. On any other failure, stop and report.
+- Fix loop: commit the fix, then run `next`. Step 4 re-runs on its own fix unless `findings` was reported first.
 
 A halt on step 2, 3, or 4 triggers the fix loop above first; only once that round's fix commit has landed does a context-budget re-check run, and only then does an over-threshold/already-fired result route to step 1's deferral. A halt on step 6 stays outside this routing — pushing the commits is cheap enough to finish before any deferral consideration.
 
@@ -39,6 +44,7 @@ If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this sess
 ## 1. Preconditions (halt on fail)
 
 - **Session is anchored in the branch's worktree.** Confirm the working directory is this branch's linked worktree, not the main checkout — an unanchored session silently runs every later check against the wrong tree. Re-enter the worktree per `branch-management/SKILL.md` § "Anchor the session in the worktree", then restart this step.
+- Run `~/.claude/scripts/ready-for-review-run.py start`. On a nonzero exit, halt with its `REASON` line, or the next bullet's `./install.sh` instruction when the script does not exist. Relay any `REPLACED` line to the engineer and continue.
 - Current branch is not the default branch (`main` / `master` / `develop`). Also run `python3 ~/.claude/scripts/pr-create-preflight.py ticket` here for step 5 to consume, and again before step 5 if its value is no longer in context. When it exits 0 and prints a `TICKET_ID` line, that line's value is the `<TICKET-ID>`, and `none` means there is none. Otherwise halt with every `REASON` line, or the command's error if it printed none. When that error says the script file does not exist, also tell the engineer to re-run `./install.sh` in their claude-config checkout from a separate terminal, which links it.
 - Working tree is clean: no unstaged, uncommitted, or untracked changes.
 - **Context budget (defers, not a warning).** Run `~/.claude/hooks/nudge-handoff-near-context-cap.sh --check`. On `"status":"ok"` with `over_threshold` or `already_fired` true, report `estimate` and `threshold`, then invoke `/handoff` instead of running steps 2–9 in this session. Also name `nudge_disabled` when true — the measurement still holds even though no nudge fires on its own.
@@ -48,12 +54,12 @@ If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this sess
 - Continue silently in every other case — `"status":"ok"` under threshold, or any other status including `cannot-resolve`/`schema-drift`. This gate's outcome never depends on the tool's own success.
 - Do not quote the raw `session_id` into prose that may reach the PR body.
 - See `handoff/SKILL.md` § "Before writing: is a handoff warranted?" for the remaining fields.
-- If a PR exists for the branch, capture its number and base: `gh pr view --json number,baseRefName`. If none exists, step 5 authors the body and step 8 opens the PR from it.
+- If a PR exists for the branch, capture its number and base: `gh pr view --json number,baseRefName`.
 - **Stacked branch (only when no PR exists).** When the engineer has said this branch is stacked on another branch, run `git config 'branch.<branch>.gh-merge-base' '<stack-base>'` before the next bullet. `<branch>` is the current branch (`git branch --show-current`).
   - Only `<stack-base>` comes from the engineer's words, with no `origin/` prefix and never inferred.
   - Run the command only when both `<branch>` and `<stack-base>` hold just A-Z, a-z, 0-9, `.`, `_`, `/` and `-`, and neither starts with `-`. Otherwise, ask the engineer.
   - Halt unless the next bullet's recipe prints `Base branch: <stack-base>`. With the key set, every base-dependent step uses it or stops.
-- **Branch is in sync with `origin/<base>`.** Run the canonical detection recipe (see `git-feature-branch-sync/SKILL.md` § "Detecting divergence"). If behind > 0, invoke `/git-feature-branch-sync`, then re-run step 2 against the synced tree; step 7's completion marker must record the post-resync HEAD SHA so it matches what the push-gate hook checks.
+- **Branch is in sync with `origin/<base>`.** Run the canonical detection recipe (see `git-feature-branch-sync/SKILL.md` § "Detecting divergence"). If behind > 0, invoke `/git-feature-branch-sync`.
 
 ## 2. Verification (halt on fail)
 
@@ -88,7 +94,7 @@ On a cache miss, compute the **cumulative** PR-vs-base diff — not staged chang
 This pass reviews the cumulative diff with no responsibility-boundary narrowing — see `code-review/SKILL.md`'s Step 0.6 for the rule and why. Decisions from earlier in this branch's fix loop — per-commit rounds and prior cumulative passes alike — feed in as context per `code-review/SKILL.md` § "Ripple effect triage", never as a substitute for this pass. The cache marker is written only from a clean pass of this step's own cumulative `/code-review`, never from a fix commit's staged-diff pass.
 <!-- SCOPE_RULE:ready-for-review-cumulative-unnarrowed end -->
 
-Run `/code-review` against that diff, invoking the skill with args "unrouted <path>" without the quotation marks, where `<path>` is the path the `DIFF_FILE:` line named (`unrouted` keeps this pass in this session). Read the diff only from the file at that path: the `> /dev/null` in the command above keeps the diff's bytes out of this session's context. If no `DIFF_FILE:` line appeared, quote the script's stderr line and halt before invoking `/code-review` — the reviewer it spawns for comment and durable-doc prose carries no `Bash`, so it has no way to read a diff you did not write down. That diff is not the staged diff, so do NOT write `/code-review`'s own review-completion marker (per its rule); on a clean pass, write the cache marker instead — `~/.claude/scripts/marker.sh write cumulative-review`. If ADDRESS rows remain, dispatch one `code-writer` per `subagent-delegation`'s review-round default, covering every one. Its fix commit goes through the standard staged-diff `/code-review` + marker gate, and the Overview's fix-loop rule then brings the loop back through step 2 to a full pass of this step over the fixed bytes.
+Run `/code-review` against that diff, invoking the skill with args "unrouted <path>" without the quotation marks, where `<path>` is the path the `DIFF_FILE:` line named (`unrouted` keeps this pass in this session). Read the diff only from the file at that path: the `> /dev/null` in the command above keeps the diff's bytes out of this session's context. If no `DIFF_FILE:` line appeared, quote the script's stderr line and halt before invoking `/code-review` — the reviewer it spawns for comment and durable-doc prose carries no `Bash`, so it has no way to read a diff you did not write down. That diff is not the staged diff, so do NOT write `/code-review`'s own review-completion marker (per its rule); on a clean pass, write the cache marker instead — `~/.claude/scripts/marker.sh write cumulative-review`. If ADDRESS rows remain, dispatch one `code-writer` per `subagent-delegation`'s review-round default, covering every one. Its fix commit goes through the standard staged-diff `/code-review` + marker gate.
 
 **Disposition record.** Once each pass's `/code-review` returns, `Write` its disposition table to `agent-reviews/code-review-dispositions-<suffix>.md`, reusing that round's `<suffix>` or running `findings-path-suffix.sh` once if nothing spawned; a pass with no findings records one row whose finding cell reads `none`. This branch's records are those whose `<suffix>` carries the same slug after its first hyphen. Add an Outcome column holding each row's fix route, consult verdict, DEFER criterion, `SETTLED <id>` (the new row's id, read from the Id column of `review-ledger.sh render`) or `carry <id>` (the decision's id, as the carry line prints it), and amend a cell if the landed fix departs from that row's suggested fix. The branch ledger holds each disposition and its pass kind canonically; this record is canonical for the Outcome the ledger has no column for. The pass is clean when every reviewer its *Spawn decisions:* line lists as spawned has returned and every row is resolved as `code-review/SKILL.md` § "Step — Record review completion" counts it (a `none` row counts as resolved), and dirty otherwise. No record grants a review skip and the `cumulative-review` marker stays the sole authorization; later reviews read it only as context.
 
@@ -108,7 +114,7 @@ Check that skills this branch invoked were executed, not silently abbreviated �
 
 Name the pipeline's own skills **out of scope** in the prompt (the agent body also excludes them) — `code-review`, `plan-review`, `ready-for-review`, `skill-review`, `agent-review`, plus still-executing invocations — else the reviewer audits the gate running it. Exception: `code-review`'s Ripple effect triage spawn-dispatch obligation, checked only against the `review-trace` timeline, never `code-review`'s own reasoning.
 
-**Halt on a silent-abbreviation finding.** The escape hatch is stating the deviation with a rationale — a low bar; that fix stays inline, prose only. A finding needing an actual code change follows step 3's `code-writer` route, not a separate dispatch. Fix it in a new commit (staged-diff `/code-review` + marker gate), return to step 2, and do not re-run this step on its own output.
+**Halt on a silent-abbreviation finding.** The escape hatch is stating the deviation with a rationale — a low bar; that fix stays inline, prose only. A finding needing an actual code change follows step 3's `code-writer` route, not a separate dispatch. Fix it in a new commit (staged-diff `/code-review` + marker gate).
 
 **Spawn-dispatch `[SILENT-SKIP]`.** Before acting on one, rerun `python3 ~/.claude/scripts/transcript-analysis.py review-trace --this-repo --branches <branch>` without `--omit-plan-review-spawns`. `<branch>` is the current branch name. Report to the human any row there of the missing reviewer type that reads `round=plan-review`, since the fidelity view dropped it.
 
@@ -120,7 +126,6 @@ Invoke the `pr-description` skill via the Skill tool. It owns body content in bo
 
 Steps 3–5 may have produced new commits or body writes. Reconfirm:
 
-- Working tree is clean.
 - All commits are pushed. If `git status` shows the branch ahead of `origin/<branch>` because steps 2/3/4 produced fix commits, push them now — those commits are inside the approved scope of this gate and the user does not need to re-authorize the push. After pushing, re-verify the branch is no longer ahead.
 - The PR body landed, when step 5 edited an already-open PR — re-fetch with `gh pr view` and confirm. With a PR open, edited or not, then run the PR-open path in `code-review/SKILL.md` § "Review-findings persistence": `unchanged` is expected, and `changed:` publishes the ledger's block over the body's copy. A failed `render` or `gh pr edit` halts this step.
 - Branch has no merge conflict with the base branch. Re-run the divergence detection recipe (`git-feature-branch-sync/SKILL.md` § "Detecting divergence"). Behind with `Trial merge: CLEAN` passes: report the behind-count in the Completion summary. Do not sync here: a sync changes the tree, so step 2 would re-run. Behind with `Trial merge: CONFLICT` halts this step: return to step 1, whose in-sync precondition runs the sync. A recipe failure (non-zero exit) halts this step: re-run the recipe here once rather than restarting the gate, whose step 1 would sync; if it fails again, report its stderr cause to the engineer and stop.
@@ -132,11 +137,11 @@ With a PR open, launch the CI watch now (see "CI watch (out-of-band)" below), wh
 **Do NOT write the completion marker if:**
 
 - Any halt-on-fail step (1, 2, 3, 4, 6) left a finding unresolved this session (a DEFERred or SETTLED finding counts as resolved).
-- Any of steps 1–6 did not run, or ended in an outcome its own text does not define as complete. Only these outcomes count as complete without full execution: step 2's scope-exception skip, step 2's skip of undefined commands, step 2's reported cache hit, step 3's reported cache hit, step 4's empty-list no-op, and step 5's already-in-sync report (see Completion). With no PR open, step 5 is also incomplete unless it reported a `BODY_FILE:` path whose file exists and is non-empty; that file check applies only to a reported path when no PR is open.
+- Any of steps 1–6 did not run, or ended in an outcome its own text does not define as complete. Short of full execution, only these are complete: `no-executable-code`, `no-commands`, `cache-hit`, `no-skills`, `in-sync`, and `drafted` if `gh pr view --json state`, run now, shows no open PR. On any error but `no pull requests found`, retry once, then withhold. With no PR open, step 5 also needs a reported `BODY_FILE:` path to an existing, non-empty file.
+- After any `gh` check, directly before the write, `next` does not print `STATE: record`.
 - A dispatched subagent never writes this marker; it reports to its caller.
 - The user asked you to present findings without finishing the gate.
-- This session deferred via step 1's context-budget check.
-- You are not in a git repository, or the branch has no PR and no remote tracking (nothing to gate).
+- The branch has no PR and no remote tracking (nothing to gate).
 
 Otherwise, record the completed gate:
 
