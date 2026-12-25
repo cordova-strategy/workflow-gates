@@ -249,7 +249,7 @@ verdict = "split pending"
 seam = "Status reporting (`_status_report_completion_marker`, `_status_report_review_pr_marker`, `_status_report_active_bypass`, `_status_reconciliation_flag`), marker freshness (`_marker_fresh_age`, `_marker_max_age_or_default`), and the write subcommand arm apart from activate, deactivate and clear-stale"
 
 ["claude/.claude/scripts/post-crash-sessions.py"]
-ceiling = 2047
+ceiling = 2046
 verdict = "split pending"
 seam = "Liveness probes (`_ps_lstart`, `_entry_liveness`, `_boot_time`), evidence readers (`_read_registry`, `_read_lock`, `_read_session_end_records`), classification (`_classify_session`), rendering (`render_report`, `render_json`)"
 

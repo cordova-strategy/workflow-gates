@@ -902,7 +902,6 @@ def _read_session_end_records(
 def _last_prompt_exit_times(
     records: dict[tuple[Path, int], SessionEndRecord],
 ) -> dict[tuple[Path, str], float]:
-    """Newest prompt-exit record time per (resolved config dir, session id)."""
     times: dict[tuple[Path, str], float] = {}
     for (record_config_dir, _pid), record in records.items():
         if record.reason != _PROMPT_EXIT_REASON:

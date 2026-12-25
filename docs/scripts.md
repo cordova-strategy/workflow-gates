@@ -130,7 +130,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   - `sessions[].branches` (nullable): distinct `{cwd, git_branch}` pairs. Both fields are nullable.
     - Pairs are in first-seen order. The main transcript that supplies the row's `cwd` and `git_branch` comes first, then the other main transcripts, then the subagents'.
     - It is null when a branch may be missing, because a transcript of the session id could not be read in full or lies under another config dir.
-    - A `live-process` session's subagent transcripts are not read, so its pairs come from main transcripts only.
+    - A `live-process` session's pairs come from main transcripts only.
   - `sessions[].last_worked_at` (nullable): epoch seconds of the newest prompt or model reply in the main transcripts. A built-in command such as `/exit` is neither, and nor is a task notification, a peer message, or a placeholder reply Claude Code writes itself.
   - `sessions[].last_exit_at` (nullable): epoch seconds of the newest SessionEnd record under this session's id whose reason is `prompt_input_exit`, in the session's config dir or in another that shares its main transcript through a symlink. Null does not mean the session never exited at the prompt. Records are one file per pid, so a later process with the same pid can replace one. `record-session-end.sh` also deletes records older than 30 days.
   - `boot_history` (top level, nullable): the boots `last reboot` lists, newest first, as `{booted_at, shutdown_recorded}`. `booted_at` is epoch seconds to the minute. `shutdown_recorded` says whether a shutdown was recorded since the boot before, and is null for the oldest. The field is null off macOS and when the command fails or times out.
