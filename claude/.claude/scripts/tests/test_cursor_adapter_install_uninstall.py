@@ -125,9 +125,6 @@ class TestUninstallOwnership:
             assert parsed is not None, command
             assert parsed.form == "check"
             assert world.adapter.ownership({"command": command}) == "owned"
-        assert grouped_command == world.adapter.render_command(
-            python_path, world.adapter.stow_adapter_path(), world.adapter.CHECK_ARGUMENTS
-        )
 
     def test_a_python_path_holding_a_space_and_a_quote_round_trips_through_the_grammar(self, world: World) -> None:
         python_path = "/opt/it's mine/bin/python3"

@@ -35,7 +35,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
     - A `hooks.json` that changed while `install` ran ends with status 3 too, because the record and the saved pre-install file are already written when `install` finds the change.
   - To find the config dir an install used, read `routed_config_dir` in `~/.cursor/cursor-adapter/install.json`, or reuse the `install` command you ran. Every fix that says to re-run `install` needs the same `--config-dir`.
   - Run one `install` or `uninstall` at a time. Two at once, or one of each, are unsupported: both sweep the `.adapter-tmp-*` files in `~/.cursor` and in the record directory, so one deletes the other's in-flight temp file and the other's rename fails or its steps interleave. The adapter takes no lock.
-  - After the first install and the relaunch, run check 10 under "Cursor-update regression checklist".
+  - After each `install` and the relaunch, run check 10 under "Cursor-update regression checklist".
 - `uninstall` removes the adapter's entries and restores the saved bytes when nothing else changed.
   - It then removes the runtime state, the install record, the saved pre-install file and the manifest, in that order, and the record directory last. An `uninstall` that stopped after it removed the install record leaves the saved pre-install file and the manifest, and its re-run says the runtime state may already have been removed.
   - With no adapter entry, install record, saved pre-install file or manifest, it prints `Nothing was installed`. A kept foreign entry ends the run naming it instead, never that line.
@@ -159,9 +159,11 @@ Checks 4 to 9 cover subagent attribution ("Subagent attribution"). Run them in a
 8. One subagent at a time, each finished before the next starts, have a review-only subagent whose `tools:` line includes `Bash` and then a `code-writer` subagent write a fresh-nonce scratch file under `<routed config dir>/code-review-markers/`, and a `general-purpose` subagent write one under `<routed config dir>/review-narrative-ledger/`. After its Write, each subagent runs `sleep 120`, so you can read its entry. The parent's set holds only that subagent's entry, with its own agent name as `subagent_type`, a non-empty `subagent_id`, and the `Cursor` main process's id as `host_pid`. The `enforce-marker-script-shape` hook denies each Write naming that type: the log line of its registration for the Write holds `out=deny` and `denier=<that type>`. Another registration's deny of the same Write does not count. The shim's log shows each subagent's subagentStart line before its first call's line. Remove each file the calls leave.
 9. Control: the main agent's own calls from checks 4 to 8 pass, the MCP and web calls included. Remove each file that check 8's control calls leave.
 
-Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it after the first install too, not only after a Cursor update.
+Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it after each `install` too, not only after a Cursor update.
 
-10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log shows no `payload-malformed` line for it. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give that outcome. If the check fails, quit Cursor, then run `uninstall`, because payload text may otherwise run as shell.
+10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log shows no `payload-malformed` line for it. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give that outcome.
+    - If the log shows that line, quit Cursor and run `check`. When `check` reports a changed adapter entry, follow its fix and repeat this check. Otherwise, do not use the agent on that Cursor version, because payload text may run as shell.
+    - If the command is denied for any other reason, follow that deny's entry under Recovery.
 
 ## Parity with Claude Code
 
@@ -212,7 +214,7 @@ The session-start entry rotates the log past 16 MiB and removes first-call marks
 
 The engineer, not the agent, follows the Recovery section. An agent runs no command from that section, retries only where this deny's own text says to, and otherwise stops and reports this deny in chat.
 
-Your own terminal and `uninstall` are the way out of every entry below. The log is `<routed config dir>/cursor-adapter-state/shim.log`.
+Your own terminal and `uninstall` are the way out of every entry below, unless an entry says otherwise. The log is `<routed config dir>/cursor-adapter-state/shim.log`.
 
 A shim deny's text carries an outcome name, as in `outcome pin-check`. Only the entries that cover outcomes name them in backticks, and the entry headed "A deny whose outcome no entry above names" covers the rest.
 
@@ -236,7 +238,7 @@ The way out, in order:
 The deny has no outcome name, and the shim's log has no line for the denied hook event. In IDE 3.36.4, read from code and not run, Cursor denies the call of a `failClosed` entry that fails to launch, exits nonzero or returns no output. Neither cause below was run on the IDE.
 
 - **The payload is past the argument limit** ("A payload in the command text" under Limitations). A retry on the same input repeats the deny. Make the call from your own terminal.
-- **The shell could not set up the here-document** ("A here-document the shell cannot set up" under Limitations), because the temp directory is unwritable or full. Make it writable or free space in it, then retry.
+- **The shell could not set up the here-document** ("A here-document the shell cannot set up" under Limitations). Check that the temp directory is writable and has free space, then retry.
 
 ### An install-record deny, or a deny that the hook script is missing or not executable
 
@@ -387,7 +389,7 @@ Each is the shim or a hook meeting input it does not translate, or a hook killed
 
 For `payload-malformed`, `stdin-read` and the held-stream `timeout`, run `check` first. When it reports that an entry differs from what `generate` emits now, quit Cursor, re-run `install` and relaunch. An entry whose guard is not one `{ ...; }` group does not receive a payload sent as a here-document.
 
-Otherwise, report the outcome name from the deny text and what `status` shows for it. For `payload-malformed`, next run check 10 under "Cursor-update regression checklist". Then make the call from your own terminal or run `uninstall`.
+Otherwise, report the outcome name from the deny text and what `status` shows for it. For `payload-malformed`, next run check 10 under "Cursor-update regression checklist", and stop there if it fails. Unless check 10 failed, make the call from your own terminal or run `uninstall`.
 
 ### A deny in a Cursor CLI session beside the installed adapter
 
@@ -420,18 +422,16 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - `getconf ARG_MAX` gives 1,048,576 bytes on macOS, which the arguments and the environment share.
   - Both are below the shim's 8 MiB cap. The adapter plan records payloads of about 1.4 MB.
   - Past the limit no shell starts, so neither launch-guard tail runs and the shim logs nothing.
-  - IDE 3.36.4 denies the call of a `failClosed` entry whose launch throws (read from code, not run).
+  - A fail-closed entry's call is denied (read from code, not run; see Recovery's "A deny with none of the adapter's text").
   - The loss past the limit is therefore the informational entries (read from code, not run). Among the postToolUse ones, `credential-mcp` redaction and `credential-output` detection skip silently. Attribution's entries are informational too.
-  - For a deny from this limit, see Recovery's "A deny with none of the adapter's text".
 - **The payload on the shell's command line:** there the whole payload is visible while the hook runs, the file content that `credential-read` is about to refuse included.
   - A process listing or exec auditing can record it.
   - On Linux, other local users can read `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid` (proc(5)).
   - On macOS, `ps` shows the arguments of other users' processes.
   - Claude Code passes a hook its payload on stdin, so this is a difference from it.
 - **A here-document the shell cannot set up:** the shell can then skip the whole `{ ...; }` group, as macOS's `/bin/sh`, `/bin/bash` and `/bin/zsh` each did with a stand-in group whose redirect failed. The shim then does not run, and neither a deny document nor `{}` is printed.
-  - A fail-closed entry then relies on `failClosed`. IDE 3.36.4 denies one whose command exits nonzero or returns no output (read from code, not run). The adapter plan records observed `failClosed` blocks for exits 126 and 127, a timeout and empty output.
+  - A fail-closed entry then relies on `failClosed`, which denies its call (read from code, not run; see Recovery's "A deny with none of the adapter's text"). The adapter plan records observed `failClosed` blocks for exits 126 and 127, a timeout and empty output.
   - An informational entry's call proceeds with no log line.
-  - For a deny from this cause, see Recovery's "A deny with none of the adapter's text".
 - **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
 - **What `status` shows of a shim fault:**
   - A fault the shim's handler logs shows by class.
