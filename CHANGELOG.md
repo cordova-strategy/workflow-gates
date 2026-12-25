@@ -19,6 +19,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The prose reviewer, `comment-discipline-reviewer`, now judges the documentation a diff adds as one set and asks to delete or shorten what each place's reader doesn't need.**
+  - In docs, docstrings and code comments, it also asks to delete text written for someone holding output or data from before the change, even when that reader needs the text, the text holds a step they must take, or another passage refers to it. Where a written rule in the repository requires that text there, it asks to cut it to the least the rule requires.
+  - `/code-review` no longer asks for an in-code comment when it defers an edge case below current scale.
 - **`select-tests.py` no longer falls back to the full suite.** It runs changed tests, the tests named or listed for changed files, the tests importing a changed test or helper module other than `conftest.py` or `helpers.py`, and the code-file-size and ticket-reference checks. It prints the paths it leaves to CI.
   - One run takes at most 50 selected test files, edited tests first. It refuses a directory argument, a `.py` path that names no file, and more than 50 named files.
   - A run that cannot read git exits non-zero and prints the cause.
