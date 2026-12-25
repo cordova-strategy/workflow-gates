@@ -23,7 +23,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
     - An install already routes another config dir. The refusal says to run `uninstall` first.
   - Run `uninstall` before you re-link `hooks.json`. After `install`, the adapter's entries live only in the real file, so re-stowing or `stow --adopt` drops them or commits `$HOME` paths into the dotfiles repo. `install` also refuses when `~/.cursor`, `~/.cursor/cursor-adapter`, `~/.cursor/hooks.json` or the state directory is a symlink, is owned by someone else, or is writable by group or others. `uninstall` refuses for the first three, and leaves an unsafe state directory in place and says so. A `hooks.json` that a dotfiles manager links in therefore has to be the real file during both.
   - It merges into your own `~/.cursor/hooks.json`: every entry that is not the adapter's stays where it is. Before it replaces or removes anything, it prints each foreign entry, each duplicated or differing adapter entry, and each non-owned entry the saved pre-install file does not hold, each line starting with what the step does to it. The first install replaces nothing, so it prints no non-owned entry.
-    - An adapter entry that differs only in its `{ ...; }` group, its python3 path or its contract version is not printed: `install` replaces it, and `uninstall` removes it, without a line. `check` and `status` do compare all three.
+    - An adapter entry that differs only in its `{ ...; }` group, its python3 path or its contract version is not printed: `install` replaces it, and `uninstall` removes it. `check` and `status` do compare all three.
   - It saves your original `hooks.json` bytes to `~/.cursor/cursor-adapter/hooks.json.pre-install` before the first change.
   - It does not test that `~/.claude/settings.json` and `DIR/settings.json` resolve to the checkout's, so `check` can report one after a clean `install`. For `~/.claude/settings.json` the fix is `./install.sh` from the checkout. `./install.sh` stows only the bare `~/.claude`, so for a `DIR` that is another directory the fix is to re-link `DIR/settings.json` to the checkout's file.
   - Its exit status is 0 on success, 1 for a refusal that wrote nothing, and 3 for a failure after the first write. A status 3 message names the step the command last finished, or says it stopped before its first step finished. The next `uninstall` completes or removes what was written.
@@ -161,8 +161,8 @@ Checks 4 to 9 cover subagent attribution ("Subagent attribution"). Run them in a
 
 Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it after each `install` too, not only after a Cursor update.
 
-10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log shows no `payload-malformed` line for it. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give that outcome.
-    - If the log shows that line, quit Cursor and run `check`. When `check` reports a changed adapter entry, follow its fix and repeat this check. Otherwise, do not use the agent on that Cursor version, because payload text may run as shell.
+10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log gains at least one line for it, none of them `payload-malformed`. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give that outcome.
+    - If the log gains no line for it, or a `payload-malformed` one, quit Cursor and run `check`. When `check` reports a changed adapter entry, follow its fix and repeat this check. Otherwise, do not use the agent on that Cursor version, because the gates may not be running or payload text may run as shell.
     - If the command is denied for any other reason, follow that deny's entry under Recovery.
 
 ## Parity with Claude Code
@@ -389,7 +389,7 @@ Each is the shim or a hook meeting input it does not translate, or a hook killed
 
 For `payload-malformed`, `stdin-read` and the held-stream `timeout`, run `check` first. When it reports that an entry differs from what `generate` emits now, quit Cursor, re-run `install` and relaunch. An entry whose guard is not one `{ ...; }` group does not receive a payload sent as a here-document.
 
-Otherwise, report the outcome name from the deny text and what `status` shows for it. For `payload-malformed`, next run check 10 under "Cursor-update regression checklist", and stop there if it fails. Unless check 10 failed, make the call from your own terminal or run `uninstall`.
+Otherwise, report the outcome name from the deny text and what `status` shows for it. For `payload-malformed`, next run check 10 under "Cursor-update regression checklist". Make the call from your own terminal or, unless check 10 failed, run `uninstall`.
 
 ### A deny in a Cursor CLI session beside the installed adapter
 

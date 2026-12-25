@@ -252,7 +252,7 @@ def _parse_command(command, shim_path, adapter_path):
     The grammar is the launch guard around the recorded python3 with `-I -S`, then either the shim's stow path with the
     shim's arguments, or the adapter's stow path with exactly `check --hook-env` under the informational tail. A command
     parses whatever contract version or python3 path it carries.
-    `install` and `uninstall` replace and remove an installed bare guard, one with no `{ }` group."""
+    `install` and `uninstall` replace and remove an installed bare guard, one not wrapped in the outer `{ }` group."""
     if not isinstance(command, str):
         return None
     if command.startswith(GROUP_OPENER + GUARD_HEAD) and command.endswith(GROUP_CLOSER):
