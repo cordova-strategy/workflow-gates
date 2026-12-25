@@ -284,14 +284,16 @@ worked on, so it does not exclude:
 
 `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
 pins the sessions the two calls parse, so a change that lets either call
-parse another slug's or another account's sessions, live or archived,
-fails that test.
+parse an unrelated slug's or another account's sessions, live or
+archived, fails that test.
 It also pins that an ancestor directory's sessions count only their in-repo
 records.
 Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
 above says.
 The test does not pin the files-scanned count for the worktree slugs, because
 the probe behind that count opens files without parsing them.
+Near-miss slugs, such as the main slug plus a suffix, are pinned by the
+matcher's own test table in `test_transcript_scope_worktree_admission.py`.
 
 Within that scope nothing further is withheld, with one exception. The
 permission in this section does not cover a per-day series, a `--since`

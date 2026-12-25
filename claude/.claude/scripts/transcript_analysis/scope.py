@@ -519,10 +519,7 @@ def _iter_scoped_sessions(
 
     `slugs` keeps the order `_repo_scoped_project_slugs` returns, because the first one anchors the matcher's
     worktrees-directory prefix.
-    Matching is by identity, not location: enumerate the directory names under
-    each root in `roots` (default: PROJECTS_DIR alone, so every caller other
-    than cost's --config-dir is unaffected) and keep only those the matcher admits.
-    This deliberately does NOT route a name through Path.glob, so a name is never read as a wildcard.
+    `roots` defaults to PROJECTS_DIR alone.
 
     `branch_prefilter` skips a session unparsed only when no `gitBranch` field of its files holds one of its names.
     It covers the live, ancestor and archived arms alike.

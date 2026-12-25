@@ -26,6 +26,7 @@ from .conftest import (
     _skill_use_rec,
     _user_msg,
     _write_jsonl,
+    _write_session,
     _write_subagent_jsonl,
 )
 
@@ -38,11 +39,6 @@ _COMMANDS_BY_CASE = {
     "skill-invocation": ["skill-invocation", "--branches", _FILTERED_BRANCH, "--include-subagents"],
     "review-trace": ["review-trace", "--this-repo", "--branches", _FILTERED_BRANCH, "--omit-plan-review-spawns"],
 }
-
-
-def _write_session(project_dir: Path, session_id: str, records: list[dict]) -> None:
-    project_dir.mkdir(parents=True, exist_ok=True)
-    _write_jsonl(project_dir / f"{session_id}.jsonl", records)
 
 
 def _session_id_of(path: Path, root: Path) -> str:
@@ -102,7 +98,7 @@ def prefilter_corpus(fake_projects, stub_repo_tracked_agent_types, monkeypatch):
     main_dir = root / "-repo-main"
     removed_worktree_dir = root / "-repo-main--claude-worktrees-gone"
 
-    _write_session(removed_worktree_dir, "s-feature", [
+    _write_session(removed_worktree_dir / "s-feature.jsonl", [
         _priced(_MODEL, input=1_000_000, branch=_FILTERED_BRANCH, ts=_attr_ts(0)),
         _skill_use_rec("code-review", _attr_ts(1), branch=_FILTERED_BRANCH, tool_id="skill-1"),
         _asst(
@@ -115,13 +111,13 @@ def prefilter_corpus(fake_projects, stub_repo_tracked_agent_types, monkeypatch):
     ])
 
     # Only its second gitBranch field names the filtered branch, so a prefilter reading the first field alone would skip it.
-    _write_session(main_dir, "s-prefix", [
+    _write_session(main_dir / "s-prefix.jsonl", [
         _priced(_MODEL, input=500_000, branch="main", ts=_attr_ts(0)),
         _priced(_MODEL, input=600_000, branch=_FILTERED_BRANCH, ts=_attr_ts(5)),
     ])
 
     # The filtered branch sits only in a subagent file, in a record with no isSidechain flag.
-    _write_session(main_dir, "s-subagent-only", [
+    _write_session(main_dir / "s-subagent-only.jsonl", [
         _priced(_MODEL, input=100_000, branch="main", ts=_attr_ts(0)),
     ])
     flagless_subagent_record = _priced(
@@ -134,7 +130,7 @@ def prefilter_corpus(fake_projects, stub_repo_tracked_agent_types, monkeypatch):
     # Names the filtered branch in message text and in a cwd, but in no gitBranch field.
     priced_record_in_worktree_cwd = _priced(_MODEL, input=300_000, branch="other-branch", ts=_attr_ts(1))
     priced_record_in_worktree_cwd["cwd"] = f"/repo/main/.claude/worktrees/{_FILTERED_BRANCH}"
-    _write_session(main_dir, "s-other", [
+    _write_session(main_dir / "s-other.jsonl", [
         _user_msg(f"working on {_FILTERED_BRANCH}", branch="other-branch", ts=_attr_ts(0)),
         priced_record_in_worktree_cwd,
         _skill_use_rec("code-review", _attr_ts(2), branch="other-branch", tool_id="skill-3"),
@@ -202,10 +198,10 @@ def test_spawn_side_drift_warns_without_the_sidechain_re_read_outside_the_prefil
     stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo/main"), "/repo/main", "/repo/main")
     root = fake_projects.parent
     # A spawn and no subagent file anywhere in the scope: the drift signature the canary exists to catch.
-    _write_session(root / "-repo-main", "s-other", [
+    _write_session(root / "-repo-main" / "s-other.jsonl", [
         _priced(_MODEL, input=1_000, branch="other-branch", ts=_attr_ts(0), content=[_agent_use("spawn-1", "general-purpose")]),
     ])
-    _write_session(root / "-repo-main--claude-worktrees-gone", "s-feature", [
+    _write_session(root / "-repo-main--claude-worktrees-gone" / "s-feature.jsonl", [
         _priced(_MODEL, input=1_000, branch=_FILTERED_BRANCH, ts=_attr_ts(1)),
     ])
     monkeypatch.setattr(
@@ -241,30 +237,30 @@ def test_summary_banner_prints_only_where_the_prefilter_off_run_prints_it(
         # The sidechain turn sits in a subagent file under a skipped session, as real ones do.
         # The prefilter-off arm still carries the banner suppression (it derives from the filter, not from `may_carry`),
         # so the hardcoded `banner_expected` is what pins the re-read.
-        _write_session(main_dir, "s-other", [
+        _write_session(main_dir / "s-other.jsonl", [
             _priced(_MODEL, input=1_000_000, branch="other-branch", ts=_attr_ts(0), content=spawn),
         ])
-        _write_session(removed_worktree_dir, "s-feature", [
+        _write_session(removed_worktree_dir / "s-feature.jsonl", [
             _priced(_MODEL, input=1_000, branch=_FILTERED_BRANCH, ts=_attr_ts(1)),
         ])
         _write_subagent_jsonl(removed_worktree_dir, "s-feature", "agent-1", [
             _priced_sidechain_asst(_MODEL, input_tokens=1_000, ts=_attr_ts(2), branch=_FILTERED_BRANCH),
         ])
     elif case == "branch-own-drift":
-        _write_session(removed_worktree_dir, "s-feature", [
+        _write_session(removed_worktree_dir / "s-feature.jsonl", [
             _priced(_MODEL, input=1_000_000, branch=_FILTERED_BRANCH, ts=_attr_ts(0), content=spawn),
         ])
-        _write_session(main_dir, "s-other", [
+        _write_session(main_dir / "s-other.jsonl", [
             _priced(_MODEL, input=1_000, branch="other-branch", ts=_attr_ts(1)),
         ])
     else:
         # A kept session whose one requestId run disagrees with itself on input_tokens, with no spawn,
         # so the usage-drift canary is the only thing that can raise the banner.
-        _write_session(removed_worktree_dir, "s-feature", [
+        _write_session(removed_worktree_dir / "s-feature.jsonl", [
             _priced(_MODEL, input=1_000, branch=_FILTERED_BRANCH, ts=_attr_ts(0), request_id="req-1"),
             _priced(_MODEL, input=2_000, branch=_FILTERED_BRANCH, ts=_attr_ts(1), request_id="req-1"),
         ])
-        _write_session(main_dir, "s-other", [
+        _write_session(main_dir / "s-other.jsonl", [
             _priced(_MODEL, input=1_000, branch="other-branch", ts=_attr_ts(2)),
         ])
     argv = ["cost", "--this-repo", "--branches", branch, "--summary"]
@@ -289,10 +285,10 @@ def test_summary_banner_ignores_usage_drift_in_a_session_the_spawn_re_read_passe
     removed_worktree_dir = root / "-repo-main--claude-worktrees-gone"
     kept_branch = "other-branch"
     # The kept session holds a spawn and no subagent turn, so the re-read runs; the skipped one carries the sidechain turn.
-    _write_session(main_dir, "s-other", [
+    _write_session(main_dir / "s-other.jsonl", [
         _priced(_MODEL, input=1_000_000, branch=kept_branch, ts=_attr_ts(0), content=[_agent_use("spawn-1", "general-purpose")]),
     ])
-    _write_session(removed_worktree_dir, "s-feature", [
+    _write_session(removed_worktree_dir / "s-feature.jsonl", [
         _priced(_MODEL, input=1_000, branch=_FILTERED_BRANCH, ts=_attr_ts(1), request_id="req-1"),
         _priced(_MODEL, input=2_000, branch=_FILTERED_BRANCH, ts=_attr_ts(2), request_id="req-1"),
     ])

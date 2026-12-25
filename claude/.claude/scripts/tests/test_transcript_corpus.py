@@ -428,8 +428,8 @@ _OTHER_BRANCH_LINE = b'{"type":"user","gitBranch":"other-branch"}\n'
 _ONE_MIB = 1024 * 1024
 _BOUNDED_TIME_BYTES = 4 * _ONE_MIB
 _BOUNDED_TIME_CEILING_SECONDS = 10
-# Sized so a branch-field pattern led by `.*` or `[ \t\r]*` takes about 4 to 11 s on these shapes and fails the 1 s
-# ceiling in seconds, where a 4 MiB run would hang it for hours. The shipped linear pattern takes milliseconds.
+# Sized so a quadratic branch-field pattern, such as one led by `.*` or `[ \t\r]*`, fails the 1 s ceiling
+# instead of hanging as it would at 4 MiB.
 _LONG_RUN_BYTES = 64 * 1024
 _REPEATED_SHAPE_BYTES = 40 * 1024
 _LONG_RUN_CEILING_SECONDS = 1

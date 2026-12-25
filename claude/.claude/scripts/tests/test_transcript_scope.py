@@ -982,10 +982,6 @@ class TestAddProjectScopeArgsThisRepoHelp:
             "checkout's .claude/worktrees/ (see docs/transcript-analysis.md for what else it admits)."
         )
 
-    def test_the_shared_scope_statement_names_live_and_removed_worktrees(self):
-        for fact in ("live worktrees", "removed worktrees", ".claude/worktrees/"):
-            assert fact in scope._THIS_REPO_SCOPE_HELP
-
     def test_this_repo_help_keyword_replaces_the_shared_wording(self):
         parser = argparse.ArgumentParser()
         scope._add_project_scope_args(parser, this_repo_help="Select a caller-specific scope.")
