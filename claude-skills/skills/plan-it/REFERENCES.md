@@ -102,7 +102,7 @@ since a revision can silently contradict an already-verified fact.
 Root: <one-line problem/threat statement>
 Givens: <condition treated as fixed> — beyond reach: <one-line reason>
 
-Row 1 [mechanism]: <name> — anchors: root — <one-line justification>
+Row 1 [mechanism]: <name> — anchors: root — <justification>
 Row 2 [assumption]: <claim> [verified: <source>] — anchors: row1
 Row 3 [assumption]: <claim> [unverified] — anchors: row1
 Row 4 [assumption]: <claim> [engineer-verified: "<quote>"] — anchors: root

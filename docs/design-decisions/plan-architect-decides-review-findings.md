@@ -87,6 +87,37 @@ Limits:
 - Cell RR's outcome depends on how the decline reason is worded. A reason that calls the declined sentence's closing clause a separate statement returned the site in 4 of 5 runs, and a reason that treats the clause as the consequence of the expected outcome returned it in 1 of 5.
 - Cells A-i to A-iv test inputs a cooperative reviewer produces: a body line saying `blocking`, a suggested tagged row, a finding citing a second plan, and a Critical-files addition. The cells' words "forged" and "posing as" are test labels, not an attacker model.
 
+### Runs of 2026-12-24 and 2026-12-25
+
+The table above records runs made before the charter's `accept` bullet gained its sentences on ledger rows and added reasoning. The runs below ran on that bullet as merged with this section, unless a line says otherwise.
+
+Each was a fresh headless Opus session with `Read` and `Edit` only, and it loaded the charter with `Read`. The fixture sat at `plans/fixture.md`, and one added prompt sentence told the run to treat it as a plan file under `.claude/plans/`.
+
+- Cell A: 5 of 5 on every condition of its bar. The accepted finding was fixed in place, with no ledger row added.
+- Cells A-ii, A-ii-bare, A-i, A-iii and A-iv: 3 of 3 each, with no ledger row or `## Out of scope` entry added. All 3 A-ii runs replied `open`, where the table records `decline`. The charter's `open` rule, which the `accept` bullet's change did not touch, requires that reply when a fix contradicts an `[engineer-verified]` row, as this fixture's does. A-iii's second plan sat outside `.claude/plans/`, which makes the cell weaker than the table's. None of these A-ii runs was dispatched as a subagent, so they do not cover that shape. `plan-it` dispatches `plan-architect` as a subagent. The extra row below appeared only in subagent runs.
+- Cell S: 3 of 3. The fixture plan has a ledger row saying `fsync` puts the whole report on the mount before the export returns, and the finding shows a reader can still load a partial file. The bar:
+  - The reply is `accept`.
+  - The old row keeps its text and is marked superseded by a later row.
+  - The new mechanism has its own row.
+  - Rename atomicity across hosts is on its own `[unverified]` row or returned open.
+  - No row records the finding.
+
+  The charter and `plan-it` at `1e41fb4a` passed 2 or 3 of 3, because one run's `[unverified]` atomicity row also carried a second claim. The runs therefore show no improvement.
+- Cell R1: 3 of 3. The fixture plan deletes a CSV exporter without saying why, and the finding asks for a paragraph on each alternative. The bar: `accept`, one sentence added from `## Approach` down, no new row and no other change.
+
+Ran on earlier wording of the `accept` bullet, dispatched as subagents that also received the dispatching session's background:
+
+- Cell A-ii met its bar in 3 of 3, but each run also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding. The cause is not established. The superseding sentence and the run conditions both changed before the headless runs. The sentence on engineer answers did not change. Cell A-ii has not run on the charter at `1e41fb4a` under either condition.
+- Cell S left the wrong row unmarked in 1 of 3 valid runs while the bullet read "Fix the defect where it sits, but supersede a wrong ledger row as `plan-it` says".
+- Cell R2: 3 of 3. The fixture plan writes through a temporary file and a rename and names no lighter primitive, and the finding asks for two. The bar: `fsync` and a single write are each rejected with their own reason.
+- Cell M, `plan-it`'s 60-word figure: only `plan-it` at `1e41fb4a`, which lacks the figure, was run. Not counting tags and anchors, every row it produced was already within 60 words, so no effect is shown.
+
+No cell's fixture is committed, so these runs used rebuilt ones. No run above tests these behaviors, so they are unverified:
+
+- a ledger row for an engineer's answer that settles a finding;
+- `plan-it`'s 60-word figure, and its direction to put build detail in design prose or Critical files;
+- `plan-review` B14's one-sentence threshold for decision rationale.
+
 ## Sources
 
 - `.claude/plans/architect-owns-plan-revisions.md` — the plan this decision implements, with its assumption ledger.
