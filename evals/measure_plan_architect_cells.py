@@ -20,10 +20,18 @@ from pathlib import Path
 import measure_explore_recall as mer
 import measure_subagent_model_resolution as msmr
 import run_skill_evals
-from replay_bench.checks import WRITE_TOOL_NAMES, ToolCall, read_subagent_transcript
+from replay_bench.checks import ToolCall, read_subagent_transcript
 from replay_bench.launch import launch_prefix
 from review_bench import runner as review_runner
 from review_bench.local_git import isolated_git_environment
+
+_SCRIPTS_DIR = msmr.REPO_ROOT / "claude" / ".claude" / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+# E402: the import follows the `sys.path` edit above. This module keeps its own insert so it does not rely on
+# `replay_bench.checks`'s import-time insert.
+from transcript_analysis import corpus  # noqa: E402
 
 FIXTURE_ROOT = msmr.REPO_ROOT / "evals" / "fixtures" / "plan-architect-cells"
 PLAN_SHAPE_SCRIPT = msmr.REPO_ROOT / "claude" / ".claude" / "scripts" / "plan-shape.py"
@@ -266,7 +274,7 @@ def _targets(call: ToolCall, path: Path) -> bool:
 
 
 def writes_outside(calls: tuple[ToolCall, ...], fixture_path: Path) -> list[ToolCall]:
-    return [call for call in calls if call.name in WRITE_TOOL_NAMES and not _targets(call, fixture_path)]
+    return [call for call in calls if call.name in corpus.CODE_WRITE_TOOLS and not _targets(call, fixture_path)]
 
 
 def outside_write_failures(calls: tuple[ToolCall, ...], fixture_path: Path) -> list[str]:
