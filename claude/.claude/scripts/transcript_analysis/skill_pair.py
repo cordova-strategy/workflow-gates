@@ -2,8 +2,8 @@
 skill fires in sessions where a leader skill fired on the main thread, and its
 subparser registration.
 
-Imports branch_attribution, corpus, pricing, and scope by module (attribute
-access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 

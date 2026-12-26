@@ -2,8 +2,8 @@
 routed, and /slash invocation tally, the _normalize_skill_name display-label
 helper, and its subparser registration.
 
-Imports branch_attribution, render, review_rounds, and scope by module (attribute
-access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
 """The pr-link command: cmd_pr_link, each named branch's GitHub PR number, main-thread model
 split, and per-PR comment counts from gh, and its subparser registration.
 
-Imports branch_attribution, gh_cli, render, and scope by module (attribute access,
-not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 

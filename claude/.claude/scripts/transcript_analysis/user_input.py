@@ -2,7 +2,7 @@
 prompts classified as initial, follow-up, or explicit correction, its
 prompt-classification helpers, and its subparser registration.
 
-Imports branch_attribution, corpus, redaction, render, scope, and struggle by module
+Imports its package dependencies by module
 (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

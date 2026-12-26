@@ -53,8 +53,7 @@ Scan-root and project-scope resolution: `PROJECTS_DIR`, `resolve_scan_roots`,
 `print_resolved_scope`, the `--this-repo` project-slug machinery, and the multi-root
 `--config-dir` resolution cost-family subcommands share (`_resolve_cost_roots`,
 `_SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`). Also owns `_redaction_ordinals` — kept here instead of
-`redaction.py` so `redaction.py`'s dependency on it stays one-directional, not circular. For the sessions filed
-above a worktree, it reads each session's branch homes with `branch_attribution._session_branch_homes`.
+`redaction.py` so `redaction.py`'s dependency on it stays one-directional, not circular.
 
 `scope.py` also owns `_add_project_scope_args`, which registers the mutually exclusive
 `--projects`/`--this-repo` flags on a subparser. `_resolve_project_scope` reads the `this_repo`
@@ -110,7 +109,7 @@ main-thread record's branch after the detached-`HEAD` step, which positional con
 `_attribute_carried_branch` (the pre-branch step alone, for positional consumers).
 The rules themselves are documented in `docs/transcript-analysis.md` under "Subagent attribution",
 "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution".
-It imports `corpus` and `cwd_scope` by module (attribute access). `scope.py` imports it, not the reverse.
+`scope.py` imports it, not the reverse.
 
 ### `redaction.py`
 
@@ -281,7 +280,7 @@ The cost command family: `cmd_cost`, `cmd_cost_trend`, and every helper used onl
 corpus-wide dollar-cost reporting by token class/model ID/thread/account/project
 (`_cost_report`), and per-ISO-week cost-trend accumulation (`compute_cost_trend_data`,
 `_cost_trend_report`). The first command-group module in the package, not a leaf: it imports
-`archived_sessions`, `branch_attribution`, `corpus`, `scope`, `redaction`, `pricing`, `render`, and `session_pricing` all by module (attribute access), matching
+its package dependencies by module (attribute access), matching
 the cross-module discipline every other package module already follows. `compute_cost_trend_data`
 is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py`'s own
 `_cost_ledger_report` as `cost.compute_cost_trend_data` — a normal cross-module package read.
@@ -322,8 +321,8 @@ per-branch review-round-window detection across three invocation shapes (the `Sk
 subagent dollar attribution via `corpus._index_subagent_dispatches`' toolUseId join (`compute_review_round_costs`). Also exports `compute_review_round_counts`, a
 count-only sibling reusing the same detection helpers to produce per-skill round counts with no
 pricing, no dispatch index, and no recursion — `subagent_mix.py`'s `cmd_cost_counts` calls it as
-`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `archived_sessions`, `branch_attribution`, `corpus`, `cwd_scope`, `denials`, `pricing`, `redaction`, `render`,
-`scope`, and `session_pricing` all by module (attribute access), matching `cost.py`'s convention — deliberately no
+`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports its package
+dependencies by module (attribute access), matching `cost.py`'s convention — deliberately no
 `cost.py` import: a round's own branch is its opening record's `branch_attribution._main_thread_branch`, carried forward
 when absent and passed through `branch_attribution._attribute_carried_branch`, and every record inside that round's
 window is attributed to it, never `branch_attribution._attributed_branch`'s sidechain timeline step, which a
@@ -428,8 +427,7 @@ The review-trace command family: `cmd_review_trace` and every helper used only b
 `--deny-summary`'s grouped denial/friction accumulation and report (`compute_deny_summary_data`,
 promoted from a shim-private `_compute_deny_summary_data`), and the per-session event-timeline
 detector both the default output and `--deny-summary` share (`_review_trace_session_events`).
-Imports `branch_attribution`, `corpus`, `denials`, `pricing`, `render`, `reviewer_yield`, `review_rounds`, `scope`, and
-`skill_invocation` all by module (attribute access), matching `cost.py`'s convention; calls
+Imports its package dependencies by module (attribute access), matching `cost.py`'s convention; calls
 `reviewer_yield._is_reviewer_subagent_type` for its own reviewer-spawn detection and `review_rounds._round_skill_name`/
 `review_rounds._SLASH_COMMAND_RE` for its `/slash`-invocation skill matching — see the intro for the
 cross-command-group import rule. It also calls `pricing.dedup_turns_by_request_id` and
@@ -612,8 +610,7 @@ It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_
 The pr-cost command family: `cmd_pr_cost` and every helper used only by it — the branch-to-merged-PR
 join, per-PR gh enrichment, mechanical review-surface proxies, and the read/`--record` report. Every
 stdout/stderr path routes branch and repo values through `redaction._assign_root_scoped_redact_label`,
-never raw. Imports `archived_sessions`, `branch_attribution`, `corpus`, `cost`, `gh_cli`, `input_checks`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
-`redaction`, `render`, `review_rounds`, and `scope` all by module. The `cost` import reaches `cost.py`'s own
+never raw. Imports its package dependencies by module. The `cost` import reaches `cost.py`'s own
 `_compute_pr_cost_branch_totals` and `_new_pr_cost_agg` — the pr-cost command group depending on the
 cost command group, not the reverse. `_add_pr_cost_subparser` is the one name `build_parser()` reaches bare.
 
@@ -688,7 +685,7 @@ and `scope` all by module (attribute access), matching `cost.py`'s convention.
 The subagents command: `cmd_subagents` and `_MCP_TOOL_BUCKET_LABEL` — per-branch `isSidechain` turn
 counts by model family, plus tool-result text bytes per thread and per producing tool, with every
 `mcp__<server>__<tool>` name collapsed into the one bucket label (an MCP server name is a per-account
-integration identifier). Imports `branch_attribution`, `corpus`, `pricing`, `redaction`, `render`, and `scope` all by
+integration identifier). Imports its package dependencies by
 module (attribute access), matching `cost.py`'s convention. `_add_subagents_subparser` is the one name
 `build_parser()` reaches bare. `context_composition.py` reads
 `_MCP_TOOL_BUCKET_LABEL` as `subagents._MCP_TOOL_BUCKET_LABEL`.
@@ -699,8 +696,8 @@ The subagent-mix and cost-counts commands: `cmd_subagent_mix` and `cmd_cost_coun
 only they use — `_dispatch_usage_summary` (one dispatch's modal observed model and priced dollar
 totals), the `--this-repo` disclosure partition (`_partition_spawn_counts_by_disclosure`), and
 `_UNKNOWN_SUBAGENT_TYPE`, which both commands' spawn counting reads so the two never disagree on the
-fallback `subagent_type`. Imports `branch_attribution`, `corpus`, `cwd_scope`, `pricing`, `redaction`, `render`,
-`review_rounds`, and `scope` all by module (attribute access), matching `cost.py`'s convention.
+fallback `subagent_type`. Imports its package dependencies by module (attribute access), matching `cost.py`'s
+convention.
 `cmd_cost_counts` reads its one root, `config_dir() / "projects"`, as `scope.config_dir()` by
 attribute access, per the rule under `scope.py` above, so `fake_projects`' existing
 `scope.config_dir` patch isolates it with no further patch. `_add_subagent_mix_subparser` and
@@ -772,7 +769,7 @@ existing `scope.config_dir` patch isolates it. `_add_handoff_signal_response_sub
 
 The judgment-pair command: `cmd_judgment_pair`, which pairs each review skill's last main-thread
 assistant output with the user's next fresh prompt, and the `_add_judgment_pair_subparser`
-registration. Imports `branch_attribution`, `corpus`, `redaction`, `render`, `review_rounds`, and `scope` all by module
+registration. Imports its package dependencies by module
 (attribute access), matching `cost.py`'s convention; `review_rounds.REVIEW_SKILLS` is the default
 for its `--skills` flag. `_add_judgment_pair_subparser` is the one name `build_parser()` reaches
 bare.
@@ -831,7 +828,7 @@ given and exits (2 unless the caller says otherwise), and the not-bool integer t
 The skill-invocation command: `cmd_skill_invocation`, the per-skill tally of top-level, routed, and
 `/slash` invocations, `_normalize_skill_name`, the display-label helper that strips a directory
 qualifier from a skill name, and the `_add_skill_invocation_subparser` registration. Imports
-`branch_attribution`, `render`, `review_rounds`, and `scope` all by module (attribute access), matching
+its package dependencies by module (attribute access), matching
 `cost.py`'s convention. `_normalize_skill_name` has its one definition here, and `review_trace.py` and
 `correction_candidates.py` read it. The `/slash` pattern is `review_rounds._SLASH_COMMAND_RE`.
 `_add_skill_invocation_subparser` is the one name `build_parser()` reaches bare.
@@ -840,7 +837,7 @@ qualifier from a skill name, and the `_add_skill_invocation_subparser` registrat
 
 The skill-pair command: `cmd_skill_pair`, the ISO-week rate at which a follower skill fires in
 sessions where a leader skill fired on the main thread, and the `_add_skill_pair_subparser`
-registration. Imports `branch_attribution`, `corpus`, `pricing`, and `scope` all by module (attribute access), matching
+registration. Imports its package dependencies by module (attribute access), matching
 `cost.py`'s convention. `_add_skill_pair_subparser` is the one name `build_parser()` reaches bare.
 
 ### `period_cost.py`
@@ -850,8 +847,7 @@ window refusals, the per-session stream assignment, the anchor directories, the 
 repository resolver, the per-repository PR join, the Slack report renderer, and the stderr notices.
 The stream assignment runs the PR-cost attribution and pricing primitives per record
 (`pricing.dedup_turns_by_request_id`, `branch_attribution._attributed_branch`, `pricing._price_turn`) instead of
-calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports `archived_sessions`, `branch_attribution`, `corpus`, `cost`,
-`gh_cli`, `input_checks`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
+calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports its package dependencies by module (attribute
 access), matching `cost.py`'s convention; the `cost` import reaches only `_LIST_PRICE_CAVEAT` and
 `_CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS`. It reads its one root, `scope.config_dir() / "projects"`,
 as `scope.config_dir` by attribute access, per the rule under `scope.py` above, and registers no
@@ -863,14 +859,14 @@ as `scope.config_dir` by attribute access, per the rule under `scope.py` above, 
 
 The buckets command: `cmd_buckets`, the per-branch count of main-thread assistant turns by model
 family with project and session counts and the date range, and the `_add_buckets_subparser`
-registration. Imports `branch_attribution`, `corpus`, `redaction`, `render`, and `scope` all by module (attribute
+registration. Imports its package dependencies by module (attribute
 access), matching `cost.py`'s convention. `_add_buckets_subparser` is the one name `build_parser()` reaches bare.
 
 ### `fail_seq.py`
 
 The fail-seq command: `cmd_fail_seq`, each branch's ordered test-run failed-count sequence with its
 failing rate and longest failing streak (`_longest_fail_streak`), and the `_add_fail_seq_subparser`
-registration. Imports `branch_attribution`, `render`, and `scope` all by module (attribute access), matching `cost.py`'s
+registration. Imports its package dependencies by module (attribute access), matching `cost.py`'s
 convention. It is the one home of `TEST_RUNNER_RE` and `FAILED_RE`, which `friction_count.py` reads as
 `fail_seq.TEST_RUNNER_RE` and `fail_seq.FAILED_RE`. `_add_fail_seq_subparser` is the one name
 `build_parser()` reaches bare.
@@ -878,8 +874,8 @@ convention. It is the one home of `TEST_RUNNER_RE` and `FAILED_RE`, which `frict
 ### `struggle.py`
 
 The struggle command: `cmd_struggle`, each branch's count of user turns matching `STRUGGLE_PHRASES` by
-the preceding model family, and the `_add_struggle_subparser` registration. Imports `branch_attribution`, `render`, and
-`scope` all by module (attribute access), matching `cost.py`'s convention. It is the one home of
+the preceding model family, and the `_add_struggle_subparser` registration. Imports its package dependencies by
+module (attribute access), matching `cost.py`'s convention. It is the one home of
 `STRUGGLE_PHRASES`, which `user_input.py` and `friction_count.py` read as `struggle.STRUGGLE_PHRASES`.
 `_add_struggle_subparser` is the one name `build_parser()` reaches bare.
 
@@ -891,7 +887,7 @@ initial, follow-up, or explicit correction, the prompt-classification helpers
 `_attribute_model_to_prompt`, `_truncate_prompt_text`), and the `_add_user_input_subparser`
 registration. Of those helpers, only `_is_fresh_user_prompt_for_narrative` and `_truncate_prompt_text` have a
 production caller outside the module: `correction_candidates.py` reads both, and `compaction-context.py` reads
-the first (see "Sibling scripts"). Imports `branch_attribution`, `corpus`, `redaction`, `render`, `scope`, and `struggle` all by
+the first (see "Sibling scripts"). Imports its package dependencies by
 module (attribute access), matching `cost.py`'s convention; `_classify_prompt` reads
 `struggle.STRUGGLE_PHRASES`. It scans `scope.PROJECTS_DIR` only, ignoring declared roots. Its
 `--redact` map comes from `redaction._build_redact_map`'s default root. `_add_user_input_subparser`
@@ -900,7 +896,7 @@ is the one name `build_parser()` reaches bare.
 ### `duration.py`
 
 The duration command: `cmd_duration`, each branch's span, active, and idle minutes and activity-burst
-count, and the `_add_duration_subparser` registration. Imports `branch_attribution`, `corpus`, and `scope` all by module
+count, and the `_add_duration_subparser` registration. Imports its package dependencies by module
 (attribute access), matching `cost.py`'s convention. `_add_duration_subparser` is the one name
 `build_parser()` reaches bare.
 
@@ -940,8 +936,8 @@ reaches bare.
 
 The pr-link command: `cmd_pr_link`, each named branch's GitHub PR number, main-thread model split, and
 per-PR comment counts from gh, with its two failure-reporting helpers (`_pr_link_gh_failure_kind`,
-`_pr_link_report_gh_failure`) and the `_add_pr_link_subparser` registration. Imports `branch_attribution`, `gh_cli`,
-`render`, and `scope` all by module (attribute access), matching `cost.py`'s convention. `_add_pr_link_subparser`
+`_pr_link_report_gh_failure`) and the `_add_pr_link_subparser` registration. Imports its package dependencies by
+module (attribute access), matching `cost.py`'s convention. `_add_pr_link_subparser`
 is the one name `build_parser()` reaches bare.
 
 ### `sessions.py`
@@ -999,8 +995,7 @@ bare.
 ### `routing_guard.py`
 
 The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subparser` registration.
-`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `branch_attribution`, `corpus`, `denials`, `input_checks`, `ledger_common`, `pricing`, `render`, `review_rounds`,
-`scope`, and `session_pricing` all by module (attribute access), and `_config` for the opt-in read.
+`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports its package dependencies by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
 
 ### `routing_study.py`

@@ -4,9 +4,9 @@ the public-PR-body review-round and spawn counts of cmd_cost_counts, which
 share the _UNKNOWN_SUBAGENT_TYPE fallback and the agent-type disclosure
 allowlist.
 
-Imports branch_attribution, corpus, cwd_scope, pricing, redaction, render,
-review_rounds, and scope by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 

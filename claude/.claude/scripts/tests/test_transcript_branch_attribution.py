@@ -1,6 +1,4 @@
-"""Tests for transcript_analysis/branch_attribution.py: the pre-branch step that credits a session's leading
-default-branch records to the first branch it enters, the timeline step that resolves every sidechain record against its
-dispatching main thread, and the _branch_never_joins_a_pr predicate."""
+"""Tests for transcript_analysis/branch_attribution.py."""
 import re
 
 import pytest

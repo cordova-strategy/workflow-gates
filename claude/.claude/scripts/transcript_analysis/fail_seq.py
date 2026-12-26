@@ -2,8 +2,8 @@
 sequence with its failing rate and longest failing streak, the TEST_RUNNER_RE and
 FAILED_RE patterns friction_count.py also reads, and its subparser registration.
 
-Imports branch_attribution, render, and scope by module (attribute access, not by
-name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 

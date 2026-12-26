@@ -2,9 +2,9 @@
 only by it -- --deny-summary's grouped denial/friction accumulation and
 report, and the per-session event-timeline detector shared by both.
 
-Imports branch_attribution, corpus, denials, pricing, render, review_rounds,
-reviewer_yield, scope, and skill_invocation by module (attribute access, not by
-name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 

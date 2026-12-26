@@ -2,9 +2,9 @@
 by model family, plus tool-result text bytes per thread and per producing
 tool, every MCP tool name collapsed into _MCP_TOOL_BUCKET_LABEL.
 
-Imports branch_attribution, corpus, pricing, redaction, render, and scope by
-module (attribute access, not by name) -- see scope.py's own top-of-file comment
-for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 

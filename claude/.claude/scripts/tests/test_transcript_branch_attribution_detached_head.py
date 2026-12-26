@@ -428,6 +428,8 @@ class TestThePrCostBlocksRepositoryLimit:
         ]
         assert _branches(records, ancestor_scope=ancestor_scope_for([_REPO])) == [_BRANCH, "HEAD", _BRANCH, _BRANCH]
 
+
+class TestKeptBranchHomes:
     def test_the_homes_kept_for_a_transcript_replace_those_read_from_its_kept_records(self):
         """The reader dropped the other branch's record, so the kept records alone name only one branch."""
         kept_records = [_turn(_BRANCH, 2, _REPO), _turn("HEAD", 3, _REPO)]

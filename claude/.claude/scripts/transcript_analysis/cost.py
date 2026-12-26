@@ -2,8 +2,8 @@
 only by them -- corpus-wide dollar-cost reporting by token class/model
 ID/thread/account/project, and per-ISO-week cost-trend accumulation.
 
-Imports scope, branch_attribution, corpus, pricing, redaction, render, and
-session_pricing by module (attribute access, not by name) -- see scope.py's own
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
 top-of-file comment for why.
 """
 from __future__ import annotations

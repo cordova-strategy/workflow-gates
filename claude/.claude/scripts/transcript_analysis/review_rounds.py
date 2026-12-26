@@ -9,8 +9,8 @@ shapes: the `Skill` tool_use, the `/slash` tag, and an `Agent`/`Task` spawn of
 an agent type in _ROUND_OPEN_AGENT_SKILLS. It attributes each round's dollars
 recursively, via corpus._index_subagent_dispatches' toolUseId join.
 
-Imports branch_attribution, corpus, cwd_scope, denials, pricing, redaction, render, scope, and session_pricing
-by module (attribute access, not by name) — see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) — see scope.py's own top-of-file comment for why.
 
 This module never imports cost.py. A round's own branch is the opening
 record's branch_attribution._main_thread_branch, carried forward when absent, then passed

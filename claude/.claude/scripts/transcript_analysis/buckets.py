@@ -2,7 +2,7 @@
 turns by model family with project and session counts and date range, and its
 subparser registration.
 
-Imports branch_attribution, corpus, redaction, render, and scope by module
+Imports its package dependencies by module
 (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

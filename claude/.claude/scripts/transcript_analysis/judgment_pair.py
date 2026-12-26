@@ -2,9 +2,9 @@
 last main-thread output with the user's next fresh prompt, and its subparser
 registration.
 
-Imports branch_attribution, corpus, redaction, render, review_rounds, and scope
-by module (attribute access, not by name) -- see scope.py's own top-of-file
-comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 
