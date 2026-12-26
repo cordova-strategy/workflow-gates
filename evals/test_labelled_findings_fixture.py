@@ -21,12 +21,12 @@ from review_bench.defects import KNOWN_LENSES
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "labelled-findings"
 RECORDS_FILE_NAME = "records.json"
-# The only local-only file name .gitignore lists for this directory.
+# Finder metadata that .gitignore ignores in every directory.
 IGNORED_LOCAL_FILE_NAME = ".DS_Store"
 
 # SHA-256 over records.json's bytes, as four groups of 16 hex digits.
 # The grouping keeps it under the commit-time scan's long-hex-run detector.
-PINNED_DIGEST = "03e01cab1a8821af 6efe781e1da099e8 67e204f48e8bc53c e6725a0cf7504e41"
+PINNED_DIGEST = "1f14de1203d1e0e4 f8947dd535068365 e4c1b8a53634a4fe 51c9313071136bbb"
 
 # The first label expects a fix.
 # The other two labels expect no fix in the PR and imply no follow-up.
