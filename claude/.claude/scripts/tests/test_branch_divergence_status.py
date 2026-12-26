@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    _make_git_exiting_with_status,
     assert_cap_engaged,
+    path_with_failing_tool_shim,
     scaled_shim_sleep,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
@@ -225,7 +225,61 @@ class TestDanglingOriginHeadWithRemotelyLiveTarget:
         assert "could not resolve origin/HEAD" in result.stderr
 
 
+_GIT_FETCH_CAP_SECONDS = 30
+
+
+def _env_with_fetch_exiting(tmp_path: Path, status: int) -> dict[str, str]:
+    """An environment whose `git fetch` exits `status` at once and whose other git calls are real."""
+    return {**os.environ, "PATH": path_with_failing_tool_shim(tmp_path / "bin-fetch-exits", "git", "fetch", status)}
+
+
 class TestFetchFailure:
+    @pytest.mark.parametrize("status", [124, 137, 143])
+    def test_cap_kill_status_names_the_cap(self, tmp_path, status):
+        local, _bare = _make_repo_with_remote(tmp_path)
+
+        result = _run_script(local, env=_env_with_fetch_exiting(tmp_path, status), gh_exit_status=0)
+
+        assert result.returncode == 1
+        assert result.stdout == ""
+        assert result.stderr.count("\n") == 1
+        assert f"exit {status} is consistent with a kill at the {_GIT_FETCH_CAP_SECONDS}-second cap" in result.stderr
+        assert (
+            '"git fetch origin +refs/heads/main:refs/remotes/origin/main" by hand, '
+            "which runs without this script's cap, then re-run this script"
+        ) in result.stderr
+        assert "git's own error" not in result.stderr
+
+    def test_successful_fetch_leaving_no_ref_says_the_ref_does_not_resolve(self, tmp_path):
+        local, _bare = _make_stacked_repo_without_key(tmp_path)
+        subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/stack"], cwd=local, check=True)
+
+        result = _run_script(
+            local, env=_env_with_fetch_exiting(tmp_path, 0), gh_reply="OPEN\nstack\n", gh_exit_status=0
+        )
+
+        assert result.returncode == 1
+        assert "git exited 0 but refs/remotes/origin/stack does not resolve to a commit" in result.stderr
+        assert "by hand, then re-run this script" in result.stderr
+        assert "git's own error" not in result.stderr
+
+    def test_fetch_runs_under_its_own_cap_with_a_kill_grace(self, tmp_path):
+        local, _bare = _make_repo_with_remote(tmp_path)
+        shim_dir = tmp_path / "logging-timeout-bin"
+        calls_log = _make_logging_timeout_shim(shim_dir)
+        env = {**os.environ, "PATH": os.pathsep.join([str(shim_dir), os.environ.get("PATH", "")])}
+
+        result = _run_script(local, env=env)
+
+        assert result.returncode == 0, result.stderr
+        fetch_calls = [call for call in _read_logged_calls(calls_log) if "fetch" in call]
+        assert fetch_calls == [
+            [
+                "-k", "2", str(_GIT_FETCH_CAP_SECONDS), "git", "fetch", "--no-tags", "--quiet", "origin",
+                "+refs/heads/main:refs/remotes/origin/main",
+            ]
+        ]
+
     def test_exits_nonzero_with_message(self, tmp_path):
         local, _bare = _make_repo_with_remote(tmp_path)
         subprocess.run(
@@ -233,10 +287,36 @@ class TestFetchFailure:
             cwd=local, check=True,
         )
 
+        result = _run_script(local, gh_exit_status=0)
+
+        assert result.returncode == 1
+        assert result.stderr.count("\n") == 1
+        assert "fetch of origin/main failed: git exited 128" in result.stderr
+        assert '"git fetch origin +refs/heads/main:refs/remotes/origin/main" by hand to see git\'s own error' in result.stderr
+        assert "cap" not in result.stderr
+
+
+class TestFetchFailureWithAnUnusableDefaultBranchName:
+    def test_stderr_lines_withhold_the_name_and_offer_a_fetch_naming_no_branch(self, tmp_path):
+        """git accepts `$(...)` in a ref name, so stderr must not carry the name or a command composed from it."""
+        local, _bare = _make_repo_with_remote(tmp_path)
+        unusable = "main$(x)"
+        subprocess.run(["git", "update-ref", f"refs/remotes/origin/{unusable}", "HEAD"], cwd=local, check=True)
+        subprocess.run(
+            ["git", "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{unusable}"],
+            cwd=local, check=True,
+        )
+
         result = _run_script(local)
 
         assert result.returncode == 1
-        assert "fetch of origin/main failed" in result.stderr
+        assert "will measure against origin/<default branch name withheld>" in result.stderr
+        assert "fetch of origin/<default branch name withheld> failed: git exited 128; retry" in result.stderr
+        assert unusable not in result.stderr
+        assert (
+            'retry, or run "git fetch origin" by hand, which runs without this script\'s cap, then re-run this script'
+        ) in result.stderr
+        assert "+refs/heads/" not in result.stderr
 
 
 class TestNoTimeoutBinary:
@@ -329,7 +409,7 @@ class TestStackBaseKey:
         assert result.stderr.count("\n") == 1
         assert result.stderr.startswith("branch-divergence-status.sh:")
         assert f"branch.{_STACKED_BRANCH}.gh-merge-base" in result.stderr
-        assert "fetch failed" in result.stderr
+        assert "fetch failed: git exited 128;" in result.stderr
         assert "retry the command before changing the key" in result.stderr
         assert 'run "git ls-remote origin refs/heads/stack":' in result.stderr
         assert "if it prints nothing, the base is not on origin" in result.stderr
@@ -341,16 +421,36 @@ class TestStackBaseKey:
         """The verify, not the fetch status, is what keeps an unresolvable ref from being measured."""
         local, _bare = _make_stacked_repo(tmp_path)
         subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/stack"], cwd=local, check=True)
-        bin_dir = tmp_path / "bin-fetch-succeeds-silently"
-        _make_git_exiting_with_status(bin_dir, "fetch", 0)
-        env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "REAL_GIT": shutil.which("git")}
 
-        result = _run_script(local, env=env)
+        result = _run_script(local, env=_env_with_fetch_exiting(tmp_path, 0))
 
         assert result.returncode == 1
         assert result.stdout == ""
+        assert result.stderr.count("\n") == 1
         assert result.stderr.startswith("branch-divergence-status.sh:")
-        assert "fetch failed" in result.stderr
+        assert "fetch of the stack base origin/stack failed" in result.stderr
+        assert "git exited 0 but refs/remotes/origin/stack does not resolve to a commit" in result.stderr
+        assert "git's own error" not in result.stderr
+        assert "cannot be used as the stack base" not in result.stderr
+        assert "gh-merge-base" not in result.stderr
+
+    @pytest.mark.parametrize("status", [124, 137, 143])
+    def test_cap_kill_status_stops_without_the_key_fix_line(self, tmp_path, status):
+        local, _bare = _make_stacked_repo(tmp_path)
+
+        result = _run_script(local, env=_env_with_fetch_exiting(tmp_path, status))
+
+        assert result.returncode == 1
+        assert result.stdout == ""
+        assert result.stderr.count("\n") == 1
+        assert "fetch of the stack base origin/stack failed" in result.stderr
+        assert f"exit {status} is consistent with a kill at the {_GIT_FETCH_CAP_SECONDS}-second cap" in result.stderr
+        assert (
+            '"git fetch origin +refs/heads/stack:refs/remotes/origin/stack" by hand, '
+            "which runs without this script's cap, then re-run this script"
+        ) in result.stderr
+        assert "cannot be used as the stack base" not in result.stderr
+        assert "gh-merge-base" not in result.stderr
 
     def test_local_branch_named_like_the_remote_tracking_ref_does_not_replace_the_base(self, tmp_path):
         """A local branch `origin/stack` outranks `origin/stack` in git's short-name lookup, so
