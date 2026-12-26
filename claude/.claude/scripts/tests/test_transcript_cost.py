@@ -617,7 +617,7 @@ class TestCost:
 
         cost._cost_report(_cost_args(this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
-        assert f"COST SOURCES (this repo (1 project dirs); {ROOT_NOTE_NO_DECLARED_FILE})" in out
+        assert f"COST SOURCES (this repo (1 project dirs: 1 live, 0 unlisted); {ROOT_NOTE_NO_DECLARED_FILE})" in out
         cols = _table_cols(out, header_contains="Class", row_contains="input", row_startswith=True)
         assert cols["$"] == "2.00"
 
@@ -770,9 +770,9 @@ class TestCostResolveRoots:
         self, tmp_path, monkeypatch, fake_config_dir_factory
     ):
         """--this-repo no longer refuses an explicit --config-dir extra:
-        _iter_scoped_sessions matches slugs by basename and
-        _path_to_project_slug derives them from `git worktree list` alone,
-        both root-independent, so the refusal's own rationale ("--this-repo
+        _iter_scoped_sessions admits a directory by its name (a live slug or
+        the worktrees-directory prefix) and _path_to_project_slug derives the
+        slugs from `git worktree list` alone, both root-independent, so the refusal's own rationale ("--this-repo
         cannot filter a foreign config dir's worktrees") didn't match the
         mechanism. _resolve_cost_roots just returns the union of both roots;
         --this-repo's own filtering happens downstream in
@@ -891,6 +891,20 @@ class TestCostMultiRootReport:
         out = capsys.readouterr().out
         assert f"cost: account-1: {_scan_counts(0)}" in out
         assert f"WARNING: cost: account-1: {_NO_TRANSCRIPTS_MARKER} for this scope" in out
+
+    def test_this_repo_scan_count_includes_an_unlisted_worktree_dir(self, tmp_path, monkeypatch, capsys):
+        """A root holding only a removed worktree's directory (named under the main checkout's worktrees
+        directory, listed by no live worktree) still counts that directory's transcript in the per-root scan line."""
+        root = _write_cost_root(tmp_path, "acct-a", "-home-user-this-repo--claude-worktrees-gone", "sess-a",
+                                 [_priced("claude-sonnet-5", input=1_000_000)])
+        args = _cost_args(this_repo=True)
+        args._this_repo_slugs = ["-home-user-this-repo"]
+        monkeypatch.setattr(scope, "_repo_scoped_project_slugs", lambda *a, **k: args._this_repo_slugs)
+
+        cost._cost_report(args, date(2026, 8, 2), roots=[root])
+        out = capsys.readouterr().out
+        assert f"cost: account-1: {_scan_counts(1)}" in out
+        assert f"{_NO_TRANSCRIPTS_MARKER} for this scope" not in out
 
     def test_permission_error_while_scanning_root_caught_and_reported_per_root(
         self, tmp_path, capsys
@@ -2721,6 +2735,35 @@ class TestCostSummary:
         )
         out = capsys.readouterr().out
         assert "\nScope: this repository (matched by directory path), branch main. This account only, all time.\n" in out
+
+    def test_summary_prints_no_project_dir_count_over_removed_worktree_and_foreign_clone_dirs(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """The PR-body dollar call must not carry the per-account "N project dirs: L live, U unlisted" label, whose
+        count includes removed-worktree and foreign-clone directories. The dollars of both directories are still summed."""
+        projects = tmp_path / "projects"
+        for dir_name in ("-repo-main", "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-clone"):
+            (projects / dir_name).mkdir(parents=True)
+            _write_jsonl(projects / dir_name / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])  # $2.00
+        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
+
+        def fake_run(cmd, *a, **k):
+            if cmd[:3] == ["git", "worktree", "list"]:
+                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
+                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
+            assert cmd == ["git", "rev-parse", "--show-toplevel"]
+            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        cost._cost_report(
+            _cost_args(summary=True, this_repo=True, branches="main"), date(2026, 8, 2), roots=[projects],
+        )
+        out = capsys.readouterr().out
+
+        assert "project dirs" not in out
+        assert "unlisted" not in out
+        assert " live" not in out
+        assert _extract_md_grand_total(out) == pytest.approx(6.00)
 
     def test_summary_scope_caption_names_multiple_branch_filters(
         self, tmp_path, monkeypatch, capsys

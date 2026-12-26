@@ -30,9 +30,14 @@ Get the transcript file set and read only those files:
 python3 ~/.claude/scripts/transcript-analysis.py sessions --paths --this-repo --include-subagents
 ```
 
-`sessions --paths` prints its resolved-scope header (`SESSIONS SOURCES (...)`) to stderr — record that line. This invocation passes `--this-repo`, so its scope label then reads `this repo (...)` and the root-count clause says how many accounts were read. Step 2 reads this repo's live worktrees only; for sessions outside them, see the subdirectory-session fallback in `docs/transcript-analysis.md`'s "Scoping to this repo" section.
+`sessions --paths` prints its resolved-scope header (`SESSIONS SOURCES (...)`) to stderr — record that line. This invocation passes `--this-repo`, so its scope label then reads `this repo (...)` and the root-count clause says how many accounts were read. Step 2 reads the project directories `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`" says `--this-repo` admits; for sessions outside them, see that section's subdirectory-session fallback.
 
-Read each returned path directly with the Read tool. Do not vendor a script or hand-roll a shell expression or glob for this step — `sessions --paths` is the single source of the file set. Check the `SESSIONS SOURCES (...)` line from Step 2: if its root-count clause reads "1 root (no ~/.claude/transcript-config-dirs declared)", the corpus covers only the active account — say so in the case study rather than assuming every declared account was scanned. From the records you read, filter to turns where:
+1. Read each returned path directly with the Read tool, in full.
+2. If you did not read every one of them in full, say so in the case study.
+3. Do not vendor a script or hand-roll a shell expression or glob for this step — `sessions --paths` is the single source of the file set.
+4. Check the `SESSIONS SOURCES (...)` line from Step 2: if its root-count clause reads "1 root (no ~/.claude/transcript-config-dirs declared)", the corpus covers only the active account — say so in the case study rather than assuming every declared account was scanned.
+
+From the records you read, filter to turns where:
 - `role == "user"`
 - `isSidechain` is absent or `false` — exclude subagent/sidechain turns entirely
 
@@ -83,7 +88,7 @@ For `fail-seq` interpretation: a spike followed by zeros is convergent (expected
 
 Quoted prompts come from direct JSONL extraction in Step 2 — no subcommand's `--redact` flag touches them. Run this scan before Step 7 writes the artifact to disk, not only before publishing to a shared or public surface:
 
-- Manually scan every quoted prompt for customer PII and credentials
+- Manually scan everything Step 7 writes or returns for customer PII, credentials and another repository's content
 - Before any quantitative-appendix figure leaves the machine, check it against `docs/private-project-redaction.md` § "Publishing a tooling measurement"; `audit-routing --redact` anonymizes project-dir names and session IDs only, not figures. Its resolved-scope header, printed above the table with the root count and the raw `--projects` value, is not redacted either
 
 ## Step 6 — Extract lessons, ranked by prompt-arc visibility

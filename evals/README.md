@@ -762,6 +762,40 @@ covers the `/compact` turn is unverified.
 Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
 synthetic transcripts, no live sessions.
 
+## Plan-architect behavior cells
+
+`measure_plan_architect_cells.py` runs the cells in
+`fixtures/plan-architect-cells/cells.json` against the installed
+`plan-architect`.
+
+A person reads the output against the cell's `bar`. No model judges a run.
+
+Each run is an unattended auto-mode session with a shell under the operator's
+installed config. The runner does not confine it to the scratch repository.
+
+```bash
+# Build every cell and check its plan, launching nothing:
+scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --dry-run
+
+# Run two cells three times each and keep the transcripts:
+scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --cells A-ii,A-ii-answered --runs 3 --keep-artifacts ~/plan-architect-cells
+```
+
+- Before the first run, the runner refuses to launch when one of these installed
+  files differs from the checkout's `HEAD`: the `plan-architect` charter, the
+  `plan-it` or `durable-text` skill body, or the global `CLAUDE.md`. A file
+  changed later makes each run that ends while it differs `INVALID`.
+- The `claude` process is launched with only the variables in
+  `LAUNCH_ENV_ALLOWLIST` (`replay_bench/launch.py`) and `CLAUDE_CONFIG_DIR`, so
+  an API-key or provider-selecting variable in your shell's environment does not
+  reach that process. The allowlist does not bound the agent's Bash.
+- An `INVALID` run does not count. Rerun it and report how many there were.
+- Without `--keep-artifacts`, a run's transcripts are deleted when it ends.
+- A run interrupted by Ctrl-C, SIGHUP or SIGTERM keeps nothing, with or
+  without `--keep-artifacts`.
+- Do not commit the printed report or the `--keep-artifacts` files, or paste
+  them into anything public. Both can carry account-local paths.
+
 ## Review bench
 
 The review bench (`evals/review_bench/`) measures whether a reviewer read-rule change
@@ -830,7 +864,11 @@ Run them in this order:
   description (when it is non-empty), excerpts, and round pairs too. It
   exits 2 without writing when the existing file cannot be loaded. It skips a
   round that a `review-orchestrator` dispatch runs, because its reviewers'
-  reads live in a subagent transcript the miner does not read.
+  reads live in a subagent transcript the miner does not read. Its session
+  scope is `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
+  It sends each branch that has a citation and no local branch to GitHub
+  through `gh pr list --head`. It accepts only a same-repository PR, so a
+  branch whose only same-named PR is a fork PR resolves to no number.
 - **`mine-pr-comments`** (source `pr-comment`) reads the inline review
   comments of the authenticated `gh` login on merged pull requests of this
   repository, and nothing else: no review bodies, no PR conversation comments,
