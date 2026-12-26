@@ -25,11 +25,10 @@ This record decides two outcome tokens, `fix-architect` and `fix-orchestrator`. 
 - They follow the region's shape for a contested row: the event, then whose position won.
 - They share no stem with the `narrowed` and `unnarrowed` scope values, so a tag reads without counting positions.
 - One pair serves a narrow and a revision, because both decide only whose fix a row carries.
-- `upheld` no longer marks a row a revision names, even though that row also carries an `uphold` line.
 
 ## Why an unconceded critique raises no stop
 
-The issue that proposed a `narrow` verdict also proposed escalating an unconceded narrow to the engineer. This design departs from that. Both fixes close the finding, so the question would be about fix shape, the kind of question the engineer's ask for fewer questions rules out. The standing rule already settles a dispute on an ADDRESS row without a stop, and this change follows it.
+Issue #1582, which proposed a `narrow` verdict, also proposed escalating an unconceded narrow to the engineer. This design departs from that. Both fixes close the finding, so the question would be about fix shape. An unconceded narrow escalated to the engineer adds a question per row, against the aim of fewer questions. The standing rule already settles a dispute on an ADDRESS row without a stop, and this change follows it.
 
 ## Right the first or second time, with no cap
 
@@ -37,12 +36,12 @@ The engineer rejected limiting findings on new wording: "The naive approach of s
 
 - No finding is capped or skipped. The strategy and the critique act on fixes, never on which findings reviewers raise or how they are dispositioned.
 - [The cumulative-review record](cumulative-review-exempts-no-finding-class.md)'s 2026-11-27 amendment says to curb scope growth by shrinking each fix rather than the set of findings. The simplest-fix clause and the narrow verdict do that.
-- The next round's landed-fix check confirms each earlier fix landed as its finding required. Step 1.5's stale-claim check and the next round's reviewers raise a site a fix left stale as a finding at that site.
+- The next round's landed-fix check confirms each earlier fix landed as its finding required.
 - The escalation the second dispatch and the site counts already make stays: `subagent-delegation/SKILL.md` § "Implementation work → `code-writer`" and `code-review/SKILL.md` § "Finding disposition".
 
 ## Stops and the ledger
 
-The strategy and the critique add no stop rule, rule id, Stop records bullet or `--architect-matched` stop, and leave `review-ledger.sh` and `_review-ledger-lib.sh` untouched. The engineer chose that scope: "Drop it, extend only for new stops (Recommended)". Their new paths reach only existing stops:
+The strategy and the critique add no stop rule, rule id, Stop records bullet or `--architect-matched` stop, and leave `review-ledger.sh` and `_review-ledger-lib.sh` untouched. The engineer chose that scope. Their new paths reach only existing stops:
 
 - An edit a fix needs at another block becomes a finding of its own, which reaches the contradiction route's consult and stops like any other finding.
 - A row whose finding needs another row's edit waits, under the **Fix strategy.** paragraph's sentence starting "A row's edits land", and takes no consult or stop of its own while it waits. A row barred from DEFER that cannot land every edit its finding needs reaches the stop its barring rule already prescribes.
@@ -60,9 +59,7 @@ A fix taken from the architect writes an ADDRESS row, never SETTLED, so no `plan
 - The contradiction route matches only finding locations, so the invariant lets its undo, settled-site and count checks see every block a dictated edit reaches.
 - A fix therefore edits only its row's block, the one its `--source` names, and an edit it needs at another block becomes a finding of its own.
 - A test-required copy of a row's changed text is the stated exception, because its text can only follow its origin, where that route checks the edit.
-- An architect fix edits only where the **Fix strategy.** paragraph lets its row's fix edit, because the architect cannot see that route's ledger.
-- The concession refuses an architect fix that would undo an earlier round's fix.
-- The challenge's re-statement matches that route to a fix it gives a row.
+- An architect fix edits only where the **Fix strategy.** paragraph lets its row's fix edit, because the challenge prompt names no ledger file and the agent's challenge section bars it from reading one.
 
 ## Why a coordinated fix is the unit
 
@@ -105,7 +102,6 @@ The owner makes a private read with `review-ledger.sh show`. It reads `--stop` r
   - The sentence starting "A row's edits land" is silent on whether an accepted plan revision lands, while the plan-revision follow-up in the heavier-mechanism rule treats a revision as the fix for the row that tripped it. A barred row waiting on a heavier-mechanism consult that returns Endorsed with a plan file may therefore land through the plan revision or take its rule's stop.
   - An answer to fix at that stop reopens a row whose keep held an edit back. The reopen retires that keep without asking again. That keep may be the engineer's own earlier decision, and the stop's text does not name the row.
 - A `fix-*` outcome is settled with no human and shows only in the branch's ledger, not the PR body, as a `disputed-orchestrator` row does.
-- Nothing published measures whether rounds or questions fall.
 
 ## Rollback
 
@@ -116,7 +112,7 @@ Revert the skill, agent and test edits as one unit, because the test pins equal 
 - *A separate strategy dispatch, as a new mode or a consult, before the challenge.* It adds a second Opus dispatch per round and needs both consult classifiers, `CONSULT_CLASSIFICATION_TABLE` and the round-three latch carve-out.
 - *The whole-strategy critique as narrows only.* A joint change, or a contradiction between two fixes, is not a simpler fix for one row, and a merge split across several narrows could be half-conceded.
 - *Base precedent as a ground for a flip.* It grounds a narrow, since a shape the file already uses is simpler, but never a flip toward DEFER, because "Pre-existing gap" is an invalid DEFER rationale.
-- *An architect ground for a site a fix misses.* A per-row verdict that widens a fix runs against the narrow bar. The architect cannot tell which blocks the contradiction route protects. The strategy searches for no such site, so a ground for one would critique it for a step it does not take.
+- *An architect ground for a site a fix misses.* A per-row verdict that widens a fix runs against the narrow bar. The challenge prompt names no ledger file and the agent's challenge section bars it from reading one, so the architect cannot tell which blocks the contradiction route protects. The strategy searches for no such site, so a ground for one would critique it for a step it does not take.
 - *Letting a fix edit a block the contradiction route protects.* Such an edit skips that route's undo, settled-site and count checks, and leaves no row at that block for the count.
 - *Every row of a coordinated fix taking the outcome of the row a consult or a stop takes.* Each outcome that did not fit another row needed a sentence of its own, and each such sentence closed one gap and opened the next. Setting it aside gives up three protections: a shared-cause row whose finding closes on its own lands even when its partner's edit does not, a contradiction-route consult that gives two rows of one coordinated fix different verdicts no longer stops at once, and a coordinated fix whose routed row and waiting row are both invariant-class can take two sequential stops.
 - *Re-deciding a waiting row's fix in the same round once the edit its finding needs does not land.* A re-decision needs its own outcome and ledger form for a finding no edit at its own block closes. The waiting row stays ADDRESS with nothing landed instead, and the next round's landed-fix check raises it.

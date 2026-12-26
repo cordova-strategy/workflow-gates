@@ -89,7 +89,7 @@ Nothing else changes: no dispatch or stop rule is added or removed, the disposit
 - *Base precedent as a ground for a flip.* It grounds a `narrow`, since a shape the file already uses is simpler, but never a flip toward DEFER, because "Pre-existing gap" is an invalid DEFER rationale (`code-review/SKILL.md:409`).
 - *An architect ground for a site a fix misses, as a per-row verdict or as a revision that adds the site.* Set aside for these reasons:
   - A per-row verdict that widens a fix runs against the narrow bar (row 1).
-  - The architect cannot tell which blocks the contradiction route protects (row 46), so a site it added would need that route's checks at the concession.
+  - The architect is given no ledger file and is barred from reading the ledger only by prose, so it does not know which blocks the contradiction route protects (row 46). A site it added would therefore need that route's checks at the concession.
   - The strategy searches for no such site, by this plan's decision, so a ground for one would critique the strategy for a step it does not take.
   - Step 1.5's stale-claim check or a later round's reviewer raises a missed site as a finding at that site (rows 15, 55).
 
@@ -232,7 +232,7 @@ Why the critique sits here:
 - The region's first paragraph makes the contradiction route's consults wait for the challenge too. The re-statement matches that route to a fix it gives a row and to each row that fix adds, because that route ran before the row had that fix and before a row the fix adds existed (rows 45, 52). That route's one consult carries every finding on it in the round (`:388`, row 59), so a consult dispatched before the challenge would leave such a row a second consult.
 - A narrow that names another row's fix leaves the narrowed row no edit, as M1's no-edit sentence says. The concession's block clause therefore reads only the named row's fix, which edits that row's own block. E2's three runs check this reading.
 - A row that becomes ADDRESS inside the challenge takes its fix from the strategy step at re-statement, so no ADDRESS row reaches `code-writer` with its reviewer's fix copied unexamined. Leaving the re-statement's match to the contradiction route as a known gap would let a flipped row's fix undo an earlier round's fix with no consult, the path row 45 closes.
-- The challenge prompt names no ledger file, so the architect cannot tell which blocks the contradiction route protects (row 46). Its fixes therefore edit only where M1 lets their rows' fixes edit: each numbered row's own block, whose location that route has already matched, and a test-required copy (row 57). A fix that strays is refused whole, so no partial fix lands (row 45).
+- The challenge prompt names no ledger file, and only M2's text bars the architect from reading the ledger, so the architect does not know which blocks the contradiction route protects (row 46). Its fixes therefore edit only where M1 lets their rows' fixes edit: each numbered row's own block, whose location that route has already matched, and a test-required copy (row 57). The orchestrator checks that bound at the concession and refuses a fix that strays whole, so no partial fix lands (row 45).
 - That bound includes each row's own block. A narrow on a row at a block an earlier round edited, which the contradiction route did not take, is therefore judged like any other narrow. The concession refuses one whose fix would undo that earlier fix, judged as the route's undo arm judges it, because that route ran before the challenge and would have taken such a fix (`:388`, row 52).
 
 **M3. Outcome tags — anchors: row4, row6, row8, row17, row35.** In the region's outcome list, add these two lines after the `upheld` bullet:
@@ -389,7 +389,7 @@ Create `docs/design-decisions/code-review-fix-strategy-and-narrow-verdict.md`, t
   - a fix's bound to its row's block, the one its `--source` names (M1);
   - an edit a fix needs at another block becoming a finding of its own (M1);
   - the test-required copy as the stated exception, because its text can only follow its origin, where that route checks the edit (row 57);
-  - the bound on an architect fix, because the architect cannot see that route's ledger (M2);
+  - the bound on an architect fix, a rule the concession checks because the architect is given no ledger file and is barred from reading the ledger only by prose (M2);
   - the concession's refusal of an architect fix that would undo an earlier round's fix (row 52);
   - the re-statement's match of that route to a fix it gives a row (M2).
 - How to tell whether questions fell, the owner's private read with `review-ledger.sh show`:

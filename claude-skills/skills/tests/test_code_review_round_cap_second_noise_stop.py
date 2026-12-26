@@ -1,4 +1,3 @@
-"""Pins on the second-noise-verdict stop in code-review's round-cap region."""
 from __future__ import annotations
 
 import pytest
