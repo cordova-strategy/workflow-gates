@@ -511,7 +511,7 @@ def _make_hooks_a_list(document: dict) -> None:
 
 
 def _check_world_with_regular_renders(world: World, monkeypatch: pytest.MonkeyPatch, rendered: dict) -> dict:
-    """Points the adapter at a copy of the real base and replaces both rendered links with regular files holding `rendered`."""
+    """Points the adapter at a copy of the real base and replaces both rendered files with ones holding `rendered`."""
     base = json.loads(SETTINGS_BASE_JSON.read_text())
     use_settings(world, monkeypatch, base)
     for path in (world.home / ".claude" / "settings.json", world.config_dir / "settings.json"):

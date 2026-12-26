@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from helpers import ShellExecGuardError, run_with_open_stdin
 
-# Larger than a Linux pipe buffer (64 KiB) and a macOS one (16 KiB to 64 KiB).
 OUTPUT_LARGER_THAN_A_PIPE_BUFFER_BYTES = 1_000_000
 
 # The deadline sits far above the timeout the kill test passes and far below the child's runtime.

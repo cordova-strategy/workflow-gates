@@ -99,8 +99,6 @@ Edits to existing files, and new files nested under a directory `~/.claude` alre
 
 `settings.json` is generated, so a change to `settings.base.json` takes effect at the next new bash or zsh shell, or the next `./install.sh` or `render-settings.sh` run, not on pull plus a restart of `claude`. [`docs/scripts.md`](docs/scripts.md)'s `ensure-settings-render.sh` entry lists the cases that never render, and a case it does not list, such as zsh with `ZDOTDIR` set or an IDE or desktop launch, may not render either.
 
-A machine that still has the tracked `claude/.claude/settings.json`, including a dirty copy that blocks `git pull`, follows the Migration steps in [`CHANGELOG.md`](CHANGELOG.md) before pulling. A blocked pull cannot deliver them, and your own `CHANGELOG.md` predates them, so read them on `main` at GitHub, or run `git fetch origin && git show origin/main:CHANGELOG.md | less '+/is now generated from'`. If a render warned that `settings.json` was a dangling symlink, read the first **Migration:** bullet in `CHANGELOG.md`, the one that opens with `settings.json` being a dangling symlink at the first render. That bullet covers re-enabling plugins as well as re-setting the lost keys.
-
 A new entry directly under `claude/.claude/` and any new wrapper under `claude/.local/bin/` need `./install.sh`, because `~/.claude` and `~/.local/bin` are real directories.
 
 What only the installer produces needs it too: the `~/.local/bin` copy of `relocate-claude-config`, plugin registrations, migrations, the stow package list in `claude/.claude/scripts/stow-packages.sh`, and any change to `install.sh` itself.
@@ -136,7 +134,7 @@ Verify: `command -v cleanup-merged-branches` should print the wrapper path.
 
 **Existing users:** `git pull` does not apply the owner-only permissions on `~/.claude` and `~/.claude.json`; only `./install.sh` does. "Updating after git pull" above says when new wrappers need it too. Re-run it once to apply the permissions.
 
-`settings.json` is generated from `settings.base.json` by `render-settings.sh`. [`docs/scripts.md`](docs/scripts.md) describes the render and the shell-startup repair, and [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states which keys the optional `settings.overlay.json` owns. A machine that still has the tracked `claude/.claude/settings.json` follows "Updating after git pull" before pulling.
+`settings.json` is generated from `settings.base.json` by `render-settings.sh`. [`docs/scripts.md`](docs/scripts.md) describes the render and the shell-startup repair, and [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states which keys the optional `settings.overlay.json` owns.
 
 `install.sh` renders only the default `~/.claude` profile; [`docs/security-hardening.md`](docs/security-hardening.md#limitations) covers any other profile.
 

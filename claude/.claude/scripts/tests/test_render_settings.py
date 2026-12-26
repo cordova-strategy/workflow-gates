@@ -605,8 +605,9 @@ class TestOverlayAllowlist:
 class TestOverlayValueShapes:
     """autoMode must be a JSON object and skillListingBudgetFraction a finite
     JSON number. A violation is refused like an env or defaultMode violation; the
-    deny arms live in _OVERLAY_REFUSAL_FIXTURES, which asserts the prior render
-    stays byte-identical."""
+    deny arms are listed in _OVERLAY_REFUSAL_FIXTURES, and
+    test_each_overlay_refusal_leaves_the_prior_render_byte_identical asserts the
+    prior render stays byte-identical."""
 
     def test_object_auto_mode_is_accepted(self, tmp_path: Path) -> None:
         config_dir = tmp_path / "cfg"

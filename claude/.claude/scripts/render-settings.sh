@@ -64,8 +64,7 @@ fi
 
 # Renders $CLAUDE_CONFIG_DIR/settings.json (or $HOME/.claude/settings.json
 # when unset) by merging settings.base.json with an optional overlay.
-# The overlay is settings.overlay.json in the same directory. No overlay means
-# settings.json is base only.
+# The overlay is settings.overlay.json in the same directory.
 #
 # The overlay may hold only the OVERLAY_ALLOWED_KEYS_JSON keys, plus
 # `permissions` holding only a `defaultMode` in ACCEPTED_DEFAULT_MODES_JSON.

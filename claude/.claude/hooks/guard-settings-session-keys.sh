@@ -53,7 +53,6 @@
 #   in claude/.claude/scripts/tests/test_render_settings.py catches it in CI.
 # - A hostile or hand-edited change to this hook, its test, and settings.base.json
 #   together is not caught.
-#   A base key missing from GUARDED_KEYS_JSON is not guarded until it is added.
 # - A top-level `env` present on both sides with differing values drawn from
 #   null, false and {} is not a change. None of those holds a variable.
 #   render-settings.sh refuses a base `env` the overlay does not set, and
@@ -102,6 +101,20 @@ GUARDED_KEYS_JSON='[
   "skillListingBudgetFraction",
   "enabledPlugins",
   "extraKnownMarketplaces",
+  "disableAllHooks",
+  "apiKeyHelper",
+  "awsAuthRefresh",
+  "awsCredentialExport",
+  "customHeadersHelper",
+  "gcpAuthRefresh",
+  "otelHeadersHelper",
+  "processWrapper",
+  "proxyAuthHelper",
+  "skipDangerousModePermissionPrompt",
+  "enableAllProjectMcpServers",
+  "fileSuggestion",
+  "subagentStatusLine",
+  "enabledMcpjsonServers",
   "env.CLAUDE_CODE_EFFORT_LEVEL",
   "env.ANTHROPIC_MODEL"
 ]'

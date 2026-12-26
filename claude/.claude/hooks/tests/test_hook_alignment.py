@@ -576,19 +576,20 @@ def test_settings_file_edit_ask_rule_stays_declared_in_stow_source_settings() ->
     )
 
 
-_OVERLAY_FILE_ASK_RULE = "Edit(//**/settings.overlay.json)"
+_FILE_NAME_ASK_RULES = ("Edit(//**/settings.json)", "Edit(//**/settings.overlay.json)")
 
 
-def test_overlay_file_edit_ask_rule_stays_declared_in_stow_source_settings() -> None:
+@pytest.mark.parametrize("file_name_rule", _FILE_NAME_ASK_RULES)
+def test_file_name_edit_ask_rule_stays_declared_in_stow_source_settings(file_name_rule: str) -> None:
     """A non-default profile's root has no `.claude/` segment, so only a
-    file-name-based rule covers its settings.overlay.json. Pins the
-    declaration, not the harness's runtime matching."""
+    file-name-based rule covers its settings.json and settings.overlay.json.
+    Pins the declaration, not the harness's runtime matching."""
     settings = json.loads(SETTINGS_BASE_JSON.read_text())
     ask_rules = settings.get("permissions", {}).get("ask", [])
-    assert isinstance(ask_rules, list) and _OVERLAY_FILE_ASK_RULE in ask_rules, (
-        f"'{_OVERLAY_FILE_ASK_RULE}' missing from permissions.ask in "
-        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} -- overlay edits in a profile without a "
-        f".claude/ directory would no longer ask"
+    assert isinstance(ask_rules, list) and file_name_rule in ask_rules, (
+        f"'{file_name_rule}' missing from permissions.ask in "
+        f"{SETTINGS_BASE_JSON.relative_to(_REPO_ROOT)} -- edits of that file in a profile without a "
+        f".claude/ directory would no longer ask through the harness's own rule matching"
     )
 
 
