@@ -362,19 +362,28 @@ class TestRepoTrackedSkillNames:
     """_repo_tracked_skill_names -- the skill-reinjection name allowlist accessor."""
 
     @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
-    def test_every_local_variable_git_lists_less_the_config_variables_is_stripped(self):
+    def test_every_local_variable_git_lists_is_in_the_local_variable_tuple(self):
         listed_by_git = subprocess.run(
             ["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True, timeout=10,
         ).stdout.split()
 
-        locating_variables_git_lists = {name for name in listed_by_git if not name.startswith("GIT_CONFIG")}
-
         assert "GIT_DIR" in listed_by_git, "git listed no variables, so the subset check below checks nothing"
-        assert locating_variables_git_lists <= redaction._REPOSITORY_LOCATING_GIT_VARIABLES
+        assert set(listed_by_git) <= set(redaction.GIT_LOCAL_ENV_VARS)
 
-    def test_no_git_config_variable_is_stripped(self):
-        """The `GIT_CONFIG*` variables set configuration, not the repository, so none of them is stripped."""
-        assert not {name for name in redaction._REPOSITORY_LOCATING_GIT_VARIABLES if name.startswith("GIT_CONFIG")}
+    @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+    def test_checkout_listing_environment_drops_every_git_local_variable_except_the_config_ones(self, monkeypatch):
+        """The `GIT_CONFIG*` variables set configuration, not the repository, so they stay in the environment."""
+        listed_by_git = subprocess.run(
+            ["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True, timeout=10,
+        ).stdout.split()
+        config_names = {name for name in listed_by_git if name.startswith("GIT_CONFIG")}
+        assert config_names, "git listed no GIT_CONFIG* variables, so the kept-variable half checks nothing"
+        for name in listed_by_git:
+            monkeypatch.setenv(name, "value-for-the-checkout-listing-test")
+
+        environment = redaction._git_environment_for_checkout_listing()
+
+        assert {name for name in listed_by_git if name in environment} == config_names
 
     @pytest.fixture(autouse=True)
     def _clear_cache(self):

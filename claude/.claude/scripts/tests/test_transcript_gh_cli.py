@@ -1869,12 +1869,3 @@ class TestOriginIdentityAtRealGit:
 
         assert self._identity_at_silently(capfd, clone) is None
         assert not self.sentinel_log.exists()
-
-    def test_repository_local_variable_list_names_only_scrubbed_variables(self):
-        plain = self.home / "plain"
-        plain.mkdir()
-
-        printed = _git(plain, "rev-parse", "--local-env-vars")
-
-        assert printed.returncode == 0
-        assert set(printed.stdout.split()) <= set(gh_cli._GIT_REPOSITORY_LOCAL_ENV_VARS)

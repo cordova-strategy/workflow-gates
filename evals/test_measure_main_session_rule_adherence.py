@@ -37,6 +37,7 @@ from process_test_helpers import is_running
 from review_bench import runner as bench_runner
 from review_bench.identifiers import InvalidIdentifierError
 from test_review_bench_mining import _commit, _git, _init_repo, _write
+from transcript_analysis import redaction
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "main-session-rule-adherence"
 RECORDED_HEALTHY_STREAM = FIXTURE_DIR / "healthy-allowed-rate-limit.jsonl"
@@ -49,11 +50,11 @@ SYNTHETIC_RESETS_AT = 1111111111  # an epoch second that is no real usage-window
 @contextlib.contextmanager
 def preserved_git_local_environment() -> Iterator[None]:
     """main() removes the git-local variables from the process environment, so this puts back the ones set on entry."""
-    saved = {name: os.environ[name] for name in msmr._GIT_LOCAL_ENV_VARS if name in os.environ}
+    saved = {name: os.environ[name] for name in redaction.GIT_LOCAL_ENV_VARS if name in os.environ}
     try:
         yield
     finally:
-        for name in msmr._GIT_LOCAL_ENV_VARS:
+        for name in redaction.GIT_LOCAL_ENV_VARS:
             os.environ.pop(name, None)
         os.environ.update(saved)
 
