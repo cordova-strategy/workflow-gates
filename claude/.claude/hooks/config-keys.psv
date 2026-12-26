@@ -56,13 +56,10 @@
 #     relative to when they opted in — import recovers "whichever location
 #     actually governed," not a guess. See tests/config-schema-audit.md for
 #     the resolved-config-dir-wins tiebreak this key alone needs.
-#   install.sh's old writer also wrote $HOME/.claude/worktree-required for
-#   worktree_required. The key no longer reads or imports that file, so it
-#   is not in the list above.
-#   Every key not named above was never auto-written by install.sh at all (a
-#   user hand-toggles it directly, already at wherever its own `resolution`
-#   reads from), so `config-dir` is correct and no recovery check is
-#   needed.
+#   Every other key with a `legacy-filename` was never auto-written by
+#   install.sh at all (a user hand-toggles it directly, already at wherever
+#   its own `resolution` reads from), so `config-dir` is correct and no
+#   recovery check is needed.
 # legacy-filename: the exact SENTINEL_INVENTORY path-template this key
 #   replaces — permanently readable, since this fallback has no removal
 #   date and claude/.claude/** goes live on `git pull` with no guaranteed

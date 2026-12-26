@@ -143,9 +143,6 @@ It runs two phases, always in this order:
      `CLAUDE_CONFIG_DIR`) both
      `$HOME/.claude/<legacy-filename>` and the resolved config dir's own
      copy, with the resolved-config-dir value winning on disagreement.
-   - `install.sh`'s pre-migration writer also wrote
-     `$HOME/.claude/worktree-required` for `worktree_required`. That key no
-     longer reads or imports the file.
    - Writes the legacy-derived value only the first time the key has no
      existing state-file row — a hand-edit or an earlier import is never
      overwritten by a later run.
@@ -192,11 +189,9 @@ It runs two phases, always in this order:
    a `[y/N]`-gated prompt (default No) names the file, the key, and the
    imported value, and asks whether to delete it now. On a non-TTY
    invocation every legacy file is left in place with a message to re-run
-   from a terminal. **`worktree_required` has no legacy file, so
-   `$HOME/.claude/worktree-required` is no longer read for the key, imported
-   or offered for deletion.** A git work tree rooted at `$HOME` still reads
-   that file as the repo's sentinel whether or not git tracks it, which then
-   defeats any opt-out.
+   from a terminal. **`worktree_required` has no legacy file.** A git work tree
+   rooted at `$HOME` reads `$HOME/.claude/worktree-required` as that repo's
+   sentinel whether or not git tracks it, which defeats any opt-out.
 
 ## Writing a value
 

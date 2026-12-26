@@ -428,7 +428,7 @@ class TestUnrecognizedLegacyPolarityFallback:
     key's schema default for three of the four enforcement-critical keys --
     already that key's fail-closed direction, pinned here explicitly.
     worktree_required resolves to "true" here too, but its own arm in
-    _location_value now returns the same value as its schema default, so the
+    _location_value returns the same value as its schema default, so the
     arm is redundant and stays, as in _config.sh, until the legacy read tier
     is removed.
     permission_prompt_tracking is not enforcement-critical; it is the

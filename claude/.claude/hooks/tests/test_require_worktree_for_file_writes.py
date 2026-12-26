@@ -144,6 +144,12 @@ class TestRequireWorktreeForFileWrites:
         path = str(opted_in_repo / "subdir" / "deeply" / "new.txt")
         assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "deny"
 
+    def test_write_creating_the_optout_in_an_enforced_main_tree_is_denied(self, non_opted_repo, isolated_home):
+        """With no .claude/ directory yet, the walk-up lands on the repo root and still reaches the main-tree deny."""
+        assert not (non_opted_repo / ".claude").exists(), "fixture repo must start without .claude/"
+        path = str(non_opted_repo / ".claude" / "worktree-optout")
+        assert run_hook(FILE_WRITES_HOOK, write_input(path)) == "deny"
+
     def test_bash_tool_allowed(self, isolated_home, opted_in_repo):
         """Non-file-write tool (Bash) passes through: the hook is scoped to
         Edit/Write/MultiEdit only."""

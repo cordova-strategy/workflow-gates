@@ -358,16 +358,23 @@ Without this, a `git add -A` in a repo that never got the per-repo `.gitignore` 
 
 #### Turning enforcement off
 
-To exempt one repo, create `.claude/worktree-optout` in its working tree and add it to the exclude file git reports, which keeps it untracked because a committed opt-out exempts every collaborator:
+To exempt one working tree, create `.claude/worktree-optout` at its root and add it to the exclude file git reports, which keeps it untracked because a committed opt-out exempts every collaborator. The snippet works from any directory in the working tree:
 
 ```bash
-mkdir -p .claude && touch .claude/worktree-optout
+root=$(git rev-parse --show-toplevel)
+mkdir -p "$root/.claude" && touch "$root/.claude/worktree-optout"
 f=$(git rev-parse --git-path info/exclude)
 mkdir -p "$(dirname "$f")"
 grep -qxF .claude/worktree-optout "$f" 2>/dev/null || echo .claude/worktree-optout >> "$f"
 ```
 
-The engineer runs this snippet, because exempting a repo is the engineer's decision, and a repo where an unattended `claude -p` run writes in the main tree needs it. A git write aimed at another repository or at a directory with no repository, through a literal `cd` or `-C` target the git hook reads, is denied whether the session runs in the main tree or a linked worktree, and the way out is the opt-out in the working tree the session runs in, so a linked worktree needs its own (the Known gaps in the hook's header list the shapes it does not read). A new worktree holds only the repo's tracked files, so a repo whose build or tests need git-ignored files, such as dependency directories or local configuration, needs the per-repo opt-out.
+The engineer runs this snippet, because exempting a repo is the engineer's decision. A repo needs the opt-out when:
+
+- An unattended `claude -p` run writes in the main tree.
+- A git write aims at another repository or at a directory with no repository, through a literal `cd` or `-C` target the git hook reads. The hook denies it whether the session runs in the main tree or a linked worktree. The way out is the opt-out in the working tree the session runs in, so a linked worktree needs its own (the Known gaps in the hook's header list the shapes it does not read).
+- The build or tests need git-ignored files, such as dependency directories or local configuration. A new worktree holds only the repo's tracked files.
+
+A new worktree starts from the fetched default-branch tip, so uncommitted changes and unpushed commits in the main tree do not carry over, and the engineer, not the agent, moves them.
 
 To turn enforcement off for every repo on the machine, the engineer sets the `worktree_required` config key to `false`, and an agent runs the command below only when the engineer's own message in this session asks for it (`docs/config-file.md` § "Writing a value"). The command below acts on the config dir the shell resolves, so an account with its own `CLAUDE_CONFIG_DIR` runs it in that account. `./install.sh` offers the same switch.
 
@@ -383,7 +390,10 @@ Where `worktree-ensure.sh` cannot make a worktree:
 - A repo whose `origin` remote holds a branch but was added without a clone needs `git fetch origin` and then `git remote set-head origin --auto`, which sets `origin/HEAD` and keeps enforcement.
 - For a branch checked out in the main tree, or a local branch with no worktree, the script's own output names the next step.
 
-When `$HOME` is itself a git work tree, git and file writes in its main tree are enforced, except file writes under `~/.claude/` or `$CLAUDE_CONFIG_DIR`. That main tree is every directory under `$HOME` outside a nested repo, so `git init` and `git clone` run from there are denied too. The engineer creates its opt-out, `$HOME/.claude/worktree-optout`. A `~/.claude/worktree-required` there is that repo's own sentinel, which the opt-out cannot override, so removing that file lets the opt-out take effect.
+When `$HOME` is itself a git work tree, the engineer creates its opt-out, `$HOME/.claude/worktree-optout`. A `~/.claude/worktree-required` there is that repo's own sentinel, which the opt-out cannot override, so removing that file lets the opt-out take effect. Without the opt-out:
+
+- Git and file writes in its main tree are enforced, except file writes under `~/.claude/` or `$CLAUDE_CONFIG_DIR`.
+- That main tree is every directory under `$HOME` outside a nested repo, so `git init` and `git clone` run from there are denied too.
 
 ### Autonomous shipping
 

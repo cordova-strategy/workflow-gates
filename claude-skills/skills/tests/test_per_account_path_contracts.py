@@ -53,9 +53,9 @@ class TestTranscriptAnalysisScopeConfirmationContract:
 # stowed path (agents/, hooks/, rules/, scripts/, skills/), which resolves
 # identically under every account; the directory alternation mirrors
 # enforce-marker-script-shape.sh's own _marker_shape_match glob pair.
-# ~/.claude/worktree-required is deliberately excluded — it is the retired
-# legacy file, which no reader resolves for the worktree_required key (see
-# docs/config-file.md and README's "Worktree enforcement").
+# ~/.claude/worktree-required is deliberately excluded — no reader
+# resolves it for the worktree_required key (see docs/config-file.md and
+# README's "Worktree enforcement").
 _PER_ACCOUNT_STATE_PATH_RE = re.compile(
     r"(~|\$HOME|\$\{HOME\})/\.claude/"
     r"(handoffs/|briefs/|issue-triage/|plans/|projects/|sessions/"
