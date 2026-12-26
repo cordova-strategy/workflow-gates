@@ -18,9 +18,9 @@ API_ERROR_RECORD_FIELDS = [
 
 
 def run_within[Result](work: Callable[[], Result], max_seconds: float) -> Result:
-    # Measure CPU time, which leaves out time spent waiting for a core. A full
-    # collection also uses CPU and can use up much of the bound, so keep
-    # collection out of the timed region.
+    # Measure CPU time, which leaves out time spent waiting for a core. Keep
+    # collection out of the timed region because the CPU time of a full
+    # collection can use up much of the bound.
     gc.collect()
     collector_was_enabled = gc.isenabled()
     gc.disable()

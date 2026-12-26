@@ -1,4 +1,3 @@
-"""Tests for the helpers that review bench test files share."""
 from __future__ import annotations
 
 import gc
