@@ -33,12 +33,14 @@ from helpers import (
     pin_step_sudo_stub,
     run_pin_step_script,
     write_prewarmed_stub,
+    write_stub_shfmt,
 )
 
+from ._shell_parse_expectations import path_without_shfmt
 from .conftest import _build_path_with_stub_dir_ahead_of_cap_free_mirror
 from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requirements_bullet
 
-# test_python_floor.py and test_check_python_floor.py import this name from here.
+# test_python_floor.py and test_check_hook_dependencies.py import this name from here.
 _output_of = completed_process_output
 
 _INSTALL_SH = REPO_ROOT / "install.sh"
@@ -77,7 +79,7 @@ def _git_minimum_version() -> str:
     return match.group(1)
 
 
-# Imported by test_python_floor.py and test_check_python_floor.py.
+# Imported by test_python_floor.py and test_check_hook_dependencies.py.
 def _write_executable(path: Path, text: str) -> None:
     path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
@@ -262,18 +264,50 @@ def python_floor_fields() -> tuple[str, str]:
     return fields[0], fields[1]
 
 
+@functools.cache
+def shfmt_floor_version() -> str:
+    """The shfmt floor as `_config.sh` holds it, as X.Y.Z, read by sourcing it."""
+    result = subprocess.run(
+        [
+            BASH_PATH,
+            "-c",
+            '. "$1" && printf "%s.%s.%s" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"',
+            "_",
+            str(REPO_ROOT / _CONFIG_SH_REPO_PATH),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=_BASH_RUN_TIMEOUT_SECONDS,
+    )
+    assert result.returncode == 0 and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", result.stdout), (
+        f"_config.sh did not yield the shfmt floor's three numeric fields: {completed_process_output(result)}"
+    )
+    return result.stdout
+
+
 def run_install_sh_in_tmp_repo(
-    tmp_path: Path, *, python3_stub: str, git_version_script: str, timeout_binary_on_path: bool = True
+    tmp_path: Path,
+    *,
+    python3_stub: str,
+    git_version_script: str,
+    shfmt_version_line: str | None = None,
+    with_shfmt: bool = True,
+    timeout_binary_on_path: bool = True,
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run a tmp copy of install.sh with stub tools first on PATH; return the result and the empty HOME it ran under.
 
     `python3_stub` is the whole text of the `python3` executable.
     `git_version_script` is the body of the stub `git`'s `--version` branch.
+    `shfmt_version_line` is what the stub `shfmt` prints for `--version`, and defaults to the shfmt floor.
+    `with_shfmt` False leaves no `shfmt` on PATH, whose directories after the stubs mirror the real PATH without shfmt.
+    `with_shfmt` False needs `timeout_binary_on_path` True, because the cap-free mirror does not omit a real `shfmt`.
     `timeout_binary_on_path` True writes a `timeout` stub that exits 0, so a run reaches its floor blocks on a host
     with no `timeout` in `/usr/bin` or `/bin`. False writes no stub and puts a mirror of the real PATH with neither
     `timeout` nor `gtimeout` where `/usr/bin:/bin` would be.
     On a host with `timeout` in `/usr/bin` or `/bin`, removing the True-branch stub leaves callers passing, so only
     the False branch is pinned, by `test_a_host_with_neither_binary_ends_the_whole_script_before_it_changes_home`."""
+    assert timeout_binary_on_path or with_shfmt, "no PATH built here is both without a timeout binary and without shfmt"
     tmp_repo = tmp_path / "repo"
     (tmp_repo / _CONFIG_SH_REPO_PATH.parent).mkdir(parents=True)
     (tmp_repo / "install.sh").write_text(_INSTALL_SH.read_text())
@@ -285,9 +319,13 @@ def run_install_sh_in_tmp_repo(
     write_prewarmed_stub(stub_dir / "python3", python3_stub)
     write_prewarmed_stub(stub_dir / "claude", "#!/bin/sh\necho '2.1.295 (Claude Code)'\n")
     _write_git_stub(stub_dir, version_script=git_version_script)
+    if with_shfmt:
+        write_stub_shfmt(
+            stub_dir / "shfmt", version_line=shfmt_floor_version() if shfmt_version_line is None else shfmt_version_line
+        )
     if timeout_binary_on_path:
         write_prewarmed_stub(stub_dir / "timeout", "#!/bin/sh\nexit 0\n")
-        path = f"{stub_dir}:/usr/bin:/bin"
+        path = f"{stub_dir}:/usr/bin:/bin" if with_shfmt else f"{stub_dir}:{path_without_shfmt(tmp_path / 'farm')}"
     else:
         path = _build_path_with_stub_dir_ahead_of_cap_free_mirror(stub_dir, tmp_path / "farm")
     home = tmp_path / "home"

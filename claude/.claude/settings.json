@@ -222,7 +222,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/check-python-floor.sh",
+            "command": "~/.claude/hooks/check-hook-dependencies.sh",
             "timeout": 10
           }
         ]
@@ -343,6 +343,7 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/deny-private-project-refs.sh",
+            "timeout": 60,
             "onFailure": "block",
             "statusMessage": "Scanning for private-project refs..."
           },

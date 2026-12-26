@@ -2,17 +2,28 @@
 """Project shfmt's typed-JSON syntax tree of a Bash command into the data the hooks read.
 
 Reads the JSON that `shfmt -ln bash --to-json` prints on stdin. `argv[1]` names the
-projection, which the module writes to stdout. The only projection is `words`: the Args
-words of every `CallExpr`, one per line, each command followed by one blank line.
+projection, which the module writes to stdout. The only projection is `words`. It writes
+word groups in the order the JSON lists their nodes, one word per line, each group followed
+by one blank line. A node of one of three kinds makes a group:
+  - a `CallExpr`: its Args words
+  - an array literal (`ArrayExpr`): its elements' values
+  - a `for` or `select` word list (`WordIter`): its items
+A variable passes the words of the last two to a later command, as in `gh pr create "${args[@]}"`.
+A node with no words writes nothing.
 A command that `-ln bash` parses to a `DeclClause` (`declare` and its kin, such as `export`,
 `local`, `readonly`, `typeset` and `nameref`), `let`, `[[ ]]` and `(( ))` are not `CallExpr`
-objects, so they emit no words.
-The blank line keeps a flag that ends one command from taking the next command's first
-word as its value. An empty word is also a blank line, so it reads as a command's end.
+objects, so their own words make no group.
+Scalar assignment values, redirect words and heredoc bodies contribute no words of their own.
+The blank line keeps a flag that ends one group from taking the next group's first
+word as its value. An empty word is also a blank line, so it reads as a group's end.
 
 Both streams are UTF-8, whatever the locale: stdin is read from `sys.stdin.buffer` and
 the words are written to `sys.stdout.buffer`. A newline inside a word is written as a
 space, so no multi-line word can equal a flag word.
+The module never receives a tree built from a non-UTF-8 byte or a carriage return, by one
+upstream guarantee each:
+  - shfmt exits 1 on a non-UTF-8 byte.
+  - `_lib_shell_parse` in _lib.sh returns before shfmt starts on a carriage return.
 
 Exit status contract:
   0  success, projection on stdout (possibly empty).
@@ -36,7 +47,7 @@ as not recognized, and not projected to no words. The tree is recognized only wh
     struct and field that hold it.
   - Every key in ALWAYS_PRESENT_KEYS for its struct is present.
   - No `ExtGlob` pattern holds `$(`, a backtick, `<(` or `>(`.
-  - The number of `CallExpr` objects the projection visited equals a raw count of them.
+  - For each of the three kinds, the number of nodes the projection visited equals a raw count of them.
 The sets follow mvdan.cc/sh/v3: `syntax/nodes.go` for the struct fields, `syntax/tokens.go`
 for the operators, and `syntax/typedjson/json.go` for the encoding. The conformance
 corpus in the tests confirms them against the shfmt on PATH.
@@ -74,8 +85,8 @@ literal text on both sides kept. `--body-file="$F"` therefore yields the one wor
 The projection does no expansion and no ANSI-C decoding. A file named like the
 placeholder would be read in place of a variable's real target.
 
-A test pins the script's own imports to `json` and `sys`. That pin covers imports only,
-not builtins such as `open` or `eval`.
+The script runs inside the gates, so a test pins its own imports to `json` and `sys`.
+That pin covers imports only, not builtins such as `open` or `eval`.
 """
 import json
 import sys
@@ -268,6 +279,18 @@ POSITION_KEYS = frozenset({"Offset", "Line", "Col"})
 EXTGLOB_SUBSTITUTION_MARKERS = ("$(", "`", "<(", ">(")
 
 
+def _array_element_values(array_expr):
+    return [element["Value"] for element in array_expr.get("Elems", ()) if "Value" in element]
+
+
+# Each node kind `words` reads, with the (struct, field) of NODE_FIELDS that holds its words and the reader that takes them.
+WORD_GROUPS = {
+    "CallExpr": (("CallExpr", "Args"), lambda call_expr: call_expr.get("Args", ())),
+    "ArrayExpr": (("ArrayElem", "Value"), _array_element_values),
+    "WordIter": (("WordIter", "Items"), lambda word_iter: word_iter.get("Items", ())),
+}
+
+
 class TreeNotRecognized(Exception):
     """The tree falls outside what this module checks for. The command line exits 5."""
 
@@ -306,11 +329,11 @@ def _push_field_value(stack, field_name, field_kind, value):
 def check_tree(tree):
     """Raise TreeNotRecognized unless `tree` meets every condition but the last in the module docstring.
 
-    Returns the raw count of `CallExpr` objects, for the caller's conservation check.
+    Returns the raw count of the objects of each WORD_GROUPS kind, for the caller's conservation check.
     """
     if not isinstance(tree, dict) or tree.get("Type") != "File":
         raise TreeNotRecognized("the root is not a File object")
-    call_expr_count = 0
+    raw_counts = dict.fromkeys(WORD_GROUPS, 0)
     stack = [(tree, "typed")]
     while stack:
         node, kind = stack.pop()
@@ -343,22 +366,27 @@ def check_tree(tree):
             pattern_text = str(node.get("Pattern", {}).get("Value", ""))
             if any(marker in pattern_text for marker in EXTGLOB_SUBSTITUTION_MARKERS):
                 raise TreeNotRecognized("an ExtGlob pattern holds a substitution")
-        if struct_name == "CallExpr":
-            call_expr_count += 1
-    return call_expr_count
+        if struct_name in raw_counts:
+            raw_counts[struct_name] += 1
+    return raw_counts
 
 
-def iter_call_exprs(tree):
-    """Yield every `CallExpr` object in the order the JSON lists them, descending every list and object value."""
-    stack = [tree]
+def iter_word_nodes(tree):
+    """Yield (kind, node) for every object of a WORD_GROUPS kind, in the order the JSON lists them.
+
+    Descends every list and object value, those of a yielded node included.
+    An `ArrayExpr` carries no `Type`, and is the object an `Array` key holds.
+    """
+    stack = [(None, tree)]
     while stack:
-        value = stack.pop()
+        field_name, value = stack.pop()
         if isinstance(value, dict):
-            if value.get("Type") == "CallExpr":
-                yield value
-            stack.extend(reversed(list(value.values())))
+            kind = "ArrayExpr" if field_name == "Array" else value.get("Type")
+            if kind in WORD_GROUPS:
+                yield kind, value
+            stack.extend(reversed(value.items()))
         elif isinstance(value, list):
-            stack.extend(reversed(value))
+            stack.extend((None, element) for element in reversed(value))
 
 
 DOUBLE_QUOTE_ESCAPABLE = frozenset('$`"\\\n')
@@ -408,6 +436,7 @@ def flatten_word(word):
     A backslash-newline that bash removes before it reads an expansion can leave a word here that differs from bash's.
     The `backslash-newline-` entries in UNGUARDED_DIVERGENCE_FIXTURES, in tests/_shell_syntax_tree_runners.py,
     list those placements.
+    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual" records why the gates accept them.
     """
     pieces = []
     for part in word.get("Parts", ()):
@@ -424,17 +453,18 @@ def flatten_word(word):
 
 
 def project_words(tree):
-    """Return (output text, number of CallExpr objects visited) for the `words` projection."""
+    """Return (output text, number of objects visited of each WORD_GROUPS kind) for the `words` projection."""
     lines = []
-    visited_call_exprs = 0
-    for call_expr in iter_call_exprs(tree):
-        visited_call_exprs += 1
-        arg_words = call_expr.get("Args", ())
-        if not arg_words:
+    visited_counts = dict.fromkeys(WORD_GROUPS, 0)
+    for kind, node in iter_word_nodes(tree):
+        visited_counts[kind] += 1
+        _, read_words = WORD_GROUPS[kind]
+        group = read_words(node)
+        if not group:
             continue
-        lines.extend(flatten_word(word) for word in arg_words)
+        lines.extend(flatten_word(word) for word in group)
         lines.append("")
-    return "".join(line + "\n" for line in lines), visited_call_exprs
+    return "".join(line + "\n" for line in lines), visited_counts
 
 
 PROJECTIONS = {"words": project_words}
@@ -446,10 +476,13 @@ def main(argv):
         return EXIT_INTERNAL_ERROR
     try:
         tree = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        raw_call_expr_count = check_tree(tree)
-        output, visited_call_exprs = PROJECTIONS[argv[1]](tree)
-        if visited_call_exprs != raw_call_expr_count:
-            raise TreeNotRecognized("the projection visited a different number of CallExpr objects than the tree holds")
+        raw_counts = check_tree(tree)
+        output, visited_counts = PROJECTIONS[argv[1]](tree)
+        for kind, raw_count in raw_counts.items():
+            if visited_counts[kind] != raw_count:
+                raise TreeNotRecognized(
+                    f"the projection visited a different number of {kind} objects than the tree holds"
+                )
         encoded_output = output.encode("utf-8")
     except TreeNotRecognized as error:
         print("shell-syntax-tree.py: tree not recognized: " + str(error), file=sys.stderr)

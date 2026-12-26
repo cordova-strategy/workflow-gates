@@ -663,11 +663,11 @@ def escape_text(text):
     return "".join(pieces)
 
 
-def bounded_text(text):
+def bounded_text(text, max_chars=PRINT_VALUE_MAX_CHARS):
     escaped = escape_text(text)
-    if len(escaped) <= PRINT_VALUE_MAX_CHARS:
+    if len(escaped) <= max_chars:
         return escaped
-    return f"{escaped[:PRINT_VALUE_MAX_CHARS]}... [cut; {len(escaped)} characters in all]"
+    return f"{escaped[:max_chars]}... [cut; {len(escaped)} characters in all]"
 
 
 def describe_entry(event, index, item):

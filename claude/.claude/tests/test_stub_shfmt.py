@@ -156,10 +156,10 @@ class TestRequireShfmt:
         monkeypatch.setenv("PATH", str(tmp_path))
         require_shfmt()
 
-    def test_skips_outside_ci_naming_the_workflow_that_pins_the_build(self, tmp_path, monkeypatch):
+    def test_skips_outside_ci_naming_the_readme_requirements_shfmt_bullet(self, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path))
         monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-        with pytest.raises(pytest.skip.Exception, match=r"install the build that \.github/workflows/tests\.yml pins"):
+        with pytest.raises(pytest.skip.Exception, match=r'shfmt bullet of README\.md § "Requirements"'):
             require_shfmt()
 
     def test_fails_under_github_actions(self, tmp_path, monkeypatch):
@@ -167,15 +167,6 @@ class TestRequireShfmt:
         monkeypatch.setenv("GITHUB_ACTIONS", "true")
         with pytest.raises(pytest.fail.Exception, match="shfmt missing in CI"):
             require_shfmt()
-
-
-def test_production_shfmt_argv_is_the_shell_arrays_words():
-    argv = production_shfmt_argv()
-    assert argv[0] == "shfmt"
-    assert all(argv)
-    positions = [argv.index(word) for word in ("-ln", "bash", "--to-json")]
-    assert positions == sorted(positions)
-    assert argv[argv.index("-ln") + 1] == "bash"
 
 
 class TestDecodeShfmtArgv:

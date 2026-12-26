@@ -81,7 +81,9 @@ def mutate_or_true(document, event, index):
 
 def mutate_argument(document, event, index):
     entry = document["hooks"][event][index]
-    entry["command"] = entry["command"].replace("--deadline 10", "--deadline 11").replace("--hook-env", "--hook-env --x")
+    # The check entry carries no `--deadline`. The other entries' deadlines are not all equal, so the bump reads each one's own.
+    bumped_deadline = re.sub(r"--deadline (\d+)", lambda match: f"--deadline {int(match.group(1)) + 1}", entry["command"])
+    entry["command"] = bumped_deadline.replace("--hook-env", "--hook-env --x")
 
 
 def mutate_python(document, event, index):

@@ -66,6 +66,13 @@ _CURSOR_TABLE_TESTS = (
     f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
 )
 
+# The adapter's shfmt check is spread over check.py, core.py and tools.py, and these tests drive it.
+_CURSOR_SHFMT_CHECK_TESTS = (
+    f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_prerequisites.py",
+    f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_reports.py",
+    f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_session_start.py",
+)
+
 # Its cases that run each floor-check copy under a bash below the floor skip in CI, which has no such bash.
 _BASH_FLOOR_TEST = f"{_HOOKS_TESTS}/test_bash_floor.py"
 
@@ -96,7 +103,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_config_py.py",
         # Each has a case that runs _config.sh under a bash below the floor and skips in CI.
         f"{_HOOKS_TESTS}/test_announce_branch_review_history.py",
-        f"{_HOOKS_TESTS}/test_check_python_floor.py",
+        f"{_HOOKS_TESTS}/test_check_hook_dependencies.py",
         f"{_HOOKS_TESTS}/test_install_sh_bash_floor.py",
         f"{_HOOKS_TESTS}/test_record_session_config_keys.py",
     ),
@@ -121,6 +128,20 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ),
     "claude/.claude/hooks/evaluate-code-writer-self-review.py": (f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",),
     "claude/.claude/hooks/parse-manifest-dependencies.py": (f"{_HOOKS_TESTS}/test_ask_new_dependency_disclosure.py",),
+    # _lib.sh's _lib_shell_parse runs it as a subprocess no import shows.
+    # Editing it selects no test of _lib.sh, so its _lib.sh-level, hook and gate consumers are listed here.
+    # test_hook_alignment.py scans its docstring for design-decision citations.
+    "claude/.claude/hooks/shell-syntax-tree.py": (
+        f"{_HOOKS_TESTS}/test_check_hook_dependencies.py",
+        f"{_HOOKS_TESTS}/test_deny_escaped_backticks_in_pr_body.py",
+        f"{_HOOKS_TESTS}/test_deny_pii_in_commits*.py",
+        f"{_HOOKS_TESTS}/test_deny_private_project_refs*.py",
+        f"{_HOOKS_TESTS}/test_hook_alignment.py",
+        f"{_HOOKS_TESTS}/test_lib_command_words.py",
+        f"{_HOOKS_TESTS}/test_lib_shfmt_dependency_cause.py",
+        f"{_HOOKS_TESTS}/test_shell_syntax_tree_*.py",
+        *_CURSOR_SHFMT_CHECK_TESTS,
+    ),
     "claude/.claude/scripts/_direnv-lib.sh": (f"{_SCRIPTS_TESTS}/test_ci_watch.py",),
     "claude/.claude/scripts/_named_tests.py": (
         f"{_SCRIPTS_TESTS}/test_named_tests.py",
@@ -142,11 +163,14 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_attribution.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_check_state.py",
     ),
-    f"{_CURSOR_PACKAGE}/check.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_check_state.py",),
+    f"{_CURSOR_PACKAGE}/check.py": (
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_check_state.py",
+        *_CURSOR_SHFMT_CHECK_TESTS,
+    ),
     f"{_CURSOR_PACKAGE}/cli.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_roundtrip.py",),
     f"{_CURSOR_PACKAGE}/core.py": (
-        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_prerequisites.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_package.py",
+        *_CURSOR_SHFMT_CHECK_TESTS,
     ),
     f"{_CURSOR_PACKAGE}/hooks_json.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_roundtrip.py",),
     f"{_CURSOR_PACKAGE}/install.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_*.py",),
@@ -154,6 +178,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     f"{_CURSOR_PACKAGE}/tools.py": (
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_generate.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_agent_tools_table.py",
+        *_CURSOR_SHFMT_CHECK_TESTS,
     ),
     f"{_CURSOR_PACKAGE}/uninstall.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_uninstall.py",),
     f"{_CURSOR_ADAPTER}/field-table.json": _CURSOR_TABLE_TESTS,

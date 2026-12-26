@@ -592,7 +592,7 @@ WRAPPER_NAMES = ("timeout", "gtimeout")
 
 def recorded_tool_paths() -> dict:
     paths = {}
-    for name in ("bash", "jq", "git", *WRAPPER_NAMES, "gh", "python3"):
+    for name in ("bash", "jq", "git", *WRAPPER_NAMES, "gh", "python3", "shfmt"):
         found = shutil.which(name)
         if found:
             paths[name] = found

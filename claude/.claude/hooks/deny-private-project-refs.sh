@@ -56,9 +56,12 @@
 #   shell quoting.
 # - For `gh pr create/edit --body-file|--template <path>` (and short
 #   forms `-F` / `-T`), and `gh issue create|comment|edit --body-file
-#   <path>` (short form `-F`; gh issue has no --template/-T flag), reads
-#   the file and scans its contents. Fails closed (blocks) if the path is
-#   not a regular file, is not readable, or if the path is a pseudo-file
+#   <path>` (short form `-F`), reads the file and scans its contents.
+#   `gh issue create` also has `-T, --template name`, a template name used
+#   as starting body text. The shared extractor reads that name as a path,
+#   so a template name denies unless a readable regular file has that name.
+#   Fails closed (blocks) if the path is not a regular file, is not
+#   readable, or if the path is a pseudo-file
 #   (`-`, `/dev/stdin`, `/dev/fd/*`, `/proc/*/fd/*`) whose contents the
 #   hook cannot statically verify. Requiring a regular file (not just
 #   readable) keeps a directory or FIFO from reaching the capped read below.
@@ -70,8 +73,9 @@
 # - For mutating `gh api` calls — explicit `-X` / `--method`
 #   POST/PATCH/PUT/DELETE (in any of `-X POST`, `-X=POST`, `-XPOST`,
 #   `--method POST`, `--method=POST` forms) OR an implicit-POST call
-#   that gh auto-promotes whenever any `-f` / `-F` / `--field` /
-#   `--raw-field` / `--input` flag is supplied — scans the command
+#   that gh auto-promotes whenever a `-f` / `-F` / `--field` /
+#   `--raw-field` / `--input` flag is supplied as its own word or in its
+#   `=` form (a bundled or attached spelling does not arm it) — scans the command
 #   string (which already contains any `-f body="..."` /
 #   `-F body="..."` literal field values), reads any `--input <path>`
 #   JSON body file, AND reads any `-f key=@<path>` / `-F key=@<path>`
@@ -80,18 +84,14 @@
 #   Read-only `gh api` calls (default GET, no body-bearing flags) are
 #   intentionally not gated — they don't carry user-authored content
 #   into a body GitHub re-publishes.
-# - Fails closed when `_lib_command_words` returns nonzero for a command that
-#   needs a source-file lookup, because a source-file flag after the
-#   unsplittable value cannot be located. The conditions are in that
-#   function's header in _lib.sh. A commit whose index matches HEAD skips
-#   that lookup unless the whole-index read fails. The fallback tokenizer is
-#   uncapped without timeout or gtimeout; see split-command-words.py's
-#   docstring.
-# - A deny reason that concerns one source file names its path. That path is a
-#   command argument already in the Bash tool call, so naming it discloses
-#   nothing new (the rationale deny-pii-in-commits.sh's header states for its
-#   -F deny messages). The tokenizer deny names no path and echoes none of the
-#   command, because an unsplittable value is unbounded.
+# - A parse failure denies with a reason that names the cause, and docs/hooks.md § "Gate deadlock recovery" gives the recovery.
+# - A commit whose index matches HEAD never reaches the parse, unless the whole-index read fails.
+# - A deny reason that concerns one source file names its path, except for a
+#   path _lib_is_unscannable_unexpanded_path accepts. A named path is a command
+#   argument already in the Bash tool call, so naming it discloses nothing new
+#   (the rationale deny-pii-in-commits.sh's header states for its -F deny
+#   messages). The parse-failure deny names no path and echoes none of the
+#   command, because an unparsed command can hold anything.
 #
 # Known gaps (documented, not closed by this hook):
 # - A hash-prefixed Slack channel name has no structural detector. See
@@ -156,10 +156,6 @@
 #   path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
 #   The alias spellings were tested only at the `git commit -F` site, one of
 #   this gate's five pseudo-file check sites.
-# - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s header
-#   in _lib.sh.
-#   The fallback tokenizer's residual over-denies and misses are listed in
-#   split-command-words.py's module docstring.
 # - A body, message, or input source file whose content changes after the hook
 #   fires is not re-read, such as when another command in the same call rewrites
 #   an already-existing path.
@@ -242,6 +238,52 @@
 # - A private tracker key equal to any OSS_ALLOWLIST prefix passes the tracker-ID
 #   scan, and the opt-in blocklist is its only backstop; see
 #   `docs/private-project-redaction.md` § "What to put in the file (and what NOT to)".
+# - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+# - The cut residual's classes (odd heredoc delimiters, a heredoc inside backticks,
+#   an extglob holding `${ cmd; }`, standard input fed to an interpreter, the
+#   backslash-newline hides, and the flush-comment class of a `#` with no
+#   whitespace after a word part) can show shfmt's tree a command other than the one
+#   bash runs, so a file or standard input they hide is neither read nor rejected
+#   and its content goes unscanned.
+#   Each is a command construction a cooperative agent does not write, which the cooperative tier waives.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+# - A file whose name equals the fixed placeholder an expansion becomes is scanned
+#   in place of the variable's real target.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
+# - A continuation split of the gated command word or subcommand, such as
+#   `git \<newline>commit` or `gh \<newline>pr create`, allows before the parse runs.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+# - A gated command inside a quoted string a builtin evaluates as shell, such as
+#   `eval` or `bash -c`, sits in a word no parser reads.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+# - A flag and path that bash joins only at run time, such as an array that ends
+#   in the flag, are neither read nor rejected and their content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Run-time argument".
+# - A flag built by brace expansion, such as `{-F,/path}`, stays one word in shfmt's
+#   tree, so its file is neither read nor rejected and its content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+# - A flag that bash decodes at parse time, such as `$'-F'`, `-$'F'`, `$'--body-file'` or `$"-F"`,
+#   is projected with the expansion placeholder in place of the decoded part, so `-$'F'` becomes a dash plus the placeholder.
+#   `$'-F'` becomes the placeholder alone.
+#   Neither equals `-F` in the extractors' exact flag matches, so the flag's file is neither read nor rejected.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Flags decoded at parse time".
+# - A source file whose name starts with `-` can be taken by `cat` as an option, so content can go unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dash-led file names".
+# - A shfmt that stops writing a key a valid command can omit, or that writes the
+#   same words another way, can leave a flag unread without any gate denying.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
+# - These spellings are not matched, so a file passed by one is neither read nor
+#   rejected and its content goes unscanned:
+#     - A `gh api` field key that is not letters, digits and underscores starting
+#       with a letter or underscore, such as a variable, nested, array,
+#       hyphenated or dotted key. Only this gate extracts `gh api` field paths.
+#     - A bundled or attached short source flag on `git commit`, `gh pr`,
+#       `gh issue` and `gh api`, such as `-sF msg.txt` or `-Fbody.md`.
+#     - A `gh api` call whose only body flags are bundled or attached, such as
+#       `gh api -Fbody=@f` with no explicit write method. The gate does not gate it
+#       at all, so its inline field values go unscanned too.
+#   A cooperative agent does not write these field keys or calls, which the cooperative tier waives.
 #
 # Deliberate scope: user-local private-projects blocklist.
 # ---------------------------------------------------------
@@ -444,17 +486,13 @@ while IFS= read -r fragment; do
       # `gh api` defaults to GET but auto-promotes to POST whenever any
       # request-body flag is supplied (per gh docs: "adding request
       # parameters will automatically switch the request method to
-      # POST"). Scan only a body-bearing call: explicit `-X` / `--method`
-      # POST/PATCH/PUT/DELETE (`-X POST`, `-X=POST`, `--method POST`,
-      # `--method=POST`, bare `-XPOST`), or any `-f` / `-F` / `--field` /
-      # `--raw-field` / `--input` flag. Dispatch keys on flags, not the
-      # endpoint path — endpoint allowlisting is fragile, and the next
-      # leak path could be a new endpoint. The flag check is global to the
-      # command string, not scoped to the gh-api fragment — intentionally
-      # fail-toward-scan, so a false positive here costs one redundant scan
-      # and a false negative ships a leak.
-      # The regexes and the rationale live in _lib_gh_api_call_is_mutating
-      # (_lib.sh).
+      # POST"). Scan only a call _lib_gh_api_call_is_mutating (_lib.sh)
+      # matches, whose header says which spellings count. Dispatch keys on
+      # flags, not the endpoint path — endpoint allowlisting is fragile, and
+      # the next leak path could be a new endpoint. The flag check is global
+      # to the command string, not scoped to the gh-api fragment —
+      # intentionally fail-toward-scan, so a false positive here costs one
+      # redundant scan and a false negative ships a leak.
       if _lib_gh_api_call_is_mutating "$COMMAND_UNQUOTED"; then
         IS_GH_API=1
       fi
@@ -523,11 +561,12 @@ OSS_ALLOWLIST='^(CVE|CWE|RFC|PEP|ISO|IETF|IEEE|W3C|NIST|ECMA|ANSI|OSC|AIP|GH|BUG
 
 # The gh-pr, gh-issue, and git-commit source-path extractors are
 # _lib_gh_body_source_paths and _lib_git_commit_message_source_paths in
-# _lib.sh. Every extractor tokenizes through _lib_command_words, so flag-like
-# text inside a quoted argument value (a PR title containing "-F") is part of
-# a multi-word token and never matches as a standalone flag. In a chained
-# command the same path can come back from two extractors and get scanned
-# twice, which is harmless.
+# _lib.sh. Every extractor reads _lib_command_words' parsed words, so flag-like
+# text in a quoted literal value (a PR title containing "-F") stays part of its
+# word and never matches as a standalone flag. A command nested in a quoted
+# `$(...)` has words of its own, so its flags match too. In a chained command
+# the same path can come back from two extractors and get scanned twice, which
+# is harmless.
 
 # Extract paths passed to gh-api request-body-source flag from the words
 # _lib_command_words printed for the command. Covers:
@@ -560,8 +599,9 @@ extract_gh_api_input_paths() {
 # field value, so a tracker token in the file ships in the request
 # body identically to inline `-f key="..."`. The pseudo-file form
 # `@-` reads stdin (rejected by _lib_is_pseudo_file_path).
-# Field key must start with letter or underscore. Tokenized words keep
-# `key=@`-shaped text inside a quoted field value from matching.
+# Field key must start with letter or underscore. `key=@`-shaped text in a
+# quoted literal field value stays part of that value's word, so it does not
+# match.
 # Returns awk's status, so a missing awk denies instead of reading as no paths.
 extract_gh_api_field_at_paths() {
   local tokenized_words="$1"
@@ -656,12 +696,16 @@ if [ "$IS_GIT_COMMIT" -eq 1 ]; then
     COMMIT_MSG_SOURCES=$(_lib_git_commit_message_source_paths "$COMMAND")
     COMMIT_MSG_SOURCES_STATUS=$?
     if [ "$COMMIT_MSG_SOURCES_STATUS" -ne 0 ]; then
-      emit_deny "$(_lib_command_words_deny_reason 'git commit' '-F/--file' "$COMMIT_MSG_SOURCES_STATUS")"
+      emit_deny "$(_lib_command_words_deny_reason 'git commit' "$_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS" "$COMMIT_MSG_SOURCES_STATUS")"
       exit 0
     fi
     if [ -n "$COMMIT_MSG_SOURCES" ]; then
       while IFS= read -r commit_msg_path; do
         [ -z "$commit_msg_path" ] && continue
+        if _lib_is_unscannable_unexpanded_path "$commit_msg_path"; then
+          emit_deny "$(_lib_unexpanded_path_deny_reason 'git commit' "$_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS")"
+          exit 0
+        fi
         if _lib_is_pseudo_file_path "$commit_msg_path"; then
           emit_deny "git commit passes a message-source flag pointing at a pseudo-file path ('${commit_msg_path}'). The redaction gate cannot statically verify what git will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not git's future stdin. Inline the message with -m or prepare a real on-disk file. See repo CLAUDE.md section 'Redact private-project-identifying content'."
           exit 0
@@ -702,12 +746,16 @@ if [ "$IS_GH_PR" -eq 1 ]; then
   BODY_SOURCES=$(_lib_gh_body_source_paths "$COMMAND")
   BODY_SOURCES_STATUS=$?
   if [ "$BODY_SOURCES_STATUS" -ne 0 ]; then
-    emit_deny "$(_lib_command_words_deny_reason 'gh pr' '--body-file/--template/-F/-T' "$BODY_SOURCES_STATUS")"
+    emit_deny "$(_lib_command_words_deny_reason 'gh pr' "$_LIB_GH_BODY_SOURCE_FLAGS" "$BODY_SOURCES_STATUS")"
     exit 0
   fi
   if [ -n "$BODY_SOURCES" ]; then
     while IFS= read -r body_source_path; do
       [ -z "$body_source_path" ] && continue
+      if _lib_is_unscannable_unexpanded_path "$body_source_path"; then
+        emit_deny "$(_lib_unexpanded_path_deny_reason 'gh pr' "$_LIB_GH_BODY_SOURCE_FLAGS")"
+        exit 0
+      fi
       if _lib_is_pseudo_file_path "$body_source_path"; then
         emit_deny "gh pr command passes a body-source flag pointing at a pseudo-file path ('${body_source_path}'). The redaction gate cannot statically verify what gh will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not gh's future stdin. Inline the content with --body or prepare a real on-disk file. See repo CLAUDE.md section 'Redact private-project-identifying content'."
         exit 0
@@ -735,19 +783,24 @@ if [ "$IS_GH_ISSUE" -eq 1 ]; then
 
   # `--body-file` (short form `-F`) references an external file whose
   # contents are NOT in the command string. Reuses _lib_gh_body_source_
-  # paths — gh issue has no --template/-T flag, but that pattern simply
-  # never matches an issue command, so sharing the extractor is safe.
+  # paths. `gh issue create` also has `-T, --template name`, a template name
+  # used as starting body text. The shared extractor reads that name as a
+  # path, so a template name denies unless a readable regular file has it.
   # Read each referenced file and append its contents. Fail-closed if
   # any referenced path is unreadable or is a pseudo-file.
   ISSUE_BODY_SOURCES=$(_lib_gh_body_source_paths "$COMMAND")
   ISSUE_BODY_SOURCES_STATUS=$?
   if [ "$ISSUE_BODY_SOURCES_STATUS" -ne 0 ]; then
-    emit_deny "$(_lib_command_words_deny_reason 'gh issue' '--body-file/-F' "$ISSUE_BODY_SOURCES_STATUS")"
+    emit_deny "$(_lib_command_words_deny_reason 'gh issue' "$_LIB_GH_BODY_SOURCE_FLAGS" "$ISSUE_BODY_SOURCES_STATUS")"
     exit 0
   fi
   if [ -n "$ISSUE_BODY_SOURCES" ]; then
     while IFS= read -r issue_body_source_path; do
       [ -z "$issue_body_source_path" ] && continue
+      if _lib_is_unscannable_unexpanded_path "$issue_body_source_path"; then
+        emit_deny "$(_lib_unexpanded_path_deny_reason 'gh issue' "$_LIB_GH_BODY_SOURCE_FLAGS")"
+        exit 0
+      fi
       if _lib_is_pseudo_file_path "$issue_body_source_path"; then
         emit_deny "gh issue command passes a body-source flag pointing at a pseudo-file path ('${issue_body_source_path}'). The redaction gate cannot statically verify what gh will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not gh's future stdin. Inline the content with --body or prepare a real on-disk file. See repo CLAUDE.md section 'Redact private-project-identifying content'."
         exit 0
@@ -796,6 +849,10 @@ if [ "$IS_GH_API" -eq 1 ]; then
   if [ -n "$GH_API_INPUT_SOURCES" ]; then
     while IFS= read -r gh_api_input_path; do
       [ -z "$gh_api_input_path" ] && continue
+      if _lib_is_unscannable_unexpanded_path "$gh_api_input_path"; then
+        emit_deny "$(_lib_unexpanded_path_deny_reason 'gh api' '--input')"
+        exit 0
+      fi
       if _lib_is_pseudo_file_path "$gh_api_input_path"; then
         emit_deny "gh api command passes --input pointing at a pseudo-file path ('${gh_api_input_path}'). The redaction gate cannot statically verify what gh will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not gh's future stdin. Inline the body with -f / -F field flags or prepare a real on-disk file. See repo CLAUDE.md section 'Redact private-project-identifying content'."
         exit 0
@@ -829,6 +886,10 @@ if [ "$IS_GH_API" -eq 1 ]; then
   if [ -n "$GH_API_FIELD_AT_SOURCES" ]; then
     while IFS= read -r gh_api_field_at_path; do
       [ -z "$gh_api_field_at_path" ] && continue
+      if _lib_is_unscannable_unexpanded_path "$gh_api_field_at_path"; then
+        emit_deny "$(_lib_unexpanded_path_deny_reason 'gh api' '-f/-F/--field/--raw-field key=@PATH')"
+        exit 0
+      fi
       if _lib_is_pseudo_file_path "$gh_api_field_at_path"; then
         emit_deny "gh api command passes a -f / -F / --field / --raw-field value of the form key=@PATH where PATH is a pseudo-file ('${gh_api_field_at_path}'). The redaction gate cannot statically verify what gh will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not gh's future stdin. Inline the value or use a real on-disk file. See repo CLAUDE.md section 'Redact private-project-identifying content'."
         exit 0

@@ -1,4 +1,4 @@
-"""Helpers shared by two or more test modules that exercise _lib.sh, among them the test_lib*.py files."""
+"""Helpers shared by two or more test modules that source _lib.sh or another hook shell file, such as the test_lib*.py files."""
 from __future__ import annotations
 
 import json
@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    BASH_PATH,
     HOOKS_DIR,
     SCRIPTS_DIR,
     WORKTREE_STATE_TYPE_MEMBER,
@@ -140,6 +141,24 @@ def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
         text=True,
         check=False,
         env=env,
+    )
+
+
+# Bounds a hung local bash run; no vendor value applies.
+BASH_RUN_TIMEOUT_SECONDS = 60
+
+
+def run_bash_after_sourcing(
+    shell_file: Path, script: str, *args: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Source `shell_file`, then run `script` with `args` as its positional parameters, under exactly `env`."""
+    return subprocess.run(
+        [BASH_PATH, "-c", f'. "$1"\nshift\n{script}', "_", str(shell_file), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        timeout=BASH_RUN_TIMEOUT_SECONDS,
     )
 
 

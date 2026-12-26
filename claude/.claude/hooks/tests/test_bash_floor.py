@@ -402,7 +402,7 @@ class TestFloorMessageCitationsResolve:
     output in test_install_sh_bash_floor.py. The README Requirements citation is also
     asserted against the redactor's rendered message in test_redact_credential_values.py.
     The "Python version" citation is also asserted against the agent text of
-    check-python-floor.sh's notice in test_check_python_floor.py.
+    check-hook-dependencies.sh's notice in test_check_hook_dependencies.py.
     The "Bash version" citation appears only in
     static docs and comments, so for it this test checks only that the heading exists."""
 

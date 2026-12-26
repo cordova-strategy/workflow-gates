@@ -232,7 +232,7 @@ class TestInstallRoundTrip:
         world = fast_world
         world.install()
         tool_paths = world.install_record()["tool_paths"]
-        assert list(tool_paths) == ["python3", "bash", "jq", "git", "ps", "sha256sum", wrapper_name()]
+        assert list(tool_paths) == ["python3", "bash", "jq", "git", "ps", "sha256sum", "shfmt", wrapper_name()]
         shim = world.adapter.load_shim()
         environment = shim.hook_environment(world.install_record())
         first_directory = environment["PATH"].split(":")[0]

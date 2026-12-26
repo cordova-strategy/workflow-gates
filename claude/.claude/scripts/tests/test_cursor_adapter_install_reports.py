@@ -35,6 +35,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
 world = install_helpers.world
 fast_world = install_helpers.fast_world
+fast_world_real_shfmt_check = install_helpers.fast_world_real_shfmt_check
 
 
 # --- plain check ---
@@ -113,8 +114,8 @@ class TestCheckCommand:
         assert f"The recorded python3 at {missing} could not be started (cause ENOENT)" in result.out
         assert "printed no version" not in result.out
 
-    def test_a_clean_check_says_so(self, fast_world: World) -> None:
-        world = fast_world
+    def test_a_clean_check_says_so(self, fast_world_real_shfmt_check: World) -> None:
+        world = fast_world_real_shfmt_check
         world.install()
 
         result = world.run("check")
@@ -589,8 +590,8 @@ class TestStaleContractVersionAndAbsentHooksFile:
 
 
 class TestSessionStartReportShape:
-    def test_a_clean_report_ends_on_no_findings_and_holds_no_finding_line(self, fast_world: World) -> None:
-        world = fast_world
+    def test_a_clean_report_ends_on_no_findings_and_holds_no_finding_line(self, fast_world_real_shfmt_check: World) -> None:
+        world = fast_world_real_shfmt_check
         world.install()
 
         context = run_surface(world, HOOK_ENV_SURFACE).out

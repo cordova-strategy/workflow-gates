@@ -2,7 +2,7 @@
 
 Every test runs the adapter under a temporary home and PATH, in-process, with the tools a world links into its own bin
 directory. Real processes start only for the probes, the self-check and the sessionStart entry, and tests that do not concern the
-self-check stub it."""
+self-check or the shfmt check stub them."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, ambient_umask
+from helpers import CLAUDE_DIR, ambient_umask, require_shfmt
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -31,7 +31,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     write_sh_script,
 )
 
-RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum")
+RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum", "shfmt")
 
 TOOL_MAP_DRIFT_FINDING = "tool-map.json differs from the map the install recorded. Quit Cursor, re-run `install` and relaunch."
 NOT_EXECUTABLE_FIX_SENTENCE = "Restore the file's execute mode in the checkout."
@@ -121,7 +121,11 @@ class World:
 
 
 def make_tool_bin(tmp_path: Path) -> Path:
-    """A bin directory holding python3 (the base interpreter, so it is no virtual environment) and every other recorded tool."""
+    """A bin directory holding python3 (the base interpreter, so it is no virtual environment) and every other recorded tool.
+
+    Its shfmt is the real build, so a report's shfmt check passes with no finding.
+    A test that needs another shfmt replaces the link with `replace_tool` or `write_stub_shfmt`."""
+    require_shfmt()
     directory = symlink_bin_dir(tmp_path, *RECORDED_AFTER_PYTHON, wrapper_name(), dirname="bin")
     (directory / "python3").symlink_to(os.path.realpath(sys.executable))
     return directory
@@ -146,15 +150,28 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         yield World(tmp_path, home, config_dir, bin_dir, load_adapter())
 
 
-@pytest.fixture
-def fast_world(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
-    """A world whose self-check is a stand-in that passes, for tests about the files `install` writes."""
-
+def stub_passing_self_check(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     def passing_self_check(python_path, wrapper):
         interpreter = dict.fromkeys(world.adapter.SELF_CHECK_INTERPRETER_KEYS, 1)
         return world.adapter.SelfCheckResult({**interpreter, "executable": python_path}, [])
 
     monkeypatch.setattr(world.adapter, "run_self_check", passing_self_check)
+
+
+@pytest.fixture
+def fast_world_real_shfmt_check(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    """A world whose self-check is a stand-in that passes and whose reports still run the hooks' shfmt check, for tests about
+    that check."""
+    stub_passing_self_check(world, monkeypatch)
+    return world
+
+
+@pytest.fixture
+def fast_world(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    """A world whose self-check and shfmt check are stand-ins that pass, for tests about the files `install` writes and the
+    report lines that do not concern shfmt."""
+    stub_passing_self_check(world, monkeypatch)
+    monkeypatch.setattr(world.adapter, "shfmt_check_status", lambda bash_path, hooks_directory, **keywords: (0, ""))
     return world
 
 

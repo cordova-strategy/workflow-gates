@@ -24,12 +24,18 @@ from helpers import production_shfmt_argv, write_stub_shfmt
 
 from . import _shell_syntax_tree_runners as shell_syntax_tree_runners
 from . import conftest as hooks_conftest
+from ._lib_sh_helpers import _run_lib_call
 from ._shell_syntax_tree_runners import (
     CHILD_POSITION_MATRIX,
     COMMAND_HOLDING_TYPES,
     MODULE_PATH,
+    PRINTED_EXPANSION_PLACEHOLDER,
     SUBPROCESS_HANG_GUARD_SECONDS,
+    call_expr,
+    file_tree,
     iter_objects,
+    lit,
+    position,
     project_words,
     real_shfmt_identity,
     run_module,
@@ -37,43 +43,14 @@ from ._shell_syntax_tree_runners import (
     shell_syntax_tree,
     shfmt_exit_note,
     simple_commands,
+    stmt,
+    tree_json,
+    untyped_lit,
+    word,
 )
 
 TREE = shell_syntax_tree
-PLACEHOLDER = TREE.EXPANSION_PLACEHOLDER
-
-
-def position() -> dict:
-    return {"Offset": 0, "Line": 1, "Col": 1}
-
-
-def lit(value: str) -> dict:
-    return {"Type": "Lit", "ValuePos": position(), "ValueEnd": position(), "Value": value}
-
-
-def untyped_lit(value: str) -> dict:
-    """A `Lit` held in a struct field of type `*Lit`, which shfmt writes without a `Type`."""
-    return {key: field for key, field in lit(value).items() if key != "Type"}
-
-
-def word(*parts: dict) -> dict:
-    return {"Parts": list(parts)}
-
-
-def call_expr(*words: str) -> dict:
-    return {"Type": "CallExpr", "Args": [word(lit(value)) for value in words]}
-
-
-def stmt(command: dict) -> dict:
-    return {"Position": position(), "Cmd": command}
-
-
-def file_tree(*stmts: dict) -> dict:
-    return {"Type": "File", "Stmts": list(stmts)}
-
-
-def tree_json(tree: dict) -> bytes:
-    return json.dumps(tree).encode("utf-8")
+PLACEHOLDER = PRINTED_EXPANSION_PLACEHOLDER
 
 
 def valid_tree() -> dict:
@@ -275,11 +252,99 @@ class TestUnrecognizedTreesExit5:
         result = run_module(tree_json(extglob_in_a_command("a|b")))
         assert (result.returncode, result.stdout) == (0, b"echo\n$(expansion)\n\n")
 
-    def test_conservation_mismatch_exits_5(self, monkeypatch):
-        """The projection must visit as many CallExpr objects as the tree holds."""
-        monkeypatch.setattr(TREE, "iter_call_exprs", lambda tree: iter(()))
-        _patch_standard_streams(monkeypatch, stdin_bytes=tree_json(valid_tree()))
-        assert TREE.main(["shell-syntax-tree.py", "words"]) == 5
+
+def _array_assignment(*elements: str) -> dict:
+    """An assignment-only `CallExpr` whose one assignment holds an array literal of `elements`."""
+    array = {"Lparen": position(), "Rparen": position(), "Elems": [{"Value": word(lit(value))} for value in elements]}
+    return {"Type": "CallExpr", "Assigns": [{"Name": untyped_lit("x"), "Array": array}]}
+
+
+def _for_loop(items: list[str], body: dict) -> dict:
+    word_iter = {"Type": "WordIter", "Name": untyped_lit("i"), "Items": [word(lit(value)) for value in items]}
+    return {"Type": "ForClause", "ForPos": position(), "Loop": word_iter, "Do": [body]}
+
+
+# One tree per counted kind, with the output it projects. Each still has output when its last node of that kind is missed.
+CONSERVATION_CASES = {
+    "CallExpr": (lambda: file_tree(stmt(binary_cmd("&&"))), b"a\n\nb\n\n"),
+    "ArrayExpr": (lambda: file_tree(stmt(_array_assignment("e")), stmt(call_expr("a"))), b"e\n\na\n\n"),
+    "WordIter": (lambda: file_tree(stmt(_for_loop(["i1"], stmt(call_expr("a"))))), b"i1\n\na\n\n"),
+}
+
+
+class TestConservationCountPerKind:
+    """The projection must visit as many nodes of each kind it reads as the tree holds."""
+
+    def test_the_cases_cover_every_kind_the_projection_reads(self):
+        assert set(CONSERVATION_CASES) == set(TREE.WORD_GROUPS)
+
+    @pytest.mark.parametrize(("build_tree", "output"), CONSERVATION_CASES.values(), ids=CONSERVATION_CASES.keys())
+    def test_the_unpatched_tree_projects_its_words(self, build_tree, output):
+        result = run_module(tree_json(build_tree()))
+        assert (result.returncode, result.stdout) == (0, output), result.stderr
+
+    @pytest.mark.parametrize("dropped_kind", CONSERVATION_CASES)
+    def test_a_walker_that_misses_one_node_of_a_kind_exits_5_with_nothing_on_stdout(self, monkeypatch, dropped_kind):
+        real_iter_word_nodes = TREE.iter_word_nodes
+
+        def walker_missing_the_last_node_of_the_kind(tree):
+            found = list(real_iter_word_nodes(tree))
+            del found[max(index for index, (kind, _) in enumerate(found) if kind == dropped_kind)]
+            return iter(found)
+
+        monkeypatch.setattr(TREE, "iter_word_nodes", walker_missing_the_last_node_of_the_kind)
+        stdout_buffer = io.BytesIO()
+        stderr_buffer = io.BytesIO()
+        _patch_standard_streams(
+            monkeypatch,
+            stdin_bytes=tree_json(CONSERVATION_CASES[dropped_kind][0]()),
+            stdout_buffer=stdout_buffer,
+            stderr_buffer=stderr_buffer,
+        )
+
+        exit_status = TREE.main(["shell-syntax-tree.py", "words"])
+        sys.stdout.flush()
+
+        assert (exit_status, stdout_buffer.getvalue()) == (5, b"")
+        diagnostic = f"the projection visited a different number of {dropped_kind} objects than the tree holds"
+        assert diagnostic in stderr_buffer.getvalue().decode()
+
+
+# Every `Word` or `Word[]` field `words` does not read as a word group, each with the reason.
+WORD_FIELDS_THE_PROJECTION_DOES_NOT_READ = {
+    ("Assign", "Value"): "a scalar value read as words would turn quoted prose into flags",
+    ("Redirect", "Word"): "a redirect target is no argument of its command",
+    ("Redirect", "Hdoc"): "a heredoc body reaches its command as input",
+    ("Replace", "Orig"): "part of a parameter expansion, which flattens to the placeholder",
+    ("Replace", "With"): "part of a parameter expansion, which flattens to the placeholder",
+    ("Expansion", "Word"): "part of a parameter expansion, which flattens to the placeholder",
+    ("CaseClause", "Word"): "a case subject is matched and never passed on",
+    ("CaseItem", "Patterns"): "a case pattern is matched and never passed on",
+    ("CoprocClause", "Name"): "names the coprocess",
+    ("BraceExp", "Elems"): "no bash tree holds this struct",
+    ("TestDecl", "Description"): "no bash tree holds this struct",
+}
+
+
+def test_every_word_field_is_read_by_the_projection_or_excluded_with_a_reason():
+    word_fields = {
+        (struct_name, field_name)
+        for struct_name, fields in TREE.NODE_FIELDS.items()
+        for field_name, field_kind in fields.items()
+        if field_kind in ("Word", "Word[]")
+    }
+    read_fields = {word_field for word_field, _ in TREE.WORD_GROUPS.values()}
+    excluded_fields = set(WORD_FIELDS_THE_PROJECTION_DOES_NOT_READ)
+
+    assert not read_fields & excluded_fields
+    assert word_fields == read_fields | excluded_fields
+    assert all(reason.strip() for reason in WORD_FIELDS_THE_PROJECTION_DOES_NOT_READ.values())
+
+
+def test_the_shell_placeholder_constant_equals_the_printed_expansion_text():
+    printed = _run_lib_call('printf %s "$_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER"', env=dict(os.environ))
+
+    assert (printed.returncode, printed.stdout) == (0, PLACEHOLDER), printed.stderr
 
 
 def _lit_with(**changes) -> dict:
@@ -549,8 +614,9 @@ def test_production_shfmt_argv_selects_the_bash_dialect():
 
 
 class TestKnownSetsAreConsistent:
-    def test_placeholder_begins_with_a_dollar_so_callers_read_it_as_an_expansion(self):
-        assert PLACEHOLDER.startswith("$")
+    def test_module_placeholder_equals_the_printed_expansion_text_and_begins_with_a_dollar(self):
+        assert TREE.EXPANSION_PLACEHOLDER == PLACEHOLDER
+        assert TREE.EXPANSION_PLACEHOLDER.startswith("$")
 
     def test_every_known_node_type_has_a_field_table(self):
         assert set(TREE.NODE_FIELDS) >= TREE.KNOWN_NODE_TYPES

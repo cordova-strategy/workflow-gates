@@ -2477,9 +2477,10 @@ _lib_push_protected_branches() {
 }
 
 # _lib_gh_api_call_is_mutating TEXT
-# Exit 0 when TEXT holds a `gh api` request-body spelling: an explicit
-# -X/--method POST|PATCH|PUT|DELETE, or any -f/-F/--field/--raw-field/--input
-# flag, which gh promotes to POST.
+# Exit 0 when TEXT holds either `gh api` spelling:
+# - an explicit -X/--method POST|PATCH|PUT|DELETE
+# - a body flag (-f/-F/--field/--raw-field/--input, which gh promotes to POST) between a blank or line start and `=` or a blank
+# An attached or bundled short body flag, such as -Fbody=@f, does not meet the second.
 # Keys on flags, not the endpoint.
 # Scans the whole TEXT rather than one fragment, leaning toward a match: a false
 # negative lets a mutating call through.
@@ -2553,19 +2554,19 @@ _lib_commit_fragment_has_worktree_target() {
 
 # The shfmt command that prints a Bash command's syntax tree as typed JSON on stdout, reading the command on stdin.
 # shfmt infers the dialect from a leading shebang on stdin, and `-ln bash` pins it, so a first line like `#!/usr/bin/env bats` cannot pick another one.
-# The shell-syntax-tree tests run shfmt with this argv by default.
+# _lib_shell_parse runs shfmt with this argv, and so do the shell-syntax-tree tests by default.
 # A test that checks another dialect or a control builds its own argv.
 _LIB_SHFMT_ARGV=(shfmt -ln bash --to-json)
 
-# Prints the path of split-command-words.py, the fallback tokenizer of _lib_command_words.
+# Prints the path of shell-syntax-tree.py, the projection module _lib_shell_parse pipes shfmt's tree into.
 # Prefers the sibling of this file, then the sibling of this file's link target one `readlink` hop away.
 # Plain `readlink` with no `-f`, because older macOS lacks it.
-# The readlink hop finds the tokenizer when only this file is a stow link and the tokenizer has no link of its own yet.
+# The readlink hop finds the module when only this file is a stow link and the module has no link of its own yet.
 # Prints the sibling path even when it is unreadable, so a caller can test it with `-r`.
-_lib_command_words_tokenizer_path() {
+_lib_shell_syntax_tree_path() {
   local lib_path="${BASH_SOURCE[0]}" lib_dir sibling_path link_target link_dir
   lib_dir=$(dirname "$lib_path")
-  sibling_path="$lib_dir/split-command-words.py"
+  sibling_path="$lib_dir/shell-syntax-tree.py"
   if [ ! -r "$sibling_path" ]; then
     link_target=$(readlink "$lib_path" 2>/dev/null)
     if [ -n "$link_target" ]; then
@@ -2574,8 +2575,8 @@ _lib_command_words_tokenizer_path() {
         *) link_target="$lib_dir/$link_target" ;;
       esac
       link_dir=$(dirname "$link_target")
-      if [ -r "$link_dir/split-command-words.py" ]; then
-        printf '%s\n' "$link_dir/split-command-words.py"
+      if [ -r "$link_dir/shell-syntax-tree.py" ]; then
+        printf '%s\n' "$link_dir/shell-syntax-tree.py"
         return 0
       fi
     fi
@@ -2583,88 +2584,543 @@ _lib_command_words_tokenizer_path() {
   printf '%s\n' "$sibling_path"
 }
 
-# Status _lib_command_words returns when the fallback tokenizer exits 0 with no words.
-# It is distinct from the tokenizer's own statuses (2 and 3), the cap-kill statuses (124, 137, 143), and 127.
+# The statuses _lib_shell_parse sets itself, beside 2 (the module is not linked) and 3 (a carriage return, or shfmt's syntax error).
+_LIB_SHELL_PARSE_OVERSIZE_STATUS=7
+# The most command bytes _lib_shell_parse accepts, counted before any tool runs.
+# On flat input of this size, shfmt takes about 2.35 s and writes about 21 MB of JSON, both scaled down from one 1 MB flat run on one macOS machine and excluding python3's share.
+# The limit bounds flat input only, not nested input (docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Memory on nested input and long chains").
+_LIB_SHELL_PARSE_MAX_BYTES=65536
+# The status the python3 call itself returns when python3 is absent.
+_LIB_SHELL_PARSE_NO_PYTHON3_STATUS=127
+_LIB_SHELL_PARSE_NO_SHFMT_STATUS=6
+_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS=8
+# The status _lib_shell_parse_probe returns when the probe's words differ from the expected ones.
+_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS=9
+# The status _lib_shfmt_dependency_cause returns when shfmt reports a version below the floor in _config.sh.
+# It is a version verdict, not a parse status, so a caller must not map it through the parse clause table.
+_LIB_SHFMT_BELOW_FLOOR_STATUS=10
+
+# _lib_shell_parse CMD PROJECTION [CAP_SECONDS]
+# Parses CMD with shfmt and prints the PROJECTION of its syntax tree that shell-syntax-tree.py makes.
+# CAP_SECONDS defaults to _lib_capped's 5, and the whole pipeline shares it.
+# The cap applies only with timeout or gtimeout on PATH, and without either both stages run uncapped (_lib_capped_for).
+# Returns 0 on success, and only then is stdout usable, because python3 can print before shfmt's status is known.
+# On any other status a caller discards stdout and denies.
+# The byte cap and carriage-return checks read CMD alone and run first, so those denies are the same on every machine.
+# python3 is checked before shfmt, so a machine missing both is told about python3.
+# Every stage discards stderr, because shfmt's parse message can quote the command.
+_lib_shell_parse() {
+  local command_text="${1-}" projection="${2-}" cap_seconds="${3:-5}" module_path
+  local -a pipe_statuses
+  local LC_ALL=C # ${#command_text} counts bytes, and the carriage return matches as a byte.
+  [ "${#command_text}" -le "$_LIB_SHELL_PARSE_MAX_BYTES" ] || return "$_LIB_SHELL_PARSE_OVERSIZE_STATUS"
+  # shfmt reads a carriage return as a blank and bash does not.
+  [[ $command_text != *$'\r'* ]] || return 3
+  command -v python3 >/dev/null 2>&1 || return "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS"
+  command -v "${_LIB_SHFMT_ARGV[0]}" >/dev/null 2>&1 || return "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS"
+  module_path=$(_lib_shell_syntax_tree_path)
+  # 2 is also what python3 returns for a script it cannot open.
+  [ -r "$module_path" ] || return 2
+  # -I keeps PYTHONPATH and user-site modules from shadowing the stdlib `json`.
+  # -S skips the `site` module, so no .pth file or sitecustomize code runs inside the gate.
+  printf '%s' "$command_text" 2>/dev/null \
+    | _lib_capped_for "$cap_seconds" "${_LIB_SHFMT_ARGV[@]}" 2>/dev/null \
+    | _lib_capped_for "$cap_seconds" python3 -I -S "$module_path" "$projection" 2>/dev/null
+  pipe_statuses=("${PIPESTATUS[@]}")
+  _lib_shell_parse_pipeline_status "${pipe_statuses[1]}" "${pipe_statuses[2]}"
+}
+
+# _lib_shell_parse_pipeline_status SHFMT_STATUS PYTHON3_STATUS
+# Returns the one status _lib_shell_parse reports for its two stages. The first case that matches wins.
+_lib_shell_parse_pipeline_status() {
+  local shfmt_status="$1" python3_status="$2"
+  [ "$shfmt_status" -ne 0 ] || return "$python3_status"
+  # 141 is death by SIGPIPE, which beside a failed python3 means python3 closed the pipe first.
+  if [ "$shfmt_status" -eq 141 ] && [ "$python3_status" -ne 0 ]; then
+    return "$python3_status"
+  fi
+  if _lib_status_consistent_with_cap_kill "$shfmt_status"; then
+    return "$shfmt_status"
+  fi
+  # shfmt exits 1 on a syntax error.
+  [ "$shfmt_status" -ne 1 ] || return 3
+  return "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS"
+}
+
+# The text shell-syntax-tree.py writes in place of each part of a word that expands at run time.
+# SC2016 suggests double quotes, which would run `expansion` as a command, and the value is this literal text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER='$(expansion)'
+
+# _lib_is_unscannable_unexpanded_path PATH
+# True when PATH holds the expansion placeholder and is a pseudo-file path or not a readable regular file.
+# A gate asks this ahead of its pseudo-file check, because that deny quotes the path.
+_lib_is_unscannable_unexpanded_path() {
+  [[ ${1-} == *"$_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER"* ]] || return 1
+  _lib_is_pseudo_file_path "$1" || [ ! -f "$1" ] || [ ! -r "$1" ]
+}
+
+# _lib_unexpanded_path_deny_reason SURFACE FLAGS
+# Prints the deny reason for a source path that holds the placeholder.
+# It leaves the path out and names no file to create, because the user never typed the placeholder.
+# It does not say SURFACE's command passed the flag, because the extractors read flags from every command in the Bash call.
+_lib_unexpanded_path_deny_reason() {
+  printf "While checking the %s command, this gate read a value passed by %s in this Bash call as a path. The value holds text this gate does not expand, such as a variable, a substitution or \$'...' quoting, so no file can be located and scanned. If the flag belongs to another chained or substituted command, run that command in its own Bash call. Otherwise, if the command reads the value as a file, pass a literal path to a file whose final content an earlier Bash call wrote, because the gate reads the file before the command runs." "${1-}" "${2-}"
+}
+
+# Status _lib_command_words returns when the parse succeeds with no non-blank word.
 _LIB_COMMAND_WORDS_NO_WORDS_STATUS=4
 
 # _lib_command_words CMD
-# Prints the words of CMD, one per line.
-# After an xargs failure it prints xargs's partial words, one blank line, then the fallback tokenizer's words.
-# Returns nonzero with nothing printed when the fallback tokenizer cannot split CMD, cannot run (missing, killed by the cap, or faulted), or prints no words (_LIB_COMMAND_WORDS_NO_WORDS_STATUS).
+# Prints the words of CMD's word groups, one per line, with a blank line between one group and the next.
+# shell-syntax-tree.py's docstring defines the word groups.
+# Returns nonzero with nothing printed when _lib_shell_parse fails or finds no non-blank word (_LIB_COMMAND_WORDS_NO_WORDS_STATUS).
 # Every caller must capture that status on the next line and deny.
-# Empty fallback output is denied, so a command made only of comments that reaches the retry is denied.
-# The fast path is `xargs -n1`; the fallback runs only when xargs exits nonzero.
-# A backslash-newline between a source flag and its value makes `xargs -n1` exit 0 with a blank word between them, so a caller reads the value as empty and skips that file without scanning or denying it.
-# The fallback is calibrated for cooperative callers.
-# split-command-words.py lists the quote-blind drops it does not close.
 _lib_command_words() {
-  local xargs_words xargs_status tokenizer_path retry_words retry_status
-  xargs_words=$(printf '%s\n' "$1" | xargs -n1 2>/dev/null)
-  xargs_status=$?
-  if [ "$xargs_status" -eq 0 ]; then
-    printf '%s\n' "$xargs_words"
-    return 0
-  fi
-  tokenizer_path=$(_lib_command_words_tokenizer_path)
-  # -I keeps PYTHONPATH and user-site modules from shadowing the stdlib `shlex`.
-  # -S skips the `site` module, so no .pth file or sitecustomize code runs inside the gate.
-  retry_words=$(_lib_capped python3 -I -S "$tokenizer_path" <<< "$1" 2>/dev/null)
-  retry_status=$?
-  if [ "$retry_status" -ne 0 ]; then
-    return "$retry_status"
-  fi
-  [ -n "$retry_words" ] || return "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS"
-  if [ -n "$xargs_words" ]; then
-    printf '%s\n' "$xargs_words"
-  fi
-  printf '\n'
-  printf '%s\n' "$retry_words"
+  local words parse_status
+  words=$(_lib_shell_parse "${1-}" words)
+  parse_status=$?
+  [ "$parse_status" -eq 0 ] || return "$parse_status"
+  [[ $words == *[![:space:]]* ]] || return "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS"
+  printf '%s\n' "$words"
 }
 
-# _lib_command_words_failure_clause STATUS
-# Prints one clause saying why _lib_command_words returned STATUS, for a deny reason.
-# The classification only picks the wording: every caller denies on any nonzero status.
-# The tokenizer-not-linked check runs first, so an awk failure on a single-line command with an unlinked tokenizer names the missing link.
-_lib_command_words_failure_clause() {
-  local status="${1-}" tokenizer_path
-  tokenizer_path=$(_lib_command_words_tokenizer_path)
-  if [ ! -r "$tokenizer_path" ]; then
-    printf 'the fallback tokenizer split-command-words.py is not linked into the hooks directory — the human runs ./install.sh from the claude-config checkout, and the agent must stop and ask instead of working around this gate'
-  elif _lib_status_consistent_with_cap_kill "$status"; then
-    printf 'the fallback tokenizer was killed (exit %s) by the scan cap or a signal' "$status"
-  elif [ "$status" = "3" ]; then
-    printf 'neither xargs nor the fallback tokenizer could split it, which happens on an unbalanced quote, on nested quotes inside a command substitution or backticks, or on input over 2 MiB'
-  elif [ "$status" = "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS" ]; then
-    printf 'the fallback tokenizer found no command words to check, which happens when the command holds only comments or the tokenizer produced no output'
-  else
-    printf 'a tool in the extraction step failed (exit %s): python3, awk, or temp-file creation for a here-string — check that each runs and that TMPDIR is writable first' "$status"
+# _lib_shell_parse_failure_clause STATUS
+# Prints one clause saying why a parse or extraction step returned STATUS.
+# Every clause but status 9's states the cause only, so each caller adds its own instruction.
+# Status 9's clause also states a consequence: the hooks keep running on that build.
+# The classification only picks the wording.
+# A denying caller (_lib_command_words_deny_reason) denies on any nonzero status.
+# An advisory caller (_lib_shfmt_dependency_cause, for the SessionStart hook and the Cursor report) prints the clause and denies nothing.
+_lib_shell_parse_failure_clause() {
+  local status="${1-}"
+  if [ ! -r "$(_lib_shell_syntax_tree_path)" ]; then
+    printf 'the projection module shell-syntax-tree.py is not linked into the hooks directory'
+    return 0
   fi
+  if _lib_status_consistent_with_cap_kill "$status"; then
+    printf 'shfmt or python3 was killed (exit %s) by the parse cap or a signal' "$status"
+    return 0
+  fi
+  case "$status" in
+    # The source-path extractors return awk's own status, so the clauses for 2 and 127 name awk too.
+    2) printf 'the projection module or awk faulted (exit 2)' ;;
+    3) printf 'shfmt rejected the command as invalid bash, or the command holds a carriage return, which shfmt reads differently from bash' ;;
+    "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS") printf 'the parse found no command words to check, as in a command of only comments or scalar assignments' ;;
+    5) printf 'shfmt printed a syntax tree that the projection module does not recognize' ;;
+    "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS") printf 'shfmt is not on PATH' ;;
+    "$_LIB_SHELL_PARSE_OVERSIZE_STATUS") printf 'the command is over the %s-byte parse cap' "$_LIB_SHELL_PARSE_MAX_BYTES" ;;
+    "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS") printf 'the parse step failed: shfmt exited with an error, or the parse rejected a command known to be valid bash' ;;
+    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against, and the hooks keep running on this build and can miss a file a command passes by a flag' ;;
+    "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS") printf 'python3 or awk is not on PATH or not runnable' ;;
+    *) printf "a tool in the parse or extraction step failed (exit %s): python3, its cap wrapper, awk, or the temp file that awk's here-string can need" "$status" ;;
+  esac
+}
+
+# The command _lib_shell_parse_probe parses, and never runs.
+# It holds each node type that can hold a command, each binary operator and an array and a for-list literal.
+# A cd stands in for the command in each position, each with its own argument, so a dropped position shows in the words.
+# Its heredoc is at the top level with the delimiter EOF, and it holds no carriage return and no extglob.
+# Its two function definitions start after a space so the function-liveness scan does not read them as _lib.sh functions.
+# SC2016 suggests double quotes, which would expand the text, and the value is this literal command text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_PROBE_COMMAND='git commit -F msg.txt
+gh pr create --body-file "$F"
+cd a1 && cd a2 || cd a3
+cd b1 | cd b2
+cd c1 |& cd c2
+cd d1 &
+! cd e1
+( cd f1 )
+{ cd g1; }
+time cd h1
+coproc cd i1
+coproc J { cd j1; }
+ k() { cd k1; }
+ l() ( cd l1 )
+if cd m1; then cd m2; elif cd m3; then cd m4; else cd m5; fi
+while cd n1; do cd n2; done
+until cd o1; do cd o2; done
+for p in list_item; do cd p1; done
+select q in 1; do cd q1; done
+for r in $(cd r1); do cd r2; done
+for ((s=0; s<$(cd s1); s++)); do cd s2; done
+case $(cd t1) in $(cd t2)) cd t3;; esac
+[[ $(cd u1) == x ]]
+[[ -n $(cd u2) ]]
+[[ ( -n $(cd u3) ) ]]
+(( $(cd v1) + 1 ))
+(( -$(cd v2) ))
+(( ($(cd v3)) ))
+let w=$(cd w1)
+echo $(( $(cd w2) ))
+echo $[ $(cd w3) ]
+echo "$(cd x1)"
+echo `cd x2`
+cat <(cd y1)
+tee >(cd y2)
+z=$(cd z1)
+Z=$(cd z2) cd z3
+arr=(array_element $(cd z4))
+declare -a dd=$(cd z5)
+true > $(cd z6)
+cat <<EOF
+$(cd h2)
+`cd h3`
+EOF
+echo ${x:-$(cd p2)}
+echo ${x/$(cd p3)/y}
+echo ${x:$(cd p4):1}
+echo ${a[$(cd p5)]}
+builtin cd bb
+pushd pp'
+
+# What _lib_shell_parse prints for _LIB_SHELL_PARSE_PROBE_COMMAND under the words projection, less its trailing newlines.
+# The expansion placeholder is spelled out here, so a changed placeholder fails the probe.
+# SC2016 suggests double quotes, which would expand the text, and the value is this literal text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS='git
+commit
+-F
+msg.txt
+
+gh
+pr
+create
+--body-file
+$(expansion)
+
+cd
+a1
+
+cd
+a2
+
+cd
+a3
+
+cd
+b1
+
+cd
+b2
+
+cd
+c1
+
+cd
+c2
+
+cd
+d1
+
+cd
+e1
+
+cd
+f1
+
+cd
+g1
+
+cd
+h1
+
+cd
+i1
+
+cd
+j1
+
+cd
+k1
+
+cd
+l1
+
+cd
+m1
+
+cd
+m2
+
+cd
+m3
+
+cd
+m4
+
+cd
+m5
+
+cd
+n1
+
+cd
+n2
+
+cd
+o1
+
+cd
+o2
+
+list_item
+
+cd
+p1
+
+1
+
+cd
+q1
+
+$(expansion)
+
+cd
+r1
+
+cd
+r2
+
+cd
+s1
+
+cd
+s2
+
+cd
+t1
+
+cd
+t2
+
+cd
+t3
+
+cd
+u1
+
+cd
+u2
+
+cd
+u3
+
+cd
+v1
+
+cd
+v2
+
+cd
+v3
+
+cd
+w1
+
+echo
+$(expansion)
+
+cd
+w2
+
+echo
+$(expansion)
+
+cd
+w3
+
+echo
+$(expansion)
+
+cd
+x1
+
+echo
+$(expansion)
+
+cd
+x2
+
+cat
+$(expansion)
+
+cd
+y1
+
+tee
+$(expansion)
+
+cd
+y2
+
+cd
+z1
+
+cd
+z3
+
+cd
+z2
+
+array_element
+$(expansion)
+
+cd
+z4
+
+cd
+z5
+
+true
+
+cd
+z6
+
+cat
+
+cd
+h2
+
+cd
+h3
+
+echo
+$(expansion)
+
+cd
+p2
+
+echo
+$(expansion)
+
+cd
+p3
+
+echo
+$(expansion)
+
+cd
+p4
+
+echo
+$(expansion)
+
+cd
+p5
+
+builtin
+cd
+bb
+
+pushd
+pp'
+
+# _lib_shell_parse_probe PARSE_CAP
+# Parses _LIB_SHELL_PARSE_PROBE_COMMAND under the words projection and PARSE_CAP, and compares the words with the expected ones.
+# Returns 0 on a match and _LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS on a mismatch.
+# Otherwise returns _lib_shell_parse's status, with 3 turned into 8, because the probe is valid bash with no carriage return.
+# Prints nothing.
+_lib_shell_parse_probe() {
+  local parse_cap="${1:?_lib_shell_parse_probe requires a parse cap argument}" probe_words probe_status
+  probe_words=$(_lib_shell_parse "$_LIB_SHELL_PARSE_PROBE_COMMAND" words "$parse_cap")
+  probe_status=$?
+  case "$probe_status" in
+    0) ;;
+    3) return "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS" ;;
+    *) return "$probe_status" ;;
+  esac
+  [ "$probe_words" = "$_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS" ] || return "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS"
+}
+
+# _lib_shfmt_dependency_cause PARSE_CAP VERSION_CAP
+# Prints nothing and returns 0 when shfmt passes. Otherwise prints one cause line and returns the status that decided it.
+# Both caps are required, so each caller states its own.
+# The probe runs first, and a cap-kill status ends the check, so a hung shfmt costs one capped call.
+# A version below the floor then outranks any other probe failure, and a build that prints no version is judged by the probe alone.
+# Status 10 is a version-policy verdict independent of the probe, so it can be returned while every gate still parses correctly.
+# The line holds fixed text, a status number, and a digit-validated version and floor, so no tool output reaches it.
+# It does not look for a cap tool, which is each caller's concern.
+_lib_shfmt_dependency_cause() {
+  local parse_cap="${1:?_lib_shfmt_dependency_cause requires a parse cap argument}"
+  local version_cap="${2:?_lib_shfmt_dependency_cause requires a version cap argument}"
+  local probe_status=0 floor_status=0 found_version
+  _lib_shell_parse_probe "$parse_cap" || probe_status=$?
+  if _lib_status_consistent_with_cap_kill "$probe_status"; then
+    printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
+    return "$probe_status"
+  fi
+  found_version=$(_shfmt_floor_status _lib_capped_for "$version_cap") || floor_status=$?
+  if [ "$floor_status" -eq 1 ]; then
+    printf 'shfmt %s is older than the shfmt %s.%s.%s these hooks require\n' \
+      "$found_version" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"
+    return "$_LIB_SHFMT_BELOW_FLOOR_STATUS"
+  fi
+  if [ "$probe_status" -ne 0 ]; then
+    printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
+    return "$probe_status"
+  fi
+}
+
+# _lib_shell_parse_deny_tail STATUS WORKAROUND
+# Prints the instruction, if any, that follows the failure clause in a deny.
+# WORKAROUND is with-file-workaround or without-file-workaround.
+_lib_shell_parse_deny_tail() {
+  local status="${1-}" workaround="${2-}"
+  local stop_and_ask='stop and ask the user instead of working around this deny. For the recovery, see docs/hooks.md § "Gate deadlock recovery" in the claude-config repository.'
+  local file_workaround='Write the content to a file in an earlier Bash call and pass it with the flag, or split the command into separate Bash calls.'
+  # An unlinked module outranks the status, because no rewrite of the command fixes it.
+  if [ -r "$(_lib_shell_syntax_tree_path)" ]; then
+    case "$status" in
+      3)
+        [ "$workaround" != with-file-workaround ] || printf '%s ' "$file_workaround"
+        # A shfmt shim or wrapper that exits 1 gets status 3 too, and shfmt rejects some valid bash.
+        printf 'If the command holds no carriage return and no rewrite gets it through, %s' "$stop_and_ask"
+        return 0
+        ;;
+      "$_LIB_SHELL_PARSE_OVERSIZE_STATUS")
+        [ "$workaround" != with-file-workaround ] || printf '%s' "$file_workaround"
+        return 0
+        ;;
+      "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS")
+        printf 'Keep the name of a gated command out of comments and scalar variable values. If the command does run a gated command, %s' "$stop_and_ask"
+        return 0
+        ;;
+    esac
+  fi
+  printf 'Stop%s' "${stop_and_ask#stop}"
 }
 
 # _lib_command_words_deny_reason SURFACE FLAGS STATUS
-# Prints the deny reason for a command _lib_command_words could not split.
-# Only status 3 says "could not be tokenized"; any other status names the failed step through the clause.
-# The workaround sentence is left out when the tokenizer is not linked, because a human fixes that and the agent must not work around it.
-# It is also left out for _LIB_COMMAND_WORDS_NO_WORDS_STATUS, because there is no file-bearing content to move.
-# Echoes no part of the command or the interpreter's stderr, because an untokenizable value can hold the content a gate guards.
+# Prints the deny reason for a command whose source-file paths _lib_command_words or an extractor could not give.
+# Echoes no part of the command or a tool's stderr, because an unparsed value can hold the content a gate guards.
 _lib_command_words_deny_reason() {
-  local surface="${1-}" flags="${2-}" status="${3-}" clause lead workaround=""
-  clause=$(_lib_command_words_failure_clause "$status")
-  case "$status" in
-    3) lead="could not be tokenized" ;;
-    *) lead="could not be checked" ;;
-  esac
-  if [ -r "$(_lib_command_words_tokenizer_path)" ] && [ "$status" != "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS" ]; then
-    workaround=' Write multi-line or nested-quoted content to a file in an earlier Bash call and pass it with the flag, or split the command into separate Bash calls.'
+  local surface="${1-}" flags="${2-}" status="${3-}" clause deny_tail headline verdict="could not be checked" module_linked=false
+  clause=$(_lib_shell_parse_failure_clause "$status")
+  deny_tail=$(_lib_shell_parse_deny_tail "$status" with-file-workaround)
+  # An unlinked module takes the plain headline at every status, because the command is not what has to change.
+  [ ! -r "$(_lib_shell_syntax_tree_path)" ] || module_linked=true
+  if $module_linked && [ "$status" = "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS" ]; then
+    # The parse found no command, so the headline names no file.
+    headline="The command text mentions $surface and $verdict"
+  else
+    if $module_linked && [ "$status" = "3" ]; then
+      verdict="could not be tokenized"
+    fi
+    headline="The $surface command $verdict, so any file passed by $flags cannot be located and scanned"
   fi
-  printf 'The %s command %s, so the file named by %s cannot be located and scanned: %s.%s' \
-    "$surface" "$lead" "$flags" "$clause" "$workaround"
+  printf '%s: %s.%s' "$headline" "$clause" "${deny_tail:+ $deny_tail}"
 }
+
+# The flags _lib_gh_body_source_paths reads, as a deny reason names them.
+_LIB_GH_BODY_SOURCE_FLAGS='--body-file/--template/-F/-T'
 
 # _lib_gh_body_source_paths CMD
 # Prints, one per line, the paths passed to a gh-pr body-source flag in CMD: --body-file, --template, -F, -T, in both the spaced and `=` forms.
-# Tokenizes through _lib_command_words so flag-shaped text inside a quoted value is never matched as a flag.
-# Returns _lib_command_words's nonzero status unchanged when CMD cannot be split, else awk's status.
+# Reads _lib_command_words' parsed words, so flag-shaped text in quoted literal text stays part of its word.
+# A command nested in a quoted `$(...)` has words of its own, so its flags match too.
+# Returns _lib_command_words's nonzero status unchanged when it fails, else awk's status.
 _lib_gh_body_source_paths() {
   local words words_status
   words=$(_lib_command_words "$1")
@@ -2679,6 +3135,9 @@ _lib_gh_body_source_paths() {
     /^(--body-file=|--template=|-F=|-T=)/ { sub(/^[^=]*=/, ""); print }
   ' <<< "$words"
 }
+
+# The flags _lib_git_commit_message_source_paths reads, as a deny reason names them.
+_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS='-F/--file'
 
 # _lib_git_commit_message_source_paths CMD
 # Prints, one per line, the paths passed to a git-commit message-source flag in CMD: --file and -F, in both the spaced and `=` forms.

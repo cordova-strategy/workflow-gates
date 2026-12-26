@@ -72,10 +72,7 @@
 # by literal spelling — the hook cannot statically verify what git will read.
 # A message-source path that is not a readable regular file is rejected too.
 # Both apply only to the spellings the extractor recognises (see Known gaps).
-# A command is rejected as well when `_lib_command_words` returns nonzero,
-# because the -F path cannot be located. The conditions are in that
-# function's header in _lib.sh. The fallback tokenizer is uncapped without
-# timeout or gtimeout; see split-command-words.py's docstring.
+# A parse failure denies with a reason that names the cause, and docs/hooks.md § "Gate deadlock recovery" gives the recovery.
 #
 # Self-exclusion: claude/.claude/hooks/tests/** is always excluded from
 # the diff scan (this hook's own synthetic-PII test fixtures live there).
@@ -93,14 +90,11 @@
 #   already present verbatim in the Bash tool call the agent issued, so the
 #   -F deny messages below name it for diagnostics, disclosing it to no new
 #   party even if the developer named the file after an identifier.
+#   A path _lib_is_unscannable_unexpanded_path accepts is left out.
 #
 # Known gaps (documented, not closed):
 #  - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #    path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
-#  - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s
-#    header in _lib.sh.
-#    The fallback tokenizer's residual over-denies and misses are listed in
-#    split-command-words.py's module docstring.
 #  - A capped `cat` of a message-source file that ends in any nonzero status
 #    denies; _lib_status_consistent_with_cap_kill only picks whether the
 #    message says "killed".
@@ -205,9 +199,10 @@
 #  - GNU grep 3.11 drops an added line holding a byte that is invalid in the
 #    hook's locale encoding, so a credential on such a line is not scanned.
 #    Other greps (BSD/macOS) are unverified.
-#  - Git's attached short form (`-Fpath`, `-F-`) is not recognised as a
-#    message source, so this hook allows it without scanning the file or
-#    rejecting the stdin source. deny-invisible-commit-content.sh allows it too.
+#  - Git's attached short form (`-Fpath`, `-F-`) and bundled short form
+#    (`-sF msg.txt`) are not recognised as a message source, so this hook
+#    allows either without scanning the file or rejecting the stdin source.
+#    deny-invisible-commit-content.sh allows the attached form too.
 #  - Git's unambiguous long-option abbreviations (`--fil=path`, `--fil=-`)
 #    are likewise allowed by both hooks without a scan or a stdin rejection.
 #  - A commit alias (`git config alias.ci commit`, then `git ci -m x`) is not
@@ -225,6 +220,41 @@
 #    that `_lib_commit_fragment_has_worktree_target` does not classify.
 #  - The fix for the command-line-parsing gaps above is to scan the committed
 #    bytes rather than parse the command line.
+#  - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+#  - The cut residual's classes (odd heredoc delimiters, a heredoc inside
+#    backticks, an extglob holding `${ cmd; }`, standard input fed to an
+#    interpreter, the backslash-newline hides, and the flush-comment class of a
+#    `#` with no whitespace after a word part) can show shfmt's tree a command
+#    other than the one bash runs, so a file or standard input they hide is
+#    neither read nor rejected and its content goes unscanned.
+#    Each is a command construction a cooperative agent does not write, which the cooperative tier waives.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+#  - A file whose name equals the fixed placeholder an expansion becomes is
+#    scanned in place of the variable's real target.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
+#  - A continuation split of the gated command word or subcommand, such as
+#    `git \<newline>commit`, allows before the parse runs.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+#  - A gated command inside a quoted string a builtin evaluates as shell, such
+#    as `eval` or `bash -c`, sits in a word no parser reads.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+#  - A flag and path that bash joins only at run time, such as an array that
+#    ends in the flag, are neither read nor rejected and their content goes unscanned.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Run-time argument".
+#  - A flag built by brace expansion, such as `{-F,/path}`, stays one word in
+#    shfmt's tree, so its file is neither read nor rejected and its content goes unscanned.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+#  - A flag that bash decodes at parse time, such as `$'-F'`, `-$'F'`, `$'--file'` or `$"-F"`,
+#    is projected with the expansion placeholder in place of the decoded part, so `-$'F'` becomes a dash plus the placeholder.
+#    `$'-F'` becomes the placeholder alone.
+#    Neither equals `-F` in the extractors' exact flag matches, so the flag's file is neither read nor rejected.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Flags decoded at parse time".
+#  - A message file whose name starts with `-` can be taken by `cat` as an option, so content can go unscanned.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dash-led file names".
+#  - A shfmt that stops writing a key a valid command can omit, or that writes
+#    the same words another way, can leave a flag unread without any gate denying.
+#    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
 #
 # The `-F`/`--file` unreadable-source and pseudo-file checks below run for every commit, armed or not — fail-closed on content the hook cannot verify, independent of which scan tier triggered the commit-detection path. They cover only the spellings the extractor recognises: spaced `-F path`, `--file path`, and `--file=path`.
 #
@@ -504,12 +534,16 @@ fi
 COMMIT_MSG_SOURCES=$(_lib_git_commit_message_source_paths "$COMMAND")
 COMMIT_MSG_SOURCES_STATUS=$?
 if [ "$COMMIT_MSG_SOURCES_STATUS" -ne 0 ]; then
-  emit_deny "$(_lib_command_words_deny_reason 'git commit' '-F/--file' "$COMMIT_MSG_SOURCES_STATUS")"
+  emit_deny "$(_lib_command_words_deny_reason 'git commit' "$_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS" "$COMMIT_MSG_SOURCES_STATUS")"
   exit 0
 fi
 if [ -n "$COMMIT_MSG_SOURCES" ]; then
   while IFS= read -r msg_path; do
     [ -z "$msg_path" ] && continue
+    if _lib_is_unscannable_unexpanded_path "$msg_path"; then
+      emit_deny "$(_lib_unexpanded_path_deny_reason 'git commit' "$_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS")"
+      exit 0
+    fi
     if _lib_is_pseudo_file_path "$msg_path"; then
       emit_deny "git commit passes a message-source flag pointing at a pseudo-file path ('${msg_path}'). The gate cannot statically verify what git will read from '-' / '/dev/stdin' / '/dev/fd/*'. Inline the message with -m or use a real on-disk file."
       exit 0

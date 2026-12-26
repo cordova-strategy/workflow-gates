@@ -30,11 +30,13 @@ from ._shell_syntax_tree_runners import (
     MEMBER,
     MEMBER_OUTCOMES,
     PATH_WORD,
+    PRINTED_EXPANSION_PLACEHOLDER,
     RENAMED_FLAG,
     SHOWN,
     UNGUARDED_DIVERGENCE_AGREEMENT_CASES,
     UNGUARDED_DIVERGENCE_FIXTURES,
     UNGUARDED_DIVERGENCE_MEMBERS,
+    WORD_POSITION_TABLE,
     differences_from_real_bash,
     holds_flag_and_path,
     iter_objects,
@@ -42,12 +44,12 @@ from ._shell_syntax_tree_runners import (
     real_bash_version_line,
     run_real_bash,
     run_shfmt,
-    shell_syntax_tree,
     shfmt_exit_note,
     simple_commands,
+    words_output,
 )
 
-PLACEHOLDER = shell_syntax_tree.EXPANSION_PLACEHOLDER
+PLACEHOLDER = PRINTED_EXPANSION_PLACEHOLDER
 
 
 def flat_words(command: str) -> list[str]:
@@ -280,7 +282,9 @@ class TestBackslashAndQuoteHandling:
 
 
 class TestResidualShapes:
-    """Pins the words bash sees for each shape that split-command-words.py's docstring lists as a residual over-deny."""
+    """Pins the words bash sees for quoting, comment and heredoc-opener shapes: quotes inside a substitution,
+    an escaped apostrophe in `$'...'`, apostrophes in inline comments, a `#`-led line inside a quoted value,
+    and a `<<` that opens no heredoc."""
 
     def test_substitution_with_inner_quotes_that_left_flat_quote_parity_open(self):
         command = 'gh pr create --title "$(echo "it\'s")" --body-file /x'
@@ -531,7 +535,7 @@ class TestCharactersShfmtAndBashReadAlike:
     """A tripwire against a shfmt build that reads one of these characters as bash does not.
 
     No current defect is guarded: it holds at the shfmt build CI pins and no other. A character it
-    catches needs the denial the carriage return gets.
+    catches needs the deny `_lib_shell_parse` in _lib.sh gives a carriage return.
     """
 
     @pytest.mark.parametrize("position_template", _WORD_POSITIONS.values(), ids=_WORD_POSITIONS.keys())
@@ -642,6 +646,7 @@ EXPECTED_MEMBER_IDS = frozenset(
         "flush-comment-after-an-expansion-in-a-subshell",
         "flush-comment-in-an-array-literal",
         "flush-comment-in-a-declared-array-literal",
+        "flush-comment-hiding-plain-array-elements",
         "flush-comment-after-array-literal-closer",
         "flush-comment-after-extglob-closer",
     }
@@ -676,7 +681,8 @@ CONTAINER_CLOSER_PAIRS = {
 
 
 class TestUnguardedDivergenceFixtureList:
-    """The list is what the pins, the comparison and later suites read, so a dropped or mistyped entry must fail here."""
+    """The list is what the pins, the comparison and test_lib_command_words.py's cut-residual cases read,
+    so a dropped or mistyped entry must fail here."""
 
     def test_every_entry_is_a_member_or_an_agreement_case_and_the_two_filters_split_the_list(self):
         assert {fixture.kind for fixture in UNGUARDED_DIVERGENCE_FIXTURES} <= {MEMBER, AGREEMENT}
@@ -789,8 +795,8 @@ class TestFlushCommentMembersDifferFromTheirSpacedFormOnBash:
             visible_call = [call for call in spaced_calls if {"commit", "-m"} <= set(call)]
             assert visible_call, (real_bash_version_line(), spaced_calls)
 
-    def test_the_list_holds_the_ten_flush_members(self):
-        assert len(FLUSH_COMMENT_MEMBERS) == 10
+    def test_the_list_holds_the_eleven_flush_members(self):
+        assert len(FLUSH_COMMENT_MEMBERS) == 11
 
 
 # Members whose bash side no case runs: the extglob member needs bash 5.3's `${ }` form, and the one fed to `make`
@@ -881,6 +887,13 @@ class TestContinuationBeforeDollarOrHash:
         assert simple_commands("echo $\\\n$ x $\\\n# y") == [["echo", "$$", "x", "$#", "y"]]
 
 
+@pytest.mark.parametrize("row", WORD_POSITION_TABLE, ids=[row.id for row in WORD_POSITION_TABLE])
+def test_each_word_position_projects_exactly_its_word_groups(row):
+    projected = project_words(row.command)
+
+    assert (projected.returncode, projected.stdout.decode("utf-8")) == (0, words_output(row.word_groups)), projected.stderr
+
+
 class TestExtGlobPatternBoundary:
     """A parameter expansion in an extglob pattern stays outside the strict check's substitution markers."""
 
@@ -890,3 +903,22 @@ class TestExtGlobPatternBoundary:
     def test_a_parameter_expansion_in_the_pattern_exits_0(self, command):
         projected = project_words(command)
         assert projected.returncode == 0, projected.stderr
+
+
+# Long enough to nest the tree to the depth a long command reaches, and short enough to stay cheap in CI.
+LONG_CHAIN_LENGTH = 500
+LONG_CHAINS = {
+    "and-chain": " && ".join(["true"] * LONG_CHAIN_LENGTH + [FLAG_AND_PATH]),
+    "pipe-chain": " | ".join(["cat"] * LONG_CHAIN_LENGTH + [FLAG_AND_PATH]),
+    "elif-chain": "if true; then true; "
+    + "elif true; then true; " * (LONG_CHAIN_LENGTH - 1)
+    + f"else {FLAG_AND_PATH}; fi",
+}
+
+
+@pytest.mark.parametrize("command", LONG_CHAINS.values(), ids=LONG_CHAINS.keys())
+def test_a_parse_that_finishes_on_a_long_chain_projects_the_flag_and_path_of_its_last_command(command):
+    """A parse that finishes is scanned at depth, so the last command of a long chain reaches the words."""
+    commands = simple_commands(command)
+
+    assert any(holds_flag_and_path(command_words) for command_words in commands)

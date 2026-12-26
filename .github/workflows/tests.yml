@@ -208,14 +208,22 @@ jobs:
       # What each source proves for v3.14.0, one per item:
       # - The release carries no checksum file asset.
       # - Its GitHub release attestation verifies and lists the pinned digest. That shows the asset is the one the release published, and its root of trust is GitHub.
-      # - It carries no build-provenance attestation, so nothing ties the binary to a source build.
+      # - The linux amd64 asset carries no build-provenance attestation, so nothing ties the binary to a source build.
       # - A Go checksum database match proves the tag's source and not the binary, so it is never a comparison for this digest. A source build would prove the tag's source, which the release attestation does not.
       # The binary's build is unproven, because nothing stronger held at the pin.
       # To bump:
-      # 1. Run `gh release verify` and `gh attestation verify` again on the new release.
+      # 1. Run `gh release verify` and `gh attestation verify` again on the new release, and compare each result with v3.14.0's.
+      #    - `gh release verify` exits 0 and lists a digest for each asset at v3.14.0. When it fails, or lists no digest for an asset, the release-binary route in README.md and in install.sh's message has nothing to compare with, so that route changes in the same bump.
+      #    - `gh attestation verify` on the linux amd64 asset exits 1 with HTTP 404 at v3.14.0, because that asset carries no build provenance. That failure is the baseline and does not stop a bump. When it exits 0, the "build is unproven" line above and the verification limit in docs/design-decisions/tokenizing-gates-parse-with-shfmt.md are out of date.
       # 2. Change the version and digest together.
-      # 3. Update any install.sh message that names this version.
-      # 4. Move any shfmt floor that names it, in the same change.
+      # 3. Move these with the pin in the same change: _config.sh's three _SHFMT_FLOOR_* assignments, README.md's shfmt bullet, and SHFMT_FLOOR_VERSION in claude/.claude/hooks/tests/_shell_parse_expectations.py.
+      #    - test_shfmt_floor.py checks the pin, SHFMT_FLOOR_VERSION and the opening `shfmt X.Y.Z or newer` of README.md's shfmt bullet against _config.sh's floor.
+      #    - No test checks the `v3.14.0` literals in README.md's release-binary and `go install` routes. A bump moves those too.
+      # 4. Rewrite every hard-coded version row in test_shfmt_floor.py, because each row's expected result is written for the current floor.
+      # 5. Re-derive the tables shell-syntax-tree.py takes from syntax/nodes.go at the new tag, because NODE_FIELDS is read from v3.14.0.
+      # 6. Say in the CHANGELOG migration note what the bump does to consumers, because the pin is the floor.
+      #    - Always: with an older shfmt, install.sh fails and the SessionStart check reports a build below the floor.
+      #    - When the tables in step 5 change: a command whose tree the older build writes in the old shape also denies until the consumer upgrades.
       # test_ci_shfmt_equals_the_pin fails when the test steps run without this step.
       - name: Install the pinned shfmt binary
         id: pin-shfmt
