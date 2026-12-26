@@ -91,6 +91,8 @@ def test_the_job_key_check_rejects_a_changed_key(mutate: Callable[[dict], None])
 _TOOL_STEP_NAME = "Install bash and coreutils"
 _VERSION_STEP_NAME = "Report runner tool versions"
 _GATE_RUN_STEP_NAME = "Run gate tests (parallel, then serial timing)"
+# TEMPORARY, remove with the workflow step. Only the closing line of its body is held.
+_PROBE_STEP_NAME = "Probe the bash plist warning"
 
 # Spelled out in full because an `export` or `unset` in the body can change what pytest runs or skips,
 # and the stubbed pytest records only its arguments.
@@ -130,6 +132,7 @@ _EXPECTED_STEPS = [
         "env": [CI_SHFMT_PLATFORM_ENV, CI_SHFMT_SHA256_ENV, CI_SHFMT_VERSION_ENV],
     },
     {"name": _VERSION_STEP_NAME},
+    {"name": _PROBE_STEP_NAME, "run": "exit 1"},
     {"name": _GATE_RUN_STEP_NAME, "run": _EXPECTED_GATE_RUN_BODY},
 ]
 
@@ -141,6 +144,8 @@ def _step_as_compared(step: dict) -> dict:
         compared.get("with", {}).pop("python-version", None)
     if compared.get("id") == CI_PIN_SHFMT_STEP_ID or compared.get("name") in (_TOOL_STEP_NAME, _VERSION_STEP_NAME):
         compared.pop("run", None)
+    if compared.get("name") == _PROBE_STEP_NAME:
+        compared["run"] = compared["run"].splitlines()[-1]
     if compared.get("id") == CI_PIN_SHFMT_STEP_ID and "env" in compared:
         compared["env"] = sorted(compared["env"])
     return compared
