@@ -119,12 +119,9 @@ _PR_COST_INT_COLUMNS = (
 )
 _PR_COST_BOOL_COLUMNS = ("tests_changed", "plan_file_added", "risk_surface_flag")
 
-# status is a fixed enum carrying no embedded gh diagnostic text --
-# _GH_CALL_DEGRADED_AUTH and _GH_CALL_DEGRADED_HOST_MISMATCH from
-# _gh_call_with_backoff both fold into _PR_COST_STATUS_DEGRADED_NETWORK
-# here, since a mid-run auth or local-misconfiguration failure and a
-# generic transient one both just mean "this row's enrichment is
-# incomplete," not distinguishable data states.
+# status is a fixed enum carrying no embedded gh diagnostic text. A ledger can
+# hold a degraded value, marking a row whose enrichment is incomplete.
+# --record writes only "ok".
 _PR_COST_STATUS_OK = "ok"
 _PR_COST_STATUS_DEGRADED_RATE_LIMIT = "degraded_rate_limit"
 _PR_COST_STATUS_DEGRADED_NETWORK = "degraded_network"

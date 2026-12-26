@@ -46,7 +46,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -54,6 +54,14 @@ from typing import IO
 import run_skill_evals
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
+# The import below carries `noqa: E402` because it follows the code above. This module keeps its own insert so
+# it does not rely on `run_skill_evals`'s import-time insert.
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from transcript_analysis import redaction  # noqa: E402
+
 AGENTS_DIR = REPO_ROOT / "claude" / ".claude" / "agents"
 
 # subagents/*.meta.json + sibling *.jsonl live under
@@ -65,20 +73,12 @@ SUBAGENT_SUBDIR = "subagents"
 # error or placeholder turn) rather than receives from a model.
 SYNTHETIC_MODEL_ID = "<synthetic>"
 
-# The variables `git rev-parse --local-env-vars` lists (git-rev-parse(1)).
-_GIT_LOCAL_ENV_VARS = (
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-)
-
 
 def environment_without_git_local_vars() -> dict[str, str]:
-    """A copy of the process environment without the `_GIT_LOCAL_ENV_VARS`
+    """A copy of the process environment without the `redaction.GIT_LOCAL_ENV_VARS`
     entries, so git's normal discovery applies to the child's working
     directory."""
-    return {name: value for name, value in os.environ.items() if name not in _GIT_LOCAL_ENV_VARS}
+    return {name: value for name, value in os.environ.items() if name not in redaction.GIT_LOCAL_ENV_VARS}
 
 
 # --- M8: per-run spend cap -------------------------------------------------
@@ -723,7 +723,7 @@ def _read_stderr_tail(stderr_file) -> str:
 
 def _run_claude_to_completion(
     cmd: list[str], cwd: Path, timeout_s: int, *, outcome: LaunchOutcome | None = None,
-    stdin: int | IO[bytes] = subprocess.DEVNULL,
+    stdin: int | IO[bytes] = subprocess.DEVNULL, env: Mapping[str, str] | None = None,
 ) -> tuple[list[bytes], bool]:
     """Run cmd to completion (or timeout_s), returning (raw stdout lines,
     timed_out).
@@ -749,8 +749,9 @@ def _run_claude_to_completion(
     """
     if _launches_aborted.is_set():
         raise LaunchAbortedError("launch aborted before spawning")
-    env = environment_without_git_local_vars()
-    env.pop("CLAUDECODE", None)
+    if env is None:
+        env = environment_without_git_local_vars()
+        env.pop("CLAUDECODE", None)
     buf = b""
     all_lines: list[bytes] = []
     timed_out = False

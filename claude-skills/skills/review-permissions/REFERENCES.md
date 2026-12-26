@@ -50,22 +50,15 @@ Checklist item 10 (PATH-resolved commands) applies. Justification accepted.
 
 ### `npm run lint`, `npm run typecheck`, `npm run build` — intentionally not in the global allow list
 
-These three entries would let subagent-dispatched checks (see
-`subagent-delegation/SKILL.md` § "Heavy command output — run inline") inherit
-permissions and run without prompt.
-They are deliberately absent from the global allow list because:
+These three entries are deliberately absent from the global allow list because
+`lint`/`typecheck`/`build` are project-controlled `package.json` script names,
+and a global entry pre-approves a malicious project's script, so it runs with no
+prompt. This is checklist items 15 (project code execution) and 19 (global vs
+project scope) compounded.
 
-- `lint`/`typecheck`/`build` are project-controlled `package.json` script names.
-  At global scope, a malicious project's scripts auto-fire the moment Claude Code
-  opens the directory, with no prompt. This is checklist items 15 (project code
-  execution) and 19 (global vs project scope) compounded.
-- Subagent permission inheritance does not honor project-scope
-  `.claude/settings.json`, so demoting these to project scope does not restore
-  subagent dispatch. The resulting per-project re-prompt friction is the deliberate
-  cost of removing global auto-trust on project-controlled scripts.
-- Per-project re-allow is an explicit decision: a committed `.claude/settings.json`
-  works for parent-direct invocations on a trusted project; a gitignored
-  `~/.claude/settings.local.json` works for subagent dispatch on this machine only.
+Note: agents send check output to a file, so an entry for the bare command would
+not necessarily spare those checks the prompt. That prompt is an accepted cost. `claude/.claude/rules/settings-json-conventions.md` has the
+per-mode facts and probe bounds.
 
 Do not reintroduce these to the stowed global allow list without re-evaluating
 the trust boundary.

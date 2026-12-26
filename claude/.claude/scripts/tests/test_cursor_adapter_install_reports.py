@@ -384,6 +384,15 @@ class TestUnloadableShimReports:
 
 
 class TestPrintedGuidance:
+    def test_a_successful_install_ends_with_the_step_that_runs_the_payload_delivery_check(self, fast_world: World) -> None:
+        world = fast_world
+
+        result = world.install()
+
+        assert result.status == 0
+        last_line = result.out.strip().splitlines()[-1]
+        assert last_line == "Then run check 10 of the Cursor-update regression checklist in docs/cursor-adapter.md."
+
     def test_uninstall_ends_with_a_step_that_can_pass_and_not_with_check(self, fast_world: World) -> None:
         world = fast_world
         world.hooks_path.write_bytes(ORIGINAL_HOOKS)

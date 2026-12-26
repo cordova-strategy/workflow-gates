@@ -319,7 +319,7 @@ class TestCli:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "FAIL" not in result.stdout
 
-    def test_hard_failure_and_warning_both_print_and_exit_is_nonzero(self, tmp_path):
+    def test_hard_failure_prints_fail_warn_and_unchecked_footer_and_exits_1(self, tmp_path):
         draft = tmp_path / "my-task-handoff.md"
         text = self._clean_draft("my-task-handoff.md")
         # A hard failure (placeholder text) that leaves §2's confidence tag
@@ -342,6 +342,19 @@ class TestCli:
         assert "WARN: §3 matches a §3.5 anchor shape ('rm -rf')" in result.stdout
         assert "Not checked by this script" in result.stdout
 
+    def test_output_states_what_the_script_does_not_check(self, tmp_path):
+        draft = tmp_path / "my-task-handoff.md"
+        draft.write_text(self._clean_draft("my-task-handoff.md"))
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
+        )
+        assert "Not checked by this script" in result.stdout
+        assert "(a selection;" in result.stdout
+        assert "PASS: §1-§7 present and non-empty (dotted sections such as §3.5 not checked)" in result.stdout
+        # Not a RESIDUAL_ITEM_KEYWORDS phrase: those must also appear in SKILL.md.
+        assert "§2.5/§2.6 presence and content fidelity (neither is checked here)" in result.stdout
+
 
 class TestResidualChecklistItemsDriftGuard:
     """RESIDUAL_CHECKLIST_ITEMS restates, in its own independently-worded
@@ -354,11 +367,11 @@ class TestResidualChecklistItemsDriftGuard:
     # cannot check these" bullet list at the time this test was written, in
     # the same order as RESIDUAL_CHECKLIST_ITEMS.
     RESIDUAL_ITEM_KEYWORDS = (
-        "consistent with §3 Next concrete step and §6 Open questions",
-        "verification is still pending",
-        "§2.6",
-        "pr-description",
-        "sed -n",
+        ("consistent with §3 Next concrete step and §6 Open questions",),
+        ("verification is still pending",),
+        ("§2.6",),
+        ("did not complete this session", "pr-description", "context-budget deferral"),
+        ("sed -n",),
     )
 
     def _checklist_section_text(self) -> str:
@@ -372,7 +385,17 @@ class TestResidualChecklistItemsDriftGuard:
         fails loudly instead of silently under-covering."""
         assert len(_mod.RESIDUAL_CHECKLIST_ITEMS) == len(self.RESIDUAL_ITEM_KEYWORDS)
 
-    @pytest.mark.parametrize("keyword", RESIDUAL_ITEM_KEYWORDS)
+    @pytest.mark.parametrize(
+        "item,phrases",
+        list(zip(_mod.RESIDUAL_CHECKLIST_ITEMS, RESIDUAL_ITEM_KEYWORDS, strict=False)),
+    )
+    def test_printed_item_contains_its_phrases(self, item, phrases):
+        for phrase in phrases:
+            assert phrase in item
+
+    @pytest.mark.parametrize(
+        "keyword", [phrase for phrases in RESIDUAL_ITEM_KEYWORDS for phrase in phrases]
+    )
     def test_keyword_appears_in_skill_md_pre_write_checklist_section(self, keyword):
         assert keyword in self._checklist_section_text(), (
             f"{keyword!r} not found in handoff/SKILL.md's Pre-write checklist "

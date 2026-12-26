@@ -37,8 +37,9 @@ from transcript_analysis import (
 
 _COMMAND = "routing-study"
 
-# Bump when the logged-label rules or the run file's layout change, so a --pool file written under other rules is refused.
-_STUDY_REVISION = 1
+# Bump when the logged-label rules, which round rules the study keeps, or the run file's layout change, so a --pool file
+# written under other rules is refused.
+_STUDY_REVISION = 2
 
 # Every constant from here to _BOOTSTRAP_SEED is read when it is used, so a test can lower it.
 
@@ -150,6 +151,7 @@ class _StudyPr(NamedTuple):
     rounds: int
     cost: float | None
     exclusion: str | None
+    rule: int
 
 
 class _LookRead(NamedTuple):
@@ -166,6 +168,8 @@ class _ArmFigures(NamedTuple):
     mean_rounds: float | None
     mean_cost: float | None
     sample_count_by_bucket: tuple[int, ...]
+    # Counted over the comparable PRs.
+    older_rule_count: int
 
 
 class _MeasureFigures(NamedTuple):
@@ -444,7 +448,9 @@ def _study_prs(
         if exclusion is not None:
             excluded[exclusion] += 1
         rounds = sum(len(ledger_pr.rounds_by_skill.get(skill, [])) for skill in _ROUNDS_MEASURE_SKILLS)
-        prs.append(_StudyPr(ledger_pr.number, row["merged_at"], ledger_pr.lines, label, rounds, cost, exclusion))
+        prs.append(_StudyPr(
+            ledger_pr.number, row["merged_at"], ledger_pr.lines, label, rounds, cost, exclusion, ledger_pr.rule,
+        ))
     return prs, excluded
 
 
@@ -561,6 +567,10 @@ def _readout(lower: float, upper: float, margin: float) -> str:
     return _READOUT_CANT_TELL
 
 
+def _older_rule_count(prs: Sequence[_StudyPr]) -> int:
+    return sum(1 for pr in prs if pr.rule < review_rounds.REVIEW_ROUND_RULE)
+
+
 def _arm_figures(
     arm: str, sample: Sequence[_StudyPr], bucket_of: Mapping[int, int | None], kept_buckets: set[int], bucket_count: int,
 ) -> _ArmFigures:
@@ -574,6 +584,7 @@ def _arm_figures(
         sample_count_by_bucket=tuple(
             sum(1 for pr in arm_prs if bucket_of[pr.number] == bucket) for bucket in range(bucket_count)
         ),
+        older_rule_count=_older_rule_count(comparable),
     )
 
 
@@ -643,6 +654,10 @@ def _measure_line(measure_name: str, figures: _MeasureFigures) -> str:
     )
 
 
+def _older_rule_line(arm: str, counted_set: str, count: int) -> str:
+    return f"# {arm} arm {counted_set} PRs under an older review-round rule: {count}"
+
+
 def _look_figure_lines(look_index: int, figures: _LookFigures) -> list[str]:
     bucket_labels = [
         review_cost_by_size._bucket_label(lower, upper) for lower, upper in review_cost_by_size._size_bucket_bounds()
@@ -657,6 +672,7 @@ def _look_figure_lines(look_index: int, figures: _LookFigures) -> list[str]:
             f"# {arm} arm: sample PRs {arm_figures.sample_count}; comparable PRs {arm_figures.comparable_count};"
             f" mean rounds {_figure_text(arm_figures.mean_rounds)}; mean cost {_figure_text(arm_figures.mean_cost)}",
             f"# {arm} arm sample PRs per size bucket: {bucket_counts}",
+            _older_rule_line(arm, "comparable", arm_figures.older_rule_count),
         ])
     lines.extend([
         f"# {_ARM_OFF} arm adjusted mean rounds {_figure_text(figures.adjusted_off_mean_rounds)};"
@@ -687,6 +703,11 @@ def _run_file_text(
     lines.extend(f"# eligible PRs, {arm} arm: {sum(1 for pr in eligible if pr.label == arm)}" for arm in _ARMS)
     if look.index is not None and figures is not None:
         lines.extend(_look_figure_lines(look.index, figures))
+    else:
+        lines.extend(
+            _older_rule_line(arm, "eligible", _older_rule_count([pr for pr in eligible if pr.label == arm]))
+            for arm in _ARMS
+        )
     lines.extend(f"# excluded, {reason}: {count}" for reason, count in excluded.items())
     if figures is not None:
         lines.append(f"# {_BUCKET_BELOW_FLOOR}: {figures.below_floor_count}")

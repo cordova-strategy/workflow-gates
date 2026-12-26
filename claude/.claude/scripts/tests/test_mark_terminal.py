@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from ._post_crash_helpers import _digits_beyond_int_conversion_limit, _too_deeply_nested_json
+
 _SCRIPT = Path(__file__).parent.parent / "mark-terminal.py"
 _spec = importlib.util.spec_from_file_location("mark_terminal", _SCRIPT)
 _mod = importlib.util.module_from_spec(_spec)
@@ -302,12 +304,17 @@ class TestBuildTitle:
         stub_ps({"lstart=:100": None})  # no sessions dir at all -> no entry
         assert _mod.build_title(100, [tmp_path], emoji="📍", explicit_title=None) == "PID 100"
 
-    def test_malformed_json_degrades_to_miss(self, tmp_path):
+    @pytest.mark.parametrize("build_payload", [
+        pytest.param(lambda: "not json{{{", id="not_json"),
+        pytest.param(_too_deeply_nested_json, id="nested_past_the_decoders_stack"),
+        pytest.param(_digits_beyond_int_conversion_limit, id="integer_past_the_conversion_limit"),
+    ])
+    def test_malformed_json_degrades_to_miss(self, tmp_path, build_payload):
         # No ps stub configured: JSON parsing fails before _read_registry_entry
         # ever calls ps_lstart.
         sessions_dir = tmp_path / "sessions"
         sessions_dir.mkdir()
-        (sessions_dir / "100.json").write_text("not json{{{")
+        (sessions_dir / "100.json").write_text(build_payload())
         assert _mod.build_title(100, [tmp_path], emoji="📍", explicit_title=None) == "PID 100"
 
     def test_non_dict_payload_degrades_to_miss(self, tmp_path):

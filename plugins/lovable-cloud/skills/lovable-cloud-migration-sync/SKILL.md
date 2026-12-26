@@ -100,18 +100,29 @@ cd <absolute repo path> && supabase db reset
 
 Run reset before verify — verify otherwise checks pre-replay state. Expected `DROP IF EXISTS` NOTICEs during reset are harmless: Lovable's duplicates run later in timestamp order than the originals.
 
-An "already exists" failure on reset is a local timestamp-ordering artifact (original runs before duplicate locally; only the duplicate runs on Lovable Cloud) — not a bug in the duplicate; the FAIL-blocks-step-6 rule still applies to real logic errors (wrong predicates, missing DDL, weakened security checks).
+An "already exists" failure on reset is a local timestamp-ordering artifact (original runs before duplicate locally; only the duplicate runs on Lovable Cloud) — not a bug in the duplicate. A real logic error (wrong predicates, missing DDL, weakened security checks) still blocks step 6.
 
 Fix: delete the original (step 6) first, then re-run reset with only the duplicate present — never edit the duplicate to add DROP IF EXISTS guards, even as a harmless no-op, since it must match exactly what Lovable Cloud executed.
 
-Once the reset completes, run your project's verify entry point inline:
+Once the reset succeeds:
+
+1. Make a directory outside the repo with `mktemp -d`.
+2. Choose a new file in that directory for each run as `<log file>`, written as
+   a literal path.
+3. Run your project's verify entry point inline, with its output in that file:
 
 ```bash
-cd <absolute repo path> && npm run verify   # or pytest / make verify / etc.
+cd <absolute repo path> && npm run verify > <log file> 2>&1   # or pytest / make verify / etc.
 ```
 
-If verify fails, diagnose from the output directly. Do not proceed to step 6
-(delete originals) on FAIL.
+Then:
+
+- Decide pass or fail by the exit code.
+- Put no pipe or `;` after the command, which would replace that code.
+- If verify fails, search the log for the failures.
+- Do not proceed to step 6 (delete originals) until verify itself has exited 0.
+  - The one exception is the "already exists" reset case above: there, verify
+    must exit 0 after the re-run reset and before step 7.
 
 ### 6. Delete originals
 

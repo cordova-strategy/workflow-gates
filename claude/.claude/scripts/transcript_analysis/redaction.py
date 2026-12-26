@@ -25,10 +25,8 @@ def _derive_proj_label(jsonl: Path) -> str:
     return jsonl.parent.name.lstrip("-").replace("-", "/", 2).split("/", 2)[-1]
 
 
-# iter_sessions documents this repo's own worktree naming: a linked worktree's
-# project-dir slug is the main dir's slug with --claude-worktrees-<branch>
-# appended, which _derive_proj_label carries through unchanged onto its output.
-_WORKTREE_SUFFIX_RE = re.compile(r"--claude-worktrees-.+$")
+# _derive_proj_label carries a linked worktree's scope._WORKTREE_SLUG_INFIX and directory name through unchanged onto its output.
+_WORKTREE_SUFFIX_RE = re.compile(re.escape(scope._WORKTREE_SLUG_INFIX) + r".+$")
 
 
 def _project_family(raw_proj_label: str) -> str:
@@ -252,14 +250,18 @@ def _root_scoped_display_label(
     return _assign_root_scoped_redact_label(kind, ordinal, value, redact_map)
 
 
-# Every variable `git rev-parse --local-env-vars` lists except the GIT_CONFIG* ones. git-rev-parse(1) calls them
-# "local to the repository". An inherited GIT_DIR or GIT_INDEX_FILE, per git(1), points `git -C <dir>` at another
-# repository or index. The GIT_CONFIG* variables are left out because they set configuration, not the repository.
-_REPOSITORY_LOCATING_GIT_VARIABLES = frozenset({
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
-    "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
-    "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
-})
+# Every variable `git rev-parse --local-env-vars` lists. git-rev-parse(1) calls them "local to the repository".
+# An inherited GIT_DIR or GIT_INDEX_FILE, per git(1), points `git -C <dir>` at another repository or index.
+GIT_LOCAL_ENV_VARS = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+)
+# The GIT_CONFIG* variables are left out because they set configuration, not the repository.
+_REPOSITORY_LOCATING_GIT_VARIABLES = frozenset(
+    name for name in GIT_LOCAL_ENV_VARS if not name.startswith("GIT_CONFIG")
+)
 
 
 def _git_environment_for_checkout_listing() -> dict[str, str]:

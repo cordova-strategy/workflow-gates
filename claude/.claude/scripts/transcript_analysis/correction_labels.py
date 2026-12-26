@@ -3,12 +3,16 @@ splits their lines into batches for read-only `Explore` labeler subagents and ru
 and its subparser registration.
 
 - `plan` prints the batches that still need a dispatch.
-- `report` prints batch statuses, act counts and pages of leads.
+- `report` prints batch statuses, act counts, problem counts and pages of leads. `--page 0` prints no lead.
 - `sample` prints a small blind sample of judged units, or scores the engineer's acts against it.
 
 Each action finds the labelers' returns by scanning the active config directory's subagent transcripts, so the
 session never copies a return. A return belongs to the batch whose dispatch sentence is exactly one line of the
 transcript's prompt. `correction_labels_returns.py` holds that scan and the validation of a return's labels.
+
+`plan --pass second` acts on a second labeling of the same batches. The pass is part of the dispatch sentence, so each
+pass has its own returns and its own retry. `plan` reads both passes with and without the flag, and a stop in either
+ends it. `report` and `sample` read the first pass alone.
 
 The candidate-file format is docs/transcript-analysis.md's correction-candidates section.
 
@@ -23,7 +27,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NoReturn
 
@@ -73,6 +77,12 @@ STATUSES = (STATUS_MISSING, STATUS_COMPLETE, STATUS_INCOMPLETE, STATUS_READ_FAIL
 # Final statuses: each ends the run with exit 4.
 _STOP_STATUSES = (STATUS_BARRED_CALL, STATUS_READ_FAILED)
 
+SECOND_PASS_NAME = "second"
+# The first pass's dispatch sentence carries no pass name.
+_FIRST_PASS = None
+_ALL_PASSES = (_FIRST_PASS, SECOND_PASS_NAME)
+_SECOND_PASS_STOPS_LINE = f"stops in the second pass (--pass {SECOND_PASS_NAME}):"
+
 _EXIT_UNFINISHED = 3
 _EXIT_STOPPED = 4
 
@@ -111,13 +121,15 @@ class _Batch:
     first_line: int
     last_line: int
     units: int
+    pass_name: str | None = None
 
     @property
     def dispatch_sentence(self) -> str:
-        return (
+        sentence = (
             f"Label lines {self.first_line}-{self.last_line} of {self.file.literal_path}."
             f" They hold {self.units} units. Key {self.file.content_key}."
         )
+        return sentence if self.pass_name is None else f"{sentence} Pass {self.pass_name}."
 
     @property
     def lines(self) -> tuple[_CandidateLine, ...]:
@@ -148,7 +160,8 @@ class _Unit:
 @dataclass(frozen=True)
 class _BatchOutcome:
     """A batch's status. `labels` holds the latest return's valid labels, and is empty unless the status is
-    complete or incomplete. `stopped_by` is the earliest return that holds the stop call of a final status."""
+    complete or incomplete. `stopped_by` is the earliest return that holds the stop call of a final status.
+    `model_families` are those of the latest return when the status is complete or incomplete, else empty."""
 
     batch: _Batch
     status: str
@@ -156,6 +169,7 @@ class _BatchOutcome:
     units: Mapping[tuple[int, int], _Unit]
     labels: Mapping[tuple[int, int], correction_labels_returns.Label]
     stopped_by: correction_labels_returns.LabelerReturn | None
+    model_families: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -440,13 +454,14 @@ def _outcome_of(batch: _Batch, returns: Sequence[correction_labels_returns.Label
     for status in _STOP_STATUSES:
         stopped_returns = [each for each in returns if _stop_call(each, status) is not None]
         if stopped_returns:
-            return _BatchOutcome(batch, status, len(returns), units, {}, min(stopped_returns, key=lambda each: each.order))
+            stopped_by = min(stopped_returns, key=lambda each: each.order)
+            return _BatchOutcome(batch, status, len(returns), units, {}, stopped_by, frozenset())
     if not returns:
-        return _BatchOutcome(batch, STATUS_MISSING, 0, units, {}, None)
+        return _BatchOutcome(batch, STATUS_MISSING, 0, units, {}, None, frozenset())
     latest = max(returns, key=lambda each: each.order)
     labels = correction_labels_returns.labels_of_return(latest.text, {pair: unit.kind for pair, unit in units.items()})
     status = STATUS_COMPLETE if len(labels) == len(units) else STATUS_INCOMPLETE
-    return _BatchOutcome(batch, status, len(returns), units, labels, None)
+    return _BatchOutcome(batch, status, len(returns), units, labels, None, latest.model_families)
 
 
 def _batch_outcomes(batches: Sequence[_Batch]) -> tuple[list[_BatchOutcome], int]:
@@ -542,10 +557,35 @@ def _stop_lines(outcomes: Sequence[_BatchOutcome]) -> list[str]:
     return lines
 
 
-def _classify_batches(args: argparse.Namespace) -> _Classification:
+def _families_text(outcomes: Sequence[_BatchOutcome]) -> str:
+    batch_counts = Counter(family for outcome in outcomes for family in outcome.model_families)
+    return ", ".join(f"{family} {batch_counts[family]}" for family in sorted(batch_counts)) or "none"
+
+
+def _model_lines(first_outcomes: Sequence[_BatchOutcome], second_outcomes: Sequence[_BatchOutcome]) -> list[str]:
+    """The `models:` line and its warnings. Both passes come from one batch plan, so their outcomes pair up in order."""
+    unknown = correction_labels_returns.UNKNOWN_FAMILY
+    shared_count = sum(
+        bool((first.model_families & second.model_families) - {unknown})
+        for first, second in zip(first_outcomes, second_outcomes, strict=True)
+    )
+    lines = [f"models: first pass {_families_text(first_outcomes)}; second pass {_families_text(second_outcomes)}"]
+    if shared_count:
+        lines.append(
+            f"WARNING: batches whose two passes read the same model family name: {shared_count}."
+            " Those batches do not show how two model families differ."
+        )
+    if any(unknown in outcome.model_families for outcome in [*first_outcomes, *second_outcomes]):
+        lines.append("WARNING: the difference between the passes is unconfirmed, since a model family is unknown.")
+    return lines
+
+
+def _classify_batches(args: argparse.Namespace, pass_names: Sequence[str | None] = (_FIRST_PASS,)) -> _Classification:
     files = _load_candidate_files(args.files, include_held=args.include_held)
     batch_plan = _plan_batches(files)
-    outcomes, unreadable_file_count = _batch_outcomes(batch_plan.batches)
+    # One scan takes all the passes read, so under `plan` a prompt with a sentence of each belongs to no batch.
+    batches = [replace(batch, pass_name=pass_name) for pass_name in pass_names for batch in batch_plan.batches]
+    outcomes, unreadable_file_count = _batch_outcomes(batches)
     return _Classification(batch_plan, outcomes, unreadable_file_count)
 
 
@@ -560,13 +600,25 @@ def _is_dispatchable(outcome: _BatchOutcome) -> bool:
 
 
 def _run_plan(args: argparse.Namespace) -> None:
-    classification = _classify_batches(args)
-    batch_plan, outcomes = classification.batch_plan, classification.outcomes
+    classification = _classify_batches(args, _ALL_PASSES)
+    batch_plan = classification.batch_plan
+    first_outcomes, second_outcomes = (
+        [outcome for outcome in classification.outcomes if outcome.batch.pass_name == pass_name]
+        for pass_name in _ALL_PASSES
+    )
+    outcomes = second_outcomes if args.pass_name else first_outcomes
     statuses = [outcome.status for outcome in outcomes]
-    exit_status = _exit_status(statuses)
+    stopped_in_either_pass = any(outcome.status in _STOP_STATUSES for outcome in classification.outcomes)
+    exit_status = _EXIT_STOPPED if stopped_in_either_pass else _exit_status(statuses)
     status_counts = Counter(statuses)
+    # One call per pass, so two passes stopped on one file keep a line and a transcript path each.
+    second_stop_lines = _stop_lines(second_outcomes)
     heading_lines = [
-        _NOTICE, *_stop_lines(outcomes), *_unreadable_file_lines(classification.unreadable_file_count),
+        _NOTICE,
+        *_stop_lines(first_outcomes),
+        *([_SECOND_PASS_STOPS_LINE, *second_stop_lines] if second_stop_lines else []),
+        *_unreadable_file_lines(classification.unreadable_file_count),
+        *(_model_lines(first_outcomes, second_outcomes) if args.pass_name else []),
     ]
     dispatchable = [] if exit_status == _EXIT_STOPPED else [outcome for outcome in outcomes if _is_dispatchable(outcome)]
     batch_lines = [
@@ -641,8 +693,8 @@ def _lead_pages(lead_lines: Sequence[str], fixed_bytes: int) -> list[range]:
 
 
 def _run_report(args: argparse.Namespace) -> None:
-    if args.page < 1:
-        _refuse("--page must be 1 or more")
+    if args.page < 0:
+        _refuse("--page must be 0 or more, and 0 is the lowest page")
     classification = _classify_batches(args)
     batch_plan, outcomes = classification.batch_plan, classification.outcomes
     statuses = [outcome.status for outcome in outcomes]
@@ -653,6 +705,7 @@ def _run_report(args: argparse.Namespace) -> None:
     units_with_problems = [labelled for labelled in labelled_units if labelled.label.problems]
     leads = [labelled for labelled in units_with_problems if _quote_is_typed(labelled)]
     act_counts = Counter(labelled.label.act for labelled in judged_units)
+    problem_counts = Counter(problem for lead in leads for problem in lead.label.problems)
     cannot_judge_count = len(labelled_units) - len(judged_units)
     unlabelled_count = sum(len(outcome.units) for outcome in outcomes) - len(labelled_units)
     fixed_lines = [
@@ -663,13 +716,15 @@ def _run_report(args: argparse.Namespace) -> None:
         f"units: labelled {len(labelled_units)} (of which cannot_judge {cannot_judge_count}); unlabelled {unlabelled_count}",
         "acts: " + ", ".join(f"{act} {act_counts[act]}" for act in correction_labels_returns.ACTS),
         f"leads: {len(leads)}; quote not found: {len(units_with_problems) - len(leads)}",
+        "problems: " + ", ".join(f"{problem} {problem_counts[problem]}" for problem in correction_labels_returns.PROBLEMS),
     ]
     lead_lines = [_lead_line(lead) for lead in leads]
     widest_header = _page_header(range(len(leads) - 1, len(leads)), len(leads))
     pages = _lead_pages(lead_lines, sum(_line_bytes(line) for line in [*fixed_lines, widest_header]))
     if args.page > len(pages):
         _refuse(f"--page {args.page} is past the last page, {len(pages)}")
-    page = pages[args.page - 1]
+    # Page 0 holds no lead. `pages[-1]` would be the last page of leads.
+    page = range(0, 0) if args.page == 0 else pages[args.page - 1]
     _print_lines([*fixed_lines, _page_header(page, len(leads)), *lead_lines[page.start : page.stop]])
     exit_status = _exit_status(statuses)
     if exit_status:
@@ -775,11 +830,22 @@ def _add_correction_labels_subparser(subparsers: argparse._SubParsersAction) -> 
         "plan", help="Check the files and list the batches that still need a labeler dispatch.",
     )
     _add_file_arguments(p_plan)
+    p_plan.add_argument(
+        "--pass",
+        dest="pass_name",
+        choices=[SECOND_PASS_NAME],
+        help=(
+            "Act on the second labeling pass: list, count and exit by its batches, and report each pass's model family."
+            " A stop in either pass still exits 4. No action prints the second pass's labels."
+        ),
+    )
     p_report = actions.add_parser(
-        "report", help="Print batch statuses, act counts and pages of leads from the labelers' returns.",
+        "report", help="Print batch statuses, act counts, problem counts and pages of leads from the labelers' returns.",
     )
     _add_file_arguments(p_report)
-    p_report.add_argument("--page", type=int, default=1, metavar="K", help="The page of leads to print, from 1.")
+    p_report.add_argument(
+        "--page", type=int, default=1, metavar="K", help="The page of leads to print, from 1. Page 0 prints no lead.",
+    )
     p_sample = actions.add_parser(
         "sample", help="Print a blind sample of judged units without labels, or score the engineer's acts against it.",
     )

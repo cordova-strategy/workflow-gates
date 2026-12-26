@@ -227,15 +227,55 @@ def test_ready_for_review_step2_takes_the_fallback_git_diff_base_from_the_recipe
     assert "baseRefName" not in step2_text
 
 
+def test_ready_for_review_step_4_fidelity_call_declares_ceiling_wait_rerun_and_halt() -> None:
+    step_4_raw_text = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP4_HEADING)
+    for fidelity_call_clause, fidelity_call_context in (
+        (
+            "List invocations and the reviewer-spawn timeline (foreground, `timeout: 600000`):",
+            "the fidelity call's ceiling",
+        ),
+        (
+            "- Backgrounded: await its notification, no second copy. "
+            "Killed: re-run once; "
+            "halt and report if that re-run is killed or any call exits nonzero.",
+            "the fidelity call's background wait, re-run of a killed call, or halt condition",
+        ),
+    ):
+        _assert_pinned_clause_right_bounded(
+            fidelity_call_clause,
+            step_4_raw_text,
+            context=f"ready-for-review step 4 no longer carries {fidelity_call_context}",
+        )
+
+
 def test_ready_for_review_step_4_has_the_rerun_that_recovers_omitted_plan_review_rows() -> None:
     """Step 4 must name the rerun that recovers the plan-review rows the omit flag drops."""
-    step_4_text = _heading_section_text(
-        _skill_file("ready-for-review"), "## 4. Skill-procedural-fidelity review (halt on findings)"
-    )
+    step_4_text = _heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP4_HEADING)
     for literal in ("without `--omit-plan-review-spawns`", "`round=plan-review`"):
         assert literal in step_4_text, (
             f"ready-for-review step 4 no longer carries {literal!r}"
         )
+    step_4_raw_text = _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP4_HEADING)
+    _assert_pinned_clause_right_bounded(
+        "**Spawn-dispatch `[SILENT-SKIP]`.** Before acting on one, rerun "
+        "`python3 ~/.claude/scripts/transcript-analysis.py review-trace --this-repo --branches <current-branch>` "
+        "without `--omit-plan-review-spawns`, with the same ceiling and waits. "
+        "`--this-repo` is required, else another repo's same-named branch is false spawn evidence.",
+        step_4_raw_text,
+        context="ready-for-review step 4's rerun no longer carries its command, ceiling, wait rules, "
+        "or --this-repo scoping",
+    )
+    _assert_pinned_clause_right_bounded(
+        "- Report to the human any `round=plan-review` row of the missing reviewer type "
+        "(the fidelity view dropped it).",
+        step_4_raw_text,
+        context="ready-for-review step 4's rerun no longer reports the recovered plan-review rows",
+    )
+    _assert_pinned_clause_right_bounded(
+        "- A killed or failed rerun leaves the finding standing; say so.",
+        step_4_raw_text,
+        context="ready-for-review step 4's rerun no longer carries its standing-finding rule",
+    )
 
 
 _READY_FOR_REVIEW_STEP1_HEADING = "## 1. Preconditions (halt on fail)"

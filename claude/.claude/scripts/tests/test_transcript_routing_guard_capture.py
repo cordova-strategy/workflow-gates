@@ -26,6 +26,7 @@ import pytest
 from helpers import REPO_ROOT, add_linked_worktree, heading_texts, normalize_heading
 from transcript_analysis import ledger_common, pricing, routing_guard, scope
 
+from ._ancestor_session_helpers import with_cwd
 from ._pr_cost_helpers import _enable_pr_cost, _revoke_pr_cost_opt_in
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
@@ -296,6 +297,17 @@ class TestFirstCapture:
         assert outcome.code == 0, outcome.err
         assert [p.name for p in _published_files(world)] == [_digest_name(branch)]
         assert "ünï" not in outcome.out + outcome.err
+
+    def test_a_round_opened_on_a_detached_head_is_captured_under_its_branch(self, world, capsys):
+        records = [_priced(_SONNET, input=1_000, branch=_BRANCH, ts=_ts(0)), *_clean_loop("HEAD", start=1)]
+        _write_session(world, [with_cwd(record, str(world.repo)) for record in records], log=_KEYS_OFF)
+        _write_note(world, _note_line(world.config_dir, _BRANCH))
+
+        outcome = _run(capsys, world)
+
+        assert outcome.code == 0, outcome.err
+        (loop,) = _stored_loops(world, _BRANCH)
+        assert loop["overhead_tokens"][_SONNET]["standard"]["input"] == 110_000
 
     def test_capture_file_name_matches_the_hashlib_digest_and_revision(self):
         assert routing_guard._capture_file_name("feat/ünï", 3) == _digest_name("feat/ünï", 3)
@@ -2105,9 +2117,10 @@ class TestReconcileDenies:
         assert "2026-08-01 10:31 UTC" in outcome.err
         for load_bearing_token in (
             "falls on a branch the note does not list", "review-trace", "--config-dir", "--deny-only", "--this-repo",
-            "--projects=", "docs/transcript-analysis.md",
+            "docs/transcript-analysis.md",
         ):
             assert load_bearing_token in outcome.err
+        assert "--projects" not in outcome.err
         assert "--deny-summary" not in outcome.err
         assert "unlisted-work" not in outcome.err + outcome.out
         assert _published_files(world) == []
@@ -2387,17 +2400,21 @@ def _add_linked_worktree(world: _World, branch: str) -> Path:
 class TestScope:
     def test_an_orphaned_worktree_directory_is_read_and_a_sibling_fork_directory_is_not(self, world, capsys):
         orphan_slug = world.main_slug + _WORKTREE_INFIX + "removed-worktree"
+        _write_session(world, _clean_loop("branch-main", tag="m"), session_id="sess-m", log=_KEYS_OFF)
         _write_session(world, _clean_loop("branch-orphan", tag="o"), slug=orphan_slug, session_id="sess-o", log=_KEYS_OFF)
         _write_session(
             world, _clean_loop("branch-fork", tag="f"), slug=world.main_slug + "-fork", session_id="sess-f", log=_KEYS_OFF,
         )
         _write_note(world, _note_line(world.config_dir, "branch-orphan"), _note_line(world.config_dir, "branch-fork"))
 
+        capture_scope = routing_guard._capture_scope(world.projects, Counter())
         outcome = _run(capsys, world)
 
         assert outcome.code == 3
         assert "note line 1: captured" in outcome.out
         assert "note line 2: missing (no-records)" in outcome.out
+        # The main checkout's directory is the count's live term and the orphan's is its unlisted term.
+        assert capture_scope.project_dir_count == 2
 
     def test_an_orphaned_worktree_slug_only_the_archive_holds_is_captured_and_a_wanted_slug_counts_per_directory(
         self, world, capsys, monkeypatch, tmp_path,
@@ -2419,7 +2436,7 @@ class TestScope:
         capture_scope = routing_guard._capture_scope(world.projects, Counter())
         outcome = _run(capsys, world)
 
-        assert capture_scope.slugs == [world.main_slug, orphan_slug]
+        assert capture_scope.slugs == [world.main_slug]
         assert capture_scope.project_dir_count == 3
         assert outcome.code == 3
         assert "note line 1: captured" in outcome.out

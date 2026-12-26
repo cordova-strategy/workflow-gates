@@ -14,6 +14,8 @@ from ._correction_labels_helpers import (
     MOST_BATCH_CHARACTERS,
     MOST_LEADS_PER_PAGE,
     NOTICE,
+    PROBLEMS_PREFIX,
+    REFUSAL_PREFIX,
     SAMPLE_PREFIX,
     UNITS_PREFIX,
     batches_text,
@@ -26,6 +28,7 @@ from ._correction_labels_helpers import (
     lead_locations,
     leads_line,
     page_header,
+    problems_line,
     prompt_records,
     run_action,
     sample_unit_lines,
@@ -138,6 +141,22 @@ class TestReport:
         assert "acts: correction 0, redirect 0, delegate 0, question 0, new_information 0, decision 2, other 0" in lines
         assert units_line(3, 0, cannot_judge=1) in lines
 
+    def test_problem_counts_are_per_lead_in_declared_problem_order_and_leave_out_a_quote_not_found(
+        self, monkeypatch, capsys, make_candidate_file,
+    ):
+        path = make_candidate_file("a.jsonl", prompt_records(3))
+        label_whole_file(
+            path,
+            label_line(2, 0, problems=("too_much", "no_rationale"), quote="ask 1"),
+            label_line(3, 0, problems=("no_rationale",), quote="ask 2"),
+            label_line(4, 0, problems=("omitted",), quote="words the engineer never typed"),
+        )
+
+        _status, stdout, _stderr = run_action(monkeypatch, capsys, "report", path)
+
+        assert problems_line(too_much=1, no_rationale=2) in stdout.splitlines()
+        assert leads_line(2, 1) in stdout.splitlines()
+
     def test_a_declined_question_is_a_labelled_unit_with_an_empty_reply_that_makes_no_lead(
         self, monkeypatch, capsys, make_candidate_file,
     ):
@@ -194,14 +213,38 @@ class TestReport:
             ' | reply: "use the cache instead" | question: "Which?"'
         ]
 
-    @pytest.mark.parametrize("page", ["3", "0", "-1"])
-    def test_a_page_past_the_last_or_below_the_first_exits_2(self, monkeypatch, capsys, make_leads_file, page):
+    @pytest.mark.parametrize(
+        ("page", "expected_refusal"),
+        [
+            pytest.param("3", "--page 3 is past the last page, 2", id="past-the-last"),
+            pytest.param("-1", "--page must be 0 or more, and 0 is the lowest page", id="below-page-0"),
+        ],
+    )
+    def test_a_page_past_the_last_or_below_page_0_exits_2(
+        self, monkeypatch, capsys, make_leads_file, page, expected_refusal,
+    ):
         twelve_leads = make_leads_file(12, "wrong")
 
-        status, stdout, _stderr = run_action(monkeypatch, capsys, "report", twelve_leads, flags=("--page", page))
+        status, stdout, stderr = run_action(monkeypatch, capsys, "report", twelve_leads, flags=("--page", page))
 
         assert status == 2
         assert stdout == ""
+        assert stderr == f"{REFUSAL_PREFIX}{expected_refusal}\n"
+
+    def test_page_0_prints_the_counts_and_no_lead(self, monkeypatch, capsys, make_leads_file):
+        # The file needs leads: a file without any has only an empty page, so a page 0 that read the last page would pass.
+        twelve_leads = make_leads_file(12, "wrong")
+        _status, first_page, _stderr = run_action(monkeypatch, capsys, "report", twelve_leads)
+
+        status, page_zero, _stderr = run_action(monkeypatch, capsys, "report", twelve_leads, flags=("--page", "0"))
+
+        first_page_lines = first_page.splitlines()
+        first_page_header_index = first_page_lines.index(page_header(f"1-{MOST_LEADS_PER_PAGE}", 12))
+        assert status == 0
+        assert page_zero.splitlines() == [*first_page_lines[:first_page_header_index], page_header("0", 12)]
+        assert lead_lines(page_zero) == []
+        # The counts cover all 12 leads, though page 0 prints none and page 1 prints ten.
+        assert problems_line(wrong=12) in page_zero.splitlines()
 
     def test_a_report_without_leads_has_one_empty_page(self, monkeypatch, capsys, make_candidate_file):
         path = make_candidate_file("a.jsonl", prompt_records(1))
@@ -211,6 +254,7 @@ class TestReport:
         status, _stdout, _stderr = run_action(monkeypatch, capsys, "report", path, flags=("--page", "2"))
 
         assert page_header("0", 0) in first_page.splitlines()
+        assert problems_line() in first_page.splitlines()
         assert status == 2
 
     @pytest.mark.parametrize("action", ["report", "sample"])
@@ -250,7 +294,7 @@ class TestReport:
         if action == "report":
             assert lead_lines(stdout)[0].endswith('quote: "fix[0m" | reply: "fix[0m the login"')
             assert lead_lines(stdout)[1].endswith('reply: "free[0m text" | question: "Which[0m one?"')
-            known_starts = (NOTICE, BATCHES_PREFIX, UNITS_PREFIX, ACTS_PREFIX, LEADS_PREFIX, f"{path} line ")
+            known_starts = (NOTICE, BATCHES_PREFIX, UNITS_PREFIX, ACTS_PREFIX, LEADS_PREFIX, PROBLEMS_PREFIX, f"{path} line ")
             assert all(line.startswith(known_starts) for line in lines), stdout
         else:
             known_lines = [NOTICE, *sample_unit_lines(stdout)]

@@ -7,7 +7,7 @@ import json
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import measure_skill_reinjection as msr
@@ -366,7 +366,7 @@ class _WholeRun:
 
         def fake_run_claude(
             cmd: list[str], cwd: Path, timeout_s: int, *, outcome: msmr.LaunchOutcome | None = None,
-            stdin: object = subprocess.DEVNULL,
+            stdin: object = subprocess.DEVNULL, env: Mapping[str, str] | None = None,
         ) -> tuple[list[bytes], bool]:
             session_id = cmd[cmd.index("--session-id") + 1]
             self.launched_session_ids.append(session_id)

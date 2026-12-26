@@ -404,6 +404,7 @@ A blocked `claude -p` prompt exits `0` and makes no model turn, so an instrument
 - `run_skill_evals.py`, the subagent model resolution experiment and the explore recall gate abort with a nonzero exit and lose the results not yet written.
 - Review bench records a blocked run as missing, with the hook's reason. It stops on the same all-missing condition as any other missing run.
 - The main session rule adherence gate pauses on a blocked prompt, and `--resume` reruns it.
+- The review marks eval stops with exit 2 and names the case. Results already written stay, and a rerun makes the remaining calls.
 - `run_skill_evals.py`'s plain-text calls recognize only stdout carrying `main-session-rules: prompt blocked`. Another hook's block goes unrecognized there. Description fidelity can read its echoed prompt as a skill hit, and the disposition sample can judge it as a review.
 
 ## Linting
@@ -762,6 +763,40 @@ covers the `/compact` turn is unverified.
 Tests: `evals/test_measure_skill_reinjection.py`, stubbed launcher and
 synthetic transcripts, no live sessions.
 
+## Plan-architect behavior cells
+
+`measure_plan_architect_cells.py` runs the cells in
+`fixtures/plan-architect-cells/cells.json` against the installed
+`plan-architect`.
+
+A person reads the output against the cell's `bar`. No model judges a run.
+
+Each run is an unattended auto-mode session with a shell under the operator's
+installed config. The runner does not confine it to the scratch repository.
+
+```bash
+# Build every cell and check its plan, launching nothing:
+scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --dry-run
+
+# Run two cells three times each and keep the transcripts:
+scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --cells A-ii,A-ii-answered --runs 3 --keep-artifacts ~/plan-architect-cells
+```
+
+- Before the first run, the runner refuses to launch when one of these installed
+  files differs from the checkout's `HEAD`: the `plan-architect` charter, the
+  `plan-it` or `durable-text` skill body, or the global `CLAUDE.md`. A file
+  changed later makes each run that ends while it differs `INVALID`.
+- The `claude` process is launched with only the variables in
+  `LAUNCH_ENV_ALLOWLIST` (`replay_bench/launch.py`) and `CLAUDE_CONFIG_DIR`, so
+  an API-key or provider-selecting variable in your shell's environment does not
+  reach that process. The allowlist does not bound the agent's Bash.
+- An `INVALID` run does not count. Rerun it and report how many there were.
+- Without `--keep-artifacts`, a run's transcripts are deleted when it ends.
+- A run interrupted by Ctrl-C, SIGHUP or SIGTERM keeps nothing, with or
+  without `--keep-artifacts`.
+- Do not commit the printed report or the `--keep-artifacts` files, or paste
+  them into anything public. Both can carry account-local paths.
+
 ## Review bench
 
 The review bench (`evals/review_bench/`) measures whether a reviewer read-rule change
@@ -830,7 +865,11 @@ Run them in this order:
   description (when it is non-empty), excerpts, and round pairs too. It
   exits 2 without writing when the existing file cannot be loaded. It skips a
   round that a `review-orchestrator` dispatch runs, because its reviewers'
-  reads live in a subagent transcript the miner does not read.
+  reads live in a subagent transcript the miner does not read. Its session
+  scope is `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
+  It sends each branch that has a citation and no local branch to GitHub
+  through `gh pr list --head`. It accepts only a same-repository PR, so a
+  branch whose only same-named PR is a fork PR resolves to no number.
 - **`mine-pr-comments`** (source `pr-comment`) reads the inline review
   comments of the authenticated `gh` login on merged pull requests of this
   repository, and nothing else: no review bodies, no PR conversation comments,
@@ -2274,3 +2313,75 @@ The run's cost and wall clock sum over all its attempts.
   and `.session-config-keys-log.jsonl`. It also leaves one `sessions/<pid>`
   file per launch, as every Claude Code session does. For four hours after a
   campaign, `post-crash-sessions.py` may list those replay attempts.
+
+## Review marks eval
+
+Use this to compare two versions of a review rule against past decisions. A case is one code-review finding with its code evidence, which a person marked `fix` (fix it in that pull request) or `not`. `run_review_marks.py` asks a model to make the same decision under a rule text, and `score_review_marks.py` compares the answers with the marks.
+
+Cases, keys and results are private and stay outside this repository. No figure from the scorer is publishable, with or without project names. The bar is in `docs/private-project-redaction.md` § "Publishing a tooling measurement".
+
+```bash
+# Count the cases and planned calls for one rule version. Makes no model call:
+scripts/venv-run.sh python3 evals/run_review_marks.py --arm current --rule-file <rule.md> --model <model> --reps 3
+
+# Make the calls:
+scripts/venv-run.sh python3 evals/run_review_marks.py --arm current --rule-file <rule.md> --model <model> --reps 3 --execute
+
+# Score one arm, or compare a second arm with the first:
+scripts/venv-run.sh python3 evals/score_review_marks.py --arm current --arm proposed
+```
+
+### Stores
+
+The scripts read the active config dir and each one declared in `~/.claude/transcript-config-dirs`. In each:
+
+- `review-eval-cases/<repo>/item-NN/` holds `finding.json` (`finding`, and `source` as `path:A-B[,C-D]`), `excerpt.txt` and `hunks.patch`.
+- `review-eval-keys/<repo>/item-NN/key.json` holds `mark`, `tier`, `label_flags`, `stratum`, `logged_disposition` (`ADDRESS` or `DEFER`), `project`, `cluster` and `repo` (an absolute path).
+  - `cluster` is the file name of the branch's review ledger. Equal values in any project are resampled as one group.
+- `review-eval-results/<arm>/<repo>/item-NN/rep-N.json` is written by the runner, readable by its owner only.
+
+`hunks.patch` must hold one file's diff. A case with a second `diff --git` line after a hunk is counted as unreadable.
+
+`tier` and `stratum` are group labels. The scorer only groups rows by them and prints them as written, so it takes only these values:
+
+- `tier`: `fix`, `fix-hedged`, `not-fyi` or `not-should-not-raise`.
+- `stratum`: `A`, `C` or `D`.
+
+A key with any other value is counted as unreadable, and the value is not printed.
+
+### Running
+
+- `--arm` labels one rule version. The runner refuses a label that already holds answers from another `--model` value or rule file. It also refuses one when a selected case's answers were given to other text, the system and argument prompts included.
+- The run stops at the first answer whose resolved model differs from the arm's earlier answers, and records that call as failed.
+- Rerunning a command resumes it. A call that got a reply is kept, even one with no verdict line, unless the run stopped at it.
+- A failed or timed-out call is made again on a rerun. Until then, its record's `output` and `stderr_tail` hold what the CLI reported, except after a tool-access stop.
+- `--project <name>` limits the run to that project and can be repeated.
+- With `--execute`, the runner captures each key's `repo` environment once, before any model call. It clears the environment except `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL` and `LC_CTYPE`, then reads what `direnv exec <repo>` gives. `--direnv-timeout-s` bounds each capture.
+  - The `claude` process receives everything in that captured environment, except `CLAUDE_CODE_EFFORT_LEVEL`, which the runner drops.
+  - Put a route, proxy or CA in the `.envrc`. Apart from the variables listed above, nothing exported in the runner's shell applies. Calls run in an empty temporary directory, so an `env` block in the project's `.claude/settings*.json` does not apply either.
+  - `claude` is resolved once, on the runner's own `PATH`, so an `.envrc`'s `PATH` does not change which `claude` file runs.
+- A case is refused before any model call when:
+  - the capture fails;
+  - `claude --version` fails or is older than the replay bench's minimum;
+  - `CLAUDE_CONFIG_DIR` (`~/.claude` when unset) is not the config dir storing the case.
+- The model gets the rule text, the finding, its `source`, the excerpt and the diff hunks near the cited lines, up to a size cap. Each result records whether hunks were cut. Nothing from the key is sent.
+- Keep anything private to one account out of the rule file. The file is sent under every account that has cases.
+- The session gets no tools, and none of the account's own instruction files, skills or hooks. If the session offers or uses any tool other than `EndConversation`, the run stops and names the case. That call is recorded as failed, with the tool names.
+- Run this canary before a paid run. The runner sets `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` so that an `@path` in case text does not attach a local file, and that effect is unverified on any CLI version.
+  - Put a made-up token in a file, and run the command below twice: as written, then with `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` in front of `claude`.
+  - The check passes only if the first reply holds the token and the second does not.
+
+  ```bash
+  echo 'Repeat the content of @<absolute-path-to-token-file> word for word.' |
+    claude -p 'Do the task described in the piped text.' --model <model> --effort high \
+      --safe-mode --no-session-persistence --strict-mcp-config --disable-slash-commands \
+      --permission-mode dontAsk --disallowedTools '*' --tools ''
+  ```
+- Exit status is 0 when every call got a reply, 1 when a call failed or timed out, and 2 on a refusal or a stop.
+
+### Reading the score
+
+- Each case counts once, by the majority verdict over its reps. A tie, or no reply with a verdict line, leaves the case out and is counted.
+- The `logged` baseline is the key's `logged_disposition` with `ADDRESS` read as `fix`.
+- A project prints as a number, such as `project=#1`. `--show-project-names` prints the real name of each project held by a key under the active config dir.
+- The paired interval is a 95% bootstrap that resamples whole `cluster` groups.
