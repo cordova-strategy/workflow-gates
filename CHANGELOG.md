@@ -6,6 +6,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A session now reports its PR's merge and recommends one next step, or says that it is done.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads, and it waits for you.
+  - The watch runs only in a `cli` session. A quit followed by `--resume`, or a crash, leaves no watch that can wake the session. A resumed handoff starts a new watch and does not stop the old one. `/post-merge <pr-url>` gives the report without a watch.
+  - A PR on a host other than `github.com` gets no watch and no report.
+  - Each wake costs one turn that reads the session's whole context again, at the uncached rate if the prompt cache has expired by then.
+  - No switch turns the watch off. Ask the session to stop the background command to stop it for one PR. The next gate run for that PR, or a resumed handoff that carries it, starts it again.
+  - `README.md` § "Updating after git pull" says when the change is live: the new files are nested under directories `~/.claude` already links, so a `git pull` puts them on disk, and a running session may need a restart to read them.
 - **A new name-only skill, `/correction-labels`, and a new `transcript-analysis.py correction-labels` subcommand label the exchanges that `correction-candidates` extracted, with read-only `Explore` subagents that follow the skill's own labeler rules.** The skill labels every machine's candidate files in one pass on one machine, and `docs/transcript-analysis.md` § "correction-labels" is its reference. An armed data-file read guard stops it, since the guard would deny the labeler's Read.
   - The subcommand has three actions. `plan` lists the batches to dispatch, `report` prints act counts and pages of leads, and `sample` runs a small blind check of the labels.
   - The skill file is live on `git pull`, as `README.md` § "Updating after git pull" says for a new file nested under a directory `~/.claude` already links.

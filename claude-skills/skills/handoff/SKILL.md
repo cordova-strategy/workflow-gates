@@ -110,7 +110,7 @@ If none: write "None."
 Problems or facts found along the way that no plan phase and no engineer decision has made part of the work. A finding is never a prerequisite and never moves into §2.5. When one makes §3's next step unsafe, §3 names a safe step instead. When one needs the engineer's call, also ask it in §6. If none, write "None."
 
 ## §3 Next concrete step (safe to execute autonomously)
-The exact command, file edit, or question to resume on. No vague "continue the work." Limit this section to reversible steps the resuming agent can execute without re-confirming with the engineer. Move irreversible or shared-state actions to §3.5. When the next step implements an approved plan, write it as the dispatch, not the work: name `code-writer`, the plan path, the phase, and its verification command, per `subagent-delegation`'s default. 'Implement Phase 2' reads to the resuming session as work to do inline.
+The exact command, file edit, or question to resume on. No vague "continue the work." Limit this section to reversible steps the resuming agent can execute without re-confirming with the engineer. When the next step implements an approved plan, write it as the dispatch, not the work: name `code-writer`, the plan path, the phase, and its verification command, per `subagent-delegation`'s default. When a PR this work opened is still unmerged, end this section with "Before the first step, run `~/.claude/scripts/merge-watch.sh <pr-url>` via `Bash` with `run_in_background: true`. When it ends, follow the line in its output file." §7 skips that line.
 
 ## §3.5 Pending engineer authorization
 
@@ -189,7 +189,7 @@ The script cannot check these — verify them yourself before writing:
 - Every load-bearing claim in §2/§3/§6 carries a confidence tag — the script only checks that a section isn't entirely untagged, not that each individual claim is
 - A §3 step the script did *not* warn on can still belong in §3.5 — it only pattern-matches the named anchor shapes, not the underlying principle stated in §3.5, including its exception. A cited justification ("per repo convention", "per memory") never downgrades a step's irreversibility on its own; a step claiming a convention must name the file that states it
 - If §3's next step implements an approved plan, it names `code-writer` as the dispatch rather than describing the work to do inline
-- Draft verification used Bash (`cat`/`grep`/`sed -n`/`wc -l`), not `Read` — a `Read` of the handoff path consumes the file out from under any remaining `Edit` calls
+- Draft verification used Bash (`cat`/`grep`/`sed -n`/`wc -l`), not `Read`
 
 ## After writing: record the conversion signal
 
@@ -210,4 +210,4 @@ Best-effort: silently skips the log append if this session's id can't be resolve
 ~/.claude/scripts/marker.sh deactivate handoff
 ```
 
-Run this after `handoff-record-conversion.sh` above. If the session halts before reaching this step, the marker is evicted once the session's process ends — the hook checks PID liveness on each gate hit.
+Run this after `handoff-record-conversion.sh` above. If the session halts before reaching this step, the marker is evicted once the session's process ends.

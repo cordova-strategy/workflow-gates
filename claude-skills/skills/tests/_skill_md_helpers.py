@@ -477,6 +477,7 @@ def _scope_exempt_change_type_row_text(skill_md_path: Path) -> str:
 
 _STEP4_HEADING = "## Step 4 — Design-fitness gate"
 _PLAN_IT_STEP5_HEADING = "## Step 5 — Architecture design"
+_READY_FOR_REVIEW_COMPLETION_HEADING = "## Completion"
 
 
 def _section_between(
@@ -534,6 +535,14 @@ def _raw_subsection_text(skill_md_path: Path, heading: str) -> str:
         len(lines),
     )
     return "".join(lines[start_idx:end_idx])
+
+
+def _assert_phrase_in_section(doc_path: Path, section_heading: str, phrase: str) -> None:
+    section_text = _heading_section_text(doc_path, section_heading)
+    assert " ".join(phrase.split()) in section_text, (
+        f"{doc_path}: {section_heading!r} no longer carries {phrase!r}. "
+        "Restore the phrase, or update this pin only if the new wording keeps the rule."
+    )
 
 
 _LIST_MARKER_RE = re.compile(r"(?:[-*]|\d+\.)\s")
