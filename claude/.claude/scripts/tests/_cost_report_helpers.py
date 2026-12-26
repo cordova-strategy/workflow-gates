@@ -10,9 +10,9 @@ _NO_PRICED_TURNS_LINE = (
     " locally to check the branch exclusions."
 )
 _TURNS_ON_NO_BRANCH_LINE = (
-    f"{_TURNS_ON_NO_BRANCH_MARKER} — at least one session in the totals below also has turns recorded on no branch,"
-    " and the totals leave those turns out. Ask the PR author to run the full report locally to check the branch"
-    " exclusions."
+    f"{_TURNS_ON_NO_BRANCH_MARKER} — at least one session in the totals below also has turns this report could not"
+    " place on a branch, and the totals leave those turns out. Ask the PR author to run the full report locally to"
+    " check the branch exclusions."
 )
 
 _BY_PROJECT_HEADING = "## Cost by project"

@@ -29,11 +29,11 @@ from ._pr_cost_helpers import (
     _pr_cost_args,
     _run_record,
     _sample_pr_cost_row,
-    _seed_an_older_rule_row,
     _spy_on_scans,
     _stub_repo_slugs,
 )
 from ._pr_cost_record_helpers import _gh_pr_view_calls, _stub_merged_prs, _viewed_pr_numbers
+from ._pr_cost_round_rule_helpers import _REASON_LESS_COMPLETE, _seed_an_older_rule_row
 from .conftest import _priced, _skill_block, _two_declared_roots, _write_jsonl
 
 _FOREIGN_SLUG = scope._path_to_project_slug("/home/user/foreign-repo")
@@ -55,7 +55,6 @@ _PAYLOAD_REFUSAL_LINE = (
     " number, a string headRefName, a string mergedAt and a boolean isCrossRepository) -- refusing to join any"
     " PR; update gh, and report it if it repeats (see docs/pr-cost.md)"
 )
-_REASON_LESS_COMPLETE = "the new cell shows fewer rounds or agents for a skill under the same round rule"
 
 _REPO_SCOPED_RUN_ARGS = [
     pytest.param({"projects": None}, id="bare-run"),

@@ -30,6 +30,16 @@ def with_cwd(rec: dict, cwd: str | None) -> dict:
     return rec
 
 
+def assistant_turn_with_cwd(
+    cwd: str | None, *, branch: str, minute: int | None, sidechain: bool = False, content: list | None = None,
+) -> dict:
+    # Imported here because conftest imports this module, so a top-level import would be circular.
+    from .conftest import _asst, _attr_ts
+
+    ts = None if minute is None else _attr_ts(minute)
+    return with_cwd(_asst("claude-sonnet-5", branch=branch, sidechain=sidechain, ts=ts, content=content), cwd)
+
+
 def ancestor_scope_for(worktree_paths: list[str]) -> cwd_scope.AncestorCwdScope:
     """The ancestor-directory scope `--this-repo` builds for `worktree_paths`."""
     return cwd_scope.ancestor_cwd_scope(worktree_paths, scope._path_to_project_slug)
