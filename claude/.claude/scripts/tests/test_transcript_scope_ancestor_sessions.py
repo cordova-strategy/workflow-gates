@@ -295,6 +295,28 @@ class TestOnlyExactAncestorNamesAreRead:
         assert _read(tmp_path, ancestor=False) == {}
 
 
+class TestAncestorFilteredNames:
+    # A directory above the deeper worktree that is no listed worktree, yet starts with the main worktree's slug and
+    # the worktrees infix, so the --this-repo admission rule reads it whole.
+    _UNLISTED_PARENT_SLUG = "-w-parent-repo--claude-worktrees-a"
+    _DEEP_WORKTREE_PATH = "/w/parent/repo/.claude/worktrees/a/.claude/worktrees/b"
+
+    def test_a_name_the_admission_rule_admits_is_left_out_with_the_exact_slugs(self):
+        worktree_paths = [WORKTREE_PATH, self._DEEP_WORKTREE_PATH]
+        ancestor_scope = ancestor_scope_for(worktree_paths)
+        slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
+
+        names = scope._ancestor_filtered_names(ancestor_scope, slugs)
+
+        assert {self._UNLISTED_PARENT_SLUG, WORKTREE_SLUG, PARENT_SLUG} <= ancestor_scope.slugs
+        assert self._UNLISTED_PARENT_SLUG not in names
+        assert WORKTREE_SLUG not in names
+        assert PARENT_SLUG in names
+
+    def test_no_ancestor_scope_leaves_no_name_to_filter(self):
+        assert scope._ancestor_filtered_names(None, [WORKTREE_SLUG]) == frozenset()
+
+
 class TestResolveProjectScopeAncestorOptIn:
     @staticmethod
     def _args() -> argparse.Namespace:
@@ -333,7 +355,7 @@ class TestResolveProjectScopeAncestorOptIn:
         _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [_turn(WORKTREE_PATH, text="mine")])
         _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
         sessions, _label = scope._resolve_project_scope(
-            self._args(), "cost", roots=[tmp_path], include_removed_worktrees=True, include_ancestor_sessions=True,
+            self._args(), "cost", roots=[tmp_path], include_ancestor_sessions=True,
         )
         assert sorted(jsonl.name for jsonl, _records in sessions) == ["r.jsonl", "s.jsonl"]
 

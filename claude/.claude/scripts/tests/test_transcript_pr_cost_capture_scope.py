@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cli, pr_cost, pr_cost_ledger, review_rounds, scope
 
-from ._gh_lookup_helpers import _branches_asked, _lookup_failure_line_start
+from ._gh_lookup_helpers import _NOT_FOUND_KIND, _branches_asked, _lookup_failure_line_start
 from ._pr_cost_helpers import (
     _EMPTY_SCOPE_RESCOPE_HINT,
     _GLOB_RESCOPE_HINT,
@@ -322,7 +322,6 @@ class TestCaptureScopeOfARecordRun:
         assert row["earliest_surviving_activity_at"] == _IN_REPO_FIRST_TURN_ISO
         assert len(spy.scope_calls) == 2
         assert [call["this_repo"] for call in spy.scope_calls] == [True, True]
-        assert [call["include_removed_worktrees"] for call in spy.scope_calls] == [True, True]
         assert _empty_scope_line() not in capsys.readouterr().err
 
     @pytest.mark.parametrize("projects_glob", [
@@ -723,7 +722,7 @@ class TestBranchNamesAndPrTargetsOfALookup:
 
         assert exc_info.value.code == 1
         err_lines = capsys.readouterr().err.splitlines()
-        line_start = _lookup_failure_line_start("pr-cost", "(not_found)", pr_number=999)
+        line_start = _lookup_failure_line_start("pr-cost", _NOT_FOUND_KIND, pr_number=999)
         assert any(line.startswith(line_start) for line in err_lines)
         assert _branches_asked(call_log) == []
         assert not _ledger_path_of(root).exists()

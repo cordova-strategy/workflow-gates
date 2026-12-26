@@ -294,6 +294,42 @@ def cmd_cost(args: argparse.Namespace) -> None:
     _cost_report(args, datetime.now(UTC).date(), roots)
 
 
+def _admitted_scope_holds_a_sidechain_turn(args: argparse.Namespace, roots: Sequence[Path] | None) -> bool:
+    """The subagent-format canary is sound only over every admitted session: a branch whose dispatches a hook denied
+    holds a spawn and no subagent turn.
+    Tests raw records, because every dedup path fires the per-run usage canary and the NOTICE lines on each session it reads.
+    """
+    session_iter, _scope_label = scope._resolve_project_scope(args, "cost", include_subagents=True, roots=roots)
+    for _jsonl, records in session_iter:
+        for rec in records:
+            if isinstance(rec, dict) and rec.get("type") == "assistant" and bool(rec.get("isSidechain")):
+                return True
+    return False
+
+
+def _prefilter_skipped_a_usage_turn(
+    args: argparse.Namespace, roots: Sequence[Path] | None, branch_names: set[str] | None,
+) -> bool:
+    """Whether the branch prefilter skipped a session holding a usage-bearing assistant turn.
+
+    The `NO PRICED TURNS` notice needs to know the `--branches` filter left a turn out, and a session skipped
+    unparsed cannot say so.
+    Every such turn is outside the filter, because no `gitBranch` field of the session holds a filtered name.
+    """
+    prefilter = corpus._branch_prefilter(branch_names)
+    if prefilter is None:
+        return False
+    session_iter, _scope_label = scope._resolve_project_scope(
+        args, "cost", include_subagents=True, roots=roots, include_ancestor_sessions=True,
+    )
+    return any(
+        isinstance(rec, dict) and rec.get("type") == "assistant" and (rec.get("message") or {}).get("usage")
+        for jsonl, records in session_iter
+        if not prefilter.may_carry(jsonl, True)
+        for rec in records
+    )
+
+
 def _accumulate_per_account_turn(
     account_totals: dict, dollars_by_class: dict[str, float], token_counts: dict[str, int],
     turn_total: float, model: str,
@@ -643,11 +679,17 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     since_label = since_raw or ""
     branch_filter = scope._branch_filter(args)
 
+    # Only --summary without --since prefilters: the full report's exclusions table
+    # and the --since coverage warning read every session.
+    prefilter_names = branch_filter if summary_mode and since_ts is None else None
+    prefilter_active = corpus._branch_prefilter(prefilter_names) is not None
+
     # _resolve_project_scope's fail-closed --this-repo check runs before
     # _build_redact_map's full-corpus disk scan, so an out-of-repo failure
     # exits without paying for that scan.
     session_iter, scope_label = scope._resolve_project_scope(
-        args, "cost", include_subagents=True, roots=roots, include_ancestor_sessions=True,
+        args, "cost", include_subagents=True, roots=roots, branch_prefilter=prefilter_names,
+        include_ancestor_sessions=True,
     )
 
     # Resolved once, outside the per-session loop below — _root_index_for_path
@@ -715,11 +757,10 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
                 )
 
     # --summary skips the redact map and the per-project-dir-count scope
-    # header ("this repo (N project dirs)") -- that count comes from `git
-    # worktree list` (this repo's own local worktrees), not account
-    # identity; the input that IS identity-keyed under --summary, a raw
-    # --projects value, is already refused above. Its own scope block below
-    # reports total_transcripts_scanned instead.
+    # header ("this repo (N project dirs: ...)"). That count is listed from
+    # the resolved roots' project directories. The input that IS identity-keyed
+    # under --summary, a raw --projects value, is already refused above. Its own
+    # scope block below reports total_transcripts_scanned instead.
     redact_map: dict[redaction._RedactMapKey, str] = {}
     if not summary_mode:
         redact_map = redaction._build_redact_map(roots) if redact else {}
@@ -787,9 +828,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     total_sidechain_turns = 0
     # The cwd filter can drop a session's subagent turns and keep its spawns, which is the drift signature, so a
     # session read under it feeds neither counter.
-    cwd_filtered_names = (
-        ancestor_scope.filtered_names(this_repo_slugs or ()) if ancestor_scope is not None else frozenset()
-    )
+    cwd_filtered_names = scope._ancestor_filtered_names(ancestor_scope, this_repo_slugs or ())
     # Keyed on (root_index_or_None, project_family) — see _project_family.
     project_totals: dict[tuple[int | None, str], float] = defaultdict(float)
     # One representative raw scoped_label per project_totals key, for redact
@@ -945,7 +984,13 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
                     if current_repr is None or _raw_label_part(scoped_label) < _raw_label_part(current_repr):
                         project_repr_label[project_key] = scoped_label
 
-    pricing._warn_if_subagent_format_drift(total_spawns, total_sidechain_turns)
+    if not (
+        prefilter_active
+        and total_spawns > 0
+        and total_sidechain_turns == 0
+        and _admitted_scope_holds_a_sidechain_turn(args, roots)
+    ):
+        pricing._warn_if_subagent_format_drift(total_spawns, total_sidechain_turns)
 
     if since_ts is not None:
         for ordinal in sorted(root_earliest_ts.keys() | archived_dated_ordinals):
@@ -1080,7 +1125,9 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     _print_excluded_spend_banner(unpriced_tokens, total_unpriced_tokens, markdown=summary_mode, share_only=share_only)
 
     # These two lines go into a public PR body, so they name no branch and no count.
-    if summary_mode and priced_turn_count == 0 and excluded_turns_by_branch:
+    if summary_mode and priced_turn_count == 0 and (
+        excluded_turns_by_branch or (prefilter_active and _prefilter_skipped_a_usage_turn(args, roots, prefilter_names))
+    ):
         print(
             "\nNO PRICED TURNS — the branch filter left turns out and none of the remaining turns was priced, so"
             " the zero totals below do not show that this work cost nothing, and any zero review-round or"
@@ -1343,8 +1390,9 @@ def _add_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--by-project", action="store_true",
         help=(
             "Add a per-project cost breakdown, keyed on (account root, project family)."
-            " Composes with --projects and --this-repo; one repo's own worktrees"
-            " collapse into a single row instead of fragmenting per branch."
+            " Composes with --projects and --this-repo; project dirs that differ only by a"
+            " --claude-worktrees-<branch> suffix collapse into a single row instead of"
+            " fragmenting per branch."
         ),
     )
     p_cost.add_argument(

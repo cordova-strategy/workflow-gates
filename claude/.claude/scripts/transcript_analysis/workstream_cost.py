@@ -53,8 +53,7 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
     last-activity age to sort by and is silently omitted from that listing.
     It pins one gh repo identity the same way pr-cost pins one
     (_resolve_pinned_gh_repo, from this invocation's own git remote).
-    With --check-pr-status, which needs --this-repo, the scope also reads
-    removed worktrees, so every printed figure covers them.
+    --check-pr-status needs --this-repo, which reads removed worktrees too.
     """
     check_pr_status = bool(getattr(args, "check_pr_status", False))
     if check_pr_status and not getattr(args, "this_repo", False):
@@ -67,7 +66,7 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
 
     roots = scope.resolve_scan_roots(args)
     session_iter, scope_label = scope._resolve_project_scope(
-        args, "workstream-cost", include_subagents=True, roots=roots, include_removed_worktrees=check_pr_status,
+        args, "workstream-cost", include_subagents=True, roots=roots,
     )
     scope.print_resolved_scope("workstream-cost", scope_label, roots)
 
@@ -120,13 +119,7 @@ def _add_workstream_cost_subparser(subparsers: argparse._SubParsersAction) -> No
             " with no merged or closed PR, those whose only PR is still open included."
         ),
     )
-    scope._add_project_scope_args(
-        p_workstream_cost,
-        this_repo_help=(
-            "Scope to this repo's own worktrees. With --check-pr-status, removed worktrees and every project directory"
-            " under the main checkout's .claude/worktrees/ are read too (see docs/transcript-analysis.md)."
-        ),
-    )
+    scope._add_project_scope_args(p_workstream_cost)
     p_workstream_cost.add_argument(
         "--check-pr-status", action="store_true",
         help=(

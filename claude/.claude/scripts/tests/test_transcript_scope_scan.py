@@ -1,4 +1,4 @@
-"""scope.py's scan-traversal, scan-gap, glob-selection and removed-worktree-slug classes."""
+"""scope.py's scan-traversal, scan-gap, glob-selection and branch-prefilter-gap (`TestBranchPrefilterGaps`) classes."""
 import argparse
 import errno
 import os
@@ -8,8 +8,7 @@ from collections import Counter
 import pytest
 from transcript_analysis import corpus, scope
 
-from ._transcript_archive_helpers import removed_worktrees_scope_label
-from .conftest import _asst, _write_cost_root, _write_jsonl, _write_subagent_jsonl
+from .conftest import _asst, _write_jsonl
 
 
 class TestScanRootTranscripts:
@@ -26,6 +25,18 @@ class TestScanRootTranscripts:
         root = tmp_path / "locked"
         root.mkdir()
         os.chmod(root, 0o000)
+        try:
+            with pytest.raises(PermissionError):
+                scope._scan_root_transcripts(root, "*")
+        finally:
+            os.chmod(root, 0o755)
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
+    def test_searchable_but_unlistable_root_raises_permission_error(self, tmp_path):
+        """A probe regressed to X_OK only would return (0, 0) for this root instead of raising."""
+        root = tmp_path / "locked"
+        root.mkdir()
+        os.chmod(root, 0o311)  # searchable and writable, but not listable
         try:
             with pytest.raises(PermissionError):
                 scope._scan_root_transcripts(root, "*")
@@ -109,7 +120,7 @@ class TestScanRootTranscripts:
     def test_project_dir_symlinked_outside_the_root_is_counted(self, tmp_path, mode):
         """Only a '..' in the raw glob is rejected. With a single scan root,
         a project directory symlinked to a readable location outside `root`
-        stays in scope, in both the glob and the exact-slug branch, matching
+        stays in scope, in both the glob and the slug-admission branch, matching
         iter_sessions. Multi-root consumers that attribute each session to a
         root do not tolerate it (see the pooled-layer tests in
         test_transcript_review_rounds.py)."""
@@ -327,9 +338,9 @@ class TestScanGapCounter:
     def test_iter_scoped_sessions_symlink_loop_is_skipped_without_raising(self, tmp_path):
         """The slug-matched sibling of
         test_project_dir_symlink_loop_without_scan_gaps_is_skipped_without_raising:
-        _iter_scoped_sessions selects project dirs by exact slug match rather
-        than glob, but shares _dedup_new_project_dirs, so a symlink-loop
-        project dir is skipped there too."""
+        _iter_scoped_sessions selects project dirs by the --this-repo admission
+        rule rather than a glob, but shares _dedup_new_project_dirs, so a
+        symlink-loop project dir is skipped there too."""
         root = tmp_path / "acct-a"
         root.mkdir(parents=True)
         loop_link = root / "-repo-loop"
@@ -411,8 +422,8 @@ class TestScanGapCounter:
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_iter_scoped_sessions_unreadable_project_dir_records_project_dir_gap(self, tmp_path):
         """The structural sibling of the project-dir test above: _iter_scoped_sessions
-        selects project dirs by exact slug match rather than glob, but shares
-        _iter_project_dir_sessions."""
+        selects project dirs by the --this-repo admission rule rather than a glob,
+        but shares _iter_project_dir_sessions."""
         root = tmp_path / "acct-a"
         proj_open = root / "-repo-open"
         proj_open.mkdir(parents=True)
@@ -774,196 +785,27 @@ class TestGlobScopedSessionsSelection:
         assert non_transcript not in every_project_paths
 
 
-class TestRemovedWorktreeSlugs:
-    """_with_removed_worktree_slugs and _resolve_project_scope's include_removed_worktrees keyword. Worktree slugs are
-    built with scope._path_to_project_slug so no test hand-types the worktree infix. The sibling-fork and unrelated
-    names are hand-built because no worktree path produces them."""
-
-    _MAIN_SLUG = scope._path_to_project_slug("/home/user/repo")
-    # A live worktree outside the main checkout's .claude/worktrees/ directory.
-    _LIVE_ELSEWHERE_SLUG = scope._path_to_project_slug("/home/user/elsewhere/feature")
-    _REMOVED_SLUG = scope._path_to_project_slug("/home/user/repo/.claude/worktrees/gone")
-    _OTHER_REMOVED_SLUG = scope._path_to_project_slug("/home/user/repo/.claude/worktrees/also-gone")
-    # A live worktree under the main checkout's .claude/worktrees/ directory.
-    _LIVE_UNDER_PREFIX_SLUG = scope._path_to_project_slug("/home/user/repo/.claude/worktrees/live")
-    _LIVE_SLUGS = [_MAIN_SLUG, _LIVE_UNDER_PREFIX_SLUG, _LIVE_ELSEWHERE_SLUG]
-
-    _SESSION_RECORDS = [_asst("claude-sonnet-4-6", branch="feat")]
-
-    def _repo_args(self, monkeypatch):
-        def stub_repo_scoped_project_slugs(command_label: str = "skill-invocation") -> list[str]:
-            return list(self._LIVE_SLUGS)
-
-        monkeypatch.setattr(scope, "_repo_scoped_project_slugs", stub_repo_scoped_project_slugs)
-        return argparse.Namespace(this_repo=True, projects=None)
-
-    def _scoped_dir_names(self, sessions):
-        return {jsonl.parent.name for jsonl, _records in sessions}
-
-    def test_live_slugs_stay_first_and_only_prefixed_names_are_added_without_duplicates(self):
-        bare_prefix = scope._path_to_project_slug("/home/user/repo/.claude/worktrees/")
-        sibling_fork = self._MAIN_SLUG + "-fork"
-        # Nested under a live worktree that is not the main checkout: only the main worktree's prefix widens the scope.
-        under_non_main_live = scope._path_to_project_slug("/home/user/elsewhere/feature/.claude/worktrees/nested")
-        # The same repository checked out under another root: the prefix appears, but not at the start.
-        other_root_copy = "-mnt-backup" + self._REMOVED_SLUG
-        names = [
-            self._MAIN_SLUG, self._LIVE_UNDER_PREFIX_SLUG, self._LIVE_ELSEWHERE_SLUG,
-            self._REMOVED_SLUG, self._REMOVED_SLUG, bare_prefix, sibling_fork, under_non_main_live,
-            other_root_copy,
-        ]
-
-        slugs = scope._with_removed_worktree_slugs(self._LIVE_SLUGS, names)
-
-        assert slugs == [*self._LIVE_SLUGS, self._REMOVED_SLUG]
-
-    def test_include_removed_worktrees_reads_only_the_root_it_is_given(
-        self, tmp_path, monkeypatch,
-    ):
-        for slug in (*self._LIVE_SLUGS, self._REMOVED_SLUG, "-home-user-unrelated"):
-            first_root = _write_cost_root(tmp_path, "first/projects", slug, "sess", self._SESSION_RECORDS)
-        second_root = _write_cost_root(
-            tmp_path, "second/projects", self._OTHER_REMOVED_SLUG, "sess", self._SESSION_RECORDS,
-        )
-        args = self._repo_args(monkeypatch)
-
-        first_sessions, first_label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[first_root], include_removed_worktrees=True,
-        )
-        first_paths = sorted(jsonl for jsonl, _records in first_sessions)
-        live_slugs_after_first = list(args._this_repo_slugs)
-        second_sessions, second_label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[second_root], include_removed_worktrees=True,
-        )
-        second_dir_names = self._scoped_dir_names(second_sessions)
-
-        assert first_paths == sorted(
-            first_root / slug / "sess.jsonl" for slug in (*self._LIVE_SLUGS, self._REMOVED_SLUG)
-        )
-        assert live_slugs_after_first == self._LIVE_SLUGS
-        assert first_label == removed_worktrees_scope_label(4)
-        assert second_dir_names == {self._OTHER_REMOVED_SLUG}
-        assert second_label == removed_worktrees_scope_label(1)
-
-    def test_without_the_keyword_only_the_live_directories_are_read(self, tmp_path, monkeypatch):
-        for slug in (*self._LIVE_SLUGS, self._REMOVED_SLUG):
-            root = _write_cost_root(tmp_path, "projects", slug, "sess", self._SESSION_RECORDS)
-        args = self._repo_args(monkeypatch)
-
-        sessions, label = scope._resolve_project_scope(args, "pr-cost", roots=[root])
-
-        assert self._scoped_dir_names(sessions) == set(self._LIVE_SLUGS)
-        assert label == "this repo (3 project dirs)"
-
-    @pytest.mark.parametrize("include_subagents", [True, False])
-    def test_include_removed_worktrees_forwards_include_subagents_to_live_and_removed_directories(
-        self, tmp_path, monkeypatch, include_subagents,
-    ):
-        for slug in (self._MAIN_SLUG, self._REMOVED_SLUG):
-            root = _write_cost_root(tmp_path, "projects", slug, "sess", self._SESSION_RECORDS)
-            _write_subagent_jsonl(root / slug, "sess", "agent", [_asst("claude-haiku-4-5", sidechain=True)])
-        args = self._repo_args(monkeypatch)
-
-        sessions, _label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[root], include_subagents=include_subagents, include_removed_worktrees=True,
-        )
-
-        dir_names_with_subagent_records = {
-            jsonl.parent.name for jsonl, records in sessions if any(record["isSidechain"] for record in records)
-        }
-        assert dir_names_with_subagent_records == ({self._MAIN_SLUG, self._REMOVED_SLUG} if include_subagents else set())
-
-    def test_include_removed_worktrees_unions_every_root_and_counts_root_directory_pairs(
-        self, tmp_path, monkeypatch,
-    ):
-        first_root = _write_cost_root(tmp_path, "first/projects", self._MAIN_SLUG, "sess", self._SESSION_RECORDS)
-        _write_cost_root(tmp_path, "second/projects", self._MAIN_SLUG, "sess", self._SESSION_RECORDS)
-        second_root = _write_cost_root(
-            tmp_path, "second/projects", self._REMOVED_SLUG, "sess", self._SESSION_RECORDS,
-        )
-        args = self._repo_args(monkeypatch)
-
-        sessions, label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[first_root, second_root], include_removed_worktrees=True,
-        )
-
-        assert {jsonl for jsonl, _records in sessions} == {
-            first_root / self._MAIN_SLUG / "sess.jsonl",
-            second_root / self._MAIN_SLUG / "sess.jsonl",
-            second_root / self._REMOVED_SLUG / "sess.jsonl",
-        }
-        assert label == removed_worktrees_scope_label(3)
-
-    @pytest.mark.parametrize(
-        ("projects_glob", "expected_dir_names"),
-        [("*", {_MAIN_SLUG, _REMOVED_SLUG, "-home-user-unrelated"}), (_MAIN_SLUG, {_MAIN_SLUG})],
-    )
-    def test_the_keyword_does_not_change_the_glob_arm(self, tmp_path, projects_glob, expected_dir_names):
-        for slug in (self._MAIN_SLUG, self._REMOVED_SLUG, "-home-user-unrelated"):
-            root = _write_cost_root(tmp_path, "projects", slug, "sess", self._SESSION_RECORDS)
-        args = argparse.Namespace(this_repo=False, projects=projects_glob)
-
-        plain_sessions, plain_label = scope._resolve_project_scope(args, "pr-cost", roots=[root])
-        keyword_sessions, keyword_label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[root], include_removed_worktrees=True,
-        )
-
-        keyword_paths = [jsonl for jsonl, _records in keyword_sessions]
-        assert keyword_paths == [jsonl for jsonl, _records in plain_sessions]
-        assert {path.parent.name for path in keyword_paths} == expected_dir_names
-        assert keyword_label == plain_label == projects_glob
-
-    @pytest.fixture
-    def readable_and_sealed_roots(self, tmp_path):
-        for slug in (self._MAIN_SLUG, self._REMOVED_SLUG):
-            readable_root = _write_cost_root(tmp_path, "acct-a", slug, "sess", self._SESSION_RECORDS)
-        sealed_root = tmp_path / "acct-b"
-        sealed_root.mkdir()
-        os.chmod(sealed_root, 0o000)
-        try:
-            yield readable_root, sealed_root
-        finally:
-            os.chmod(sealed_root, 0o755)  # restore before tmp_path teardown
+class TestBranchPrefilterGaps:
+    """scope._iter_scoped_sessions with a branch prefilter: a skipped session is no scan gap."""
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
-    def test_an_unreadable_root_is_skipped_without_crash_or_path_leak(
-        self, readable_and_sealed_roots, monkeypatch, capsys,
-    ):
-        readable_root, sealed_root = readable_and_sealed_roots
-        args = self._repo_args(monkeypatch)
-
-        sessions, label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[readable_root, sealed_root], include_removed_worktrees=True,
-        )
-        dir_names = self._scoped_dir_names(sessions)
-
-        assert dir_names == {self._MAIN_SLUG, self._REMOVED_SLUG}
-        assert label == removed_worktrees_scope_label(2)
-        err = capsys.readouterr().err
-        assert "cannot scan" in err
-        assert "skipping" in err
-        assert str(sealed_root) not in err
-
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
-    def test_an_unreadable_root_records_one_root_level_gap(self, readable_and_sealed_roots, monkeypatch):
-        readable_root, sealed_root = readable_and_sealed_roots
-        args = self._repo_args(monkeypatch)
+    def test_a_skipped_session_records_no_gap_and_an_unreadable_one_still_does(self, tmp_path):
+        root = tmp_path / "acct-a"
+        proj = root / "-repo-main"
+        proj.mkdir(parents=True)
+        carried = proj / "carried.jsonl"
+        _write_jsonl(carried, [_asst("claude-sonnet-4-6", branch="feature-x")])
+        _write_jsonl(proj / "skipped.jsonl", [_asst("claude-sonnet-4-6", branch="other-branch")])
+        unreadable = proj / "unreadable.jsonl"
+        unreadable.write_text("{}\n")
+        os.chmod(unreadable, 0o000)
         scan_gaps = Counter()
+        try:
+            sessions = list(scope._iter_scoped_sessions(
+                ["-repo-main"], False, roots=[root], scan_gaps=scan_gaps, branch_prefilter={"feature-x"},
+            ))
+        finally:
+            os.chmod(unreadable, 0o644)
 
-        sessions, _label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[readable_root, sealed_root], scan_gaps=scan_gaps,
-            include_removed_worktrees=True,
-        )
-        list(sessions)
-
-        assert scan_gaps == Counter({scope._SCAN_GAP_ROOT: 1})
-
-    def test_a_missing_root_yields_nothing_without_raising(self, tmp_path, monkeypatch):
-        args = self._repo_args(monkeypatch)
-
-        sessions, label = scope._resolve_project_scope(
-            args, "pr-cost", roots=[tmp_path / "absent"], include_removed_worktrees=True,
-        )
-
-        assert list(sessions) == []
-        assert label == removed_worktrees_scope_label(0)
+        assert [jsonl for jsonl, _records in sessions] == [carried]
+        assert scan_gaps == Counter({scope._SCAN_GAP_SESSION_FILE: 1})

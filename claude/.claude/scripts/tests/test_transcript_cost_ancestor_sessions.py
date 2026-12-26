@@ -69,6 +69,27 @@ class TestCostSummaryAncestorDirectorySessions(_AncestorSessionCorpus):
         for identity in (PARENT_SLUG, FOREIGN_PATH, "mixed", "foreign-only"):
             assert identity not in out
 
+    def test_a_session_above_the_repo_on_no_listed_branch_warns_no_priced_turns_though_the_prefilter_skips_it(
+        self, capsys,
+    ):
+        """--summary with --branches and no --since turns the prefilter on, which skips this session unparsed."""
+        _write_session(self.parent_project_dir / "sess.jsonl", [_turn(WORKTREE_PATH, branch="other-branch")])
+
+        out = self._run(capsys)
+
+        assert _extract_md_grand_total(out) == pytest.approx(0.00)
+        assert _NO_PRICED_TURNS_MARKER in out
+
+    def test_a_session_above_the_repo_whose_turns_are_all_in_another_repo_warns_nothing_under_the_prefilter(
+        self, capsys,
+    ):
+        _write_session(self.parent_project_dir / "foreign-only.jsonl", [_turn(FOREIGN_PATH, branch="other-branch")])
+
+        out = self._run(capsys)
+
+        assert _extract_md_grand_total(out) == pytest.approx(0.00)
+        assert _NO_PRICED_TURNS_MARKER not in out
+
     def test_another_repos_branch_does_not_become_the_successor_of_this_repos_leading_main_turns(self, capsys):
         """Read unfiltered, `other-branch` would be the first branch the session enters and would take the `main`
         turn, leaving `feat` with $2.00."""

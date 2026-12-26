@@ -22,7 +22,7 @@ Intended outcome: a plan that inventories the seams and cross-references, weighs
 
 ## Approach
 
-Move each over-cap section of `code-review/SKILL.md` whole into a file under `code-review/parts/`, and keep a spine `SKILL.md` under the cap that holds the step order, the stopping gates and a prose map of the parts. A PostToolUse recorder credits a whole-file Read of a part to the context that made it. A bash-only PreToolUse gate denies a round's durable outputs until every file under `code-review/parts/` was read in that context since its last compaction: any `review-ledger.sh append`, and the closing marker write of each pass kind (`code-review`, `cumulative-review`, `review-pr`). For a payload the gate parses whose session and context ids pass validation, every deny is one a whole-file Read clears (M5). Phase 0 measures the unverified facts in two capped runs of an uncommitted probe kit and commits only its findings, phase 1 ships the mechanism inert, and phase 2 migrates `code-review`.
+Move each over-cap section of `code-review/SKILL.md` whole into a file under `code-review/parts/`, and keep a spine `SKILL.md` under the cap that holds the step order, the stopping gates and a prose map of the parts. A PostToolUse recorder credits a whole-file Read of a part to the context that made it. A bash-only PreToolUse gate denies a round's durable outputs until every file under `code-review/parts/` was read in that context since its last compaction: any `review-ledger.sh append`, and the closing marker write of each pass kind (`code-review`, `cumulative-review`, `review-pr`). For a payload the gate parses whose session and context ids pass validation, every deny is one a whole-file Read clears (M5). Phase 0 measured the unverified facts, among them that a re-Read after an automatic compaction returned the whole file, and committed only its findings (M9). Phase 1 ships the mechanism inert, and phase 2 migrates `code-review`.
 
 **What "force" means here.** No mechanism can make an agent read before it acts, because a hook fires only on an action the agent takes (G3). This design gates the actions every completed `code-review` round takes to have any effect: a ledger row, and its pass kind's closing marker (row 43). A skipped read costs a denied action and a redo, never a silent pass. A round that ends before either action is ungated (row 44). It writes no closing marker, so for a staged pass `require-code-review.sh` still blocks its commit. The spine's Record review completion step says a round that reaches it ends with an append, so a round that skipped the parts meets the gate there.
 
@@ -92,7 +92,7 @@ Each was judged against the two requirements on the `Ask:` line: no prose delete
   - *Hooks declared in `code-review`'s frontmatter.* Scoped to the skill's lifetime, so no stow consumer's Bash calls pay for them outside a round. Rejected: a gated command can run in a context that never loaded the skill, where such a hook does not exist. With routing on, the main session's `Skill(code-review)` call is denied (row 9), and after an orchestrator `HALT:` the main session logs the engineer's answer as a ledger row before running `/code-review` inline (row 56). That append would pass ungated, a silent skip (row 5).
   - *Flat per-name siblings beside `SKILL.md`, the `ROUTING.md` precedent.* Rejected: each name needs hand entries in three places (row 23), while one `parts/` pattern covers every later skill.
   - *Registering the gate with a `settings.json` `if` on the two script names.* It would spare non-matching Bash calls the `_lib.sh` cost, and a gate that cannot start would block only those calls. Rejected: whether the harness's `if` matching catches the `cd`-led, chained and wrapper shapes the gate's own matcher handles is unverified (row 64), and a miss is a silent skip. M10's rollback order covers the start-failure risk instead.
-  - *A bounded deny that allows after repeated denials.* Rejected by the engineer (row 42). M5 instead makes every deny on a payload with valid ids clearable, and phase 0 checks that real ids pass validation (M9).
+  - *A bounded deny that allows after repeated denials.* Rejected by the engineer (row 42). M5 instead makes every deny on a payload with valid ids clearable, and every id phase 0 logged passed validation (rows 167, 168).
   - *Allowing a payload with an unusable id, as `require-routing-read.sh` does.* Rejected (M5).
   - *Delivering the parts' text in the deny reason instead of asking for a Read.* It would need no recorder. Rejected as the delivery channel: a deny fires at the round's terminal action (row 43), after the decisions the parts inform, so a round that skipped the Read would get the text only at its end (row 120).
   - *A per-action table in the spine, so each action requires only the parts that govern it.* Rejected by the engineer for the fixed gate (row 130).
@@ -107,18 +107,19 @@ Each was judged against the two requirements on the `Ask:` line: no prose delete
   - Give a file past 100 lines a table of contents, because Claude may read it partially.
 
 **After a compaction mid-review.** The spine tells the agent to Read every part again before continuing, while it stays in the pool (G1). The manual pool is about three times the automatic one, so a spine drop is chiefly an auto-compaction case.
-- For a main context, the repo's existing compact block already tells the agent to re-read the `SKILL.md` of each loaded skill whose step it continues, and lists that path, whether or not the spine stayed in the pool (rows 149, 164). The spine then points at the parts. A subagent's own compaction is not reached by that block, which is built from the main transcript alone, and no run has measured that case (row 164).
+- For a main context, the repo's existing compact block already tells the agent to re-read the `SKILL.md` of each loaded skill whose step it continues, and lists that path, whether or not the spine stayed in the pool (rows 149, 164). The spine then points at the parts. A subagent's own compaction fires the event that block's hook runs on (row 167), and the hook tests only the event's source (`restore-session-state-on-compact.sh:35`). The block is built from the main transcript alone, and whether it reaches the subagent is unmeasured (row 164).
 - M3 clears the compacted context's credit, so that context's next gated action denies until every part is read again, naming the spine first (M4).
-- The deny reaches only a context whose credit the compaction cleared, and only at a gated action, after the decisions the parts inform. A failed clear, a compaction under Cursor, and a subagent's own compaction that no event names each leave credit standing. The gate then allows with neither the parts' nor the spine's text in context, and the gate header's known gaps list each case (M4).
-- A line in each part telling the agent to re-invoke a missing spine was set aside. No part re-attached after a manual `/compact` on 2.1.353 (row 139), so after a compaction such a line is absent from context exactly when it would be needed. The deny's own spine line covers that case.
-- After a manual `/compact` on 2.1.353 a re-Read returned the whole file (row 139). Phase 0 measures the same after an automatic compaction, and which events clear credit (M9). Both are headless measurements, and an interactive session is assumed to behave alike (row 165).
+- The deny reaches only a context whose credit the compaction cleared, and only at a gated action, after the decisions the parts inform. A failed clear and a compaction under Cursor each leave credit standing. The gate then allows with neither the parts' nor the spine's text in context, and the gate header's known gaps list each case (M4).
+- A line in each part telling the agent to re-invoke a missing spine was set aside. A compaction can return a part as a path alone, as it did every file phase 0 measured. It returns at most five files (row 169). Such a line can therefore be absent from context exactly when it would be needed. The deny's own spine line covers that case.
+- On 2.1.353 a re-Read returned the whole file after a manual `/compact` and after an automatic compaction (row 167). Both are headless measurements, and an interactive session is assumed to behave alike (row 165).
 
 **What the move costs in context.** Token figures are estimates, characters divided by 4. Every part together comes to about 22,000, from row 26's unverified section counts, until Verification 15 measures the files.
 - A context's first round: today it loads the whole `SKILL.md` (A3 gives its size). Under A2 it loads the spine and reads every part before its first gated action, about the same, the round-cap and disposition parts included on a clean round. A routed round does this in its own fresh `review-orchestrator` context.
 - A later invocation in the same context, before any compaction: with unchanged content, today and A2 alike add a short already-loaded note (row 136). `/ready-for-review`'s cumulative pass and `/review-pr`'s pass add arguments a bare invocation lacks (row 145), and per the docs such a re-invocation appends the whole content again (G1). Today that is the whole skill. Under A2 it is the spine alone, because the parts stay credited. That saving rests on the docs and is unmeasured.
 - After each compaction a round continues past, A2 re-reads every part. Today the harness re-attaches the skill within the pool instead. A manual `/compact` on 2.1.353 kept a smaller over-cap skill whole (G2). Under auto-compaction the docs cut each skill to its first 5,000 tokens, or it drops from the pool (G1, G2), and either loses the text A2's re-read restores.
+- A compaction can also return up to five files (row 169). A part that comes back with its text is in context twice once the gate's re-Read runs. Whether any part comes back that way is unmeasured (row 176), so these figures leave it out.
 - So A2 trims a context's load only in the different-arguments case. Otherwise its gain is the pool, as A2's pros state.
-- A part's limit is `check-skill-length.sh`'s 19,000-character default arm, reused for parts (M6, row 23). It was derived for a skill's re-attach cut (G2), and no part re-attached after a manual `/compact` on 2.1.353 (row 139).
+- A part's limit is `check-skill-length.sh`'s 19,000-character default arm, reused for parts (M6, row 23). It was derived for a skill's re-attach cut (G2), not for a file's re-attach, which follows its own 5,000-token vendor limit (row 169).
 
 ### code-review's first-pass seams (phase 2)
 
@@ -137,7 +138,7 @@ The spine keeps:
 A new parts section after Step 0.5 names, in prose, each part file and the sections it holds, as the map of where each moved section now lives, and holds a round-order index.
 - The index lists every step of a round in execution order, one line each. Each entry names the file and heading that hold the step as a citation the citation test resolves: the part-qualified form (M2) for a part, `` `code-review/SKILL.md` § "<heading>" `` for a kept section.
 - Where execution order differs from file order, the index shows the execution order. Each disposition's ledger append lands before any fix dispatch and before findings persistence (`code-review/SKILL.md:441`). A round-cap CONSULT row lands before the denied spawn is retried (`:333`).
-- The index is the spine's one restatement of the parts' content, kept because the spine is the only text of the skill a compaction can re-attach (row 14).
+- The index is the spine's one restatement of the parts' content, kept because the spine is the only text of the skill the re-attach pool can return (row 14), and a compaction returns at most five of the eight parts as files (row 169).
 - A forbidden-action callout never leaves its section, and the spine's kept sections keep theirs.
 
 | Part, `parts/<NAME>.md` | Holds |
@@ -180,7 +181,7 @@ Only text a file boundary breaks changes, plus two added sentences:
   - `helpers.py`'s `change_type_table_rows` (`:257-259`) reads `CHANGE_TYPES.md`.
   - `evals/run_skill_evals.py`'s `extract_governing_rule` (`:870-905`) searches a skill's parts after its `SKILL.md` for a `DISPOSITION_RULE` anchor, and `evals/README.md` says so.
   - `test_hook_alignment.py:442-460` pins the round-cap heading in `ROUND_CAP.md`.
-- Citations of Step 0.1, Step 1, Output format and Record review completion stay. Phase 2 edits no record under `.claude/plans/` or `docs/design-decisions/` that predates this plan, and adds only the context-cost sizes to `gated-skill-parts.md`, which phase 1a creates (M6). The only edits to an older record there are phase 1b's dated supersession lines (M6).
+- Citations of Step 0.1, Step 1, Output format and Record review completion stay. Phase 2 edits no record under `.claude/plans/` or `docs/design-decisions/` that predates this plan, and adds only the context-cost sizes and Verification 13's re-Read result to `gated-skill-parts.md`, which phase 1a creates (M6). The only edits to an older record there are phase 1b's dated supersession lines (M6).
 - A test that reads a moved section reads the part that now holds it. `_skill_file("code-review")` keeps meaning the spine, so each test pins where its text lives.
 - CI coverage:
   - The citation test resolves skill-tree citations, parts included, once phase 1 lands (M6).
@@ -197,6 +198,7 @@ Only text a file boundary breaks changes, plus two added sentences:
   - Under a manual `/compact` it is about 72,000 to 76,000.
   - Re-invoking a skill with unchanged content adds only a short already-loaded note, and re-invoking a dropped skill returns its full body. Either moves the skill to most recent.
   - Unmeasured: the docs add that a re-invocation whose content differs, as changed arguments make it, appends the whole content again. `code-review`'s cumulative and `/review-pr` passes invoke it with arguments a bare invocation lacks (row 145).
+  - The pool figures assume 4 characters per token. That estimate ran about threefold low on phase 0's hexadecimal text, and the measured skills' content is unrecorded, so the figures' error is unknown. A3's rejection still holds on the docs' 25,000-token limit and on Cursor parity (rows 171, 178).
 
   Reason: vendor behavior, measured on 2.1.353 (row 136). The pool is quoted from the skills docs' "Skill content lifecycle" at `docs/design-decisions/skill-character-cap-for-compaction-reinjection.md:13` and restated at `:25`, `:39`. The re-invocation behavior is from the same docs section as this session read it. The note is also corroborated on the Skill-tool path, where a call on an already-loaded skill wrote no skill-load record (`docs/precompact-hook-behavior.md:149`).
 - G2. The per-skill cut is vendor behavior that can move. No mechanism here depends on a cut figure, because each holds under a pool drop (G1).
@@ -220,13 +222,11 @@ Only text a file boundary breaks changes, plus two added sentences:
 
   anchors: row4, row23, row130
 - **M3. Recorder, `claude/.claude/hooks/track-skill-part-reads.sh`.** `hook-class: informational`, and it always exits 0.
-  - PostToolUse, matcher Read. A pure-bash test of the raw payload for `/parts/` drops every other Read before `_lib.sh` or `jq` runs. That test sits above the bootstrap, so it stays bash-3.2-parseable.
-  - `python3 -I skill_parts.py record` runs under `_lib_capped` (row 47). It reads the payload on stdin as bytes, and `json.loads` decodes them itself, so the locale never decodes a part's non-ASCII text. It credits a Read only when all of these hold:
+  - PostToolUse, matcher Read. A pure-bash test of the raw payload for `/parts/` drops every other Read before `_lib.sh` or `jq` runs. That test sits above the bootstrap, so it stays bash-3.2-parseable. The recorder credits only a payload whose tool name is `Read`, its own filter beside the matcher.
+  - `python3 -I skill_parts.py record` runs under `_lib_capped` (row 47). It reads the payload on stdin as bytes, and `json.loads` decodes them itself, so the locale never decodes a part's non-ASCII text. It credits a Read only when both of these hold:
     - The path's last four components, split lexically, are `skills`, `<skill>`, `parts` and `<NAME>.md`. `<skill>` must be a safe path component and `<NAME>` must match M2's spelling whole. Because the split is lexical, a Read through a symlinked component, as the stow layout gives, credits.
-    - The read is whole by value, not by key presence: `offset` is absent or at most 1, and `limit` is absent or at least the file's line count. A Read with `limit` set does not credit when the recorder cannot read the file's line count.
-    - The response is not a recognized unchanged-file stub.
-      - An absent, empty, error or unrecognized response body still credits.
-      - The recognized stub is the shape phase 0 captures, or Verification 13's interactive re-Read shows (row 165). With no stub observed, the recorder has no stub check (M9).
+    - The read is whole by value, not by key presence: `offset` is absent or at most 1, and `limit` is absent or at least the file's line count. The line count is the file's newline count plus one, the Read tool's own `totalLines` (row 182), so a last line with no newline still counts. A Read with `limit` set does not credit when the recorder cannot read the file's line count.
+  - The recorder does not check the response body, so an absent, empty, error or unrecognized one still credits. It has no stub check, because phase 0 observed no unchanged-file stub (row 167). If Verification 13 or 21 shows one (row 165), the engineer decides whether the recorder gains a check, because refusing a stub after a compaction cleared the part's credit leaves a deny no Read clears (M5).
   - The credit is an empty file at `<config dir>/.skill-part-reads.d/<session_id>/<agent_id, or main>/<skill>/<NAME>.md`.
     - Both ids are validated as `_lib_valid_session_id_component` validates a session id, in bash and in Python.
     - An empty `agent_id` reads as absent, so its context is `main`, as the existing agent bars read it (row 67).
@@ -234,15 +234,15 @@ Only text a file boundary breaks changes, plus two added sentences:
   - Compact arm:
     - SessionStart, matcher `compact`, paired with a `.source == "compact"` self-filter as `restore-session-state-on-compact.sh:9` pairs its own.
     - `skill_parts.py clear` removes the credit of the context the event names, `main` when it carries no `agent_id`.
+    - `clear` looks under the `session_id` the event carries. In phase 0's one subagent compaction, a headless one, that id was the one on the subagent's Read events, so `clear` finds the subagent's credit (row 180).
     - A failed `clear`, on a refused symlink, a failed removal or a `_lib_capped` kill, leaves some or all of that context's credit in place. It does not fail toward denial, because that would need state the recorder does not keep.
     - The arm writes nothing to stdout (row 163).
-    - Phase 0 decides whether `clear` and `resume` join the matcher and the self-filter (M9). `resume` joins only if a resumed session keeps credit over a Read result its restored conversation lacks, the case row 88 assumes away (row 98).
-    - A subagent's own compaction that no `SessionStart(compact)` event names goes to the engineer (M9).
+    - Neither `clear` nor `resume` joins the matcher or the self-filter (row 167). `/clear` gave a new session id, which starts with no credit. The resumed session kept its id and still held its Read. Both were headless sessions, and an interactive one is assumed to behave alike (row 174).
   - Credit accumulates with no eviction: one directory per session and one per context, holding at most one empty file per part. The design record records this as accepted.
   - CLI: `record --config-dir=<dir> --session=<id> --context=<id or main>` takes the payload on stdin. `clear --config-dir=<dir> --session=<id> [--context=<id or main>]` removes only inside the validated session directory, and refuses a symlink at or under `<config dir>/.skill-part-reads.d` as the write does. The `=` form keeps an id starting with `-`, which the validator accepts (`_lib.sh:952`), from reading as a flag.
     - A subcommand that detects its own failure, a refused symlink included, logs one stderr line and exits 0. The hook logs one only when `_lib_capped` returns non-zero, beside any "Killed" line bash adds after a cap kill (`_lib.sh:126-128`).
 
-  anchors: row9, row10, row14, row16, row17, row47, row67, row88, row98, row163, row165
+  anchors: row9, row10, row14, row16, row17, row47, row67, row88, row98, row163, row165, row167, row174, row175, row180, row182
 - **M4. Gate, `claude/.claude/hooks/require-skill-part-read.sh`.** PreToolUse, matcher Bash, `hook-class: gate`, `tier-threat-model: cooperative`. It is bash only and starts no Python.
   - The tier follows `require-routing-read.sh` (row 31). Its header states the rationale one fact per sentence:
     - The gate guards a cooperative agent's skip.
@@ -252,9 +252,9 @@ Only text a file boundary breaks changes, plus two added sentences:
   - Registration: `"onFailure": "block"` and `"timeout": 20`, with the script ending in a column-0 unconditional `exit 0`, as a new gate must (row 70).
     - Under `onFailure`, a gate that times out blocks the call.
     - `timeout` is 20, the value `settings.json:267` and `:591` use. The gate's two capped `jq` calls hang for at most about 10 seconds together (`_lib.sh:39-40`), so 20 bounds only a hang elsewhere.
-    - If the harness enforces a configured value, which row 92 leaves unverified, the bound does not rest on its 600-second default. Phase 0's F shows only that the value outlasts an 11-second handler.
+    - If the harness enforces a configured value, which row 92 leaves unverified, the bound does not rest on its 600-second default. Phase 0 showed only that the value outlasts an 11-second handler (row 167).
   - The script sets `pipefail` before its `_lib.sh` bootstrap, as `block-gh-pr-merge.sh:34` does, because `_lib_split_fragments` reports a failed first `sed` stage only under it (`_lib.sh:2714-2715`).
-  - Order: the `_lib.sh` bootstrap, `_lib_parse_tool_input_or_deny` (row 46), a bash `case` that allows any command naming neither `marker.sh` nor `review-ledger.sh`, then the steps below in their order.
+  - Order: the `_lib.sh` bootstrap, `_lib_parse_tool_input_or_deny` (row 46), a filter that allows any tool name but `Bash`, as `require-code-review.sh:78` has (row 179), a bash `case` that allows any command naming neither `marker.sh` nor `review-ledger.sh`, then the steps below in their order.
   - Gated commands: a command is gated when any of four `_lib_command_invokes_tool_subcmd` calls, for `review-ledger.sh append` and for `marker.sh write` followed by `code-review`, `cumulative-review` or `review-pr`, returns 0. A status 2 with no 0 allows, because no Read could clear a deny there (M5). It logs `require-skill-part-read: command matcher failed (status 2); allowing`.
     - Every append is gated, whatever its target, disposition or flags, because the matcher compares only the words after the script name that are not flags (rows 45, 72). `review-ledger.sh` accepts no target but `code-review` (row 121), so the gate needs no target check.
     - Quoted or heredoc text in which `review-ledger.sh append` starts a fragment gates its command too (row 72). That costs a Read of the parts, never a skip.
@@ -283,6 +283,7 @@ Only text a file boundary breaks changes, plus two added sentences:
     | State | Result |
     |---|---|
     | On any Bash call: empty stdin, malformed JSON, non-object `tool_input`, `_lib.sh` missing, or a `jq` cap kill or missing `jq` binary during the parse | deny, as every gate (row 46; `_lib.sh:484`), naming neither the spine nor any part |
+    | The tool name is not `Bash` | allow |
     | The command names neither script, or every matcher call returns 1 | allow |
     | No matcher call returns 0, and at least one returns 2 | allow, one stderr line |
     | Config dir unresolvable | allow |
@@ -302,18 +303,25 @@ Only text a file boundary breaks changes, plus two added sentences:
     - A fork or nested session whose payload lacks `agent_id` and reads as main.
     - An agent that reads a part and ignores it.
     - The spine Read the deny asks for is not enforced: a context that has read every part passes with the spine unread.
-    - A credited Read may have returned no content, including a stub in a shape the recorder does not recognize.
+    - A credited Read may have returned no content, an unchanged-file stub included, because the recorder does not check the response body.
     - Credit files are writable by any agent through Write, Edit or Bash.
     - Credit keys on a path suffix, so a Read of a stale worktree copy or a scratch copy of a part credits.
     - Editing a part does not expire its credit.
     - Under Cursor, parent and subagent credit conflate (M8).
     - Under Cursor, credit survives a compaction (M8).
-    - Under Cursor, a ranged Read credits as whole, if phase 0 finds its payload indistinguishable from a whole-file one (M9).
-    - Under Claude Code, a ranged Read credits as whole, if phase 0 finds its payload carries neither `offset` nor `limit` (M9).
-    - A subagent's own compaction, if phase 0 finds no `SessionStart(compact)` event carrying its `agent_id` (M9).
+    - Under Cursor, a ranged Read credits as whole, because its payload carries neither `offset` nor `limit` (M8, row 168). The engineer accepted this gap (row 172).
+    - Under Cursor, neither this gate nor the recorder has been seen to receive its payload in a live host (M8, row 173). On the one host observed, one session's diagnostic hook and log give this evidence of a delivery that leaves an adapter entry with no payload (rows 170, 177):
+      - observed on `beforeSubmitPrompt`;
+      - inferred for `sessionStart` and for `preToolUse`, this gate's event;
+      - not established for `postToolUse`, the recorder's event.
+    - Under Cursor with no adapter installed, the gate allows every call, because the imported copy sees the tool name `Shell` (M8, row 179).
     - A compaction whose credit clear failed (M3).
-    - A Read result evicted from context without a compaction, which no hook event reports. Phase 0's G and the engineer's answer to it set which contexts and triggers this line names (M9). It always names a context larger than 200,000 tokens, Haiku 4.5's window and the largest G reaches (row 104).
-    - A forked session, which starts with no credit, whose first Read of a part its parent read returns a stub. Listed only if phase 0's E finds that stub and the engineer accepts it (M9). The deny's stop-and-report text is its exit.
+    - The compaction, `/clear`, resume and id behavior the gate rests on was measured in headless sessions only (row 174).
+    - A Read result evicted from context without a compaction, which no hook event reports. This item names the cases phase 0 did not measure:
+      - a trigger tied to idle time (M9's G);
+      - a context larger than 200,000 tokens (row 104);
+      - any Cursor context (row 168).
+    - A conversation rewound, or resumed from an earlier message, to a point before a part's Read, two harness features `.claude/plans/precompact-compaction-instructions.md:1036` names. The compact arm clears credit only on a compaction, so where the session id is kept, credit stands over text the context no longer holds. Whether either feature keeps the id or fires a `SessionStart` is unmeasured.
     - A harness that stops delivering PostToolUse Read events, or starts sending a `session_id` or non-empty `agent_id` that fails validation, or a recorder that cannot run, denies every gated action until fixed (M5).
   - Every stow consumer gets both hooks. Until phase 2 adds `code-review/parts/`, the gate allows everything. After it, every `review-ledger.sh append` and the three closing writes are gated.
   - The gate names `code-review`'s parts directory and its four actions in its own code. A later skill's plan edits the gate for that skill's parts and actions (row 132).
@@ -331,27 +339,29 @@ Only text a file boundary breaks changes, plus two added sentences:
     - A `no-match` fix's ADDRESS row costs main a read of every part. That is accepted: routing defaults off, and main's credit then covers every later row until its next compaction.
     - The `/ready-for-review` step-4 consult makes no CONSULT row (`code-review/SKILL.md:333`), so it reaches no gate.
 
-  anchors: row8, row9, row13, row31, row39, row43, row44, row45, row46, row55, row56, row57, row58, row65, row67, row70, row71, row72, row92, row95, row97, row104, row121, row129, row130, row131, row132, row136, row162
+  anchors: row8, row9, row13, row31, row39, row43, row44, row45, row46, row55, row56, row57, row58, row65, row67, row70, row71, row72, row92, row95, row104, row121, row129, row130, row131, row132, row136, row162, row167, row168, row170, row172, row173, row174, row175, row177, row179, row180
 - **M5. Liveness: for a parsed payload with valid ids, every deny is one a whole-file Read clears.** The kill switch left scope (row 37), and the gate gets no backstop that allows after repeated denials (row 42). Liveness comes from what the gate denies, not from a way out.
-  - The gate header carries this line: "For a payload the gate parses, with a valid session id and context id, the gate denies only when every named part exists and is readable, the credit directory is writable, and no symlink the recorder refuses lies on the path to a named part's credit file, so any whole-file Read the recorder observes clears it. The spine path the deny names first is advisory text, not a clear condition: the gate neither credits it nor checks it exists."
-  - M4's part skip, credit-directory allow and deny text, with M3's credit conditions, make that line hold.
+  - The gate header states two facts:
+    - for a payload the gate parses with valid session and context ids, every deny is one that a whole-file Read the recorder observes clears;
+    - the spine path a deny names first is advisory, because the gate neither credits the spine nor checks it exists.
+  - M4's part skip, credit-directory allow and deny text, with M3's credit conditions, make the first fact hold. The gate denies on such a payload only when every named part exists and is readable, the credit directory is writable, and no symlink the recorder refuses lies on the path to a named part's credit file.
   - An unparseable payload's deny, which no Read clears, is the one every gate makes (M4).
   - A gated command, with parts present, on a payload with an unusable id, denies, and no Read clears that deny. The engineer left this choice to the architect (row 65), and the reasons are these:
     - Credit grants an exception to a standing deny. The repo's gates of that shape withhold the exception on an unusable id, and only a gate whose state turns enforcement on allows (row 66).
     - An allow there would be a silent skip (row 5), noticed only through a stderr line.
-    - Phase 0 stops phase 1 if any real id fails the validator (M9). The deny then fires only after a harness change, which its stop-and-report text surfaces at once.
-  - Three of M4's known gaps leave a deny no Read clears. Each surfaces through a stop-and-report instruction: the unusable-id deny's text, or the uncredited-part deny's instruction to stop when a retry lists the same parts.
-    - A harness change, accepted by the decision above.
-    - The fork's stub, accepted only if the engineer accepts phase 0's E result (rows 94, 97; M9).
+    - Every id phase 0 logged passed the validator (rows 167, 168). That sample is headless Claude Code sessions with one subagent type, and one Cursor conversation (row 174). A harness change, or a kind of session or agent outside the sample, could still trip the deny, which its stop-and-report text surfaces at once.
+  - Three of M4's known gaps leave a deny no Read clears. Each surfaces through a stop-and-report instruction: the unusable-id deny's text, the uncredited-part deny's instruction to stop when a retry lists the same parts, or the Cursor shim's own deny text.
+    - A harness change, or an id from a kind of session or agent phase 0 did not sample, accepted by the decision above.
+    - A Cursor host that does not hand the adapter's entries their payloads (M8, row 173). With no `preToolUse` payload, the shim denies every Shell call before this gate runs. With no `postToolUse` payload, the recorder never credits.
     - A recorder that cannot run on a `python3` missing or below the README's floor, accepted because the hooks are unsupported there (`docs/hooks.md` § "Python version").
   - `docs/design-decisions/gated-skill-parts.md` carries a Liveness section, the one home of the recovery text. There is no `docs/hooks.md` deadlock-recovery entry and no config key (row 37). The section holds:
     - the decision and its reason;
-    - the symptom: a deny naming the same parts right after whole-file Reads in the same context, countable through the gate's `denials.py` label;
-    - the trigger to re-measure: a Claude Code or Cursor adapter version change re-runs the round-trip test, re-measures by the method `docs/skill-part-loading-behavior.md` records, and re-checks the unchanged-file stub text the recorder recognizes;
+    - the symptom: a deny naming the same parts right after whole-file Reads in the same context, countable through the gate's `denials.py` label. Under Cursor, a `payload-malformed` deny comes from the shim, not this gate, and points at payload delivery (M8);
+    - the trigger to re-measure: a Claude Code or Cursor adapter version change re-runs the round-trip test, re-measures by the method `docs/skill-part-loading-behavior.md` records, and re-checks for an unchanged-file stub. The round-trip test starts at the shim, so a Cursor change also needs a live check that both arms' events arrive;
     - human recovery: commit from a separate terminal, then pull the fix or revert the gate change in the checkout;
     - the reopen condition: revisit a bounded allow if the symptom is seen in real use.
 
-  anchors: row5, row16, row17, row37, row42, row65, row66, row67, row94, row97
+  anchors: row5, row16, row17, row37, row42, row65, row66, row67, row167, row168, row173, row174
 - **M6. Parts join every consumer of skill files, each through one pattern.**
   - `check-skill-length.sh`'s regex gains `^claude-skills/skills/[^/]+/parts/[^/]+\.md$`, which falls to the `*)` 19,000-character arm. The plugin ships no copy of that regex (row 59).
   - Skill review, so moving most of `code-review` into parts does not take it out of the behavioral-equivalence gate (row 24):
@@ -378,7 +388,7 @@ Only text a file boundary breaks changes, plus two added sentences:
   - Policy text (row 25):
     - `docs/skills.md` § "Skill architecture notes" is the one home for when a skill may use parts: only when the gate requires the part and the content cannot be shortened. The same edit makes these changes:
       - the `:176` bullet on co-located files names gated parts as a runtime role;
-      - `:177`'s "Shorten first, do not extract" becomes "shorten first; extract to a gated part only under the rule below";
+      - `:177`'s "Shorten first, do not extract" changes to say that shortening still comes first, and that extraction is allowed only to a gated part under this section's rule;
       - `:177`'s `#1686` clause points at the new design record instead;
       - the `:179` "last-resort exception" framing is retired.
     - `.claude/rules/skill-and-agent-self-review.md`, in one edit:
@@ -387,12 +397,18 @@ Only text a file boundary breaks changes, plus two added sentences:
       - `paths:` gains `claude-skills/skills/*/parts/*.md`.
     - `no-shared-skill-partials.md` gains one dated line in the "Superseded in part by" shape of its `:5` line, linking `gated-skill-parts.md`. It names the sentence it supersedes, paragraph 2's "Treat this as a last-resort exception … approaches the cap". Paragraph 2's "the correct first response to approaching it is to shorten the skill" still holds, so the line does not name it.
     - `skill-character-cap-for-compaction-reinjection.md` gains one dated line in the same shape, linking `docs/skill-part-loading-behavior.md` (row 144). Phase 1b writes it from phase 0's settled results, each scoped to the version and compaction trigger it was measured on:
-      - for `:41`'s open question, whether a manual and an automatic compaction re-attached a Read result, and whether a re-Read then returned the whole file (B).
-      - A result phase 0 left inconclusive, it names as unmeasured.
+      - For `:41`'s open question, a manual and an automatic compaction each re-attached a Read file by path alone (row 169), and a re-Read then returned the whole file (row 167).
+      - For `:41`'s clause that the context-window passage names only invoked skills, the same page also names files Claude has read or edited (`docs/handoff-nudge.md` § "Why each criterion").
+      - The line carries the size scope the new record below states, and names the re-attach of a file of 5,000 tokens or less as unmeasured (row 176).
       - It says it re-verifies none of the record's quoted docs, so their re-verify-by date stands.
     - A new record, `docs/design-decisions/gated-skill-parts.md`, holds:
       - the decision and its reasons;
       - a pointer to `docs/skill-part-loading-behavior.md` for the measurements behind the design (M9);
+      - the size scope of the re-attach measurement (rows 169, 176):
+        - a re-attach by path alone was seen only on files of about 18,000 characters, in contexts whose median rise for one whole-file Read was about 11,650 to 12,740 tokens. That figure is per context, not a count for each file;
+        - the vendor's page says a file over 5,000 tokens comes back as a path without its content, and does not say what happens to a smaller one (`docs/handoff-nudge.md` § "Why each criterion");
+        - no part's token size is known, so a part may come back as a path or with its text, and the gate asks for a re-Read either way;
+        - what a re-Read returns after a part came back with its text is unmeasured. Phase 2 replaces this with Verification 13's result if that check exercised the case;
       - the Liveness section (M5);
       - the rollback order (M10);
       - the accepted credit growth (M3);
@@ -401,24 +417,30 @@ Only text a file boundary breaks changes, plus two added sentences:
         - Before, a compaction re-attaches the skill within the pool or drops it. It states the docs' 5,000-token per-skill cut under auto-compaction as documented and unmeasured. Re-invoking the skill after a drop loads the whole body again.
         - After, the context reads the spine and every part before its first gated action. A later invocation adds the spine's note, or the spine again when its arguments differ, and no part is read again until the next compaction, after which every part is.
         - The move trims a context's load only in the different-arguments case. Otherwise it moves the text out of the skill re-attach pool, and each compaction a round continues past costs a re-read of the parts.
+        - A compaction may also return up to five parts with their text, which the re-read then puts in context twice. The record states this as possible and unmeasured (row 176).
       - the coverage of the spine-dropped path: the deny's spine line is checked as text only, and no test drives a compaction that drops the spine and watches an agent follow it.
   - One home per fact:
     - `docs/skills.md`: when a skill may use parts.
     - The rule file: a pointer to `docs/skills.md`.
     - The design record: the contents listed above.
     - `docs/skill-part-loading-behavior.md`: the measured harness behavior, the observed payload shapes and the method that re-measures them.
-    - The gate's header: its tier rationale, the liveness line, the fail posture and the known gaps.
+    - The gate's header: its tier rationale, M5's two liveness facts, the fail posture and the known gaps.
     - The recorder's header: its credit conditions and failure behavior.
     - `docs/hooks.md`: one entry per hook pointing at the design record, plus the tier row and counts.
     - `README.md`: one hook gate table row.
-    - `docs/cursor-adapter.md` § "Parity with Claude Code": the session-only keying, the compact gap, and the ranged-Read gap if phase 0 finds it.
+    - `docs/cursor-adapter.md` § "Parity with Claude Code":
+      - the session-only keying;
+      - the compact gap;
+      - the accepted ranged-Read gap (row 172);
+      - that neither arm has been seen to receive its payload in a live host, with the per-event evidence and its one-session source as M4's known gap gives them (rows 170, 173, 177);
+      - what each hook's imported copy does, and the Cursor builds the import's untranslated payload was observed on (rows 179, 181).
   - No durable text carries a plan label: no alternative or mechanism letter, ledger row number or phase number in a rule, doc, design record, hook header or comment.
 
-  anchors: row23, row24, row25, row36, row59, row60, row74, row144, row145
+  anchors: row23, row24, row25, row36, row59, row60, row74, row144, row145, row167, row169, row170, row172, row173, row176, row177, row179, row181
 - **M7. `code-review` migration,** as the seams section above states.
 
   anchors: row4, row26, row28, row33, row43, row53, row54
-- **M8. Cursor parity.** The recorder's Read arm and the gate's Bash arm ship as delivered Cursor arms, together or not at all (rows 40, 41). No delivered arm pairs a Read recorder with a Bash gate today (row 50), so the shim round trip below is new coverage, not a precedent.
+- **M8. Cursor parity.** The recorder's Read arm and the gate's Bash arm ship as delivered Cursor arms, together or not at all (rows 40, 41). "Delivered" means the adapter generates the arm and its tests run it, not that a live Cursor host was seen to hand it a payload (row 177). No delivered arm pairs a Read recorder with a Bash gate today (row 50), so the shim round trip below is new coverage, not a precedent.
   - The Cursor product is now named Grok Build, with its docs at docs.grok.com (row 138). This plan keeps the name Cursor, as the repo's adapter and parity files do.
   - Both arms key credit on the session only. Neither script joins `AGENT_KEYED_HOOK_SCRIPTS`, so the shim passes neither an `agent_id`, and a Cursor subagent's call carries its parent's session id (row 48). Both arms therefore resolve the context `main`, and parent and subagent credit conflate. The gate header and `docs/cursor-adapter.md` § "Parity with Claude Code" state it.
   - `AGENT_FIELD_READERS` in `test_cursor_adapter_gates_twin_runs.py` lists both scripts as not agent-keyed, as its tripwire requires of any hook naming `AGENT_ID` (row 49). `hook-shim.py` is listed in Critical files so a change the round trip proves necessary stays inside the file limit. The design needs none.
@@ -426,15 +448,34 @@ Only text a file boundary breaks changes, plus two added sentences:
   - The compact arm cannot ship yet (row 50). `.claude/rules/cursor-adapter-parity.md` raised that gap as an open decision, and the engineer chose to ship with the compact arm pending (row 34).
     - `parity-exceptions.json` lists only the compact registration, `SessionStart|compact|track-skill-part-reads.sh`, with reason `pending-phase` and phase `5b`, shaped like `restore-authorization-boundary-on-compact.sh`'s entry at `parity-exceptions.json:22`.
     - Until phase 5b delivers that arm, credit survives a compaction under Cursor, so a post-compaction Cursor session passes the gate on reads made before the boundary.
-    - Phase 0 can remove the exception (M9).
-    - The adapter maps Cursor's `preCompact` to `PreCompact` (row 138). Phase 0's Cursor step records whether it fires and with which ids, as input for the engineer on row 34's pending arm. Phase 1 does not change on it.
+    - Cursor's `preCompact`, which the adapter maps to `PreCompact` (row 138), fired on an on-demand summary with a manual trigger and the conversation and session ids (row 168). Whether an automatic summary fires it is unmeasured.
+    - The exception therefore stays, and phase 1 does not change. The result is input for the engineer on row 34's pending arm.
   - The round trip runs through the shim: a Cursor-shaped Read through the shim and the recorder, then a Cursor-shaped Shell call through the shim and the gate, for a main call and a marked subagent call. It asserts the documented conflation: a marked call's Read allows main's gated call, and the reverse.
-  - Phase 0's Cursor Read payloads, one whole-file and one ranged, give the shapes the fixture module's Cursor payloads copy (rows 51, 80).
-    - If the shim runs no recorder for a marked Read, or the recorder cannot read Cursor's whole-file payload as a whole-file Read, neither arm ships, and the gap returns to the engineer under `.claude/rules/cursor-adapter-parity.md`.
-    - If the ranged payload is indistinguishable from a whole-file one, the gate header and `docs/cursor-adapter.md` § "Parity with Claude Code" list it as a Cursor-only known gap.
+  - Phase 0's Cursor Read payloads, whole-file and ranged, give the shapes the fixture module's Cursor payloads copy (row 168).
+    - The whole-file payload carries a `file_path` and no `offset` or `limit`, so the recorder credits it, and it does not hold the arms back.
+    - If the shim runs no recorder for a marked Read, neither arm ships, and the gap returns to the engineer under `.claude/rules/cursor-adapter-parity.md`. Verification 10 checks this at the shim, on an invented payload, because no captured one carried `parent_agent_id` (row 168).
+    - The ranged payload differs from a whole-file one only by the `content_length` in its `tool_output`, so a ranged Read credits as whole. The gate header and `docs/cursor-adapter.md` § "Parity with Claude Code" list it as a Cursor-only known gap.
+    - The engineer accepted that gap (row 172). Two ways to close it stay open for a later change:
+      - The recorder compares `content_length` with the file's size and does not credit a smaller one. The probe file was ASCII, so the unit `content_length` counts for a part's non-ASCII text is unmeasured. A comparison in the wrong unit could refuse a whole-file Read, a deny no Read clears (M5).
+      - The recorder reads Cursor's `beforeReadFile` event, which the findings doc did not probe.
+  - On the observed Cursor host, a delivery that leaves an adapter entry with no payload was observed on `beforeSubmitPrompt` and inferred for `sessionStart` and `preToolUse`. For `postToolUse`, the recorder's event, it is not established (row 170). The engineer chose to ship both arms and to fix the adapter in its own PR (row 173), so no phase of this plan depends on that fix.
+    - `render_command` (`claude/.claude/scripts/cursor-adapter/cursor_adapter/hooks_json.py:165-183`) wraps every entry in the same guard, whose last command is not the shim. By one session's diagnostic hook and log (row 177), the host attaches the payload to the last command of the text it runs. On an event delivered that way, a gating entry denies and an informational one does nothing.
+    - The adapter's existing gates on the observed and inferred events already deny this way there, so on that evidence phase 1's gate adds no new failure.
+    - One fix to the guard covers both arms only if the host delivers `postToolUse` the same way. If a fix reaches `preToolUse` alone, the gate denies over a recorder that never credits, and the deny's stop-and-report instruction is the exit (M4).
+    - Verification 10 starts at the shim, so its pass does not show live delivery in Cursor. No step of this plan does. "Out of scope" states the live check the guard fix's own PR needs.
+    - Phase 1's and phase 2's PR bodies each say that neither arm has been seen live in Cursor, and name where the guard fix is tracked. Phase 2's leaves that out only if the guard fix's live check has passed by then.
+    - Phase 2's PR body also says that its merge turns this gate's denies on under Cursor wherever the host delivers `preToolUse`, and that a deny listing the same parts after whole-file Reads is the stop-and-report case (M4).
+  - Cursor's Claude Code import runs its own untranslated copy of each hook beside the adapter's entries, and a deny from either source wins (row 179).
+    - The gate's copy allows, because a native Shell payload's tool name is `Shell` and the gate filters on `Bash` (M4). The copy therefore adds no deny, and with no adapter installed the gate enforces nothing under Cursor. A later Cursor build that translates the payload would make the copy a second enforcing gate, and no test here would show it, so the parity entry names the builds observed (M6).
+    - The recorder's copy credits a native Read under the payload's `session_id` in bare `~/.claude`, while the adapter's entry credits under the id the shim passes in the routed config dir. The copy credits rather than declines (row 181):
+      - This departs from the adapter plan's rule that a further state writer on the import path goes to the engineer "with the same decline proposed for it" (`.claude/plans/cursor-adapter.md:924`). The two session writers decline because their records register a Cursor process in `sessions/`, state other hooks decide on.
+      - No gate decides on the copy's credit. The gate's copy allows before it looks for credit, and the adapter's gate looks under the shim's id in the routed config dir. Where the two ids and config dirs coincide, both entries credit the same Read.
+      - A decline would add a check to the recorder to suppress files nothing reads. `log-routing-read.sh`'s copy already writes the same way.
+      - The cost is one more session directory per Cursor conversation, under the accepted growth (M3).
+      - The gate matrix's raw-payload import arm sends the recorder a benign path it drops, so it does not exercise the credit write. The child-payload import arm sends the recorder's write trigger and allows the write without asserting it. Verification 9's untranslated case asserts it.
 
-  anchors: row29, row34, row35, row40, row41, row48, row49, row50, row51, row52, row80, row138
-- **M9. Phase 0 measures before phase 1 commits code.** It measures what changes a mechanism, and each gap the engineer asked to have measured, so they can accept or reject it with data (row 94):
+  anchors: row29, row34, row35, row40, row41, row48, row49, row50, row51, row52, row80, row138, row168, row170, row172, row173, row177, row179, row181
+- **M9. Phase 0 measures before phase 1 commits code.** Phase 0 is complete: its results and re-measurement method are in `docs/skill-part-loading-behavior.md`, and the procedure below is kept as the approved record. The procedure measures what changes a mechanism, and each gap the engineer asked to have measured, so they can accept or reject it with data (row 94):
   - text leaving a context without a compaction (G);
   - a forked session's first Read of a part (E's fork leg);
   - a resumed session's credit over its restored conversation (E's resume leg);
@@ -700,7 +741,7 @@ Only text a file boundary breaks changes, plus two added sentences:
       - the largest file seen re-attached whole and the extent of each partial re-attach;
       - the skill re-attach and Read measurements on 2.1.353 that rows 136 and 139 record, labeled as one unrepeated reading carried from the plan revision, apart from the manual Read results B and B2 re-took;
       - the observed shapes, taken from the diffed extraction: each payload's key paths and value types, the response shape of a whole, a ranged and a stubbed Read, and any stub text, for Claude Code and for Cursor's captured payloads.
-    - It copies no payload value. A value shown as an example, such as stub text, carries a placeholder for any path, id, email address or name.
+    - It copies no id, path, email address, person's name or returned text from a payload. A value shown as an example, such as stub text, carries a placeholder for any path, id, email address or name.
     - It carries no session id, raw record or spend figure.
     - It names each measurement by what it measures, never by a probe letter, a row number or a phase number (M6).
     - It is a file of its own rather than a section of phase 1's design record, so a phase 0 outcome that stops phase 1 still leaves the measurements on record. The design record points at it (M6).
@@ -725,6 +766,23 @@ Only text a file boundary breaks changes, plus two added sentences:
       - `preCompact`: *fired* when a `preCompact` file exists, with the ids and `trigger` it carries; *did not fire on an on-demand summary* when every witness holds and no such file exists.
       - The control and the post-summary Read: each returned all three nonces, a stub or no nonces. Each is read from the payload's returned text, or from the Read result the conversation shows when the payload carries none. A post-summary result that matches the control is not attributed to the summary.
       - With no on-demand summary, the summary results report inconclusive and need no re-run.
+  - Settled branches, one per probe, of the outcomes list that follows this one (rows 167, 168). The outcomes list is kept as the approved record. Where the two differ, as in its mentions of a stub M3 refuses, the settled branch and M3 to M8 govern:
+    - B: both arms are *content*, and the *tail* reading found a row in the preserved records, so M3 stands. The Claude Code ranged payload carries `offset` and `limit`, so no Claude Code ranged-Read gap is listed.
+    - B2: the re-Read returned the whole file. No probe observed a stub, so M3 has no stub check.
+    - C: the subagent's Read is logged with `agent_id`, its Bash ids match its Read's, and its Read of the parent-read file returned the whole file. Neither branch below fires.
+    - D: *scoped*, and the second `SUBPROBE.md` Read returned all three nonces, so M3 stands. The event's `session_id` is the one on the subagent's Reads (row 180).
+    - E's clear leg: a new session id, so no change, in a headless session (row 174).
+    - E's fork leg: a new session id and a whole-file Read, so the gate header and M5 name no fork gap.
+    - E's resume leg: the seed's id kept and its Read held, so row 88 stands and `resume` stays out of M3's matcher.
+    - F: *fits*, so M4's `timeout` stands.
+    - G: *none* for main and for the subagent, so M4's eviction line names only what G did not exercise.
+    - H: every logged id passed, in the sessions sampled (row 174), so M5's unusable-id deny stands.
+    - I: *intact*, so M3 stands.
+    - Cursor:
+      - The whole-file payload reads as a whole-file Read, so the Cursor arms ship (M8, row 173).
+      - The ranged payload lacks `offset` and `limit`. The engineer accepted the Cursor-only known gap this leaves (M8, row 172).
+      - `preCompact` *fired* on an on-demand summary, which the engineer gets with row 34's pending compact arm.
+      - The post-summary Read matched the control, so the gate header's Cursor compaction gap line gains nothing.
   - The results return to `plan-architect` as a plan revision before phase 1 starts. Outcomes:
     - Any probe still inconclusive after any re-run: the decision it feeds goes to the engineer before phase 1 starts.
     - B and B2:
@@ -778,11 +836,11 @@ Only text a file boundary breaks changes, plus two added sentences:
       - Its ranged payload is indistinguishable from a whole-file one: the Cursor-only known gap M8 names.
       - Its summary step, whatever its result: the engineer gets it with row 34's pending compact arm, and phase 1 does not change. A post-summary Read that returned no nonces, where the control returned all three, also goes into the gate header's Cursor compaction gap line, worded as observed after an on-demand summary.
 
-  anchors: row2, row3, row10, row15, row16, row17, row20, row26, row40, row41, row51, row61, row62, row68, row69, row70, row71, row78, row80, row81, row82, row83, row85, row86, row87, row88, row89, row90, row91, row92, row93, row94, row95, row96, row97, row98, row99, row100, row102, row104, row105, row109, row110, row112, row113, row114, row115, row116, row117, row118, row119, row120, row134, row135, row136, row138, row139, row146, row147, row150, row160, row161, row165
-- **M10. Order, sequencing and rollback.** Phase 0, then phase 1 (dispatch 1a, then 1b), then phase 2.
+  anchors: row2, row3, row10, row15, row16, row17, row20, row26, row40, row41, row51, row61, row62, row68, row69, row70, row71, row78, row80, row81, row82, row83, row85, row86, row87, row88, row89, row90, row91, row92, row93, row94, row95, row96, row97, row98, row99, row100, row102, row104, row105, row109, row110, row112, row113, row114, row115, row116, row117, row118, row119, row120, row134, row135, row136, row138, row139, row146, row147, row150, row160, row161, row165, row167, row168, row172, row173, row174, row175, row180
+- **M10. Order, sequencing and rollback.** Phase 0, then phase 1 (dispatch 1a, then 1b), then phase 2. Phase 0 is complete (M9), so phase 1 is next.
   - Every line number this plan cites was read at this branch's base, and `origin/main` has moved since (row 166). Each phase's dispatch re-resolves the cited line numbers it relies on at its own base before editing.
   - Phase 1 can merge alone: no `code-review/parts/` directory exists until phase 2, so the gate allows everything.
-  - Phase 1's CHANGELOG entry and phase 2's PR body each say to restart sessions after pulling. A running session may keep the hook set it started with until it restarts (`docs/hooks.md:303`), so forcing holds only for sessions started after phase 1.
+  - Phase 1's CHANGELOG entry and phase 2's PR body each say to restart sessions after pulling. A running session may keep the hook set it started with until it restarts (`docs/hooks.md:303`), so forcing holds only for sessions started after phase 1. Phase 1's entry also tells a Cursor user to run the adapter's `check` after the pull, and to quit Cursor, re-run `install` and relaunch when it reports the new registrations (`docs/cursor-adapter.md:60-62`).
   - Between phase 1's merge and phase 2's start, the engineer refreshes `skill-management` from a separate terminal, with the command the phase 1b PR body carries, then runs `/reload-plugins` or restarts, as `docs/hooks.md` § "Gate deadlock recovery" describes (row 63). Phase 2's session confirms the installed plugin is 6.1.0 before its first commit. The stowed half and the plugin half of the skill-review pathspec update separately, and phase 2's first commit is the first diff under `parts/`.
   - Phase 2 merges as one squash commit. Reverting that commit alone restores the prior behavior, because with no parts directory the gate allows everything, and phase 1 needs no revert.
   - Rollback order, recorded in the design record:
@@ -807,14 +865,14 @@ Only text a file boundary breaks changes, plus two added sentences:
 7. A typed `/code-review` makes no Skill tool call. [verified: `require-review-orchestrator-routing.sh:36-37`]
 8. `marker.sh` resolves its session by walking process ancestry, so a subagent's call is indistinguishable from its parent's. [verified: `enforce-marker-script-shape.sh:265-269`]
 9. With routing on, `code-review` rounds run inside the `review-orchestrator` subagent, which writes the marker. [verified: `review-orchestrator.md:16-19`, `:36-39`; `require-review-orchestrator-routing.sh:4-6`]
-10. PostToolUse fires for a subagent's Read, and its payload carries `agent_id`. [unverified: the vendor hooks reference says so, as quoted at `enforce-marker-script-shape.sh:90-93`; not run] Phase 0 probe C.
+10. PostToolUse fires for a subagent's Read, and its payload carries `agent_id`. [unverified: the vendor hooks reference says so, as quoted at `enforce-marker-script-shape.sh:90-93`; not run] Phase 0 probe C. — superseded by row167: "[unverified]" and "not run" are obsolete, because a subagent's Read was logged with its `agent_id`
 11. Every `code-review` round past Step 0.1 appends at least one ledger row, and a clean round on the staged diff then runs `marker.sh write code-review`, which the commit gate requires. [verified: `code-review/SKILL.md:441`, `:462`, `:522-529`] — superseded by row43: "past Step 0.1" holds only for a round that runs to completion, and the closing marker write differs per pass kind
 12. `marker.sh check code-review` is read-only. [verified: `marker.sh:1192-1193`]
 13. `code-review` has no active-bypass marker, so no state says a round is in progress. [verified: `marker.sh:53`]
-14. Compaction re-attaches only invoked skills, so a split skill can count on a moved file only if its re-attached body Reads it again at the step that needs it. [verified: `skill-character-cap-for-compaction-reinjection.md:41`]
-15. Whether compaction re-attaches a Read result. [unverified] The repo contradicts itself: `skill-character-cap-for-compaction-reinjection.md:41` calls it unverified, and `.claude/plans/skill-char-cap.md:157` says it does not. Phase 0 probe B. — superseded by row139: "[unverified]" is obsolete for a manual `/compact`, which re-attached no Read result; the automatic case stays probe B's
-16. A Read of an unchanged file after a compaction returns the file's content, not an unchanged-file stub. [unverified] Load-bearing for M3. Phase 0 probe B. — superseded by row139: "[unverified]" is obsolete for a manual `/compact`, after which a re-Read returned the whole file; the automatic case stays probe B's
-17. A ranged Read's PostToolUse payload carries `tool_input.offset` or `limit`, and `tool_response` carries the returned content. [unverified: `log-routing-read.sh:19` reads only `tool_input.file_path`] Phase 0 records the payload.
+14. Compaction re-attaches only invoked skills, so a split skill can count on a moved file only if its re-attached body Reads it again at the step that needs it. [verified: `skill-character-cap-for-compaction-reinjection.md:41`] — superseded by row169: "Compaction re-attaches only invoked skills" is obsolete, because a compaction also returns up to five files, by path or with their text; the rest of the row stands, because five files are fewer than the parts and none is sure to return with its text
+15. Whether compaction re-attaches a Read result. [unverified] The repo contradicts itself: `skill-character-cap-for-compaction-reinjection.md:41` calls it unverified, and `.claude/plans/skill-char-cap.md:157` says it does not. Phase 0 probe B. — superseded by row139: "[unverified]" is obsolete for a manual `/compact`, which re-attached no Read result; the automatic case stays probe B's — superseded by row169: the rest of the question for files of about 18,000 characters, which a manual and an automatic compaction each re-attached by path alone; a file of 5,000 tokens or less stays unmeasured
+16. A Read of an unchanged file after a compaction returns the file's content, not an unchanged-file stub. [unverified] Load-bearing for M3. Phase 0 probe B. — superseded by row139: "[unverified]" is obsolete for a manual `/compact`, after which a re-Read returned the whole file; the automatic case stays probe B's — superseded by row167: "[unverified]" is obsolete for an automatic compaction too, after which a re-Read returned the whole file
+17. A ranged Read's PostToolUse payload carries `tool_input.offset` or `limit`, and `tool_response` carries the returned content. [unverified: `log-routing-read.sh:19` reads only `tool_input.file_path`] Phase 0 records the payload. — superseded by row167: "[unverified]" is obsolete for Claude Code, whose ranged Read payload carries `offset` and `limit` — superseded by row168: the whole row for Cursor, whose ranged Read payload carries neither, nor the returned content
 18. A subskill invoked with the Skill tool returns its content to the model and re-attaches after compaction as its own invoked skill. [unverified] Phase 0 probe A. No outcome changes M1. — superseded by row87: "Phase 0 probe A" is obsolete — superseded by row136: "[unverified]" is obsolete for a Skill tool call made from the main conversation, which returned its body and re-attached as its own invoked skill; a call from inside another skill stays unmeasured
 19. PreToolUse cannot inject `additionalContext` in this harness. [unverified: `nudge-transcript-toolkit.sh:9` says it cannot, the vendor docs say it can] No mechanism relies on it; the deny text is the channel.
 20. Transcript writes are asynchronous and may lag. [unverified: reported by this session's research]
@@ -847,8 +905,8 @@ Only text a file boundary breaks changes, plus two added sentences:
 47. `_lib_capped` runs a command under a 5-second cap, and a caller must treat any status it does not recognise as a failure. [verified: `_lib.sh:50-52`, `:117-120`] anchors: root
 48. Under Cursor the shim passes `agent_id` only to the scripts in `AGENT_KEYED_HOOK_SCRIPTS`, a subagent's call takes `parent_agent_id` as its session id, and the translated PostToolUse payload carries no `agent_id` and a `tool_response` built from Cursor's string `tool_output`. [verified: `hook-shim.py:207-212`, `:1033-1042`, `:2074-2087`; `field-table.json:61-75`] anchors: row40
 49. Any hook whose text names `AGENT_ID` or reads `.agent_id` must be listed in `AGENT_FIELD_READERS`, whose agent-keyed entries must equal `AGENT_KEYED_HOOK_SCRIPTS`. [verified: `test_cursor_adapter_gates_twin_runs.py:62-80`, `:138-147`] anchors: row40
-50. The Cursor adapter delivers PostToolUse Read informational arms and PreToolUse Bash gate arms, but no Bash gate keyed on Read credit, and `require-routing-read.sh`'s delivered arm gates Agent. Cursor's sessionStart always carries source `startup`, so no compact-matcher arm fires under it. [verified: `test_cursor_adapter_gate_matrix_arms.py:100-102`, `:109`, `:132`; `field-table.json:81-85`; `docs/cursor-adapter.md:130`] anchors: row29
-51. What a Cursor whole-file Read's `tool_output` holds. [unverified: `field-table.json:67` records the field as an observed string, not its content for a Read] Phase 0's Cursor step. anchors: row40, row41
+50. The Cursor adapter delivers PostToolUse Read informational arms and PreToolUse Bash gate arms, but no Bash gate keyed on Read credit, and `require-routing-read.sh`'s delivered arm gates Agent. Cursor's sessionStart always carries source `startup`, so no compact-matcher arm fires under it. [verified: `test_cursor_adapter_gate_matrix_arms.py:100-102`, `:109`, `:132`; `field-table.json:81-85`; `docs/cursor-adapter.md:130`] anchors: row29 — superseded by row177: reading "delivers" as live delivery in a Cursor host is obsolete, because it means an arm the adapter generates and its tests run
+51. What a Cursor whole-file Read's `tool_output` holds. [unverified: `field-table.json:67` records the field as an observed string, not its content for a Read] Phase 0's Cursor step. anchors: row40, row41 — superseded by row168: the question, which row 168 answers
 52. `core.py`'s sandbox list names directories that agent-run consumers write, and no agent-run consumer writes the credit directory. [verified: `cursor_adapter/core.py:78-81`] anchors: row40
 53. `test_require_code_review.py:233-250` reads the HOOK_TEST_FIXTURE marker-write block from `code-review/SKILL.md`, and `test_hook_alignment.py:442-460` pins that file's `### Round-cap architect consult` heading. [verified: both ranges] anchors: row27
 54. Readers of moved `code-review` content outside the citation list: `skill-fidelity-reviewer.md:58,102`, `helpers.py:257-259`, `evals/run_skill_evals.py:870-905` with `evals/README.md`, `plan-review/REFERENCES.md:48,59`, and the scans over `_all_skill_md_paths()` and `_all_skill_md_files()`. [unverified: reported by the backend review's `git grep`; only the `helpers.py:257` definition and the eleven files calling those two helpers were re-checked here] anchors: root
@@ -858,8 +916,8 @@ Only text a file boundary breaks changes, plus two added sentences:
 58. `/review-pr` posts only after the human explicitly approves the exact body. [verified: `review-pr/SKILL.md:178`] anchors: row31
 59. `skill-management` is at 6.0.0, `marketplace.json` carries no version field, and the plugin ships no copy of `check-skill-length.sh`'s regex. [verified: `plugins/skill-management/.claude-plugin/plugin.json:4`; Grep of `"version"` over `.claude-plugin/marketplace.json`, 0 matches; Grep of `check-skill-length` over `plugins/skill-management/`, 0 matches] anchors: row36
 60. `require-skill-review.sh` gates `plan-review/ROUTING.md` through its own pathspec, with its own disarm and no frontmatter check. [verified: `plugins/skill-management/hooks/require-skill-review.sh:201-246`] anchors: row24, row36
-61. `PostCompact` is a hook event, and an earlier measurement of a subagent's own compaction was recorded inconclusive. [verified: `docs/precompact-hook-behavior.md:1`, `:401`] anchors: root
-62. The phase 0 harness can drive `/clear`, a resume, and a subagent past its own compaction threshold within an engineer-set cap. [unverified] A step it cannot drive reports inconclusive. anchors: row3, row61
+61. `PostCompact` is a hook event, and an earlier measurement of a subagent's own compaction was recorded inconclusive. [verified: `docs/precompact-hook-behavior.md:1`, `:401`] anchors: root — superseded by row167: "recorded inconclusive" is obsolete as the latest measurement, because a subagent's own compaction fired all three compaction events with its `agent_id`
+62. The phase 0 harness can drive `/clear`, a resume, and a subagent past its own compaction threshold within an engineer-set cap. [unverified] A step it cannot drive reports inconclusive. anchors: row3, row61 — superseded by row167: "[unverified]" is obsolete, because phase 0 drove all three steps
 63. `docs/hooks.md` § "Gate deadlock recovery" already gives the refresh step for a stowed skill-review half newer than the plugin. [verified: `docs/hooks.md:613`] anchors: row36
 64. Whether a `settings.json` `if` pattern on a Bash hook matches the `cd`-led, chained and wrapper command shapes the gate's own matcher handles. [unverified: no test here exercises the harness's `if` matching] anchors: root
 65. The architect decides whether the gate denies or allows a table-present gated action whose payload has a missing or invalid `session_id` or an invalid `agent_id`. [engineer-verified: "Ask the architect"] anchors: root, row37, row42 — superseded by row130: "table-present" is obsolete, because the question now covers a gated command with parts present
@@ -877,25 +935,25 @@ Only text a file boundary breaks changes, plus two added sentences:
 77. Whether a PreToolUse deny reason of part size reaches the model whole. [unverified: the backend review could not find a hook-output cap in this tree] Phase 0 probe F. anchors: row19 — superseded by row87: "Phase 0 probe F" is obsolete, because F no longer carries a part-sized reason
 78. Hook payloads captured on the owner's machine carry `cwd`, `transcript_path`, Cursor's `workspace_roots` and the config-dir path, which the repo `CLAUDE.md` bars from commits. [unverified: reported by the platform and backend reviews, citing `field-table.json:2,7`; not re-read here] anchors: row51
 79. In-session, the length ratchet denies a commit that makes an over-cap file longer, and `git revert --continue` reaches the commit gates. [unverified: the ratchet predicate at `_lib.sh:3149-3151` was re-read; `_lib.sh:2962` and `require-code-review.sh:87` are reported by the platform review, not re-read] anchors: root
-80. Whether a Cursor ranged Read reaches the recorder with `offset` or `limit`. [unverified: the ciso review reports the shim passes both through for Read at `hook-shim.py:1208-1209`, but no Cursor ranged Read has been captured, and `_cursor_payloads.py`'s Read builder carries `file_path` alone per the sdet review] Phase 0's Cursor step. anchors: row51
+80. Whether a Cursor ranged Read reaches the recorder with `offset` or `limit`. [unverified: the ciso review reports the shim passes both through for Read at `hook-shim.py:1208-1209`, but no Cursor ranged Read has been captured, and `_cursor_payloads.py`'s Read builder carries `file_path` alone per the sdet review] Phase 0's Cursor step. anchors: row51 — superseded by row168: the question, because the captured ranged Read carries neither, so the shim has neither to pass
 81. Phase 0's caps and timeouts stand: run 1 runs with `--budget-cap-usd 8 --timeout-s 1800`, and run 2 with `--budget-cap-usd 5 --timeout-s 1800`. Each run may be re-run once at the same cap when a decisive probe (B, C, D, E's fork, G or H) is inconclusive for a fixable reason. [engineer-verified: "Yes I approve and yes you can rerun"] anchors: row3, row68
 82. Run 1 runs `--model claude-sonnet-5-5` and run 2 `--model claude-haiku-4-5-20251001`. Run 2's subagent must cross its own automatic compaction within its cap, so it needs a small window. Run 1 compacts by hand, so its window does not matter, and its many ordered steps favor the stronger model. [unverified: the architect's recommendation; row 81's quote does not cover it] The repo lists Haiku 4.5 at a 200,000-token window, and an unlisted id such as `claude-sonnet-5-5` takes its 1,000,000-token default. [verified: `claude/.claude/scripts/transcript_analysis/pricing.py:161-168`, `:193-205`] anchors: row68, row69 — superseded by row93: "[unverified: the architect's recommendation; row 81's quote does not cover it]" is obsolete
-83. An `--agents` entry whose `model` is `inherit`, dispatched by name with no `model` parameter, runs the subagent on the session's `--model`. [unverified] The ambient `CLAUDE.md` can make a dispatcher pass an explicit model parameter, which overrides an `--agents` pin, and `CLAUDE_CODE_SUBAGENT_MODEL` overrides every resolution step. [verified: `evals/measure_subagent_model_resolution.py:183-196`, `:627-633`] Phase 0 checks the sidechain's `message.model` on every run. anchors: row68
+83. An `--agents` entry whose `model` is `inherit`, dispatched by name with no `model` parameter, runs the subagent on the session's `--model`. [unverified] The ambient `CLAUDE.md` can make a dispatcher pass an explicit model parameter, which overrides an `--agents` pin, and `CLAUDE_CODE_SUBAGENT_MODEL` overrides every resolution step. [verified: `evals/measure_subagent_model_resolution.py:183-196`, `:627-633`] Phase 0 checks the sidechain's `message.model` on every run. anchors: row68 — superseded by row167: "[unverified]" is obsolete, because the subagent ran on the launch's model in both runs
 84. `pricing._context_at_turn` sums an assistant turn's input, cache-read and cache-write tokens, the context resident at that turn. [verified: `pricing.py:321-331`] A drop between consecutive turns of one context with no compaction between means content left the context. [unverified: thinking-block handling or other accounting could also lower it, so a drop smaller than one filler file is inconclusive] anchors: row75 — superseded by row96: "a drop smaller than one filler file is inconclusive" is obsolete, because row 96 bounds what stripping thinking can remove
-85. Claude Code compacts a context automatically before it passes the model's window, reportedly near 83.5% of it. [unverified: community-reported at `README.md:514`] Run 2's filler list passes the window, so any trigger below it is crossed. anchors: row62
+85. Claude Code compacts a context automatically before it passes the model's window, reportedly near 83.5% of it. [unverified: community-reported at `README.md:514`] Run 2's filler list passes the window, so any trigger below it is crossed. anchors: row62 — superseded by row167: "reportedly near 83.5% of it" is obsolete for the two contexts measured, whose automatic boundaries fell at about 97.5% and 99.8% of the window
 86. A `result` record's `total_cost_usd` is cumulative within one launch. [verified: `evals/measure_skill_reinjection.py:27-28`, citing the vendor's cost-tracking docs] Whether a resumed or forked launch's figure also counts earlier launches is unverified, so the harness charges each launch its own last figure, which overcounts the run's spend if the figure spans launches. [unverified] anchors: row3, row81 — superseded by row100: "the harness charges each launch its own last figure" is obsolete, because row 100 charges the larger of two figures
 87. Probe A, F's part-sized deny reason, G, and E's resume and fork launches change no mechanism, so phase 0 drops them. In this plan's first commit ("Plan how to bring over-cap SKILL.md files under the cap without dropping prose"), A's outcome changed nothing, F's reason fed one design-record sentence, and G's *drop* and E's fork stub each added one known-gap line, which the gate header now carries unconditionally. E's resume leg fed a matcher change that row 88 settles without a run. [verified: that commit's M9 outcome list] anchors: row2, row68 — superseded by row94: dropping G and E's resume and fork legs, and the gate header carrying their known-gap lines unconditionally, are obsolete; probe A and F's part-sized deny reason stay dropped — superseded by row120: the rest of the row, whose live claim row 120 restates on grounds the merged plan itself carries
-88. A `--resume` keeps the session id [verified: `docs/design-decisions/worktree-lock-session-id.md:18`, citing the vendor's hooks reference], and the resumed session's restored conversation holds the Read results it held when it ended, so its credit stays valid. A conversation that compacted before it ended is restored compacted, and that compaction already cleared its credit. [unverified: what a resumed conversation restores was not measured] anchors: row16
+88. A `--resume` keeps the session id [verified: `docs/design-decisions/worktree-lock-session-id.md:18`, citing the vendor's hooks reference], and the resumed session's restored conversation holds the Read results it held when it ended, so its credit stays valid. A conversation that compacted before it ended is restored compacted, and that compaction already cleared its credit. [unverified: what a resumed conversation restores was not measured] anchors: row16 — superseded by row167: "[unverified: what a resumed conversation restores was not measured]" is obsolete for a session that ended without compacting, whose resume held its Read; one that compacted before it ended stays unmeasured
 89. Each phase 0 run is one launch, with `/compact` and `/clear` as turns of its stream-json input, as the existing harness sends `/compact`. [verified: `evals/measure_skill_reinjection.py:24-25`, `:145-153`] Whether `/clear` runs as such a turn stays row 62's open question. anchors: row3, row62, row81, row86 — superseded by row100: "Each phase 0 run is one launch" is obsolete, because each leg runs its own launches
 90. `--autocompact 100000` moved a main session's automatic compaction below its window in this repo's headless spike. [verified: `docs/precompact-hook-behavior.md:31`, `:231`, `:318`] Whether the installed CLI still lists the flag is unverified, because `claude --help` was not run. Whether it reaches a subagent's own compaction is unmeasured, because the spike's subagent trials stayed under 100,000 tokens. [verified: `docs/precompact-hook-behavior.md:64-66`] anchors: row62, row82 — superseded by row136: "Whether the installed CLI still lists the flag is unverified" is obsolete, because `--autocompact 200000` drove a main session's auto-compaction on 2.1.353
 91. Hexadecimal text tokenizes at no more than 6 characters per token, so a list projected at 150% of the window by dividing characters by 4 holds at least the window's worth of tokens. [unverified: the run report's per-file `_context_at_turn` change measures it] anchors: row85 — superseded by row110: the characters-divided-by-4 projection this row bounds no longer sizes a list
 92. The vendor's hooks reference gives the hook `timeout` field's default as 600 s. [verified: `docs/hooks.md:584`, citing the reference's "Common fields" table, fetched 2026-10-17] Whether the harness enforces a configured value is unverified, as `docs/hooks.md:551` records. anchors: row70, row71
 93. Run 1 runs `--model claude-sonnet-5-5` and run 2 runs `--model claude-haiku-4-5-20251001`. [engineer-verified: "Two models (Recommended)"] anchors: root, row68
 94. Phase 0 measures the three gaps the session listed: a Read result evicted from context without a compaction, a forked session's first Read of a part its parent read, and whether a resumed session keeps credit over Read results it still holds. [engineer-verified: "I would like to assess these gaps with a probe."] anchors: root, row2
-95. Whether text leaves a context with no `compact_boundary` and no `SessionStart` naming that context, so credit would outlive the text. [unverified: the platform review reports 0 repo hits for `microcompact`, `tool result content cleared` and `clear_tool_uses`; not re-run here] Phase 0 probe G. anchors: row16, row94
+95. Whether text leaves a context with no `compact_boundary` and no `SessionStart` naming that context, so credit would outlive the text. [unverified: the platform review reports 0 repo hits for `microcompact`, `tool result content cleared` and `clear_tool_uses`; not re-run here] Phase 0 probe G. anchors: row16, row94 — superseded by row167: the question is settled for a main and a subagent context of up to 200,000 tokens, neither of which lost text; an idle-time trigger, a larger context and any Cursor context stay unmeasured
 96. `pricing._context_at_turn` sums an assistant turn's input, cache-read and cache-write tokens, the context resident at that turn. [verified: `pricing.py:321-331`] A turn's `output_tokens` include its thinking tokens, so stripping earlier thinking blocks lowers a later turn's context by at most the summed `output_tokens` of the turns that carried them. [unverified: vendor usage accounting, not read here] anchors: row95
-97. What a forked session's first Read of a part its parent read returns, and whether the fork takes a new session id. [unverified] Phase 0 E's fork leg. anchors: row16, row94
-98. Whether a resumed session's restored conversation holds the Read results its kept credit covers. [unverified] Phase 0 E's resume leg tests row 88's assumption. anchors: row88, row94
+97. What a forked session's first Read of a part its parent read returns, and whether the fork takes a new session id. [unverified] Phase 0 E's fork leg. anchors: row16, row94 — superseded by row167: the question, because the fork took a new session id and its Read returned the whole file
+98. Whether a resumed session's restored conversation holds the Read results its kept credit covers. [unverified] Phase 0 E's resume leg tests row 88's assumption. anchors: row88, row94 — superseded by row167: the question, because the resumed session kept its id and held its Read
 99. `--resume <id>`, alone or with `--fork-session`, runs under `-p` with stream-json input, and the CLI may refuse `--session-id` beside `--resume`. [unverified: the backend review's reading of the CLI reference; `claude --help` was not run] A resuming or forking launch therefore passes no `--session-id` and takes its id from its stream's `init` record. anchors: row97, row98 — superseded by row118: "[unverified: the backend review's reading of the CLI reference; `claude --help` was not run]" is obsolete for the `-p`, `--resume` and `--fork-session` argv, which has repo precedent; only stream-json input under `--resume` stays unverified
 100. A `result` record's `total_cost_usd` is cumulative within one launch. [verified: `evals/measure_skill_reinjection.py:27-28`, citing the vendor's cost-tracking docs] Whether a resumed or forked launch's figure also counts earlier launches, and whether any launch's figure counts a sidechain, is unverified, so each launch is charged the larger of its own last figure and its transcript-priced spend. [unverified] anchors: row81, row86
 101. A hook's wall-clock time and a transcript record's `timestamp` come from the same machine clock, so they order logger events among a context's turns. [unverified: the backend review reports the transcript's `timestamp` field and that hook payloads carry none; neither re-read here] anchors: row95
@@ -920,7 +978,7 @@ Only text a file boundary breaks changes, plus two added sentences:
 115. A context that holds a Read result can reply with a labeled nonce line's value from it with no tool call, and a context that does not hold it cannot produce that value, so a correct reply witnesses that the conversation held the Read. [unverified] The seed's own recall is the positive control for the first half, and a random nonce cannot be guessed. anchors: row97, row98
 116. The repo names one environment variable that moves automatic compaction, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, as community-reported. [verified: `README.md:514`; Grep of `AUTOCOMPACT|DISABLE_AUTO_COMPACT|DISABLE_COMPACT` outside `.claude/plans/`, 1 match] Whether other variables move or disable it is unverified, so the launch script refuses any set variable whose name contains `COMPACT`. anchors: row85, row90
 117. The $8 and $5 caps apply per attempt, so with one re-run each the worst case is about $26 plus overshoot. [engineer-verified: "Per attempt (Recommended)"] anchors: root
-118. `run_skill_evals.py` builds `claude -p <query> --output-format stream-json --verbose --include-partial-messages --model <model> --resume <id> --fork-session` for a warm sample, with no `--session-id`, after priming that session with `--session-id`. [verified: `evals/run_skill_evals.py:721-730`, `:758-764`; `evals/README.md:266`] That call passes its query as an argument, so whether `--resume` accepts `--input-format stream-json` stays unverified, and a refusal is a launch defect the re-run rule covers. [unverified] anchors: row99
+118. `run_skill_evals.py` builds `claude -p <query> --output-format stream-json --verbose --include-partial-messages --model <model> --resume <id> --fork-session` for a warm sample, with no `--session-id`, after priming that session with `--session-id`. [verified: `evals/run_skill_evals.py:721-730`, `:758-764`; `evals/README.md:266`] That call passes its query as an argument, so whether `--resume` accepts `--input-format stream-json` stays unverified, and a refusal is a launch defect the re-run rule covers. [unverified] anchors: row99 — superseded by row167: "whether `--resume` accepts `--input-format stream-json` stays unverified" is obsolete, because phase 0's fork and resume launches ran that way
 119. Row 112's quote is an option label, so its tag does not cover the reading protocol its claim states: the session reading raw captures against M9's witness checklist, a blind subagent re-deriving each verdict, and disagreements going to the engineer. That protocol is M9's own design. [unverified: no engineer quote covering the reading protocol was relayed to this revision] anchors: row112
 120. Probe A and F's part-sized deny reason change no mechanism and leave no gap, so phase 0 drops both. A3 is rejected on weight whatever a nested Skill call returns. A8 rejects delivering part text in a deny reason because a deny fires after the decisions the parts inform, whatever size of reason arrives whole. [unverified: the architect's reasoning from the A3 and A8 entries; neither probe was run] anchors: row2, row94 — superseded by row137: "A3 is rejected on weight whatever a nested Skill call returns" is obsolete, because A3's rejection now rests on measured grounds; and "neither probe was run" is obsolete for probe A's question, which row 136 measured
 121. `review-ledger.sh append` accepts only `code-review` as its target and exits 2 on any other. [verified: `review-ledger.sh:465-471`] anchors: root
@@ -944,7 +1002,7 @@ Only text a file boundary breaks changes, plus two added sentences:
      - Re-invoking a skill still in context returned a short already-loaded note. Re-invoking one a compaction dropped returned its full body under a reload header, 12 of 12 under auto-compaction. Either re-invocation moved the skill to most recent.
      - PreToolUse and PostToolUse hooks on Skill fired alike for a full-body call and a note call, and a subagent's call carried `agent_id`.
 
-     [verified: one reading, by the session, of its own probe runs this session, kept outside the repository and not repeated; the harness shape is as the session reports it] The method beyond what this row states, such as the skill count, the invocation order and the turn sequence, is not recorded. Phase 0 re-takes only the manual large-skill result (M9's J). Whether auto-compaction cuts a skill past 5,000 tokens is unmeasured, because neither auto run kept the large skill, and this row does not record where the large skill fell in either run's invocation order. [unverified] anchors: root — superseded by row160: "Phase 0 re-takes only the manual large-skill result (M9's J)" is obsolete, because phase 0 re-takes it no longer
+     [verified: one reading, by the session, of its own probe runs this session, kept outside the repository and not repeated; the harness shape is as the session reports it] The method beyond what this row states, such as the skill count, the invocation order and the turn sequence, is not recorded. Phase 0 re-takes only the manual large-skill result (M9's J). Whether auto-compaction cuts a skill past 5,000 tokens is unmeasured, because neither auto run kept the large skill, and this row does not record where the large skill fell in either run's invocation order. [unverified] anchors: root — superseded by row160: "Phase 0 re-takes only the manual large-skill result (M9's J)" is obsolete, because phase 0 re-takes it no longer — superseded by row171: reading the row's estimated-token figures as token counts is obsolete, because the estimate's error for these skills is unknown
 137. A3 is rejected on the pool and Cursor-parity grounds its cons give, not on weight. The pool ground rests on `code-review/SKILL.md`'s 101,253 characters [verified: `wc -m` over the file, unchanged since 4c213b58] and row 136's pool, and the Cursor ground on row 138. Its mechanism count matches A2's under Claude Code, so the count is no ground there. Its savings, a note in place of a re-read for a part still in the pool, and credit keyed on the harness's own load if a Skill payload tells a body from a note, do not outweigh the two grounds. [unverified: the architect's weighing] anchors: row34, row40, row136, row138 — superseded by row166: "unchanged since 4c213b58" holds at this branch's base only
 138. The Cursor product, per its docs:
      - It is now named Grok Build, and cursor.com/docs redirects to docs.grok.com.
@@ -952,14 +1010,14 @@ Only text a file boundary breaks changes, plus two added sentences:
      - Native skills exist, read from `.claude/skills/` among other directories, and the docs name no tool or event for loading one. preToolUse's documented tool list is Shell, Read, Write, Grep, Delete, Task and MCP tools, with no Skill.
      - The hooks docs list preToolUse and postToolUse with tool name Read, beforeReadFile, and a preCompact whose only output is a user message.
 
-     [verified: the rules, skills and hooks pages under docs.grok.com/build/agents-window/, as the session read them this session; not re-read here] The adapter records no Skill tool event under Cursor [verified: `parity-exceptions.json:6`, `:9`] and maps `preCompact` to `PreCompact` [verified: `field-table.json:130-133`]. Whether postToolUse for Read carries a usable file path, and what a compaction does to earlier Reads, are unmeasured. [unverified] Phase 0's Cursor step. anchors: root
+     [verified: the rules, skills and hooks pages under docs.grok.com/build/agents-window/, as the session read them this session; not re-read here] The adapter records no Skill tool event under Cursor [verified: `parity-exceptions.json:6`, `:9`] and maps `preCompact` to `PreCompact` [verified: `field-table.json:130-133`]. Whether postToolUse for Read carries a usable file path, and what a compaction does to earlier Reads, are unmeasured. [unverified] Phase 0's Cursor step. anchors: root — superseded by row168: "Whether postToolUse for Read carries a usable file path" is obsolete; of what a compaction does to earlier Reads, only that a re-Read after an on-demand summary returned the whole file is measured
 139. Read on Claude Code 2.1.353 with `claude-sonnet-5-5`, in a headless `claude -p` session, after six whole-file Reads of 15,496-character synthetic files and a manual `/compact`:
      - An immediate re-Read of an unchanged file, before the compaction, returned its whole content, 150 of 150 sentinel lines, with no unchanged-file stub.
      - After the compaction, a re-Read of each file returned its whole content, 6 of 6.
      - The compaction re-attached no Read result: no attachment or summary record held a line of the files.
      - PostToolUse payloads agreed with the transcript for all 14 Reads.
 
-     [verified: one reading, by the session, of its own probe runs this session, kept outside the repository and not repeated; the harness shape is as the session reports it] Phase 0's B and B2 re-take it (M9). An attempt under auto-compaction was inconclusive: its post-compaction turns produced no Read calls, as the session reports, and why is unknown. Candidate causes are turns still queued when stdin reached end of file (row 146), an instruction lost in the summary, and a stop at the boundary such as the thrash stop `docs/precompact-hook-behavior.md:382` records. Whether a Read delivers content after an automatic compaction is therefore unmeasured. [unverified] Phase 0's `main-pressure` leg is built against each cause, and B's automatic rows measure it. anchors: row15, row16
+     [verified: one reading, by the session, of its own probe runs this session, kept outside the repository and not repeated; the harness shape is as the session reports it] Phase 0's B and B2 re-take it (M9). An attempt under auto-compaction was inconclusive: its post-compaction turns produced no Read calls, as the session reports, and why is unknown. Candidate causes are turns still queued when stdin reached end of file (row 146), an instruction lost in the summary, and a stop at the boundary such as the thrash stop `docs/precompact-hook-behavior.md:382` records. Whether a Read delivers content after an automatic compaction is therefore unmeasured. [unverified] Phase 0's `main-pressure` leg is built against each cause, and B's automatic rows measure it. anchors: row15, row16 — superseded by row167: "Whether a Read delivers content after an automatic compaction is therefore unmeasured" is obsolete — superseded by row169: "The compaction re-attached no Read result" is obsolete as a general rule, because a compaction also returns files by path or with their text
 140. This plan revision starts from A2, the engineer's answer to whether to start it there. [engineer-verified: "Yeah I guess so"] anchors: root
 141. The spine-first deny stays in this plan's scope. [engineer-verified: "Deny names the spine first"] anchors: root
 142. Probe B's automatic row stays in this plan's scope. [engineer-verified: "Probe B automatic row"] anchors: root
@@ -993,10 +1051,61 @@ Only text a file boundary breaks changes, plus two added sentences:
 164. `restore-session-state-on-compact.sh`'s block is built from the main transcript alone. After each compaction it tells the agent to re-read the `SKILL.md` of any skill whose step it continues, and lists the `SKILL.md` path of each skill loaded on the main thread, most recent first. It reads no subagent file. [verified: `claude/.claude/scripts/compaction-context.py:42-46`, `:124-132`, `:268-271`, `:280-285`; `docs/precompact-hook-behavior.md:230-231`] Whether any block reaches a subagent's own compaction is unmeasured. [unverified] anchors: row149
 165. Rows 136 and 139 and phase 0's B and B2 measure headless `claude -p` sessions only. An interactive session's skill re-attach and post-compaction Read are assumed to behave alike. [unverified: the repo's spike recorded a different transcript echo for an interactive and a headless compaction, and left the interactive automatic case unrun (`docs/precompact-hook-behavior.md:384-387`)] Verification 13 checks an interactive re-Read after a manual `/compact`, and Verification 21 repeats it on a real part. The interactive automatic case stays assumed. anchors: row136, row139
 166. `claude-skills/skills/code-review/SKILL.md` holds 101,253 characters at this branch's base, 6d39e03a, unchanged there since 4c213b58. `origin/main`'s later tip rewords three of its lines in place, L73, L139 and L254, so no line number this plan cites from it moves. [verified: `wc -m` over the file; `git diff --stat 4c213b58 6d39e03a` and `git diff -U0 6d39e03a origin/main` over the file] The backend review reports 101,251 characters at the tip. [unverified: not re-counted here] anchors: row137
+167. Phase 0's Claude Code results, on 2.1.353 in headless sessions, each on the model the findings doc names for its run:
+     - After a manual `/compact` (8 of 8) and after an automatic compaction (3 of 3), a whole re-Read of a file read before it returned the whole file. One of the automatic three had its first Read in the records the compaction preserved.
+     - A second Read in the same context, and a subagent's Read of a file its parent had read, returned the whole file. No Read returned an unchanged-file stub.
+     - A subagent's Read and its Bash call carried the same `agent_id` and the main context's session id. A subagent's own compaction fired `PreCompact`, `PostCompact` and `SessionStart` with source `compact`, each with its `agent_id`, and its re-Read after the compaction returned the whole file.
+     - `/clear` and a fork each gave a new session id, and a resume kept its own. The fork and the resume each held the seed's Read, and the next Read after each of the three events returned the whole file.
+     - Every logged session id and non-empty `agent_id` passed the validator.
+     - A ranged Read's payload carried `offset` and `limit`, and its response held the returned text.
+     - No text left a context without a compaction, in one main and one subagent context that each reached an automatic compaction on a 200,000-token window. A main context on a 1,000,000-token window lost none either, but reached only a manual compaction. The two automatic boundaries fell at 195,002 and 199,620 tokens.
+     - A hook `timeout` of 20 outlasted an 11-second handler, and a 3,700-character line came back whole.
+     - A subagent whose definition sets `model` `inherit`, dispatched by name, ran on the launch's model in both runs, and `--resume`, with and without `--fork-session`, ran with stream-json input.
+
+     [verified: `docs/skill-part-loading-behavior.md`] anchors: row94, row136, row139
+168. Phase 0's Cursor results, on Grok Build 3.36.4, from one conversation:
+     - The `postToolUse` payloads of the whole-file and ranged Reads alike carried a `tool_input` of `file_path` alone. Their `tool_output` was a JSON string holding an absolute `file_path` and a `content_length`, and no returned text. A ranged Read differed from a whole one only by `content_length`.
+     - `preCompact` fired on an on-demand summary, with a manual trigger and the conversation and session ids. An automatic summary was not measured.
+     - A whole-file Read after the summary returned the whole file, as the control Read before it did.
+     - The conversation id and the session id both passed the validator. No payload carried a `parent_agent_id`.
+     - Whether text leaves a Cursor context without a compaction was not measured.
+
+     [verified: `docs/skill-part-loading-behavior.md`; what each Read returned rests on one session's report of its conversation, because no payload holds the text] anchors: row40, row138
+169. A compaction returns files as well as invoked skills, and phase 0's result covers large files only:
+     - Each boundary phase 0 observed re-attached five files by path alone, with no text. Every one held about 18,000 characters, about 11,650 to 12,740 tokens. [verified: `docs/skill-part-loading-behavior.md`]
+     - The vendor's page says a compaction re-reads up to five files, "choosing the ones modified most recently", and "A file over 5,000 tokens comes back as a path reference without its content". [verified: `docs/handoff-nudge.md:79`, which quotes the page; the page was not re-fetched here]
+     - A 19,000-character prose part is about 4,750 estimated tokens, so up to five parts may come back with their text. No file known to be within the vendor's limit was measured. Row 139's 15,496-character files came back without text, but their token size is not recorded. What a re-Read returns after a file came back with its text is unmeasured. [unverified]
+
+     anchors: row139, row167 — superseded by row176: "about 11,650 to 12,740 tokens" as a count for each file, and a part's estimated size with "so up to five parts may come back with their text", are obsolete
+170. The observed Cursor host appends a hook's payload to its command text as a here-document, which feeds only the last command. The adapter wraps every entry in one guard whose last command is not the shim, so the shim read zero bytes. Each entry that gates a call then denied it with `payload-malformed`, and each informational one did nothing. [verified: `docs/skill-part-loading-behavior.md` § "How the host delivers a hook's payload"; `claude/.claude/scripts/cursor-adapter/cursor_adapter/hooks_json.py:165-183`, which all five entry-building calls in that file use] The delivery was observed on `beforeSubmitPrompt` and inferred for `sessionStart` and `preToolUse`. For every other event, `postToolUse` included, it is not established. [unverified] anchors: row50, row168 — superseded by row177: "[verified" on the delivery account is obsolete as more than one session's log
+171. The characters-divided-by-4 estimate ran about threefold low on phase 0's hexadecimal text, and the content of the skills row 136 measured is not recorded, so the estimate's error for G1's pool figures is unknown. [verified: `docs/skill-part-loading-behavior.md`] A3's rejection does not need those figures: the docs state the 25,000-token pool, an estimate that runs low makes `code-review`'s text larger against it, and the Cursor-parity ground uses no estimate. [unverified: the architect's weighing] anchors: row136, row137 — superseded by row178: weighing only an estimate that runs low is obsolete
+172. Under Cursor, a ranged Read that credits as a whole one is an accepted gap, and the plan records it. [engineer-verified: "Accept the gap, record it (Recommended)"] anchors: root
+173. Phase 1 ships the Cursor arms, and the adapter guard fix is its own PR. [engineer-verified: "Ship, adapter fix as its own PR (Recommended)"] anchors: root
+174. Row 167's results on `/clear`, a resume, a subagent's own compaction and the logged ids come from headless `claude -p` sessions with one subagent type. `/clear`, the resume and the subagent's compaction were each seen once. [verified: `docs/skill-part-loading-behavior.md` § "Launches"; `docs/skill-part-loading-behavior.md` § "Session events"] Row 168's ids come from one Cursor conversation. An interactive session, and another kind of session or agent, are assumed to behave alike. [unverified] Verification 13 exercises an interactive `/clear`. It also exercises an interactive session's ids and one subagent's, because an id that fails validation writes no credit. An interactive resume and a subagent's own interactive compaction stay assumed. anchors: row165, row167, row168
+175. A subagent's own compaction event carries the same `session_id` as that subagent's Read events, so M3's `clear` finds its credit. [unverified: `docs/skill-part-loading-behavior.md` lists `session_id` among the compact event's keys, but relates a value only for the subagent's Read and Bash events, which carry the main context's id] The capture check that opens Verification's phase 1 list reads phase 0's saved captures for it. anchors: row167 — superseded by row180: "[unverified" and the pending capture check are obsolete, because the saved captures show the match
+176. What is known of a file's re-attach by size, in place of the row 169 text its marker names:
+     - The vendor's page states only that a file over 5,000 tokens comes back as a path without its content. That a smaller file comes back with its content is an inference from it. [verified: `docs/handoff-nudge.md:79`, which quotes the page]
+     - "About 11,650 to 12,740 tokens" is each context's median rise for one whole-file Read, over three contexts, not a count for each re-attached file. [verified: `docs/skill-part-loading-behavior.md` § "Whether text left a context without an event"]
+     - No part's token size is known, because the characters-divided-by-4 estimate's error for prose is unknown (row 171). A part may come back as a path or with its text.
+     - What a re-Read returns after a file came back with its text is unmeasured. Verification 13 and 21 look for the case after a manual `/compact`, and nothing covers it after an automatic compaction. [unverified]
+
+     anchors: row169, row171
+177. Row 50's "delivers" and M8's "delivered" mean an arm the adapter generates and its tests run. [verified: `test_cursor_adapter_gate_matrix_arms.py:79-81`, `:118`, `:428-436`] Row 170's account of how the observed host delivers a payload rests on one session's diagnostic hook and log, not on the captures. [verified: `docs/skill-part-loading-behavior.md:10-13`] anchors: row50, row170
+178. The characters-divided-by-4 estimate's error for prose can run either way. If it runs high, `code-review`'s 101,253 characters still take more than half the docs' 25,000-token pool unless they average over about 8.1 characters per token, which is 101,253 divided by 12,500. A3's rejection therefore holds in both directions. [unverified: the architect's weighing] anchors: row137, row171
+179. Cursor's Claude Code import runs untranslated copies of the hooks beside the adapter's entries, and a deny from either source wins. [verified: `docs/cursor-adapter.md:73`] The import maps a hook's matcher but not its payload, so a `Bash` matcher selects Cursor's Shell tool and the copy receives the tool name `Shell`. [verified: observation O16, `.claude/plans/cursor-adapter.md:54-57`, made on Cursor IDE 3.27.22 (`:34`), with the live code-review gate also not blocking under one Cursor CLI build (`:163`, `:171`)] The payload an imported gate receives was not checked on the 3.36.4 build phase 0 observed. A gate that filters on `Bash` after its parse allows that call. [verified: `require-code-review.sh:75-80`] A native `postToolUse` Read carries `session_id` and `tool_input.file_path`, so the recorder's copy credits under that `session_id`. [verified: `docs/skill-part-loading-behavior.md` § "Observed shapes"] anchors: row48, row50
+180. In run 2's `subagent` leg, the one `SessionStart` event with source `compact` carries the subagent's `agent_id`. Its `session_id` is the one on all 26 of that subagent's Read events, 17 before the compaction and 9 after, and on the main context's one Read. M3's `clear` therefore finds the subagent's credit. [verified: one reader's reading of phase 0's saved captures, kept outside the repository] The reading covers one headless compaction. An interactive one stays assumed (row 174). anchors: row167, row175
+181. What the recorder's import copy may write, and what already writes that way:
+     - `log-routing-read.sh`, the recorder's template, tests only the tool name, the path and `session_id`, so its import copy writes a per-session file on an untranslated Cursor Read. [verified: `log-routing-read.sh:16-44`]
+     - The gate matrix's raw-payload import arm sends an informational hook a benign payload. Its child-payload import arm sends the hook's write trigger and allows writes under the default config dir. [verified: `test_cursor_adapter_gate_matrix_arms.py:494-506`, `:676-688`, `:720-736`]
+     - The two session writers decline because their copies register a Cursor process in `sessions/`, and a copy reads bare `~/.claude`. [verified: `.claude/plans/cursor-adapter.md:921`, `:929`]
+     - The recorder's copy credits rather than declines. [unverified: the architect's weighing]
+
+     anchors: row179
+182. The Read tool's `totalLines` is the file's newline count plus one: 353 on every Read of a 352-line file and 282 on every Read of the 281-line `PROBE.md`, each line of both ending in a newline. [verified: one reader's count over the 68 Read events in phase 0's saved captures, kept outside the repository; `docs/skill-part-loading-behavior.md` § "Generated files" for the two line counts] anchors: row17, row167
 
 ## Critical files
 
-**Phase 0.** M9 states how the session builds, runs, re-runs and reads the probe kit (row 112). Phase 0's one committed file:
+**Phase 0, complete.** This entry is kept as the record. M9 states how the session builds, runs, re-runs and reads the probe kit (row 112). Phase 0's one committed file:
 - `docs/skill-part-loading-behavior.md` (new): the findings M9 lists, beside `docs/precompact-hook-behavior.md`.
 - Reuse, which the kit and the readers import or call from the checkout without editing it:
   - `evals/measure_skill_reinjection.py`: `build_run_command`, `_run_claude_to_completion` for every launch but `main-pressure`, which feeds its turns through the kit's own loop (row 146), `RunFields.last_cost_is_the_runs_cost`;
@@ -1011,8 +1120,19 @@ Only text a file boundary breaks changes, plus two added sentences:
 - `claude/.claude/scripts/skill_parts.py` (new)
 - `claude/.claude/tests/skill_part_probe_records.py` (new): Claude Code's and Cursor's hook payloads in the shapes `docs/skill-part-loading-behavior.md` records, every value synthetic. The recorder, gate and round-trip suites import it.
   - It holds distinct valid ids for a main context, a subagent, a sibling subagent and a fork, and invalid ones: a non-ASCII letter, a non-ASCII digit, `.`, `/`, a space and empty.
+  - It is the one definition of the Cursor `postToolUse` Read payload, in the shape row 168 records:
+    - a `conversation_id` and a `session_id` with different values;
+    - a `tool_input` of `file_path` alone, for the whole-file and the ranged payload alike;
+    - a `tool_output` JSON string with an absolute `file_path` and a `content_length`, the ranged payload's `content_length` being the only difference between the two;
+    - each field the capture dropped or cut, namely `workspace_roots`, `user_email`, `transcript_path` and the original form of `tool_input.file_path`, labelled invented there;
+    - two more payloads labelled as never observed: a marked call's, with `parent_agent_id`, and one whose `tool_input` holds `offset` and `limit`.
+  - Its `SessionStart` payloads cover each source the findings doc records, `startup`, `resume`, `clear`, `fork` and `compact`, the last for a main context and for a subagent. The subagent one carries the main context's `session_id` (row 180).
+  - Every absolute path in it starts with one fixed placeholder root, `/placeholder/`, and no email value holds an `@`.
   - It holds the part names both hooks must refuse, among them `notes_A.md`, which M2's spelling matches only inside the name, and the lowercase `checklist.md`.
-  - A test in `test_track_skill_part_reads.py` fails when this module or `docs/skill-part-loading-behavior.md` contains `/Users/`, `/home/`, `claude-accounts` or an `@`. The module holds data only, so no decorator trips the `@`.
+  - A test in `test_track_skill_part_reads.py` fails when an absolute path in this module does not start with the placeholder root. It also fails when this module or `docs/skill-part-loading-behavior.md` contains `/Users/`, `/home/`, `/root/`, `/private/`, `/Volumes/`, `\Users\`, `claude-accounts` or an `@`. The module holds data only, so no decorator trips the `@`.
+- `docs/skill-part-loading-behavior.md`, two edits that carry no id (row 180):
+  - one sentence saying the subagent's `SessionStart` `compact` event carried the same `session_id` as that subagent's Reads and the main context's;
+  - a fourth exception, last in the "How each result was read" list, saying one reader took that result, with the list's count changed from three to four.
 - `claude/.claude/scripts/select-tests.py` and `claude/.claude/scripts/tests/test_select_tests.py`: a row mapping the fixture module to `HOOKS_TESTS_DIR`, as `CONFIG_ROWS_MODULE`'s row at `select-tests.py:953` maps its module
 - `claude/.claude/hooks/tests/test_track_skill_part_reads.py` (new)
 - `claude/.claude/hooks/tests/test_require_skill_part_read.py` (new)
@@ -1029,10 +1149,10 @@ Only text a file boundary breaks changes, plus two added sentences:
 - `README.md`: the hook gate table
 - `.gitignore`: `claude/.claude/.skill-part-reads.d/`
 - `claude/.claude/scripts/transcript_analysis/denials.py`, and `claude/.claude/scripts/tests/test_transcript_denials.py` if it pins the label list
-- Cursor: `claude/.claude/scripts/cursor-adapter/hook-shim.py` (M8), `claude/.claude/scripts/tests/test_cursor_adapter_gates_twin_runs.py` (`AGENT_FIELD_READERS`), `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`, `claude/.claude/scripts/cursor-adapter/parity-exceptions.json`, `docs/cursor-adapter.md`
+- Cursor: `claude/.claude/scripts/cursor-adapter/hook-shim.py` (M8), `claude/.claude/scripts/tests/test_cursor_adapter_gates_twin_runs.py` (`AGENT_FIELD_READERS`), `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py` (both delivered arms, and the recorder's row in `INFORMATIONAL_WRITE_TRIGGERS`), `claude/.claude/scripts/cursor-adapter/parity-exceptions.json`, `docs/cursor-adapter.md`
 - `docs/design-decisions/gated-skill-parts.md` (new)
 - `CHANGELOG.md`
-- Reuse: `_lib_parse_tool_input_or_deny`, `_lib_valid_session_id_component`, `_lib_config_dir`, `_lib_command_invokes_tool_subcmd` and `_lib_capped` from `_lib.sh`; `log-routing-read.sh` and `require-routing-read.sh` as structural templates; `restore-session-state-on-compact.sh` for the compact self-filter and the hook-to-Python call; `_cursor_payloads.py` for Cursor-shaped payloads.
+- Reuse: `_lib_parse_tool_input_or_deny`, `_lib_valid_session_id_component`, `_lib_config_dir`, `_lib_command_invokes_tool_subcmd` and `_lib_capped` from `_lib.sh`; `log-routing-read.sh` and `require-routing-read.sh` as structural templates; `restore-session-state-on-compact.sh` for the compact self-filter and the hook-to-Python call; `_cursor_payloads.py` for the shim harness and Cursor's Shell payloads. No new suite uses its `read_post` builder, whose plain-text `tool_output` is not the shape the observed host sent.
 
 **Phase 1, dispatch 1b: parts as a skill-file class.** Runs after 1a, because its docs cite 1a's design record and hook names.
 - `claude/.claude/hooks/check-skill-length.sh`, `claude/.claude/hooks/tests/test_check_skill_length.py`
@@ -1053,14 +1173,14 @@ Only text a file boundary breaks changes, plus two added sentences:
 - Skill-tree tests: `claude-skills/skills/tests/_skill_md_helpers.py`, `test_code_review_challenge_and_round_cap.py`, `test_code_review_disposition_rules.py`, `test_plan_architect_routing_contracts.py`, `test_review_dispatch_contracts.py`, `test_review_ledger_wiring.py`, `test_review_orchestrator_and_review_pr.py`, `test_review_scope_rules.py`, `test_convention_skills.py`, `test_doc_cross_references.py` (the non-skill resolution test), `test_skill_parts_manifest.py` (the eight-part assertion), and `test_skills.py` and `test_trigger_detector.py` where they read a moved block
 - Hook and script tests: `claude/.claude/hooks/tests/_review_ledger_helpers.py`, `test_agent_roster.py`, `test_design_decision_files.py`, `test_hook_alignment.py`, `test_reconciliation_block_consistency.py`, `test_require_code_review.py`, `test_review_ledger_script.py`, `test_skill_part_round_trip.py` (the real-tree case), `test_require_architect_consult.py` if it pins the deny text, and `claude/.claude/scripts/tests/test_findings_path_suffix.py`
 - `claude/.claude/scripts/select-tests.py` and `claude/.claude/scripts/tests/test_select_tests.py`, for the part paths hook and script tests now read
-- `docs/design-decisions/gated-skill-parts.md`: the context-cost sizes Verification 15 measures (M6)
+- `docs/design-decisions/gated-skill-parts.md`: the context-cost sizes Verification 15 measures, and Verification 13's re-Read result (M6)
 - Reuse: `_skill_file` and `_heading_section_text` in `_skill_md_helpers.py`, with one added helper that returns a skill's part path; `_assert_citation_resolves_to_heading` for the non-skill resolution test.
 
 Projected diff: about 3,870 lines: phase 0 about 140, the findings doc; phase 1 about 2,230; phase 2 about 1,500, about 920 of which is text moving between `SKILL.md` and its parts. The probe kit is not counted.
 
 ## Verification
 
-Phase 0:
+Phase 0, complete. Steps 1 to 3 are kept as the approved record, and no later phase runs them again:
 1. Before each paid run, a no-spend check that the session inspects. It is not a test suite, and nothing in it is committed.
    - The session runs the run's command from Verification 2 with `--dry-run`, which generates the temp project and runs the launch loop against a stand-in for `claude`, creating no log root under `<data>`. It checks the printout against M9:
      - each probe, filler and ballast file: its size, its three distinct labeled nonce lines, its 50-character lines and a line count under 2,000;
@@ -1139,11 +1259,18 @@ Phase 1:
    - each known gap in the gate header that gives an example command shape, one case per gap, labelled as that documented gap, expecting the allow, as `test_deny_default_branch_push.py:935-944` pins its own header's gaps;
    - an empty `agent_id` resolving to main, and a missing `session_id`, an invalid one and a non-empty invalid `agent_id` each denying with the stop-and-report text and naming neither the spine nor any part;
    - each layout `helpers.py` lists as refused allowing with one stderr line, and its accepted layout denying until the parts are credited;
-   - every row of M4's fail-posture table, each allow-on-failure row paired with a control that denies the same payload under valid state. The shared suites already cover the first row (row 46). The status-2 case uses `conftest.py`'s `sed_split_stage_shim` and asserts M4's stderr line.
+   - every row of M4's fail-posture table, each allow-on-failure row paired with a control that denies the same payload under valid state. The shared suites already cover the first row (row 46). The status-2 case uses `conftest.py`'s `sed_split_stage_shim` and asserts M4's stderr line. The tool-name row's case is an untranslated Cursor Shell payload carrying a gated command, the import copy's input (M8), and its control sends the same command as a Bash call.
 9. The recorder's tests cover:
-   - each host's response shape from the fixture module, an empty or error response, and the recognized stub if phase 0 found one;
-   - an `offset`-only, a `limit`-only and an explicit `offset: 0` Read, crediting by value as M3 states, and a `limit` Read of a file gone at record time, which does not credit;
-   - each Cursor payload in the fixture module, whole-file and ranged, with the outcome phase 0 observed;
+   - one payload whose path, `offset` and `limit` pass, crediting alike whatever its response body: each host's shape from the fixture module, an absent, empty, error or unrecognized body, and an invented stub-like text. A comment at the test gives the reason, that refusing a stub would leave a deny no Read clears (M5);
+   - a payload that would credit as a `Read`, sent once each with the tool name `Write`, `Edit` and `Bash`, writing no credit and no stderr line, with a control that sends it as a `Read` and credits;
+   - M3's by-value rule on real temp part files, with every threshold written as a literal, not taken from the recorder's own count:
+     - `offset` 0 and 1 credit, and `offset` 2 does not;
+     - `limit` equal to M3's line count credits, and one less does not, on a file that ends in a newline and on one that does not;
+     - a `limit` Read of a file gone at record time does not credit;
+   - Cursor Read payloads from the fixture module, run through the real shim, so the recorder sees the parsed `tool_output` object:
+     - the whole-file and the ranged one each credit under `conversation_id` and not under `session_id`. The ranged case is labelled as the accepted gap, and names the gate header line and the `docs/cursor-adapter.md` entry that document it (M8);
+     - the one carrying `offset` and `limit` does not credit, because the shim passes both through (`hook-shim.py:1214-1217`);
+   - the whole-file Cursor payload fed to the recorder untranslated, the import copy's input, crediting under its `session_id` (M8);
    - the redaction scan over the fixture module and `docs/skill-part-loading-behavior.md`;
    - path validation, each refused:
      - a wrong skill;
@@ -1163,8 +1290,8 @@ Phase 1:
    - exit 0 on every failure path, one stderr line on a failed write or a failed clear, and no credit written outside the session's directory;
    - several parts credited by parallel Reads in one message;
    - the compact arm, each case exiting 0 with empty stdout:
-     - `source` `compact` clears only the named context;
-     - `startup`, `resume`, `clear` and a missing `source` clear nothing, unless phase 0 added `clear` or `resume` to the matcher;
+     - `source` `compact` clears only the named context, for the fixture module's main payload and for its subagent payload;
+     - `startup`, `resume`, `clear`, `fork` and a missing `source` clear nothing;
      - another session's directory stays intact.
 10. `test_skill_part_round_trip.py` runs the real gate and recorder on a fixture `code-review` parts directory, under a plain config dir and under one whose `skills` directory is a symlink, and:
     - asserts a deny whose first named path equals the spine path spelled literally from the fixture's config dir, and that this path opens to the fixture's `SKILL.md`;
@@ -1173,7 +1300,7 @@ Phase 1:
 
     Each leg names its host:
     - Claude Code: a main and a subagent identity, using the fixture module's distinct synthetic ids, and a second identity's reads do not satisfy the first.
-    - Cursor, through the shim: a main and a marked call, and each one's Read satisfies the other's gated call, the session-keyed behavior M8 documents.
+    - Cursor, through the shim: a main and a marked call. Before any Read is credited, each one's gated Shell call is denied, naming the spine and then the parts, because only the shim's `Shell` to `Bash` translation brings the call past the gate's tool-name filter (M4). Then each one's Read satisfies the other's gated call, the session-keyed behavior M8 documents. The marked Read payload is labelled as never observed. If a real subagent's Read lacks `parent_agent_id`, its credit lands under another id, which only a live check can show ("Out of scope").
 11. Unit tests:
     - `test_skill_parts.py` covers:
       - `clear`'s confinement;
@@ -1181,13 +1308,19 @@ Phase 1:
       - the bash and Python id validators pinned equal.
 12. Each new phase 1b scan passes over the real tree and fails on its seeded-violation control. The two corpus helpers pass the subset test M6 states.
     - Each dated supersession line phase 1b adds resolves its link. The one in `skill-character-cap-for-compaction-reinjection.md` names the version and trigger of each result it reports, states each as `docs/skill-part-loading-behavior.md` does, and says it re-verifies none of the record's quoted docs.
-13. After phase 1 merges, in one new session:
+    - A reader checks, not a test over the text, that the same line covers `:41`'s "names only invoked skills" clause, and that the line and `gated-skill-parts.md` each carry M6's size scope and name a smaller file's re-attach as unmeasured.
+13. After phase 1 merges, in one new interactive Claude Code session, because a headless run would leave rows 165 and 174's interactive cases unexercised:
     - an ordinary Bash call, a Read of any file, `marker.sh check code-review` and a `/compact` all run with no hook error;
-    - a whole Read of a throwaway file whose path ends `skills/<name>/parts/PROBE.md`, under a temp directory, creates a credit file under `<config dir>/.skill-part-reads.d/<session>/main/`;
-    - a Read with `offset` and `limit` of a second such file, ending `parts/RANGED.md`, creates no credit file, unless phase 0 found a ranged Read's payload carries neither;
-    - a dispatched subagent's whole Read of a third, ending `parts/SUBPROBE.md`, creates a credit file under that subagent's own context directory and none under `main/`, unless phase 0 found its Read carries no `agent_id`;
-    - after `/compact`, main's credit file is gone and the subagent's stays;
-    - after that `/compact`, a whole re-Read of the `PROBE.md` file returns its text, not an unchanged-file stub. Any stub text goes to M3's recognized-stub rule before phase 2 starts (row 165).
+    - a whole Read of a throwaway file whose path ends `skills/<name>/parts/PROBE.md`, under a temp directory, creates a credit file under `<config dir>/.skill-part-reads.d/<session>/main/`. The file holds about 10,000 characters of ordinary prose, a size phase 0 did not measure (row 176);
+    - a whole Read of a second such file, ending `parts/PROBE_LARGE.md` and holding about 19,000 characters of prose, a full part's size, credits the same way. Both files are written just before their Reads, because the vendor returns the files modified most recently (row 169);
+    - a Read with `offset` and `limit` of a third such file, ending `parts/RANGED.md`, creates no credit file;
+    - a dispatched subagent's whole Read of a fourth, ending `parts/SUBPROBE.md`, creates a credit file under that subagent's own context directory and none under `main/`;
+    - after `/compact`, main's credit files are gone and the subagent's stays;
+    - after that `/compact`, a whole re-Read of `PROBE.md` and of `PROBE_LARGE.md` returns each file's text, not an unchanged-file stub (row 165):
+      - for each file, stub or not, the session records from the transcript's attachment records whether the compaction returned it with its text, by path alone or not at all;
+      - a re-Read counts as evidence on row 176's open case only for a file that came back with its text. If neither did, the case stays unmeasured, which is a result and not a failure;
+      - any stub goes to the engineer before phase 2 starts, with its text and that record, for the decision M3 states;
+    - after `/clear`, a whole Read of `PROBE.md` creates its credit under a different session directory (row 174).
 
     A failure here blocks phase 2's start until it is fixed.
 
@@ -1213,14 +1346,16 @@ Phase 2:
     - the round-order index keeps the order the seams section states: the ledger-append entry before the fix-dispatch and findings-persistence entries, and the CONSULT-row entry before the spawn-retry entry;
     - the gate, run against the real tree, denies a bare `marker.sh write code-review`.
 20. A repo-wide `git grep` for every moved heading, every moved anchor name and `code-review/SKILL.md`, outside `.claude/plans/`, `docs/design-decisions/` and `CHANGELOG.md`. Each hit is re-pointed, cites a kept section, or is listed in the PR body.
-21. After merge, the plugin refresh, and README § "Updating after git pull", in a session started after both phases: `ls ~/.claude/skills/code-review/parts/` lists the eight parts (row 33). Then, with a small staged change, run `/code-review` and confirm:
+21. After merge, the plugin refresh, and README § "Updating after git pull", in an interactive Claude Code session started after both phases: `ls ~/.claude/skills/code-review/parts/` lists the eight parts (row 33). Then, with a small staged change, run `/code-review` and confirm:
     - an append made before the parts are read is denied, naming first `~/.claude/skills/code-review/SKILL.md`, which reads, then every missing part;
     - whole-file Reads let it pass;
-    - after `/compact`, the next gated call is denied again, and a whole re-Read of each part returns its text, not a stub. A stub here goes to M3's recognized-stub rule as a fix (row 165);
+    - after `/compact`, the next gated call is denied again, and a whole re-Read of each part returns its text, not a stub. The session records what the compaction returned for each part, as Verification 13 does, and the same rule says which re-Reads count for row 176's open case. A stub here goes to the engineer as Verification 13's does (row 165);
     - in a new session, a Step 0.1 short-circuit's append is denied until every part is read;
     - with `review_orchestrator_routing` on, one routed round passes.
 
     A small staged change raises no `HALT:`, so the parent's answer append after one is not exercised live, and Verification 18 is its only coverage.
+
+    This check covers Claude Code only. No step of this plan checks either arm live in Cursor (M8).
 
 ## Out of scope
 
@@ -1237,6 +1372,11 @@ Phase 2:
 - Measuring what a compaction keeps of a large skill. Phase 0 leaves it out (row 160), and re-running `evals/measure_skill_reinjection.py` to tell a vendor change from a method difference in G2's disagreement is a paid run the engineer has not set. No mechanism here depends on a cut figure (G2).
 - A same-conversation filter on the Cursor step's `preCompact` capture, and a types-only record of one with no `conversation_id` (row 161). The identity-field scrub stays.
 - Updating the repo's Cursor adapter docs and files for the product's rename to Grok Build, or for hook events its docs list that the adapter does not record. Neither bears on this plan's arms (row 138).
+- Fixing the Cursor adapter's guard so an entry receives a payload the host delivers as a here-document (row 170). It affects every adapter entry, not this plan's two, and the engineer made it its own PR (row 173, M8). Before either of this plan's arms is called live under Cursor, that PR needs:
+  - a test that runs a rendered entry's command text with a payload appended as a here-document, under `bash -c`, and shows the payload's bytes reach the shim;
+  - a test for a payload line equal to the host's here-document delimiter, which that PR designs. The appended text holds the line raw, because JSON-escaped newlines leave no such line and the test could not fail. A control shows that the test's observer sees a marker command when one runs. Whether a host's payload can contain such a line is not established (`docs/skill-part-loading-behavior.md` § "How the host delivers a hook's payload");
+  - a live Cursor check that the `preToolUse` gate and the `postToolUse` recorder each receive their payloads, a subagent's Read included.
+- Closing the Cursor ranged-Read gap, by a size comparison or through `beforeReadFile`. The engineer accepted the gap for this plan (row 172), and M8 says what each way still needs.
 - Driving a main context on a 1,000,000-token window to its compaction for G. It would push run 1 past its $8 cap, so G's largest context is run 2's 200,000-token window, and M4's eviction line keeps naming larger contexts (row 104).
 - Committing the probe kit, tests for it, or a `select-tests.py` or `evals/README.md` entry for it (row 112). The findings doc records the method, so a later re-measurement rebuilds the kit from it.
 - Committing captured hook payloads or transcript records. Phase 1's fixtures copy their shapes with synthetic values (M9).

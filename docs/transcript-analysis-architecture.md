@@ -33,7 +33,9 @@ handler reads at call time, not `cli.py`.
 JSONL transcript read/parse and session iteration: `iter_sessions`, `read_session_file`,
 `SUBAGENT_SUBDIR` (the `<session_id>/subagents/*.jsonl` split-transcript convention),
 `CONVERSATION_RECORD_TYPES` (the record types a walk over `message.content` must filter to), `_parse_ts`,
-and `_index_subagent_dispatches` (one session's toolUseId → paired subagent `.jsonl`/requested-model
+`_session_source_files` (one session's main file, then its sorted subagent files), `_branch_prefilter`
+(the `--this-repo` `--branches` skip of a session no filtered name can match), and
+`_index_subagent_dispatches` (one session's toolUseId → paired subagent `.jsonl`/requested-model
 join). The harness writes every nested dispatch's `.meta.json` into the session's own flat
 `subagents/` directory. One session's index therefore also resolves a dispatch spawned from inside
 another subagent. `review_rounds.py`'s nested-dispatch descent reuses it. No dependency on scope
@@ -62,7 +64,7 @@ The rules themselves are documented in `docs/transcript-analysis.md` under "Suba
 
 `scope.py` also owns `_add_project_scope_args`, which registers the mutually exclusive
 `--projects`/`--this-repo` flags on a subparser. `_resolve_project_scope` reads the `this_repo`
-attribute that function defines. `_add_extra_config_dirs_arg` registers the repeatable subcommand-level
+attribute that function defines. `review-cost-by-size` also reads it, and never calls `_resolve_project_scope`. `_add_extra_config_dirs_arg` registers the repeatable subcommand-level
 `--config-dir`, whose `extra_config_dirs` values `_resolve_cost_roots` reads.
 
 `scope.py` also owns the shared `--no-redact` refusal. `_refuse_no_redact_above_one_root` exits 2 when the flag
@@ -552,9 +554,9 @@ through this one binding. `cost_ledger.py` reads the other six names by attribut
 ### `gh_cli.py`
 
 gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size:
-origin host/owner/repo parsing, gh stderr classification, rate-limit backoff, auth preflight,
+origin host/owner/repo parsing, gh stderr classification, the single-try gh call, auth preflight,
 effective-repo pinning, and PR lookup by branch name or number. Imports `pr_cost_ledger` and `redaction` by
-module — `pr_cost_ledger` for the two degraded-status constants `_gh_call_with_backoff` returns
+module — `pr_cost_ledger` for the two degraded-status constants `_gh_call` returns
 (`_PR_COST_STATUS_DEGRADED_RATE_LIMIT`/`_PR_COST_STATUS_DEGRADED_NETWORK`), keeping the ledger's own
 status enum a single source of truth rather than a duplicated pair of strings. `pr_link.py` reads six of its names by attribute access
 (`gh_cli.<name>`): `_classify_gh_error`, `_gh_kind_text`, `_environ_without_gh_color_forcing`,
@@ -569,16 +571,15 @@ discipline.
   and a failed call or an unusable reply exits 1.
 - **The command name.** `_resolve_pinned_gh_repo`, `_pr_cost_abort_on_gh_failure` and both lookups take
   `command_name`, which prefixes their messages and defaults to `pr-cost`.
-- **The environment `gh` receives.** Each call through `_gh_call_with_backoff` runs without
+- **The environment `gh` receives.** Each call through `_gh_call` runs without
   `GH_FORCE_TTY` and `CLICOLOR_FORCE`, so a forced color setting cannot make `gh`'s JSON unreadable.
 
 The period-cost command shares four pieces of this module:
 
 - **`_gh_pr_list`** is the one bulk `gh pr list` call. It returns `(payload, status)` and aborts
   nothing: an empty status is success, and `_GH_PR_LIST_UNPARSEABLE` is gh answering with stdout that
-  is empty or not JSON. It takes `max_attempts` (period-cost passes 1, so a failing call never sleeps),
-  `env`, which it forwards to the call, and `command_name`, which prefixes every message
-  `_gh_call_with_backoff` prints. Each attempt is bounded by
+  is empty or not JSON. It takes `env`, which it forwards to the call, and `command_name`, which prefixes
+  every message `_gh_call` prints. The call is bounded by
   `_GH_PR_LIST_TIMEOUT_S`, not the shorter `_GH_CALL_TIMEOUT_S` that every other gh call uses. The values are in `docs/transcript-analysis.md` § "period-cost".
 - **`_is_plain_owner_repo`** is the Python copy of the owner/repo grammar in `_lib_parse_pr_identity`
   (`claude/.claude/hooks/_lib.sh`), with parity tests against the bash parser.
@@ -794,7 +795,8 @@ joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the act
 transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
 subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
-from the returns for that batch's dispatch sentence.
+from the returns for that batch's dispatch sentence. `plan` reads two passes over the one batch plan, the second
+pass's batches being copies with `pass_name` set. `_model_lines` compares the two passes' model families batch by batch.
 Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
 The label format and the statuses live in `docs/transcript-analysis.md`.
@@ -806,12 +808,12 @@ What the correction-labels command reads from the labelers' own transcripts: `fi
 active config directory's `.meta.json` files itself because `corpus._index_subagent_dispatches` keys on `toolUseId`
 and aborts on a file whose top level is not an object. A return belongs to the batch whose dispatch sentence is exactly
 one line of the transcript's prompt. `_scan_labeler_transcript` also walks the matched transcript's tool calls, for the
-`barred_call` and `read_failed` stop lines, and `labels_of_return` and `parse_label` validate labels per unit. The
-module also holds the act and problem vocabularies, the `Label`, `StopCall` and `LabelerReturn` records and
-`LabelerScan`. Its module docstring states which failures the scan counts, which stop the action and which raise. It
-does not import `correction_labels`, so the batch plan reaches it through a mapping of dispatch sentences to batch file
-paths. Imports `corpus`, `correction_candidates`, `input_checks`, `render` and `reviewer_yield` by module (attribute
-access), and `config_dir` from `_config_dir`.
+`barred_call` and `read_failed` stop lines, and collects its model families. `labels_of_return` and `parse_label`
+validate labels per unit. The module also holds the act and problem vocabularies, the `Label`, `StopCall` and
+`LabelerReturn` records and `LabelerScan`. Its module docstring states which failures the scan counts, which stop the
+action and which raise. It does not import `correction_labels`, so the batch plan reaches it through a mapping of
+dispatch sentences to batch file paths. Imports `corpus`, `correction_candidates`, `input_checks`, `pricing`, `render`
+and `reviewer_yield` by module (attribute access), and `config_dir` from `_config_dir`.
 
 ### `input_checks.py`
 
@@ -942,7 +944,7 @@ is the one name `build_parser()` reaches bare.
 The sessions command: `cmd_sessions`, the resolved scope's transcript paths one per line, plus split
 subagent files under `--include-subagents`, and the `_add_sessions_subparser` registration. Imports
 `corpus` and `scope` both by module (attribute access), matching `cost.py`'s convention: it reads
-`corpus.SUBAGENT_SUBDIR`. `_add_sessions_subparser` is the one name `build_parser()` reaches bare.
+`corpus._session_source_files`. `_add_sessions_subparser` is the one name `build_parser()` reaches bare.
 
 ### `context_distribution.py`
 
@@ -1043,9 +1045,10 @@ the existing tests live.
 `corpus.py`'s, `pricing.py`'s, `redaction.py`'s, and `render.py`'s tests live in
 `tests/test_transcript_corpus.py`, `tests/test_transcript_pricing.py`,
 `tests/test_transcript_redaction.py`, and `tests/test_transcript_render.py`. `scope.py`'s
-scan-traversal, scan-gap, glob-selection, and removed-worktree-slug classes are tested in
-`tests/test_transcript_scope_scan.py`, its absolute `--projects` value class in
-`tests/test_transcript_scope_absolute_projects.py`, its active-account narrowing helpers in
+scan-traversal, scan-gap, glob-selection, and branch-prefilter-gap classes are tested in
+`tests/test_transcript_scope_scan.py`. Its `--this-repo` worktree-prefix admission and the resolved-scope header's
+live/unlisted counts are tested in `tests/test_transcript_scope_worktree_admission.py`, its absolute `--projects`
+value class in `tests/test_transcript_scope_absolute_projects.py`, its active-account narrowing helpers in
 `tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
 `tests/test_transcript_scope_no_redact.py`, the `--projects` keywords of `_add_project_scope_args` and the
 `_branch_never_joins_a_pr` predicate in `tests/test_transcript_scope_repo_scope.py`, its archive merge, attribution and
@@ -1287,6 +1290,8 @@ The correction-labels command's tests split at the labeler-transcript seam and b
 - `tests/test_transcript_correction_labels_returns.py` covers the cases that read a labeler transcript, through the
   command: which transcript answers which batch, the tool-call and Read-error stops, unreadable subagent files, the
   folder listing and the labels a return gives.
+- `tests/test_transcript_correction_labels_passes.py` covers, through the command, the two labeling passes, the stops
+  across them and the model check.
 - `tests/test_transcript_correction_labels_returns_labels.py` covers the validation of label lines over in-memory
   returns.
 - `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,

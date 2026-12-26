@@ -3,7 +3,8 @@
 These literals are spelled out, not imported from the module:
 - the notice line and the stop-line notice;
 - the totals line's fragments and the unreadable-files line;
-- the dispatch sentence;
+- the starts of the line that names the second pass's stops, the `models:` line and the two `WARNING` lines;
+- the dispatch sentence, its pass suffix, the second pass's name and the `--pass` flags;
 - the labeler's agent type, tool names and prompt;
 - the batch caps and the lead page size, which `docs/transcript-analysis.md` § "correction-labels" documents;
 - the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, `problems`, leads and `sample` lines;
@@ -47,6 +48,13 @@ PROBLEMS_PREFIX = "problems: "
 LEADS_PREFIX = "leads"
 SAMPLE_PREFIX = "sample: "
 UNREADABLE_FILES_PREFIX = "unreadable subagent files"
+SECOND_PASS_NAME = "second"
+SECOND_PASS_FLAGS = ("--pass", SECOND_PASS_NAME)
+SECOND_PASS_STOPS_PREFIX = "stops in the second pass"
+MODELS_PREFIX = "models: "
+WARNING_PREFIX = "WARNING: "
+SHARED_FAMILY_WARNING_PREFIX = f"{WARNING_PREFIX}batches whose two passes read the same model family name: "
+UNCONFIRMED_WARNING_PREFIX = f"{WARNING_PREFIX}the difference between the passes is unconfirmed"
 LABELER_AGENT_TYPE = "Explore"
 ACTIONS = ("plan", "report", "sample")
 # The order the `problems` line prints them in.
@@ -66,6 +74,9 @@ _RULE_LINE = (
 )
 _LABELER_MODEL = "claude-sonnet-4-6"
 _ABSENT = object()
+# As a model argument of `write_labeler_transcript`, leaves `message.model` off the record.
+NO_MODEL = object()
+_SAME_AS_MODEL = object()
 # A valid JSON array that `recursion_on_nested_line` makes `json.loads` reject with `RecursionError`. Injected, because the
 # depth at which `json.loads` raises depends on the interpreter.
 NESTED_LINE = "[" * 50 + "]" * 50
@@ -81,14 +92,27 @@ class ExtraCall(NamedTuple):
     block_type: str = "tool_use"
 
 
+# The barred call and the Read error that `label_batch_in_full` gives a stop.
+GREP_CALL = ExtraCall("Grep", {"pattern": "needle"})
+READ_ERROR = "Read denied"
+
+
 def later_timestamp(hours: int = 1) -> str:
     """`DEFAULT_TIMESTAMP` moved on by `hours`, in the same format."""
     moved = datetime.strptime(DEFAULT_TIMESTAMP.removesuffix("Z"), _TIMESTAMP_FORMAT) + timedelta(hours=hours)
     return moved.strftime(_TIMESTAMP_FORMAT)[:-3] + "Z"
 
 
-def dispatch_sentence(first_line: int, last_line: int, literal_path: Path | str, units: int, content_key: str) -> str:
-    return f"Label lines {first_line}-{last_line} of {literal_path}. They hold {units} units. Key {content_key}."
+def dispatch_sentence(
+    first_line: int,
+    last_line: int,
+    literal_path: Path | str,
+    units: int,
+    content_key: str,
+    pass_name: str | None = None,
+) -> str:
+    sentence = f"Label lines {first_line}-{last_line} of {literal_path}. They hold {units} units. Key {content_key}."
+    return sentence if pass_name is None else f"{sentence} Pass {pass_name}."
 
 
 def labeler_prompt(sentence: str) -> str:
@@ -141,12 +165,21 @@ def _tool_use_block(call_id: str, name: str, tool_input: dict, block_type: str =
     return {"type": block_type, "id": call_id, "name": name, "input": tool_input}
 
 
-def _call_records(agent_id: str, tag: str, calls: Sequence[ExtraCall]) -> list[dict]:
+def _assistant_record(model: object, **kwargs) -> dict:
+    record = _asst(_LABELER_MODEL, **kwargs)
+    if model is NO_MODEL:
+        del record["message"]["model"]
+    else:
+        record["message"]["model"] = model
+    return record
+
+
+def _call_records(agent_id: str, tag: str, calls: Sequence[ExtraCall], model: object) -> list[dict]:
     """Each call as an assistant record followed by the user record holding its result."""
     records = []
     for number, call in enumerate(calls):
         call_id = f"{agent_id}-{tag}{number}"
-        records.append(_asst(_LABELER_MODEL, content=[_tool_use_block(call_id, call.name, call.tool_input, call.block_type)]))
+        records.append(_assistant_record(model, content=[_tool_use_block(call_id, call.name, call.tool_input, call.block_type)]))
         records.append(_read_result(call_id, call.result_text, is_error=call.is_error))
     return records
 
@@ -169,6 +202,8 @@ def write_labeler_transcript(
     project: str = "proj-a",
     timestamp: str = DEFAULT_TIMESTAMP,
     agent_type: str = LABELER_AGENT_TYPE,
+    model: object = _LABELER_MODEL,
+    return_model: object = _SAME_AS_MODEL,
 ) -> Path:
     """Write a labeler's subagent transcript and its `.meta.json` under the active config directory, returning the transcript.
 
@@ -177,6 +212,9 @@ def write_labeler_transcript(
     `return_message` as a `SubagentHandback` call with a non-errored result, `text_return` as a text block, both
     in one record, or neither. `errored_return_message` is an earlier return call whose result errored.
     `calls_in_return_record` follow the return call in its record.
+
+    `model` is the `message.model` of every assistant record, and `return_model` that of the record holding the return
+    when it differs.
     """
     rules_read = ExtraCall("Read", {"file_path": SKILL_PATH}, rules_read_error or "rules text", rules_read_error is not None)
     candidate_read = ExtraCall(
@@ -186,22 +224,22 @@ def write_labeler_transcript(
         *records_before_prompt,
         _user_msg(prompt, ts=timestamp),
         meta_user_record(),
-        *_call_records(agent_id, "rules", [rules_read]),
-        *_call_records(agent_id, "before", calls_before_candidate_read),
-        *_call_records(agent_id, "candidate", [candidate_read]),
-        *_call_records(agent_id, "after", calls_after_candidate_read),
+        *_call_records(agent_id, "rules", [rules_read], model),
+        *_call_records(agent_id, "before", calls_before_candidate_read, model),
+        *_call_records(agent_id, "candidate", [candidate_read], model),
+        *_call_records(agent_id, "after", calls_after_candidate_read, model),
     ]
     if errored_return_message is not None:
-        records += _call_records(
-            agent_id, "early-return", [ExtraCall("SubagentHandback", {"message": errored_return_message}, "failed", True)],
-        )
+        early_return = ExtraCall("SubagentHandback", {"message": errored_return_message}, "failed", True)
+        records += _call_records(agent_id, "early-return", [early_return], model)
     return_blocks = [{"type": "text", "text": text_return}] if text_return is not None else []
     if return_message is not None:
         return_blocks.append(_tool_use_block(f"{agent_id}-return", "SubagentHandback", {"message": return_message}))
     for number, call in enumerate(calls_in_return_record):
         return_blocks.append(_tool_use_block(f"{agent_id}-late{number}", call.name, call.tool_input, call.block_type))
     if return_blocks:
-        records.append(_asst(_LABELER_MODEL, ts=timestamp, content=return_blocks))
+        record_model = model if return_model is _SAME_AS_MODEL else return_model
+        records.append(_assistant_record(record_model, ts=timestamp, content=return_blocks))
     if return_message is not None:
         records.append(_read_result(f"{agent_id}-return", "ok"))
     for record in records:
@@ -217,19 +255,63 @@ def unit_count(path: Path) -> int:
 
 
 def label_batch(
-    path: Path, first_line: int, last_line: int, return_text: str | None, *, units: int | None = None, tag: str = "a", **kwargs,
+    path: Path,
+    first_line: int,
+    last_line: int,
+    return_text: str | None,
+    *,
+    units: int | None = None,
+    tag: str = "a",
+    pass_name: str | None = None,
+    **kwargs,
 ) -> Path:
     """Write the labeler transcript for one batch of `path`, whose prompt is that batch's dispatch sentence."""
     sentence = dispatch_sentence(
-        first_line, last_line, path, last_line - first_line + 1 if units is None else units, content_key(path),
+        first_line, last_line, path, last_line - first_line + 1 if units is None else units, content_key(path), pass_name,
     )
-    kwargs.setdefault("agent_id", f"agent-{tag}-{path.stem}-{first_line}")
+    kwargs.setdefault("agent_id", f"agent-{tag}-{path.stem}-{first_line}-{last_line}-{pass_name or 'first'}")
     return write_labeler_transcript(labeler_prompt(sentence), return_text, path, **kwargs)
 
 
 def label_whole_file(path: Path, *label_lines: str, **kwargs) -> Path:
     """Write the one labeler transcript for a file whose lines all fit in one batch."""
     return label_batch(path, 2, len(file_lines(path)), "\n".join(label_lines), units=unit_count(path), **kwargs)
+
+
+def labels_for(first_line: int, last_line: int) -> str:
+    """A return labelling unit 0 of each line from `first_line` to `last_line`."""
+    return "\n".join(label_line(number, 0) for number in range(first_line, last_line + 1))
+
+
+def full_batch(index: int) -> tuple[int, int]:
+    """The lines of batch `index`, from 0, of a file of prompts whose batches are all full."""
+    return 2 + index * MOST_BATCH_LINES, 1 + (index + 1) * MOST_BATCH_LINES
+
+
+def add_unparsed_line(transcript: Path) -> None:
+    transcript.write_bytes(transcript.read_bytes() + b"{not json\n")
+
+
+def label_batch_in_full(
+    path: Path,
+    *,
+    lines: tuple[int, int] = (2, 2),
+    pass_name: str | None = None,
+    status: str | None = None,
+    **kwargs,
+) -> Path:
+    """Write the labeler transcript for one batch of a file of prompts, labelling every line.
+
+    `status` adds the stop of that status, and `unparsed` adds a line after the prompt that does not parse.
+    """
+    if status == "barred_call":
+        kwargs["calls_before_candidate_read"] = [GREP_CALL]
+    if status == "read_failed":
+        kwargs["read_error"] = READ_ERROR
+    transcript = label_batch(path, *lines, labels_for(*lines), pass_name=pass_name, **kwargs)
+    if status == "unparsed":
+        add_unparsed_line(transcript)
+    return transcript
 
 
 def write_raw_labeler_files(
@@ -376,11 +458,28 @@ def file_lines(path: Path) -> list[str]:
     return path.read_text(encoding="ascii").splitlines()
 
 
-def parse_plan(stdout: str) -> tuple[str, list[dict]]:
-    """The totals line and the JSON batch lines, after checking the notice is the first line."""
-    notice, totals, *batch_lines = stdout.splitlines()
+class PlanOutput(NamedTuple):
+    """`plan` output: the lines between the notice and the totals line, the totals line and the parsed batch lines."""
+
+    heading_lines: list[str]
+    totals_line: str
+    batches: list[dict]
+
+
+def parse_plan_output(stdout: str) -> PlanOutput:
+    """The notice must be the first line."""
+    notice, *lines = stdout.splitlines()
     assert notice == NOTICE
-    return totals, [json.loads(batch_line) for batch_line in batch_lines]
+    (totals_index,) = [index for index, line in enumerate(lines) if line.startswith(BATCHES_PREFIX)]
+    batches = [json.loads(batch_line) for batch_line in lines[totals_index + 1 :]]
+    return PlanOutput(lines[:totals_index], lines[totals_index], batches)
+
+
+def parse_plan(stdout: str) -> tuple[str, list[dict]]:
+    """The totals line and the JSON batch lines of a `plan` run that prints no line between the notice and the totals."""
+    heading_lines, totals, batches = parse_plan_output(stdout)
+    assert heading_lines == []
+    return totals, batches
 
 
 def label_prompt_file(path: Path, act_of_line: Callable[[int], str] = lambda _line: "decision", **kwargs) -> None:

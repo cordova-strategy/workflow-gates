@@ -1177,7 +1177,6 @@ class TestValidatedPrList:
             json_fields="number",
             label="pr list (all)",
             command_name="period-cost",
-            max_attempts=1,
         )
         assert (payload, status) == (None, "")
 
@@ -1200,7 +1199,6 @@ class TestValidatedPrList:
             json_fields="number",
             label="pr list (all)",
             command_name="period-cost",
-            max_attempts=1,
         )
 
         result = period_cost._validated_pr_list(payload, status)

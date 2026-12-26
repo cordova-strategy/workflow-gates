@@ -27,10 +27,6 @@ class AncestorCwdScope(NamedTuple):
     # By transcript path: the branches read from all of a session's records, those the filter drops included.
     branch_homes_by_transcript: dict[Path, BranchHomes]
 
-    def filtered_names(self, exact_slugs: Iterable[str]) -> frozenset[str]:
-        """The names read under the filter. A name that is also an exact slug is read unfiltered instead."""
-        return self.slugs.difference(exact_slugs)
-
 
 def ancestor_directories(worktree_paths: Iterable[str]) -> list[Path]:
     """Every proper ancestor directory of each worktree path, as listed and as resolved, without duplicates.

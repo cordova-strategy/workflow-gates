@@ -6,7 +6,6 @@ import json
 import os
 import re
 import subprocess
-import time
 
 import pytest
 
@@ -34,6 +33,7 @@ _RATE_LIMIT_KIND_TEXT = "rate_limit"
 _RATE_LIMIT_KIND = f"({_RATE_LIMIT_KIND_TEXT})"
 _HOST_MISMATCH_KIND_TEXT = "host_mismatch"
 _HOST_MISMATCH_KIND = f"({_HOST_MISMATCH_KIND_TEXT})"
+_NOT_FOUND_KIND = "(not_found)"
 _FAILED_AND_STOPPED = "failed -- the run stopped"
 _GH_LOGIN_ADVICE = "gh auth login"
 
@@ -117,14 +117,6 @@ def _raise_on_gh_auth_status(monkeypatch, error: Exception) -> None:
         return installed_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run_or_raise)
-
-
-@pytest.fixture
-def recorded_sleeps(monkeypatch) -> list[float]:
-    """Replaces time.sleep so no test waits out a backoff, and returns the list of requested durations."""
-    sleep_calls: list[float] = []
-    monkeypatch.setattr(time, "sleep", sleep_calls.append)
-    return sleep_calls
 
 
 def _force_gh_color_in_synthetic_environment(monkeypatch) -> dict[str, str]:

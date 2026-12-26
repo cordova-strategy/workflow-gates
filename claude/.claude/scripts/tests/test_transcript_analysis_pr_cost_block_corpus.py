@@ -57,7 +57,7 @@ def _review_turn(cwd: str) -> dict:
 
 class TestPrCostBlockCorpus:
     @pytest.mark.parametrize("subcommand", ["cost", "cost-counts"])
-    def test_the_call_parses_only_the_current_worktrees_live_and_archived_sessions_of_the_active_account(
+    def test_the_call_parses_only_the_live_and_archived_sessions_of_the_current_and_removed_worktrees_of_the_active_account(
         self, tmp_path, monkeypatch, subcommand,
     ):
         calls = _wrapper_call_arguments()
@@ -72,9 +72,11 @@ class TestPrCostBlockCorpus:
         unrelated_slug = scope._path_to_project_slug("/srv/checkouts/unrelated")
         live_session = write_live_session(active_config_dir, current_slug, "live", _session_records())
         archived_session = write_archive_file(home, active_config_dir, f"{current_slug}/archived.jsonl", _session_records())
-        write_live_session(active_config_dir, removed_slug, "removed-live", _session_records())
+        removed_live_session = write_live_session(active_config_dir, removed_slug, "removed-live", _session_records())
+        removed_archived_session = write_archive_file(
+            home, active_config_dir, f"{removed_slug}/removed.jsonl", _session_records(),
+        )
         write_live_session(active_config_dir, unrelated_slug, "unrelated-live", _session_records())
-        write_archive_file(home, active_config_dir, f"{removed_slug}/removed.jsonl", _session_records())
         write_archive_file(home, active_config_dir, f"{unrelated_slug}/unrelated.jsonl", _session_records())
         write_live_session(other_config_dir, current_slug, "other-live", _session_records())
         write_archive_file(home, other_config_dir, f"{current_slug}/other-archived.jsonl", _session_records())
@@ -84,7 +86,7 @@ class TestPrCostBlockCorpus:
 
         cli.main()
 
-        assert set(parsed_reads) == {live_session, archived_session}
+        assert set(parsed_reads) == {live_session, archived_session, removed_live_session, removed_archived_session}
 
     @pytest.mark.parametrize(
         ("subcommand", "counted_row"),
