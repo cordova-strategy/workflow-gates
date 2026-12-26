@@ -275,7 +275,7 @@ def _review_trace_session_events(
         thread = "sidechain" if bool(rec.get("isSidechain")) else "main"
 
         if not bool(rec.get("isSidechain")):
-            b = scope._branch_tag(rec)
+            b = scope._main_thread_branch(rec, branch_context)
             if b is not None:
                 last_branch = b
             if rec.get("type") == "assistant":
@@ -305,7 +305,7 @@ def _review_trace_session_events(
                 continue
 
         rec_type = rec.get("type", "")
-        evt_branch = scope._attribute_carried_branch(last_branch, rec, branch_context) or "?"
+        evt_branch = scope._attribute_carried_branch(last_branch, rec, branch_context) or corpus.UNTAGGED_BRANCH_LABEL
         evt_model = render._fam(last_model) if last_model else "?"
 
         # --- Signals 1 + 3: skill invocations and reviewer-agent spawns ---
@@ -764,7 +764,7 @@ def cmd_review_trace(args: argparse.Namespace) -> None:
     surfaces report — only the default timeline and --deny-summary's own
     friction breakout render friction events.
 
-    Branch and model are resolved per event from the record that produced it,
+    Branch and model are resolved per event,
     not from the session's first record: each is the last non-empty value
     carried forward up to that point, so a session that moves from one branch
     (or model) to another attributes each event correctly instead of labelling
@@ -792,7 +792,9 @@ def cmd_review_trace(args: argparse.Namespace) -> None:
     # Only the timeline narrows to the active account; --deny-summary never does.
     active_account_only = scope._narrows_to_active_account(args) and not deny_summary
     roots = scope.resolve_scan_roots(args, active_account_only=active_account_only)
-    session_iter, scope_label = scope._resolve_project_scope(args, "review-trace", include_subagents=True, roots=roots)
+    session_iter, scope_label = scope._resolve_project_scope(
+        args, "review-trace", include_subagents=True, roots=roots, branch_prefilter=branch_filter,
+    )
 
     since_ts, until_epoch = scope._parse_absolute_window_args(args, "review-trace")
 

@@ -67,7 +67,7 @@ report_write_failure() {
 }
 
 mkdir -p -- "$latch_dir" 2>/dev/null || report_write_failure "the latch directory under $config_dir could not be created"
-# BSD mktemp needs a template.
+# Created beside the latch so the `mv` into place is a same-filesystem rename.
 latch_temp_file=$(mktemp "$latch_dir/ack.XXXXXX" 2>/dev/null) || report_write_failure "a temporary file could not be created under $config_dir"
 printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$changed_line_count" "$latch_base_field" >"$latch_temp_file" ||
   report_write_failure "the temporary file could not be written"

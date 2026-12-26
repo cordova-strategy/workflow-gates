@@ -38,6 +38,7 @@ import posixpath
 import re
 import shlex
 import stat
+import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -45,6 +46,14 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import TypeGuard
 
 from review_bench import runner
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "claude" / ".claude" / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+# E402: the import follows the `sys.path` edit above. This module keeps its own insert so it does not rely on
+# `review_bench.runner`'s import-time insert.
+from transcript_analysis import corpus  # noqa: E402
 
 REASON_ARM_LEAK = "arm-leak"
 REASON_INSTRUMENT_MISSING = "instrument-missing"
@@ -81,9 +90,6 @@ NEVER_EXECUTED_DENIAL_KINDS = frozenset({
 _TOOL_NAME_BASH = "Bash"
 _TOOL_NAME_READ = "Read"
 _TOOL_NAME_NOTEBOOK_EDIT = "NotebookEdit"
-# Ordered so a message can name them in a fixed order.
-WRITE_TOOL_NAMES = ("Edit", "MultiEdit", "Write", _TOOL_NAME_NOTEBOOK_EDIT)
-_WRITE_TOOL_NAMES = frozenset(WRITE_TOOL_NAMES)
 
 # Characters a path word can be glued to.
 _SHELL_SEPARATOR_RE = re.compile(r"""\$\(|[;|&<>()=`'"]""")
@@ -663,7 +669,7 @@ def file_tool_calls(transcript: SubagentTranscript) -> list[dict]:
     """`FILE_CALL_RAN` means answered with no recorded permission denial, not that the call took effect."""
     calls: list[dict] = []
     for call in transcript.tool_calls:
-        if call.name != _TOOL_NAME_READ and call.name not in _WRITE_TOOL_NAMES:
+        if call.name != _TOOL_NAME_READ and call.name not in corpus.CODE_WRITE_TOOLS:
             continue
         status = FILE_CALL_DENIED if call.denied else FILE_CALL_RAN if call.answered else FILE_CALL_UNANSWERED
         calls.append({"tool": call.name, "path": _file_target(call), "status": status})
@@ -723,7 +729,7 @@ def check_tool_call_paths(
     unparsed: list[str] = []
 
     for call_number, call in enumerate(transcript.tool_calls):
-        if call.name in _WRITE_TOOL_NAMES:
+        if call.name in corpus.CODE_WRITE_TOOLS:
             if call.denied:
                 continue
             target = _file_target(call)

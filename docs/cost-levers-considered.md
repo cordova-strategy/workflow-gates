@@ -813,3 +813,9 @@ The fixture's own `pinned_commit` field names the exact commit to check out; the
 | Lever | Verdict | Measured reason |
 |---|---|---|
 | Hook-deny large whole-file reads and redirect them to a worker model | Rejected (measured) | Never-edited main-thread whole-file reads over 350 lines are about 0.0% of total spend in cache-read-token equivalents, not dollars. See [`design-decisions/large-read-gate-declined.md`](design-decisions/large-read-gate-declined.md). |
+
+## From a 2026-12-25 session — "Stop loading the `# Main session` half of the global `CLAUDE.md` into the ten reviewer agents"
+
+| Lever | Verdict | Measured reason |
+|---|---|---|
+| `omitClaudeMd: true` plus a preloaded `agent-core` skill on the ten reviewer agents | Declined | Independent estimates put the saving small next to a branch's total cost. See [`design-decisions/reviewer-omitclaudemd-switch-declined.md`](design-decisions/reviewer-omitclaudemd-switch-declined.md). |

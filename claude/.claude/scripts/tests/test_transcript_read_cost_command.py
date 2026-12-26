@@ -122,4 +122,6 @@ class TestScopeRefusal:
         stub_repo_tracked_agent_types()
         read_cost.cmd_read_cost(_read_cost_args())
 
-        assert capsys.readouterr().out.splitlines()[0] == scope_header("read-cost", "this repo (1 project dirs)")
+        assert capsys.readouterr().out.splitlines()[0] == scope_header(
+            "read-cost", "this repo (1 project dirs: 1 live, 0 unlisted)"
+        )

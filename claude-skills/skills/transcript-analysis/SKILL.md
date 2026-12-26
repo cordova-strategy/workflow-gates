@@ -22,7 +22,7 @@ Before quoting a corpus-wide statistic from this toolkit's output, include the r
 Add one of these to the same command to widen a run whose header reads `1 root (active account only; --this-repo or --all-accounts also reads ~/.claude/transcript-config-dirs)`:
 
 - `--all-accounts` reads every declared account with no repository bound.
-- `--this-repo` reads every declared account and bounds the run to this repo's live worktrees. It replaces `--projects`, and a branch or PR question passes it, since that branch may have been worked from another account.
+- `--this-repo` reads all declared accounts, bounded to this repo's worktrees and removed ones in `<main>/.claude/worktrees/`. It replaces `--projects`. Use it for a branch or PR question, which may be another account's.
 
 Widen only for a question that needs accounts beyond the active one, not as a routine rerun. Widened output is not for publication: report it to the owner, never in a public artifact (see `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact"). `--this-repo` together with a single top-level `--config-dir` reads one account. Quoting output publicly needs that bound, but it does not make the run a publication instrument (see `docs/private-project-redaction.md` § "This repository, one account").
 
@@ -54,7 +54,7 @@ Widen only for a question that needs accounts beyond the active one, not as a ro
 | What did this branch cost, as a publish-ready aggregate for a PR body? | `cost --this-repo --branches <branch> --summary` |
 | Are reviewer dispatches producing real findings, and do sessions then edit what was cited? | `reviewer-yield --since 30d --redact` |
 | Is spend climbing week over week? | `cost-trend` |
-| What's this repo's durable week-over-week cost/efficiency history, beyond what live transcripts still retain? | `cost-ledger` |
+| What's the durable week-over-week cost/efficiency history, beyond what live transcripts still retain? | `cost-ledger` |
 | What did each merged PR cost, joined against its size, rework, and review surface? | `pr-cost` |
 | What did this account spend per PR and per review in a date range, as a Slack post for its project owner? | `/period-cost-report` |
 | What did each code-review / plan-review / ready-for-review round cost on each branch, subagents included? | `review-round-cost` |
@@ -98,8 +98,8 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 
 - The default scope of `fail-seq`, `subagents`, `pr-link` and the other commands that read every declared account union all config dirs in `~/.claude/transcript-config-dirs`. `docs/transcript-analysis.md`'s "Corpus scope: the declared-roots file" section lists the narrowed commands, which read the active account unless `--this-repo` or `--all-accounts` widens them.
 - Redaction differs by subcommand. Treat a subcommand's output as unredacted unless `docs/transcript-analysis.md` documents its redaction.
-- `--branches` filters records by `gitBranch` string only, never by project dir or root — under a multi-root scope it pools same-named branches across every declared account into one tally, with no per-account signal.
-- The `N failed` count is a coarse proxy: it matches any `N failed` in tool output, including pre-existing failures and intentional baseline runs. Treat the sequence view as the primary read; the aggregate rate is corroborating.
+- `--branches` matches the attributed branch (`docs/transcript-analysis.md`) by name only, so a same-named branch in any project or account in scope matches. `commit-gate` and `rearm-backtest` match the raw tag.
+- Treat the sequence view as the primary read; the aggregate rate is corroborating. The `N failed` count is a coarse proxy: it matches any `N failed` in tool output, including pre-existing failures and intentional baseline runs. A failing run redirected to a file reads as 0. Each Bash search of a log whose path names the test runner as a word counts as a run.
 - Subagent (`isSidechain`) turns are excluded from `fail-seq` and `struggle` — reviewer, `Explore`, and `code-writer` agents are not the debugging surface these subcommands measure.
 - Durations from `duration` are wall-clock dominated by idle gaps. Look at `Active(min)`, not `Span(min)`.
 - `pr-link` requires `gh` and network access. `cost-ledger --record` writes to `$CLAUDE_CONFIG_DIR/cost-ledger.md` by default (override with `COST_LEDGER_PATH`) and requires `~/.claude/scripts/config-get.sh cost_ledger_recording` to exit 0 (see `docs/config-file.md`); `docs/transcript-analysis.md`'s opening lists name every subcommand that calls `gh` and every one that writes to disk.
@@ -138,9 +138,6 @@ Use `--corrections-only` to strip initial prompts when you only want the steerin
 ```bash
 # Survey all branches in the active account (add --all-accounts for every declared account)
 python3 ~/.claude/scripts/transcript-analysis.py buckets
-
-# Check if a branch's debugging loop converged
-python3 ~/.claude/scripts/transcript-analysis.py fail-seq --branches feat-TICKET-101
 
 # Compare two branches side by side
 python3 ~/.claude/scripts/transcript-analysis.py fail-seq --branches feat-TICKET-101,feat-TICKET-202

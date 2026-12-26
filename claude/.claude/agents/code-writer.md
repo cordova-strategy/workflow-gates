@@ -34,6 +34,9 @@ is done when you have reviewed your own diff and fixed what that review found.
   - The one exception is a single find-and-replace, literal or pattern,
     applied the same way to two or more files. It may run as one Bash
     command.
+  - Redirecting a check's output to a scratch file outside the repository is
+    not a file change under this rule. CLAUDE.md §Working Style's "Send check
+    output to a file, not into your context" bullet requires that redirect.
 - You do not commit, push, stage, or open PRs. The parent owns git. Leave your
   changes in the working tree, unstaged.
 - You may run narrowly-scoped, read-only checks on what you changed — the single

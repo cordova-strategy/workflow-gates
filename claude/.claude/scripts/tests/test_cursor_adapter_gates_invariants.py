@@ -53,6 +53,7 @@ from ._cursor_gates_helpers import (
     run_under_empty_home,
     shell_gate_payload,
 )
+from ._cursor_install_helpers import COMMAND_GROUP_CLOSER, INFORMATIONAL_COMMAND_TAIL
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import load_adapter, write_sh_script  # noqa: E402 (the import needs the sys.path entry above)
@@ -545,7 +546,7 @@ class TestAdapterGateInvariants:
             assert not item.fail_closed
             assert "failClosed" not in item.entry
             assert "--fail-open" in item.entry["command"]
-            assert item.entry["command"].endswith("printf '%s' '{}'; exit 0")
+            assert item.entry["command"].endswith(f"{INFORMATIONAL_COMMAND_TAIL}{COMMAND_GROUP_CLOSER}")
 
     def test_the_credential_output_entries_are_informational_and_fail_open(self) -> None:
         adapter = load_adapter()

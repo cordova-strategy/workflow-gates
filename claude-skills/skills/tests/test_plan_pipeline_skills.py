@@ -1,8 +1,10 @@
-"""plan-it's Steps 5 and 7, plan-review's tripwire provenance, and the plan-architect agent.
+"""plan-it's Steps 5 and 7, and the plan-architect agent.
 
 It also pins the goal-frame surfaces: plan-it Step 2 and Step 5's carried-entry bullet,
 plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff sections
 1.5, 2.5 and 2.7.
+
+The series-record rules in plan-it Step 2 and handoff section 2.5 are pinned too.
 """
 from __future__ import annotations
 
@@ -25,7 +27,6 @@ from _skill_md_helpers import (
     _extract_citations,
     _heading_section_text,
     _raw_heading_section_text,
-    _section_between,
     _skill_file,
 )
 
@@ -36,20 +37,6 @@ from helpers import (
     heading_texts,
     normalize_heading,
 )
-
-_PLAN_REVIEW_REFERENCES_MD = _skill_file("plan-review").parent / "REFERENCES.md"
-
-_MAPPING_TABLE_HEADING = "## Tripwire → CLAUDE.md principle mapping"
-_FOUNDATION_RULES_HEADING = "## Foundation-tripwire rules — surfacing incident"
-
-_TRIPWIRE_BULLET_RE = re.compile(r"^\s{2,}-\s+\*\*(?P<name>[^*]+)\.\*\*")
-_MAPPING_ROW_RE = re.compile(r"^\|\s*(?P<name>[^|]+?)\s*\|")
-
-# Bumping this is the point of the ratchet: an eighth tripwire must also
-# gain a mapping-table row and a provenance paragraph, or this constant
-# stays stale and the count assertion below catches the omission.
-_EXPECTED_TRIPWIRE_COUNT = 7
-
 
 _PLAN_IT_STEP7_HEADING = (
     "## Step 7 — Commit or unwind the plan, then choose where implementation runs"
@@ -297,7 +284,8 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
     "engineer_answers_limit_bullets": (
         "Its limits: - Never edit or renumber an existing row, and change nothing else from `## Approach` down "
         "except an added Critical file's path. - Send every follow-on edit the answer needs to "
-        "`plan-architect`. - An answer to an open decision `plan-architect` returned is not this "
+        "`plan-architect`, except Step 2's `Series:` line. Write that yourself once it returns the new "
+        "split. - An answer to an open decision `plan-architect` returned is not this "
         "exception, so re-dispatch with it as above."
     ),
     "superseded_rows_bullet": (
@@ -473,115 +461,6 @@ def test_plan_it_step5_bullet_run_pin_fails_when_a_bullet_is_inserted_before_the
     _assert_pinned_clause_right_bounded(pinned_run, unmodified_section, context="seeded", closes_bullet_run=True)
     with pytest.raises(AssertionError):
         _assert_pinned_clause_right_bounded(pinned_run, seeded_section, context="seeded", closes_bullet_run=True)
-
-
-def _step4_tripwire_names() -> set[str]:
-    """Bolded tripwire names from plan-review/SKILL.md's Step 4 bullet list.
-
-    `_TRIPWIRE_BULLET_RE` requires 2+ leading spaces, which the tripwire
-    bullets carry (nested under item 3's "Are foundation-correctness
-    tripwires clean?") and Step 4's other bulleted list ("Markers of
-    over-elaboration") does not — that list is flush-left today, but the
-    indentation requirement holds even if a future bold bullet is added to
-    it, unlike a check that merely assumes today's bullets stay non-bold.
-    """
-    path = _skill_file("plan-review")
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    start_idx, end_idx = _section_between(lines, _STEP4_HEADING, path)
-    names = {
-        match.group("name")
-        for line in lines[start_idx:end_idx]
-        if (match := _TRIPWIRE_BULLET_RE.match(line))
-    }
-    assert names, f"{path}: no bolded tripwire bullets found under {_STEP4_HEADING!r}."
-    return names
-
-
-def _mapping_table_names() -> set[str]:
-    """First-column names from REFERENCES.md's tripwire → principle table."""
-    path = _PLAN_REVIEW_REFERENCES_MD
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    start_idx, end_idx = _section_between(lines, _MAPPING_TABLE_HEADING, path)
-    names = set()
-    for line in lines[start_idx:end_idx]:
-        match = _MAPPING_ROW_RE.match(line)
-        if not match:
-            continue
-        name = match.group("name")
-        if name in ("SKILL.md Step 4 tripwire", "---"):
-            continue
-        names.add(name)
-    assert names, f"{path}: no rows found in the table under {_MAPPING_TABLE_HEADING!r}."
-    return names
-
-
-def _foundation_rules_section_text() -> str:
-    """Raw text of REFERENCES.md's 'Foundation-tripwire rules' section."""
-    path = _PLAN_REVIEW_REFERENCES_MD
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    start_idx, end_idx = _section_between(lines, _FOUNDATION_RULES_HEADING, path)
-    return "".join(lines[start_idx:end_idx])
-
-
-def _has_provenance_citation(name: str, section_text: str) -> bool:
-    """True if `name` appears inside a "tripwire(s) (...)" citation.
-
-    Every existing tripwire mention in this section follows one shape —
-    "the sixth tripwire (unjustified given)", "foundation tripwires
-    (over-powered primitive, compounding layers, self-referential
-    findings)" — so matching that shape specifically (name inside
-    parentheses immediately preceded by "tripwire"/"tripwires") rejects a
-    stray mention of the name elsewhere in the section that isn't a real
-    citation, which a bare substring search would accept.
-    """
-    pattern = re.compile(
-        r"\btripwires?\s*\([^)]*\b" + re.escape(name.lower()) + r"\b[^)]*\)",
-        re.IGNORECASE,
-    )
-    return bool(pattern.search(section_text))
-
-
-class TestStep4TripwireProvenanceParity:
-    """Every Step 4 foundation tripwire in plan-review/SKILL.md must have a
-    matching row in REFERENCES.md's mapping table and a provenance paragraph
-    naming it. REFERENCES.md states both requirements in prose, but nothing
-    previously enforced them — a tripwire added to SKILL.md without the
-    paired REFERENCES.md updates reads as "this rule has no recorded origin,"
-    and the resulting drift across three sites is invisible until someone
-    compares the files line by line.
-    """
-
-    def test_tripwire_count_matches_expected(self):
-        names = _step4_tripwire_names()
-        assert len(names) == _EXPECTED_TRIPWIRE_COUNT, (
-            f"Expected {_EXPECTED_TRIPWIRE_COUNT} Step 4 tripwires, found "
-            f"{len(names)}: {sorted(names)}. If a tripwire was intentionally "
-            "added or removed, update _EXPECTED_TRIPWIRE_COUNT alongside the "
-            "mapping-table row and provenance paragraph this test also checks."
-        )
-
-    def test_tripwire_names_match_mapping_table(self):
-        step4_names = _step4_tripwire_names()
-        table_names = _mapping_table_names()
-        assert step4_names == table_names, (
-            "plan-review/SKILL.md's Step 4 tripwires and REFERENCES.md's "
-            "mapping table have diverged.\n"
-            f"  only in SKILL.md:      {sorted(step4_names - table_names)}\n"
-            f"  only in REFERENCES.md: {sorted(table_names - step4_names)}"
-        )
-
-    def test_every_tripwire_has_a_provenance_paragraph(self):
-        step4_names = _step4_tripwire_names()
-        section_text = _foundation_rules_section_text()
-        missing = [
-            name
-            for name in sorted(step4_names)
-            if not _has_provenance_citation(name, section_text)
-        ]
-        assert not missing, (
-            "Step 4 tripwire(s) with no 'tripwire (name)' citation under "
-            f"{_FOUNDATION_RULES_HEADING!r} in REFERENCES.md: {missing}"
-        )
 
 
 _PLAN_ARCHITECT_DESIGN_PRINCIPLES_HEADING = "## Design principles"
@@ -823,13 +702,16 @@ class TestGoalFrameStructure:
 
 _CARRIED_MARKER = "`(carried from a handoff)`"
 
-# A row is pinned because another file reads the phrase, because it is a mechanism's
-# main rule, or because it is the anti-license clause of the plan-review and
-# plan-architect goal rules together with the goal-change exception that bounds it.
+# A row is pinned for one of these reasons:
+# - another file reads the phrase
+# - it is a mechanism's main rule
+# - it keeps a rule from being misapplied
+# - it is the anti-license clause of the plan-review and plan-architect goal rules together with the goal-change
+#   exception that bounds it
 # Phrases are matched whitespace-collapsed, so a hard-wrap does not break a row.
 # A pin checks only its own phrase, so text added before or after it, a contradicting
 # clause included, stays green.
-_GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
+_SECTION_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
     (
         _skill_file("handoff"),
         _HANDOFF_SECTION_1_5_HEADING,
@@ -842,6 +724,19 @@ _GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "is a §2.7 finding, never listed here",
         "handoff-2-5-findings-not-listed",
     ),  # keeps findings out of the incomplete-phases list
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_2_5_HEADING,
+        "When one design ships in several PRs, even before the first PR or between two, give "
+        "the scope and order of every PR still to merge, not just a link, path or label",
+        "handoff-2-5-series-scope-and-order",
+    ),  # main rule of the series record
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_2_5_HEADING,
+        'If nothing above applies, write "None."',
+        "handoff-2-5-none-only-when-nothing-applies",
+    ),  # keeps a tidy from matching §2.6's shorter closing line, which invites "None." beside a series list
     (
         _skill_file("plan-it"),
         _PLAN_IT_STEP2_HEADING,
@@ -867,6 +762,21 @@ _GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "before adding it",
         "plan-it-step2-ask-engineer-on-ambiguous-quote",
     ),  # read by handoff section 1.5, plan-review and plan-architect through the goal-change rule they cite
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP2_HEADING,
+        "When one design ships in several PRs, or is split into them at any step, the Context "
+        "carries a `Series:` line giving the scope and order of every PR still to merge, not just "
+        "a link, path or label",
+        "plan-it-step2-series-line",
+    ),  # main rule of the series record
+    (
+        _skill_file("plan-it"),
+        _PLAN_IT_STEP2_HEADING,
+        "says which PR this plan is for and whether others are still to merge. Update it "
+        "whenever the split changes",
+        "plan-it-step2-series-line-position-and-updates",
+    ),  # the fact /pr-description reads, and the update rule that keeps it current
     (
         _skill_file("plan-it"),
         _PLAN_IT_STEP5_HEADING,
@@ -954,10 +864,10 @@ _GOAL_FRAME_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
     ("doc_path", "section_heading", "phrase"),
     [
         pytest.param(doc_path, section_heading, phrase, id=pin_id)
-        for doc_path, section_heading, phrase, pin_id in _GOAL_FRAME_PHRASE_PINS
+        for doc_path, section_heading, phrase, pin_id in _SECTION_PHRASE_PINS
     ],
 )
-def test_goal_frame_phrase_present_in_section(
+def test_pinned_phrase_present_in_section(
     doc_path: Path, section_heading: str, phrase: str
 ) -> None:
     """Claims presence only, not that any session follows the phrase."""

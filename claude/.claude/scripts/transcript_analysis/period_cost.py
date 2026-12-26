@@ -21,13 +21,14 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
 from transcript_analysis import (
     archived_sessions,
     corpus,
     cost,
+    cwd_scope,
     gh_cli,
     input_checks,
     pr_cost_ledger,
@@ -44,11 +45,6 @@ _SECONDS_PER_DAY = 86400
 # command", in milliseconds), less one in-flight bulk list call (gh_cli._GH_PR_LIST_TIMEOUT_S, the longest gh call
 # this command makes) and a 30 s operational margin for assembly, rendering, and interpreter start (not measured).
 _RUN_DEADLINE_S = 480
-
-# A retry would first wait GitHub's minimum between retries (gh_cli._PR_COST_RATE_LIMIT_MIN_BACKOFF_S, 60 s), which an
-# account with more than a few repositories cannot afford inside _RUN_DEADLINE_S, so a failed list call is reported
-# rather than retried.
-_PR_LIST_MAX_ATTEMPTS = 1
 
 # github.com is the one host whose repositories are listed with no stored-login check.
 _GITHUB_HOST = "github.com"
@@ -200,23 +196,6 @@ def _account_source() -> str:
 # ---------------------------------------------------------------------------------------------------------------
 
 
-def _conventional_worktree_main_checkout(path: str) -> str | None:
-    """The main checkout for the last `.claude/worktrees/<name>` segment of an absolute path at or under one, or None."""
-    if not os.path.isabs(path):
-        return None
-    parts = PurePosixPath(path).parts
-    for index in range(len(parts) - 3, 0, -1):
-        if parts[index] == ".claude" and parts[index + 1] == "worktrees":
-            return str(PurePosixPath(*parts[:index]))
-    return None
-
-
-def _valid_cwd(rec: dict) -> str | None:
-    """A record's `cwd` when it is a string holding an absolute path, else None."""
-    cwd = rec.get("cwd")
-    return cwd if isinstance(cwd, str) and os.path.isabs(cwd) else None
-
-
 def _record_blocks(rec: dict) -> list:
     message = rec.get("message")
     content = message.get("content") if isinstance(message, dict) else None
@@ -299,7 +278,7 @@ def _close_review_window(
     window.close_idx = close_idx
     window.fallback_close_kind = None if window.finished else close_kind
     inside = list(_main_thread_records(records, window.open_idx, close_idx))
-    window.window_directory = next((cwd for rec in inside if (cwd := _valid_cwd(rec)) is not None), None)
+    window.window_directory = next((cwd for rec in inside if (cwd := cwd_scope._valid_cwd(rec)) is not None), None)
     window.start_ts = next((ts for rec in inside if (ts := corpus._parse_ts(rec.get("timestamp"))) is not None), None)
     window.end_ts = next(
         (ts for rec in _main_thread_records(records, close_idx) if (ts := corpus._parse_ts(rec.get("timestamp"))) is not None),
@@ -366,7 +345,7 @@ def _session_anchor_index(records: Sequence[dict], ctx: scope._SessionBranchCont
         if bool(rec.get("isSidechain")):
             continue
         branch, timestamp = scope._timeline_entry(rec, ctx)
-        cwd = _valid_cwd(rec)
+        cwd = cwd_scope._valid_cwd(rec)
         if branch is not None and cwd is not None:
             index.setdefault((timestamp, branch), cwd)
     return index
@@ -381,7 +360,7 @@ def _anchor_directories(
     if bool(rec.get("isSidechain")):
         own = anchor_index.get((timeline_ts, timeline_branch)) if timeline_branch is not None else None
     else:
-        own = _valid_cwd(rec)
+        own = cwd_scope._valid_cwd(rec)
     run = ctx.pre_branch_run
     remapped = scope._attribute_pre_branch(timeline_branch, timeline_ts, run) != timeline_branch
     successor = anchor_index.get((run.boundary_ts, run.successor_branch)) if remapped and run is not None else None
@@ -694,7 +673,7 @@ def _resolve_directories(directories: Iterable[str], *, deadline: float) -> dict
         try:
             candidate: str | None = directory
             if not _directory_exists(directory):
-                main_checkout = _conventional_worktree_main_checkout(directory)
+                main_checkout = cwd_scope._conventional_worktree_main_checkout(directory)
                 candidate = main_checkout if main_checkout is not None and _directory_exists(main_checkout) else None
         except (OSError, ValueError):
             candidate = None
@@ -768,7 +747,8 @@ def _validated_pr_list(payload: object, status: str) -> _PrListResult:
     """Validate one `_gh_pr_list` answer. The status decides first; only an empty status reaches the shape check.
 
     A JSON `null` arrives as a None payload with an empty status, so it fails the list check as an unexpected payload
-    rather than reading as a failed call. Empty stdout is read by _gh_pr_list as `[]`: a repository with no PRs.
+    rather than reading as a failed call. _gh_pr_list gives empty stdout a non-empty status, so it never reads as a
+    repository with no PRs.
     """
     if status:
         return _PrListResult(unavailable_kind=_gh_kind_for_status(status))
@@ -850,9 +830,12 @@ def _fetch_pr_lists(repositories: Sequence[_Identity], *, deadline: float) -> di
             if _monotonic() >= deadline:
                 results[identity] = _PrListResult(unavailable_kind=_GH_KIND_TIME_BUDGET)
                 continue
+        # A failed list call is reported, not retried. GitHub asks for a wait of at least one minute before retrying
+        # a secondary rate limit that has no Retry-After header (GitHub docs, "Rate limits for the REST API"), which
+        # an account with more than a few repositories cannot afford inside _RUN_DEADLINE_S.
         payload, status = gh_cli._gh_pr_list(
             host, owner_repo, state="all", json_fields=_PR_LIST_JSON_FIELDS, label="pr list (all)",
-            command_name="period-cost", max_attempts=_PR_LIST_MAX_ATTEMPTS,
+            command_name="period-cost",
             env=gh_cli._environ_without_gh_tokens() if host != _GITHUB_HOST else None,
         )
         results[identity] = _validated_pr_list(payload, status)
@@ -1582,7 +1565,7 @@ _GH_UNAVAILABLE_ACTIONS: dict[str, str] = {
     gh_cli._GH_ERROR_KIND_HOST_MISMATCH: (
         "gh's GH_HOST setting conflicts with this host; re-run from a terminal with GH_HOST unset"
     ),
-    _GH_KIND_UNPARSEABLE: "report it",
+    _GH_KIND_UNPARSEABLE: "gh pr list printed nothing or text that is not JSON; report it",
     _GH_KIND_UNEXPECTED_PAYLOAD: "report it",
 }
 

@@ -2,8 +2,8 @@
 code-review round count and round cost vary with merged-PR size, read from the pr-cost
 ledger's review_rounds cells -- plus its subparser registration.
 
-Imports gh_cli, ledger_rounds, pr_cost_ledger, render, and scope by module (attribute access, not by
-name) -- see scope.py's own top-of-file comment for why.
+Imports gh_cli, ledger_rounds, pr_cost_ledger, render, review_rounds, and scope by module (attribute access,
+not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import sys
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from transcript_analysis import gh_cli, ledger_rounds, pr_cost_ledger, render, scope
+from transcript_analysis import gh_cli, ledger_rounds, pr_cost_ledger, render, review_rounds, scope
 
 _SIZED_REVIEW_SKILL = "code-review"
 
@@ -245,6 +245,8 @@ def _print_ledger_diagnostics(
     print("\nLedger diagnostics")
     print(f"  PRs with a current row for this repository: {ledger_read.pr_count}")
     print(f"  PRs reported: {len(reported_prs)}")
+    older_rule_count = sum(1 for pr in reported_prs if pr.rule < review_rounds.REVIEW_ROUND_RULE)
+    print(f"  PRs reported under an older comparable review-round rule: {older_rule_count}")
     for reason in ledger_rounds.EXCLUSION_REASONS:
         print(f"  PRs excluded, {reason}: {ledger_read.excluded[reason]}")
     print(f"  PRs with no code-review round before merge: {len(ledger_read.prs) - len(reported_prs)}")

@@ -1,6 +1,6 @@
 # Cost-trend ledger
 
-A local, per-account, append-only record of this repo's own
+A local, per-account, append-only record of
 volume-invariant workflow cost and efficiency metrics — one row per week per
 machine, appended by `transcript-analysis.py cost-ledger --record`. Claude
 Code deletes transcripts on a rolling window (`cleanupPeriodDays`, default
@@ -16,6 +16,8 @@ denominator) were left out.
 (prompted by `install.sh`, alongside `pr_cost_recording`; see
 [`docs/config-file.md`](config-file.md) for the file and legacy-fallback
 mechanics).
+
+The projects `--record` reads follow `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
 
 ## Schema
 

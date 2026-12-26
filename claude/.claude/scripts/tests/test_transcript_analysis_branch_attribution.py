@@ -456,11 +456,13 @@ def _agreement_ts(minute: int) -> str:
     return f"2026-08-01T10:{minute:02d}:00.000Z"
 
 
-def _signed_turn(record_id: int, *, branch: str, minute: int, content: list | None = None, sidechain: bool = False):
-    """A signed priced turn (see conftest._signed_priced_turn) in the agreement model, with the one fixed `cwd` every
-    record of the fixture carries."""
+def _signed_turn(
+    record_id: int, *, branch: str, minute: int, content: list | None = None, sidechain: bool = False,
+    cwd: str = _AGREEMENT_CWD,
+):
+    """A signed priced turn (see conftest._signed_priced_turn) in the agreement model."""
     return _signed_priced_turn(
-        record_id, model=_AGREEMENT_MODEL, branch=branch, ts=_agreement_ts(minute), cwd=_AGREEMENT_CWD, content=content,
+        record_id, model=_AGREEMENT_MODEL, branch=branch, ts=_agreement_ts(minute), cwd=cwd, content=content,
         sidechain=sidechain,
     )
 
@@ -469,9 +471,10 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
     """One session opens on the default branch (a plan-review round and an architect
     dispatch whose subagent file holds a prefix turn, a post-boundary turn tagged
     `main` and a turn tagged with a foreign branch), enters feature-x, and later
-    records a turn back on `main`. Every record carries a distinct power-of-two
-    output-token count. Each consumer reports which records it put under
-    feature-x; any record two consumers both observe must land on the same side."""
+    records a turn back on `main`. Every priced record carries a distinct
+    power-of-two output-token count. Each consumer reports which records it put
+    under feature-x; any record two consumers both observe must land on the same
+    side."""
 
     PREFIX_TURN = 1
     ROUND_OPENER = 2
@@ -482,11 +485,14 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
     SIDECHAIN_POST_BOUNDARY_TURN = 64
     SIDECHAIN_FOREIGN_TAG_TURN = 128
     TURN_AFTER_RETURN_TO_DEFAULT = 256
-    EVERY_RECORD = frozenset(1 << bit for bit in range(9))
-    EXPECTED_UNDER_BRANCH = EVERY_RECORD - {TURN_AFTER_RETURN_TO_DEFAULT}
+    HEAD_ROUND_OPENER = 512
+    HEAD_SPAWN = 1024
+    HEAD_PARENT_DIRECTORY_TURN = 2048
+    EVERY_RECORD = frozenset(1 << bit for bit in range(12))
+    EXPECTED_UNDER_BRANCH = EVERY_RECORD - {TURN_AFTER_RETURN_TO_DEFAULT, HEAD_PARENT_DIRECTORY_TURN}
     MAIN_THREAD_TURNS = frozenset({
         PREFIX_TURN, ROUND_OPENER, ARCHITECT_SPAWN, BRANCH_ENTRY, LATE_FILED_PREFIX_TURN,
-        TURN_AFTER_RETURN_TO_DEFAULT,
+        TURN_AFTER_RETURN_TO_DEFAULT, HEAD_ROUND_OPENER, HEAD_SPAWN, HEAD_PARENT_DIRECTORY_TURN,
     })
 
     @pytest.fixture()
@@ -503,6 +509,14 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
             _signed_turn(self.BRANCH_ENTRY, branch=_AGREEMENT_BRANCH, minute=10),
             _signed_turn(self.LATE_FILED_PREFIX_TURN, branch="main", minute=4),
             {**_user_msg("thanks", branch=_AGREEMENT_BRANCH, ts=_agreement_ts(11)), "cwd": _AGREEMENT_CWD},
+            _signed_turn(
+                self.HEAD_ROUND_OPENER, branch="HEAD", minute=12, content=[_skill_use("round-2", "ready-for-review")],
+            ),
+            {**_user_msg("thanks", branch="HEAD", ts=_agreement_ts(13)), "cwd": _AGREEMENT_CWD},
+            _signed_turn(
+                self.HEAD_SPAWN, branch="HEAD", minute=13, content=[_agent_use("dispatch-head", "staff-sdet")],
+            ),
+            _signed_turn(self.HEAD_PARENT_DIRECTORY_TURN, branch="HEAD", minute=14, cwd="/srv/agreement"),
             _signed_turn(self.TURN_AFTER_RETURN_TO_DEFAULT, branch="main", minute=15),
         ]
         # Every subagent turn resolves to its spawn record's branch: review-round-cost prices a dispatch at its spawn
@@ -576,15 +590,16 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
     def _review_trace_observation(self, corpus_root) -> _Observation:
         skill_record_ids = {
             "plan-review": self.ROUND_OPENER,
+            "ready-for-review": self.HEAD_ROUND_OPENER,
             "code-review": self.SIDECHAIN_PREFIX_TURN,
             "skill-review": self.SIDECHAIN_POST_BOUNDARY_TURN,
             "agent-review": self.SIDECHAIN_FOREIGN_TAG_TURN,
         }
         (_jsonl, records), = self._sessions(corpus_root, include_subagents=True)
         events, _tool_use_commands, _pre_regime = review_trace._review_trace_session_events(records, None, None, None)
+        spawn_record_ids = {"architect-consult": self.ARCHITECT_SPAWN, "reviewer-spawn": self.HEAD_SPAWN}
         record_id_by_event = [
-            (self.ARCHITECT_SPAWN if event["kind"] == "architect-consult" else skill_record_ids[event["skill"]], event)
-            for event in events
+            (spawn_record_ids.get(event["kind"]) or skill_record_ids[event["skill"]], event) for event in events
         ]
         return _Observation(
             frozenset(record_id for record_id, _event in record_id_by_event),
@@ -600,13 +615,18 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
         counts = review_rounds.compute_review_round_counts(
             self._sessions(corpus_root, include_subagents=False), branch_filter={_AGREEMENT_BRANCH},
         )
-        return _CountObservation(frozenset({self.ROUND_OPENER}), counts["plan-review"])
+        return _CountObservation(
+            frozenset({self.ROUND_OPENER, self.HEAD_ROUND_OPENER}), counts["plan-review"] + counts["ready-for-review"],
+        )
 
     def _cost_counts_spawns_observation(self, corpus_root) -> _CountObservation:
         counts = subagent_mix._spawn_counts_by_agent_type(
             self._sessions(corpus_root, include_subagents=False), {_AGREEMENT_BRANCH},
         )
-        return _CountObservation(frozenset({self.ARCHITECT_SPAWN}), counts.get("plan-architect", 0))
+        return _CountObservation(
+            frozenset({self.ARCHITECT_SPAWN, self.HEAD_SPAWN}),
+            counts.get("plan-architect", 0) + counts.get("staff-sdet", 0),
+        )
 
     def _subagent_mix_observation(self, corpus_root, capsys) -> _CountObservation:
         args = type("A", (), {
@@ -614,8 +634,12 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
             "since": None, "since_date": None, "until_date": None, "reprice_as": None, "extra_config_dirs": None,
         })()
         subagent_mix.cmd_subagent_mix(args)
-        spawn_cell = re.search(r"plan-architect\((\d+)\)", capsys.readouterr().out)
-        return _CountObservation(frozenset({self.ARCHITECT_SPAWN}), int(spawn_cell.group(1)) if spawn_cell else 0)
+        out = capsys.readouterr().out
+        spawn_cells = [re.search(rf"{agent_type}\((\d+)\)", out) for agent_type in ("plan-architect", "staff-sdet")]
+        return _CountObservation(
+            frozenset({self.ARCHITECT_SPAWN, self.HEAD_SPAWN}),
+            sum(int(cell.group(1)) for cell in spawn_cells if cell),
+        )
 
     def test_cost_puts_every_record_but_the_return_to_the_default_branch_under_the_branch_entered(
         self, corpus_root, capsys,
