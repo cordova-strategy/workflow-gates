@@ -161,8 +161,8 @@ Checks 4 to 9 cover subagent attribution ("Subagent attribution"). Run them in a
 
 Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it after each `install` too, not only after a Cursor update.
 
-10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log gains at least one line for it, none of them `payload-malformed`. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give that outcome.
-    - If the log gains no line for it, or a `payload-malformed` one, quit Cursor and run `check`. When `check` reports a changed adapter entry, follow its fix and repeat this check. Otherwise, do not use the agent on that Cursor version, because the gates may not be running or payload text may run as shell.
+10. Have the agent run the Shell command `printf '%s\n' 'a\d'`. It runs, and the shim's log gains a before-run line (`ev=preToolUse` or `ev=beforeShellExecution`) and an `ev=postToolUse` line, each with `tool=Shell`. It gains no line with `out=payload-malformed`, `out=stdin-read` or `out=timeout`. A host that appends the payload under an unquoted delimiter would collapse the JSON's doubled backslashes and give `out=payload-malformed`.
+    - If the log gains no before-run line or gains one of those outcomes, or the command runs with no `postToolUse` line, quit Cursor and run `check`. Follow each fix it prints and repeat this check. If it still fails, do not use the agent on that Cursor version, because the gates may not be running or payload text may run as shell.
     - If the command is denied for any other reason, follow that deny's entry under Recovery.
 
 ## Parity with Claude Code
