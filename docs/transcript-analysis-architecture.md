@@ -554,9 +554,9 @@ through this one binding. `cost_ledger.py` reads the other six names by attribut
 ### `gh_cli.py`
 
 gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size:
-origin host/owner/repo parsing, gh stderr classification, rate-limit backoff, auth preflight,
+origin host/owner/repo parsing, gh stderr classification, the single-try gh call, auth preflight,
 effective-repo pinning, and PR lookup by branch name or number. Imports `pr_cost_ledger` and `redaction` by
-module — `pr_cost_ledger` for the two degraded-status constants `_gh_call_with_backoff` returns
+module — `pr_cost_ledger` for the two degraded-status constants `_gh_call` returns
 (`_PR_COST_STATUS_DEGRADED_RATE_LIMIT`/`_PR_COST_STATUS_DEGRADED_NETWORK`), keeping the ledger's own
 status enum a single source of truth rather than a duplicated pair of strings. `pr_link.py` reads six of its names by attribute access
 (`gh_cli.<name>`): `_classify_gh_error`, `_gh_kind_text`, `_environ_without_gh_color_forcing`,
@@ -571,16 +571,15 @@ discipline.
   and a failed call or an unusable reply exits 1.
 - **The command name.** `_resolve_pinned_gh_repo`, `_pr_cost_abort_on_gh_failure` and both lookups take
   `command_name`, which prefixes their messages and defaults to `pr-cost`.
-- **The environment `gh` receives.** Each call through `_gh_call_with_backoff` runs without
+- **The environment `gh` receives.** Each call through `_gh_call` runs without
   `GH_FORCE_TTY` and `CLICOLOR_FORCE`, so a forced color setting cannot make `gh`'s JSON unreadable.
 
 The period-cost command shares four pieces of this module:
 
 - **`_gh_pr_list`** is the one bulk `gh pr list` call. It returns `(payload, status)` and aborts
   nothing: an empty status is success, and `_GH_PR_LIST_UNPARSEABLE` is gh answering with stdout that
-  is empty or not JSON. It takes `max_attempts` (period-cost passes 1, so a failing call never sleeps),
-  `env`, which it forwards to the call, and `command_name`, which prefixes every message
-  `_gh_call_with_backoff` prints. Each attempt is bounded by
+  is empty or not JSON. It takes `env`, which it forwards to the call, and `command_name`, which prefixes
+  every message `_gh_call` prints. The call is bounded by
   `_GH_PR_LIST_TIMEOUT_S`, not the shorter `_GH_CALL_TIMEOUT_S` that every other gh call uses. The values are in `docs/transcript-analysis.md` § "period-cost".
 - **`_is_plain_owner_repo`** is the Python copy of the owner/repo grammar in `_lib_parse_pr_identity`
   (`claude/.claude/hooks/_lib.sh`), with parity tests against the bash parser.

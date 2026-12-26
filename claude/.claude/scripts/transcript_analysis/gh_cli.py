@@ -1,5 +1,5 @@
 """gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size: origin
-host/owner/repo parsing, gh stderr classification, rate-limit backoff, auth preflight, effective-repo pinning, the PR
+host/owner/repo parsing, gh stderr classification, the single-try gh call, auth preflight, effective-repo pinning, the PR
 lookup by branch name or number, and period-cost's PR list.
 
 Imports pr_cost_ledger and redaction by module (attribute access, not by name) -- see scope.py's own top-of-file comment for
@@ -11,12 +11,11 @@ import os
 import re
 import subprocess
 import sys
-import time
 from collections.abc import Mapping, Sequence
 
 from transcript_analysis import pr_cost_ledger, redaction
 
-# The gh-call-level outcomes _gh_call_with_backoff itself returns on an
+# The gh-call-level outcomes _gh_call itself returns on an
 # auth-shaped or local-misconfiguration-shaped failure -- never ledger
 # status values (see pr_cost_ledger.py's status enum).
 _GH_CALL_DEGRADED_AUTH = "degraded_auth"
@@ -52,21 +51,10 @@ _GH_PR_LIST_TIMEOUT_S = 90.0  # Operational default, not vendor-specified: one
 # item count it returned was not recorded), and 90 s is roughly 2.6 times that
 # for a slower network. The `--state all` call period-cost makes was not
 # measured.
-_PR_COST_RATE_LIMIT_MIN_BACKOFF_S = 60.0  # GitHub REST API docs, "Rate
-# limits for the REST API" -- secondary-rate-limit guidance: wait at least
-# one minute between retries when no Retry-After header is present.
-_PR_COST_RATE_LIMIT_MAX_ATTEMPTS = 5  # Operational default, not vendor-specified:
-# GitHub's rate-limit guidance above bounds the per-retry wait, not how many
-# retries to attempt before giving up on one gh call.
-_PR_COST_RATE_LIMIT_MAX_ELAPSED_S = 15 * 60  # Operational default, not
-# vendor-specified: a per-call ceiling on accumulated backoff sleep time,
-# generous enough to ride out one secondary-rate-limit window. It does not bound
-# the time each gh attempt itself runs.
 _PR_COST_GH_PR_LIST_LIMIT = 1000  # gh pr list's own default (30) silently
 # truncates any larger population with no error. Only period-cost's list uses
 # this ceiling. period-cost reports a list that reaches it. --limit is a
-# pagination bound, not a network timeout, so no vendor citation applies here
-# the way it does to the backoff constants above.
+# pagination bound, not a network timeout, so no vendor citation applies.
 
 # GitHub ends a GraphQL request after 10 seconds (GitHub docs, "Rate limits and query limits for the GraphQL API").
 # Timed with `gh api graphql` on this repository, a request with 50 `pullRequests` fields, one per branch name, at 100
@@ -101,12 +89,10 @@ _GH_AUTH_ERROR_RE = re.compile(r"not logged into|gh auth login|authentication fa
 # Matches gh's own stderr for an ambient GH_HOST that doesn't match any
 # configured git remote (verified against gh 2.97.0: "none of the git
 # remotes configured for this repository correspond to the GH_HOST
-# environment variable") -- a local shell-config mismatch, not a transient
-# failure, so it must not consume the retry budget the way a genuine
-# network error does.
+# environment variable") -- a local shell-config mismatch, so it is its own
+# kind rather than a network failure.
 _GH_HOST_MISMATCH_ERROR_RE = re.compile(r"GH_HOST environment variable", re.IGNORECASE)
 _GH_RATE_LIMIT_ERROR_RE = re.compile(r"rate limit|http\s?429|http\s?403", re.IGNORECASE)
-_GH_RETRY_AFTER_RE = re.compile(r"retry.{0,3}after[:\s]+(\d+)", re.IGNORECASE)
 # Matches the missing-PR text only: "Could not resolve host" is a network failure.
 _GH_PR_NOT_FOUND_ERROR_RE = re.compile(r"Could not resolve to a PullRequest", re.IGNORECASE)
 
@@ -276,108 +262,56 @@ def _classify_gh_error(stderr: str) -> str:
     return _GH_ERROR_KIND_NETWORK
 
 
-def _parse_gh_retry_after_seconds(stderr: str) -> float | None:
-    """Seconds to wait before retrying, parsed from a "retry after N" /
-    "retry-after: N" phrase in gh's own stderr text when present, else None
-    (caller falls back to the exponential backoff base)."""
-    m = _GH_RETRY_AFTER_RE.search(stderr)
-    if not m:
-        return None
-    try:
-        return float(m.group(1))
-    except ValueError:
-        return None
-
-
-def _gh_call_with_backoff(
-    argv: Sequence[str], *, label: str, command_name: str = "pr-cost", max_attempts: int | None = None,
+def _gh_call(
+    argv: Sequence[str], *, label: str, command_name: str = "pr-cost",
     env: Mapping[str, str] | None = None, timeout_s: float | None = None,
 ) -> tuple[subprocess.CompletedProcess | None, str]:
-    """Run one gh call, retrying a rate-limit- or network-shaped failure with
-    exponential backoff (starting at _PR_COST_RATE_LIMIT_MIN_BACKOFF_S,
-    doubling each attempt, honoring a parsed "retry after" hint from gh's own
-    stderr when present) up to `max_attempts` attempts (None reads
-    _PR_COST_RATE_LIMIT_MAX_ATTEMPTS at call time) or
-    _PR_COST_RATE_LIMIT_MAX_ELAPSED_S of accumulated backoff sleep time. The
-    time each gh attempt runs is not counted. This budget is local to one call
-    (attempt, elapsed, and backoff are function-local state) and is not shared
-    across the run. An auth-shaped or GH_HOST-mismatch-shaped failure is never
-    retried: gh auth status already ran as a preflight, and a local
-    shell-config mismatch doesn't self-resolve by waiting either way. A
-    `max_attempts` below 1 raises ValueError.
+    """Run one gh call, with no retry.
     `command_name` prefixes every message this function prints. `env` is what
     the child's environment is built from; None means this process's.
-    `timeout_s` bounds each attempt's gh process (None reads
-    _GH_CALL_TIMEOUT_S at call time). A timeout counts as a network failure
-    and follows the same attempt limit.
+    `timeout_s` bounds the gh process (None reads _GH_CALL_TIMEOUT_S at call
+    time). A timeout counts as a network failure.
 
-    Returns (proc, "") on success. On exhaustion, returns (None, status)
+    Returns (proc, "") on success. On failure, returns (None, status)
     with status one of _GH_CALL_DEGRADED_AUTH, _GH_CALL_DEGRADED_HOST_MISMATCH,
     pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT, pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK.
     """
-    if max_attempts is not None and max_attempts < 1:
-        raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
-    attempts_allowed = _PR_COST_RATE_LIMIT_MAX_ATTEMPTS if max_attempts is None else max_attempts
-    attempt_timeout_s = _GH_CALL_TIMEOUT_S if timeout_s is None else timeout_s
-    child_env = _environ_without_gh_color_forcing(env)
-    attempt = 0
-    elapsed = 0.0
-    backoff = _PR_COST_RATE_LIMIT_MIN_BACKOFF_S
-    while True:
-        stderr = ""
-        try:
-            proc = subprocess.run(
-                argv, capture_output=True, text=True, timeout=attempt_timeout_s,
-                encoding="utf-8", errors="replace", env=child_env,
-            )
-        except (subprocess.TimeoutExpired, OSError):
-            kind = _GH_ERROR_KIND_NETWORK
-        else:
-            if proc.returncode == 0:
-                return proc, ""
-            stderr = proc.stderr or ""
-            kind = _classify_gh_error(stderr)
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, timeout=_GH_CALL_TIMEOUT_S if timeout_s is None else timeout_s,
+            encoding="utf-8", errors="replace", env=_environ_without_gh_color_forcing(env),
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        kind = _GH_ERROR_KIND_NETWORK
+    else:
+        if proc.returncode == 0:
+            return proc, ""
+        kind = _classify_gh_error(proc.stderr or "")
 
-        attempt += 1
-        if kind == _GH_ERROR_KIND_AUTH:
-            print(f"{command_name}: {label} failed ({kind}), not retrying (auth failures don't self-resolve)", file=sys.stderr)
-            return None, _GH_CALL_DEGRADED_AUTH
-        if kind == _GH_ERROR_KIND_HOST_MISMATCH:
-            # Never echoes gh's own stderr (same discipline as every other
-            # print site here), but this specific failure has one fix an
-            # operator can actually act on, so name it instead of falling
-            # through to the generic network-failure message below.
-            print(
-                f"{command_name}: {label} failed ({kind}), not retrying -- gh's ambient GH_HOST"
-                " environment variable does not match this repo's own git remote host;"
-                " unset GH_HOST or point it at the correct host",
-                file=sys.stderr,
-            )
-            return None, _GH_CALL_DEGRADED_HOST_MISMATCH
-        if attempt >= attempts_allowed or elapsed >= _PR_COST_RATE_LIMIT_MAX_ELAPSED_S:
-            print(
-                f"{command_name}: {label} failed ({_gh_kind_text(kind)}), giving up after {attempt} attempt(s)",
-                file=sys.stderr,
-            )
-            return None, (
-                pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT if kind == _GH_ERROR_KIND_RATE_LIMIT
-                else pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
-            )
-        # Capped to the remaining elapsed budget: an unbounded or malformed
-        # "retry after" hint from gh's own stderr must not let one sleep
-        # jump past _PR_COST_RATE_LIMIT_MAX_ELAPSED_S in a single call.
-        sleep_for = min(_parse_gh_retry_after_seconds(stderr) or backoff, _PR_COST_RATE_LIMIT_MAX_ELAPSED_S - elapsed)
+    if kind == _GH_ERROR_KIND_AUTH:
+        print(f"{command_name}: {label} failed ({kind})", file=sys.stderr)
+        return None, _GH_CALL_DEGRADED_AUTH
+    if kind == _GH_ERROR_KIND_HOST_MISMATCH:
+        # Never echoes gh's own stderr (same discipline as every other
+        # print site here), but this specific failure has one fix an
+        # operator can actually act on, so name it instead of falling
+        # through to the generic network-failure message below.
         print(
-            f"{command_name}: {label} failed ({_gh_kind_text(kind)}), retrying in {sleep_for:g}s (attempt {attempt})...",
+            f"{command_name}: {label} failed ({kind}) -- gh's ambient GH_HOST"
+            " environment variable does not match this repo's own git remote host;"
+            " unset GH_HOST or point it at the correct host",
             file=sys.stderr,
         )
-        time.sleep(sleep_for)
-        elapsed += sleep_for
-        backoff *= 2
+        return None, _GH_CALL_DEGRADED_HOST_MISMATCH
+    print(f"{command_name}: {label} failed ({_gh_kind_text(kind)})", file=sys.stderr)
+    return None, (
+        pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT if kind == _GH_ERROR_KIND_RATE_LIMIT
+        else pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
+    )
 
 
 def _pr_cost_abort_on_gh_failure(label: str, command_name: str = "pr-cost", *, doc_pointer: str = "") -> None:
-    """Names no failure kind, because _gh_call_with_backoff has just printed it.
+    """Names no failure kind, because _gh_call has just printed it.
     Never echoes gh's own raw stderr text (the underlying diagnostic gh emits,
     which can itself echo the queried repo verbatim).
     """
@@ -444,9 +378,8 @@ def _resolve_pinned_gh_repo(
     # invariant fails loud instead of silently disabling the mismatch check.
     if not corpus_host or not corpus_repo:
         raise ValueError("_resolve_pinned_gh_repo requires a non-empty corpus_host and corpus_repo")
-    proc, degraded = _gh_call_with_backoff(
-        ["gh", "repo", "view", "--json", "nameWithOwner,url"], label="repo view",
-        command_name=command_name, max_attempts=1,
+    proc, degraded = _gh_call(
+        ["gh", "repo", "view", "--json", "nameWithOwner,url"], label="repo view", command_name=command_name,
     )
     if degraded:
         _pr_cost_abort_on_gh_failure("gh repo view", command_name)
@@ -490,21 +423,19 @@ def _gh_host_qualified_repo(corpus_host: str, pinned_repo: str) -> str:
 
 def _gh_pr_list(
     corpus_host: str, repo: str, *, state: str, json_fields: str, label: str,
-    command_name: str = "pr-cost", max_attempts: int | None = None, env: Mapping[str, str] | None = None,
+    command_name: str = "pr-cost", env: Mapping[str, str] | None = None,
 ) -> tuple[object | None, str]:
     """One bulk `gh pr list` for `repo` in `state` with an explicit --limit, host-qualified (see
-    _gh_host_qualified_repo). Returns (payload, "") on success, (None, <degraded status>) when the shared backoff
-    gave up, or (None, _GH_PR_LIST_UNPARSEABLE) when gh's stdout is empty or not JSON. Empty stdout is a failure
+    _gh_host_qualified_repo). Returns (payload, "") on success, (None, <degraded status>) when the gh call failed,
+    or (None, _GH_PR_LIST_UNPARSEABLE) when gh's stdout is empty or not JSON. Empty stdout is a failure
     because a `gh pr list --json` run matching no PR printed `[]` (observed with gh 2.103.3). Applies no shape check to
-    the payload and prints nothing itself; the backoff prints its own messages under `command_name`. `env` is forwarded
-    to the call. Each attempt is bounded by _GH_PR_LIST_TIMEOUT_S rather than the shorter default."""
+    the payload and prints nothing itself; _gh_call prints its own failure line under `command_name`. `env` is forwarded
+    to the call. The call is bounded by _GH_PR_LIST_TIMEOUT_S rather than the shorter default."""
     argv = [
         "gh", "pr", "list", "--repo", _gh_host_qualified_repo(corpus_host, repo), "--state", state,
         "--limit", str(_PR_COST_GH_PR_LIST_LIMIT), "--json", json_fields,
     ]
-    proc, degraded = _gh_call_with_backoff(
-        argv, label=label, command_name=command_name, max_attempts=max_attempts, env=env, timeout_s=_GH_PR_LIST_TIMEOUT_S,
-    )
+    proc, degraded = _gh_call(argv, label=label, command_name=command_name, env=env, timeout_s=_GH_PR_LIST_TIMEOUT_S)
     if degraded:
         return None, degraded
     try:
@@ -535,7 +466,7 @@ def _gh_lookup_reply(
         argv += ["-f", f"{variable}={value}"]
     for variable, number in int_variables.items():
         argv += ["-F", f"{variable}={number}"]
-    proc, degraded = _gh_call_with_backoff(argv, label=label, command_name=command_name, max_attempts=1)
+    proc, degraded = _gh_call(argv, label=label, command_name=command_name)
     if degraded:
         _pr_cost_abort_on_gh_failure("gh api graphql", command_name)
     if not proc.stdout:
