@@ -1376,6 +1376,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **`branch-divergence-status.sh` now caps its `git fetch` at 30 seconds instead of 2, so a healthy fetch that finishes within 30 seconds no longer stops `/ready-for-review`.** Its stop line now names the cause (a status consistent with a kill at the cap, git's exit status, or a ref that does not resolve) and gives the `git fetch` to run by hand. For a default branch whose name fails the name check, the by-hand command is `git fetch origin`, which names no branch, and the script's own stderr lines do not echo that name. The SessionStart hook keeps its 2-second cap.
 - **An interrupted skill's gate bypass now ends after 60 idle minutes instead of reviving on the next subagent spawn.**
   - **Cause:** `capture-session-id.sh` wrote the current Claude Code process into every one of the session's bypass markers at each session start and subagent start, which gave an expired marker a live owner and a fresh 60-minute window.
   - **Behavior:** an idle-expired bypass stays expired. A resumed session takes over its markers that are still inside the window. A resume keeps each marker's idle clock, so a resume late in the window keeps only what is left of it. A session resumed after the window must re-run the skill to get its bypass back.
