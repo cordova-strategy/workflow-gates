@@ -791,18 +791,28 @@ convention. The record schema and the typed-prompt rule live in `docs/transcript
 
 The correction-labels command: `cmd_correction_labels`, which checks the correction-candidates files it is given,
 splits their lines into batches for read-only `Explore` labelers, and runs one of three nested actions
-(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration. The parent
-parser binds `cmd_correction_labels`, which dispatches on the action and exits 2 when none is given. The command
+(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration, which returns the
+action object. The parent parser binds `cmd_correction_labels`, which dispatches on those actions and exits 2 when no
+action is given. The command
 joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the active config directory for labeler
 transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
 subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
-from the returns for that batch's dispatch sentence. `plan` reads two passes over the one batch plan, the second
-pass's batches being copies with `pass_name` set. `_model_lines` compares the two passes' model families batch by batch.
+from the returns for that batch's dispatch sentence. `plan` and `compare` read two passes over the one batch plan, the
+second pass's batches being copies with `pass_name` set. `_model_lines` compares the two passes' model families batch
+by batch.
 Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
 The label format and the statuses live in `docs/transcript-analysis.md`.
 `_add_correction_labels_subparser` is the one name `build_parser()` reaches bare.
+
+### `correction_labels_compare.py`
+
+The correction-labels command's `compare` action: the comparison of the two passes' labels, the count, summary and
+disputed lines, and `_add_compare_action`. `build_parser()` passes it the action object that
+`_add_correction_labels_subparser` returns, and `compare`'s own `func` default replaces `cmd_correction_labels`.
+Imports `correction_labels` and `correction_labels_returns` by module (attribute access). `correction_labels` does not
+import it, so the package keeps no import cycle. `_add_compare_action` is the one name `build_parser()` reaches bare.
 
 ### `correction_labels_returns.py`
 
@@ -1297,6 +1307,8 @@ The correction-labels command's tests split at the labeler-transcript seam and b
   folder listing and the labels a return gives.
 - `tests/test_transcript_correction_labels_passes.py` covers, through the command, the two labeling passes, the stops
   across them and the model check.
+- `tests/test_transcript_correction_labels_compare.py` covers, through the command, the `compare` action of
+  `correction_labels_compare.py`.
 - `tests/test_transcript_correction_labels_returns_labels.py` covers the validation of label lines over in-memory
   returns.
 - `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,

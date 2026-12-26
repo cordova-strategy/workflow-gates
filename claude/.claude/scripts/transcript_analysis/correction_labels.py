@@ -1,18 +1,19 @@
 """The correction-labels command: cmd_correction_labels, which checks the correction-candidates files it is given,
-splits their lines into batches for read-only `Explore` labeler subagents and runs one of three actions over them,
+splits their lines into batches for read-only `Explore` labeler subagents and runs one of the actions over them,
 and its subparser registration.
 
 - `plan` prints the batches that still need a dispatch.
 - `report` prints batch statuses, act counts, problem counts and pages of leads. `--page 0` prints no lead.
 - `sample` prints a small blind sample of judged units, or scores the engineer's acts against it.
+- `compare`, in `correction_labels_compare.py`, sets the two labeling passes' labels side by side.
 
 Each action finds the labelers' returns by scanning the active config directory's subagent transcripts, so the
 session never copies a return. A return belongs to the batch whose dispatch sentence is exactly one line of the
 transcript's prompt. `correction_labels_returns.py` holds that scan and the validation of a return's labels.
 
 `plan --pass second` acts on a second labeling of the same batches. The pass is part of the dispatch sentence, so each
-pass has its own returns and its own retry. `plan` reads both passes with and without the flag, and a stop in either
-ends it. `report` and `sample` read the first pass alone.
+pass has its own returns and its own retry. `plan` reads both passes with and without the flag, and `compare` reads
+both too. A stop in either pass ends both actions. `report` and `sample` read the first pass alone.
 
 The candidate-file format is docs/transcript-analysis.md's correction-candidates section.
 
@@ -86,6 +87,9 @@ _SECOND_PASS_STOPS_LINE = f"stops in the second pass (--pass {SECOND_PASS_NAME})
 _EXIT_UNFINISHED = 3
 _EXIT_STOPPED = 4
 
+# `correction_labels_compare.py` registers this action. It imports this module, so an import back would be a cycle.
+_COMPARE_ACTION = "compare"
+
 
 @dataclass(frozen=True)
 class _CandidateLine:
@@ -155,6 +159,7 @@ class _Unit:
     typed_parts: tuple[str, ...]
     reply_text: str
     question_text: str | None
+    agent_text: str
 
 
 @dataclass(frozen=True)
@@ -265,11 +270,13 @@ def _record_defect(record: dict, *, is_first_line: bool) -> str | None:
     if is_first_line:
         return _scope_fields_defect(record)
     kind = record.get("kind")
+    if kind not in (correction_candidates.KIND_PROMPT, correction_candidates.KIND_QUESTION):
+        return "has an unknown kind"
+    if not _is_text(record.get("preceding_assistant_text")):
+        return "has a preceding_assistant_text that is not a string"
     if kind == correction_candidates.KIND_PROMPT:
         return _prompt_fields_defect(record)
-    if kind == correction_candidates.KIND_QUESTION:
-        return _question_fields_defect(record)
-    return "has an unknown kind"
+    return _question_fields_defect(record)
 
 
 def _parse_object_line(literal_path: str, number: int, text: str) -> dict:
@@ -416,9 +423,10 @@ def _quoted(text: str) -> str:
 
 
 def _units_of_line(candidate_file: _CandidateFile, line: _CandidateLine) -> list[_Unit]:
+    agent_text = line.record["preceding_assistant_text"]
     if line.kind == correction_candidates.KIND_PROMPT:
         text = line.record["text"]
-        return [_Unit(candidate_file, line.number, 0, line.kind, (text,), text, None)]
+        return [_Unit(candidate_file, line.number, 0, line.kind, (text,), text, None, agent_text)]
     units = []
     for index, entry in enumerate(line.record["questions"]):
         answer, notes = entry.get("answer"), entry.get("notes")
@@ -434,6 +442,7 @@ def _units_of_line(candidate_file: _CandidateFile, line: _CandidateLine) -> list
             typed_parts=tuple(part for part in (typed_answer, notes) if isinstance(part, str)),
             reply_text=" ".join(reply_parts),
             question_text=entry["question"],
+            agent_text=agent_text,
         ))
     return units
 
@@ -583,7 +592,8 @@ def _model_lines(first_outcomes: Sequence[_BatchOutcome], second_outcomes: Seque
 def _classify_batches(args: argparse.Namespace, pass_names: Sequence[str | None] = (_FIRST_PASS,)) -> _Classification:
     files = _load_candidate_files(args.files, include_held=args.include_held)
     batch_plan = _plan_batches(files)
-    # One scan takes all the passes read, so under `plan` a prompt with a sentence of each belongs to no batch.
+    # One scan takes all the passes read, so under `plan` and `compare` a prompt with a sentence of each belongs to
+    # no batch.
     batches = [replace(batch, pass_name=pass_name) for pass_name in pass_names for batch in batch_plan.batches]
     outcomes, unreadable_file_count = _batch_outcomes(batches)
     return _Classification(batch_plan, outcomes, unreadable_file_count)
@@ -599,25 +609,35 @@ def _is_dispatchable(outcome: _BatchOutcome) -> bool:
     return outcome.status == STATUS_MISSING or (outcome.status == STATUS_INCOMPLETE and outcome.return_count == 1)
 
 
+def _outcomes_by_pass(outcomes: Sequence[_BatchOutcome]) -> list[list[_BatchOutcome]]:
+    """The outcomes of each pass of `_ALL_PASSES`, in that order."""
+    return [[outcome for outcome in outcomes if outcome.batch.pass_name == pass_name] for pass_name in _ALL_PASSES]
+
+
+def _both_passes_heading_lines(
+    first_outcomes: Sequence[_BatchOutcome], second_outcomes: Sequence[_BatchOutcome], unreadable_file_count: int,
+) -> list[str]:
+    # One call per pass, so two passes stopped on one file keep a line and a transcript path each.
+    second_stop_lines = _stop_lines(second_outcomes)
+    return [
+        _NOTICE,
+        *_stop_lines(first_outcomes),
+        *([_SECOND_PASS_STOPS_LINE, *second_stop_lines] if second_stop_lines else []),
+        *_unreadable_file_lines(unreadable_file_count),
+    ]
+
+
 def _run_plan(args: argparse.Namespace) -> None:
     classification = _classify_batches(args, _ALL_PASSES)
     batch_plan = classification.batch_plan
-    first_outcomes, second_outcomes = (
-        [outcome for outcome in classification.outcomes if outcome.batch.pass_name == pass_name]
-        for pass_name in _ALL_PASSES
-    )
+    first_outcomes, second_outcomes = _outcomes_by_pass(classification.outcomes)
     outcomes = second_outcomes if args.pass_name else first_outcomes
     statuses = [outcome.status for outcome in outcomes]
     stopped_in_either_pass = any(outcome.status in _STOP_STATUSES for outcome in classification.outcomes)
     exit_status = _EXIT_STOPPED if stopped_in_either_pass else _exit_status(statuses)
     status_counts = Counter(statuses)
-    # One call per pass, so two passes stopped on one file keep a line and a transcript path each.
-    second_stop_lines = _stop_lines(second_outcomes)
     heading_lines = [
-        _NOTICE,
-        *_stop_lines(first_outcomes),
-        *([_SECOND_PASS_STOPS_LINE, *second_stop_lines] if second_stop_lines else []),
-        *_unreadable_file_lines(classification.unreadable_file_count),
+        *_both_passes_heading_lines(first_outcomes, second_outcomes, classification.unreadable_file_count),
         *(_model_lines(first_outcomes, second_outcomes) if args.pass_name else []),
     ]
     dispatchable = [] if exit_status == _EXIT_STOPPED else [outcome for outcome in outcomes if _is_dispatchable(outcome)]
@@ -659,27 +679,33 @@ def _quote_is_typed(labelled: _LabelledUnit) -> bool:
     )
 
 
+def _reply_fields(unit: _Unit) -> list[str]:
+    fields = [f"reply: {_quoted(unit.reply_text)}"]
+    if unit.question_text is not None:
+        fields.append(f"question: {_quoted(unit.question_text)}")
+    return fields
+
+
 def _lead_line(lead: _LabelledUnit) -> str:
     unit = lead.unit
     fields = [
         f"{unit.file.literal_path} line {unit.line} unit {unit.index}",
         f"problems: {', '.join(lead.label.problems)}",
         f"quote: {_quoted(lead.label.quote)}",
-        f"reply: {_quoted(unit.reply_text)}",
+        *_reply_fields(unit),
     ]
-    if unit.question_text is not None:
-        fields.append(f"question: {_quoted(unit.question_text)}")
     return " | ".join(fields)
 
 
-def _page_header(page: range, lead_total: int) -> str:
+def _page_header(noun: str, page: range, total: int) -> str:
     if not page:
-        return f"leads 0 of {lead_total}"
-    return f"leads {page.start + 1}-{page.stop} of {lead_total}"
+        return f"{noun} 0 of {total}"
+    return f"{noun} {page.start + 1}-{page.stop} of {total}"
 
 
 def _lead_pages(lead_lines: Sequence[str], fixed_bytes: int) -> list[range]:
-    """Each page's range of leads, from page 1: up to `_LEADS_PER_PAGE` leads, cut where the output budget runs out.
+    """Each page's range of leads, or of `compare`'s disputed replies, from page 1: up to `_LEADS_PER_PAGE` of them,
+    cut where the output budget runs out.
 
     Every page repeats the same fixed lines, so the pages never depend on which one is asked for.
     """
@@ -692,9 +718,24 @@ def _lead_pages(lead_lines: Sequence[str], fixed_bytes: int) -> list[range]:
     return pages or [range(0, 0)]
 
 
-def _run_report(args: argparse.Namespace) -> None:
-    if args.page < 0:
+def _refuse_negative_page(page_number: int) -> None:
+    if page_number < 0:
         _refuse("--page must be 0 or more, and 0 is the lowest page")
+
+
+def _paged_lines(noun: str, lines_above: Sequence[str], item_lines: Sequence[str], page_number: int) -> list[str]:
+    """`lines_above`, the page's header and its items. Exit 2 when `page_number` is past the last page."""
+    widest_header = _page_header(noun, range(len(item_lines) - 1, len(item_lines)), len(item_lines))
+    pages = _lead_pages(item_lines, sum(_line_bytes(line) for line in [*lines_above, widest_header]))
+    if page_number > len(pages):
+        _refuse(f"--page {page_number} is past the last page, {len(pages)}")
+    # Page 0 holds no item. `pages[-1]` would be the last page of items.
+    page = range(0, 0) if page_number == 0 else pages[page_number - 1]
+    return [*lines_above, _page_header(noun, page, len(item_lines)), *item_lines[page.start : page.stop]]
+
+
+def _run_report(args: argparse.Namespace) -> None:
+    _refuse_negative_page(args.page)
     classification = _classify_batches(args)
     batch_plan, outcomes = classification.batch_plan, classification.outcomes
     statuses = [outcome.status for outcome in outcomes]
@@ -718,14 +759,7 @@ def _run_report(args: argparse.Namespace) -> None:
         f"leads: {len(leads)}; quote not found: {len(units_with_problems) - len(leads)}",
         "problems: " + ", ".join(f"{problem} {problem_counts[problem]}" for problem in correction_labels_returns.PROBLEMS),
     ]
-    lead_lines = [_lead_line(lead) for lead in leads]
-    widest_header = _page_header(range(len(leads) - 1, len(leads)), len(leads))
-    pages = _lead_pages(lead_lines, sum(_line_bytes(line) for line in [*fixed_lines, widest_header]))
-    if args.page > len(pages):
-        _refuse(f"--page {args.page} is past the last page, {len(pages)}")
-    # Page 0 holds no lead. `pages[-1]` would be the last page of leads.
-    page = range(0, 0) if args.page == 0 else pages[args.page - 1]
-    _print_lines([*fixed_lines, _page_header(page, len(leads)), *lead_lines[page.start : page.stop]])
+    _print_lines(_paged_lines("leads", fixed_lines, [_lead_line(lead) for lead in leads], args.page))
     exit_status = _exit_status(statuses)
     if exit_status:
         sys.exit(exit_status)
@@ -742,10 +776,7 @@ def _sample_header(shown_count: int, drawn_count: int, pool_count: int) -> str:
 
 def _sample_unit_line(number: int, labelled: _LabelledUnit) -> str:
     unit = labelled.unit
-    fields = [f"{number}. {unit.file.literal_path} line {unit.line}", f"reply: {_quoted(unit.reply_text)}"]
-    if unit.question_text is not None:
-        fields.append(f"question: {_quoted(unit.question_text)}")
-    return " | ".join(fields)
+    return " | ".join([f"{number}. {unit.file.literal_path} line {unit.line}", *_reply_fields(unit)])
 
 
 def _scored_acts(acts_argument: str, shown_count: int) -> list[str]:
@@ -798,7 +829,7 @@ _ACTIONS: dict[str, Callable[[argparse.Namespace], None]] = {
 def cmd_correction_labels(args: argparse.Namespace) -> None:
     action = _ACTIONS.get(args.action)
     if action is None:
-        _refuse(f"pass one action: {', '.join(_ACTIONS)}")
+        _refuse(f"pass one action: {', '.join([*_ACTIONS, _COMPARE_ACTION])}")
     action(args)
 
 
@@ -816,9 +847,11 @@ def _add_file_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_correction_labels_subparser(subparsers: argparse._SubParsersAction) -> None:
+def _add_correction_labels_subparser(subparsers: argparse._SubParsersAction) -> argparse._SubParsersAction:
     """Register the correction-labels subparser on build_parser()'s subparsers action,
     binding cmd_correction_labels through set_defaults(func=...) and nesting one subparser per action.
+
+    Returns the action object, so that `compare` can be attached to it.
     """
     p_labels = subparsers.add_parser(
         _COMMAND,
@@ -836,7 +869,8 @@ def _add_correction_labels_subparser(subparsers: argparse._SubParsersAction) -> 
         choices=[SECOND_PASS_NAME],
         help=(
             "Act on the second labeling pass: list, count and exit by its batches, and report each pass's model family."
-            " A stop in either pass still exits 4. No action prints the second pass's labels."
+            " A stop in either pass still exits 4. `compare` reads both passes and prints their labels for the"
+            " replies they dispute."
         ),
     )
     p_report = actions.add_parser(
@@ -855,3 +889,4 @@ def _add_correction_labels_subparser(subparsers: argparse._SubParsersAction) -> 
         metavar="ACT,ACT,...",
         help="The engineer's act for each unit shown, in order: prints the agreement instead of the units.",
     )
+    return actions

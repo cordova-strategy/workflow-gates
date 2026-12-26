@@ -225,6 +225,22 @@ class TestFileChecks:
 
         assert_refused(result, str(path), "line 3 has a questions[0].question of the wrong type")
 
+    def test_a_prompt_line_whose_agent_text_is_not_a_string_is_refused(self, monkeypatch, capsys, make_candidate_file):
+        path = make_candidate_file("a.jsonl", prompt_records(1))
+        rewrite_line(path, 2, lambda record: record.update(preceding_assistant_text=7))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 2 has a preceding_assistant_text that is not a string")
+
+    def test_a_question_line_without_its_agent_text_is_refused(self, monkeypatch, capsys, make_candidate_file):
+        path = make_candidate_file("a.jsonl", question_session())
+        rewrite_line(path, 3, lambda record: record.pop("preceding_assistant_text"))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 3 has a preceding_assistant_text that is not a string")
+
     def test_a_file_that_passes_every_check_is_planned(self, monkeypatch, capsys, make_candidate_file):
         path = make_candidate_file("a.jsonl", question_session())
 
@@ -307,7 +323,7 @@ class TestCliWiring:
 
         assert status == 2
         assert stdout == ""
-        assert stderr.startswith(f"{REFUSAL_PREFIX}pass one action: plan")
+        assert stderr == f"{REFUSAL_PREFIX}pass one action: plan, report, sample, compare\n"
 
     def test_plan_defaults_and_bound_function(self):
         args = cli.build_parser().parse_args(["correction-labels", "plan", "/a.jsonl", "/b.jsonl"])
