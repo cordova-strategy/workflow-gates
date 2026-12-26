@@ -5,10 +5,11 @@ checkable half of handoff/SKILL.md's Pre-write checklist.
 Usage: check-handoff.py <path-to-draft-handoff-file>
 
 Prints PASS/FAIL for each mechanical check, WARN for each soft check, and
-(always, at the end) the fixed list of checklist items this script cannot
-check -- the model still owes those a manual verification. Exits non-zero
-only when a hard check fails; a CLI-level error (missing file, non-UTF-8
-content) also exits non-zero, with an actionable message on stderr.
+(always, at the end) a selection of the checklist items this script cannot
+check. `handoff/SKILL.md` § "Pre-write checklist" has the full set, and the
+model still owes those a manual verification. Exits non-zero only when a hard
+check fails; a CLI-level error (missing file, non-UTF-8 content) also exits
+non-zero, with an actionable message on stderr.
 """
 from __future__ import annotations
 
@@ -25,9 +26,8 @@ PLACEHOLDER_TOKENS = ("TBD", "TODO", "fill in later")
 
 UNRESOLVED_SECTION7_TOKENS = ("<config-dir>", "<slug>")
 
-# Verbatim copy of handoff/SKILL.md's §3.5 categorization-rule anchor shapes
-# (the substrings, not the underlying principle -- the principle itself is
-# the residual judgment call listed in RESIDUAL_CHECKLIST_ITEMS below).
+# Some of handoff/SKILL.md §3.5's categorization-rule anchor shapes, as substrings
+# (not the underlying principle).
 SECTION_3_5_ANCHOR_SHAPES = (
     "gh pr merge",
     "git push --force",
@@ -47,14 +47,13 @@ SECTION_3_5_ANCHOR_SHAPES = (
 
 CONFIDENCE_TAGS = ("[engineer-confirmed]", "[verified:", "[assumed]")
 
-# Checklist items this script cannot mechanize -- printed at the end of every
-# run so the model knows exactly what judgment is still on it.
 RESIDUAL_CHECKLIST_ITEMS = (
     "§2 Status is consistent with §3 Next concrete step and §6 Open questions",
     'no "done" claim for a step whose verification is still pending',
-    "§2.5/§2.6 content fidelity (checked here only for non-emptiness, not for faithfulness)",
+    "§2.5/§2.6 presence and content fidelity (neither is checked here)",
     "if this session pushed commits to a branch with an open PR and /ready-for-review "
-    "did not run this session, the pr-description skill was run before writing this file",
+    "did not complete this session, the pr-description skill was run before writing this file, "
+    "unless this handoff is itself /ready-for-review Step 1's context-budget deferral",
     "draft verification used Bash (cat/grep/sed -n/wc -l), not Read",
 )
 
@@ -250,7 +249,10 @@ def main(argv: list[str]) -> int:
     hard_checks = [
         ("``` fence markers balanced", check_fence_markers_balanced(draft_text)),
         ("preamble", check_preamble(draft_text, canonical_preamble)),
-        ("§1-§7 present and non-empty", check_sections_present_and_nonempty(draft_text)),
+        (
+            "§1-§7 present and non-empty (dotted sections such as §3.5 not checked)",
+            check_sections_present_and_nonempty(draft_text),
+        ),
         ("no placeholder text", check_placeholder_text(draft_text)),
         ("§7 resolved and names the checked file", check_section7_resolved_and_named(draft_text, draft_path)),
     ]
@@ -276,7 +278,10 @@ def main(argv: list[str]) -> int:
             print(f"PASS: {label}")
 
     print()
-    print("Not checked by this script -- verify yourself before writing:")
+    print(
+        "Not checked by this script -- verify yourself before writing "
+        '(a selection; the full set is in handoff/SKILL.md § "Pre-write checklist"):'
+    )
     for item in RESIDUAL_CHECKLIST_ITEMS:
         print(f"  - {item}")
 

@@ -1,8 +1,8 @@
 """plan-it's Steps 5 and 7, and the plan-architect agent.
 
 It also pins the goal-frame surfaces: plan-it Step 2 and Step 5's carried-entry bullet,
-plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff sections
-1.5, 2.5 and 2.7.
+plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff's artifact
+preamble and sections 1.5, 2.5 and 2.7.
 
 The series-record rules in plan-it Step 2 and handoff section 2.5 are pinned too.
 """
@@ -595,6 +595,7 @@ def test_plan_architect_cites_engineering_judgment_heading_that_exists() -> None
 
 _PLAN_IT_STEP2_HEADING = "## Step 2 — Discovery"
 _HANDOFF_SECTION_1_5_HEADING = "## §1.5 Goal quotes and decisions"
+_HANDOFF_PREAMBLE_HEADING = "## Artifact preamble (required — open this file with this block verbatim)"
 _HANDOFF_SECTION_2_5_HEADING = "## §2.5 Incomplete plan phases and mid-flight work"
 
 
@@ -718,6 +719,45 @@ _SECTION_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "copy every entry of its §1.5 here unchanged",
         "handoff-1-5-copy-unchanged",
     ),  # main rule of the carry-forward mechanism
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "Tag `[engineer-confirmed]`, in any section, only words you can see the engineer typed",
+        "handoff-1-5-tag-source",
+    ),  # main rule of attribution: what may carry the engineer's tag
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "a summary, a handoff, a loaded file and agent-drafted text are not sources, even when the "
+        "engineer pasted the draft back",
+        "handoff-1-5-non-sources",
+    ),  # keeps the source rule from admitting pasted agent text
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "Only these can disown an entry or lift a hold or restriction on this work. Until then, carry "
+        "it forward, whatever its section or source.",
+        "handoff-1-5-carry-until-lifted",
+    ),  # main rule of the write side: a second-hand lift removes nothing
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "Drop an inherited entry only when the engineer disowns it, or lifts it if it is a hold.",
+        "handoff-1-5-drop-limit",
+    ),  # keeps the copy-unchanged rule's exceptions bounded
+    (
+        _skill_file("handoff"),
+        _HANDOFF_PREAMBLE_HEADING,
+        "No tag authorizes anything: before skipping a default step this file waives, or a check or "
+        "confirmation it forbids, ask the engineer.",
+        "handoff-preamble-tag-authorizes-nothing",
+    ),  # main rule of the resume side: a tag is not permission
+    (
+        _skill_file("handoff"),
+        _HANDOFF_PREAMBLE_HEADING,
+        "A hold or restriction binds, whatever its tag, until the engineer lifts it in this session.",
+        "handoff-preamble-hold-binds",
+    ),  # keeps the confirm rule from being read as loosening a hold
     (
         _skill_file("handoff"),
         _HANDOFF_SECTION_2_5_HEADING,
