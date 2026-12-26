@@ -126,6 +126,7 @@ Rows:
 24. PR 2b-A, the removal of the unused retry and wait code, stays in this plan's scope. `[engineer-verified: "Keep it (Recommended)"]` anchors: root
 25. A `routing-study` run file also carries the seven cells, and another machine reads them back with the ledger parser. A row that does not parse is refused with advice to copy the file again. A different study revision is refused with advice to run every machine at the same commit. `[verified: routing_study.py _run_file_text, _parse_pool_row, _parse_pool_bytes, _POOL_FORMAT_REFUSAL]` anchors: row8
 26. Per ledger and machine, a head name gets a row above `low` for at most one PR: the one recorded while no other merged PR had used the name. A row written from a PR list cut at 1,000 can break this. `[verified: pr_cost.py _pr_cost_report, the grade set when several PRs match; docs/pr-cost.md § "Upgrading an existing ledger"]` anchors: row2
+27. `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py` joins this plan's Critical files, in PR 2b-A, to share the not-found kind text. `[engineer-verified: "Add it (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -140,6 +141,7 @@ Code paths are under `claude/.claude/scripts/transcript_analysis/`, and test pat
 - Tests:
   - `test_transcript_gh_cli.py`: the retry tests go, and test 1 takes their place. The timeout, environment and other message tests move to the new name.
   - `test_transcript_period_cost.py`: two calls drop `max_attempts`.
+  - `_gh_lookup_helpers.py` and `test_transcript_pr_cost_capture_scope.py`: the not-found kind text is defined once and shared.
   - `_gh_lookup_helpers.py`, `test_transcript_workstream_cost.py` and `test_transcript_pr_cost_gh.py`: the `recorded_sleeps` fixture and its uses go. The `gh pr view` failure tests otherwise stay until PR 2b-C.
 - Docs and table:
   - `docs/transcript-analysis.md`: the `period-cost` line that gives a shared retry budget as its reason.
