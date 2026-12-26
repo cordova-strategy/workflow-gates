@@ -29,7 +29,7 @@ The probes showed the mechanism is workable:
 
 1. **The saving is small.**
    - The pricing module reads a cache hit at 0.05 of the input price for Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6, and at 0.1 for a model with no override (`_CACHE_READ_MULTIPLIER_OVERRIDES` and `_CACHE_READ_MULTIPLIER` in `claude/.claude/scripts/transcript_analysis/pricing.py`).
-   - Each subagent spawn also pays a cache write, so the half costs something once per spawn as well as on every later request. A subagent's cache prefix does not continue the main thread's or a sibling subagent's (`docs/transcript-analysis.md` § "cache-efficiency"). The same pricing module prices a cache write at 1.25 or 2 times the input price, depending on the cache lifetime (`_CACHE_WRITE_5M_MULTIPLIER` and `_CACHE_WRITE_1H_MULTIPLIER`).
+   - A subagent's first request does not read the parent's cache and warms a cache of its own (`.claude/plans/cache-ttl-tuning-analysis.md`, assumption 9, which quotes a vendor statement), so unless an earlier subagent left a warm cache, that request writes the half instead of reading it. The same pricing module prices a cache write at 1.25 or 2 times the input price, depending on the cache lifetime (`_CACHE_WRITE_5M_MULTIPLIER` and `_CACHE_WRITE_1H_MULTIPLIER`).
    - Independent estimates put the switch's saving small next to a branch's total cost. After the startup calls the switch itself adds, the net is smaller. The figures stay private (`docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact").
 2. **Not worth it.** In the engineer's words, "this now seems like it's not worth it at all".
 
