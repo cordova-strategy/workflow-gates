@@ -28,6 +28,7 @@ from ._shell_parse_expectations import (
     BELOW_FLOOR_CLAUSE,
     CAP_KILL_STATUSES,
     CLEAN_COMMAND_TREE,
+    CLEAN_COMMAND_TREE_WORDS,
     INVALID_BASH_CLAUSE,
     NO_PYTHON3_OR_AWK_CLAUSE,
     NO_SHFMT_CLAUSE,
@@ -528,3 +529,40 @@ class TestNoGateConsultsTheFloorOrTheProbe:
 
         assert _files_naming_a_shfmt_check(calling) == {gate_path}
         assert _files_naming_a_shfmt_check(commenting) == set()
+
+
+# --- A below-floor shfmt that parses correctly still parses ------------------------
+
+
+class TestABelowFloorShfmtThatParsesCorrectlyStillParses:
+    """On the hook path the floor and the probe only diagnose a cause.
+
+    So `_lib_command_words` never reads the version or the probe's words.
+    """
+
+    @pytest.mark.usefixtures("real_shfmt")
+    def test_a_tree_valid_for_the_command_returns_its_words_with_status_0(self, tmp_path: Path) -> None:
+        path, stub = path_with_stub_shfmt(
+            tmp_path / "stubs",
+            tree=tree_real_shfmt_prints_for("git status"),
+            version_line=SHFMT_BELOW_FLOOR_VERSION,
+        )
+
+        words = _run_lib(tmp_path, '_lib_command_words "git status"', path=path)
+
+        assert (words.returncode, words.stdout) == (0, "git\nstatus\n"), words.stderr
+        assert [call.argv for call in stub.calls()] == [production_shfmt_argv()[1:]]
+
+    def test_a_valid_tree_that_differs_from_the_probes_expected_words_gets_the_same_outcome(
+        self, tmp_path: Path
+    ) -> None:
+        path, stub = path_with_stub_shfmt(
+            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_BELOW_FLOOR_VERSION
+        )
+
+        probe = _run_lib(tmp_path, "_lib_shell_parse_probe 5", path=path)
+        words = _run_lib(tmp_path, '_lib_command_words "git status"', path=path)
+
+        assert probe.returncode == _PROBE_MISMATCH_STATUS, probe.stderr
+        assert (words.returncode, words.stdout) == (0, CLEAN_COMMAND_TREE_WORDS), words.stderr
+        assert [call.argv for call in stub.calls() if call.stdin == b"git status"] == [production_shfmt_argv()[1:]]

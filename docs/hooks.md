@@ -639,7 +639,9 @@ These commands reach it:
 - `gh issue create`, `gh issue comment` and `gh issue edit`, and a mutating `gh api` call, only where `deny-private-project-refs.sh` runs its content scans, which is a repository with `.claude/private-projects-optin` at its toplevel; claude-config commits that file. Elsewhere that gate exits before any parse.
 
 Read-only commands such as `gh pr view` and a GET `gh api` call never reach it. A machine without `python3` denies the same commands.
-Each diagnostic below runs in a separate terminal, from the shell that launches Claude Code, because the hooks and `check-hook-dependencies.sh` run whichever shfmt and `python3` that shell's PATH resolves, from the session's working directory, and a version-manager shim can pick a different build per directory.
+Run each diagnostic below in a separate terminal, from the shell that launches Claude Code.
+The reason is that the hooks and `check-hook-dependencies.sh` run whichever shfmt and `python3` that shell's PATH resolves, from the session's working directory.
+Another reason is that a version-manager shim can pick a different build per directory.
 § "Python version" lists the hazards of that resolution, which apply to the shfmt version call and probe as well as to `python3`.
 Every item that says to install shfmt means a route in `README.md` § "Requirements", which also gives the prerequisites and the PATH placement.
 After a fix to shfmt or `python3`, re-run `./install.sh` and restart Claude Code, and under Cursor re-run the adapter's `install` and relaunch Cursor.
