@@ -813,3 +813,11 @@ The fixture's own `pinned_commit` field names the exact commit to check out; the
 | Lever | Verdict | Measured reason |
 |---|---|---|
 | Hook-deny large whole-file reads and redirect them to a worker model | Rejected (measured) | Never-edited main-thread whole-file reads over 350 lines are about 0.0% of total spend in cache-read-token equivalents, not dollars. See [`design-decisions/large-read-gate-declined.md`](design-decisions/large-read-gate-declined.md). |
+
+## From a 2026-12-25 session — "Stop loading the `# Main session` half of the global `CLAUDE.md` into the ten reviewer agents"
+
+| Lever | Verdict | Measured reason |
+|---|---|---|
+| `omitClaudeMd: true` plus a preloaded `agent-core` skill on the ten reviewer agents | Declined | The half is 38% of the file's bytes. Each spawn pays a cache write for it, but every later request re-reads it at 0.05 of the input price on the Sonnet and Opus models this repo uses. Two independent estimates put the saving small next to a branch's total cost. The design also adds silent-loss cases (from relayed single runs) and, by the plan's estimate, about 1,000 changed lines. See [`design-decisions/reviewer-omitclaudemd-switch-declined.md`](design-decisions/reviewer-omitclaudemd-switch-declined.md). |
+| Trim the `# Main session` half in place | Named, not planned | It reaches the main session, forks and every agent that loads the file, so each byte cut saves more than the same byte dropped by the switch. It needs its own plan. |
+| Reviewers that persist across review rounds | Already closed | The `reviewer-instance-continuation.md` section above closed it on 2026-09-06. A new proposal needs a new gap measurement. |
